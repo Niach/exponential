@@ -101,6 +101,9 @@ class LaunchDeviceRulesTest {
             LaunchDeviceRules.resolve(pool.filterNot { it.isDefault }, null, null)?.deviceId,
         )
         assertNull(LaunchDeviceRules.resolve(emptyList(), requested = "a", picked = null))
+        // #EXP-2974: a device tab's own device or none, never another one.
+        assertEquals("a", LaunchDeviceRules.resolve(pool, requested = "c", picked = "c", only = "a")?.deviceId)
+        assertNull(LaunchDeviceRules.resolve(pool, requested = "c", picked = "a", only = "gone"))
     }
 
     // ── The note ────────────────────────────────────────────────────────────

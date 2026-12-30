@@ -7,7 +7,6 @@ import {
   composerTabs,
   teamFilterPick,
   type ComposerBottomRow,
-  type ComposerFormFactor,
   type ComposerTabs,
   type TeamFilter,
 } from "@exp/domain-contract/new-composer"
@@ -15,6 +14,7 @@ import { restoreComposerState, type ComposerDraftState } from "@exp/domain-contr
 import { TEMPORARY_PICK } from "@exp/domain-contract/composer-agent-row"
 import type { Board, Issue, Team } from "@/db/schema"
 import { useLaunchComposer, type LaunchComposerModel, type LaunchSeed } from "@/hooks/use-launch-composer"
+import { useAgentsReady } from "@/hooks/use-agent-row"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useBoardsForTeams } from "@/hooks/use-team-data"
 import { useTeamStatuses } from "@/hooks/use-team-statuses"
@@ -30,7 +30,7 @@ import { writeScopeUse } from "@/lib/scope-recents"
 import { draftLandingNavigation } from "@/lib/issue-draft-page"
 import { clearPendingShare } from "@/lib/share/pending-share"
 import { classifyPendingFile, uploadFitsTeam, type PendingAttachment } from "@/lib/pending-images"
-import type { SteerDevice } from "@/lib/steer-devices"
+import { deviceHasRunnableAgent, deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
 import {
   issueChips,
   newComposerState,
@@ -80,6 +80,11 @@ export function resetKeptComposerFiles(): void {
   keptImages = []
 }
 
+/** The tab an opener names: its own, else its device's. */
+function seedTab(seed: NewComposerSeed | null): string | null {
+  return seed?.tab ?? (seed?.deviceId ? `device:${seed.deviceId}` : null)
+}
+
 export interface NewComposerIssue extends NewComposerIssueFields {
   board: Board | null
   boards: Board[]
@@ -98,6 +103,7 @@ export interface NewComposerIssue extends NewComposerIssueFields {
 
 export interface NewComposerModel {
   launch: LaunchComposerModel
+  /** Every target, the selected one and whether it can be sent to. */
   tabs: ComposerTabs
   selectTab: (value: string) => void
   /** The selected tab's kind and agent / device id. */
@@ -136,8 +142,8 @@ export function useNewComposer({
   seed,
   onSeedConsumed,
   onDone,
-  formFactor,
   seedTeam = null,
+  steeringOff = false,
 }: {
   /** `/home?team=<id>` (a team menu's New › Session): a Temporary session
    *  in that team (the filter on it, a device tab). A fresh object applies. */
@@ -150,7 +156,8 @@ export function useNewComposer({
   onSeedConsumed: () => void
   /** Sent or created: the host closes. */
   onDone?: () => void
-  formFactor: ComposerFormFactor
+  /** The instance runs no relay: no device list ever comes. */
+  steeringOff?: boolean
 }): NewComposerModel {
   const navigate = useNavigate()
   const { teams: memberTeams, teamIds: memberTeamIds } = useMemberTeams(me)
@@ -159,10 +166,14 @@ export function useNewComposer({
     () => (teamFilter === `all` ? memberTeams : memberTeams.filter((row) => teamFilter.includes(row.id))),
     [memberTeams, teamFilter]
   )
-  const [tabPick, setTabPick] = useState<string | null>(seed?.tab ?? null)
-  // A seeded launch (issues, a device) runs on a device: the composer's
-  // device tab once the device list is in.
-  const [wantDevice, setWantDevice] = useState(() => !seed?.tab && Boolean(seed && (seed.issueIds.length > 0 || seed.deviceId)))
+  // new-composer.json #EXP-2974: a pick (a press, a seed, a restored tab)
+  // stays, whatever happens to its target; `tabName` = its last known name.
+  const [tabPick, setTabPick] = useState<string | null>(() => seedTab(seed))
+  const [tabName, setTabName] = useState<string | null>(null)
+  // A seeded launch that names no device (issues, a team) runs on one: the
+  // device tab once the device list is in, for good (`seeking`).
+  const [wantDevice, setWantDevice] = useState(() => !seedTab(seed) && Boolean(seed && seed.issueIds.length > 0))
+  const [seeking, setSeeking] = useState(wantDevice)
   const [expanded, setExpanded] = useState(false)
   // Identifier → id of the issues chipped through + or a seed.
   const [known, setKnown] = useState<ReadonlyMap<string, string>>(() => new Map())
@@ -190,6 +201,8 @@ export function useNewComposer({
     ),
     draftTarget: me ? { kind: `new`, id: me } : undefined,
     teamFilter,
+    // What is lit is what Send uses: this device or none (#EXP-2974).
+    devicePick: preTarget.kind === `device` ? preTarget.id : null,
     recipientPick: preTarget.kind === `agent` && preTarget.id ? preTarget.id : (tabPick ?? defaultTab) === null ? null : TEMPORARY_PICK,
     issueRefIds: refIds,
     initialImages: keptImages,
@@ -204,6 +217,7 @@ export function useNewComposer({
     setTeamFilter([seedTeam.id])
     setTabPick(null)
     setWantDevice(true)
+    setSeeking(true)
   }, [seedTeam])
   const onDoneRef = useRef(onDone)
   onDoneRef.current = onDone
@@ -222,19 +236,49 @@ export function useNewComposer({
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
   const agents = launch.agentRow?.agents ?? []
-  const deviceTabs = useMemo(
-    () => launch.candidateDevices.map((device) => ({ id: device.deviceId, name: device.deviceLabel || device.deviceId, online: true, coding: true })),
-    [launch.candidateDevices]
-  )
-  const seededDevice = wantDevice && tabPick === null ? (launch.launch.device?.deviceId ?? null) : null
-  const tabs = composerTabs({
+  const agentsReady = useAgentsReady() && memberTeams.length > 0
+  const devicesReady = devices !== null
+  // Every listed device; the candidates (startable now) are the targets.
+  const listedDevices = useMemo(() => {
+    const candidates = new Set(launch.candidateDevices.map((device) => device.deviceId))
+    return (devices ?? launch.candidateDevices).map((device) => {
+      const ready = candidates.has(device.deviceId)
+      return {
+        id: device.deviceId,
+        name: device.deviceLabel || device.deviceId,
+        online: ready || deviceIsOnline(device),
+        coding: ready || deviceHasRunnableAgent(device),
+      }
+    })
+  }, [devices, launch.candidateDevices])
+  const seekedDevice = seeking && tabPick === null ? (launch.launch.device?.deviceId ?? null) : null
+  const targets = composerTabs({
     agents,
     me,
-    devices: deviceTabs,
-    picked: seededDevice ? `device:${seededDevice}` : tabPick,
-    formFactor,
+    devices: listedDevices,
+    picked: seekedDevice ? `device:${seekedDevice}` : tabPick,
+    pickedName: tabName,
+    agentsLoaded: agentsReady,
+    devicesLoaded: devicesReady,
   })
+  // A play button's device is still on its way: nothing goes to the default.
+  // Without a device the default takes it, which needs the agents.
+  const sought = devicesReady && (seekedDevice !== null || agentsReady)
+  const seekingNow = seeking && tabPick === null && !sought && !steeringOff
+  const tabs = seekingNow ? { ...targets, state: `loading` as const } : targets
   const target = tabTarget(tabs.selected)
+  // The seeked device becomes the pick the moment it resolves; a list
+  // without one leaves the default, and a later device changes nothing.
+  useEffect(() => {
+    if (!seeking || tabPick !== null || !sought) return
+    setSeeking(false)
+    setTabPick(tabs.selected)
+  }, [seeking, tabPick, sought, tabs.selected])
+  // The pick's name, kept for when its target is gone.
+  const selectedLabel = tabs.state === `ready` ? (tabs.tabs.find((tab) => tab.value === tabPick)?.label ?? null) : null
+  useEffect(() => {
+    if (selectedLabel !== null && selectedLabel !== tabName) setTabName(selectedLabel)
+  }, [selectedLabel, tabName])
   // The selected tab owns the recipient; until a pick, the default's (one
   // render behind: the agents come from the launcher).
   useEffect(() => {
@@ -243,10 +287,12 @@ export function useNewComposer({
   // A device tab runs on that device.
   const setDeviceId = launch.launch.setDeviceId
   useEffect(() => {
+    if (tabs.state !== `ready`) return
     if (target.kind === `device` && target.id && launch.launch.device?.deviceId !== target.id) setDeviceId(target.id)
-  }, [target.kind, target.id, launch.launch.device?.deviceId, setDeviceId])
+  }, [tabs.state, target.kind, target.id, launch.launch.device?.deviceId, setDeviceId])
   const selectTab = useCallback((value: string) => {
     setWantDevice(false)
+    setSeeking(false)
     setTabPick(value)
   }, [])
 
@@ -331,19 +377,23 @@ export function useNewComposer({
   const [statusId, setStatusId] = useState<string | null>(seed?.statusId ?? null)
   // What an opener seeded wins over the draft's restored values, even once
   // the seed itself is handed back (`onSeedConsumed`).
-  const seeded = useRef({ tab: Boolean(seed?.tab), title: Boolean(seed?.title), boardId: Boolean(seed?.boardId), statusId: Boolean(seed?.statusId) })
+  const seeded = useRef({ tab: seedTab(seed) !== null, title: Boolean(seed?.title), boardId: Boolean(seed?.boardId), statusId: Boolean(seed?.statusId) })
   // A seed arriving after the mount (the home page's links, a share) applies
   // like one present at it.
   const firstSeed = useRef(seed)
   useEffect(() => {
     if (!seed || seed === firstSeed.current) return
     firstSeed.current = seed
-    if (seed.tab) {
-      setTabPick(seed.tab)
+    const tab = seedTab(seed)
+    if (tab) {
+      setTabPick(tab)
+      setTabName(null)
       setWantDevice(false)
-    } else if (seed.issueIds.length > 0 || seed.deviceId) {
+      setSeeking(false)
+    } else if (seed.issueIds.length > 0) {
       setTabPick(null)
       setWantDevice(true)
+      setSeeking(true)
     }
     if (seed.issueIds.length > 0) setSeedIssueIds(seed.issueIds)
     if (seed.title) setTitle(seed.title)
@@ -351,7 +401,7 @@ export function useNewComposer({
     if (seed.statusId) setStatusId(seed.statusId)
     if (seed.chatId || seed.share) setOrigin({ chatId: seed.chatId ?? null, share: Boolean(seed.share) })
     seeded.current = {
-      tab: seeded.current.tab || Boolean(seed.tab),
+      tab: seeded.current.tab || tab !== null,
       title: seeded.current.title || Boolean(seed.title),
       boardId: seeded.current.boardId || Boolean(seed.boardId),
       statusId: seeded.current.statusId || Boolean(seed.statusId),
@@ -396,13 +446,12 @@ export function useNewComposer({
   const restoredRef = useRef(false)
   const available = useMemo(
     () => ({
-      tabs: [...tabs.visible, ...tabs.overflow].map((tab) => tab.value),
       teamIds: memberTeamIds,
       deviceIds: launch.candidateDevices.map((device) => device.deviceId),
       repositoryIds: (launch.repos ?? []).map((repo) => repo.id),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(tabs), memberTeamIds, launch.candidateDevices, launch.repos]
+    [memberTeamIds, launch.candidateDevices, launch.repos]
   )
   const syncedState = draft?.state ?? null
   const pendingPicks = useRef<ComposerDraftState[`picks`] | null>(null)
@@ -419,7 +468,10 @@ export function useNewComposer({
     if (restoredRef.current || !syncedState) return
     restoredRef.current = true
     const restored: ComposerDraftState = restoreComposerState(syncedState, available)
-    if (!seeded.current.tab && !wantDevice && restored.tab) setTabPick(restored.tab)
+    if (!seeded.current.tab && !wantDevice && restored.tab) {
+      setTabPick(restored.tab)
+      setTabName(restored.tabName)
+    }
     setTeamFilter(restored.teams)
     setExpanded(restored.expanded)
     if (restored.issue) {
@@ -430,7 +482,9 @@ export function useNewComposer({
       setAssigneeState({ assigneeId: restored.issue.assigneeId, assigneeAgentId: null })
       setLabelIds(restored.issue.labelIds)
     }
-    const picks = restored.picks
+    // A device tab's picks wait for ITS device (its list may still load).
+    const restoredDevice = restored.tab?.startsWith(`device:`) ? restored.tab.slice(`device:`.length) : null
+    const picks = restoredDevice ? { ...restored.picks, deviceId: restoredDevice } : restored.picks
     if (picks.repositoryId) launch.setRepoId(picks.repositoryId)
     // An agent tab's model is that agent's pick, not the device launcher's.
     const restoredAgent = restored.tab?.startsWith(`agent:`) ? restored.tab.slice(`agent:`.length) : null
@@ -469,6 +523,7 @@ export function useNewComposer({
     () =>
       newComposerState({
         tab: tabPick,
+        tabName,
         teams: teamFilter,
         issue: { title, teamId: issueTeamId, boardId: boardPick, statusId, priority, assigneeId: assignee.assigneeId, labelIds },
         picks: {
@@ -482,7 +537,7 @@ export function useNewComposer({
         expanded,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabPick, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded, uploadedKey, agentModel, preAgentId]
+    [tabPick, tabName, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded, uploadedKey, agentModel, preAgentId]
   )
   const stateJson = JSON.stringify(stateValue)
   // composer-draft.json: picks alone never keep a row. The state is written
@@ -505,6 +560,13 @@ export function useNewComposer({
     setDraftState(stateValue as unknown as Record<string, unknown>)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateJson, written, setDraftState])
+
+  // Once there is something to lose, the shown default IS the pick: an agent
+  // list that changes never moves a written draft (#EXP-2974).
+  useEffect(() => {
+    if (tabPick !== null || (seeking && !steeringOff) || !hasContent || !agentsReady) return
+    setTabPick((current) => current ?? tabs.selected)
+  }, [tabPick, seeking, steeringOff, hasContent, agentsReady, tabs.selected])
 
   // ── Clearing ──────────────────────────────────────────────────────────────
   const clearAll = () => {
@@ -591,7 +653,10 @@ export function useNewComposer({
     }
   }
 
+  // A target that is gone or not in yet: nothing goes anywhere.
+  const held = tabs.state !== `ready`
   const submit = async () => {
+    if (held) return
     if (target.kind === `issue`) {
       await createIssue()
       return
@@ -654,7 +719,7 @@ export function useNewComposer({
     hasContent,
     submit,
     busy: target.kind === `issue` ? creating : launch.busy,
-    blocked: target.kind === `issue` ? !canCreate : launch.blocked,
+    blocked: held || (target.kind === `issue` ? !canCreate : launch.blocked),
     discard,
     draftKey,
     wantsDevice: wantDevice && target.kind !== `device`,

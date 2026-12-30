@@ -2,13 +2,15 @@ import Foundation
 
 /// #EXP-2696: THE New composer (issues and chats behind the one New button).
 /// Pure and locked by `packages/domain-contract/fixtures/new-composer.json`
-/// (`tabsCases`, `bottomRowCases`, `teamFilterCases`, `teamLabelCases`, `teamFilterShownCases`,
+/// (`tabsCases`, `rowCases`, `bottomRowCases`, `teamFilterCases`, `teamLabelCases`, `teamFilterShownCases`,
 /// `dismissCases`, `contentCases`, `presentationCases`), a 1:1 port of the TS
 /// reference `src/new-composer.ts`; the fixture's `$comment` holds the rules.
 public enum NewComposer {
     /// Fixture `copy`.
     public enum Copy {
         public static let issue = "Issue"
+        public static let agent = "Agent"
+        public static let device = "Device"
         public static let createIssue = "Create issue"
         public static let create = "Create"
         public static let allTeams = "All teams"
@@ -25,6 +27,11 @@ public enum NewComposer {
         public static let descriptionPlaceholder = "Add description…"
         public static let agentPlaceholder = "Message {name}…"
         public static let devicePlaceholder = "What should we build on {device}?"
+        public static let unavailable = "{name} is not available."
+        public static let agentUnavailable = "This agent is not available."
+        public static let deviceUnavailable = "This device is not available."
+        public static let deviceOffline = "{name} is offline."
+        public static let deviceNoAgent = "No agent is signed in on {name}."
 
         public static func agentPlaceholder(_ name: String) -> String {
             agentPlaceholder.replacingOccurrences(of: "{name}", with: name)
@@ -39,6 +46,8 @@ public enum NewComposer {
     public enum TestIds {
         public static let root = "new-composer"
         public static let tabs = "new-composer-tabs"
+        public static let agentPlace = "new-composer-agents"
+        public static let devicePlace = "new-composer-devices"
         public static let more = "new-composer-more"
         public static let teamFilter = "new-composer-teams"
         public static let expand = "new-composer-expand"
@@ -90,7 +99,7 @@ public enum NewComposer {
         public let value: String
         public let kind: TabKind
         public let label: String
-        /// A divider stands before it (the first device the row shows).
+        /// A divider stands before it (the first device).
         public let separatorBefore: Bool
 
         public init(value: String, kind: TabKind, label: String, separatorBefore: Bool) {
@@ -104,13 +113,34 @@ public enum NewComposer {
         public var targetId: String? { NewComposer.targetId(value) }
     }
 
+    /// Whether the selected target can be sent to now.
+    public enum TargetState: String, Equatable, Sendable {
+        case ready
+        /// Its list is not in yet: Send is held, no notice.
+        case loading
+        /// Its list is in and it cannot be sent to: Send is held, `notice` shows.
+        case missing
+    }
+
     public struct Tabs: Equatable, Sendable {
-        /// In the row, in order.
-        public let visible: [Tab]
-        /// In the `···` menu, in order.
-        public let overflow: [Tab]
+        /// Every target, in order: Issue, the agents, the eligible devices.
+        public let tabs: [Tab]
         /// The selected tab's value (never empty).
         public let selected: String
+        /// The selected target: Send only while `ready`.
+        public let state: TargetState
+        /// `missing`: the line under the box.
+        public let notice: String?
+
+        public init(tabs: [Tab], selected: String, state: TargetState = .ready, notice: String? = nil) {
+            self.tabs = tabs
+            self.selected = selected
+            self.state = state
+            self.notice = notice
+        }
+
+        /// The selected tab.
+        public var current: Tab? { tabs.first { $0.value == selected } }
     }
 
     /// A device as the top row reads it.
@@ -148,41 +178,190 @@ public enum NewComposer {
         return id.isEmpty ? nil : id
     }
 
-    /// The top row for a viewer. `picked` = the last pick or the opener's
-    /// seed (nil/unknown = the default: the Assistant, else the first agent,
-    /// else Issue).
+    /// The targets for a viewer. `picked` = the last pick, the opener's seed
+    /// or the restored tab: it stays selected even when its target is gone
+    /// (#EXP-2974); only nothing picked (nil, malformed) = the default (the
+    /// Assistant, else the first agent, else Issue). `devices` = EVERY listed
+    /// device, only the online coding ones are targets; `pickedName` = the
+    /// picked target's last known name.
     public static func composerTabs<A: AgentRoleOrdered>(
-        agents: [A], me: String?, devices: [Device], picked: String?, formFactor: FormFactor
+        agents: [A], me: String?, devices: [Device], picked: String?, pickedName: String? = nil,
+        agentsLoaded: Bool = true, devicesLoaded: Bool = true
     ) -> Tabs {
-        let issue = Tab(value: issueValue, kind: .issue, label: Copy.issue, separatorBefore: false)
-        let agentTabs = AgentOrdering.orderedAgents(agents, me: me).map {
+        var agentTabs = AgentOrdering.orderedAgents(agents, me: me).map {
             Tab(value: agentValue($0.agentId), kind: .agent, label: $0.agentName, separatorBefore: false)
         }
-        let deviceTabs = devices.filter { $0.online && $0.coding }.enumerated().map { index, device in
-            Tab(value: deviceValue(device.id), kind: .device, label: device.name, separatorBefore: index == 0)
+        var deviceTabs = devices.filter { $0.online && $0.coding }.map {
+            Tab(value: deviceValue($0.id), kind: .device, label: $0.name, separatorBefore: false)
         }
-        let all = [issue] + agentTabs + deviceTabs
-        let fallback = all.first { $0.kind == .agent }?.value ?? issueValue
-        let selected = picked.flatMap { value in all.contains { $0.value == value } ? value : nil } ?? fallback
-        let limit = maxVisible(formFactor)
-        guard all.count > limit else { return Tabs(visible: all, overflow: [], selected: selected) }
-        var visible = Array(all.prefix(limit))
-        // The selected tab is never hidden: it takes the last visible place.
-        if !visible.contains(where: { $0.value == selected }), let pick = all.first(where: { $0.value == selected }) {
-            visible[limit - 1] = pick
+        var state = TargetState.ready
+        var notice: String?
+        let target = picked.flatMap { value in kind(value).map { (value: value, kind: $0) } }
+        if let target, target.kind != .issue, !(agentTabs + deviceTabs).contains(where: { $0.value == target.value }) {
+            let agent = target.kind == .agent
+            let listed = agent ? nil : devices.first { $0.id == targetId(target.value) }
+            let name = [listed?.name, pickedName].compactMap { $0 }.first { !$0.isEmpty }
+            let tab = Tab(
+                value: target.value, kind: target.kind, label: name ?? (agent ? Copy.agent : Copy.device), separatorBefore: false
+            )
+            if agent { agentTabs.append(tab) } else { deviceTabs.append(tab) }
+            state = (agent ? agentsLoaded : devicesLoaded) ? .missing : .loading
+            if state == .missing {
+                let template: String
+                if name == nil {
+                    template = agent ? Copy.agentUnavailable : Copy.deviceUnavailable
+                } else if let listed {
+                    template = listed.online ? Copy.deviceNoAgent : Copy.deviceOffline
+                } else {
+                    template = Copy.unavailable
+                }
+                notice = template.replacingOccurrences(of: "{name}", with: name ?? "")
+            }
         }
-        let shown = Set(visible.map(\.value))
-        // A divider only before the first device the row actually shows.
-        var seenDevice = false
-        let fixed = visible.map { tab -> Tab in
-            let first = tab.kind == .device && !seenDevice
-            if tab.kind == .device { seenDevice = true }
-            return Tab(value: tab.value, kind: tab.kind, label: tab.label, separatorBefore: first)
+        if let first = deviceTabs.first {
+            deviceTabs[0] = Tab(value: first.value, kind: first.kind, label: first.label, separatorBefore: true)
         }
-        let overflow = all.filter { !shown.contains($0.value) }.map {
-            Tab(value: $0.value, kind: $0.kind, label: $0.label, separatorBefore: false)
+        return Tabs(
+            tabs: [Tab(value: issueValue, kind: .issue, label: Copy.issue, separatorBefore: false)] + agentTabs + deviceTabs,
+            selected: target?.value ?? agentTabs.first?.value ?? issueValue,
+            state: state,
+            notice: notice
+        )
+    }
+
+    // MARK: - The top row (#EXP-2974)
+
+    /// One place of the top row.
+    public struct Place: Equatable, Sendable {
+        /// What it stands for; nil = the device picker while no device is picked.
+        public let value: String?
+        public let kind: TabKind
+        public let label: String
+        public let separatorBefore: Bool
+        /// The recipient: the selected look, and the tick in its menu.
+        public let selected: Bool
+        /// nil = a tab: a press selects `value`. Else a picker: a press only
+        /// opens the menu of these values.
+        public let menu: [String]?
+
+        public init(value: String?, kind: TabKind, label: String, separatorBefore: Bool, selected: Bool, menu: [String]?) {
+            self.value = value
+            self.kind = kind
+            self.label = label
+            self.separatorBefore = separatorBefore
+            self.selected = selected
+            self.menu = menu
         }
-        return Tabs(visible: fixed, overflow: overflow, selected: selected)
+    }
+
+    public struct Row: Equatable, Sendable {
+        /// The three fixed places instead of one tab per target.
+        public let grouped: Bool
+        public let places: [Place]
+    }
+
+    /// The top row over `composerTabs`. `fits` = every tab, at its natural
+    /// width, fits the row's room (unmeasured = true). `state` = the
+    /// selected target's: one that is not ready is no row of its menu.
+    /// Never changes `selected`.
+    public static func composerRow(
+        tabs: [Tab], selected: String, state: TargetState = .ready, formFactor: FormFactor, fits: Bool
+    ) -> Row {
+        if tabs.count <= 1 || (fits && tabs.count <= maxVisible(formFactor)) {
+            return Row(grouped: false, places: tabs.map {
+                Place(
+                    value: $0.value, kind: $0.kind, label: $0.label, separatorBefore: $0.separatorBefore,
+                    selected: $0.value == selected, menu: nil
+                )
+            })
+        }
+        let places = [TabKind.issue, .agent, .device].compactMap { kind -> Place? in
+            let own = tabs.filter { $0.kind == kind }
+            guard let first = own.first else { return nil }
+            let current = own.first { $0.value == selected }
+            // An unpicked device place names no machine; an agent place, the default.
+            let shown = current ?? (kind == .device ? nil : first)
+            return Place(
+                value: shown?.value,
+                kind: kind,
+                label: shown?.label ?? Copy.device,
+                separatorBefore: false,
+                selected: current != nil,
+                menu: kind == .issue ? nil : own.filter { $0 != current || state == .ready }.map(\.value)
+            )
+        }
+        return Row(grouped: true, places: places)
+    }
+
+    /// The two pickers' widths in a grouped row: they share `room`, each up
+    /// to half, one that needs less giving its rest to the other (a long
+    /// device name never pushes another place out). `natural` = their own
+    /// widths, in order; a lone picker may take the whole room.
+    public static func pickerWidths(natural: [Double], room: Double) -> [Double] {
+        guard natural.count == 2, natural[0] + natural[1] > room else { return natural.map { min($0, max(room, 0)) } }
+        let half = max(room, 0) / 2
+        if natural[0] <= half { return [natural[0], room - natural[0]] }
+        if natural[1] <= half { return [room - natural[1], natural[1]] }
+        return [half, half]
+    }
+
+    // MARK: - The pick (#EXP-2974)
+
+    /// The person's pick, kept whatever happens to its target: a press, an
+    /// opener's seed or a restored tab, with the target's last known name.
+    /// Holds the two rules only the fixture's `$comment` states (`follow`).
+    public struct Pick: Equatable, Sendable {
+        /// The picked tab; nil = the default shows.
+        public private(set) var value: String?
+        public private(set) var name: String?
+        /// A play button's subject that named no device: it runs on one, the
+        /// first the device list resolves to.
+        public private(set) var seeking: Bool
+
+        public init(_ value: String? = nil, name: String? = nil, seeking: Bool = false) {
+            self.value = value
+            self.name = value == nil ? nil : name
+            self.seeking = value == nil && seeking
+        }
+
+        /// A press or a restored tab.
+        public mutating func pick(_ value: String, name: String? = nil) {
+            self = Pick(value, name: name)
+        }
+
+        /// The targets as they stand. `seekedDevice` = the device a launch
+        /// without a named one runs on (nil = none known).
+        public func tabs<A: AgentRoleOrdered>(
+            agents: [A], me: String?, devices: [Device], seekedDevice: String?, agentsLoaded: Bool, devicesLoaded: Bool
+        ) -> Tabs {
+            let sought = seeking ? seekedDevice.map(NewComposer.deviceValue) : nil
+            let tabs = NewComposer.composerTabs(
+                agents: agents, me: me, devices: devices, picked: value ?? sought, pickedName: name,
+                agentsLoaded: agentsLoaded, devicesLoaded: devicesLoaded
+            )
+            // A play button's device is still on its way: nothing goes to the
+            // default. Without a device the default takes it, which needs the agents.
+            let found = devicesLoaded && (seekedDevice != nil || agentsLoaded)
+            guard seeking, !found else { return tabs }
+            return Tabs(tabs: tabs.tabs, selected: tabs.selected, state: .loading)
+        }
+
+        /// After any change of the lists or the draft: a play button's device
+        /// becomes the pick the moment it resolves; the shown default becomes
+        /// the pick once the draft has content and the lists are in; the
+        /// picked target's name is kept for when it is gone.
+        public mutating func follow(_ tabs: Tabs, agentsLoaded: Bool, hasContent: Bool) {
+            if value == nil {
+                if seeking {
+                    guard tabs.state != .loading else { return }
+                    seeking = false
+                    value = tabs.selected
+                } else if hasContent, agentsLoaded {
+                    value = tabs.selected
+                }
+            }
+            if value == tabs.selected, tabs.state == .ready, let label = tabs.current?.label { name = label }
+        }
     }
 
     // MARK: - Bottom row

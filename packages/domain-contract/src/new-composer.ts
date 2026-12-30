@@ -35,12 +35,24 @@ export interface ComposerTabsDevice {
 }
 
 export interface ComposerTabs {
-  /** In the row, in order. */
-  visible: ComposerTab[]
-  /** In the `···` menu, in order. */
-  overflow: ComposerTab[]
+  /** Every target, in order: Issue, the agents, the eligible devices. */
+  tabs: ComposerTab[]
   /** The selected tab's value (never empty). */
   selected: string
+  /** The selected target: Send only while `ready`. */
+  state: ComposerTargetState
+  /** `missing`: the line under the box. */
+  notice: string | null
+}
+
+/** `loading` = its list is not in yet; `missing` = it cannot be sent to now. */
+export type ComposerTargetState = `ready` | `loading` | `missing`
+
+/** A tab value's kind and id; null = malformed. */
+export function composerTarget(value: string | null | undefined): { kind: ComposerTabKind; id: string | null } | null {
+  if (value === `issue`) return { kind: `issue`, id: null }
+  const match = /^(agent|device):(.+)$/.exec(value ?? ``)
+  return match ? { kind: match[1] as ComposerTabKind, id: match[2]! } : null
 }
 
 /** The default tab: the Assistant, else the first agent, else Issue. */
@@ -48,46 +60,115 @@ function defaultTab(tabs: ComposerTab[]): string {
   return tabs.find((tab) => tab.kind === `agent`)?.value ?? `issue`
 }
 
-/** The top row for a viewer. `picked` = the last pick or the opener's seed
- *  (null/unknown = the default). */
+/** The targets for a viewer. `picked` = the last pick, the opener's seed or
+ *  the restored tab: it stays selected even when its target is gone; only
+ *  nothing picked (null, malformed) = the default. */
 export function composerTabs<T extends ComposerTabsAgent>(input: {
   agents: T[]
   me: string | null | undefined
+  /** Every listed device; only the online coding ones are targets. */
   devices: ComposerTabsDevice[]
   picked: string | null | undefined
-  formFactor: ComposerFormFactor
+  /** The picked target's last known name. */
+  pickedName?: string | null
+  /** Absent = true. */
+  agentsLoaded?: boolean
+  devicesLoaded?: boolean
 }): ComposerTabs {
-  const issue: ComposerTab = { value: `issue`, kind: `issue`, label: fixture.copy.issue, separatorBefore: false }
+  const { copy } = fixture
   const agents = orderedAgents(input.agents, input.me).map(
     (agent): ComposerTab => ({ value: `agent:${agent.id}`, kind: `agent`, label: agent.name, separatorBefore: false })
   )
   const devices = input.devices
     .filter((device) => device.online && device.coding)
-    .map((device, index): ComposerTab => ({
-      value: `device:${device.id}`,
-      kind: `device`,
-      label: device.name,
-      separatorBefore: index === 0,
-    }))
-  const all = [issue, ...agents, ...devices]
-  const selected = input.picked && all.some((tab) => tab.value === input.picked) ? input.picked : defaultTab(all)
-  const limit = fixture.tabs.maxVisible[input.formFactor]
-  if (all.length <= limit) return { visible: all, overflow: [], selected }
-  const visible = all.slice(0, limit)
-  // The selected tab is never hidden: it takes the last visible place.
-  if (!visible.some((tab) => tab.value === selected)) {
-    visible[limit - 1] = all.find((tab) => tab.value === selected)!
+    .map((device): ComposerTab => ({ value: `device:${device.id}`, kind: `device`, label: device.name, separatorBefore: false }))
+  const target = composerTarget(input.picked)
+  const own = target?.kind === `agent` ? agents : target?.kind === `device` ? devices : null
+  let state: ComposerTargetState = `ready`
+  let notice: string | null = null
+  if (target && own && !own.some((tab) => tab.value === input.picked)) {
+    const agent = target.kind === `agent`
+    const listed = agent ? undefined : input.devices.find((device) => device.id === target.id)
+    const name = listed?.name || input.pickedName || null
+    own.push({
+      value: input.picked!,
+      kind: target.kind,
+      label: name ?? (agent ? copy.agent : copy.device),
+      separatorBefore: false,
+    })
+    state = (agent ? input.agentsLoaded : input.devicesLoaded) === false ? `loading` : `missing`
+    if (state === `missing`) {
+      const template = !name
+        ? agent
+          ? copy.agentUnavailable
+          : copy.deviceUnavailable
+        : !listed
+          ? copy.unavailable
+          : listed.online
+            ? copy.deviceNoAgent
+            : copy.deviceOffline
+      notice = template.replace(`{name}`, () => name ?? ``)
+    }
   }
-  const shown = new Set(visible.map((tab) => tab.value))
-  // A divider only before the first device the row actually shows.
-  let seenDevice = false
-  const fixed = visible.map((tab) => {
-    const first = tab.kind === `device` && !seenDevice
-    if (tab.kind === `device`) seenDevice = true
-    return { ...tab, separatorBefore: first }
+  if (devices[0]) devices[0].separatorBefore = true
+  const tabs = [{ value: `issue`, kind: `issue`, label: copy.issue, separatorBefore: false } as ComposerTab, ...agents, ...devices]
+  return { tabs, selected: target ? input.picked! : defaultTab(tabs), state, notice }
+}
+
+/** One place of the top row (#EXP-2974). */
+export interface ComposerPlace {
+  /** What it stands for; null = the device picker while no device is picked. */
+  value: string | null
+  kind: ComposerTabKind
+  label: string
+  separatorBefore: boolean
+  /** The recipient: the selected look, and the tick in its menu. */
+  selected: boolean
+  /** null = a tab: a press selects `value`. Else a picker: a press only
+   *  opens the menu of these values. */
+  menu: string[] | null
+}
+
+export interface ComposerRow {
+  /** The three fixed places instead of one tab per target. */
+  grouped: boolean
+  places: ComposerPlace[]
+}
+
+/** The top row over `composerTabs`. `fits` = every tab, at its natural
+ *  width, fits the row's room (unmeasured = true). Never changes `selected`. */
+export function composerRow(input: {
+  tabs: ComposerTab[]
+  selected: string
+  /** `composerTabs`' state (absent = ready): a target that is not ready is
+   *  no row of its menu. */
+  state?: ComposerTargetState
+  formFactor: ComposerFormFactor
+  fits: boolean
+}): ComposerRow {
+  const { tabs, selected } = input
+  const flat = tabs.length <= 1 || (input.fits && tabs.length <= fixture.tabs.maxVisible[input.formFactor])
+  if (flat) {
+    return { grouped: false, places: tabs.map((tab) => ({ ...tab, selected: tab.value === selected, menu: null })) }
+  }
+  const places = ([`issue`, `agent`, `device`] as const).flatMap((kind): ComposerPlace[] => {
+    const own = tabs.filter((tab) => tab.kind === kind)
+    if (own.length === 0) return []
+    const current = own.find((tab) => tab.value === selected)
+    // An unpicked device place names no machine; an agent place, the default.
+    const shown = current ?? (kind === `device` ? undefined : own[0])
+    return [
+      {
+        value: shown?.value ?? null,
+        kind,
+        label: shown?.label ?? fixture.copy.device,
+        separatorBefore: false,
+        selected: current !== undefined,
+        menu: kind === `issue` ? null : own.filter((tab) => tab !== current || (input.state ?? `ready`) === `ready`).map((tab) => tab.value),
+      },
+    ]
   })
-  const overflow = all.filter((tab) => !shown.has(tab.value)).map((tab) => ({ ...tab, separatorBefore: false }))
-  return { visible: fixed, overflow, selected }
+  return { grouped: true, places }
 }
 
 export type ComposerFieldMode = `pick` | `read`

@@ -4,7 +4,7 @@ import XCTest
 /// hand only: skipped unless `EXP_E2E_SESSION` (a local stack's
 /// `EXP_UITEST_SESSION` JSON; pass it as TEST_RUNNER_EXP_E2E_SESSION) is set.
 /// New › Chat, then the device tab `EXP_E2E_PHONE` (default Alex's iPhone;
-/// in the row or under `···`), the bottom row (the Model alone), the `+`,
+/// a tab, or a row of the device picker's menu), the bottom row (the Model alone), the `+`,
 /// then the Model Select's rows; every step attached.
 final class PhoneComposerShotTests: XCTestCase {
     @MainActor
@@ -31,22 +31,22 @@ final class PhoneComposerShotTests: XCTestCase {
         sleep(2)
         attach(app, "composer-default")
 
-        // The phone's device tab: in the row, else under `···`.
+        // The phone's device tab, else its row in the device picker (#EXP-2974).
         let named = NSPredicate(format: "label CONTAINS %@", phone)
+        let place = any(app, "new-composer-devices")
         let tab = any(app, "new-composer-tabs").descendants(matching: .any).matching(named).firstMatch
-        if tab.waitForExistence(timeout: 20), tab.isHittable {
+        if !place.waitForExistence(timeout: 20) {
+            XCTAssertTrue(tab.waitForExistence(timeout: 20), "neither a device picker nor a tab for \(phone)")
             tab.tap()
         } else {
-            let more = any(app, "new-composer-more")
-            XCTAssertTrue(more.waitForExistence(timeout: 10), "no ···")
-            more.tap()
-            let item = app.buttons.matching(named).firstMatch
+            place.tap()
+            let item = app.descendants(matching: .any).matching(named).firstMatch
             if !item.waitForExistence(timeout: 10) {
                 attach(app, "tabs-no-phone")
-                XCTFail("neither the tabs nor ··· list \(phone)")
+                XCTFail("the device picker does not list \(phone)")
                 return
             }
-            attach(app, "more-menu")
+            attach(app, "device-menu")
             item.tap()
         }
         sleep(2)

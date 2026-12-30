@@ -140,6 +140,7 @@ describe(`the draft state (composer-draft.json \`state\`)`, () => {
   it(`round-trips through restoreComposerState`, () => {
     const state = newComposerState({
       tab: `agent:a1`,
+      tabName: `Builder`,
       teams: [`t2`],
       issue: { title: `Fix the dot`, teamId: `t2`, boardId: `b1`, statusId: `s1`, priority: `high`, assigneeId: null, labelIds: [`l1`] },
       picks: { deviceId: `d1`, model: `opus` },
@@ -147,13 +148,13 @@ describe(`the draft state (composer-draft.json \`state\`)`, () => {
       expanded: true,
     })
     const restored = restoreComposerState(JSON.parse(JSON.stringify(state)), {
-      tabs: [`issue`, `agent:a1`],
       teamIds: [`t1`, `t2`],
       deviceIds: [`d1`],
       repositoryIds: [],
     })
     expect(restored).toEqual({
       tab: `agent:a1`,
+      tabName: `Builder`,
       teams: [`t2`],
       issue: { title: `Fix the dot`, teamId: `t2`, boardId: `b1`, status: `s1`, priority: 2, assigneeId: null, labelIds: [`l1`] },
       picks: { deviceId: `d1`, model: `opus` },

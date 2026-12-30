@@ -117,6 +117,7 @@ export function useLaunchOptions({
   open,
   devices,
   initialDeviceId,
+  onlyDeviceId = null,
   teamId,
   mcpServers = null,
   skills = null,
@@ -126,6 +127,10 @@ export function useLaunchOptions({
   devices: SteerDevice[]
   /** Device to pre-select on open — wins over the first candidate. */
   initialDeviceId?: string
+  /** #EXP-2974: the ONE device this surface may start on (the New composer's
+   * device tab): while it is no candidate there is NO device, never the
+   * default or another one. */
+  onlyDeviceId?: string | null
   /** EXP-792: keys the persisted MCP pick; absent = no pick is ever seeded
    * or saved (a surface with no server list). */
   teamId?: string
@@ -200,6 +205,7 @@ export function useLaunchOptions({
   const deviceId = resolveLaunchDeviceId(devices, {
     requested: requestedDeviceId,
     picked: pickedDeviceId,
+    only: onlyDeviceId,
   })
   const device = devices.find((candidate) => candidate.deviceId === deviceId)
   const setDeviceId = (next: string) => {

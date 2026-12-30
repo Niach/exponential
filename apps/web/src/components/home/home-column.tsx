@@ -141,7 +141,6 @@ export function ComposerPane({
     seed,
     onSeedConsumed,
     seedTeam: home?.seedTeam ?? null,
-    formFactor: formFactorOf(isMobile),
   })
   // #EXP-2027: `@` lists the roster of the team the send lands in.
   const { users } = useTeamUsers(model.launch.teamId)
