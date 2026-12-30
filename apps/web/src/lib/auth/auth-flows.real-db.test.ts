@@ -416,7 +416,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     const consentUrl = await toConsent(jar, CIMD_CLIENT, challenge)
     const headers = new Headers({ cookie: jar.header, origin: BASE })
     const caller = mcpGrantsRouter.createCaller({ session: await auth.api.getSession({ headers }), db, request: new Request(BASE, { headers }) } as never)
-    expect((await caller.consentInfo({ clientId: CIMD_CLIENT })).name).toBe(`Claude Code (client.example)`)
+    expect(await caller.consentInfo({ clientId: CIMD_CLIENT, redirectUri: consentUrl.searchParams.get(`redirect_uri`)! })).toMatchObject({
+      name: `Claude Code`,
+      host: `client.example`,
+      answersTo: `an app on this device`,
+    })
     const callback = await consentAs(jar, consentUrl, CIMD_CLIENT)
     // The loopback callback keeps the port of THIS run (RFC 8252).
     expect(callback.origin + callback.pathname).toBe(REDIRECT)

@@ -17,6 +17,7 @@ import {
   type ScopeSelection,
 } from "@exp/ui"
 import { pageTitle } from "@/lib/page-title"
+import { ClientIdentity, type ConsentClient } from "@/components/mcp/client-identity"
 import { AppsConsent } from "@/components/mcp/apps-consent"
 import { isAppsResource } from "@/lib/auth/mcp-resource"
 
@@ -66,7 +67,9 @@ function ConsentPage() {
   // the parsed search.
   const [oauthQuery] = useState(() => (search.sig ? window.location.search.replace(/^\?/, ``) : ``))
 
-  const [clientName, setClientName] = useState<string | null>(null)
+  const redirectUri = typeof search.redirect_uri === `string` ? search.redirect_uri : undefined
+  const [client, setClient] = useState<ConsentClient | null>(null)
+  const clientName = client?.name ?? null
   const [tree, setTree] = useState<Array<ScopePickerTeam> | null>(null)
   // A failed load draws the picker's empty state (+ a toast with Retry);
   // Allow stays off until the request loads.
@@ -90,12 +93,12 @@ function ConsentPage() {
     if (!clientId) return
     let cancelled = false
     Promise.all([
-      trpc.mcpGrants.consentInfo.query({ clientId }),
+      trpc.mcpGrants.consentInfo.query({ clientId, redirectUri }),
       resource === `apps` ? Promise.resolve({ teams: [] }) : trpc.mcpGrants.scopeTree.query(),
     ])
       .then(([info, scopes]) => {
         if (cancelled) return
-        setClientName(info.name)
+        setClient(info)
         setTree(scopes.teams)
       })
       .catch((e: unknown) => {
@@ -108,7 +111,7 @@ function ConsentPage() {
     return () => {
       cancelled = true
     }
-  }, [clientId, loadAttempt, resource])
+  }, [clientId, redirectUri, loadAttempt, resource])
 
   const hasSelection = hasScopeSelection(selection)
 
@@ -157,6 +160,7 @@ function ConsentPage() {
         description={`Choose which apps ${clientName ?? `this MCP client`} can use on your behalf.`}
         footer={null}
       >
+        {client && <ClientIdentity client={client} className="mb-4" />}
         <AppsConsent clientId={clientId} clientName={clientName} oauthQuery={oauthQuery} />
       </AuthFormShell>
     )
@@ -172,6 +176,7 @@ function ConsentPage() {
         <SkeletonRows rowHeight={32} className="rounded-md border" />
       ) : (
         <div className="space-y-4">
+          {client && <ClientIdentity client={client} />}
           <ScopePicker
             tree={tree ?? []}
             value={selection}
