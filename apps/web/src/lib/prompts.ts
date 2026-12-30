@@ -256,6 +256,9 @@ export const deleteAccountPrompt = (server?: string) => {
     : copyOf(entry, entry.title, entry.body)
 }
 
+/** The body's last two sentences, an item of web's list. */
+export const DELETE_ACCOUNT_CHATS = P[`delete-account`].body.slice(P[`delete-account`].body.indexOf(`Any chats`))
+
 export const removeServerPrompt = (server: string) =>
   copyOf(P[`remove-server`], P[`remove-server`].title, P[`remove-server`].body, {
     server,

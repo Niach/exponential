@@ -470,7 +470,7 @@ pub const DELETE_ACCOUNT: Spec = Spec {
         ("titleOnServer", "Delete your account on {server}?"),
         (
             "body",
-            "Teams where nobody else has joined are deleted with all their issues. In shared teams your issues stay and your comments are deleted.",
+            "Teams where nobody else has joined are deleted with all their issues. In shared teams your issues stay and your comments are deleted. Any chats you started on a teammate's shared computer will belong to that teammate. You can delete them first, except chats with an agent.",
         ),
     ],
     params: &["server"],

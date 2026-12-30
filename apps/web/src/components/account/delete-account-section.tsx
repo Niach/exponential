@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { deleteAccountPrompt, promptActions } from "@/lib/prompts"
+import { DELETE_ACCOUNT_CHATS, deleteAccountPrompt, promptActions } from "@/lib/prompts"
 import { authClient } from "@/lib/auth/client"
 import { useSession } from "@/hooks/use-session"
 import {
@@ -100,6 +100,7 @@ export function DeleteAccountSection() {
               comments are deleted and mentions of your email address are
               anonymized.
             </li>
+            <li>{DELETE_ACCOUNT_CHATS}</li>
           </ul>
         }
         actions={promptActions(deleteCopy, {

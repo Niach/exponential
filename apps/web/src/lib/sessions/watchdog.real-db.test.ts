@@ -26,6 +26,12 @@ const relay = vi.hoisted(() => ({
 // hand-out is long stale by the real clock, so it moved the jobs of the CI
 // suites beside this one.
 vi.mock(`@/lib/ci/runs`, async (importOriginal) => ({ ...(await importOriginal<object>()), ciTick: async () => 0 }))
+// The cloud pass is the whole fleet's: it queued commands for the hosts of the
+// cloud suites that run beside this one, and their hubs never saw them.
+vi.mock(`@/lib/cloud/scheduler`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/cloud/scheduler")>()),
+  cloudTick: async () => ({ commands: 0, patched: 0, lostHosts: 0, fleetRam: 0 }),
+}))
 vi.mock(`@/lib/pull-requests`, () => ({ syncPullRequestBodies: async () => {} }))
 vi.mock(`@/lib/integrations/notifications`, () => ({
   notifySessionAsk: async () => {},
