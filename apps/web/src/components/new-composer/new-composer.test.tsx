@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/new-composer.json"
 import { composerBottomRow, composerTabs, type ComposerPresentation } from "@exp/domain-contract/new-composer"
@@ -47,6 +48,22 @@ vi.mock(`@/components/genui-tabs`, () => ({
     </div>
   ),
 }))
+// THE genUI Select, as plain rows under its trigger.
+vi.mock(`@/components/genui-select`, () => {
+  const GenuiSelect = ({ trigger, props, onChange, disabled }: { trigger?: ReactNode; props: { title: string; value: string; options: { value: string; label: string }[] }; onChange: (v: string) => void; disabled?: boolean }) => (
+    <div>
+      {trigger}
+      <ul data-testid={`menu-${props.title}`} data-disabled={disabled || undefined}>
+        {props.options.map((option) => (
+          <li key={option.value} role="option" aria-selected={option.value === props.value} onClick={() => onChange(option.value)}>
+            {option.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+  return { GenuiSelect, GenuiSelectAt: GenuiSelect }
+})
 vi.mock(`@/components/new-composer/new-composer-fields`, () => ({
   NewComposerFields: ({ model }: { model: NewComposerModel }) => (
     <div data-testid="fields">{model.bottomRow.fields.map((field) => `${field.id}:${field.mode}`).join(` `)}</div>
@@ -82,14 +99,15 @@ const agents = [
   { id: `a1`, name: `Builder`, role: null, sortOrder: 1, ownerId: `u2`, icon: null, color: null },
 ]
 
-function fakeModel(selected: string | null, overrides: Partial<NewComposerModel> = {}, text = ``): NewComposerModel {
-  const tabs = composerTabs({
-    agents,
-    me: `u1`,
-    devices: [{ id: `d1`, name: `niach-mint`, online: true, coding: true }],
-    picked: selected,
-    formFactor: `wide`,
-  })
+const mint = { id: `d1`, name: `niach-mint`, online: true, coding: true }
+
+function fakeModel(
+  selected: string | null,
+  overrides: Partial<NewComposerModel> = {},
+  text = ``,
+  targets: Partial<Parameters<typeof composerTabs>[0]> = {}
+): NewComposerModel {
+  const tabs = composerTabs({ agents, me: `u1`, devices: [mint], picked: selected, ...targets })
   const kind = tabs.selected === `issue` ? `issue` : tabs.selected.startsWith(`agent:`) ? `agent` : `device`
   const launch = {
     teamId: `t1`,
@@ -172,6 +190,57 @@ describe(`NewComposer (new-composer.json)`, () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual([`Issue`, `Assistant`, `Builder`, `niach-mint`])
     expect(tabs[3]!.getAttribute(`data-separator`)).toBe(`true`)
     expect(screen.getByRole(`tab`, { name: `Assistant` }).getAttribute(`aria-selected`)).toBe(`true`)
+  })
+
+  // new-composer.json #EXP-2974 (`rowCases`): the grouped row.
+  const crowd = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, name: `Agent ${i}`, role: null, sortOrder: 2 + i, ownerId: `u2`, icon: null, color: null }))
+  const menu = (title: string) => within(screen.getByTestId(`menu-${title}`))
+
+  it(`too many tabs: Issue, the agent and the device picker; a pick in a menu selects, a press on a picker does not`, () => {
+    const model = fakeModel(`agent:c3`, {}, ``, { agents: [...agents, ...crowd] })
+    renderComposer(model)
+    expect(screen.queryAllByRole(`tab`)).toHaveLength(0)
+    const row = screen.getByTestId(fixture.testIds.tabs)
+    expect(within(row).getAllByRole(`button`).map((place) => [place.textContent, place.getAttribute(`aria-pressed`)])).toEqual([
+      [`Issue`, `false`],
+      [`Agent 3`, `true`],
+      [`Device`, `false`],
+    ])
+    fireEvent.click(screen.getByTestId(fixture.testIds.agentPlace))
+    fireEvent.click(screen.getByTestId(fixture.testIds.devicePlace))
+    expect(model.selectTab).not.toHaveBeenCalled()
+    // The tick is the recipient's; nothing is ticked where it is not.
+    expect(menu(`Agent`).getAllByRole(`option`, { selected: true }).map((o) => o.textContent)).toEqual([`Agent 3`])
+    expect(menu(`Device`).queryAllByRole(`option`, { selected: true })).toEqual([])
+    fireEvent.click(menu(`Device`).getByText(`niach-mint`))
+    expect(model.selectTab).toHaveBeenLastCalledWith(`device:d1`)
+    fireEvent.click(within(row).getByText(`Issue`))
+    expect(model.selectTab).toHaveBeenLastCalledWith(`issue`)
+  })
+
+  it(`the crowded row's ··· holds only Discard draft`, () => {
+    renderComposer(fakeModel(null, {}, `x`, { agents: [...agents, ...crowd] }))
+    act(() => {
+      fireEvent.pointerDown(screen.getByTestId(fixture.testIds.more), { button: 0, ctrlKey: false, pointerType: `mouse` })
+    })
+    expect(screen.getAllByRole(`menuitem`).map((item) => item.textContent)).toEqual([fixture.copy.discard])
+  })
+
+  it(`a picked device that went offline: still lit and named, the notice, Send held, the text kept`, () => {
+    const model = fakeModel(`device:d1`, { blocked: true }, `keep me`, { devices: [{ ...mint, online: false }] })
+    renderComposer(model)
+    expect(screen.getByRole(`tab`, { name: `niach-mint` }).getAttribute(`aria-selected`)).toBe(`true`)
+    expect(screen.getByTestId(`new-composer-notice`).textContent).toBe(`niach-mint is offline.`)
+    expect((screen.getByTestId(fixture.testIds.action) as HTMLButtonElement).disabled).toBe(true)
+    const field = screen.getByTestId(fixture.testIds.field) as HTMLTextAreaElement
+    expect(field.value).toBe(`keep me`)
+    fireEvent.keyDown(field, { key: `Enter` })
+    expect(model.submit).not.toHaveBeenCalled()
+  })
+
+  it(`still loading: no notice`, () => {
+    renderComposer(fakeModel(`device:d1`, { blocked: true }, ``, { devices: [], devicesLoaded: false }))
+    expect(screen.queryByTestId(`new-composer-notice`)).toBeNull()
   })
 
   it(`a tab press selects it`, () => {

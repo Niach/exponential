@@ -360,18 +360,24 @@ impl Display {
         let screen = self.screens.get_mut(arc).filter(|s| s.shown)?;
         match screen.micro.tap(surface, frame, el) {
             Tap::Stale => None,
-            Tap::Fired(events) => {
-                let failed = events.iter().find_map(|e| match e {
-                    OutEvent::ActionFailed { message, .. } => Some(message),
-                    _ => None,
-                });
-                if let Some(why) = failed {
-                    log::warn!("arc: a tap's action did not start: {why}");
-                    return None;
-                }
-                Some(events)
-            }
+            Tap::Fired(events) => started(events),
         }
+    }
+
+    /// The orange key on an app's screen (#AOS-5): presses its first button
+    /// that calls a function starting with `prefix`. `None` = it has none.
+    pub fn press_call(&mut self, arc: &[u8; 32], prefix: &str) -> Option<Vec<OutEvent>> {
+        let surface = self.screens.get_mut(arc).filter(|s| s.shown)?.micro.surface_mut();
+        let calls = |action: serde_json::Value| {
+            action["action"]["functionCall"]["@call"]
+                .as_str()
+                .is_some_and(|f| f.starts_with(prefix))
+        };
+        let node = surface
+            .nodes()
+            .into_iter()
+            .find(|n| surface.press_action(n.index).is_some_and(calls))?;
+        started(surface.event(node.index, "press", None))
     }
 
     /// What a tap changed on the screen.
@@ -486,6 +492,19 @@ impl Display {
     }
 }
 
+/// What a press did; `None` = its action could not start.
+fn started(events: Vec<OutEvent>) -> Option<Vec<OutEvent>> {
+    let failed = events.iter().find_map(|e| match e {
+        OutEvent::ActionFailed { message, .. } => Some(message),
+        _ => None,
+    });
+    if let Some(why) = failed {
+        log::warn!("arc: a tap's action did not start: {why}");
+        return None;
+    }
+    Some(events)
+}
+
 /// Where the ARCs' state is kept, beside the surface's file.
 fn kept_file(surface: &Path) -> PathBuf {
     surface.with_file_name("surface-arcs.json")
@@ -554,6 +573,35 @@ fn escape(key: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// #AOS-5: the orange key presses the first button that runs an action
+    /// and isn't off; an item of a template list has its own data.
+    #[test]
+    fn the_key_presses_the_first_button_that_runs_an_action() {
+        let call = |name: &str| json!({ "press": { "functionCall": { "@call": name, "args": { "id": { "@path": "id" } } } } });
+        let surface = arc_core::a2ui::surface_from_messages(&[json!({ "version": "1.0", "createSurface": {
+            "surfaceId": "app",
+            "components": [
+                { "id": "root", "component": "Stack", "children": ["other", "off", "rows"] },
+                { "id": "other", "component": "Button", "label": "Other", "on": { "press": { "event": { "name": "x" } } } },
+                { "id": "off", "component": "Button", "label": "Off", "disabled": true, "on": call("actions_off") },
+                { "id": "rows", "component": "Stack", "children": { "componentId": "row", "path": "/rows", "key": "id" } },
+                { "id": "row", "component": "Button", "size": "sm", "label": { "@path": "name" }, "on": call("actions_done") }
+            ],
+            "dataModel": { "rows": [{ "id": "a", "name": "First" }, { "id": "b", "name": "Second" }] }
+        } })])
+        .unwrap()
+        .unwrap();
+        let arc = [1; 32];
+        let mut d = Display::new(None);
+        d.show(surface, &[arc]).unwrap();
+        let events = d.press_call(&arc, "actions_").unwrap();
+        assert!(
+            matches!(&events[..], [OutEvent::FunctionCall { name, args, .. }] if name == "actions_done" && args["id"] == "a"),
+            "{events:?}"
+        );
+        assert!(d.press_call(&arc, "records_").is_none());
+    }
 
     pub(crate) fn sample() -> Surface {
         serde_json::from_value(json!({

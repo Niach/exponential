@@ -1088,6 +1088,13 @@ pub(crate) fn dev_composer_menu_design() -> bool {
     *DESIGN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("design"))
 }
 
+/// #EXP-2974 — `EXP_DEV_COMPOSER_MENU=agents`: Home's New composer groups its
+/// targets and opens the agent picker (`new-composer-agents`). Read once.
+pub(crate) fn dev_composer_menu_agents() -> bool {
+    static AGENTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AGENTS.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("agents"))
+}
+
 /// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer
 /// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` and
 /// `new-composer-teams` captures: #EXP-2696 the New composer's team filter

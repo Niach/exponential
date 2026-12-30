@@ -348,15 +348,16 @@ fi
 # 2026-12-18 (session-env.sh): every job starts without the person's display,
 # session bus, audio and eDE variables, with a private XDG_RUNTIME_DIR on
 # Linux; set here, inside the systemd-run below (it needs the bus itself).
+# EXP_LANE names the lane: apps/web/vitest.config.ts asks for it (#EXP-2979).
 se_unset=
 for n in $(session_env_names | sort -u); do se_unset="$se_unset -u $n"; done
 se_run=$(session_env_runtime_dir) || { echo "lane.sh: no private XDG_RUNTIME_DIR for the job" >&2; exit 1; }
 if [ -n "$se_run" ]; then
   # shellcheck disable=SC2086
-  set -- env $se_unset XDG_RUNTIME_DIR="$se_run" "$@"
+  set -- env $se_unset XDG_RUNTIME_DIR="$se_run" EXP_LANE="$lane" "$@"
 else
   # shellcheck disable=SC2086
-  set -- env -u XDG_RUNTIME_DIR $se_unset "$@"
+  set -- env -u XDG_RUNTIME_DIR $se_unset EXP_LANE="$lane" "$@"
 fi
 # #EXP-2510: a caller inside a session's run (its cgroup is a run scope,
 # `…/expbg.slice/run-exp-<session>-….scope`) keeps the job in that scope: a

@@ -192,6 +192,8 @@ pub const IMAGE_ACTIONS_COPIED: &str = "Image copied";
 pub const IMAGE_ACTIONS_COPY_FAILED: &str = "Couldn't copy image";
 pub const IMAGE_ACTIONS_SHARE_FAILED: &str = "Couldn't share image";
 pub const IMAGE_ACTIONS_LINK_HOST: &str = "Image: {host}";
+pub const IMAGE_ACTIONS_UNAVAILABLE: &str = "Image unavailable";
+pub const IMAGE_ACTIONS_UNAVAILABLE_NAMED: &str = "Image unavailable: {name}";
 
 pub const ISSUE_STATUS_CATEGORY_BACKLOG: &str = "backlog";
 pub const ISSUE_STATUS_CATEGORY_UNSTARTED: &str = "unstarted";

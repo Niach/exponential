@@ -1,11 +1,12 @@
 import { and, eq } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
+import { addOAuthServerContext, APIError, createAuthMiddleware } from "better-auth/api"
 import type { BetterAuthPlugin } from "better-auth"
 import { accounts, apikeys, passkeys, users } from "@/db/auth-schema"
 import type { db as Database } from "@/db/connection"
 import { db } from "@/db/connection"
 import { buildAuthConfig, type AuthConfig } from "@/lib/auth/config"
+import { endResetLinks, isFreshSignIn, needsFreshSignIn, notFreshError, signInOfHook, STARTED_WITH, startedFlow, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import {
   API_KEY_IDENTITY_CODE,
   API_KEY_IDENTITY_MESSAGE,
@@ -364,8 +365,8 @@ const IDENTITY_PATHS = new Set([
 // `getSessionFromCtx` only) turn a key into a full CLI session token. No
 // client calls any of them with a key: every key operation rides tRPC
 // `users.*` and a device code is approved from the browser page
-// (`/auth/device`), so a key credential is refused outright while cookie and
-// bearer-SESSION requests pass untouched. `/api-key/verify` and
+// (`/auth/device`), so a key credential is refused outright; the
+// `/api-key/*` routes are off for everyone (`API_KEY_PATHS`). `/api-key/verify` and
 // `/api-key/delete-all-expired` have no HTTP path (server-only endpoints).
 // The list is EXACT and asserted by tests: a new plugin route is a decision.
 export const API_KEY_MANAGEMENT_PATHS = [
@@ -379,13 +380,19 @@ export const API_KEY_MANAGEMENT_PATHS = [
 ] as const
 const API_KEY_MANAGEMENT_PATH_SET: ReadonlySet<string> = new Set(API_KEY_MANAGEMENT_PATHS)
 
+/** Keys are made and listed over tRPC (`users.*`), which ties them to their
+ *  sign-in and keeps their scope; over HTTP these are not there. The server's
+ *  own `auth.api.createApiKey` keeps working. */
+export const API_KEY_PATHS = [`/api-key/create`, `/api-key/get`, `/api-key/list`, `/api-key/update`, `/api-key/delete`]
+
 // Better Auth endpoints that hand a linked provider's tokens to the caller.
 // SLOP-7 keeps the member's GitHub App user token (Contents write on every
 // installed repo) on the `accounts` row, and the api-key plugin mocks a
 // session for every endpoint, so an `expu_` key could read it over HTTP. No
 // client calls them; `disabledPaths` 404s the HTTP route while the server-side
 // `auth.api.getAccessToken` (lib/integrations/github-user.ts) keeps working.
-export const DISABLED_AUTH_PATHS = [`/get-access-token`, `/refresh-token`]
+// No client calls `/list-sessions`.
+export const DISABLED_AUTH_PATHS = [`/get-access-token`, `/refresh-token`, `/list-sessions`, ...API_KEY_PATHS]
 
 export const PROVIDER_LOGIN_DISABLED_CODE = `PROVIDER_LOGIN_DISABLED`
 
@@ -399,6 +406,13 @@ export function isRefusedSocialSignIn(
 ): boolean {
   const provider = (body as { provider?: unknown } | null | undefined)?.provider
   return provider === `github` && !config.githubLoginEnabled
+}
+
+function providerLoginDisabled(): APIError {
+  return new APIError(`FORBIDDEN`, {
+    code: PROVIDER_LOGIN_DISABLED_CODE,
+    message: `Sign-in with GitHub is not enabled on this instance.`,
+  })
 }
 
 /** Pure: is `path` an identity-changing endpoint (`/passkey/*` included)?
@@ -463,7 +477,8 @@ export const API_KEY_PREFIX_MESSAGE = `API keys get their prefix from the server
 /** Better Auth flavour: the same rules in front of the endpoints a direct
  *  API caller could still reach (the clients go through tRPC): no GitHub
  *  sign-in while that login is off, no API key outside its
- *  allowed paths (#EXP-2864), the placeholder refusal on a
+ *  allowed paths (#EXP-2864), a fresh sign-in where a way in is added or
+ *  changed (lib/auth/fresh-sign-in.ts), the placeholder refusal on a
  *  requested email change, and the last-way-in rule on the two removals.
  *  Registered as a plugin so it composes with the config-level
  *  `hooks.before`. */
@@ -511,11 +526,29 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
           matcher: (ctx) => ctx.path === `/sign-in/social`,
           handler: createAuthMiddleware(async (ctx) => {
             if (isRefusedSocialSignIn(ctx.body, buildAuthConfig())) {
-              throw new APIError(`FORBIDDEN`, {
-                code: PROVIDER_LOGIN_DISABLED_CODE,
-                message: `Sign-in with GitHub is not enabled on this instance.`,
-              })
+              throw providerLoginDisabled()
             }
+          }),
+        },
+        {
+          matcher: (ctx) => ctx.path === `/sign-in/social` || ctx.path === `/link-social`,
+          handler: createAuthMiddleware(async (ctx) => {
+            await addOAuthServerContext({ [STARTED_WITH]: (ctx.body as { provider?: unknown } | undefined)?.provider })
+          }),
+        },
+        {
+          // A flow ends at the provider it was started with, under its rules.
+          matcher: (ctx) => ctx.path === `/callback/:id`,
+          handler: createAuthMiddleware(async (ctx) => {
+            const provider = (ctx.params as { id?: unknown } | undefined)?.id
+            const { state } = (ctx.query ?? {}) as { state?: unknown }
+            const flow = await startedFlow(ctx.context as unknown as SignInStore, state)
+            if (!flow) return
+            if (flow.provider !== provider) {
+              const errorURL = ctx.context.options.onAPIError?.errorURL ?? `${ctx.context.baseURL}/error`
+              throw ctx.redirect(`${errorURL}?error=state_mismatch`)
+            }
+            if (!flow.link && isRefusedSocialSignIn({ provider }, buildAuthConfig())) throw providerLoginDisabled()
           }),
         },
         {
@@ -527,13 +560,24 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
                 message: API_KEY_IDENTITY_MESSAGE,
               })
             }
-            const session = await getSessionFromCtx(ctx)
-            // No session: the endpoint's own middleware answers 401.
-            if (!session?.user) return
+            const session = await signInOfHook(ctx)
+            const needsFresh = needsFreshSignIn(ctx.path, ctx.body, buildAuthConfig())
+            // No session: the endpoint's own middleware answers 401. Where a
+            // fresh one is needed that is answered here.
+            if (!session?.user) {
+              if (needsFresh) throw new APIError(`UNAUTHORIZED`, { code: `UNAUTHORIZED`, message: `Unauthorized` })
+              return
+            }
             // Belt and braces: a session whose id IS an api-key row (the
             // plugin's mock) is a key request whatever header carried it.
             if (session.session?.id && (await isApiKeyRowId(db, session.session.id))) {
               refuse()
+            }
+            if (
+              needsFresh &&
+              !(await isFreshSignIn(ctx.context as unknown as SignInStore, session.session.id))
+            ) {
+              throw notFreshError()
             }
             if (ctx.path === `/email-otp/request-email-change`) {
               // A placeholder member (EXP-630) holds the address without an
@@ -572,6 +616,16 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
                 message: LAST_SIGN_IN_METHOD_MESSAGE,
               })
             }
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (ctx) => ctx.path === `/email-otp/change-email`,
+          handler: createAuthMiddleware(async (ctx) => {
+            const userId = ctx.context.session?.user.id
+            if (!userId || ctx.context.returned instanceof APIError) return
+            await endResetLinks(ctx.context as unknown as SignInStore, userId)
           }),
         },
       ],

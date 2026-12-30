@@ -40,6 +40,14 @@ export function useAllAgentRows(): SyncedAgent[] {
   return useMemo(() => (data ?? []) as SyncedAgent[], [data])
 }
 
+/** #EXP-2974: the agent and team lists are in, so an agent that is not
+ *  listed is gone, not on its way. */
+export function useAgentsReady(): boolean {
+  const agents = useLiveQuery((query) => query.from({ agents: agentCollection }))
+  const teams = useLiveQuery((query) => query.from({ teams: teamCollection }))
+  return Boolean(agents.isReady && teams.isReady)
+}
+
 /** #EXP-1714 (agent-settings.json `assistant.teamAgentsCases`): the agents
  *  `teamIds` list: each team's own rows plus the viewer's global Assistant
  *  (its team is none of the synced teams: a personal team never syncs). */

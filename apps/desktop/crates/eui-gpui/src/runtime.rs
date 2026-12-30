@@ -1737,6 +1737,10 @@ impl HostPlugin for HostAdapter {
         self.base.image_source(src, alt)
     }
 
+    fn image_failed(&self, src: &str, alt: &str) -> Option<crate::host::ImageFailed> {
+        self.base.image_failed(src, alt)
+    }
+
     fn has_image_menu(&self, cx: &App) -> bool {
         self.base.has_image_menu(cx)
     }

@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
+import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
@@ -38,7 +40,9 @@ import {
 } from "@/lib/auth/config"
 import { androidPasskeyOrigins, parseFingerprints } from "@/lib/app-links"
 import { logSignInEvent } from "./sign-in-log"
+import { startOf, withAccessEnds } from "./access-ends"
 import { stepUpPlugin } from "./step-up"
+import { resetLinkStands } from "./reset-link"
 import {
   recordEmailDelivery,
   sendEmailChangeCodeEmail,
@@ -198,13 +202,15 @@ export const auth = betterAuth({
   // #EXP-1491: the `accounts` tokens are sealed by the eMCP vault at the
   // adapter (lib/emcp/account-vault.ts); better-auth reads plaintext.
   database: withAuthDbFailureSignal(
-    withAccountTokenVault(
-      withRefreshFamilies(
-        drizzleAdapter(db, {
-          provider: `pg`,
-          usePlural: true,
-          schema,
-        })
+    withAccessEnds(db, (on) =>
+      withAccountTokenVault(
+        withRefreshFamilies(
+          drizzleAdapter(on, {
+            provider: `pg`,
+            usePlural: true,
+            schema,
+          })
+        )
       )
     )
   ),
@@ -223,7 +229,9 @@ export const auth = betterAuth({
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: async ({ user, url }) => {
+    onPasswordReset: async ({ user }) => endAccessNow(db, user.id),
+    sendResetPassword: async ({ user, url, token }) => {
+      if (!(await resetLinkStands(user, token))) return
       const result = await sendPasswordResetEmail({ to: user.email, url })
       await recordEmailDelivery({
         userId: user.id,
@@ -272,6 +280,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 60,
     updateAge: 60 * 60 * 24,
+    freshAge: FRESH_SIGN_IN_SECONDS,
     cookieCache: {
       enabled: true,
       maxAge: 60 * 5,
@@ -439,7 +448,8 @@ export const auth = betterAuth({
     // ordinary accounts.
     account: {
       create: {
-        after: async (account) => {
+        after: async (account, ctx) => {
+          await assertLinkStands(db, account, ctx)
           if (!account.idToken) return
           try {
             await adoptProviderProfile(
@@ -456,7 +466,9 @@ export const auth = betterAuth({
     session: {
       create: {
         after: async (session, ctx) => {
+          await assertSignInStands(db, session, startOf(ctx))
           if (ctx?.path === `/device/token`) {
+            await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
           }
           try {
@@ -634,8 +646,7 @@ export const auth = betterAuth({
             // EXP-1126: the primary email is changeable — a code mailed to
             // the NEW address (`/email-otp/request-email-change` then
             // `/email-otp/change-email`) proves the mailbox and swaps it,
-            // verified. The current address is not re-proven (the session
-            // is the proof of ownership here).
+            // verified. Both ask for a fresh sign-in (lib/auth/fresh-sign-in.ts).
             changeEmail: { enabled: true },
             sendVerificationOTP: async ({ email, otp, type }) => {
               // Two codes are offered in the product: the sign-in code and
@@ -877,6 +888,7 @@ export const auth = betterAuth({
         session,
       }
     }),
+    endAccessPlugin(db),
     // Must be last so it can capture Set-Cookie from any plugin's hooks.after.
     tanstackStartCookies(),
   ],

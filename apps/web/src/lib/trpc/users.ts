@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth/sign-in-link-ticket"
 import { buildAuthConfig } from "@/lib/auth/config"
 import { auth } from "@/lib/auth"
+import { isFreshSignIn, linkNeedsFreshSignIn, NOT_FRESH_MESSAGE, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { getReadableUserIdsInTeams } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
@@ -427,6 +428,12 @@ export const usersRouter = router({
         })
       }
       const sessionId = ctx.session.session.id
+      if (
+        linkNeedsFreshSignIn(input.provider, config) &&
+        !(await isFreshSignIn((await auth.$context) as unknown as SignInStore, sessionId))
+      ) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: NOT_FRESH_MESSAGE })
+      }
       return {
         ticket: mintSignInLinkTicket({ sessionId, provider: input.provider }),
         expiresInSeconds: SIGN_IN_LINK_TICKET_TTL_MS / 1000,
@@ -588,9 +595,10 @@ export const usersRouter = router({
   // Play data-deletion, and billing is web-only so a mobile caller could not
   // resolve a gate): the only subscription it cancels is one funding a solo
   // team it destroys. See lib/billing/billing-handover.ts.
-  deleteAccount: authedProcedure
+  deleteAccount: standingProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async ({ ctx }) => {
+      await assertSignedIn(ctx.db, ctx.session, `users.deleteAccount`)
       const userId = ctx.session.user.id
 
       const [me] = await ctx.db

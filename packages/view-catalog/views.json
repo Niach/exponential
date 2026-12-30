@@ -11926,6 +11926,50 @@
       }
     },
     {
+      "id": "new-composer-agents",
+      "group": "coding",
+      "title": "New composer · Grouped targets",
+      "blurb": "#EXP-2974: THE New composer whose targets no longer fit as tabs: Issue, the picked agent and Device as three fixed places, the agent picker's menu open with the recipient ticked.",
+      "order": 126,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "agent",
+          "EXP_DEV_COMPOSER_MENU": "agents"
+        }
+      }
+    },
+    {
       "id": "composer-attachments",
       "group": "coding",
       "title": "Composer · 25 attachments",

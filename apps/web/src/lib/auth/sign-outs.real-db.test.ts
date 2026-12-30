@@ -65,8 +65,8 @@ async function expectEnded(cookie: string, userId: string) {
   const session = await get(`/get-session`, { cookie })
   expect(await session.json()).toBeNull()
   expect(cookiesOf(session)).not.toMatch(/session_(token|data)=[^;]/)
-  expect((await get(`/list-sessions`, { cookie })).status).toBe(401)
-  for (const [path, json] of [[`/update-user`, { name: `Ida` }], [`/api-key/create`, { name: `k` }]] as const) {
+  expect((await get(`/list-accounts`, { cookie })).status).toBe(401)
+  for (const [path, json] of [[`/update-user`, { name: `Ida` }], [`/update-session`, {}]] as const) {
     const res = await post(path, json, { cookie })
     expect(res.status, path).toBe(401)
     expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)
@@ -125,7 +125,7 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
     const other = await signedInAgain(email, password)
     expect((await post(`/revoke-session`, { token }, { cookie: other.cookie })).status).toBe(200)
     await expectEnded(cookie, userId)
-    expect((await get(`/list-sessions`, { cookie: other.cookie })).status).toBe(200)
+    expect((await get(`/list-accounts`, { cookie: other.cookie })).status).toBe(200)
     invalidateSessionCache()
     expect(await who({ cookie })).toBeNull()
     expect(await who({ cookie: other.cookie })).toBe(userId)
@@ -145,7 +145,7 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
     const { email, password, cookie } = await signedUp()
     const other = await signedInAgain(email, password)
     expect((await post(`/change-password`, { currentPassword: password, newPassword: `${password}-2` }, { cookie: other.cookie })).status).toBe(200)
-    expect((await get(`/list-sessions`, { cookie })).status).toBe(200)
+    expect((await get(`/list-accounts`, { cookie })).status).toBe(200)
   })
 
   it(`a password reset by email ends every sign-in`, async () => {
@@ -208,7 +208,7 @@ describe.skipIf(!ready.ok)(`the sign-in row's lookup`, () => {
     await expect(who({ cookie })).rejects.toBeInstanceOf(SessionResolveError)
     const answers: [string, Response][] = [
       [`get-session`, await get(`/get-session`, { cookie })],
-      [`list-sessions`, await get(`/list-sessions`, { cookie })],
+      [`list-accounts`, await get(`/list-accounts`, { cookie })],
       [`update-user`, await post(`/update-user`, { name: `Ida` }, { cookie })],
       [`sign-out`, await post(`/sign-out`, {}, { cookie })],
       [`mcp`, await (McpRoute as unknown as Handlers).options.server.handlers.POST({ request: request(`/api/mcp`, { cookie }, { jsonrpc: `2.0`, id: 1, method: `tools/list` }) })],

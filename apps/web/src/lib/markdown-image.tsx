@@ -9,7 +9,7 @@ import {
 } from "@tiptap/react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { attachmentCollection } from "@/lib/collections"
-import { IMAGE_ACTIONS_COPY } from "@exp/domain-contract/image-actions"
+import { IMAGE_ACTIONS_COPY, unavailableText } from "@exp/domain-contract/image-actions"
 import {
   Button,
   DropdownMenu,
@@ -20,6 +20,7 @@ import {
   copyImage,
   imageMenuProps,
   pictureSource,
+  PictureTile,
   conceptIcon,
 } from "@exp/ui"
 import { cn } from "@/lib/utils"
@@ -120,6 +121,8 @@ function MarkdownImageNodeView({
   const dragRef = useRef<ResizeDrag | null>(null)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   const renderWidth = dragWidth ?? persistedWidth
 
@@ -277,9 +280,15 @@ function MarkdownImageNodeView({
         </a>
       ) : source.kind === `text` ? (
         source.text ? <span className="editor-image-alt">{source.text}</span> : null
+      ) : failedSrc === src ? (
+        <PictureTile
+          text={unavailableText(alt)}
+          className="h-40 w-60 max-w-full rounded-xl border border-border leading-4"
+        />
       ) : (
       <img
         ref={imgRef}
+        onError={() => setFailedSrc(src)}
         {...(editor.isEditable ? {} : imageMenuProps(fullSizeSrc, attachment?.filename))}
         src={src}
         alt={alt}

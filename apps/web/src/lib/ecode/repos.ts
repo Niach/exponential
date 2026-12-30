@@ -53,7 +53,7 @@ async function loadEcodeRepo(repositoryId: string) {
     .where(eq(repositories.id, repositoryId))
     .limit(1)
   if (!repo) fail(`NOT_FOUND`, `Repository not found`)
-  if (repo.provider !== `ecode`) fail(`PRECONDITION_FAILED`, `${repo.fullName} is not an Exponential repository`)
+  if (repo.provider !== `ecode`) fail(`PRECONDITION_FAILED`, `This is not an Exponential repository`)
   return repo
 }
 
@@ -164,8 +164,8 @@ export async function renameEcodeRepository(userId: string, input: { repositoryI
 /** Member: the credential git-remote-exp uses (`repositories.credentials`). */
 export async function ecodeCredentials(userId: string, repositoryId: string) {
   const repo = await loadEcodeRepo(repositoryId)
-  if (repo.archivedAt) fail(`PRECONDITION_FAILED`, `${repo.fullName} is archived for this team`)
   await resolveTeamAccess(userId, repo.teamId)
+  if (repo.archivedAt) fail(`PRECONDITION_FAILED`, `${repo.fullName} is archived for this team`)
   const { token, expiresAt } = mintRepoToken({ repositoryId: repo.id, userId })
   const [teamSlug, name] = repo.fullName.split(`/`)
   return {

@@ -2,6 +2,8 @@
 // `fixtures/composer-draft.json` (`keys`, `unparsable`, `writes`, `fields`),
 // which every client replays; the fixture's `$comment` holds the rules.
 
+import { composerTarget } from "./new-composer"
+
 export const COMPOSER_DRAFT_KINDS = [
   `comment`,
   `reply`,
@@ -67,6 +69,8 @@ export function composerDraftField(input: ComposerDraftFieldInput): string {
 /** #EXP-2696: what a `new` row restores besides its text. */
 export interface ComposerDraftState {
   tab: string | null
+  /** The tab's target's name when written (older rows: null). */
+  tabName: string | null
   teams: `all` | string[]
   issue: {
     title: string
@@ -83,14 +87,13 @@ export interface ComposerDraftState {
 }
 
 export interface ComposerDraftAvailable {
-  tabs: readonly string[]
   teamIds: readonly string[]
   deviceIds: readonly string[]
   repositoryIds: readonly string[]
 }
 
 export function emptyComposerDraftState(): ComposerDraftState {
-  return { tab: null, teams: `all`, issue: null, picks: {}, attachmentIds: [], expanded: false }
+  return { tab: null, tabName: null, teams: `all`, issue: null, picks: {}, attachmentIds: [], expanded: false }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === `object` && !Array.isArray(v)
@@ -99,7 +102,7 @@ const str = (v: unknown): string | undefined => (typeof v === `string` && v.leng
 /** A synced state clamped to what the viewer has now (`restoreCases`). */
 export function restoreComposerState(raw: unknown, available: ComposerDraftAvailable): ComposerDraftState {
   if (!isRecord(raw)) return emptyComposerDraftState()
-  const tab = str(raw.tab)
+  const tab = composerTarget(str(raw.tab)) ? str(raw.tab)! : null
   const teams = Array.isArray(raw.teams) ? raw.teams.filter((id): id is string => available.teamIds.includes(id as string)) : []
   const picks: ComposerDraftState[`picks`] = {}
   const p = isRecord(raw.picks) ? raw.picks : {}
@@ -125,7 +128,9 @@ export function restoreComposerState(raw: unknown, available: ComposerDraftAvail
     }
   }
   return {
-    tab: tab && available.tabs.includes(tab) ? tab : null,
+    // Never clamped (#EXP-2974): `composerTabs` says whether it is there.
+    tab,
+    tabName: tab ? (str(raw.tabName) ?? null) : null,
     teams: teams.length === 0 ? `all` : teams,
     issue,
     picks,

@@ -22,6 +22,7 @@ import { setSessionCookie } from "better-auth/cookies"
 import { verifyAuthenticationResponse } from "@simplewebauthn/server"
 import * as z from "zod"
 import { stepUpMethods, type StepUpMethod } from "@exp/domain-contract/step-up"
+import { noteProvenSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 
 export type StepUpInstance = {
   passkey: boolean
@@ -94,6 +95,7 @@ export function stepUpPlugin(options: StepUpOptions): BetterAuthPlugin {
       createdAt: new Date(),
     })
     if (!updated) fail(`UNAUTHORIZED`, `UNAUTHORIZED`, `Unauthorized`)
+    await noteProvenSignIn(ctx.context as unknown as SignInStore, current.session.id)
     await setSessionCookie(ctx, { session: updated, user: current.user as never })
     return ctx.json({ fresh: true })
   }
@@ -149,25 +151,24 @@ export function stepUpPlugin(options: StepUpOptions): BetterAuthPlugin {
         async (ctx) => {
           const current = ctx.context.session as unknown as SessionCtx
           const identifier = stepUpCodeIdentifier(current.session.id)
-          const row = await ctx.context.internalAdapter.findVerificationValue(identifier)
-          if (!row) fail(`BAD_REQUEST`, `OTP_EXPIRED`, `That code expired. Request a new one.`)
-          if (new Date(row.expiresAt).getTime() < Date.now()) {
-            await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier)
+          // Taken by one try at a time; a wrong one puts it back, counted.
+          const row = await ctx.context.internalAdapter.consumeVerificationValue(identifier)
+          if (!row || new Date(row.expiresAt).getTime() < Date.now()) {
             fail(`BAD_REQUEST`, `OTP_EXPIRED`, `That code expired. Request a new one.`)
           }
           const [hash = ``, triesText = `0`] = row.value.split(`:`)
           const tries = Number(triesText) || 0
           if (tries >= STEP_UP_CODE_ATTEMPTS) {
-            await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier)
             fail(`FORBIDDEN`, `TOO_MANY_ATTEMPTS`, `Too many attempts. Request a new code.`)
           }
           if (!sameHash(hashCode(ctx.body.code), hash)) {
-            await ctx.context.internalAdapter.updateVerificationByIdentifier(identifier, {
+            await ctx.context.internalAdapter.createVerificationValue({
+              identifier,
               value: `${hash}:${tries + 1}`,
+              expiresAt: new Date(row.expiresAt),
             })
             fail(`BAD_REQUEST`, `INVALID_OTP`, `That code is not right.`)
           }
-          await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier)
           return markFresh(ctx, current)
         }
       ),

@@ -22,6 +22,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db/connection"
 import { repositories } from "@/db/schema"
+import { hasEndedSince } from "@/lib/auth/access-ends"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
   HEADS,
@@ -82,6 +83,8 @@ async function authorize(request: Request): Promise<Caller> {
     const job = tokenJob(token)
     if (!job || !(await jobRuns(job))) fail(`UNAUTHORIZED`, `This job is over`)
   }
+  // Everything of the member's ended after it was minted (lib/auth/end-access.ts).
+  if (await hasEndedSince(db, token.u, token.iat)) fail(`UNAUTHORIZED`, `Unauthorized`)
   // Members push (#EXP-1616 access); a removed member's token stops here.
   await resolveTeamAccess(token.u, repo.teamId)
   return {

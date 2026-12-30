@@ -58,6 +58,9 @@ import { mcpGrantsRouter } from "@/lib/trpc/mcp-grants"
 
 // The callers here have no sign-in row.
 vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+vi.mock(`@/lib/auth/api-key-kind`, async (original) => ({ ...(await original<object>()), assertSignedIn: async () => {} }))
+const stands = vi.hoisted(() => ({ signIn: true }))
+vi.mock(`@/lib/auth/device-sign-ins`, async (original) => ({ ...(await original<object>()), holdSignInInTx: async () => stands.signIn }))
 
 const REDIRECT = `https://client.example/cb?code=x`
 const WS1 = `11111111-1111-4111-8111-111111111111`
@@ -69,7 +72,7 @@ const QUERY = `response_type=code&client_id=client-1&scope=openid&exp=1&sig=s`
 
 function caller() {
   return mcpGrantsRouter.createCaller({
-    session: { user: { id: `actor` } },
+    session: { user: { id: `actor` }, session: { id: `sign-in-1` } },
     db: h.fakeDb,
     request: new Request(`http://localhost/`),
   } as never)
@@ -213,6 +216,17 @@ describe(`mcpGrants.grantAndConsent — consent completes before the grant upser
       teamIds: [WS1],
       boardIds: [PROJ1],
     })
+  })
+
+  it(`a sign-in that ended during the consent writes nothing and hands out no code`, async () => {
+    h.selectQueue.push([{ clientId: `client-1` }], [])
+    stands.signIn = false
+    try {
+      await expect(caller().grantAndConsent({ clientId: `client-1`, oauthQuery: QUERY, accept: true, allTeams: true })).rejects.toMatchObject({ code: `UNAUTHORIZED` })
+    } finally {
+      stands.signIn = true
+    }
+    expect(h.upserts).toHaveLength(0)
   })
 
   it(`a consent that answers without a code (a fresh login is due) writes nothing`, async () => {

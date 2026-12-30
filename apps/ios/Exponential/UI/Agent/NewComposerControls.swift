@@ -1,5 +1,6 @@
 import ExpCore
 import ExpUI
+import ExponentialUI
 import SwiftUI
 
 // #EXP-2696 (new-composer.json): the New composer's genUI pieces. Every value
@@ -272,5 +273,185 @@ private struct ComposerCappedWidth: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+/// #EXP-2974 (new-composer.json `rowCases`): the GROUPED top row: Issue · the
+/// agent picker · the device picker, always in that order. A press on Issue
+/// selects it; a press on a picker only opens its menu (THE genUI Select's
+/// popup, on a phone its sheet), a pick there selects the target.
+struct ComposerPlaces: View {
+    /// `composerRow(…).places` of a grouped row.
+    let places: [NewComposer.Place]
+    let tabs: [NewComposer.Tab]
+    let icons: [String: String]
+    var iconColors: [String: String] = [:]
+    /// The styleguide opens a picker's menu on mount.
+    var openOnMount: NewComposer.TabKind?
+    let onPick: (String) -> Void
+
+    @State private var open: NewComposer.TabKind?
+
+    var body: some View {
+        ComposerPlacesLayout {
+            ForEach(places, id: \.kind) { place in
+                if place.menu == nil {
+                    button(place) { if let value = place.value { onPick(value) } }
+                } else {
+                    picker(place)
+                }
+            }
+        }
+        .onAppear { if let openOnMount { open = openOnMount } }
+    }
+
+    private func button(_ place: NewComposer.Place, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ComposerPlaceLabel(
+                label: place.label, icon: ComposerPlaceLabel.icon(place.value, kind: place.kind, icons: icons),
+                iconColor: place.value.flatMap { iconColors[$0] }, selected: place.selected, chevron: place.menu != nil
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(place.selected ? .isSelected : [])
+    }
+
+    private func picker(_ place: NewComposer.Place) -> some View {
+        let title = place.kind == .agent ? NewComposer.Copy.agent : NewComposer.Copy.device
+        let options = (place.menu ?? []).compactMap { value in
+            tabs.first { $0.value == value }.map {
+                ComposerFieldSelect.Option(
+                    label: $0.label, value: value,
+                    icon: ComposerPlaceLabel.icon(value, kind: place.kind, icons: icons), iconColor: iconColors[value]
+                )
+            }
+        }
+        return button(place) {
+            // An empty menu never opens (the only device went offline).
+            if !options.isEmpty { open = place.kind }
+        }
+        .accessibilityLabel(place.label == title ? title : "\(title): \(place.label)")
+        .accessibilityIdentifier(place.kind == .agent ? NewComposer.TestIds.agentPlace : NewComposer.TestIds.devicePlace)
+        .background(alignment: .topLeading) {
+            ComposerFieldSelect(
+                surfaceId: "composer-\(place.kind.rawValue)-place",
+                title: title,
+                options: options,
+                // The tick is the recipient's: an unselected place has none,
+                // so its default is a pick like any other row.
+                value: place.selected ? place.value ?? "" : "",
+                placeholder: title,
+                open: Binding(get: { open == place.kind }, set: { open = $0 ? place.kind : nil }),
+                hideTrigger: true
+            ) { picked in
+                if !picked.isEmpty { onPick(picked) }
+            }
+            .frame(width: 0, height: 0)
+        }
+    }
+}
+
+/// A place's look: the quiet Tabs' tab (theme recipe `Tabs.tab`, `variant:
+/// quiet`) with a chevron, host-drawn: a genUI tab has no menu of its own.
+struct ComposerPlaceLabel: View {
+    static let height: CGFloat = 28
+
+    let label: String
+    let icon: String?
+    var iconColor: String?
+    let selected: Bool
+    let chevron: Bool
+
+    /// Scales as the surface scales its own text.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// A target that is gone has no glyph of its own: its kind's.
+    static func icon(_ value: String?, kind: NewComposer.TabKind, icons: [String: String]) -> String? {
+        if let icon = value.flatMap({ icons[$0] }) { return icon }
+        switch kind {
+        case .issue: return "nav-create-issue"
+        case .agent: return SessionTree.ListCopy.agentDefaultIcon
+        case .device: return "ui-device"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon = icon.flatMap(AppIcons.conceptOrName) {
+                AppIcon(icon, size: 16)
+                    .foregroundStyle(iconColor.flatMap { Color(hex: $0) } ?? tint)
+            }
+            Text(label)
+                .font(.exp(size: 14 * PlatformTraits.fontScale(typeSize), weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if chevron {
+                AppIcon(AppIcons.uiChevronDown, size: 12).opacity(0.8)
+            }
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 10)
+        .frame(height: Self.height)
+        .background(.white.opacity(selected ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    private var tint: Color { selected ? .white : .white.opacity(TextOpacity.secondary) }
+}
+
+/// The grouped row's widths (`NewComposer.pickerWidths`): Issue keeps its
+/// own, the pickers share the rest.
+private struct ComposerPlacesLayout: Layout {
+    private let gap: CGFloat = 2
+
+    private func widths(_ subviews: Subviews, room: CGFloat?) -> [CGFloat] {
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard let room, room.isFinite, let issue = natural.first else { return natural }
+        let rest = room - issue - gap * CGFloat(max(natural.count - 1, 0))
+        return [issue] + NewComposer.pickerWidths(natural: natural.dropFirst().map(Double.init), room: Double(rest)).map { CGFloat($0) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(subviews, room: proposal.width)
+        return CGSize(
+            width: widths.reduce(0, +) + gap * CGFloat(max(widths.count - 1, 0)),
+            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(subviews, room: bounds.width)) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + gap
+        }
+    }
+}
+
+/// `composerRow`'s `fits`: every tab at its natural width, laid out unseen
+/// (`onWidth` = the whole row's).
+struct ComposerTabsProbe: View {
+    let tabs: [NewComposer.Tab]
+    let icons: [String: String]
+    let onWidth: (CGFloat) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabs, id: \.value) { tab in
+                ComposerPlaceLabel(
+                    label: tab.label, icon: ComposerPlaceLabel.icon(tab.value, kind: tab.kind, icons: icons),
+                    selected: false, chevron: false
+                )
+                // The devices' divider: its hairline and the room around it.
+                .padding(.leading, tab.separatorBefore ? 26 : 0)
+            }
+        }
+        // The list's own padding.
+        .padding(.horizontal, 4)
+        .fixedSize()
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: onWidth)
+        .hidden()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }

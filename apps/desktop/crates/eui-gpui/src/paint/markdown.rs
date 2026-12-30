@@ -2292,6 +2292,27 @@ pub fn highlight(runs: Vec<TextRun>, range: Option<Range<usize>>, bg: Hsla) -> V
     out
 }
 
+/// The host's words for a block image whose load failed, centred in its box
+/// under their icon (web `.xui-Markdown-image[data-failed]`). It takes the
+/// press, so nothing opens.
+fn failed_image(failed: &crate::host::ImageFailed, icon: &IconPainter, muted: Hsla, background: Option<Hsla>, radius: f32) -> AnyElement {
+    div()
+        .size_full()
+        .rounded(px(radius))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .px(px(12.0))
+        .when_some(background, |d, c| d.bg(c))
+        .cursor_default()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(failed.icon.as_deref().map(|name| icon(name, 20.0, muted.opacity(0.6))))
+        .child(div().max_w_full().text_center().text_size(px(12.0)).line_height(px(16.0)).text_color(muted).child(SharedString::from(failed.text.clone())))
+        .into_any_element()
+}
+
 /// Everything the block painter needs besides the blocks.
 pub struct MdPaint {
     pub styles: MdStyles,
@@ -2336,6 +2357,10 @@ pub struct MdPaint {
     pub icon: IconPainter,
     /// #VAPP-258: `on_image_press` (`None` = a block image is not pressable).
     pub image_press: Option<LinkHandler>,
+    /// The host's `image_failed` (`None` from it = the alt text), painted on
+    /// the theme's `muted` fill.
+    pub image_failed: ImageFailedText,
+    pub image_failed_bg: Option<Hsla>,
     /// #EXP-2246: the host's `on_chip_hover` (`None` = chips report no
     /// hover).
     pub chip_hover: Option<ChipHover>,
@@ -2469,6 +2494,9 @@ pub type LinkHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 pub type ChipHover = Rc<dyn Fn(&str, &str, Option<gpui::Bounds<gpui::Pixels>>, &mut Window, &mut App)>;
 /// A block image's src → what `img()` paints (`None` = denied).
 pub type ImageResolver = Rc<dyn Fn(&str) -> Option<gpui::ImageSource>>;
+
+/// A block image's `(src, alt)` whose load failed → the host's words.
+pub type ImageFailedText = Rc<dyn Fn(&str, &str) -> Option<crate::host::ImageFailed>>;
 
 /// #EXP-1947: a block image's picture `(id, src, alt, picture)` → the
 /// picture under the host's image menu once it rendered
@@ -2831,6 +2859,8 @@ pub fn paint(id: &str, blocks: &[Block], lay: &MdLayout, width: f32, p: &MdPaint
                     Some(source) => {
                         let fallback_alt: SharedString = alt.clone().into();
                         let muted = p.muted;
+                        let (failed, icon, failed_bg) = ((p.image_failed)(src, alt), p.icon.clone(), p.image_failed_bg);
+                        let radius = s.image_radius;
                         // #VAPP-258: the host-sized box, start-aligned (the
                         // fixed box fills the width).
                         let (bw, bh) = image_box(*size, width.max(1.0), s.image_height, s.viewport_height);
@@ -2844,7 +2874,10 @@ pub fn paint(id: &str, blocks: &[Block], lay: &MdLayout, width: f32, p: &MdPaint
                             .overflow_hidden()
                             .when_some(s.image_border_color.filter(|_| s.image_border_width > 0.0), |d, c| d.border(px(s.image_border_width)).border_color(c))
                             .child({
-                                let picture = gpui::img(source).size_full().object_fit(gpui::ObjectFit::Contain).with_fallback(move || div().text_color(muted).child(fallback_alt.clone()).into_any_element()).into_any_element();
+                                let picture = gpui::img(source).size_full().object_fit(gpui::ObjectFit::Contain).with_fallback(move || match &failed {
+                                    Some(failed) => failed_image(failed, &icon, muted, failed_bg, radius),
+                                    None => div().text_color(muted).child(fallback_alt.clone()).into_any_element(),
+                                }).into_any_element();
                                 // #EXP-1947: a rendered picture answers the host's image menu.
                                 match &p.image_menu {
                                     Some(wrap) => wrap(SharedString::from(format!("{bid}.picture")), src, alt, picture),

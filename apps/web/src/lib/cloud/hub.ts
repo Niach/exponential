@@ -62,7 +62,7 @@ export type CommandRequest = {
 }
 
 /** A VM a host reports that is no longer the device's there. */
-export type StaleVm = { vmId: string; command: `suspend` | `delete` }
+export type StaleVm = { vmId: string; command: `suspend` }
 
 export interface HubStore {
   hostByName(name: string): Promise<HostRecord | null>

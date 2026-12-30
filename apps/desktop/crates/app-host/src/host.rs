@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::face::{Face, Inputs};
 use crate::run::{self, Refused};
-use crate::screen::{Do, HoursScreen};
+use crate::screen::{Do, HoursScreen, Phase};
 
 /// One of the user's apps, as Exponential lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +70,35 @@ impl Clock for LocalClock {
     }
 }
 
-/// One app on one screen.
+/// What a tap on an app's screen did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    /// It fired this event.
+    Event(String),
+    /// It wrote this into the screen's data.
+    Set { path: String, value: Value },
+    /// It calls this function.
+    Call { name: String, args: Value },
+}
+
+/// An app on one ARC, however it draws itself. [`Self::press`] and
+/// [`Self::back`] only change the screen and say what to do,
+/// [`Self::perform`] does it (it blocks on Exponential) and says what
+/// follows. Send [`Self::messages`], the whole screen, after each.
+pub trait Shown {
+    fn app(&self) -> &AppRef;
+    fn phase(&self) -> Phase;
+    fn press(&mut self, clock: &dyn Clock, press: Press) -> Option<Do>;
+    /// The orange key where no button on the screen runs an action.
+    fn key(&mut self) -> Option<Do> {
+        None
+    }
+    fn back(&mut self) -> Option<Do>;
+    fn perform(&mut self, io: &dyn Io, clock: &dyn Clock, todo: Do) -> Option<Do>;
+    fn messages(&mut self) -> Vec<Value>;
+}
+
+/// One app with a face on one screen.
 pub struct Running {
     pub app: AppRef,
     face: Face,
@@ -152,7 +180,7 @@ impl Running {
                 None
             }
             Do::Save { hours, write_id } => self.save(io, clock, hours, &write_id),
-            Do::Close => None,
+            Do::Close | Do::Run { .. } => None,
         }
     }
 
@@ -247,6 +275,34 @@ impl Running {
                 None
             }
         }
+    }
+}
+
+impl Shown for Running {
+    fn app(&self) -> &AppRef {
+        &self.app
+    }
+    fn phase(&self) -> Phase {
+        self.screen.phase()
+    }
+    fn press(&mut self, clock: &dyn Clock, press: Press) -> Option<Do> {
+        match press {
+            Press::Event(name) => self.tap(clock, &name),
+            _ => None,
+        }
+    }
+    fn key(&mut self) -> Option<Do> {
+        self.key_save()
+    }
+    fn back(&mut self) -> Option<Do> {
+        Running::back(self)
+    }
+    fn perform(&mut self, io: &dyn Io, clock: &dyn Clock, todo: Do) -> Option<Do> {
+        Running::perform(self, io, clock, todo)
+    }
+    fn messages(&mut self) -> Vec<Value> {
+        self.reset();
+        Running::messages(self)
     }
 }
 

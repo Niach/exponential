@@ -1503,6 +1503,7 @@ async function handOutOne(
     [...new Set(runRepos.values())],
     [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
   )
+  const optionalTurn = await runnersOwingOptional(tx, runners.map((r) => r.id), now)
   // #EXP-2866: a job that gets secrets goes to an owner's device only.
   const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
   const given = await runsGivenSecrets([...rowsByRun].flatMap(([id, rows]) => (rows.some((row) => row.status === `queued` && row.spec.secrets?.length > 0) ? [id] : [])), tx)
@@ -1516,7 +1517,7 @@ async function handOutOne(
       const longFull = spec.slots >= 2 && (longLoad.count.get(runner.id) ?? 0) >= spec.slots - 1
       // Each run's claim for this runner; the best of them wins.
       let best: SpecJob | null = null
-      let bestRun: string | undefined
+      let bestRank = Infinity
       for (const runId of runIds) {
         if (repoBusy.full(runRepos.get(runId))) continue
         const rows = rowsByRun.get(runId)!
@@ -1545,11 +1546,11 @@ async function handOutOne(
         if (!job) continue
         // #EXP-2377: every required job before any optional one, then a
         // train's before a single PR's, then the scheduler's order.
-        const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId))
-        const bestRank = best && bestRun !== undefined ? claimRank(longLoad.isRequired(runRepos.get(bestRun) ?? ``, best.check), trainRuns.has(bestRun)) : 0
+        const overdue = optionalTurn.has(runner.id) && now.getTime() - job.queuedAt >= OPTIONAL_TURN_MS
+        const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId), overdue)
         if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
           best = job
-          bestRun = runId
+          bestRank = rank
         }
       }
       if (!best) break
@@ -1593,9 +1594,16 @@ export function longOptional(required: ReadonlySet<string>, check: string, timeo
   return !required.has(check) && (longestMs ?? timeoutMin * 60_000) >= LONG_JOB_MS
 }
 
+/** #EXP-2979: an optional job that waited this long gets a slot of a runner
+ *  that has run no optional job for as long. */
+export const OPTIONAL_TURN_MS = 30 * 60_000
+
 /** #EXP-2377: the dispatch rank of a run's best job (lower first): required
- *  jobs before optional ones, a train's before a single PR's. */
-export function claimRank(required: boolean, train: boolean): number {
+ *  jobs before optional ones, a train's before a single PR's. #EXP-2979: an
+ *  optional job whose turn it is (`overdue`) goes right after a train's
+ *  required ones, so none waits forever behind other PRs' required jobs. */
+export function claimRank(required: boolean, train: boolean, overdue = false): number {
+  if (overdue && !required) return 0.5
   return (required ? 0 : 2) + (train ? 0 : 1)
 }
 
@@ -1636,6 +1644,31 @@ async function longestRecentDurations(tx: Tx, teamId: string, repositoryIds: rea
     out.set(row.repositoryId, byCheck)
   }
   return out
+}
+
+/** #EXP-2979: the runners that owe optional jobs a turn: none running or
+ *  handed out now, none run in the last OPTIONAL_TURN_MS. One at a time and
+ *  counted from its end, so a long queue of them never holds up the required
+ *  jobs (#EXP-2377). */
+async function runnersOwingOptional(tx: Tx, runnerIds: readonly string[], now: Date): Promise<Set<string>> {
+  if (runnerIds.length === 0) return new Set()
+  const since = new Date(now.getTime() - OPTIONAL_TURN_MS)
+  const device = sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`
+  const required = sql`coalesce(${repositories.ciConfig}->'requiredChecks', '[]'::jsonb)`
+  const served = await tx
+    .selectDistinct({ device })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
+    .where(
+      and(
+        inArray(device, [...runnerIds]),
+        or(eq(ciJobs.status, `in_progress`), gt(ciJobs.dispatchedAt, since), gt(ciJobs.completedAt, since)),
+        sql`${required} <> '[]'::jsonb AND NOT (${required} ? ${ciJobs.check})`
+      )
+    )
+  const busy = new Set(served.map((row) => row.device))
+  return new Set(runnerIds.filter((id) => !busy.has(id)))
 }
 
 /** Long optional jobs each runner runs (or was handed) now. */
@@ -1684,7 +1717,12 @@ async function longOptionalLoad(tx: Tx, runnerIds: readonly string[], staleBefor
     count,
     load,
     isLongOptional,
-    isRequired: (repositoryId: string, check: string) => requiredOf(repositoryId).has(check),
+    // #EXP-2979: a repository that names no required check has no optional
+    // ones either: its jobs line up with the other repositories' required ones.
+    isRequired: (repositoryId: string, check: string) => {
+      const names = requiredOf(repositoryId)
+      return names.size === 0 || names.has(check)
+    },
   }
 }
 

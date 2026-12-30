@@ -1933,6 +1933,23 @@ export const deviceRemovals = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.deviceId] })]
 )
 
+// #EXP-2970: when all access of a person was last ended, and whether that is
+// still due (lib/auth/access-ends.ts). Server-only.
+export const accessEnds = pgTable(
+  `access_ends`,
+  {
+    userId: text(`user_id`)
+      .primaryKey()
+      .references(() => users.id, { onDelete: `cascade` }),
+    endedAt: timestamp(`ended_at`, { withTimezone: true }),
+    // Set = to be ended; the retry looks for these.
+    dueAt: timestamp(`due_at`, { withTimezone: true }),
+    // The sign-in that stays (no FK: it may end by itself).
+    keepSignInId: text(`keep_sign_in_id`),
+  },
+  (table) => [index(`access_ends_due_at_idx`).on(table.dueAt).where(sql`${table.dueAt} IS NOT NULL`)]
+)
+
 // #EXP-2934: the sign-ins (`auth_sessions.id`, or the API key's id) each
 // machine registered with, so Remove ends them and the keys they made
 // (lib/auth/device-sign-ins.ts). A history without FKs on purpose: a key

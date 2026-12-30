@@ -98,6 +98,7 @@ fn body(templates: &Value, state: &Value, ask: bool) -> Vec<Value> {
     for row in settings["connected"].as_array_mut().into_iter().flatten() {
         if let Some(phone) = tray["phones"].as_array().into_iter().flatten().find(|phone| phone["id"] == row["id"]) {
             row["detail"] = phone["value"].clone();
+            row["hasDetail"] = true.into();
         }
     }
     let first = Drawing { template: &templates["tray"], data: &tray, prefix: "arc" };

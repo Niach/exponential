@@ -407,6 +407,7 @@ export function useLaunchComposer({
   draftTarget,
   teamFilter,
   recipientPick,
+  devicePick = null,
   issueRefIds,
   initialImages,
   keepImages,
@@ -429,6 +430,9 @@ export function useLaunchComposer({
   /** #EXP-2696: the New composer's selected tab owns the recipient (an
    *  agent id or `TEMPORARY_PICK`): no subject moves it. */
   recipientPick?: string | null
+  /** #EXP-2974: the New composer's device tab: the send starts on it or
+   *  nowhere, never on another device. */
+  devicePick?: string | null
   /** #EXP-2696: the issue chips in the text (their ids) ARE the issues
    *  subject (a prompt picked off `/` still wins). */
   issueRefIds?: readonly string[]
@@ -504,7 +508,10 @@ export function useLaunchComposer({
         : null,
     [withAgentRow, agentRows, me, picked]
   )
-  const recipient = agentRow?.agent ?? null
+  // #EXP-2974: a named agent that is not listed is NO recipient: the row's
+  // fallback (the Assistant) must never get a message meant for it.
+  const recipientGone = Boolean(recipientPick) && agentRow !== null && !agentRow.options.includes(recipientPick!)
+  const recipient = recipientGone ? null : (agentRow?.agent ?? null)
   const { myTeams } = useTeamMemberships(me ?? undefined)
   const pickTeams = useMemo(
     () => myTeams.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl ?? null })),
@@ -738,6 +745,7 @@ export function useLaunchComposer({
     open: true,
     devices: candidateDevices,
     initialDeviceId: seed?.deviceId,
+    onlyDeviceId: devicePick,
     teamId: effectiveTeamId,
     mcpServers: mcp.servers,
     skills: skillsReady ? skills : null,
@@ -934,6 +942,7 @@ export function useLaunchComposer({
   const toAgent = recipient !== null
   const blocked =
     busy ||
+    recipientGone ||
     // #EXP-2249: no default and no pick: there is no team to start in.
     (!toAgent && homeTeams !== null && plainTeamIds.length === 0) ||
     (!toAgent && !device) ||

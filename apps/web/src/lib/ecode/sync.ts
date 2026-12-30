@@ -484,7 +484,7 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
     .where(eq(repositories.id, input.repositoryId))
     .limit(1)
   if (!repo) fail(`NOT_FOUND`, `Repository not found`)
-  if (repo.provider !== `ecode`) fail(`PRECONDITION_FAILED`, `${repo.fullName} is not an Exponential repository`)
+  if (repo.provider !== `ecode`) fail(`PRECONDITION_FAILED`, `This is not an Exponential repository`)
   await resolveTeamAccess(userId, repo.teamId, `mutate_resources`, { roles: [`owner`] })
   const url = (input.url === undefined ? repo.sync.url : input.url)?.trim() || null
   if (input.mode !== `none` && !url) fail(`BAD_REQUEST`, `A sync needs the other repository's URL`)

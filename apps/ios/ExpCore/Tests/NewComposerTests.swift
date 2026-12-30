@@ -37,7 +37,8 @@ final class NewComposerTests: XCTestCase {
         let fixture = try fixture()
         let copy = try XCTUnwrap(fixture["copy"] as? [String: String])
         let mine: [String: String] = [
-            "issue": NewComposer.Copy.issue, "createIssue": NewComposer.Copy.createIssue,
+            "issue": NewComposer.Copy.issue, "agent": NewComposer.Copy.agent, "device": NewComposer.Copy.device,
+            "createIssue": NewComposer.Copy.createIssue,
             "create": NewComposer.Copy.create, "allTeams": NewComposer.Copy.allTeams,
             "teams": NewComposer.Copy.teams, "teamsCount": NewComposer.Copy.teamsCount,
             "more": NewComposer.Copy.more, "expand": NewComposer.Copy.expand,
@@ -47,11 +48,17 @@ final class NewComposerTests: XCTestCase {
             "descriptionPlaceholder": NewComposer.Copy.descriptionPlaceholder,
             "agentPlaceholder": NewComposer.Copy.agentPlaceholder,
             "devicePlaceholder": NewComposer.Copy.devicePlaceholder,
+            "unavailable": NewComposer.Copy.unavailable,
+            "agentUnavailable": NewComposer.Copy.agentUnavailable,
+            "deviceUnavailable": NewComposer.Copy.deviceUnavailable,
+            "deviceOffline": NewComposer.Copy.deviceOffline,
+            "deviceNoAgent": NewComposer.Copy.deviceNoAgent,
         ]
         XCTAssertEqual(copy, mine)
         let testIds = try XCTUnwrap(fixture["testIds"] as? [String: String])
         XCTAssertEqual(testIds, [
             "root": NewComposer.TestIds.root, "tabs": NewComposer.TestIds.tabs,
+            "agentPlace": NewComposer.TestIds.agentPlace, "devicePlace": NewComposer.TestIds.devicePlace,
             "more": NewComposer.TestIds.more, "teamFilter": NewComposer.TestIds.teamFilter,
             "expand": NewComposer.TestIds.expand, "close": NewComposer.TestIds.close,
             "title": NewComposer.TestIds.title, "field": NewComposer.TestIds.field,
@@ -116,16 +123,125 @@ final class NewComposerTests: XCTestCase {
                     coding: row["coding"] as? Bool ?? false
                 )
             }
-            let formFactor = try XCTUnwrap(NewComposer.FormFactor(rawValue: input["formFactor"] as? String ?? ""), name)
             let got = NewComposer.composerTabs(
                 agents: agents, me: input["me"] as? String, devices: devices,
-                picked: input["picked"] as? String, formFactor: formFactor
+                picked: input["picked"] as? String, pickedName: input["pickedName"] as? String,
+                agentsLoaded: input["agentsLoaded"] as? Bool ?? true, devicesLoaded: input["devicesLoaded"] as? Bool ?? true
             )
             let expected = try XCTUnwrap(entry["expected"] as? [String: Any], name)
-            XCTAssertEqual(got.visible.map(tabJSON), try tabsJSON(expected["visible"]), name)
-            XCTAssertEqual(got.overflow.map(tabJSON), try tabsJSON(expected["overflow"]), name)
+            XCTAssertEqual(Set(expected.keys), ["tabs", "selected", "state", "notice"], name)
+            XCTAssertEqual(got.tabs.map(tabJSON), try tabsJSON(expected["tabs"]), name)
             XCTAssertEqual(got.selected, expected["selected"] as? String, name)
+            XCTAssertEqual(got.state.rawValue, expected["state"] as? String, name)
+            XCTAssertEqual(got.notice, expected["notice"] as? String, name)
         }
+    }
+
+    // #EXP-2974: the top row over the tabs, the whole expected row.
+    func testRow() throws {
+        for entry in try cases("rowCases") {
+            let name = entry["name"] as? String ?? "?"
+            let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
+            let tabs = try XCTUnwrap(input["tabs"] as? [[String: Any]], name).map { tab in
+                NewComposer.Tab(
+                    value: tab["value"] as? String ?? "",
+                    kind: try XCTUnwrap(NewComposer.TabKind(rawValue: tab["kind"] as? String ?? ""), name),
+                    label: tab["label"] as? String ?? "",
+                    separatorBefore: tab["separatorBefore"] as? Bool ?? false
+                )
+            }
+            let got = NewComposer.composerRow(
+                tabs: tabs,
+                selected: try XCTUnwrap(input["selected"] as? String, name),
+                state: try (input["state"] as? String).map { try XCTUnwrap(NewComposer.TargetState(rawValue: $0), name) } ?? .ready,
+                formFactor: try XCTUnwrap(NewComposer.FormFactor(rawValue: input["formFactor"] as? String ?? ""), name),
+                fits: try XCTUnwrap(input["fits"] as? Bool, name)
+            )
+            let json: [String: Any] = [
+                "grouped": got.grouped,
+                "places": got.places.map { place in
+                    [
+                        "value": place.value ?? NSNull(), "kind": place.kind.rawValue, "label": place.label,
+                        "separatorBefore": place.separatorBefore, "selected": place.selected, "menu": place.menu ?? NSNull(),
+                    ] as [String: Any]
+                },
+            ]
+            let expected = try XCTUnwrap(entry["expected"] as? [String: Any], name)
+            XCTAssertTrue(NSDictionary(dictionary: json).isEqual(to: expected), "\(name): \(json)")
+        }
+    }
+
+    // #EXP-2974 (`$comment` WIDTHS).
+    func testPickerWidths() {
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [90, 80], room: 200), [90, 80])
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [90, 300], room: 200), [90, 110])
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [300, 60], room: 200), [140, 60])
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [300, 260], room: 200), [100, 100])
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [300], room: 200), [200])
+        XCTAssertEqual(NewComposer.pickerWidths(natural: [], room: 200), [])
+    }
+
+    // #EXP-2974: the pick's rules only the fixture's `$comment` states.
+
+    private static let builder = Agent(agentId: "b", agentName: "Builder", agentRole: nil, agentOwnerId: "u2", agentSortOrder: 1)
+    private static let release = Agent(agentId: "r", agentName: "Release", agentRole: nil, agentOwnerId: "u2", agentSortOrder: 2)
+    private static let assistant = Agent(agentId: "a", agentName: "Assistant", agentRole: "assistant", agentOwnerId: "u1", agentSortOrder: 0)
+
+    /// One pass of the client: what shows, then `follow`.
+    private func pass(
+        _ pick: inout NewComposer.Pick, agents: [Agent], devices: [NewComposer.Device]? = [], seeked: String? = nil,
+        agentsLoaded: Bool = true, content: Bool = false
+    ) -> NewComposer.Tabs {
+        func tabs() -> NewComposer.Tabs {
+            pick.tabs(
+                agents: agents, me: "u1", devices: devices ?? [], seekedDevice: seeked,
+                agentsLoaded: agentsLoaded, devicesLoaded: devices != nil
+            )
+        }
+        pick.follow(tabs(), agentsLoaded: agentsLoaded, hasContent: content)
+        return tabs()
+    }
+
+    func testTheShownDefaultBecomesThePickOnceThereIsContent() {
+        var pick = NewComposer.Pick()
+        XCTAssertEqual(pass(&pick, agents: [Self.builder, Self.release]).selected, "agent:b")
+        XCTAssertNil(pick.value)
+        // Nothing written: the default may still move.
+        XCTAssertEqual(pass(&pick, agents: [Self.release]).selected, "agent:r")
+        // Never before the lists are in.
+        _ = pass(&pick, agents: [], agentsLoaded: false, content: true)
+        XCTAssertNil(pick.value)
+        XCTAssertEqual(pass(&pick, agents: [Self.release], content: true).selected, "agent:r")
+        XCTAssertEqual(pick, NewComposer.Pick("agent:r", name: "Release"))
+        XCTAssertEqual(pass(&pick, agents: [Self.assistant, Self.builder, Self.release], content: true).selected, "agent:r")
+        // Gone: it stays, by its name, and is held.
+        let gone = pass(&pick, agents: [Self.assistant], content: true)
+        XCTAssertEqual(gone.selected, "agent:r")
+        XCTAssertEqual(gone.state, .missing)
+        XCTAssertEqual(gone.notice, "Release is not available.")
+    }
+
+    func testAPlayButtonsDeviceBecomesThePickOnceItResolves() {
+        let mint = NewComposer.Device(id: "m", name: "mint", online: true, coding: true)
+        let book = NewComposer.Device(id: "b", name: "MacBook", online: true, coding: true)
+        var pick = NewComposer.Pick(seeking: true)
+        // The device list is on its way: Send is held, content changes nothing.
+        XCTAssertEqual(pass(&pick, agents: [Self.assistant], devices: nil, content: true).state, .loading)
+        XCTAssertNil(pick.value)
+        XCTAssertEqual(pass(&pick, agents: [Self.assistant], devices: [mint, book], seeked: "m", content: true).selected, "device:m")
+        XCTAssertEqual(pick, NewComposer.Pick("device:m", name: "mint"))
+        // It goes offline: another device never takes its place.
+        let off = NewComposer.Device(id: "m", name: "mint", online: false, coding: true)
+        let gone = pass(&pick, agents: [Self.assistant], devices: [off, book], seeked: "b", content: true)
+        XCTAssertEqual(gone.selected, "device:m")
+        XCTAssertEqual(gone.notice, "mint is offline.")
+        XCTAssertEqual(pass(&pick, agents: [Self.assistant], devices: [mint, book], content: true).state, .ready)
+        // No device at all: the default, for good, once the agents are in.
+        var none = NewComposer.Pick(seeking: true)
+        XCTAssertEqual(pass(&none, agents: [], devices: [], agentsLoaded: false, content: true).state, .loading)
+        XCTAssertNil(none.value)
+        XCTAssertEqual(pass(&none, agents: [Self.assistant], devices: []).selected, "agent:a")
+        XCTAssertEqual(pass(&none, agents: [Self.assistant], devices: [mint], seeked: "m").selected, "agent:a")
     }
 
     func testBottomRow() throws {

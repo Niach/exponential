@@ -114,13 +114,21 @@ const ROOM: usize = 2;
 /// The same where nothing else is on the screen.
 const DEVICES_ROOM: usize = 5;
 
+/// A phone's name of more characters may need a second line beside its button.
+const ONE_LINE: usize = 20;
+
 /// Who may use this computer, each with its way out: the phones, then the
 /// Exponential account that is signed in here.
 fn connected(computer: &Computer) -> Vec<Value> {
-    let phone = |phone: &Connected| json!({"id": phone.id, "what": "phone", "title": phone.name, "detail": "Phone", "icon": "smartphone", "button": "Disconnect"});
+    // A name is never cut, its end may be what tells two phones apart: a long
+    // one takes the line that only says "Phone".
+    let phone = |phone: &Connected| {
+        let short = phone.name.chars().count() <= ONE_LINE;
+        json!({"id": phone.id, "what": "phone", "title": phone.name, "detail": if short { "Phone" } else { "" }, "hasDetail": short, "icon": "smartphone", "button": "Disconnect"})
+    };
     let mut rows: Vec<Value> = computer.phones.iter().map(phone).collect();
     if let Some(email) = computer.emails.get(Who::Exponential.id()).filter(|email| !email.is_empty()) {
-        rows.push(json!({"id": "exponential", "what": "account", "title": "Exponential", "detail": email, "icon": "brand-exponential", "button": "Sign out"}));
+        rows.push(json!({"id": "exponential", "what": "account", "title": "Exponential", "detail": email, "hasDetail": true, "icon": "brand-exponential", "button": "Sign out"}));
     }
     rows
 }
@@ -136,7 +144,7 @@ fn with_connected(mut data: Value, computer: &Computer, room: usize) -> Value {
 
 /// The setup window; `None` from [`Info`] = not known yet. Once a phone is
 /// connected, every screen says which, and which account is signed in; the
-/// one that waits for the phone leads there ([`Setup::Devices`]).
+/// ones that wait for another device lead there ([`Setup::Devices`]).
 pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) -> Value {
     let mut shown = shown(setup, info, phone, computer);
     // No `_` here: a new screen has to say.
@@ -147,7 +155,7 @@ pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Comput
         Setup::Devices { .. } => DEVICES_ROOM,
         Setup::Trouble { .. } | Setup::Left(_) => 1,
     };
-    // While the phone is to confirm, they are one press away: nothing beside
+    // While another device is to confirm, they are one press away: nothing beside
     // the wait ends the connection.
     if shown["data"]["waits"] == true {
         shown["data"]["manages"] = json!(!connected(computer).is_empty());
@@ -250,7 +258,7 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone, c
     };
     match state(info, who) {
         State::Starting => connecting(&format!("Starting {}…", name(who))),
-        State::Approve(code) => screen("approve", json!({"code": code})),
+        State::Approve(code) => screen("approve", json!({"code": code, "waits": true, "manages": false})),
         // The account is listed already, `info` is a moment behind.
         State::SignIn if who == Who::Exponential && computer.emails.contains_key(who.id()) => connecting("One moment…"),
         State::SignIn if who == Who::Exponential => {
@@ -764,7 +772,7 @@ mod tests {
         let mut look = |setup: &Setup, info: Option<&Info>, phone: Phone| {
             let shown = |computer: &Computer| super::setup(setup, info, phone, computer)["data"].clone();
             let name = super::setup(setup, info, phone, &Computer::default())["screen"].as_str().unwrap().to_string();
-            // The one that waits for the phone leads to them.
+            // The ones that wait for another device lead to them.
             if shown(&computer(1, ""))["waits"] == true {
                 assert_eq!(shown(&computer(1, ""))["manages"], true);
                 return;
@@ -797,7 +805,7 @@ mod tests {
         look(&Setup::Devices { back: Box::new(Setup::Works) }, None, Phone::None);
         screens.sort();
         screens.dedup();
-        assert_eq!(screens, ["agent", "approve", "choose", "connecting", "devices", "exponential", "hello", "trouble", "voice", "works"]);
+        assert_eq!(screens, ["agent", "choose", "connecting", "devices", "exponential", "hello", "trouble", "voice", "works"]);
         assert_eq!(rows(&settings(&computer(5, "anna@example.com"), None)).len(), 6, "Settings has them all");
         assert!(rows(&settings(&Computer::default(), None)).is_empty());
     }
@@ -846,6 +854,18 @@ mod tests {
         assert_eq!(shown(&["a", "b"])["line"], "Open the ARC app and approve sign-in for this computer.");
         assert_eq!((one["manages"].as_bool(), one["connected"].as_array()), (Some(true), None), "one press away, not beside the wait");
         assert_eq!(shown(&[])["manages"], false);
+    }
+
+    #[test]
+    fn a_long_name_is_there_in_full() {
+        let long = "A phone with a very long name 32";
+        let phone = |name: &str| Connected { id: name.into(), name: name.into(), online: true };
+        let computer = Computer { paired: true, phones: vec![phone("Anna's iPhone"), phone(long)], ..Default::default() };
+        let rows = connected(&computer);
+        assert_eq!((&rows[0]["detail"], &rows[0]["hasDetail"]), (&json!("Phone"), &json!(true)));
+        assert_eq!((&rows[1]["title"], &rows[1]["hasDetail"]), (&json!(long), &json!(false)));
+        let asked = Setup::Disconnect { phone: long.into(), others: true, failed: false, leave: false, back: None };
+        assert_eq!(super::setup(&asked, None, Phone::None, &computer)["data"]["title"], format!("Disconnect {long}?"));
     }
 
     #[test]

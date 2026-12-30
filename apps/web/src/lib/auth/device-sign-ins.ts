@@ -93,7 +93,7 @@ async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly string
 
 /** Peers reach a computer, and wrap tree keys for it, through its installs.
  *  A revoked one starts over with a new identity at the next sign-in. */
-async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promise<void> {
+export async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promise<void> {
   const live = await tx.select({ id: installs.id }).from(installs).where(and(which, isNull(installs.revokedAt)))
   const ids = live.map((row) => row.id)
   if (ids.length === 0) return
@@ -121,11 +121,9 @@ async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
   if (doomed.length > 0) await tx.delete(apikeys).where(inArray(apikeys.id, doomed))
 }
 
-/** `devices.remove` takes this first: two devices on one sign-in removed at
- *  the same moment would each see the other and keep it. */
-export async function lockRemovals(tx: Tx, userId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`device-removals:${userId}`}))`)
-}
+// `devices.remove` takes this first: two devices on one sign-in removed at
+// the same moment would each see the other and keep it.
+export { lockRemovals } from "@/lib/auth/access-ends"
 
 export const REMOVE_CLOUD_DEVICE_MESSAGE = `A cloud device is deleted, not removed`
 

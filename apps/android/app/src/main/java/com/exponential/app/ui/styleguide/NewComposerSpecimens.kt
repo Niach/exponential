@@ -67,6 +67,9 @@ enum class NewComposerSpecimenKind(val testId: String) {
     /** Opus 5.6 (2026-12-21): the Assistant tab's Model pick open, every
      *  contract model (Fable, Opus = the default, Haiku), no Default row. */
     Model("new-composer-specimen-model"),
+    /** #EXP-2974: the grouped row (Issue · the picked agent · Device), the
+     *  agent picker's menu open, the recipient ticked. */
+    Agents("new-composer-specimen-agents"),
 }
 
 private const val ME = "u1"
@@ -146,17 +149,17 @@ private fun specimenIssue(id: String, ident: String, title: String, status: Stri
 fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val picked = when (kind) {
         NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
-        NewComposerSpecimenKind.Agent -> "agent:a3"
+        NewComposerSpecimenKind.Agent, NewComposerSpecimenKind.Agents -> "agent:a3"
         // #EXP-2782: the team filter lives on device (and issue) tabs only.
         NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
         NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "device:d1"
         else -> null
     }
-    val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
-    val selected = (tabs.visible + tabs.overflow).first { it.value == tabs.selected }
+    val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked)
+    val selected = tabs.selectedTab
     val text = when (kind) {
         NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
-        NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
+        NewComposerSpecimenKind.Agent, NewComposerSpecimenKind.Agents -> "Cut the 0.14 release notes from what merged this week."
         NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
         NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "Profile the cold start and trim the splash work."
         NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
@@ -178,6 +181,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                 tabIcons = tabIcons,
                 tabIconColors = tabIconColors,
                 onPickTab = {},
+                openMenu = NewComposer.TabKind.Agent.takeIf { kind == NewComposerSpecimenKind.Agents },
                 onBack = {},
                 more = { close -> NewComposerMoreRow(NewComposer.Copy.DISCARD, onClick = close, destructive = true) },
                 moreOpen = false,

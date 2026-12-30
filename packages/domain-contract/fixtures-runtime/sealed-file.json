@@ -1,0 +1,72 @@
+{
+  "format": {
+    "magic": "EXPF",
+    "version": 1,
+    "headerBytes": 25,
+    "blockBytes": 65536,
+    "tagBytes": 16
+  },
+  "maxFileBytes": 52428800,
+  "message": {
+    "version": "v2",
+    "info": "exp/sealed-message/2",
+    "cardInfo": "exp/sealed-card/2",
+    "maxFiles": 25,
+    "maxNameLength": 500,
+    "maxMeasure": 2147483647,
+    "sessionSender": "session:",
+    "cardOverlay": [
+      "messageId",
+      "sessionId",
+      "issueId",
+      "pullRequestId",
+      "event",
+      "status",
+      "final",
+      "answered",
+      "answeredBy",
+      "dismissed",
+      "withdrawn",
+      "designSystem",
+      "story",
+      "result"
+    ],
+    "cardClosings": [
+      "dismissed",
+      "superseded"
+    ]
+  },
+  "fileName": {
+    "maxBytes": 200,
+    "maxExtensionBytes": 20,
+    "fallback": "file"
+  },
+  "copy": {
+    "filesRefused": "The files of this message can't be opened."
+  },
+  "displayTypes": {
+    "picture": [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/avif"
+    ],
+    "video": [
+      "video/mp4",
+      "video/quicktime",
+      "video/webm"
+    ],
+    "audio": [
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/x-m4a",
+      "audio/aac",
+      "audio/ogg",
+      "audio/wav",
+      "audio/webm",
+      "audio/flac"
+    ]
+  },
+  "downloadType": "application/octet-stream"
+}

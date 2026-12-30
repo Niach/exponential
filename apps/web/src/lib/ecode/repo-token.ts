@@ -24,6 +24,8 @@ export interface RepoTokenPayload {
   s: RepoTokenScope
   /** Unix ms expiry. */
   exp: number
+  /** Unix ms it was minted. */
+  iat: number
   /** #EXP-2860: the job a `job` token belongs to (its `device_commands` row
    *  and op): good for that op only, and only while the row is pending. */
   c?: string
@@ -52,8 +54,9 @@ export function mintRepoToken(input: {
   ttlMs?: number
 }): { token: string; expiresAt: Date } {
   const scope = input.scope ?? `member`
-  const exp = (input.now ?? Date.now()) + (input.ttlMs ?? (scope === `job` ? JOB_TOKEN_TTL_MS : REPO_TOKEN_TTL_MS))
-  const payload: RepoTokenPayload = { r: input.repositoryId, u: input.userId, s: scope, exp, ...(input.job ? { c: input.job.commandId, j: input.job.op } : {}) }
+  const iat = input.now ?? Date.now()
+  const exp = iat + (input.ttlMs ?? (scope === `job` ? JOB_TOKEN_TTL_MS : REPO_TOKEN_TTL_MS))
+  const payload: RepoTokenPayload = { r: input.repositoryId, u: input.userId, s: scope, exp, iat, ...(input.job ? { c: input.job.commandId, j: input.job.op } : {}) }
   const body = Buffer.from(JSON.stringify(payload)).toString(`base64url`)
   return { token: `expg_${body}.${sign(body, secret())}`, expiresAt: new Date(exp) }
 }
@@ -71,7 +74,9 @@ export function verifyRepoToken(token: string, now = Date.now()): RepoTokenPaylo
     const payload = JSON.parse(Buffer.from(body, `base64url`).toString(`utf8`)) as RepoTokenPayload
     if (typeof payload.r !== `string` || typeof payload.u !== `string` || typeof payload.exp !== `number`) return null
     if (payload.s !== `member` && payload.s !== `job`) return null
-    return payload.exp > now ? payload : null
+    if (payload.exp <= now) return null
+    // Minted before tokens said when: never newer than this (a job may run longer).
+    return { ...payload, iat: typeof payload.iat === `number` ? payload.iat : payload.s === `job` ? 0 : payload.exp - REPO_TOKEN_TTL_MS }
   } catch {
     return null
   }
