@@ -19,7 +19,6 @@ public enum DeviceSharing {
         public static let noTeams = "Join a team to share this device."
         public static let none = "No teams"
         public static let all = "All teams"
-        public static let count = "{count} teams"
     }
 
     /// Fixture `testIds`.
@@ -138,7 +137,7 @@ public enum DeviceSharing {
             "placeholder": .string(Copy.none),
             "multiple": .bool(true),
             "value": .string(offered.filter { picked.contains($0.id) }.map(\.id).joined(separator: ",")),
-            "countLabel": .string(Copy.count),
+            "countLabel": .string(names(offered.filter { picked.contains($0.id) }.map(\.name))),
             "options": .array(offered.map {
                 .object(["label": .string($0.name), "value": .string($0.id), "image": .string($0.image ?? "")])
             }),
@@ -161,13 +160,26 @@ public enum DeviceSharing {
     }
 
     /// What the trigger reads for a set (`labelCases`): No teams, a name,
-    /// All teams, `{count} teams`.
+    /// All teams, the names.
     public static func label(teams: [Team], teamIds: [String]) -> String {
         let picked = change(teams: teams, value: teamIds)
         if picked.isEmpty { return Copy.none }
         if picked.count == 1 { return teams.first { $0.id == picked[0] }?.name ?? Copy.none }
         if picked.count == teams.count { return Copy.all }
-        return Copy.count.replacingOccurrences(of: "{count}", with: String(picked.count))
+        return names(teams.filter { picked.contains($0.id) }.map(\.name))
+    }
+
+    /// The longest text of several names (`namesMax`).
+    public static let namesMax = 18
+
+    /// Several picked teams by name (`namesCases`): every name while they fit
+    /// `namesMax`, else the first and the number of the others.
+    public static func names(_ names: [String]) -> String {
+        guard let first = names.first, names.count > 1 else { return names.first ?? "" }
+        let all = names.joined(separator: ", ")
+        if all.unicodeScalars.count <= namesMax { return all }
+        let rest = " +\(names.count - 1)"
+        return SettingsDialog.clipText(first, max: namesMax - rest.count) + rest
     }
 
     /// One confirm a picker change asks before its write.

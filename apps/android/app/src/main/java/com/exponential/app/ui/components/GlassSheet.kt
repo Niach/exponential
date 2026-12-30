@@ -2,6 +2,7 @@ package com.exponential.app.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -133,6 +134,8 @@ fun GlassSheet(
     modifier: Modifier = Modifier,
     height: SheetHeight = SheetHeight.Fitted,
     primaryAction: SheetPrimaryAction? = null,
+    /** #EXP-2998: what the sheet edits, before its name (a device's icon). */
+    titleIcon: ImageVector? = null,
     /** N-12: the Dock sheet wears the card's fill (ONE gray ×4). */
     containerColor: Color = GlassSheetDefaults.ContainerColor,
     content: @Composable ColumnScope.() -> Unit,
@@ -196,9 +199,13 @@ fun GlassSheet(
                             bottom = 12.dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    titleIcon?.let { SettingsScopeIcon(it) }
                     Text(
                         title,
+                        maxLines = if (titleIcon != null) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         color = GlassSheetDefaults.TitleColor,
                         modifier = Modifier.weight(1f),

@@ -1334,6 +1334,7 @@ impl GeneralPane {
             "member": !owner,
             "name": self.shown_name(),
             "slug": self.slug_draft(),
+            "dangerText": format!("Permanently delete {} and all its data.", team.name),
             "slugError": self.slug_error.clone().unwrap_or_default(),
             "hasSlugError": self.slug_error.is_some(),
                         "hasCaption": caption.is_some(),
@@ -1565,7 +1566,7 @@ fn general(ink: &Ink, chrome: &Chrome) -> Value {
     merge["visible"] = path("/pane/owner");
     let error = json!({"id": "slug_error", "component": "Text", "visible": path("/pane/hasSlugError"), "props": {"text": path("/pane/slugError")},
         "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": chrome.danger}});
-    column("general", ink.r(0.5), json!(true), vec![ink.band("general_band", "General", None), rows, error, merge])
+    column("general", ink.r(0.5), json!(true), vec![rows, error, merge])
 }
 
 /// #EXP-2767 (renames.json): the URL row under Name, label left, value
@@ -1645,7 +1646,7 @@ fn rename_event(node: &mut Value, from: &str, to: &str) {
 fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
     let mut label = ink.text("danger_band_label", json!("Danger zone"), SM, &chrome.danger);
     label["style"]["fontWeight"] = json!(500);
-    let mut sentence = ink.text("danger_text", json!("Permanently delete this team and all its data."), SM, &ink.muted);
+    let mut sentence = ink.text("danger_text", path("/pane/dangerText"), SM, &ink.muted);
     sentence["style"]["flexGrow"] = json!(1);
     sentence["style"]["flexShrink"] = json!(1);
     sentence["style"]["minWidth"] = json!(0);

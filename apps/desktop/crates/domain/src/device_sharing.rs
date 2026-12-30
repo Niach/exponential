@@ -35,7 +35,6 @@ pub struct DeviceTeamsCopy {
     pub no_teams: String,
     pub none: String,
     pub all: String,
-    pub count: String,
 }
 
 /// `testIds`.
@@ -52,6 +51,8 @@ pub struct DeviceTeamsTestIds {
 pub struct DeviceTeamsSpec {
     pub copy: DeviceTeamsCopy,
     pub test_ids: DeviceTeamsTestIds,
+    /// The longest text of several team names.
+    pub names_max: usize,
 }
 
 pub static DEVICE_TEAMS: LazyLock<DeviceTeamsSpec> =
@@ -205,7 +206,7 @@ pub fn device_teams_select(row: DeviceTeamsRowId, teams: &[DeviceTeam], team_ids
         "placeholder": copy.none,
         "multiple": true,
         "value": value.join(","),
-        "countLabel": copy.count,
+        "countLabel": device_teams_names(&offered.iter().filter(|team| team_ids.contains(&team.id)).map(|team| team.name.as_str()).collect::<Vec<_>>()),
         "options": offered.iter().map(|team| json!({"label": team.name, "value": team.id, "image": team.image.clone().unwrap_or_default()})).collect::<Vec<_>>(),
     });
     if offered.len() > 1 {
@@ -230,7 +231,7 @@ pub fn device_teams_change(teams: &[DeviceTeam], value: &Value) -> Vec<String> {
 }
 
 /// `deviceTeamsLabel` (`labelCases`): No teams, a name, All teams, or
-/// `{count} teams`.
+/// the names.
 pub fn device_teams_label(teams: &[DeviceTeam], team_ids: &[String]) -> String {
     let copy = &DEVICE_TEAMS.copy;
     let picked: Vec<&DeviceTeam> = teams.iter().filter(|team| team_ids.contains(&team.id)).collect();
@@ -238,8 +239,24 @@ pub fn device_teams_label(teams: &[DeviceTeam], team_ids: &[String]) -> String {
         0 => copy.none.clone(),
         1 => picked[0].name.clone(),
         n if n == teams.len() => copy.all.clone(),
-        n => crate::prompts::fill(&copy.count, &[("count", &n.to_string())]),
+        _ => device_teams_names(&picked.iter().map(|team| team.name.as_str()).collect::<Vec<_>>()),
     }
+}
+
+/// `deviceTeamsNames` (`namesCases`): several picked teams by name, every
+/// name while they fit `namesMax`, else the first and the number of the
+/// others.
+pub fn device_teams_names(names: &[&str]) -> String {
+    let [first, others @ ..] = names else { return String::new() };
+    if others.is_empty() {
+        return first.to_string();
+    }
+    let all = names.join(", ");
+    if all.chars().count() <= DEVICE_TEAMS.names_max {
+        return all;
+    }
+    let rest = format!(" +{}", others.len());
+    format!("{}{rest}", crate::settings_dialog::clip_text(first, DEVICE_TEAMS.names_max - rest.len()))
 }
 
 /// What a picker change asks before its write (`confirmCases`).
@@ -416,6 +433,15 @@ mod tests {
     }
 
     #[test]
+    fn names_cases() {
+        for case in cases("namesCases") {
+            let names = strings(&case["names"]);
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            assert_eq!(device_teams_names(&names), case["expect"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
     fn confirm_cases() {
         let teams = teams();
         for case in cases("confirmCases") {
@@ -469,6 +495,6 @@ mod tests {
     fn the_unshare_prompt_reads_the_label() {
         let teams = teams();
         let prompt = crate::prompts::unshare_device(&device_teams_label(&teams, &["t1".to_string(), "t2".to_string()]));
-        assert_eq!(prompt.title, "Stop sharing with \"2 teams\"?");
+        assert_eq!(prompt.title, "Stop sharing with \"Exponential +1\"?");
     }
 }

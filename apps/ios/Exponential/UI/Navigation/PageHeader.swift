@@ -268,9 +268,20 @@ private struct PushedTitle: ViewModifier {
 /// The detail header's leading part after the back arrow.
 struct PageHeaderDetailTitle: View {
     let title: PushedTitleKey.Title
+    /// The widest glyph and plain title together; nil = not measured yet.
+    var maxWidth: CGFloat?
     /// A custom title's width (the phone's bar between THE round back and
     /// one trailing circle).
     static let customWidth: CGFloat = 240
+
+    /// #EXP-2998: what a page of `page` points leaves beside THE round back:
+    /// the bar's margins (16 pt, 20 on the widest phones), the 12 pt it keeps
+    /// free after a leading item (measured, iOS 27), the circle and its gap.
+    /// An item the bar can't place whole goes into the system's overflow
+    /// menu, the back button with it.
+    static func plainMaxWidth(page: CGFloat?) -> CGFloat? {
+        page.map { max(0, $0 - 2 * 20 - 12 - CGFloat(HeaderActions.circle + HeaderActions.gap)) }
+    }
 
     var body: some View {
         if let custom = title.custom {
@@ -280,8 +291,14 @@ struct PageHeaderDetailTitle: View {
                 .frame(minWidth: 0, idealWidth: Self.customWidth, maxWidth: Self.customWidth, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
         } else {
-            plain
+            WidthCap(width: cap) { plain }
         }
+    }
+
+    /// The page's room, or less when the page caps its title (beside an
+    /// action; the cap is the text's, the glyph and its gap come on top).
+    private var cap: CGFloat? {
+        [maxWidth, title.maxWidth.map { $0 + (title.glyph == nil ? 0 : 34) }].compactMap { $0 }.min()
     }
 
     private var plain: some View {
@@ -305,9 +322,24 @@ struct PageHeaderDetailTitle: View {
                 .font(.exp(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .frame(idealWidth: title.maxWidth, maxWidth: title.maxWidth, alignment: .leading)
-                .fixedSize()
                 .accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// Its own width, at most `width`: a bar item proposes none, so a long title
+/// would run off the screen instead of truncating.
+private struct WidthCap: Layout {
+    let width: CGFloat?
+
+    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(.unspecified)
+        guard let width, ideal.width > width else { return ideal }
+        return CGSize(width: width, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

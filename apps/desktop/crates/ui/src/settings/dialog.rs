@@ -197,8 +197,8 @@ pub(crate) fn page_head_for(section: &SettingsSection, nav: &Entity<Navigation>,
     let team = crate::navigation::settings_team_id(nav, cx).and_then(|team| team_name(&team, cx));
     let device = this_device_name(cx);
     let device_name = sd::device_page_device(&page).map(|id| crate::device_page::device_title(id, cx).to_string());
-    let (title, description) = sd::page_head(&page, team.as_deref(), Some(device.as_str()), device_name.as_deref());
-    PageHead { title, description }
+    let icon = sd::device_page_device(&page).and_then(|id| crate::entity_preview::find_device(id, cx)).map(|row| device_icon(&row, cx).to_string());
+    PageHead { head: sd::page_head(&page, team.as_deref(), Some(device.as_str()), device_name.as_deref()), icon }
 }
 
 /// THIS device's name: its synced row's, else the OS hostname (a capture

@@ -1123,7 +1123,8 @@ async function recipeOpenMachineSettings(page: Page): Promise<void> {
   }
   await more.first().click()
   await page.getByRole(`menuitem`, { name: `Device settings` }).first().click()
-  await page.getByRole(`heading`, { name: `Device settings` }).waitFor({ timeout: 15_000 })
+  // #EXP-2998: the sheet is titled with the device's name.
+  await page.getByRole(`dialog`).getByText(`Default device`).first().waitFor({ timeout: 15_000 })
 }
 
 /**

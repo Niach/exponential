@@ -267,7 +267,8 @@ fun TeamSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = title,
+                title = com.exponential.app.ui.components.settingsPageTitle(title),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(title),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -390,7 +391,6 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
 
     Column(verticalArrangement = settingsBodyArrangement(20.dp)) {
         SettingsBand {
-            SectionHeader("General")
             Column(Modifier.fillMaxWidth().glassGroup()) {
                 TextFieldRow(
                     label = "Name",
@@ -930,7 +930,7 @@ private fun DangerZone(
     if (isOwner && state.team != null) {
         // EXP-1554: web's Danger zone row, THE destructive button trailing.
         DangerZoneSection(
-            description = "Permanently delete this team and all its data.",
+            description = "Permanently delete ${state.team.name} and all its data.",
             label = "Delete team",
             onClick = { confirmDelete = true },
         )

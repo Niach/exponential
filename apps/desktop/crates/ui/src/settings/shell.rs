@@ -20,6 +20,8 @@ use eui_gpui::binding::Binding;
 use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
+use domain::settings_dialog::Head;
+
 use super::doc::path;
 
 /// The selected pane, built for the frame that draws it.
@@ -94,55 +96,90 @@ impl HostPlugin for ShellPlugin {
     }
 }
 
-/// #EXP-2549 (settings-nav.json `dialog`): the column's tree inside the
-/// Settings dialog's pane: the page's HEAD (genUI Heading h3 = the page's
-/// label, under it the muted description) over the pane slot, padded like
-/// the panel's page (28 / 32, 24 between).
-fn detail_document() -> Value {
-    let head = json!({"id": "head", "component": "Stack", "props": {"direction": "vertical", "gap": "xs"}, "children": [
-        {"id": "head_title", "component": "Heading", "props": {"text": path("/shell/title"), "level": "h3"}},
-        {"id": "head_description", "component": "Text", "visible": path("/shell/hasDescription"), "props": {"text": path("/shell/description"), "variant": "muted"}},
-    ]});
-    let pane = json!({"id": PANE_SLOT, "component": "Embed", "props": {"surface": {}}, "style": {"width": "100%"}});
-    json!({"id": "shell", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "center", "width": "100%"},
-        "children": [{"id": "column", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0, "paddingVertical": 28, "paddingHorizontal": 32, "gap": 24},
-            "children": [head, pane]}]})
+/// #EXP-2998 (settings-nav.json `dialog` HEAD): the page's head, pinned
+/// above the scroller: the icon and name of the team or device the page
+/// changes (plain text), then the page's label (genUI Heading h3).
+fn head_document() -> Value {
+    json!({"id": "head_shell", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "center", "width": "100%"},
+        "children": [{"id": "head", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "minWidth": 0, "gap": 8, "paddingTop": 28, "paddingBottom": 16, "paddingLeft": 32, "paddingRight": 56},
+            "children": [
+                {"id": "head_icon", "component": "Icon", "visible": path("/shell/hasIcon"), "props": {"name": path("/shell/icon")}},
+                {"id": "head_scope", "component": "Text", "visible": path("/shell/hasScope"), "props": {"text": path("/shell/scope"), "variant": "title", "lines": 1}, "style": {"minWidth": 0, "flexShrink": 1}},
+                {"id": "head_separator", "component": "Icon", "visible": path("/shell/hasScope"), "props": {"name": "ui-chevron-right", "size": "sm", "tone": "neutral"}},
+                {"id": "head_title", "component": "Heading", "props": {"text": path("/shell/title"), "level": "h3"}, "@accessibility": {"label": path("/shell/label")}},
+            ]}]})
 }
 
-/// #EXP-2549: a page's head: its title and muted description.
+/// #EXP-2549 (settings-nav.json `dialog`): the column's tree inside the
+/// Settings dialog's pane, under the head: a personal page's muted
+/// description over the pane slot, padded like the panel's page (28 / 32,
+/// 24 between).
+fn detail_document() -> Value {
+    let description = json!({"id": "head_description", "component": "Text", "visible": path("/shell/hasDescription"), "props": {"text": path("/shell/description"), "variant": "muted"}});
+    let pane = json!({"id": PANE_SLOT, "component": "Embed", "props": {"surface": {}}, "style": {"width": "100%"}});
+    json!({"id": "shell", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "center", "width": "100%"},
+        "children": [{"id": "column", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0, "paddingTop": 8, "paddingBottom": 28, "paddingHorizontal": 32, "gap": 24},
+            "children": [description, pane]}]})
+}
+
+/// A page's head as the documents read it (`icon` = the drawn concept: a
+/// remote device's own).
+fn head_state(head: &Head, icon: Option<&str>) -> Value {
+    let icon = icon.or(head.icon);
+    json!({
+        "title": head.title,
+        "description": head.description,
+        "hasDescription": !head.description.is_empty(),
+        "scope": head.scope.clone().unwrap_or_default(),
+        "hasScope": head.scope.is_some(),
+        "icon": icon.unwrap_or(domain::settings_dialog_tables::head::TEAM_ICON),
+        "hasIcon": icon.is_some(),
+        "label": match &head.scope {
+            Some(scope) => format!("{scope} {} {}", domain::settings_dialog_tables::head::SEPARATOR, head.title),
+            None => head.title.clone(),
+        },
+    })
+}
+
+/// #EXP-2549: a page's head and the icon it draws.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PageHead {
-    pub(crate) title: String,
-    pub(crate) description: String,
+    pub(crate) head: Head,
+    /// A remote device's own icon; None = the head's.
+    pub(crate) icon: Option<String>,
 }
 
 impl PageHead {
     fn state(&self) -> Value {
-        json!({"title": self.title, "description": self.description, "hasDescription": !self.description.is_empty()})
+        head_state(&self.head, self.icon.as_deref())
     }
 }
 
-/// The detail column: the document and its ONE scroll offset (the header
-/// and the pane share a scroll region, so a section switch rewinds it —
-/// the web's route change lands at the top of the page, never mid-list).
+/// The detail column: the head, then the pane's document and its ONE scroll
+/// offset (a section switch rewinds it — the web's route change lands at
+/// the top of the page, never mid-list).
 pub(crate) struct DetailShell {
     scroll: gpui::ScrollHandle,
     /// EXP-1558 (DEV-ONLY, `EXP_DEV_SCROLL_TO=end`): the column's max offset
     /// when it was last parked at its end ([`crate::screens::dev_park_at_end`]).
     dev_parked_end: Cell<gpui::Pixels>,
     slot: Rc<PaneSlot>,
+    head: Entity<SurfaceView>,
     view: Entity<SurfaceView>,
-    binding: Entity<Binding<Value>>,
+    bindings: [Entity<Binding<Value>>; 2],
 }
 
 impl DetailShell {
     pub(crate) fn new(window: &mut Window, cx: &mut App) -> Self {
         let slot = Rc::new(PaneSlot::default());
-        let binding = cx.new(|_| Binding::new("/shell", PageHead::default().state(), |state: &Value, _| state.clone()));
+        // One binding per document: a binding writes into the ONE view it was
+        // attached to last.
+        let [head_binding, binding] = [(); 2].map(|()| cx.new(|_| Binding::new("/shell", PageHead::default().state(), |state: &Value, _| state.clone())));
         let tree = detail_document();
         let plugin: Rc<dyn HostPlugin> = Rc::new(ShellPlugin { inner: super::doc::ide_plugin(), slot: slot.clone() });
+        let head = super::doc::mount_with("settings-head", head_document(), &head_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
         let view = super::doc::mount_with("settings-detail", tree, &binding, plugin, false, window, cx);
-        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, view, binding }
+        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, head, view, bindings: [head_binding, binding] }
     }
 
     /// The detail column's scroller (#EXP-2234: a page scrolls a deep
@@ -156,16 +193,23 @@ impl DetailShell {
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
+    /// Writes `head` into both documents.
+    fn show(&self, head: &PageHead, cx: &mut App) {
+        let head = head.state();
+        for binding in &self.bindings {
+            binding.update(cx, |binding, cx| {
+                if *binding.state() != head {
+                    binding.update_state(|state| *state = head.clone(), cx);
+                }
+            });
+        }
+    }
+
     /// The column showing `head` over `pane`; `key` names the scroll region
     /// (one per section).
     pub(crate) fn render(&mut self, key: SharedString, head: PageHead, pane: PaneBuild, window: &mut Window, cx: &mut App) -> AnyElement {
         *self.slot.pane.borrow_mut() = Some(pane);
-        let head = head.state();
-        self.binding.update(cx, |binding, cx| {
-            if *binding.state() != head {
-                binding.update_state(|state| *state = head, cx);
-            }
-        });
+        self.show(&head, cx);
         // EXP-1558 (DEV-ONLY): `settings-assistant-meeting` = the Assistant
         // pane at its end (the Meeting mode rows), web's `scrollToMeetingMode`.
         crate::screens::dev_park_at_end(&self.scroll, &self.dev_parked_end, window);
@@ -173,6 +217,7 @@ impl DetailShell {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .child(crate::controls::web_rem(div().w_full().min_w_0().flex_none().child(self.head.clone())))
             .child(crate::scroll_pane::v_scroll_pane(
                 key,
                 &self.scroll,
@@ -198,11 +243,32 @@ mod tests {
     /// refuses (#EXP-1767).
     #[test]
     fn the_documents_raise_no_unexpected_issue() {
-        let tree = detail_document();
-        let bound = super::super::doc::bound_values(&tree);
-        let mut surface = eui_core::surface::Surface::new("settings-detail", Default::default());
-        let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));
-        let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
-        assert!(issues.is_empty(), "settings-detail: {issues:?}");
+        for (name, tree) in [("settings-head", head_document()), ("settings-detail", detail_document())] {
+            let bound = super::super::doc::bound_values(&tree);
+            let mut surface = eui_core::surface::Surface::new(name, Default::default());
+            let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));
+            let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
+            assert!(issues.is_empty(), "{name}: {issues:?}");
+        }
+    }
+
+    /// #EXP-2998: the pinned head and the column under it both hold the
+    /// page's head (two documents, one state).
+    #[gpui::test]
+    fn both_documents_get_the_head(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let cx = cx.add_empty_window();
+        let shell = cx.update(|window, cx| DetailShell::new(window, cx));
+        let head = PageHead { head: domain::settings_dialog::page_head("general", Some("Acme"), None, None), icon: None };
+        cx.update(|_, cx| shell.show(&head, cx));
+        cx.run_until_parked();
+        for view in [&shell.head, &shell.view] {
+            let shown = cx.update(|_, cx| view.read(cx).surface().get_data("/shell").cloned()).expect("the head's data");
+            assert_eq!(shown["scope"], "Acme");
+            assert_eq!(shown["title"], "General");
+        }
     }
 }

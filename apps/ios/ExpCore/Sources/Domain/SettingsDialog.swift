@@ -69,10 +69,20 @@ public enum SettingsDialog {
 
     public struct Head: Equatable, Sendable {
         public let title: String
+        /// The muted line (personal pages and About), else empty.
         public let description: String
-        public init(title: String, description: String) {
+        /// The team or device the page changes; nil = none, or not synced yet.
+        public let scope: String?
+        /// The scope's icon concept; a remote device's page: the device's.
+        public let icon: String?
+        /// The whole head as one line (the top bar's title).
+        public let heading: String
+        public init(title: String, description: String, scope: String? = nil, icon: String? = nil, heading: String? = nil) {
             self.title = title
             self.description = description
+            self.scope = scope
+            self.icon = icon
+            self.heading = heading ?? title
         }
     }
 
@@ -155,17 +165,31 @@ public enum SettingsDialog {
         return out
     }
 
-    /// A page's head: its title and muted description (`{team}` / `{device}` filled).
+    /// `text` in at most `max` characters (Unicode scalars), a longer one clipped with `…`.
+    public static func clipText(_ text: String, max: Int) -> String {
+        let scalars = text.unicodeScalars
+        guard scalars.count > max else { return text }
+        var kept = String(String.UnicodeScalarView(scalars.prefix(max - 1)))
+        while let last = kept.last, last.isWhitespace { kept.removeLast() }
+        return "\(kept)…"
+    }
+
+    /// A page's head (`headCases`): whose setting it is, then its label.
     public static func pageHead(_ id: String, team: String? = nil, device: String? = nil, deviceName: String? = nil) -> Head {
+        typealias Spec = SettingsDialogTables.HeadSpec
         if devicePageDevice(id) != nil {
-            let name = deviceName ?? ""
-            return Head(title: name, description: SettingsDialogTables.deviceDescription.replacingOccurrences(of: "{device}", with: name))
+            return Head(title: deviceName ?? "", description: "", icon: Spec.deviceIcon)
         }
         guard let page = pagesById[id] else { return Head(title: "", description: "") }
-        let description = page.description
-            .replacingOccurrences(of: "{team}", with: team ?? "")
-            .replacingOccurrences(of: "{device}", with: device ?? "")
-        return Head(title: page.label, description: description)
+        let name = page.scope == "team" ? team : page.scope == "device" ? device : nil
+        guard let name, !name.isEmpty else { return Head(title: page.label, description: page.description) }
+        return Head(
+            title: page.label,
+            description: "",
+            scope: name,
+            icon: page.scope == "team" ? Spec.teamIcon : Spec.deviceIcon,
+            heading: "\(clipText(name, max: Spec.scopeMax)) \(Spec.separator) \(page.label)"
+        )
     }
 
     private static func firstVisible(_ items: [String], platform: Platform, isOwner: Bool, isCloud: Bool) -> String? {

@@ -4,6 +4,7 @@
 
 import fixture from "../fixtures-runtime/device-sharing.json"
 import memberSpace from "../fixtures-runtime/member-space.json"
+import { clipText } from "./settings-dialog"
 import { runnerUnsupported, RUNNER_SETTINGS_COPY } from "./ci-run"
 
 export const DEVICE_TEAMS_COPY = fixture.copy
@@ -106,7 +107,7 @@ export function deviceTeamsSelect(input: {
     placeholder: DEVICE_TEAMS_COPY.none,
     multiple: true,
     value: offered.filter((team) => picked.has(team.id)).map((team) => team.id).join(`,`),
-    countLabel: DEVICE_TEAMS_COPY.count,
+    countLabel: deviceTeamsNames(offered.filter((team) => picked.has(team.id)).map((team) => team.name)),
     options: offered.map((team) => ({ label: team.name, value: team.id, image: team.image ?? `` })),
     ...(offered.length > 1 ? { presets: [{ label: DEVICE_TEAMS_COPY.all }] } : {}),
     ...(input.disabled ? { disabled: true as const } : {}),
@@ -120,13 +121,22 @@ export function deviceTeamsChange(input: { teams: readonly DeviceTeam[]; value: 
   return input.teams.filter((team) => picked.has(team.id)).map((team) => team.id)
 }
 
-/** What the trigger reads for a set: No teams, a name, All teams, `{count} teams`. */
+/** Several picked teams by name (`namesCases`): every name while they fit
+ *  `namesMax`, else the first and the number of the others. */
+export function deviceTeamsNames(names: readonly string[]): string {
+  if (names.length < 2) return names[0] ?? ``
+  const all = names.join(`, `)
+  if ([...all].length <= fixture.namesMax) return all
+  const rest = ` +${names.length - 1}`
+  return `${clipText(names[0]!, fixture.namesMax - rest.length)}${rest}`
+}
+
+/** What the trigger reads for a set: No teams, a name, All teams, the names. */
 export function deviceTeamsLabel(input: { teams: readonly DeviceTeam[]; teamIds: readonly string[] }): string {
   const picked = deviceTeamsChange({ teams: input.teams, value: input.teamIds })
   if (picked.length === 0) return DEVICE_TEAMS_COPY.none
-  if (picked.length === 1) return input.teams.find((team) => team.id === picked[0])!.name
-  if (picked.length === input.teams.length) return DEVICE_TEAMS_COPY.all
-  return DEVICE_TEAMS_COPY.count.replace(`{count}`, String(picked.length))
+  if (picked.length > 1 && picked.length === input.teams.length) return DEVICE_TEAMS_COPY.all
+  return deviceTeamsNames(input.teams.filter((team) => picked.includes(team.id)).map((team) => team.name))
 }
 
 export type DeviceTeamsConfirm = { kind: `share`; team: string } | { kind: `unshare`; team: string } | { kind: `optIn` }
