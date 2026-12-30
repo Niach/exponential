@@ -20,7 +20,10 @@ import {
 } from "@exp/ui"
 import { openGithubConnect, POPUP_BLOCKED_MESSAGE } from "@/lib/github-connect"
 import { useGettingStartedProgressContext } from "@/hooks/use-getting-started-progress"
+import { useGettingStartedWork } from "@/hooks/use-getting-started-work"
 import { useOpenComposer } from "@/hooks/use-open-composer"
+import { useOpenNewDraft } from "@/hooks/use-open-new-draft"
+import { useTeamBoards } from "@/hooks/use-team-data"
 import {
   GETTING_STARTED_MAX_WIDTH,
   GETTING_STARTED_STEP_TITLES,
@@ -87,16 +90,45 @@ export function GettingStartedBlock({
   onLeave,
   framed = true,
 }: GettingStartedSectionProps & { onLeave?: () => void; framed?: boolean }) {
-  const { entries, done, total, progress } = useGettingStartedProgressContext()
+  const { entries, work, done, total, progress } = useGettingStartedProgressContext()
   const isMobile = useIsMobile()
   const navigate = useNavigate()
   const openComposer = useOpenComposer()
+  const openNewDraft = useOpenNewDraft(teamSlug)
+  const boards = useTeamBoards(team.id)
+  const workItem = useGettingStartedWork(team.id, work)
   const [dialog, setDialog] = useState<
     `create-board` | `add-device` | `invite` | `mcp` | `push` | null
   >(null)
 
+  // #EXP-2973: the first session or issue.
+  const openWork = () => {
+    const item = workItem?.open
+    if (!item) return
+    if (`sessionId` in item) {
+      onLeave?.()
+      void navigate({
+        to: `/t/$teamSlug/sessions/$sessionId`,
+        params: { teamSlug, sessionId: item.sessionId },
+      })
+      return
+    }
+    const board = boards.find((row) => row.id === item.boardId)
+    if (!board) return
+    onLeave?.()
+    void navigate({
+      to: `/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier`,
+      params: { teamSlug, boardSlug: board.slug, issueIdentifier: item.identifier },
+    })
+  }
+
   const run = (target: GettingStartedTarget) => {
     switch (target) {
+      // #EXP-2973: THE New composer on its Issue tab.
+      case `new-issue`:
+        onLeave?.()
+        openNewDraft({ boardId: boards.find((board) => !board.deletedAt)?.id })
+        return
       case `create-board`:
       case `add-device`:
       case `invite`:
@@ -149,6 +181,7 @@ export function GettingStartedBlock({
     <>
       <GettingStartedList
         entries={entries}
+        work={workItem && { kind: workItem.kind, title: workItem.title, onOpen: openWork }}
         done={done}
         total={total}
         progress={progress}

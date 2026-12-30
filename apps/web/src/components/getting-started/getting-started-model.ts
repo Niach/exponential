@@ -5,13 +5,16 @@ import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 // getting_started.rs, iOS GettingStartedProgress.swift, Android
 // GettingStartedModel.kt) — no React. The hook
 // (`use-getting-started-progress`) gathers the signals; this derives the ONE
-// list of rows: the steps in the fixture's order (#EXP-2175: GitHub last and optional), the first open one NEXT,
-// done ones keep their check and stay clickable, no locked state (a step
-// needing a device opens the device step until there is one), owner-only
-// steps hidden from members, `phones: false` steps hidden on the phones.
+// list of rows. #EXP-2973: the open CORE steps first (a board, then the first
+// issue or session; the first open one NEXT, only they count), then the other
+// open steps as optional setup, then the done ones; once an issue or a session
+// exists the block leads with that work. No locked state (a step needing a
+// device opens the device step until there is one), owner-only steps hidden
+// from members, `phones: false` steps hidden on the phones.
 
 export type GettingStartedStepKey =
   | `board`
+  | `issue`
   | `repository`
   | `device`
   | `push`
@@ -25,6 +28,7 @@ export type GettingStartedStepKey =
 
 export type GettingStartedTarget =
   | `create-board`
+  | `new-issue`
   | `new-repository`
   | `push`
   | `ci`
@@ -39,6 +43,8 @@ export type GettingStartedTarget =
 export interface GettingStartedSignals {
   /** Any live (non-trashed) board. */
   hasBoard: boolean
+  /** #EXP-2973: the team has an issue. */
+  hasIssue: boolean
   /** #EXP-2175: the team has a repository, hosted or linked. */
   hasRepository: boolean
   /** #EXP-2175: a repository holds code (`repositories.hasCode`). */
@@ -53,7 +59,7 @@ export interface GettingStartedSignals {
   hasDesktopDevice: boolean
   /** The caller owns a server (CLI daemon) device. */
   hasServerDevice: boolean
-  /** Any coding_sessions row in the team. */
+  /** A chat in the team (an agent's or an app editor's is none). */
   hasCodingSession: boolean
   /** More than one member, or an invite row. */
   hasInvitedTeam: boolean
@@ -75,17 +81,26 @@ export interface GettingStartedEntry {
   done: boolean
   /** What a click runs (`add-device` while a device-needing step has none). */
   target: GettingStartedTarget
-  /** The first step not done: the expanded row. */
+  /** The first open core step: the expanded row. */
   next: boolean
+  /** The path's open steps, open optional setup, or folded as done. */
+  group: GettingStartedGroup
 }
 
+export type GettingStartedGroup = `path` | `optional` | `done`
+/** #EXP-2973: the real work that finished the path. */
+export type GettingStartedWork = `session` | `issue`
+
 export interface GettingStartedState {
+  /** In display order: path, optional, done. */
   entries: GettingStartedEntry[]
+  /** What the block leads with once the path is finished. */
+  work: GettingStartedWork | null
   done: number
   total: number
-  /** `{done} of {total}`. */
+  /** `{done} of {total}` over the core steps (empty without any). */
   progress: string
-  /** Every visible step is done: the block and the entry go away. */
+  /** Every visible step but GitHub is done: the block and the entry go away. */
   complete: boolean
 }
 
@@ -97,7 +112,11 @@ export interface GettingStartedStep {
   needsDevice?: boolean
   needsRepository?: boolean
   needsRunner?: boolean
-  /** Listed, never next, never counted (#EXP-2175: GitHub). */
+  /** #EXP-2973: opens Create a board for an owner, hidden for others. */
+  needsBoard?: boolean
+  /** #EXP-2973: a step of the path (the only counted ones). */
+  core?: boolean
+  /** Never counted in `complete` (#EXP-2175: GitHub). */
   optional?: boolean
   visibleWhen?: keyof GettingStartedPermissions
   phones: boolean
@@ -127,6 +146,7 @@ function targetOf(
   signals: GettingStartedSignals,
   hasDevice: boolean
 ): GettingStartedTarget {
+  if (step.needsBoard && !signals.hasBoard) return `create-board`
   if (step.needsDevice && !hasDevice) return `add-device`
   if (step.needsRepository && !signals.hasRepository) return `new-repository`
   if (step.needsRunner && !signals.hasRunner) return `add-device`
@@ -139,27 +159,45 @@ export function deriveGettingStarted(
   platform: GettingStartedPlatform
 ): GettingStartedState {
   const hasDevice = signals.hasDesktopDevice || signals.hasServerDevice
+  const allowed = (step: GettingStartedStep) =>
+    step.visibleWhen === undefined || permissions[step.visibleWhen]
+  const canCreateBoard = allowed(GETTING_STARTED_STEPS.find((step) => step.key === `board`)!)
   const visible = GETTING_STARTED_STEPS.filter(
     (step) =>
       (platform === `pointer` || step.phones) &&
-      (step.visibleWhen === undefined || permissions[step.visibleWhen])
+      allowed(step) &&
+      (!step.needsBoard || signals.hasBoard || canCreateBoard)
   )
-  let nextTaken = false
-  const entries = visible.map((step): GettingStartedEntry => {
+  const work: GettingStartedWork | null = signals.hasCodingSession
+    ? `session`
+    : signals.hasIssue
+      ? `issue`
+      : null
+  const groups: Record<GettingStartedGroup, GettingStartedEntry[]> = { path: [], optional: [], done: [] }
+  for (const step of visible) {
     const done = isDone(step, signals)
-    const next = !done && !nextTaken && !step.optional
-    if (next) nextTaken = true
-    return { key: step.key, done, target: targetOf(step, signals, hasDevice), next }
-  })
-  const counted = entries.filter((_, index) => !visible[index]!.optional)
-  const done = counted.filter((entry) => entry.done).length
-  const total = counted.length
+    // A session finished the path: there is no first issue to show as done.
+    if (step.key === `issue` && done && !signals.hasIssue) continue
+    const group = done ? `done` : step.core && work === null ? `path` : `optional`
+    groups[group].push({
+      key: step.key,
+      done,
+      target: targetOf(step, signals, hasDevice),
+      next: group === `path` && groups.path.length === 0,
+      group,
+    })
+  }
+  const core = visible.filter((step) => step.core)
+  const total = core.length
+  const done = work === null ? core.filter((step) => isDone(step, signals)).length : total
+  const required = visible.filter((step) => !step.optional)
   return {
-    entries,
+    entries: [...groups.path, ...groups.optional, ...groups.done],
+    work,
     done,
     total,
-    progress: formatGettingStartedProgress(done, total),
-    complete: total > 0 && done === total,
+    progress: total === 0 ? `` : formatGettingStartedProgress(done, total),
+    complete: required.length > 0 && required.every((step) => isDone(step, signals)),
   }
 }
 

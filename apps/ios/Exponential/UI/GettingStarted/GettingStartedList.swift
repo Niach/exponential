@@ -1,13 +1,15 @@
+internal import ExponentialUIPrimitives
 import ExpUI
 import ExpCore
 import SwiftUI
 
 /// EXP-1270 (EXP-1259 D6, `getting-started.json`): Getting started ×4 = ONE
 /// block in the list language: a group band (the title, `N of M`, the meter,
-/// Docs as an icon button) over flat hairline-divided ROWS in the fixture's
-/// order. A done row is muted with a green check and stays tappable; the ONE
-/// next row is expanded (the glass-active fill, `why` and ONE outline `cta`
-/// button); later rows are plain with a quiet chevron. No numbers, no locked
+/// Docs as an icon button) over flat hairline-divided ROWS. #EXP-2973: the
+/// work row (the first session or issue), the open path steps, the ONE next
+/// of them expanded (the glass-active fill, `why` and ONE outline `cta`
+/// button), the other open steps under Optional setup, plain with a quiet
+/// chevron, then the done ones folded, still tappable. No numbers, no locked
 /// state, no descriptions on the others (web `@exp/ui` `GettingStartedList`,
 /// desktop `getting_started.rs`, Android `GettingStartedList.kt`).
 ///
@@ -40,7 +42,10 @@ struct GettingStartedList: View {
 
     var body: some View {
         if !progress.loading, !progress.complete, let state = progress.state, !state.entries.isEmpty {
-            GettingStartedListFace(state: state, fullWidth: fullWidth, onSelect: run)
+            GettingStartedListFace(
+                state: state, workTitle: progress.work?.title, fullWidth: fullWidth,
+                onOpenWork: openWork, onSelect: run
+            )
                 .sheet(isPresented: $showAddDevice) {
                     AddDeviceSheet(accountId: accountId, teamId: teamId)
                 }
@@ -77,6 +82,11 @@ struct GettingStartedList: View {
         switch entry.target {
         case .createBoard:
             if let onCreateBoard { onCreateBoard() } else { showCreateBoard = true }
+        case .newIssue:
+            pushRoute(.agent(
+                accountId: accountId,
+                seed: AgentComposerSeed(tab: NewComposer.issueValue, boardId: progress.firstBoardId)
+            ))
         case .newRepository:
             pushRoute(.newRepository(accountId: accountId, teamId: teamId))
         case .push:
@@ -104,6 +114,15 @@ struct GettingStartedList: View {
         }
     }
 
+    /// #EXP-2973: the first session or issue.
+    private func openWork() {
+        guard let work = progress.state?.work, let item = progress.work else { return }
+        switch work {
+        case .session: pushRoute(.chat(accountId: accountId, chatId: item.id))
+        case .issue: pushRoute(.issue(accountId: accountId, id: item.id))
+        }
+    }
+
     /// The team's first hosted repository's commands (empty until one syncs).
     private var pushCommands: String {
         guard let push = progress.push else { return "" }
@@ -123,21 +142,51 @@ struct GettingStartedList: View {
 /// Pure presentation, so a styleguide surface can draw the same one.
 struct GettingStartedListFace: View {
     let state: GettingStarted.State
+    /// The first session's or issue's title (nil = not known: the label alone).
+    var workTitle: String?
     var fullWidth = false
+    var onOpenWork: () -> Void = {}
     let onSelect: (GettingStarted.Entry) -> Void
 
     @Environment(\.openURL) private var openURL
+    @State private var completedOpen = false
+
+    private func entries(_ group: GettingStarted.Group) -> [GettingStarted.Entry] {
+        state.entries.filter { $0.group == group }
+    }
 
     var body: some View {
+        let path = entries(.path)
+        let optional = entries(.optional)
+        let completed = entries(.done)
         VStack(alignment: .leading, spacing: 0) {
             band
-            ForEach(Array(state.entries.enumerated()), id: \.element.id) { index, entry in
-                // Hairlines between plain rows; the expanded row draws its
-                // own top and bottom, so no divider doubles it.
-                if index > 0, !entry.next, !state.entries[index - 1].next {
-                    GlassDivider()
+            if let work = state.work {
+                GettingStartedWorkRow(work: work, title: workTitle, action: onOpenWork)
+            }
+            rows(path)
+            if !optional.isEmpty {
+                GlassSectionBand(GettingStarted.optionalLabel) { EmptyView() }
+                    .padding(.top, 4)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(GettingStarted.TestId.optional)
+                rows(optional)
+            }
+            if !completed.isEmpty {
+                GlassDivider()
+                DisclosureHeader(isExpanded: $completedOpen) {
+                    Text(GettingStarted.completed(completed.count))
+                        .font(.expBody)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .frame(minHeight: CGFloat(GettingStarted.Row.heightPhone))
                 }
-                GettingStartedRow(entry: entry) { onSelect(entry) }
+                .primitiveTokens(PrimitiveTokens(mutedForeground: .white.opacity(TextOpacity.tertiary)))
+                .padding(.horizontal, CGFloat(GettingStarted.Row.padding))
+                .accessibilityIdentifier(GettingStarted.TestId.completed)
+                if completedOpen {
+                    GlassDivider()
+                    rows(completed)
+                }
             }
         }
         .frame(maxWidth: fullWidth ? .infinity : CGFloat(GettingStarted.maxWidth), alignment: .leading)
@@ -146,15 +195,30 @@ struct GettingStartedListFace: View {
         .accessibilityIdentifier(GettingStarted.TestId.block)
     }
 
+    @ViewBuilder
+    private func rows(_ entries: [GettingStarted.Entry]) -> some View {
+        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            // Hairlines between plain rows; the expanded row draws its
+            // own top and bottom, so no divider doubles it.
+            if index > 0, !entry.next, !entries[index - 1].next {
+                GlassDivider()
+            }
+            GettingStartedRow(entry: entry) { onSelect(entry) }
+        }
+    }
+
     /// The group band: title, `N of M`, the meter, Docs as an icon button.
     private var band: some View {
         GlassSectionBand(GettingStarted.title) {
             HStack(spacing: 12) {
-                Text(state.progress)
-                    .font(.expSubheadline.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                    .fixedSize()
-                meter
+                // #EXP-2973: no count and no meter without a path.
+                if state.total > 0 {
+                    Text(state.progress)
+                        .font(.expSubheadline.monospacedDigit())
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .fixedSize()
+                    meter
+                }
                 Spacer(minLength: 0)
                 CircleIconButton(
                     AppIcons.uiDocs,
@@ -180,6 +244,44 @@ struct GettingStartedListFace: View {
         .frame(maxWidth: CGFloat(GettingStarted.meterWidth))
         .frame(height: 4)
         .accessibilityHidden(true)
+    }
+}
+
+/// #EXP-2973: the first session or issue: the green check, its title, the
+/// muted label and the ONE button that opens it (the expanded row's geometry).
+struct GettingStartedWorkRow: View {
+    let work: GettingStarted.Work
+    let title: String?
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AppIcon(AppIcons.uiCheck, size: CGFloat(GettingStarted.Row.iconSize))
+                .foregroundStyle(DesignTokens.Semantic.green)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title ?? work.label)
+                    .font(.expBody.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if title != nil {
+                    Text(work.label)
+                        .font(.exp(size: 13))
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                }
+                GlassSubmitButton(work.cta, small: true, outline: true, action: action)
+                    .accessibilityIdentifier(GettingStarted.TestId.cta)
+                    .padding(.top, 8)
+            }
+        }
+        .padding(.horizontal, CGFloat(GettingStarted.Row.padding))
+        .padding(.vertical, CGFloat(GettingStarted.Row.expandedPadding))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(GettingStarted.TestId.work)
     }
 }
 
@@ -270,6 +372,7 @@ struct GettingStartedRow: View {
     static func icon(_ key: GettingStarted.Key) -> String {
         switch key {
         case .board: AppIcons.uiFolder
+        case .issue: AppIcons.uiAdd
         case .repository: AppIcons.uiRepository
         case .github: AppIcons.uiGithub
         case .device: AppIcons.uiDevice
@@ -291,6 +394,11 @@ struct GettingStartedSheet: View {
     let accountId: String
     let teamId: String
 
+    @Environment(\.pushRoute) private var pushRoute
+    @Environment(\.dismiss) private var dismiss
+    /// A page opens under the sheet, so a row that pushes one closes it first.
+    @State private var closeAndPush = PushRouteAction()
+
     var body: some View {
         GlassSheetChrome(title: nil) {
             // Full width: the rows run edge to edge like the sheet's other
@@ -298,6 +406,13 @@ struct GettingStartedSheet: View {
             GettingStartedList(progress: progress, accountId: accountId, teamId: teamId, fullWidth: true)
                 .padding(.top, GlassSheetTokens.headerTopPadding)
                 .padding(.bottom, 24)
+        }
+        .environment(\.pushRoute, closeAndPush)
+        .onAppear {
+            closeAndPush.setHandler { [pushRoute, dismiss] route in
+                dismiss()
+                pushRoute(route)
+            }
         }
         .accessibilityIdentifier("getting-started-sheet")
     }

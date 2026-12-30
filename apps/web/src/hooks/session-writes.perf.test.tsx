@@ -20,6 +20,7 @@ vi.mock(`@/lib/collections`, async () => {
     ciJobCollection: make(`jobs`),
     pullRequestCollection: make(`prs`),
     sessionCollection: make(`sessions`),
+    issueCollection: make(`issues`),
     deviceCollection: make(`devices`),
     userCollection: make(`users`),
     mergeTrainCollection: make(`trains`),
@@ -40,10 +41,11 @@ vi.mock(`@/components/getting-started/getting-started-model`, async (importOrigi
 const SESSION = { data: { user: { id: `u-viewer` } } }
 vi.mock(`@/hooks/use-session`, () => ({ useSession: () => SESSION }))
 const MEMBERS = { members: [{ userId: `u-viewer` }] }
+const BOARDS = [{ id: `b1`, teamId: `t1`, deletedAt: null }]
 vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamUsers: () => MEMBERS,
   useTeamInvites: () => [],
-  useTeamBoards: () => [],
+  useTeamBoards: () => BOARDS,
 }))
 const PERMISSIONS = { isMember: true, canManageMembers: true, canManageWidgets: false }
 vi.mock(`@/hooks/use-team-permissions`, () => ({ useTeamPermissions: () => PERMISSIONS }))
@@ -78,7 +80,7 @@ describe(`session digest writes`, () => {
   it(`re-derive nothing that cannot change`, async () => {
     const rows: Row[] = []
     for (let i = 0; i < SESSIONS; i++) {
-      rows.push({ id: `s${i}`, rootId: `s${i - (i % 4)}`, parentId: i % 4 === 0 ? null : `s${i - (i % 4)}`, teamId: `t1`, userId: `u${i % 7}`, digest: { n: 0 } })
+      rows.push({ id: `s${i}`, rootId: `s${i - (i % 4)}`, parentId: i % 4 === 0 ? null : `s${i - (i % 4)}`, agentId: null, appId: null, teamId: `t1`, userId: `u${i % 7}`, digest: { n: 0 } })
     }
     collections.sessionCollection.insert(rows)
 
@@ -105,4 +107,19 @@ describe(`session digest writes`, () => {
     process.stderr.write(`[session-writes perf] ${JSON.stringify(out)}\n`)
     expect(out.gettingStartedDerives).toBe(0)
   }, 120_000)
+})
+
+// #EXP-2973: a synced issue names its board, never its team (`team_id` stays
+// behind the shape's allowlist), so the hook finds it through the boards.
+describe(`the team's first issue`, () => {
+  it(`counts through its board, another team's does not`, async () => {
+    const team = { id: `t1` } as never
+    const hook = renderHook(() => useGettingStartedProgress(team))
+    collections.issueCollection.insert({ id: `i0`, boardId: `b-other`, title: `Elsewhere` } as Row)
+    await flush()
+    expect(hook.result.current.signals.hasIssue).toBe(false)
+    collections.issueCollection.insert({ id: `i1`, boardId: `b1`, title: `First` } as Row)
+    await flush()
+    expect(hook.result.current.signals.hasIssue).toBe(true)
+  })
 })
