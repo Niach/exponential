@@ -81,11 +81,22 @@ extension AgentSessionView {
                 transcriptRows = rows
                 originSessionId = link?.sessionId
                 suggestionRows = suggestions
+                noteAskTimes(asks, messages: rows.messages.map { ($0.id, $0.createdAt) })
                 if asks != treeAsks { treeAsks = asks }
                 if names != askSessionNames { askSessionNames = names }
                 if relays != relayAsks { relayAsks = relays }
             }
         } catch {}
+    }
+
+    /// #EXP-2974: an ask made before this view opened was already waiting,
+    /// however late it loads.
+    private func noteAskTimes(_ asks: [SessionChatRow], messages: [(id: String, createdAt: String)]) {
+        let ids = Set(asks.compactMap { DecisionModel($0)?.id }).subtracting(askTimes.keys)
+        guard !ids.isEmpty else { return }
+        for message in messages where ids.contains(message.id) {
+            askTimes[message.id] = SessionTree.ms(message.createdAt)
+        }
     }
 
     /// #VAPP-229: the name of the live app `viaAppId` names (a deleted or
@@ -140,6 +151,7 @@ extension AgentSessionView {
                     if let row = SessionChatRow.askCard(message) { elicitationById[message.id] = row }
                 }
                 sessionCards = cards.filter { $0.kind != .surface || surfaces[$0.id] != nil }
+                noteAskTimes(asks, messages: tree.map { ($0.id, $0.createdAt) })
                 toolAsks = asks
                 surfaceRows = surfaces
                 elicitationMessages = elicitations

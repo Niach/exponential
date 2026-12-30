@@ -2154,6 +2154,19 @@ class AgentSessionViewModel @AssistedInject constructor(
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** The band's waiting plans and questions with their times (#EXP-2974). */
+    val waitingAsks: StateFlow<List<com.exponential.app.ui.components.DecisionAsk>> = cardRows
+        .map { rows ->
+            val times = rows.associate { it.id to it.createdAt }
+            com.exponential.app.ui.components.waitingDecisionAsks(
+                SessionTree.sessionCardRows(rows).map { it.second },
+                createdAt = { id -> times[id]?.let(com.exponential.app.domain.WireTimestamps::parseEpochMs) },
+            )
+        }
+        .distinctUntilChanged()
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * #NEW-146 (elicitation-card.json LIVE): this session's ENGINE-posted
      * elicitation cards (left out of [sessionCards]: their live frame draws

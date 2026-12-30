@@ -1104,36 +1104,36 @@
         "file": "shots/ask-dock/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 54524,
-        "sha256": "087f67995f5b402d71ee75e842f24c8810a6b85154b1df1cbd67ab9cee8fe92e"
+        "bytes": 58996,
+        "sha256": "b5ff73f601db6b11c0093755b26c6d48c1b7c97b7d376c113c187c9cb8e916fd"
       },
       "desktop": {
         "file": "shots/ask-dock/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 59122,
-        "sha256": "1cf055622b84123170c92f73d7718f056253476bae4694b28b0fa1808be3c55c"
+        "bytes": 62320,
+        "sha256": "f3bc08306919bb02a1416e6200b5007692feb8ef63da0cf47eb2e5ce4c38a17b"
       },
       "ios": {
         "file": "shots/ask-dock/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 71588,
-        "sha256": "3382e6b84b61a5c89e76fef2b727668c7da0bb4a85ff85ab15030693e0dc54c8"
+        "bytes": 73546,
+        "sha256": "eecb73e5dd296543502d66c059618752c2c4e34c72c49b16df138d7b02aee195"
       },
       "web": {
         "file": "shots/ask-dock/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 62276,
-        "sha256": "4a61675912102e39d447e7c3ec3d7e877aed17e6480aa5e8f53d581ae2907f03"
+        "bytes": 67738,
+        "sha256": "69e0bbaea4051cd99cd17cb52f12f3b7032a2c15ccd060650838dcee5aa5916e"
       },
       "web-mobile": {
         "file": "shots/ask-dock/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 68870,
-        "sha256": "b7bac150cf88ab819a595172eeb9d662857a5f78a9a37626d4971055452b1bfd"
+        "bytes": 55556,
+        "sha256": "41027b35785d9f3d79a009ca30ffa23bf7a3f2dab563b9ee25ff40fbb2faf323"
       }
     },
     "assistant-tab": {

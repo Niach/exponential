@@ -989,6 +989,8 @@ pub(crate) struct SteerSessionView {
     /// #EXP-2293: a ROOT's band holds THE TREE's waiting asks (with the
     /// asking child's name), set by the chat ([`Self::set_tree_asks`]).
     tree_asks: Option<Vec<(domain::session_tree::SessionChatRow, Option<String>)>>,
+    /// #EXP-2974: the asks that arrived while the reader was off the tail.
+    arrivals: crate::decision_card::BandArrivals,
     /// N-12: THE Dock's state (the fan, the open sheet, the band height).
     dock: Entity<crate::dock::DockState>,
     /// #EXP-2443: the waits sheet's state (optimistic stops, search,

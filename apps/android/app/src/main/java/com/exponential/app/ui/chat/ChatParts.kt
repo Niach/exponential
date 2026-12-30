@@ -1145,6 +1145,8 @@ fun ChatDock(
     decide: com.exponential.app.ui.components.DecisionActions? = null,
     /** The asking child's name (a card's caption); the root = null. */
     sessionName: (String) -> String? = { null },
+    /** #EXP-2974: when an ask's message was made (epoch ms). */
+    askTime: (String) -> Long? = { null },
     band: com.exponential.app.ui.components.DecisionBandState? = null,
 ) {
     val suggested = remember(rows, suggestions != null) {
@@ -1152,8 +1154,10 @@ fun ChatDock(
     }
     val byId = remember(rows) { rows.associateBy { it.id } }
     if (decide != null) {
-        val asks = remember(rows, sessionName) { com.exponential.app.ui.components.waitingDecisionAsks(rows, sessionName) }
-        val state = band ?: remember { com.exponential.app.ui.components.DecisionBandState() }
+        val asks = remember(rows, sessionName, askTime) {
+            com.exponential.app.ui.components.waitingDecisionAsks(rows, sessionName, askTime)
+        }
+        val state = band ?: com.exponential.app.ui.components.rememberDecisionBandState()
         com.exponential.app.ui.components.DecisionDock(
             asks = asks,
             sources = suggested + sources,

@@ -1435,6 +1435,8 @@ private fun RunFaceContent(
         ) {
         // THE session composer (shared with the chat + the agent channel);
         // the face hands it its banners and the strips around the menus.
+        // #EXP-2974: a reader further up collects arriving asks in one row.
+        androidx.compose.runtime.CompositionLocalProvider(com.exponential.app.ui.components.LocalTranscriptFollowing provides follow) {
         SessionComposer(
             viewModel = viewModel,
             expanded = composerExpanded,
@@ -1448,6 +1450,7 @@ private fun RunFaceContent(
             modelMenu = modelMenu,
             modifier = Modifier.onSizeChanged { if (it.height != bandHeightPx) bandHeightPx = it.height },
         )
+        }
         }
     }
 

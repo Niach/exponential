@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +24,7 @@ import {
   type PlanOption,
 } from "@exp/domain-contract/ask-dock"
 import { SESSION_SCREEN_COPY } from "@exp/domain-contract/session-screen"
+import { decisionArrivals, type DecisionArrivals } from "@exp/domain-contract/decision-card"
 import { dockRows, suggestionSources, type DockRow, type DockSource } from "@exp/domain-contract/dock"
 import {
   CHAT_ROW_ACTION_COPY,
@@ -64,6 +64,10 @@ import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
 import {
   AnswerField,
   AnsweredAttachments,
+  COLLECTED_ROW_ID,
+  CollectedReviewButton,
+  collectedDockRow,
+  decisionEditing,
   DecisionCard,
   foldedDecisionRow,
   useDecisionDraft,
@@ -1822,6 +1826,8 @@ const defaultAttachmentSrc = (attachmentId: string) => `/api/attachments/${attac
  *  `rows` are THE band's too: the front one = THE decision card, open over
  *  the composer; the rest (and a folded front) = folded DockCards, a press
  *  making one the open front card. */
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i])
+
 export function ChatDock({
   rows,
   sessionName,
@@ -1843,6 +1849,8 @@ export function ChatDock({
   phoneClearance,
   asks: withAsks = false,
   frontRequest = null,
+  following = true,
+  askTimes,
   initialOpenId = null,
   initialExpanded,
   className,
@@ -1877,6 +1885,12 @@ export function ChatDock({
   /** #EXP-2293 (waiting-cards.json targets): bring THIS card to the front,
    *  unfolded (a new `nonce` = a new request). */
   frontRequest?: { id: string; nonce: number } | null
+  /** #EXP-2974: the feed follows its tail (chats.json FOLLOW); false = the
+   *  reader is further up and arriving asks collect in one row. */
+  following?: boolean
+  /** The asks' creation times by id (epoch ms): one made before this view
+   *  opened was already waiting, however late it loads. */
+  askTimes?: ReadonlyMap<string, number>
   /** The sheet open on mount (the styleguide's open state). */
   initialOpenId?: string | null
   initialExpanded?: boolean
@@ -1884,57 +1898,69 @@ export function ChatDock({
 }) {
   const pendingAsks = useMemo(() => (withAsks ? chatPendingAsks(rows, sessionName) : []), [rows, sessionName, withAsks])
   const askIds = useMemo(() => pendingAsks.map((ask) => ask.id), [pendingAsks])
-  const [frontId, setFrontId] = useState<string | null>(null)
+  const [openedAt] = useState(() => Date.now())
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
-  // A newly arriving ask takes the front, unfolded.
-  const seen = useRef<ReadonlySet<string>>(new Set(askIds))
-  useEffect(() => {
-    const fresh = askIds.filter((id) => !seen.current.has(id))
-    seen.current = new Set(askIds)
-    if (fresh.length > 0) setFrontId(null)
-  }, [askIds])
-  useEffect(() => {
-    if (!frontRequest) return
-    setFrontId(frontRequest.id)
-    setFolded((prev) => {
-      const next = new Set(prev)
-      next.delete(frontRequest.id)
-      return next
-    })
-  }, [frontRequest?.id, frontRequest?.nonce])
-  const front = frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null)
-  const frontOpen = front !== null && !folded.has(front)
-  const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
-  const asks = useMemo<DockSource[]>(
-    () =>
-      pendingAsks
-        .filter((ask) => !(frontOpen && ask.id === front))
-        .map((ask) =>
-          ask.kind === `plan`
-            ? { kind: `plan`, id: ask.id, text: ask.text, sessionName: ask.sessionName, questions: ask.questions ?? 0, createdAt: ask.createdAt }
-            : { kind: `question`, id: ask.id, text: ask.text, sessionName: ask.sessionName, createdAt: ask.createdAt }
-        ),
-    [pendingAsks, front, frontOpen]
-  )
-  const suggested = useMemo<DockSource[]>(() => (suggestions ? suggestionSources(rows) : []), [rows, suggestions])
-  const dockedRows = useMemo(
-    () =>
-      dockRows([...asks, ...suggested, ...(sources ?? [])]).map((row) => {
-        if (row.kind !== `plan` && row.kind !== `question`) return row
-        const card = rows.find((r) => r.id === row.id)
-        return card && (card.type === `plan` || card.type === `question`) ? foldedDecisionRow(row, card) : row
-      }),
-    [asks, suggested, sources, rows]
-  )
-  const [openId, setOpenId] = useState<string | null>(initialOpenId)
-  const unfold = (id: string) => {
-    setFrontId(id)
-    setFolded((prev) => {
-      const next = new Set(prev)
-      next.delete(id)
-      return next
+  // #EXP-2974 (decision-card.json ARRIVALS WHILE READING): what an arriving
+  // ask does, settled while rendering so it never paints open first.
+  const [band, setBand] = useState<DecisionArrivals & { previous: readonly string[]; request: number | null }>(() => ({
+    collected: [],
+    front: null,
+    previous: askIds,
+    request: null,
+  }))
+  const arrive = (now: { open?: string | null; review?: boolean }) => {
+    const shown = band.front ?? askIds.filter((id) => !band.collected.includes(id)).at(-1) ?? null
+    return decisionArrivals({
+      // An unknown time is an arrival (the cards of a live test or specimen).
+      asks: askIds.map((id) => ({ id, createdAt: askTimes?.get(id) ?? openedAt })),
+      openedAt,
+      previous: band.previous,
+      collected: band.collected,
+      front: band.front,
+      following,
+      editing: shown !== null && following && band.collected.length > 0 && decisionEditing(shown),
+      open: now.open ?? null,
+      review: now.review ?? false,
     })
   }
+  // A request waits for its card: it is taken once that ask is here.
+  const requested = frontRequest && frontRequest.nonce !== band.request && askIds.includes(frontRequest.id) ? frontRequest : null
+  const settled = arrive({ open: requested?.id })
+  if (
+    requested ||
+    settled.front !== band.front ||
+    !sameIds(settled.collected, band.collected) ||
+    !sameIds(askIds, band.previous)
+  ) {
+    setBand({ ...settled, previous: askIds, request: requested ? requested.nonce : band.request })
+    if (requested && folded.has(requested.id)) setFolded(new Set([...folded].filter((id) => id !== requested.id)))
+  }
+  const collected = settled.collected
+  const uncollected = askIds.filter((id) => !collected.includes(id))
+  const front = settled.front ?? uncollected.at(-1) ?? null
+  const frontOpen = front !== null && !folded.has(front)
+  const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
+  const asks: DockSource[] = pendingAsks
+    .filter((ask) => !(frontOpen && ask.id === front) && !collected.includes(ask.id))
+    .map((ask) =>
+      ask.kind === `plan`
+        ? { kind: `plan`, id: ask.id, text: ask.text, sessionName: ask.sessionName, questions: ask.questions ?? 0, createdAt: ask.createdAt }
+        : { kind: `question`, id: ask.id, text: ask.text, sessionName: ask.sessionName, createdAt: ask.createdAt }
+    )
+  const suggested = useMemo<DockSource[]>(() => (suggestions ? suggestionSources(rows) : []), [rows, suggestions])
+  const dockedRows = dockRows([...asks, ...suggested, ...(sources ?? [])]).map((row) => {
+    if (row.kind !== `plan` && row.kind !== `question`) return row
+    const card = rows.find((r) => r.id === row.id)
+    return card && (card.type === `plan` || card.type === `question`) ? foldedDecisionRow(row, card) : row
+  })
+  const collectedRow = collectedDockRow(collected.flatMap((id) => (rows.find((row) => row.id === id) as DecisionRow | undefined) ?? []))
+  if (collectedRow) dockedRows.push(collectedRow)
+  const [openId, setOpenId] = useState<string | null>(initialOpenId)
+  const unfold = (id: string) => {
+    setBand((prev) => ({ ...prev, ...arrive({ open: id }) }))
+    setFolded((prev) => new Set([...prev].filter((entry) => entry !== id)))
+  }
+  const review = () => setBand((prev) => ({ ...prev, ...arrive({ review: true }) }))
   return (
     <Dock
       rows={dockedRows}
@@ -1965,7 +1991,18 @@ export function ChatDock({
       onHeight={onHeight}
       phoneClearance={phoneClearance}
       initialExpanded={initialExpanded}
-      renderAction={renderAction}
+      onPress={(row) => {
+        if (row.id !== COLLECTED_ROW_ID) return false
+        review()
+        return true
+      }}
+      renderAction={(row) =>
+        row.id === COLLECTED_ROW_ID ? (
+          <CollectedReviewButton onReview={review} />
+        ) : (
+          renderAction?.(row)
+        )
+      }
       renderSheet={(dockRow, close) => {
         const row = rows.find((r) => r.id === dockRow.id)
         if (row?.type === `suggestions`) {

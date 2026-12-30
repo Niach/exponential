@@ -218,6 +218,8 @@ struct AgentSessionView: View {
     /// questions for a root (ask-dock `chatPendingAsks`), this session's own
     /// otherwise: THE decision cards of the band; they leave the transcript.
     @State var treeAsks: [SessionChatRow] = []
+    /// #EXP-2974: the asks' messages' times by id (epoch ms).
+    @State var askTimes: [String: Double] = [:]
     /// The asking session's name of a child's ask in a root's band.
     @State var askSessionNames: [String: String] = [:]
     /// The screen's height (the decision card's body caps at a fraction).
@@ -414,6 +416,12 @@ struct AgentSessionView: View {
             focus: waitingFocus.flatMap { focus in
                 Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
                     ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
+            },
+            following: atBottom,
+            askTimes: askTimes,
+            isEditing: { DecisionDrafts.shared.isEditing($0) },
+            collectedRow: { ids in
+                DecisionCard.collectedDockRow(bandAsks.compactMap { DecisionModel($0) }.filter { ids.contains($0.id) }.map(\.collected))
             }
         ) {
             // #EXP-2370 (weekly-usage.json ALERT): the week used up on the

@@ -6,6 +6,7 @@
 
 import fixture from "../fixtures-runtime/decision-card.json" with { type: "json" }
 import { askDockTitle } from "./ask-dock"
+import { DOCK_ICONS } from "./dock"
 
 export const DECISION_CARD_COPY = fixture.copy
 export const DECISION_CARD_ICONS = fixture.icons
@@ -154,4 +155,71 @@ export interface DecisionHeadline {
 export function decisionHeadline(kind: DecisionKind, title: string, folded: boolean): DecisionHeadline {
   if (folded) return { text: askDockTitle(title) || title.trim(), lines: 1, markdown: false, maxHeight: null }
   return { text: title.trim(), lines: null, markdown: kind === `question`, maxHeight: fixture.layout.maxTitleHeight }
+}
+
+export interface DecisionArrivalsInput {
+  /** The band's waiting asks, oldest first (`createdAt` = epoch ms). */
+  asks: readonly { id: string; createdAt: number }[]
+  /** When this view opened: an older ask was already waiting. */
+  openedAt: number
+  /** Every ask id the last pass saw. */
+  previous: readonly string[]
+  collected: readonly string[]
+  front: string | null
+  /** The feed's follow state (chats.json FOLLOW). */
+  following: boolean
+  /** The open card is being filled in. */
+  editing: boolean
+  /** The card a link, a push or a press asks for. */
+  open: string | null
+  /** The collected row was pressed. */
+  review: boolean
+}
+
+export interface DecisionArrivals {
+  /** The asks in the collected row, oldest first. */
+  collected: string[]
+  /** The front ask; null = the newest one outside `collected`. */
+  front: string | null
+}
+
+/** #EXP-2974: what an arriving ask does: opens in front while the feed
+ *  follows its tail, joins THE collected row while the reader is off it. */
+export function decisionArrivals(input: DecisionArrivalsInput): DecisionArrivals {
+  const ids = input.asks.map((ask) => ask.id)
+  const seen = new Set(input.previous)
+  const held = new Set(input.collected)
+  const fresh = new Set(input.asks.filter((ask) => !seen.has(ask.id) && !held.has(ask.id) && ask.createdAt >= input.openedAt).map((ask) => ask.id))
+  const waiting = ids.filter((id) => held.has(id) || fresh.has(id))
+  const front = input.front !== null && ids.includes(input.front) ? input.front : null
+  if (input.open !== null && ids.includes(input.open)) {
+    return { collected: input.following ? [] : waiting.filter((id) => id !== input.open), front: input.open }
+  }
+  if (input.review && waiting.length > 0) return { collected: [], front: waiting.at(-1)! }
+  if (!input.following) return { collected: waiting, front }
+  if (waiting.length === 0) return { collected: [], front }
+  const current = front ?? ids.filter((id) => !waiting.includes(id)).at(-1) ?? null
+  return { collected: [], front: input.editing && fresh.size === 0 ? current : null }
+}
+
+export interface CollectedRow {
+  icon: string
+  label: string
+  title: string
+}
+
+/** THE collected row's words (`asks` oldest first), null = no row. */
+export function collectedRow(asks: readonly { kind: DecisionKind; title: string }[]): CollectedRow | null {
+  const newest = asks.at(-1)
+  if (!newest) return null
+  const part = (kind: DecisionKind, words: readonly string[]) => {
+    const n = asks.filter((ask) => ask.kind === kind).length
+    return n === 0 ? [] : [`${n} ${n === 1 ? words[0] : words[1]}`]
+  }
+  const { questions, plans } = fixture.copy.counts
+  return {
+    icon: newest.kind === `plan` ? DOCK_ICONS.plan : DOCK_ICONS.question,
+    label: [...part(`question`, questions), ...part(`plan`, plans)].join(fixture.copy.separator),
+    title: decisionHeadline(newest.kind, newest.title, true).text,
+  }
 }

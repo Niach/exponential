@@ -63,6 +63,7 @@ fun AskDockSpecimenScreen() {
                     .padding(horizontal = 16.dp, vertical = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
+                SpecimenCase("Arrived while reading earlier messages: one row") { SpecimenCollectedRow() }
                 SpecimenCase("A waiting plan over the composer: its second page") { SpecimenDecisionPage() }
                 SpecimenCase("Review: the answers, notes, Request changes or Approve") { SpecimenDecisionReview() }
                 SpecimenCase("A question") { SpecimenDecisionQuestion() }

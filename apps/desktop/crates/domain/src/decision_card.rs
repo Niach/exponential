@@ -17,6 +17,8 @@ const DECISION_CARD_JSON: &str = include_str!("../../../../../packages/domain-co
 pub struct DecisionCounts {
     pub pages: [String; 2],
     pub questions: [String; 2],
+    /// #EXP-2974: the collected row's second part.
+    pub plans: [String; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -116,6 +118,8 @@ pub struct DecisionTestIds {
     pub attachments: String,
     /// #EXP-2550: an answer field (the row at rest, the field expanded).
     pub answer_field: String,
+    /// #EXP-2974: the collected row's Review button.
+    pub collected: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -480,6 +484,96 @@ pub fn with_plan_counts(rows: &mut [crate::needs_you::NeedsYouRow], messages: &[
     }
 }
 
+/// #EXP-2974 ARRIVALS WHILE READING: what [`decision_arrivals`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArrivingAsk<'a> {
+    pub id: &'a str,
+    /// Epoch ms.
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DecisionArrivalsInput<'a> {
+    /// The band's waiting asks, oldest first.
+    pub asks: &'a [ArrivingAsk<'a>],
+    /// When this view opened: an older ask was already waiting.
+    pub opened_at: i64,
+    /// Every ask id the last pass saw.
+    pub previous: &'a [String],
+    pub collected: &'a [String],
+    pub front: Option<&'a str>,
+    /// The feed's follow state (chats.json FOLLOW).
+    pub following: bool,
+    /// The open card is being filled in.
+    pub editing: bool,
+    /// The card a link, a push or a press asks for.
+    pub open: Option<&'a str>,
+    /// The collected row was pressed.
+    pub review: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionArrivals {
+    /// The asks in the collected row, oldest first.
+    pub collected: Vec<String>,
+    /// The front ask; `None` = the newest one outside `collected`.
+    pub front: Option<String>,
+}
+
+/// What an arriving ask does: opens in front while the feed follows its
+/// tail, joins THE collected row while the reader is off it.
+pub fn decision_arrivals(input: DecisionArrivalsInput<'_>) -> DecisionArrivals {
+    let held = |id: &str| input.collected.iter().any(|one| one == id);
+    let fresh = |ask: &ArrivingAsk<'_>| !held(ask.id) && ask.created_at >= input.opened_at && !input.previous.iter().any(|one| one == ask.id);
+    let here = |id: &str| input.asks.iter().any(|ask| ask.id == id);
+    let waiting: Vec<String> = input.asks.iter().filter(|ask| held(ask.id) || fresh(ask)).map(|ask| ask.id.to_string()).collect();
+    let front = input.front.filter(|id| here(id)).map(str::to_string);
+    if let Some(open) = input.open.filter(|id| here(id)) {
+        let collected = if input.following { Vec::new() } else { waiting.into_iter().filter(|id| id != open).collect() };
+        return DecisionArrivals { collected, front: Some(open.to_string()) };
+    }
+    if input.review && !waiting.is_empty() {
+        return DecisionArrivals { collected: Vec::new(), front: waiting.last().cloned() };
+    }
+    if !input.following {
+        return DecisionArrivals { collected: waiting, front };
+    }
+    if waiting.is_empty() {
+        return DecisionArrivals { collected: Vec::new(), front };
+    }
+    let keeps = input.editing && !input.asks.iter().any(fresh);
+    let current = || front.clone().or_else(|| input.asks.iter().rev().find(|ask| !waiting.iter().any(|id| id == ask.id)).map(|ask| ask.id.to_string()));
+    DecisionArrivals { collected: Vec::new(), front: if keeps { current() } else { None } }
+}
+
+/// THE collected row's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CollectedRow {
+    pub icon: String,
+    pub label: String,
+    pub title: String,
+}
+
+/// The collected row of `asks` (kind + title, oldest first); `None` = no row.
+pub fn collected_row(asks: &[(DecisionKind, String)]) -> Option<CollectedRow> {
+    let (kind, title) = asks.last()?;
+    let copy = &DECISION_CARD.copy;
+    let icons = &crate::dock::DOCK.icons;
+    let parts: Vec<String> = [(DecisionKind::Question, &copy.counts.questions), (DecisionKind::Plan, &copy.counts.plans)]
+        .into_iter()
+        .filter_map(|(kind, words)| {
+            let n = asks.iter().filter(|(one, _)| *one == kind).count();
+            (n > 0).then(|| counted(n, words))
+        })
+        .collect();
+    Some(CollectedRow {
+        icon: if *kind == DecisionKind::Plan { icons.plan.clone() } else { icons.question.clone() },
+        label: parts.join(&copy.separator),
+        title: decision_headline(*kind, title, true).text,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,6 +686,43 @@ mod tests {
             // The whole expected value (parsed: the fixture's `160` = 160.0 px).
             let expected: DecisionHeadline = serde_json::from_value(case["expected"].clone()).unwrap();
             assert_eq!(actual, expected, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn arrivals_match_the_fixture() {
+        let fixture = fixture();
+        for case in fixture["arrivalCases"].as_array().unwrap() {
+            let input = &case["input"];
+            let ids = |key: &str| serde_json::from_value::<Vec<String>>(input[key].clone()).unwrap();
+            let (previous, collected) = (ids("previous"), ids("collected"));
+            let asks: Vec<ArrivingAsk> = input["asks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|ask| ArrivingAsk { id: ask["id"].as_str().unwrap(), created_at: ask["createdAt"].as_i64().unwrap() })
+                .collect();
+            let actual = decision_arrivals(DecisionArrivalsInput {
+                asks: &asks,
+                opened_at: input["openedAt"].as_i64().unwrap(),
+                previous: &previous,
+                collected: &collected,
+                front: input["front"].as_str(),
+                following: input["following"].as_bool().unwrap(),
+                editing: input["editing"].as_bool().unwrap(),
+                open: input["open"].as_str(),
+                review: input["review"].as_bool().unwrap(),
+            });
+            assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn collected_rows_match_the_fixture() {
+        for case in fixture()["collectedCases"].as_array().unwrap() {
+            let asks: Vec<(DecisionKind, String)> =
+                case["asks"].as_array().unwrap().iter().map(|ask| (kind(&ask["kind"]), ask["title"].as_str().unwrap().to_string())).collect();
+            assert_eq!(serde_json::to_value(collected_row(&asks)).unwrap(), case["expected"], "{}", case["name"]);
         }
     }
 

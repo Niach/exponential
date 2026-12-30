@@ -32,6 +32,7 @@ object DecisionCard {
         const val ATTACH = "Attach file or image"
         val COUNTS_PAGES = listOf("page", "pages")
         val COUNTS_QUESTIONS = listOf("question", "questions")
+        val COUNTS_PLANS = listOf("plan", "plans")
     }
 
     object Icons {
@@ -89,6 +90,7 @@ object DecisionCard {
         const val ATTACHMENTS = "decision-card-attachments"
         const val ANSWER_FIELD = "decision-card-answer-field"
         const val OPEN_CHAT = "decision-card-open-chat"
+        const val COLLECTED = "decision-card-collected"
     }
 
     enum class Kind(val wire: String) { Plan("plan"), Question("question") }
@@ -260,6 +262,61 @@ object DecisionCard {
     fun decisionHeadline(kind: Kind, title: String, folded: Boolean): Headline {
         if (folded) return Headline(AskDock.askDockTitle(title).ifEmpty { title.trim() }, 1, false, null)
         return Headline(title.trim(), null, kind == Kind.Question, Layout.MAX_TITLE_HEIGHT.toDouble())
+    }
+
+    // ── #EXP-2974 ARRIVALS WHILE READING ──────────────────────────────────
+
+    /** A waiting ask as [decisionArrivals] reads it ([createdAt] = epoch ms). */
+    data class ArrivingAsk(val id: String, val createdAt: Long)
+
+    /** [collected] = the asks in the collected row, oldest first; [front] =
+     *  the front ask, null = the newest one outside [collected]. */
+    data class Arrivals(val collected: List<String>, val front: String?)
+
+    /** What an arriving ask does: opens in front while the feed follows its
+     *  tail, joins THE collected row while the reader is off it. [asks] oldest
+     *  first; [openedAt] = when this view opened (an older ask was already
+     *  waiting); [previous] = every ask id the last pass saw; [editing] = the
+     *  open card is being filled in; [open] = the card a link, a push or a
+     *  press asks for; [review] = the collected row was pressed. */
+    fun decisionArrivals(
+        asks: List<ArrivingAsk>,
+        openedAt: Long,
+        previous: Collection<String>,
+        collected: List<String>,
+        front: String?,
+        following: Boolean,
+        editing: Boolean = false,
+        open: String? = null,
+        review: Boolean = false,
+    ): Arrivals {
+        val ids = asks.map { it.id }
+        val fresh = asks.filter { it.id !in previous && it.id !in collected && it.createdAt >= openedAt }.map { it.id }
+        val waiting = ids.filter { it in collected || it in fresh }
+        val kept = front?.takeIf { it in ids }
+        if (open != null && open in ids) return Arrivals(if (following) emptyList() else waiting - open, open)
+        if (review && waiting.isNotEmpty()) return Arrivals(emptyList(), waiting.last())
+        if (!following) return Arrivals(waiting, kept)
+        if (waiting.isEmpty()) return Arrivals(emptyList(), kept)
+        val current = kept ?: ids.lastOrNull { it !in waiting }
+        return Arrivals(emptyList(), if (editing && fresh.isEmpty()) current else null)
+    }
+
+    data class CollectedRow(val icon: String, val label: String, val title: String)
+
+    /** THE collected row's words ([asks] = kind + title, oldest first), null = no row. */
+    fun collectedRow(asks: List<Pair<Kind, String>>): CollectedRow? {
+        val (kind, title) = asks.lastOrNull() ?: return null
+        val questions = asks.count { it.first == Kind.Question }
+        val plans = asks.size - questions
+        return CollectedRow(
+            icon = if (kind == Kind.Plan) Dock.Icons.PLAN else Dock.Icons.QUESTION,
+            label = listOfNotNull(
+                if (questions > 0) counted(questions, Copy.COUNTS_QUESTIONS) else null,
+                if (plans > 0) counted(plans, Copy.COUNTS_PLANS) else null,
+            ).joinToString(Copy.SEPARATOR),
+            title = decisionHeadline(kind, title, folded = true).text,
+        )
     }
 
     /** The header caption: `Needs you · Plan` (`· <session>` for a child's ask);

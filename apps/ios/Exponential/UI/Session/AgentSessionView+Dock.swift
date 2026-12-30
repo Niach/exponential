@@ -42,6 +42,13 @@ extension AgentSessionView {
         AgentSessionGates.bandAsks(treeAsks: treeAsks, toolAsks: toolAsks, onAgentTab: agentTab != nil)
     }
 
+    /// The pick the transcript scrolls to: a waiting card opens in the band,
+    /// the reading position stays (#EXP-2974).
+    var transcriptFocus: WaitingFocus? {
+        guard let waitingFocus, !bandAsks.contains(where: { $0.id == waitingFocus.id }) else { return nil }
+        return waitingFocus
+    }
+
     /// #EXP-2293: THE decision card of a band row (nil = not an ask).
     func decisionCard(_ row: Dock.Row, model: AgentSessionModel, fold: @escaping () -> Void) -> AnyView? {
         guard let ask = bandAsks.first(where: { $0.id == row.id }), let decision = DecisionModel(ask) else { return nil }

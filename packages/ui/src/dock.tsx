@@ -90,6 +90,7 @@ export function Dock({
   rows,
   openId,
   onOpenChange,
+  onPress,
   renderSheet,
   renderAction,
   composer,
@@ -105,6 +106,8 @@ export function Dock({
   /** The open sheet's card id (controlled). */
   openId: string | null
   onOpenChange: (id: string | null) => void
+  /** #EXP-2974: a press on a whole row its host takes itself (true). */
+  onPress?: (row: DockRow) => boolean
   /** The sheet of an expandable card: a `DockSheetBody` and an optional
    *  `DockSheetFooter` (null = the card does not open). */
   renderSheet: (row: DockRow, close: () => void) => ReactNode
@@ -185,6 +188,7 @@ export function Dock({
               single={view.mode === `single`}
               onExpandedChange={setExpanded}
               onOpen={(row) => (row.expandable ? onOpenChange(row.id) : undefined)}
+              onPress={onPress}
               renderAction={renderAction}
             />
           )}
@@ -212,6 +216,7 @@ export function DockPile({
   single = false,
   onExpandedChange,
   onOpen,
+  onPress,
   renderAction,
 }: {
   rows: readonly DockRow[]
@@ -219,6 +224,7 @@ export function DockPile({
   single?: boolean
   onExpandedChange: (expanded: boolean) => void
   onOpen: (row: DockRow) => void
+  onPress?: (row: DockRow) => boolean
   renderAction?: (row: DockRow) => ReactNode
 }) {
   const hover = useMediaQuery(`(hover: hover)`)
@@ -239,6 +245,7 @@ export function DockPile({
             className="motion-enter slide-in-from-bottom-1.5"
             hidden={!fanned && row.id !== frontId}
             action={renderAction?.(row)}
+            onPress={onPress ? () => onPress(row) : undefined}
             onOpen={() => {
               // A touch fans the pile first; the next touch opens.
               if (!hover && !fanned) {
@@ -263,12 +270,14 @@ export function DockPile({
 export function DockCard({
   row,
   onOpen,
+  onPress,
   action,
   hidden = false,
   className,
 }: {
   row: DockRow
   onOpen?: () => void
+  onPress?: () => void
   action?: ReactNode
   hidden?: boolean
   className?: string
@@ -282,6 +291,7 @@ export function DockCard({
       meta={row.meta ?? undefined}
       title={row.title}
       onOpen={row.expandable ? (onOpen ?? noop) : undefined}
+      {...(!row.expandable && onPress && !hidden ? { onClick: onPress } : {})}
       openLabel={row.expandable ? `${row.label}: ${row.title}` : undefined}
       trailing={row.expandable ? undefined : action}
       hidden={hidden}

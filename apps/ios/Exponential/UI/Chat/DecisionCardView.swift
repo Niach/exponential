@@ -27,6 +27,14 @@ final class DecisionDrafts {
         return draft
     }
 
+    /// #EXP-2974 (`DecisionCard.arrivals` `editing`): the card is being
+    /// filled in: its draft holds something, or one of its fields has the focus.
+    func isEditing(_ id: String) -> Bool {
+        if drafts[id]?.isEmpty == false { return true }
+        guard let staged = attachments[id] else { return false }
+        return !staged.isEmpty || staged.focused
+    }
+
     func step(_ id: String, steps count: Int) -> Int { DecisionCard.clamp(steps[id] ?? 0, steps: count) }
 
     /// #EXP-2324: the card's ONE answer strip (and its fields' editors).
@@ -89,6 +97,8 @@ struct DecisionModel {
     }
 
     var countsLine: String { DecisionCard.countsLine(pages) }
+
+    var collected: DecisionCard.CollectedAsk { .init(kind: kind, title: title) }
 
     /// #EXP-2331: the card's pinned design system (its surfaces paint with it).
     var designSystem: CardDesignSystem? { plan?.designSystem ?? question?.designSystem }

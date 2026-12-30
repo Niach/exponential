@@ -633,7 +633,8 @@ private struct SessionTabsSpecimens: View {
 /// ×4; web `packages/ui/src/ask-dock-specimen.tsx` is THE canonical one),
 /// line for line: a waiting plan on its second page, the same plan on
 /// Review, a question card (#EXP-2326: its whole prompt as the wrapped
-/// headline), the band with the plan folded in the pile. Real
+/// headline), the band with the plan folded in the pile, the collected row
+/// (#EXP-2974). Real
 /// `DecisionCardView` / `DockPile`.
 private struct AskDockSpecimens: View {
     /// #EXP-2331 (plan-card.json `designSystem.specimen`): the waiting plan
@@ -687,6 +688,14 @@ private struct AskDockSpecimens: View {
             section("A question") { card(question) }
             section("Folded: the one-row card in the pile") {
                 DockPile(rows: pile, expanded: .constant(true), onOpen: { _ in })
+            }
+            // Last: the picture shows the page's end (StyleguideScreenshots).
+            section("Arrived while reading earlier messages: one row") {
+                DockPile(
+                    rows: [DecisionCard.collectedDockRow([foldedModel, question].map(\.collected))].compactMap { $0 },
+                    expanded: .constant(true), single: true, onOpen: { _ in },
+                    renderAction: { _ in AnyView(CollectedReviewButton(onReview: {})) }
+                )
             }
         }
         .onAppear {

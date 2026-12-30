@@ -119,7 +119,10 @@ pub(super) fn pile_specimen(key: &'static str, rows: &[DockRow], fanned: bool, w
         (_, true) => domain::dock::DockMode::Fanned,
         _ => domain::dock::DockMode::Pile,
     };
-    let mut actions = vec![("banner:wall".to_string(), switch_button(key))];
+    let mut actions = vec![
+        ("banner:wall".to_string(), switch_button(key)),
+        (crate::decision_card::COLLECTED_ROW_ID.to_string(), crate::decision_card::collected_review_button(|_| {})),
+    ];
     crate::dock::pile(&state, &SharedString::from(key), rows, mode, &mut actions, None, window, cx)
 }
 
