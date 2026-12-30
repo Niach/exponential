@@ -65,6 +65,7 @@ import {
 } from "@/lib/placeholder-members"
 import { mintAppleClientSecret } from "./apple"
 import { oidcPkcePlugin } from "./oidc-pkce"
+import { confirmsEmail, oidcEmailPlugin } from "./oidc-email"
 import { githubOAuthClient } from "@/lib/integrations/github-app"
 import { withAuthDbFailureSignal } from "./db-failure-signal"
 import { askNameBeforeHook, fallbackUserName, hashOtp, SHORT_CODE_DIGITS } from "./ask-name"
@@ -415,7 +416,7 @@ export const auth = betterAuth({
     accountLinking: {
       enabled: true,
       trustedProviders: [
-        ...oidcProviders.map((p) => p.id),
+        ...oidcProviders.filter((p) => p.trustEmail).map((p) => p.id),
         ...(googleSocialEnabled ? [`google`] : []),
         ...(appleLoginEnabled ? [`apple`] : []),
         ...(githubOAuth ? [`github`] : []),
@@ -796,6 +797,7 @@ export const auth = betterAuth({
                 name:
                   [profile.name, profile.preferred_username, profile.nickname, profile.email]
                     .find((v): v is string => typeof v === `string` && v.length > 0),
+                emailVerified: p.trustEmail === true || confirmsEmail(profile),
                 isAdmin: isAdminFromProfile(profile, p),
               }),
             })),
@@ -803,6 +805,7 @@ export const auth = betterAuth({
           // PKCE when the IdP's discovery lists S256, sealed per flow
           // (lib/auth/oidc-pkce.ts). After genericOAuth: wraps its providers.
           oidcPkcePlugin(oidcProviders.map((p) => ({ id: p.id, discoveryUrl: p.discoveryUrl }))),
+          oidcEmailPlugin(oidcProviders),
         ]
       : []),
     ...(isCloudInstance() && process.env.CREEM_API_KEY

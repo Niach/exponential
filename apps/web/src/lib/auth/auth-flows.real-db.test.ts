@@ -38,6 +38,8 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
     challenge: null as string | null,
   }
   const profile = { sub: `idp-${id8()}`, email: `oidc-${id8()}@${providerId}.test`, name: `Ida Provider` }
+  /** What it says about the address. */
+  const says: { email_verified?: unknown } = { email_verified: true }
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? `/`, `http://127.0.0.1`)
     const json = (body: unknown, status = 200) => {
@@ -58,7 +60,7 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
       })
     }
     if (url.pathname === `/jwks`) return json({ keys: [jwk] })
-    if (url.pathname === `/userinfo`) return json({ ...profile, email_verified: true })
+    if (url.pathname === `/userinfo`) return json({ ...profile, ...says })
     if (url.pathname === `/token`) {
       let body = ``
       for await (const chunk of req) body += chunk
@@ -76,7 +78,7 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
         return json({ error: `invalid_grant`, error_description: `PKCE mismatch` }, 400)
       }
       // A real IdP echoes the authorize request's nonce (the test hands it over).
-      const idToken = await new SignJWT({ email: profile.email, email_verified: true, name: profile.name, ...(seen.nonce ? { nonce: seen.nonce } : {}) })
+      const idToken = await new SignJWT({ email: profile.email, ...says, name: profile.name, ...(seen.nonce ? { nonce: seen.nonce } : {}) })
         .setProtectedHeader({ alg: `RS256`, kid: `k1` })
         .setIssuer(origin)
         .setSubject(profile.sub)
@@ -90,10 +92,11 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
   })
   await new Promise<void>((resolve) => server.listen(0, `127.0.0.1`, resolve))
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  return { providerId, server, origin, seen, profile }
+  return { providerId, server, origin, seen, profile, says }
 }
 const idp = await mockIdp(`mockidp`, { s256: false })
 const pkceIdp = await mockIdp(`pkceidp`, { s256: true })
+const trustedIdp = await mockIdp(`trustedidp`, { s256: true })
 
 process.env.BETTER_AUTH_URL = BASE
 process.env.BETTER_AUTH_SECRET ||= `real-db-auth-flows-secret-0123456789abcdef`
@@ -102,6 +105,7 @@ process.env.AUTH_SIGNUP_ENABLED = `true`
 process.env.OIDC_PROVIDERS = JSON.stringify([
   { id: `mockidp`, name: `Mock IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${idp.origin}/.well-known/openid-configuration` },
   { id: `pkceidp`, name: `PKCE IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${pkceIdp.origin}/.well-known/openid-configuration` },
+  { id: `trustedidp`, name: `Trusted IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${trustedIdp.origin}/.well-known/openid-configuration`, trustEmail: true },
 ])
 
 const ready = await probeRealDb(`
@@ -233,6 +237,7 @@ async function sessionOf(jar: Jar): Promise<{ user: { id: string; email: string 
 afterAll(async () => {
   idp.server.close()
   pkceIdp.server.close()
+  trustedIdp.server.close()
   if (!ready.ok) return
   for (const email of [...made.emails, idp.profile.email, pkceIdp.profile.email]) {
     await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
@@ -788,6 +793,84 @@ describe.skipIf(!ready.ok)(`generic OIDC sign-in (the 1.6 callback URI kept, PKC
       expect(location).not.toContain(`error=`)
     })
   }
+
+  describe(`an account that already has the address`, () => {
+    /** An account with a confirmed address; the provider now has it too. */
+    async function known(target: Idp) {
+      const account = await signedUp()
+      await db.execute(sql`UPDATE users SET email_verified = true WHERE id = ${account.userId}`)
+      Object.assign(target.profile, { sub: `idp-${id8()}`, email: account.email })
+      return account
+    }
+    async function through(target: Idp, path: string, jar: Jar) {
+      const start = await call(`POST`, path, { jar, json: { provider: target.providerId, callbackURL: `/after` } })
+      expect(start.status).toBe(200)
+      const authorize = authorized(target, ((await start.json()) as { url: string }).url)
+      const back = await call(`GET`, `/api/auth/oauth2/callback/${target.providerId}?code=c3&state=${authorize.searchParams.get(`state`)}`, { jar })
+      expect(back.status).toBe(302)
+      return back.headers.get(`location`)!
+    }
+    const signIn = async (target: Idp) => {
+      const jar = new Jar()
+      const location = await through(target, `/api/auth/sign-in/social`, jar)
+      return { location, userId: (await sessionOf(jar))?.user.id ?? null }
+    }
+    const says = (target: Idp, email_verified?: unknown) => {
+      delete target.says.email_verified
+      if (email_verified !== undefined) target.says.email_verified = email_verified
+    }
+
+    it(`is joined when the provider confirms the address, and only then`, async () => {
+      const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
+      for (const word of [false, undefined, `false`]) {
+        await known(pkceIdp)
+        says(pkceIdp, word)
+        expect(await signIn(pkceIdp)).toMatchObject({ location: expect.stringContaining(`error=account_not_linked`), userId: null })
+        expect(warn.mock.lastCall?.[0]).toContain(`"trustEmail": true in the "pkceidp" entry of OIDC_PROVIDERS`)
+        warn.mockClear()
+      }
+      for (const word of [true, `true`]) {
+        const { userId } = await known(pkceIdp)
+        says(pkceIdp, word)
+        expect((await signIn(pkceIdp)).userId).toBe(userId)
+      }
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it(`is joined through a provider the admin trusts`, async () => {
+      const { userId } = await known(trustedIdp)
+      says(trustedIdp, false)
+      expect((await signIn(trustedIdp)).userId).toBe(userId)
+    })
+
+    it(`links any provider while signed in, and then signs in with it`, async () => {
+      const { userId, jar } = await known(pkceIdp)
+      says(pkceIdp, false)
+      expect(await through(pkceIdp, `/api/auth/link-social`, jar)).not.toContain(`error=`)
+      expect((await signIn(pkceIdp)).userId).toBe(userId)
+      // For that account only.
+      await known(pkceIdp)
+      expect((await signIn(pkceIdp)).userId).toBeNull()
+    })
+
+    it(`a new address makes a new account either way`, async () => {
+      const email = `new-${id8()}@auth-flows.test`
+      made.emails.push(email)
+      Object.assign(pkceIdp.profile, { sub: `idp-${id8()}`, email })
+      says(pkceIdp, false)
+      expect((await signIn(pkceIdp)).userId).toBeTruthy()
+      // Confirmed only through a provider the admin trusts.
+      const other = `new-${id8()}@auth-flows.test`
+      made.emails.push(other)
+      Object.assign(trustedIdp.profile, { sub: `idp-${id8()}`, email: other })
+      says(trustedIdp, false)
+      expect((await signIn(trustedIdp)).userId).toBeTruthy()
+      const verified = async (address: string) => (await db.execute(sql`SELECT email_verified FROM users WHERE email = ${address}`)) as unknown
+      expect(JSON.stringify(await verified(email))).toContain(`"email_verified":false`)
+      expect(JSON.stringify(await verified(other))).toContain(`"email_verified":true`)
+    })
+  })
 })
 
 /** What migration 0366 does for a pair with one consent, for `userId` alone

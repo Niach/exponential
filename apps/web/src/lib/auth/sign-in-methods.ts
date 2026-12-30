@@ -562,6 +562,9 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
               throw ctx.redirect(`${errorURL}?error=state_mismatch`)
             }
             if (!flow.link && isRefusedSocialSignIn({ provider }, buildAuthConfig())) throw providerLoginDisabled()
+            // A signed-in person links any provider, whatever it says about
+            // the address. The list is this request's own copy.
+            if (flow.link) ctx.context.trustedProviders.push(provider as string)
           }),
         },
         {
