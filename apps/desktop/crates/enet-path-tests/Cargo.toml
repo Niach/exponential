@@ -1,0 +1,15 @@
+[package]
+name = "enet-path-tests"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+publish = false
+description = "ARC-88: P2P's tests with a direct path that loses packets."
+
+# Not enet-core's own tests: `fault-injection` exists only in our patched iroh,
+# and `cargo publish -p enet-core` checks its dev-dependencies on crates.io.
+[dev-dependencies]
+enet-core = { path = "../enet-core" }
+iroh = { version = "1.4", default-features = false, features = ["fault-injection"] }
+iroh-relay = { version = "1.4", default-features = false, features = ["server"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

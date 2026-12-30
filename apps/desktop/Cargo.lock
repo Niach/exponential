@@ -3979,7 +3979,6 @@ dependencies = [
  "iroh",
  "iroh-blobs",
  "iroh-gossip",
- "iroh-relay",
  "iroh-tickets",
  "n0-future",
  "serde",
@@ -3988,6 +3987,16 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "enet-path-tests"
+version = "0.1.0"
+dependencies = [
+ "enet-core",
+ "iroh",
+ "iroh-relay",
+ "tokio",
 ]
 
 [[package]]

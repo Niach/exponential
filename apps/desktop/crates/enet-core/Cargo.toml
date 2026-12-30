@@ -64,20 +64,9 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-# ARC-88: a local relay, and a direct path that loses one direction.
-iroh = { version = "1.4", default-features = false, features = ["fault-injection"] }
-iroh-relay = { version = "1.4", default-features = false, features = ["server"] }
 
 [[test]]
 name = "net"
-required-features = ["node"]
-
-[[test]]
-name = "one_way_path"
-required-features = ["node"]
-
-[[test]]
-name = "short_break"
 required-features = ["node"]
 
 [[test]]

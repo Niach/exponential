@@ -373,7 +373,7 @@ jobs:
         # EXP-519: --locked is load-bearing (Cargo.lock is the one pin of the
         # floating zed git deps).
         run: cargo check --workspace --locked
-      # #ARC-88: the switch that loses packets is for enet-core's tests only.
+      # #ARC-88: the switch that loses packets is for enet-path-tests only.
       - name: No fault injection in what ships
         working-directory: apps/desktop
         run: |
