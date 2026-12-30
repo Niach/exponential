@@ -796,6 +796,48 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([runs.claimRank(false, false, true), runs.claimRank(true, false, true)]).toEqual([0.5, 1])
   })
 
+  it(`teams that share a runner take turns: a team with a long queue never keeps the slot from another`, async () => {
+    const busy = await fixture()
+    const other = await fixture()
+    // One slot, one device for both teams; the other team's own device is off.
+    await db.update(devices).set({ runnerTeamIds: [] }).where(eq(devices.id, other.deviceRowId))
+    await db
+      .update(devices)
+      .set({ lastSeenAt: new Date(), runnerTeamIds: [busy.teamId, other.teamId], runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } })
+      .where(eq(devices.id, busy.deviceRowId))
+    for (const f of [busy, other]) await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = { runsOn: [`linux`], timeoutMin: 5, steps: [{ name: `s`, run: `true` }] }
+    const start = async (f: typeof busy, sha: string, check = `gate`) =>
+      ((await runs.startRun({ repositoryId: f.repositoryId, sha: sha.repeat(20), trigger: `push`, ref: `main`, file: { ...PIPELINE, jobs: { [check]: job } } })) as { runId: string }).runId
+    const teamIds = [busy.teamId, other.teamId]
+    /** Whose job holds the slot, and which check. */
+    const holds = async () =>
+      (await db.select({ id: ciJobs.id, teamId: ciJobs.teamId, check: ciJobs.check }).from(ciJobs).where(and(inArray(ciJobs.teamId, teamIds), eq(ciJobs.status, `queued`), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`)))
+    const names = async () => (await holds()).map((row) => [row.teamId === busy.teamId ? `busy` : `other`, row.check])
+    /** The job that holds the slot ends; its own team asks for the next one, as a finished job does. */
+    const end = async () => {
+      const [held] = await holds()
+      await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date() }).where(eq(ciJobs.id, held!.id))
+      await runs.dispatchQueued({ teamId: held!.teamId })
+    }
+
+    await start(busy, `a2`)
+    await start(busy, `b2`)
+    await start(busy, `c2`)
+    await start(other, `d2`)
+    await start(other, `e2`, `extra`)
+    expect(await names()).toEqual([[`busy`, `gate`]])
+    await end()
+    expect(await names()).toEqual([[`other`, `gate`]])
+    // The other team has only an optional job left: every required one goes first.
+    await end()
+    expect(await names()).toEqual([[`busy`, `gate`]])
+    await end()
+    expect(await names()).toEqual([[`busy`, `gate`]])
+    await end()
+    expect(await names()).toEqual([[`other`, `extra`]])
+  })
+
   it(`secrets reach only the protected default branch; pull request and merge-train runs on an owner's word in the web app (#EXP-2861)`, async () => {
     const { ciRouter } = await import(`@/lib/trpc/ci`)
     const f = await fixture()
