@@ -614,6 +614,33 @@ pub fn listed_triggers(triggers: &[Value]) -> Vec<(usize, &Value)> {
         .collect()
 }
 
+/// #EXP-2997 (agent-settings.json `listRow`): what starts an agent, on its
+/// row in Settings › Agents.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ListRowCopy {
+    pub none: String,
+    pub paused: String,
+    /// `+{count}`.
+    pub more: String,
+}
+
+/// `listRow.copy` off the fixture.
+pub static LIST_ROW_COPY: LazyLock<ListRowCopy> = LazyLock::new(|| {
+    let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses");
+    serde_json::from_value(fixture["listRow"]["copy"].clone()).expect("agent-settings.json listRow.copy parses")
+});
+
+/// TS `listTriggers` (`listRow.cases`): the first enabled trigger's summary
+/// and how many more are enabled.
+pub fn list_triggers(triggers: &[Value]) -> (String, usize) {
+    let mut enabled = triggers.iter().filter(|trigger| trigger["enabled"] != Value::Bool(false));
+    match enabled.next() {
+        Some(first) => (trigger_summary(first), enabled.count()),
+        None if triggers.is_empty() => (LIST_ROW_COPY.none.clone(), 0),
+        None => (LIST_ROW_COPY.paused.clone(), 0),
+    }
+}
+
 /// TS `isAssistant`.
 pub fn is_assistant_role(role: Option<&str>) -> bool {
     role == Some(crate::contract::AGENT_ROLE_ASSISTANT)
@@ -2029,6 +2056,17 @@ mod tests {
                 "{}",
                 case["trigger"]
             );
+        }
+    }
+
+    #[test]
+    fn list_triggers_matches_the_fixture() {
+        let fixture = fixture();
+        let cases = fixture["listRow"]["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let (text, more) = list_triggers(case["triggers"].as_array().unwrap());
+            assert_eq!(serde_json::json!({"text": text, "more": more}), case["expected"], "{}", case["name"]);
         }
     }
 

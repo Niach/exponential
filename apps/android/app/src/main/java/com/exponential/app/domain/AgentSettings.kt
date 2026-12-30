@@ -205,6 +205,29 @@ object AgentSettings {
     fun listedTriggers(triggers: List<AgentTrigger>): List<AgentTrigger> =
         triggers.filter { it.preset.isNullOrEmpty() }
 
+    /** #EXP-2997 (`listRow`): what starts an agent, on its row in the list. */
+    object ListRow {
+        const val NONE = "No triggers"
+        const val PAUSED = "Triggers paused"
+        const val MORE = "+{count}"
+        const val TEST_ID_TRIGGER = "agent-row-trigger"
+        const val TEST_ID_MORE = "agent-row-more"
+        const val TEST_ID_DEVICE = "agent-row-device"
+
+        fun more(count: Int): String = MORE.replace("{count}", count.toString())
+    }
+
+    data class ListedTriggers(val text: String, val more: Int)
+
+    /** `listRow.cases`: the first enabled trigger's summary and how many more
+     *  are enabled (web `listTriggers`). */
+    fun listTriggers(triggers: List<AgentTrigger>): ListedTriggers {
+        val enabled = triggers.filter { it.enabled }
+        val first = enabled.firstOrNull()
+            ?: return ListedTriggers(if (triggers.isEmpty()) ListRow.NONE else ListRow.PAUSED, 0)
+        return ListedTriggers(triggerSummary(first), enabled.size - 1)
+    }
+
     const val TEST_ID_LIST = "agents-settings-list"
     const val TEST_ID_PAGE = "agent-settings-page"
 
