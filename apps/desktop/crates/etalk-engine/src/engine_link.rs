@@ -38,7 +38,8 @@ pub(crate) enum Ask {
     Fetch,
     /// Load the recognizer (its files are there).
     Hear,
-    Transcribe { pcm: String, language: String },
+    /// `again` = the process ended over it: on the processor.
+    Transcribe { pcm: String, language: String, again: bool },
     /// Bring the voice up (a download included). `failures` = how often it
     /// failed for this worker; `now` = the owner asked: skip the backoff.
     Voice { failures: u32, now: bool },
@@ -354,17 +355,23 @@ impl Link {
     /// Ask, starting the process when there is none; `each` gets what comes
     /// before the last answer. A process that left meanwhile is replaced
     /// unnoticed. One that ended over the request itself is an error, except
-    /// for a transcription, which can be lost to what another worker asked.
+    /// for a transcription, which can be lost to what another worker asked:
+    /// once more, on the processor.
     pub(crate) fn ask(&mut self, ask: &Ask, each: &mut dyn FnMut(Answer)) -> Result<Answer, String> {
-        let mut again = matches!(ask, Ask::Transcribe { .. });
+        let mut second = None;
         for _ in 0..3 {
-            match self.once(ask, each) {
+            match self.once(second.as_ref().unwrap_or(ask), each) {
                 Ok(answer) => return Ok(answer),
                 Err(Err(err)) => return Err(err),
                 Err(Ok(lost)) => {
                     self.conn = None;
-                    if matches!(lost, Lost::Midway) && !std::mem::take(&mut again) {
-                        break;
+                    if matches!(lost, Lost::Midway) {
+                        match ask {
+                            Ask::Transcribe { pcm, language, .. } if second.is_none() => {
+                                second = Some(Ask::Transcribe { pcm: pcm.clone(), language: language.clone(), again: true });
+                            }
+                            _ => break,
+                        }
                     }
                 }
             }

@@ -25,7 +25,7 @@ use etalk_crispasr::Device;
 use crate::engine_link::{decode, encode, meeting_path, Answer, Ask, Conn, Meeting, SHARED};
 use crate::listen::Transcriber as _;
 use crate::listener::Engines;
-use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, MIN_GPU_BYTES, TOO_SLOW_RETEST, VOICE_MODELS};
+use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, TOO_SLOW_RETEST};
 
 /// Answers requests: [`Loads`] here, a fake in the tests.
 pub(crate) trait Models: Send + Sync {
@@ -300,9 +300,13 @@ fn back_to_card<R>(there: &mut Option<Recognizer<R>>, now: Instant, room: impl F
 }
 
 /// What was said. The card may run out of memory over it: then the processor
-/// hears the same sound, and nobody has to say it twice.
-fn recognize<R: Recognizes>(there: &mut Option<Recognizer<R>>, data_dir: &Path, short: impl FnOnce() -> Result<(), String>, pcm: &[f32], language: &str) -> Result<String, String> {
-    let on = recognizer(there, data_dir, short)?;
+/// hears the same sound, and nobody has to say it twice. `again` = that ended
+/// the whole process: the processor straight away.
+fn recognize<R: Recognizes>(there: &mut Option<Recognizer<R>>, data_dir: &Path, again: bool, short: impl FnOnce() -> Result<(), String>, pcm: &[f32], language: &str) -> Result<String, String> {
+    if again {
+        there.take_if(|there| there.engines.on_card());
+    }
+    let on = recognizer(there, data_dir, || if again { Err("the speech engine ended over it".into()) } else { short() })?;
     match on.engines.transcribe(pcm, language) {
         Err(why) if on.engines.on_card() => {
             // What it holds on the card goes back first.
@@ -386,7 +390,7 @@ impl Loads {
             if let Some(stands) = voice.stands(Instant::now()).filter(|_| !now && !again) {
                 return Err(stands);
             }
-            let up = crate::gpu_memory::room_for(VOICE_MODELS.iter().map(|model| model.size).sum())
+            let up = crate::gpu_memory::room_for(crate::gpu_memory::VOICE)
                 .map_err(NotUp::Busy)
                 .and_then(|()| bring_up(&self.data_dir, again, &mut |received, total| say(Answer::Progress { received, total })));
             match up {
@@ -410,12 +414,17 @@ impl Loads {
                 eprintln!("{err}");
             }
         }
-        loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })
+        let unproven = loaded.unproven.take();
+        loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })?;
+        if let Some(checked) = unproven {
+            checked.keep();
+        }
+        Ok(())
     }
 }
 
 fn recognizer_fits() -> Result<(), String> {
-    crate::gpu_memory::room_for(etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size)
+    crate::gpu_memory::room_for(crate::gpu_memory::RECOGNIZER)
 }
 
 impl Models for Loads {
@@ -425,11 +434,11 @@ impl Models for Loads {
             Ask::Fetch => Engines::download(&self.data_dir, |received, total| say(Answer::Progress { received, total })).map_or_else(failed, |()| Answer::Done),
             Ask::Hear => {
                 let mut there = lock(&self.recognizer);
-                back_to_card(&mut there, Instant::now(), || crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok());
+                back_to_card(&mut there, Instant::now(), || recognizer_fits().is_ok());
                 recognizer(&mut there, &self.data_dir, recognizer_fits).map(|on| on.engines.partials()).map_or_else(failed, |partials| Answer::Hears { partials })
             }
-            Ask::Transcribe { pcm, language } => match decode(&pcm) {
-                Ok(pcm) => recognize(&mut lock(&self.recognizer), &self.data_dir, recognizer_fits, &pcm, &language).map_or_else(failed, |text| Answer::Text { text }),
+            Ask::Transcribe { pcm, language, again } => match decode(&pcm) {
+                Ok(pcm) => recognize(&mut lock(&self.recognizer), &self.data_dir, again, recognizer_fits, &pcm, &language).map_or_else(failed, |text| Answer::Text { text }),
                 Err(err) => failed(err),
             },
             Ask::Voice { failures, now } => {
@@ -471,7 +480,7 @@ mod tests {
         fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
             self.asked.fetch_add(1, Ordering::SeqCst);
             match ask {
-                Ask::Transcribe { pcm, language } => Answer::Text { text: format!("{language} {}", decode(&pcm).unwrap().len()) },
+                Ask::Transcribe { pcm, language, again } => Answer::Text { text: format!("{language} {}{}", decode(&pcm).unwrap().len(), if again { " again" } else { "" }) },
                 Ask::Say { text, .. } if text == "much" => {
                     let _voice = lock(&self.voice);
                     self.together.fetch_add(1, Ordering::SeqCst);
@@ -560,7 +569,7 @@ mod tests {
     }
 
     fn hears(link: &mut Link) {
-        let ask = Ask::Transcribe { pcm: encode(&[0.0; 7]), language: "de".into() };
+        let ask = Ask::Transcribe { pcm: encode(&[0.0; 7]), language: "de".into(), again: false };
         assert_eq!(link.ask(&ask, &mut |_| {}), Ok(Answer::Text { text: "de 7".into() }));
     }
 
@@ -738,7 +747,7 @@ mod tests {
     fn the_processor_hears_what_the_card_could_not() {
         let mut there = None::<Recognizer<Hears>>;
         let mut hear = |dir: &str, short: Result<(), String>, samples: usize| {
-            let heard = recognize(&mut there, Path::new(dir), || short, &vec![0.0; samples], "en").unwrap();
+            let heard = recognize(&mut there, Path::new(dir), false, || short, &vec![0.0; samples], "en").unwrap();
             (heard, there.as_ref().unwrap().made_do)
         };
         assert_eq!(hear("", Ok(()), 5), ("card 5".into(), false));
@@ -746,22 +755,28 @@ mod tests {
         assert_eq!(hear("", Ok(()), 5), ("processor 5".into(), true));
         // It doesn't even load there: another try later, once there is room.
         let mut there = None::<Recognizer<Hears>>;
-        assert_eq!(recognize(&mut there, Path::new("full"), || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        assert_eq!(recognize(&mut there, Path::new("full"), false, || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
         let loaded = there.as_ref().unwrap().since;
         back_to_card(&mut there, loaded + CARD_AGAIN / 2, || true);
         back_to_card(&mut there, loaded + CARD_AGAIN, || false);
         assert!(there.is_some());
         back_to_card(&mut there, loaded + CARD_AGAIN, || true);
         assert!(there.is_none());
-        assert_eq!(recognize(&mut there, Path::new(""), || Ok(()), &[0.0; 5], "en"), Ok("card 5".into()));
+        assert_eq!(recognize(&mut there, Path::new(""), false, || Ok(()), &[0.0; 5], "en"), Ok("card 5".into()));
         // No card at all: it stays where it is.
         let mut there = None::<Recognizer<Hears>>;
-        assert_eq!(recognize(&mut there, Path::new("none"), || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        assert_eq!(recognize(&mut there, Path::new("none"), false, || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
         let loaded = there.as_ref().unwrap().since;
         back_to_card(&mut there, loaded + CARD_AGAIN, || true);
         assert!(there.is_some());
         let mut there = None::<Recognizer<Hears>>;
-        assert_eq!(recognize(&mut there, Path::new(""), || Err("a game".into()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        assert_eq!(recognize(&mut there, Path::new(""), false, || Err("a game".into()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        assert!(there.unwrap().made_do);
+        // It ended the process: not on the card, also where another worker
+        // has it there by now.
+        let mut there = None::<Recognizer<Hears>>;
+        assert_eq!(recognize(&mut there, Path::new(""), false, || Ok(()), &[0.0; 5], "en"), Ok("card 5".into()));
+        assert_eq!(recognize(&mut there, Path::new(""), true, || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
         assert!(there.unwrap().made_do);
     }
 
@@ -824,6 +839,61 @@ mod tests {
         assert_eq!(say(&mut computer.link(), "x"), (Ok(()), [0.5, -0.25].repeat(3)));
         aborts.join().unwrap();
         assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
+    }
+
+    /// One worker's question ends the process in the middle of another one's
+    /// sentence: the sentence goes on, the question is heard on the processor.
+    /// When that ends a process too, it fails.
+    #[test]
+    fn a_question_that_ends_the_process_is_heard_and_the_others_go_on() {
+        let computer = Computer::new("both", Limits { idle: Duration::from_secs(60), ..QUICK });
+        let path = meeting_path(&computer.dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let ask = Ask::Transcribe { pcm: encode(&[0.0; 7]), language: "de".into(), again: false };
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let meeting = Meeting::new(listener.local_addr().unwrap().port());
+        meeting.write(&path).unwrap();
+        let (told, speaks) = std::sync::mpsc::channel();
+        let aborts = std::thread::spawn(move || {
+            let mut speaking = Conn::accept(listener.accept().unwrap().0, &meeting).unwrap();
+            assert!(matches!(speaking.next(), Some(Ask::Say { again: false, .. })));
+            speaking.send(&Answer::Got).unwrap();
+            speaking.send(&Answer::Audio { pcm: encode(&[0.5, -0.25, 0.5]) }).unwrap();
+            told.send(()).unwrap();
+            let mut hearing = Conn::accept(listener.accept().unwrap().0, &meeting).unwrap();
+            assert!(matches!(hearing.next(), Some(Ask::Transcribe { again: false, .. })));
+            hearing.send(&Answer::Got).unwrap();
+        });
+        let (mut one, mut other) = (computer.link(), computer.link());
+        let sentence = std::thread::spawn(move || say(&mut one, "x"));
+        speaks.recv().unwrap();
+        assert_eq!(other.ask(&ask, &mut |_| {}), Ok(Answer::Text { text: "de 7 again".into() }));
+        assert_eq!(sentence.join().unwrap(), (Ok(()), [0.5, -0.25].repeat(3)));
+        aborts.join().unwrap();
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
+
+        // Every process ends over it.
+        let starts = Arc::new(AtomicU32::new(0));
+        let started = starts.clone();
+        let mut never = Link::with(
+            computer.dir.join("never"),
+            Arc::new(move |_| {
+                let first = started.fetch_add(1, Ordering::SeqCst) == 0;
+                let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                let meeting = Meeting::new(listener.local_addr().unwrap().port());
+                let known = meeting.clone();
+                std::thread::spawn(move || {
+                    let mut conn = Conn::accept(listener.accept().unwrap().0, &known).unwrap();
+                    assert!(matches!(conn.next(), Some(Ask::Transcribe { again, .. }) if again != first));
+                    conn.send(&Answer::Got).unwrap();
+                });
+                Ok(meeting)
+            }),
+            false,
+            Arc::default(),
+        );
+        assert_eq!(never.ask(&ask, &mut |_| {}), Err("the speech engine ended".into()));
+        assert_eq!(starts.load(Ordering::SeqCst), 2, "no third try");
     }
 
     #[test]

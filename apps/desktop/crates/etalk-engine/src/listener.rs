@@ -67,6 +67,7 @@ use etalk_crispasr::{artifact, models, AsrSession, Build, Device, Runtime, VadSt
 use etalk::{Event, ListenFailure};
 
 use crate::capture::{self, Capture};
+use crate::checked::Checked;
 use crate::echo::{Echo, FarEnd};
 use crate::listen::{Call, Transcriber, Utterance, Vad, RATE};
 use crate::meeting::Meeting;
@@ -166,8 +167,11 @@ impl Engines {
         let build = Build::for_this_machine().ok_or("no speech runtime for this platform")?;
         let runtime = runtime::get(data_dir, build, |_, _| {})?;
         let dir = models_dir(data_dir);
-        for model in MODELS {
-            artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+        let checked = Checked::new(data_dir, "recognizer", &dir, &MODELS, "");
+        if !checked.take() {
+            for model in MODELS {
+                artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+            }
         }
         let model = dir.join(models::PARAKEET_TDT_0_6B_V3.keep[0].1);
         let gpu = !cpu
@@ -185,6 +189,7 @@ impl Engines {
         let mut engines = Engines { runtime, asr, device, vad_model: dir.join(models::SILERO_VAD_V6_2.keep[0].1) };
         // The first decode of a cold pipeline pays its setup; not the person.
         engines.asr.transcribe(&vec![0.0; RATE / 2], "en")?;
+        checked.keep();
         eprintln!("speech model loaded on the {device:?} in {} ms", started.elapsed().as_millis());
         Ok(engines)
     }
@@ -280,7 +285,7 @@ fn load(link: &Mutex<Link>, state: &AtomicU8) -> Result<(), String> {
 impl Transcriber for SharedEngines {
     /// Waits for a transcriber that still loads.
     fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<String, String> {
-        let ask = Ask::Transcribe { pcm: encode(pcm), language: language.into() };
+        let ask = Ask::Transcribe { pcm: encode(pcm), language: language.into(), again: false };
         match self.link.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).ask(&ask, &mut |_| {})? {
             Answer::Text { text } => Ok(text),
             Answer::Failed { error } => Err(error),

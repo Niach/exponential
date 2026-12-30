@@ -78,6 +78,7 @@ macro_rules! eprintln {
 
 pub mod builtin;
 pub mod capture;
+mod checked;
 pub mod device_models;
 pub mod echo;
 mod engine_host;
@@ -923,6 +924,8 @@ struct Loaded {
     sample_rate: u32,
     /// The voice installed in the session.
     voice: Option<VoiceChoice>,
+    /// Not checked in full this time: noted again with the first sentence.
+    unproven: Option<checked::Checked>,
 }
 
 /// #ARC-46: the voice as a worker has it: loaded there whenever it is asked
@@ -1204,10 +1207,9 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
     // #EXP-2248: the Models section's hardware line.
     device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
-    let models_size = VOICE_MODELS.iter().map(|model| model.size).sum();
     if !gpu.integrated {
         // Also for a card only the runtime can ask.
-        gpu_memory::check(models_size, Some(gpu.free_bytes)).map_err(NotUp::Busy)?;
+        gpu_memory::check(gpu_memory::VOICE, Some(gpu.free_bytes)).map_err(NotUp::Busy)?;
     }
     if again {
         return load_voice(data_dir, runtime, &models_dir);
@@ -1227,6 +1229,15 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
     runtime::room_for(&[(&models_dir, &model_files)])?;
     runtime::fetching(|| artifact::ensure_all(&models_dir, &model_files, |received, _| report(runtime_total + received)))
         .map_err(|err| err.to_string())?;
+    // #ARC-46: the same files on the same card and driver, which worked here.
+    let checked = checked::Checked::new(data_dir, "voice", &models_dir, &model_files, &fingerprint);
+    if checked.take() {
+        let started = Instant::now();
+        let mut loaded = load_voice(data_dir, runtime, &models_dir)?;
+        eprintln!("voice loaded in {} ms, checked before", started.elapsed().as_millis());
+        loaded.unproven = Some(checked);
+        return Ok(loaded);
+    }
     // The GGUFs are re-hashed before ggml parses them (~1-2 s for 2.2 GB).
     let hashing = Instant::now();
     for model in &model_files {
@@ -1276,6 +1287,7 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
     let _ = std::fs::remove_file(&cache);
     if best <= MAX_WARMUP_RTF {
         remember_gpu_fast(&gpu_ok_path(data_dir), &fingerprint);
+        checked.keep();
     } else {
         eprintln!("voice up although slow: {best:.2} of real time, still faster than real time");
     }
@@ -1494,7 +1506,7 @@ fn load_voice(data_dir: &Path, runtime: &'static etalk_crispasr::Runtime, models
         let rate = session.sample_rate();
         (Speaker::Session(session), rate)
     };
-    let mut loaded = Loaded { session, sample_rate, voice: None };
+    let mut loaded = Loaded { session, sample_rate, voice: None, unproven: None };
     let english = VoiceChoice { language: "en".into(), ..Default::default() };
     install_voice(data_dir, &mut loaded, &english)?;
     Ok(loaded)

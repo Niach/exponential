@@ -441,7 +441,7 @@ impl Runtime {
             Device::Gpu => default_threads(),
         };
         let session = self.open(backend, model, device, threads)?;
-        Ok(AsrSession { runtime: self, session })
+        Ok(AsrSession { runtime: self, session, device })
     }
 
     /// NEW-78: open a streaming Silero VAD on `model` (one thread, on the
@@ -765,7 +765,11 @@ fn qwen3_language(language: &str) -> &str {
 pub struct AsrSession<'a> {
     runtime: &'a Runtime,
     session: SessionPtr,
+    device: Device,
 }
+
+/// The shortest clip a transcription says anything about (one 25 ms window).
+const ASR_WINDOW: usize = 400;
 
 // SAFETY: the libraries keep per thread only scratch buffers and what an open
 // call reads (their TLS symbols), nothing of an open session; and every call
@@ -786,7 +790,14 @@ impl AsrSession<'_> {
                 return Err("transcription failed".into());
             }
             let mut text = String::new();
-            for index in 0..(fns.result_n_segments)(result).max(0) {
+            let segments = (fns.result_n_segments)(result).max(0);
+            // #ARC-46: a card without memory for the encoder is no error to
+            // CrispASR 0.8.55. Silence is one segment without a word.
+            if segments == 0 && self.device != Device::Cpu && pcm.len() >= ASR_WINDOW {
+                (fns.result_free)(result);
+                return Err("the graphics card heard nothing at all (out of memory?)".into());
+            }
+            for index in 0..segments {
                 if !text.is_empty() {
                     text.push(' ');
                 }
