@@ -142,7 +142,10 @@ final class AgentSettingsTests: XCTestCase {
         let cases = try XCTUnwrap(row["cases"] as? [[String: Any]])
         XCTAssertFalse(cases.isEmpty)
         for testCase in cases {
-            let raw = try JSONSerialization.data(withJSONObject: try XCTUnwrap(testCase["triggers"]))
+            // The stored triggers carry an id (`parseList` drops one without).
+            let triggers = try XCTUnwrap(testCase["triggers"] as? [[String: Any]]).enumerated()
+                .map { index, trigger in trigger.merging(["id": "t\(index)"]) { $1 } }
+            let raw = try JSONSerialization.data(withJSONObject: triggers)
             let listed = AgentSettings.listTriggers(AgentTrigger.parseList(String(decoding: raw, as: UTF8.self)))
             let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
             XCTAssertEqual(listed.text, expected["text"] as? String, "\(testCase["name"] ?? "")")
