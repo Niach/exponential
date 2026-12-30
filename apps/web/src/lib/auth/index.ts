@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
@@ -272,6 +273,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 60,
     updateAge: 60 * 60 * 24,
+    freshAge: FRESH_SIGN_IN_SECONDS,
     cookieCache: {
       enabled: true,
       maxAge: 60 * 5,
@@ -457,6 +459,7 @@ export const auth = betterAuth({
       create: {
         after: async (session, ctx) => {
           if (ctx?.path === `/device/token`) {
+            await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
           }
           try {
@@ -634,8 +637,7 @@ export const auth = betterAuth({
             // EXP-1126: the primary email is changeable — a code mailed to
             // the NEW address (`/email-otp/request-email-change` then
             // `/email-otp/change-email`) proves the mailbox and swaps it,
-            // verified. The current address is not re-proven (the session
-            // is the proof of ownership here).
+            // verified. Both ask for a fresh sign-in (lib/auth/fresh-sign-in.ts).
             changeEmail: { enabled: true },
             sendVerificationOTP: async ({ email, otp, type }) => {
               // Two codes are offered in the product: the sign-in code and

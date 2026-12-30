@@ -8,6 +8,7 @@
 // 404-status responses), bar the per-IP ceiling's 429.
 import { db } from "@/db/connection"
 import { auth } from "@/lib/auth"
+import { noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { clientIpFromRequest } from "@/lib/widget/rate-limit"
 import {
@@ -34,7 +35,9 @@ const defaultDeps: RedeemDeps = {
   claim: (token) => claimInstallToken(db, token),
   createSession: async (userId, meta) => {
     const ctx = await auth.$context
-    return ctx.internalAdapter.createSession(userId, false, meta)
+    const session = await ctx.internalAdapter.createSession(userId, false, meta)
+    if (session) await noteDerivedSignIn(ctx as unknown as SignInStore, session.id)
+    return session
   },
   bindCloud: (cloudDeviceId, sessionId) => bindCloudSession(db, cloudDeviceId, sessionId),
   allow: (ip) => installTokenRedeemLimiter.tryTake(ip).ok,
