@@ -1256,7 +1256,7 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
         let started = Instant::now();
         let mut samples = 0;
         loaded.session.synthesize("Hello, this is a quick voice check.", 1, &mut |pcm| samples += pcm.len())?;
-        let audio = samples as f64 / f64::from(sample_rate);
+        let audio = samples as f64 / f64::from(loaded.sample_rate);
         let rtf = if audio > 0.0 { started.elapsed().as_secs_f64() / audio } else { f64::MAX };
         best = best.min(rtf);
         if best <= MAX_WARMUP_RTF {

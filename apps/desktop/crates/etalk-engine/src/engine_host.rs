@@ -342,7 +342,7 @@ const RECOGNIZER: u64 = etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size;
 /// out, say): with the same seed it is said the same way, so what was heard is
 /// left out and it goes on where it broke off.
 fn twice(seed: u64, say: &mut dyn FnMut(Answer), synthesize: &mut Synthesis<'_>) -> Result<(), Answer> {
-    let mut heard = 0;
+    let mut heard = 0usize;
     for again in [false, true] {
         let mut at = 0;
         let made = synthesize(again, seed, &mut |answer| match answer {
