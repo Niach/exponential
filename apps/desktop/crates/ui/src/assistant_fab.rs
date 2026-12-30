@@ -22,8 +22,8 @@
 //! rail's Back / Next / decision, a side pane's footer) is THE [`foot`]: it
 //! measures itself and takes the same lane wherever it runs into the circle.
 //!
-//! #EXP-1876: the circle is `size` (60) px and IS the brand mark (the disc
-//! fills it, no padding, no glass chrome). Its first show on a device plays
+//! #EXP-3002: the circle is `size` (60) px with the brand mark (`mark`) on
+//! its raised ground. Its first show on a device plays
 //! THE entrance (`entrance`); THE speech bubble (`bubble`,
 //! [`assistant_fab_bubble`]) pops above it: the welcome once per device, a
 //! waiting plan / question once per card. What this device remembers lives
