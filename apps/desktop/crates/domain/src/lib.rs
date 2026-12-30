@@ -237,6 +237,7 @@ pub mod instant;
 // #EXP-2278: the `#` issue ref menu over every member team, fixture-locked ×4.
 pub mod issue_ref_menu;
 pub mod issue_search;
+pub mod issue_signal;
 pub mod issue_search_phrase;
 // #NEW-136: the model fallback's pure half (wants, prompt, sanitizer).
 pub mod issue_search_translation;

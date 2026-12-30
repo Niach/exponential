@@ -1171,8 +1171,8 @@
         "file": "shots/board/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 86242,
-        "sha256": "c9361bf15a9b32025adb6a2a853a799bf77c0fe8794feaf582bf2a7f7b143930"
+        "bytes": 88192,
+        "sha256": "4cdb1db39485cc1051b0a0dffe3462b0f837d2dc2277290c1bed9634b29c4160"
       },
       "ios": {
         "file": "shots/board/ios.webp",
@@ -1192,15 +1192,15 @@
         "file": "shots/board/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 89408,
-        "sha256": "9b12f07c4619e7eb50fb09a500a08e7ba63ddb0dc57de7c608ace0397b463297"
+        "bytes": 90408,
+        "sha256": "6a042c12d9686dec8c995979576fd55bec5b11945fc264f1bae40785e3be570b"
       },
       "web-mobile": {
         "file": "shots/board/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 74302,
-        "sha256": "0bf1653932bdaacd28bbb5e1eb5cdda2f2a448240e23c8991d2bd5a1ca3d3cef"
+        "bytes": 74866,
+        "sha256": "7d161b14587bb360e973c0dbcac551852de9801653e7d92440e1cb78b02d7327"
       }
     },
     "board-bulk-edit": {
@@ -6573,15 +6573,15 @@
         "file": "shots/issue-detail/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 62666,
-        "sha256": "cfadf0231e87979b0b1964e53ac090606fa2ee20c74ea6b3d0ffb3ab077eff80"
+        "bytes": 62526,
+        "sha256": "28bec6a4ccc93709b260c5df29e8a63c69d8a0a809fe87d2b49dae62b314b4cc"
       },
       "desktop": {
         "file": "shots/issue-detail/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 78884,
-        "sha256": "7dbaf82db3c9f2cf0433ad81652f04c11513dffda64584c9b2e29ce068a8929b"
+        "bytes": 76226,
+        "sha256": "6d8a83e71e2e519698db20b60fd6ef73076b6b1ad7a0e5e06587c6e1d1ff11bd"
       },
       "ios": {
         "file": "shots/issue-detail/ios.webp",
@@ -6601,15 +6601,15 @@
         "file": "shots/issue-detail/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 84836,
-        "sha256": "1a61012360c71e9a225e145bff566e4286147ef019eb94dccff3670967b4163c"
+        "bytes": 84852,
+        "sha256": "ccc34ce63a94dc0b6f78995f47190bfa6f8b94c762f0b905e752df0d5329c301"
       },
       "web-mobile": {
         "file": "shots/issue-detail/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 75464,
-        "sha256": "c24b82653e94c7bf6d5781776640c156b2de26a6e76ff13712398bf3b5cb0625"
+        "bytes": 73704,
+        "sha256": "61a8d7a4d07ac8bc93388db652381808f174f0c726bb646f48e5bcb569faa9b6"
       }
     },
     "issue-properties": {

@@ -74,14 +74,20 @@ struct IssueChatLink: Identifiable, Equatable, Sendable {
 
 /// EXP-1295: the issue page's `Chats` row (draft v4-7): the label, then one
 /// chip per chat holding the issue, each opening its chat. The host
-/// mounts it only while the issue sits in a chat.
+/// mounts it only while the issue sits in a chat. #EXP-2974 (issue-signal.json
+/// THE CHATS CHIP): a question or plan waiting in a chat names its chip, which
+/// opens at it like THE Needs you list's row (the list's own rows, one read).
 struct IssueChatsStrip: View {
     let chats: [IssueChatLink]
 
+    @Environment(AppDependencies.self) private var deps
+    @Environment(SessionListsModel.self) private var lists
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
 
     var body: some View {
+        let waiting = lists.needsYou(me: deps.auth.userId(forAccountId: accountId), now: Date())
+        let asks = waiting.map { IssueSignal.Waiting($0) }
         HStack(alignment: .center, spacing: 10) {
             Text(SessionTree.ListCopy.title)
                 .font(.expFootnote)
@@ -90,8 +96,13 @@ struct IssueChatsStrip: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(chats) { chat in
-                        IssueChatChip(chat: chat) {
-                            pushRoute(.chat(accountId: accountId, chatId: chat.id))
+                        let ask = IssueSignal.issueChatAsk(asks, rootId: chat.id, title: chat.title)
+                        IssueChatChip(chat: chat, ask: ask) {
+                            if let ask, let row = waiting.first(where: { $0.messageId == ask.messageId }) {
+                                Task { pushRoute(await AppRoute.openingNeedsYou(row, accountId: accountId, deps: deps)) }
+                            } else {
+                                pushRoute(.chat(accountId: accountId, chatId: chat.id))
+                            }
                         }
                     }
                 }
@@ -105,20 +116,28 @@ struct IssueChatsStrip: View {
 
 /// One chat as a chip, in the chip box's paint: the agent's mark (working
 /// while busy, an amber dot while it needs you, dimmed once every session
-/// ended), then the chat's title.
+/// ended), then the chat's title. While a decision waits (`ask`): the
+/// attention dot in the mark's place and the decision's label.
 struct IssueChatChip: View {
     let chat: IssueChatLink
+    var ask: IssueSignal.ChatAsk?
     let onTap: () -> Void
 
     var body: some View {
         // EXP-1553 (web `Pill` + desktop `glass_pill` ×4): THE round glass
         // pill, the agent's mark leading, never a square chip box.
-        GlassPill(chat.title, size: .sm, mode: .action(onTap)) {
-            mark
-                .frame(width: 12, height: 12)
+        Group {
+            if let ask {
+                GlassPill(ask.label, size: .sm, mode: .action(onTap), dot: DesignTokens.Semantic.yellow)
+            } else {
+                GlassPill(chat.title, size: .sm, mode: .action(onTap)) {
+                    mark
+                        .frame(width: 12, height: 12)
+                }
+            }
         }
         .frame(maxWidth: IssueChipTokens.titleMaxWidth + 40, alignment: .leading)
-        .accessibilityLabel(chat.title)
+        .accessibilityLabel(ask?.label ?? chat.title)
         .accessibilityIdentifier("issue-chat-chip")
     }
 

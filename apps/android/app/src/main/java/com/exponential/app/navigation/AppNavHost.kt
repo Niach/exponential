@@ -1441,7 +1441,11 @@ private fun AuthenticatedNav(
             ),
         ) { entry ->
             val issueId = entry.arguments?.getString("issueId").orEmpty()
+            // #EXP-2974: THE Needs you list's own rows, the shell's one read.
+            val waiting by chatsVm.needsYou.collectAsStateWithLifecycle()
             IssueScreen(
+                waitingAsks = waiting.rows,
+                onOpenAsk = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.openFromNeedsYou(row) } },
                 issueId = issueId,
                 focusCommentId = entry.arguments?.getString("comment"),
                 onBack = { navController.popBackStack() },

@@ -10,6 +10,7 @@ import { useMyIssuesData } from "@/hooks/use-my-issues-data"
 import { useSession } from "@/hooks/use-session"
 import { useTeamPermissions } from "@/hooks/use-team-permissions"
 import { useAgentRows } from "@/hooks/use-agent-row"
+import { useIssueSignals } from "@/hooks/use-issue-signals"
 
 // "My Issues": every issue assigned to the signed-in user on ONE board
 // (#EXP-1836, chats.json `boardMineCases`), grouped by status like the board
@@ -47,6 +48,7 @@ export function MyIssuesView({
   const permissions = useTeamPermissions(team)
   // #EXP-1383: the team's agents (agent assignees, the picker's agent rows).
   const agents = useAgentRows(team?.id)
+  const signals = useIssueSignals(team, userId)
 
   // Bulk-selection state lives here so the action bar can render in the
   // header region above the scroll container (EXP-251); IssueList keeps all
@@ -102,6 +104,7 @@ export function MyIssuesView({
             groups={visibleGroups}
             issueGraph={issueGraph}
             graphTeamId={team?.id}
+            signals={signals}
             issueLabelMap={issueLabelMap}
             users={users}
             userMap={userMap}

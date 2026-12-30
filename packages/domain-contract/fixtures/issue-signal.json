@@ -1,0 +1,692 @@
+{
+  "$comment": "#EXP-2974 THE ISSUE SIGNAL (Danny 2026-12-29: 'one link on the row for a waiting decision or failing checks; the same signal on the linked chat on the issue') ×4. An issue row says when someone can act on it: a question or plan waiting on THE VIEWER, else a failing check on its current open pull request. `issueSignals(input)` (`cases`, every mirror compares the WHOLE value) = issueId -> signal, ONE map per list over rows the client already holds, never a query per row: `waiting` = THE needs-you.json fold's rows, newest first (so only what this viewer may read and act on: another person's private chat gives nobody else a pill, a name or a count), each with `conversation` = its chat's root is an agent's conversation (which sits in no issue, like the Chats chips); `links` = session_issues; `pullRequests` + `pullRequestIssues` = the synced PR rows. DECISION: a waiting row belongs to the issues its own session is linked to, else to the issues its chat's root is linked to; an agent's conversation root lends no issue, to its own ask or a child's (a child with an issue of its own still speaks for that one). The newest one names the pill (`copy.question` / `copy.plan`, tone attention). TARGET = that card (needs-you.json `opens`: the plan page, the question at its card), but the ISSUE when the link is ambiguous: more than one decision waits on the issue, or the decision's session (or root) is linked to several issues. CHECKS, only without a decision: the issue's CURRENT PR = its newest live one (`open` or `draft`; createdAt, then the higher number); its `checksState` `failure` = `copy.checks`, tone danger, target = that PR's checks (app-link.json `pull`). An older live PR never speaks, a merged or closed one never does. STALE: `checks_state` is the aggregate at the PR's CURRENT head (pr-checks.json ROWS): a push moves it to pending or none and the pill goes; no client keeps the last failure. It is no status: issue-lifecycle.json is untouched, answering or a green run takes the pill away by itself. THE PILL = THE Pill, action mode, small: the dot in the tone + the label, right after the title and before the labels, `testIds.pill`; its press never opens or selects the row, and a press on the title still opens the issue. ROOM: it takes the labels' room, never the title's or the due date's: labels drop off the end while it needs their space. A row narrower than `layout.minRowWidth` and the phone apps draw none: the issue's own page says it (so the phones mirror `issueChatAsk` only). THE CHATS CHIP on the issue page (chats.json, `issueChatAsk(waiting, rootId)`, `chatCases`): while a decision waits in that chat's tree its chip reads `Question · <chat title>` / `Plan · <chat title>` with the attention dot in place of the agent's mark and opens at the newest such decision; answered, dismissed or expired it is the ordinary chip again. Start, the readiness checklist and the PR rows stay as they are. Mirrors: TS src/issue-signal.ts, desktop `domain::issue_signal`, iOS ExpCore `IssueSignal.swift`, Android `domain/IssueSignal.kt`.",
+  "copy": {
+    "question": "Question",
+    "plan": "Plan",
+    "checks": "Checks failing",
+    "separator": " · "
+  },
+  "tones": {
+    "question": "attention",
+    "plan": "attention",
+    "checks": "danger"
+  },
+  "testIds": {
+    "pill": "issue-signal"
+  },
+  "layout": {
+    "minRowWidth": 640
+  },
+  "cases": [
+    {
+      "name": "nothing waits, nothing fails",
+      "input": {
+        "waiting": [],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "success",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a question in the linked chat",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "s1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i1": {
+          "kind": "question",
+          "target": {
+            "kind": "card",
+            "messageId": "q1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a child's own issue, not its chat's",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "m1",
+            "kind": "plan",
+            "sessionId": "c1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          },
+          {
+            "sessionId": "c1",
+            "issueId": "i2"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i2": {
+          "kind": "plan",
+          "target": {
+            "kind": "card",
+            "messageId": "m1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a child without an issue of its own speaks for its chat's",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "c1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i1": {
+          "kind": "question",
+          "target": {
+            "kind": "card",
+            "messageId": "q1"
+          }
+        }
+      }
+    },
+    {
+      "name": "two decisions on one issue: the newest names it, the issue opens",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "m2",
+            "kind": "plan",
+            "sessionId": "s2",
+            "rootId": "s2",
+            "conversation": false
+          },
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "s1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          },
+          {
+            "sessionId": "s2",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i1": {
+          "kind": "plan",
+          "target": {
+            "kind": "issue"
+          }
+        }
+      }
+    },
+    {
+      "name": "one chat, several issues: each says it, the issue opens",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "s1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          },
+          {
+            "sessionId": "s1",
+            "issueId": "i2"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i1": {
+          "kind": "question",
+          "target": {
+            "kind": "issue"
+          }
+        },
+        "i2": {
+          "kind": "question",
+          "target": {
+            "kind": "issue"
+          }
+        }
+      }
+    },
+    {
+      "name": "an agent's conversation sits in no issue",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "a1",
+            "rootId": "a1",
+            "conversation": true
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "a1",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {}
+    },
+    {
+      "name": "an agent's children: only their own issues",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "c1",
+            "rootId": "a1",
+            "conversation": true
+          },
+          {
+            "messageId": "q2",
+            "kind": "question",
+            "sessionId": "c2",
+            "rootId": "a1",
+            "conversation": true
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "a1",
+            "issueId": "i1"
+          },
+          {
+            "sessionId": "c2",
+            "issueId": "i2"
+          }
+        ],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {
+        "i2": {
+          "kind": "question",
+          "target": {
+            "kind": "card",
+            "messageId": "q2"
+          }
+        }
+      }
+    },
+    {
+      "name": "a decision without any issue",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "s1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [],
+        "pullRequests": [],
+        "pullRequestIssues": []
+      },
+      "expected": {}
+    },
+    {
+      "name": "failing checks on the open pull request",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a draft counts as open",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "draft",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a decision wins over failing checks",
+      "input": {
+        "waiting": [
+          {
+            "messageId": "q1",
+            "kind": "question",
+            "sessionId": "s1",
+            "rootId": "s1",
+            "conversation": false
+          }
+        ],
+        "links": [
+          {
+            "sessionId": "s1",
+            "issueId": "i1"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "question",
+          "target": {
+            "kind": "card",
+            "messageId": "q1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a push: the checks run again, no pill",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "pending",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "only the newest open pull request speaks",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          },
+          {
+            "id": "p2",
+            "number": 2,
+            "state": "open",
+            "checksState": "success",
+            "createdAt": "2026-12-02T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          },
+          {
+            "pullRequestId": "p2",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a newer closed one does not hide it",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          },
+          {
+            "id": "p2",
+            "number": 2,
+            "state": "closed",
+            "checksState": "failure",
+            "createdAt": "2026-12-02T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          },
+          {
+            "pullRequestId": "p2",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p1"
+          }
+        }
+      }
+    },
+    {
+      "name": "same time: the higher number",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p2",
+            "number": 2,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          },
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "success",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          },
+          {
+            "pullRequestId": "p2",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p2"
+          }
+        }
+      }
+    },
+    {
+      "name": "merged: no pill",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "merged",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          }
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a pull request closing two issues marks both",
+      "input": {
+        "waiting": [],
+        "links": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "state": "open",
+            "checksState": "failure",
+            "createdAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "pullRequestIssues": [
+          {
+            "pullRequestId": "p1",
+            "issueId": "i1"
+          },
+          {
+            "pullRequestId": "p1",
+            "issueId": "i2"
+          }
+        ]
+      },
+      "expected": {
+        "i1": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p1"
+          }
+        },
+        "i2": {
+          "kind": "checks",
+          "target": {
+            "kind": "pull",
+            "pullRequestId": "p1"
+          }
+        }
+      }
+    }
+  ],
+  "chatCases": [
+    {
+      "name": "nothing waits: the ordinary chip",
+      "waiting": [],
+      "rootId": "s1",
+      "title": "Cold start",
+      "expected": null
+    },
+    {
+      "name": "the chat's own question",
+      "waiting": [
+        {
+          "messageId": "q1",
+          "kind": "question",
+          "sessionId": "s1",
+          "rootId": "s1",
+          "conversation": false
+        }
+      ],
+      "rootId": "s1",
+      "title": "Cold start",
+      "expected": {
+        "kind": "question",
+        "label": "Question · Cold start",
+        "messageId": "q1"
+      }
+    },
+    {
+      "name": "a child's plan, the newest first",
+      "waiting": [
+        {
+          "messageId": "m1",
+          "kind": "plan",
+          "sessionId": "c1",
+          "rootId": "s1",
+          "conversation": false
+        },
+        {
+          "messageId": "q1",
+          "kind": "question",
+          "sessionId": "s1",
+          "rootId": "s1",
+          "conversation": false
+        }
+      ],
+      "rootId": "s1",
+      "title": "Cold start",
+      "expected": {
+        "kind": "plan",
+        "label": "Plan · Cold start",
+        "messageId": "m1"
+      }
+    },
+    {
+      "name": "another chat's",
+      "waiting": [
+        {
+          "messageId": "q1",
+          "kind": "question",
+          "sessionId": "s2",
+          "rootId": "s2",
+          "conversation": false
+        }
+      ],
+      "rootId": "s1",
+      "title": "Cold start",
+      "expected": null
+    }
+  ]
+}

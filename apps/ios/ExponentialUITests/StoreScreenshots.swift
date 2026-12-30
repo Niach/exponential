@@ -134,6 +134,9 @@ final class StoreScreenshots: XCTestCase {
         // row opens the child's session (its raw work, the pending question
         // card still in place) as an item pushed over the tab.
         chatChip.tap()
+        // #EXP-2974: while a plan waits in it, the chip opens the plan page
+        // over the chat: one Back to the chat's tabs.
+        if anyElement(app, identified: "plan-page").waitForExistence(timeout: Wait.nav) { goBack(app) }
         let sessionsTab = anyElement(app, identified: "session-tabs-sessions")
         expect(sessionsTab, within: Wait.sync, "The chat drew no Sessions tab")
         sessionsTab.tap()
