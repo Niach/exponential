@@ -8,7 +8,7 @@
 import { redirectFor } from "../src/redirects.ts"
 
 const ORIGIN = `https://exponential.at`
-const ROOT_FILES = /^\/(llms\.txt|sitemap\.xml|robots\.txt|favicon\.ico|logo-(light|dark)\.svg|apple-touch-icon\.png|icon-\d+\.png|(og|shots|fonts)\/.*)$/
+const ROOT_FILES = /^\/(llms\.txt|sitemap\.xml|robots\.txt|favicon\.(ico|svg)|logo-(light|dark)\.svg|apple-touch-icon\.png|icon-(maskable-)?\d+\.png|(og|shots|fonts)\/.*)$/
 
 export function redirectTarget(url: string): string {
   let pathname: string
