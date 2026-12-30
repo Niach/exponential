@@ -49,6 +49,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
+      // #EXP-2979: as apps/web/vitest.config.ts.
+      maxWorkers: process.env.CI ? undefined : 4,
       environment: `happy-dom`,
       environmentOptions: {
         happyDOM: {

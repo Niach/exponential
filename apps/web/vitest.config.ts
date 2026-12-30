@@ -13,6 +13,11 @@ export default defineConfig({
   ],
   define: { ...changelogDefine(), ...releaseDefine({}) },
   test: {
+    // #EXP-2979: vitest starts a worker per core (31 on mint, ~0.5 GiB each),
+    // and every agent session there shares one memory limit. CI is unchanged;
+    // `--maxWorkers` still wins, because the projects below say 0 ("the root's"):
+    // vitest doesn't hand that flag to a project that inherits a number.
+    maxWorkers: process.env.CI ? undefined : 4,
     environment: `jsdom`,
     globals: true,
     setupFiles: [`./src/test/setup-storage.ts`],
@@ -27,6 +32,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: `unit`,
+          maxWorkers: 0,
           // `scripts/` is in here for the one-off backfills: they touch prod data
           // once, from a laptop, with nobody watching the guards but the person
           // running them, so their rules belong under CI like everything else.
@@ -38,6 +44,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: `real-db`,
+          maxWorkers: 0,
           include: [`src/**/*.real-db.test.ts`, `scripts/**/*.real-db.test.ts`],
           testTimeout: 30_000,
           hookTimeout: 30_000,
