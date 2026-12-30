@@ -137,11 +137,15 @@ impl Nav {
         self.installed.extend(holders.iter().filter(|m| if m.when_installed { self.local_ai } else { signed_in || has_daemon_page(m) }).map(|m| m.id.clone()));
     }
 
-    /// #AOS-4: whether Local AI is there now (looked up at each feed).
+    /// #AOS-4: whether Local AI is there now (looked up at each feed). Gone
+    /// while its page is open (its last model was removed): the grid again.
     pub fn set_local_ai(&mut self, offered: bool) {
         if self.local_ai != offered {
             self.local_ai = offered;
             self.set_holder(self.signed_in);
+            if !offered && self.state.module == "local-ai" {
+                self.reset();
+            }
         }
     }
 
@@ -289,6 +293,18 @@ mod tests {
             nav.step(&SettingsEvent::Back);
             assert_eq!(nav.feed().to_string().contains("local-ai"), offered);
         }
+        // Its last model removed while the page is open.
+        nav.set_local_ai(true);
+        nav.set_holder(true);
+        nav.step(&link);
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:local-ai"));
+        nav.set_local_ai(false);
+        assert_eq!((nav.state.module.as_str(), nav.feed()["kind"].as_str()), ("", Nav::probe(false).feed()["kind"].as_str()));
+        // Any other page stays open.
+        nav.set_local_ai(true);
+        nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        nav.set_local_ai(false);
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:computer-use"));
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the
