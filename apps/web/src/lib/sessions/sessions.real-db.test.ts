@@ -1683,6 +1683,15 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     await caller(w.owner).answer({ messageId: proposal.messageId, answer: `Allow` })
     const [answered] = await db.select().from(messages).where(eq(messages.id, proposal.messageId))
     expect(answered!.answeredAt).not.toBeNull()
+    // #ARC-63: so does a tap on their ARC, which sends the picked label the
+    // way the apps do; the same answer as a session's send stays refused.
+    const tapped = await card()
+    const picked = { messageId: tapped.messageId, answers: [`Allow`] }
+    await expect(sendSession({ userId: w.owner, input: { sessionId: voice.sessionId, answer: picked } })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    await caller(w.owner).answer(picked)
+    const [tap] = await db.select().from(messages).where(eq(messages.id, tapped.messageId))
+    expect(tap!.card).toMatchObject({ answer: `Allow`, answers: [`Allow`], answeredBy: w.owner })
+    await expect(caller(w.owner).answer({ ...picked, answers: [`Deny`] })).rejects.toMatchObject({ code: `CONFLICT` })
     // #FEED-287: the conversation itself withdraws its own card (a dismiss
     // only, never an answer); another member's session still may not.
     const stale = await card()

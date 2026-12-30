@@ -85,6 +85,9 @@ struct ScriptedSpeech {
     log: Arc<Mutex<Vec<String>>>,
 }
 
+/// What a server says to a refused call: for the log only.
+const SERVER_SAYS: &str = "Only the member whose voice conversation this is can answer its cards";
+
 impl Speech for ScriptedSpeech {
     fn fetched(&self) -> bool {
         self.fetched
@@ -125,7 +128,8 @@ impl Speech for ScriptedSpeech {
         }
         q.push_back(Input::Speech(SpeechEvent::Flushed { turn }));
     }
-    fn speak(&mut self, turn: u32, _text: &str, how: &backend_arc::speech::SpeakAs) {
+    fn speak(&mut self, turn: u32, text: &str, how: &backend_arc::speech::SpeakAs) {
+        assert!(!text.contains(SERVER_SAYS), "never spoken");
         let voice = how.voice.as_ref().map_or("builtin".into(), |v| {
             v.wav
                 .parent()
@@ -173,7 +177,7 @@ impl Agent for ScriptedAgent {
             return;
         }
         if let Some(trouble) = self.fails {
-            let error = "refused".into();
+            let error = format!("403: {SERVER_SAYS}");
             let failed = AgentEvent::Failed { turn, trouble, error };
             self.q.lock().unwrap().push_back(Input::Agent(failed));
             return;
@@ -477,7 +481,11 @@ fn rig_with(
         reply: script["reply"].as_str().unwrap().into(),
         prompts,
         silent: script["agent"] == "silent",
-        fails: (script["agent"] == "signed out").then_some(Trouble::SignedOut { agent: "Claude" }),
+        fails: match script["agent"].as_str() {
+            Some("signed out") => Some(Trouble::SignedOut { agent: "Claude" }),
+            Some("asks") => Some(Trouble::AssistantAsks),
+            _ => None,
+        },
     };
     let modules = Arc::new(Mutex::new(Modules::new(None)));
     modules
@@ -1330,6 +1338,23 @@ fn a_question_outlives_a_failed_download_of_the_voice() {
     assert_eq!(ask(30, true), heard);
     // Nothing was said: that isn't "getting ready".
     assert_eq!(ask(0, true), ask(0, false));
+}
+
+/// #ARC-63: an answer the server refuses ends in plain words; what the
+/// server said is neither shown nor spoken (`ScriptedSpeech::speak`).
+#[test]
+fn a_servers_words_are_neither_shown_nor_spoken() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"agent": "asks"})), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let mut events = talk(&mut r, 5, 60).events;
+    events.extend(r.tick(FINAL_WAIT).events);
+    let text = "Your Assistant needs your decision. Answer it in Exponential.".to_string();
+    assert!(events.contains(&Event::Reply { turn: 5, text }), "{events:?}");
+    assert!(!format!("{events:?}").contains("Only the member"), "{events:?}");
+    let spoken = r.speech_log.lock().unwrap().iter().any(|l| l.starts_with("speak"));
+    assert!(spoken, "the plain words are spoken");
 }
 
 /// A cold recognizer starts listening only after talk.end (the ARC sim's

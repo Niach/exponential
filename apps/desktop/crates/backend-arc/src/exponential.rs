@@ -8,6 +8,12 @@
 //! A message is never sent twice by itself: after a send that may or may not
 //! have arrived, the chat is read until the message shows up in it, and
 //! otherwise the ARC says that it didn't arrive.
+//!
+//! The one thing that doesn't go through the key holder's tools is the
+//! person's answer to a card ([`Desk::answer`]): it is theirs, given on their
+//! ARC, so it goes to the server as the person's, as the apps send it. The
+//! tools stay without a way to do that: an agent can call them, and it must
+//! never answer the cards that approve its own calls.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,8 +22,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use api::accounts::{Account, AuthStore};
+use api::session_keys::RootKey;
+use api::sessions::AnswerInput;
 use api::ApiError;
 use coding::client_mcp::{running_endpoint, Endpoint};
+use coding::sealing::{keyring_path, Keyring};
+use domain::plan_card::{answered_card, CardAnswerInput, CardAnswers};
+use enet_core::sealed::{self, OpenStatus, TreeKey};
 use runner_core::backends::Registry;
 use serde_json::{json, Value};
 
@@ -41,6 +52,8 @@ pub const TAKE: Duration = Duration::from_secs(40);
 pub const WORK: Duration = Duration::from_secs(240);
 /// A turn that ended without a word (the text can be a moment behind).
 const WORDLESS: Duration = Duration::from_secs(5);
+/// How much of a card's words a message quotes, in bytes.
+const QUOTE: usize = 160;
 /// The messages read at once.
 const READ: u32 = 12;
 
@@ -58,6 +71,8 @@ pub enum Standing {
 
 /// The person's account on this computer.
 struct Found {
+    /// The data dir of the account.
+    dir: PathBuf,
     auth: Arc<AuthStore>,
     account: Account,
     endpoint: Option<Endpoint>,
@@ -82,6 +97,7 @@ fn find(machine_dir: &Path) -> Option<Found> {
         for account in auth.signed_in_accounts().into_iter().filter(|a| !a.is_local()) {
             let endpoint = running_endpoint(&dir, &account.id);
             let found = Found {
+                dir: dir.clone(),
                 auth: auth.clone(),
                 account,
                 endpoint,
@@ -118,6 +134,18 @@ pub enum CallError {
     Unclear(String),
 }
 
+/// What became of the person's answer to a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answered {
+    Taken,
+    /// Somebody was first, in one of the apps: that answer counts.
+    Already,
+    /// The card isn't the one the ARC showed any more: nothing was sent.
+    Changed,
+    /// The server definitely didn't take it. Its words are for the log only.
+    Refused(String),
+}
+
 /// Exponential as the agent needs it.
 pub trait Desk: Send {
     /// One tool call through the key holder on this computer.
@@ -125,6 +153,10 @@ pub trait Desk: Send {
     /// The id of the person's Assistant, made if they have none yet: only
     /// once they chose Exponential to answer.
     fn assistant(&self) -> Result<Option<String>, CallError>;
+    /// The option `label` of the question card `ask` in the chat `session`,
+    /// answered as the signed-in person. Only for a choice the person made
+    /// on their ARC, which showed them `shown`.
+    fn answer(&self, session: &str, ask: &str, shown: &Question, label: &str) -> Result<Answered, CallError>;
 }
 
 /// The Exponential on this computer.
@@ -192,6 +224,118 @@ impl Desk for LocalDesk {
             .map(|agent| agent.map(|a| a.id))
             .map_err(|e| CallError::Unclear(e.to_string()))
     }
+
+    fn answer(&self, session: &str, ask: &str, shown: &Question, label: &str) -> Result<Answered, CallError> {
+        let (found, _) = self.found()?;
+        let account = &found.account;
+        let trpc = api::TrpcClient::new(&account.instance_url, found.auth.token_provider(&account.id));
+        // The daemon's keys and the desktop app's.
+        let keyrings = [true, false].map(|daemon| Keyring::load(keyring_path(&found.dir, &account.id, daemon)));
+        answer_card(&trpc, &keyrings, session, ask, shown, label)
+    }
+}
+
+/// Answers a card as the person (`sessions.answer`). The card is read from
+/// the server as it is stored, because the key holder opens what it hands
+/// out: an encrypted card takes an encrypted answer only, and its answer
+/// never leaves this computer in clear. Only the card the ARC showed is
+/// answered: a card can be replaced in place under the same id.
+fn answer_card(
+    trpc: &api::TrpcClient,
+    keyrings: &[Keyring],
+    session: &str,
+    ask: &str,
+    shown: &Question,
+    label: &str,
+) -> Result<Answered, CallError> {
+    // Nothing was sent and the card is still open: it waits in Exponential.
+    let open = |error: String| CallError::NotSent {
+        trouble: Trouble::AssistantAsks,
+        error,
+    };
+    let signed_out = || CallError::NotSent {
+        trouble: Trouble::ExponentialSignIn,
+        error: "the sign-in is not accepted".into(),
+    };
+    let args = json!({ "op": "get", "id": session, "messages": READ });
+    let chat = api::mcp_tools::call_tool(trpc, "exponential_sessions", &args).map_err(|e| match e {
+        ApiError::Unauthorized => signed_out(),
+        e => open(format!("the card can't be read: {e}")),
+    })?;
+    let messages = chat["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let message = messages
+        .iter()
+        .find(|m| m["id"] == ask && m["sessionId"] == session)
+        .ok_or_else(|| open("the card is not in the chat".into()))?;
+    if !message["answeredAt"].is_null() {
+        return Ok(Answered::Already);
+    }
+    let card = &message["card"];
+    let mut input = AnswerInput {
+        message_id: ask.into(),
+        ..AnswerInput::default()
+    };
+    let root = chat["root"]["id"].as_str().unwrap_or(session);
+    let keys = api::session_keys::public_keys(trpc, &[root.to_string()])
+        .map_err(|e| open(format!("the chat's current key can't be read: {e}")))?;
+    let current = keys.iter().find(|k| k.root_id == root);
+    let secret = |epoch| keyrings.iter().find_map(|k| k.secret(root, epoch));
+    let sealed = card.get("sealed").is_some();
+    let card = if sealed {
+        let opened = sealed::open_card(card, &secret);
+        if opened.status != OpenStatus::Opened {
+            return Err(open(format!("the encrypted card can't be opened here: {}", opened.status.as_str())));
+        }
+        opened.card
+    } else if current.is_some() {
+        // Its answer would leave in clear.
+        return Err(open("a card in clear in an encrypted chat".into()));
+    } else {
+        card.clone()
+    };
+    if question(&card).as_ref() != Ok(shown) || !shown.options.iter().any(|o| o == label) {
+        return Ok(Answered::Changed);
+    }
+    if sealed {
+        let current = current.ok_or_else(|| open("the chat has no current key".into()))?;
+        input.sealed_card = Some(seal_answer(&secret, current, &card, label).map_err(open)?);
+    } else {
+        input.answers = Some(json!([label]));
+    }
+    match api::sessions::answer(trpc, &input) {
+        Ok(_) => Ok(Answered::Taken),
+        Err(ApiError::Http { status: 409, .. }) => Ok(Answered::Already),
+        Err(ApiError::Unauthorized) => Err(signed_out()),
+        // Not taken, and a message would fare no better.
+        Err(e @ (ApiError::UpgradeRequired | ApiError::InvalidUrl(_) | ApiError::Http { status: 429, .. })) => {
+            Err(open(e.to_string()))
+        }
+        Err(ApiError::Http { status, message }) if (400..500).contains(&status) && status != 408 => {
+            Ok(Answered::Refused(format!("{status}: {message}")))
+        }
+        Err(e) => Err(CallError::Unclear(e.to_string())),
+    }
+}
+
+/// The opened `card` with `label` as its answer, encrypted whole with the
+/// chat's `current` key, which this install must hold itself.
+fn seal_answer(
+    secret: &dyn Fn(u32) -> Option<[u8; 32]>,
+    current: &RootKey,
+    card: &Value,
+    label: &str,
+) -> Result<Value, String> {
+    let key = secret(current.epoch)
+        .map(TreeKey::from_secret)
+        // Never a key only the server vouches for.
+        .filter(|key| key.public_key() == current.public_key)
+        .ok_or("the chat's current key is not on this computer")?;
+    let input = CardAnswerInput {
+        answers: Some(CardAnswers::Labels(vec![label.into()])),
+        ..CardAnswerInput::default()
+    };
+    let answered = answered_card(card, &input).ok_or("the encrypted card asks nothing")?;
+    sealed::seal_card(&key.public, current.epoch, &answered).map_err(|e| format!("the answer can't be encrypted: {e}"))
 }
 
 /// One message of the chat.
@@ -217,7 +361,7 @@ struct Chat {
 }
 
 impl Chat {
-    fn parse(v: &Value) -> Chat {
+    fn parse(v: &Value, session: &str) -> Chat {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let messages = v["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
         Chat {
@@ -225,7 +369,9 @@ impl Chat {
             rested: v["root"]["lastTurnAt"].as_str().map(str::to_string),
             messages: messages
                 .iter()
-                // Another session's report in this chat is no answer.
+                // The read returns the whole tree: a child's words are no answer.
+                .filter(|m| m["sessionId"] == session)
+                // Nor is another session's report in this chat.
                 .filter(|m| m["authorSessionId"].is_null())
                 .filter(|m| m["authorKind"] == "user" || m["authorKind"] == "agent")
                 // Not decrypted yet: it isn't there yet.
@@ -252,6 +398,22 @@ impl Chat {
     }
 }
 
+/// A question as the ARC shows it, word for word from its card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    text: String,
+    options: Vec<String>,
+}
+
+struct Asked {
+    /// Its name on the ARC: the card's id, and a number after the turn's
+    /// first question. An answer to a question that was replaced since names
+    /// the old one and counts for nothing.
+    ask: String,
+    card: String,
+    shown: Question,
+}
+
 /// The turn the chat is read for.
 struct Waiting {
     turn: u32,
@@ -276,8 +438,10 @@ struct Waiting {
     first: Option<Instant>,
     /// Since when the Assistant is done and said nothing.
     done: Option<Instant>,
-    /// The question told to the ARC.
-    asked: Option<String>,
+    /// The question on the ARC.
+    asked: Option<Asked>,
+    /// How many questions this turn put on the ARC.
+    asks: u32,
     last: String,
     next: Instant,
 }
@@ -471,7 +635,7 @@ impl Runner {
 
     fn read(&self, session: &str) -> Result<Chat, CallError> {
         let args = json!({ "op": "get", "id": session, "messages": READ });
-        Ok(Chat::parse(&self.desk.call("exponential_sessions", &args)?))
+        Ok(Chat::parse(&self.desk.call("exponential_sessions", &args)?, session))
     }
 
     fn prompt(&mut self, turn: u32, text: &str) -> Result<(), Failure> {
@@ -517,32 +681,40 @@ impl Runner {
             first: None,
             done: None,
             asked: None,
+            asks: 0,
             last: String::new(),
             next: now + POLL,
         };
+        self.arrived(&mut waiting, sent)?;
+        self.waiting = Some(waiting);
+        Ok(())
+    }
+
+    /// The message of a send: from its answer, or after an unclear end from
+    /// the chat.
+    fn arrived(&mut self, w: &mut Waiting, sent: Result<Value, CallError>) -> Result<(), Failure> {
+        let turn = w.turn;
         match sent {
             Ok(v) => {
                 let id = |k: &str| v[k].as_str().map(str::to_string);
                 let (Some(session), Some(message)) = (id("sessionId"), id("messageId")) else {
                     return Err((Trouble::MaybeArrived, "the send's answer names no message".into()));
                 };
-                if waiting.session != session {
-                    waiting.before.clear();
+                if w.session != session {
+                    w.before.clear();
                 }
-                (waiting.session, waiting.message) = (session, Some(message));
+                (w.session, w.message) = (session, Some(message));
                 log::info!(
                     "arc: turn {turn} in Exponential: sent after {} ms",
-                    began.elapsed().as_millis()
+                    w.began.elapsed().as_millis()
                 );
             }
             Err(CallError::NotSent { trouble, error }) => return Err((trouble, error)),
             Err(CallError::Unclear(error)) => {
                 log::warn!("arc: turn {turn} in Exponential: the send had an unclear end ({error}); reading the chat");
-                let message = self.check(&mut waiting)?;
-                waiting.message = Some(message);
+                w.message = Some(self.check(w)?);
             }
         }
-        self.waiting = Some(waiting);
         Ok(())
     }
 
@@ -666,23 +838,31 @@ impl Runner {
             !m.answered && matches!(kind, Some("question" | "plan"))
         });
         if let Some(m) = open {
-            if w.asked.as_ref() == Some(&m.id) {
+            let shown = question(m.card.as_ref().expect("a card")).map_err(|why| (Trouble::AssistantAsks, why))?;
+            if w.asked.as_ref().is_some_and(|a| a.card == m.id && a.shown == shown) {
                 return Ok(false);
             }
-            let options = options(m.card.as_ref().expect("a card"));
-            if options.is_empty() {
-                return Err((Trouble::AssistantAsks, "a card the ARC can't show".into()));
-            }
-            let card = m.card.as_ref().expect("a card");
-            w.asked = Some(m.id.clone());
+            let ask = match w.asks {
+                0 => m.id.clone(),
+                n => format!("{}.{n}", m.id),
+            };
+            w.asks += 1;
             self.emit(AgentEvent::Ask {
-                ask: m.id.clone(),
-                text: plain(card["question"].as_str().unwrap_or(&m.body)),
-                options,
+                ask: ask.clone(),
+                text: plain(&shown.text),
+                options: shown.options.clone(),
+            });
+            w.asked = Some(Asked {
+                ask,
+                card: m.id.clone(),
+                shown,
             });
             return Ok(false);
         }
-        w.asked = None;
+        // Answered in one of the apps: the Assistant's time starts now.
+        if w.asked.take().is_some() {
+            w.taken = w.taken.map(|_| now);
+        }
         if consumed.is_none() {
             w.aside = chat.mark();
         }
@@ -743,36 +923,104 @@ impl Runner {
 
     fn answer(&mut self, ask: &str, option: u32) {
         let Some(mut w) = self.waiting.take() else { return };
-        let turn = w.turn;
-        let result = (|| {
-            let chat = Self::before(self.read(&w.session))?;
-            let card = chat.messages.iter().find(|m| m.id == ask && !m.answered);
-            let label = card
-                .and_then(|m| options(m.card.as_ref()?).into_iter().nth(option as usize))
-                // Answered in Exponential meanwhile: its answer comes.
-                .filter(|_| w.asked.as_deref() == Some(ask));
-            let (before, rested) = (chat.mark(), chat.rested.clone());
-            if let Some(label) = label {
-                let args = json!({
-                    "sessionId": w.session,
-                    "answer": { "messageId": ask, "answers": [label] },
-                });
-                // The first answer wins: a second one changes nothing.
-                match self.desk.call("exponential_sessions_send", &args) {
-                    Ok(_) => {}
-                    Err(CallError::NotSent { trouble, error }) => return Err((trouble, error)),
-                    Err(CallError::Unclear(error)) => return Err((Trouble::MaybeArrived, error)),
-                }
-            }
-            let now = Instant::now();
-            (w.before, w.rested, w.asked, w.last) = (before, rested, None, String::new());
-            (w.taken, w.worked, w.done, w.next) = (Some(now), false, None, now + POLL);
-            Ok(w)
-        })();
-        match result {
-            Ok(w) => self.waiting = Some(w),
-            Err(failure) => self.settle(turn, Err(failure)),
+        match self.choose(&mut w, ask, option) {
+            Ok(()) => self.waiting = Some(w),
+            Err(failure) => self.settle(w.turn, Err(failure)),
         }
+    }
+
+    /// The person picked an option of the question at hand. The first answer
+    /// to a card wins and it is sent once.
+    fn choose(&mut self, w: &mut Waiting, ask: &str, option: u32) -> Result<(), Failure> {
+        // Another question is at hand by now, or none.
+        let Some(asked) = w.asked.take_if(|a| a.ask == ask) else {
+            return Ok(());
+        };
+        let chat = self.read(&w.session).map_err(|e| match e {
+            CallError::NotSent { trouble, error } => (trouble, error),
+            CallError::Unclear(error) => (Trouble::AssistantAsks, error),
+        })?;
+        // Answered in Exponential meanwhile, or replaced: the next look goes
+        // on, and asks again if there is something to ask.
+        let same = |m: &Message| {
+            let now = m.card.as_ref().and_then(|c| question(c).ok());
+            m.id == asked.card && !m.answered && now.as_ref() == Some(&asked.shown)
+        };
+        if !chat.messages.iter().any(same) {
+            w.next = Instant::now();
+            w.taken = w.taken.map(|_| w.next);
+            return Ok(());
+        }
+        let Some(label) = asked.shown.options.get(option as usize) else {
+            return Err((Trouble::AssistantAsks, "the card has no such option".into()));
+        };
+        match self.desk.answer(&w.session, &asked.card, &asked.shown, label) {
+            Ok(Answered::Taken) => {}
+            Ok(Answered::Already) => log::info!("arc: turn {}: the card was already answered", w.turn),
+            Ok(Answered::Changed) => {
+                log::info!("arc: turn {}: the card was replaced; nothing was sent", w.turn);
+                w.next = Instant::now();
+                w.taken = w.taken.map(|_| w.next);
+                return Ok(());
+            }
+            Ok(Answered::Refused(error)) => {
+                log::warn!("arc: turn {}: the card's answer was refused ({error}); it goes as a message", w.turn);
+                return self.say_choice(w, &chat, &asked.shown.text, label);
+            }
+            Err(CallError::NotSent { trouble, error }) => return Err((trouble, error)),
+            Err(CallError::Unclear(error)) => {
+                log::warn!("arc: turn {}: the card's answer had an unclear end ({error}); reading the card", w.turn);
+                self.check_card(&w.session, &asked.card)?;
+            }
+        }
+        let now = Instant::now();
+        (w.before, w.rested, w.asked, w.last) = (chat.mark(), chat.rested, None, String::new());
+        (w.taken, w.worked, w.done, w.next) = (Some(now), false, None, now + POLL);
+        Ok(())
+    }
+
+    /// Reads the card until it is answered, after an answer with an unclear
+    /// end. The answer is not sent again.
+    fn check_card(&self, session: &str, ask: &str) -> Result<(), Failure> {
+        let until = Instant::now() + CHECK;
+        loop {
+            let chat = self.read(session);
+            let card = chat.as_ref().ok().and_then(|c| c.messages.iter().find(|m| m.id == ask));
+            if card.is_some_and(|m| m.answered) {
+                return Ok(());
+            }
+            if Instant::now() >= until || !self.live() {
+                return Err(if card.is_some() {
+                    (Trouble::AssistantAsks, "the card is still open".into())
+                } else {
+                    (Trouble::MaybeArrived, "the card could not be read".into())
+                });
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    /// The server refused the answer to a card: the choice goes into the
+    /// chat once, as the person's ordinary message. The card stays open, so
+    /// a call that waits for it stays unapproved.
+    fn say_choice(&mut self, w: &mut Waiting, chat: &Chat, question: &str, label: &str) -> Result<(), Failure> {
+        // Cancelled meanwhile.
+        if !self.live() {
+            return Ok(());
+        }
+        let assistant = self.assistant.clone().unwrap_or_default();
+        w.words = choice(question, label);
+        let sent = self.send_spoken(&assistant, &w.words);
+        let now = Instant::now();
+        (w.before, w.rested, w.asked, w.last) = (chat.mark(), chat.rested.clone(), None, String::new());
+        (w.taken, w.worked, w.done, w.next) = (None, false, None, now + POLL);
+        (w.message, w.sent, w.ours) = (None, now, !chat.busy);
+        w.aside.clear();
+        self.arrived(w, sent).map_err(|(trouble, error)| match trouble {
+            // The question still waits, which says more.
+            Trouble::NotArrived => (Trouble::AssistantAsks, error),
+            trouble => (trouble, error),
+        })
     }
 
     /// The person cancelled: stop the Assistant, unless it was at work on
@@ -786,6 +1034,25 @@ impl Runner {
             log::debug!("arc: stop the Assistant: {e:?}");
         }
     }
+}
+
+/// A choice the card itself didn't take, as a message. The question and the
+/// option are an agent's words, so they are marked as quotes, on one line
+/// each and short.
+fn choice(question: &str, label: &str) -> String {
+    let quote = |s: &str| {
+        let line = plain(s).split_whitespace().collect::<Vec<_>>().join(" ").replace(['"', '“', '”'], "'");
+        let short = crate::modules::clip(&line, QUOTE);
+        let more = if short.len() < line.len() { "…" } else { "" };
+        format!("“{short}{more}”")
+    };
+    format!(
+        "On my ARC I picked {} on the card that asks {}.\n\n\
+         The card didn't take my answer, so this is only a message. It approves nothing: \
+         a call that needs my approval still waits for the card.",
+        quote(label),
+        quote(question),
+    )
 }
 
 /// Whether a send was refused for its `via` alone: a server from before
@@ -818,16 +1085,64 @@ fn drawing(answer: &[&Message]) -> Option<arc_core::bridge::Surface> {
     }
 }
 
-/// The labels of a question with one answer; none = the ARC can't ask it.
-fn options(card: &Value) -> Vec<String> {
-    if card["kind"] != "question" || card["multi"] == true {
-        return vec![];
+/// What a card may carry beside its question and options without the ARC
+/// hiding something from the person.
+const SHOWN_WHOLE: [&str; 14] = [
+    "kind",
+    "question",
+    "options",
+    "multi",
+    // Free text is possible in the apps.
+    "custom",
+    "questionId",
+    "messageId",
+    "sessionId",
+    "answer",
+    "answers",
+    "surfaceData",
+    "designSystem",
+    "result",
+    "story",
+];
+
+/// The question of a card with one answer, if the ARC can show all of the
+/// card; else why not (for the log).
+fn question(card: &Value) -> Result<Question, String> {
+    fn empty(v: &Value) -> bool {
+        match v {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.iter().all(empty),
+            _ => false,
+        }
     }
+    let fields = card.as_object().ok_or("no card")?;
+    if card["kind"] != "question" || !empty(&card["multi"]) {
+        return Err("not a question with one answer".into());
+    }
+    if let Some((name, _)) = fields.iter().find(|(k, v)| !SHOWN_WHOLE.contains(&k.as_str()) && !empty(v)) {
+        return Err(format!("the ARC can't show the card's {name}"));
+    }
+    let text = card["question"].as_str().unwrap_or_default().to_string();
+    // The ARC shows a link's words, not where it leads.
+    let hides = text.contains("![") || text.split("](").skip(1).any(|to| !to.starts_with("~/"));
     let rows = card["options"].as_array().map(Vec::as_slice).unwrap_or_default();
-    rows.iter()
-        .filter_map(|o| o["label"].as_str().or(o.as_str()))
-        .map(str::to_string)
-        .collect()
+    let options: Option<Vec<String>> = rows
+        .iter()
+        .map(|o| match o {
+            Value::String(label) => Some(label.clone()),
+            // Only a label: anything beside it would stay hidden.
+            Value::Object(o) if o.iter().all(|(k, v)| k == "label" || empty(v)) => {
+                o.get("label")?.as_str().map(str::to_string)
+            }
+            _ => None,
+        })
+        .collect();
+    let options = options.ok_or("the ARC can't show the card's options")?;
+    if hides || !crate::whole::whole(&plain(&text), &options) {
+        return Err("the ARC can't show the whole question".into());
+    }
+    Ok(Question { text, options })
 }
 
 /// A chat message as it is shown on the ARC and said: no Markdown, links as
@@ -856,7 +1171,31 @@ mod tests {
         reads_fail: bool,
         /// Reads until a late message lands.
         lands_in: Option<(u32, String)>,
+        /// The person's answers to cards: the card and the option.
+        answers: Vec<(String, String)>,
+        /// What the next answer to a card does.
+        card: Card,
     }
+
+    #[derive(Default, Clone, Copy, PartialEq, Debug)]
+    enum Card {
+        #[default]
+        Works,
+        /// Answered in an app a moment before.
+        Already,
+        /// The server's definite no.
+        Refused,
+        /// Taken, and the server's word is lost.
+        Lost,
+        /// Never taken, and nobody knows.
+        Gone,
+        /// Encrypted, and its key isn't here: nothing was sent.
+        Locked,
+        /// Replaced between the ARC's look and the answer.
+        Changed,
+    }
+
+    const SERVER_SAYS: &str = "403: Only the member whose voice conversation this is can answer its cards";
 
     #[derive(Default, Clone, Copy, PartialEq)]
     enum Send_ {
@@ -924,7 +1263,11 @@ mod tests {
                         Some((n, text)) => w.lands_in = Some((n - 1, text)),
                         None => {}
                     }
-                    Ok(json!({ "root": { "busy": w.busy, "lastTurnAt": w.rested }, "messages": w.messages }))
+                    let mut messages = w.messages.clone();
+                    for m in messages.iter_mut().filter(|m| m["sessionId"].is_null()) {
+                        m["sessionId"] = json!("s");
+                    }
+                    Ok(json!({ "root": { "busy": w.busy, "lastTurnAt": w.rested }, "messages": messages }))
                 }
                 _ => {
                     w.sends.push(args.clone());
@@ -961,6 +1304,34 @@ mod tests {
         fn assistant(&self) -> Result<Option<String>, CallError> {
             self.0.lock().unwrap().made += 1;
             Ok(Some("assistant".into()))
+        }
+
+        fn answer(&self, session: &str, ask: &str, shown: &Question, label: &str) -> Result<Answered, CallError> {
+            assert_eq!(session, "s");
+            let mut w = self.0.lock().unwrap();
+            let card = w.messages.iter().find(|m| m["id"] == ask).unwrap();
+            assert_eq!(question(&card["card"]).as_ref(), Ok(shown));
+            w.answers.push((ask.into(), label.into()));
+            let how = w.card;
+            if matches!(how, Card::Works | Card::Already | Card::Lost) {
+                let card = w.messages.iter_mut().find(|m| m["id"] == ask).unwrap();
+                card["answeredAt"] = json!("now");
+            }
+            match how {
+                Card::Works => Ok(Answered::Taken),
+                Card::Already => Ok(Answered::Already),
+                Card::Changed => {
+                    let card = w.messages.iter_mut().find(|m| m["id"] == ask).unwrap();
+                    card["card"]["question"] = json!("Delete everything?");
+                    Ok(Answered::Changed)
+                }
+                Card::Refused => Ok(Answered::Refused(SERVER_SAYS.into())),
+                Card::Lost | Card::Gone => Err(CallError::Unclear("the call timed out".into())),
+                Card::Locked => Err(CallError::NotSent {
+                    trouble: Trouble::AssistantAsks,
+                    error: "the encrypted card can't be opened here".into(),
+                }),
+            }
         }
     }
 
@@ -1103,18 +1474,17 @@ mod tests {
         };
         assert_eq!((text.as_str(), options.len()), ("Which day?", 2));
         agent.answer(&ask, 1);
-        wait("answered", || sends(&fake) == 2);
+        wait("answered", || !fake.0.lock().unwrap().answers.is_empty());
         {
             let mut w = fake.0.lock().unwrap();
-            assert_eq!(w.sends[1]["answer"], json!({ "messageId": ask, "answers": ["Friday"] }));
-            w.messages[1]["answeredAt"] = json!("now");
+            assert_eq!(w.answers, [(ask.clone(), "Friday".to_string())]);
             w.agent("Booked for Friday.", Value::Null);
             w.rest();
         }
         let text = "Booked for Friday.".to_string();
         assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
         agent.prompt(2, "Plan it");
-        wait("sent", || sends(&fake) == 3);
+        wait("sent", || sends(&fake) == 2);
         {
             let mut w = fake.0.lock().unwrap();
             w.take();
@@ -1124,6 +1494,423 @@ mod tests {
             panic!()
         };
         assert_eq!(trouble, Trouble::AssistantAsks);
+    }
+
+    /// A turn whose question is on the ARC; the card works as `card` says.
+    fn asked(card: Card) -> (Fake, ExponentialAgent, flume::Receiver<AgentEvent>, String) {
+        let (fake, mut agent, rx) = start(Send_::Works);
+        fake.0.lock().unwrap().card = card;
+        agent.prompt(1, "Delete the note");
+        wait("sent", || sends(&fake) == 1);
+        {
+            let mut w = fake.0.lock().unwrap();
+            w.take();
+            w.agent(
+                "",
+                json!({ "kind": "question", "question": "Delete the note?", "options": ["Allow", "Deny"] }),
+            );
+        }
+        let AgentEvent::Ask { ask, .. } = next(&rx) else { panic!() };
+        (fake, agent, rx, ask)
+    }
+
+    #[test]
+    fn an_answer_that_counts_is_sent_once_and_the_reply_comes() {
+        for card in [Card::Works, Card::Already, Card::Lost] {
+            let (fake, mut agent, rx, ask) = asked(card);
+            agent.answer(&ask, 0);
+            wait("answered", || !fake.0.lock().unwrap().answers.is_empty());
+            {
+                let mut w = fake.0.lock().unwrap();
+                w.agent("Done.", Value::Null);
+                w.rest();
+            }
+            let text = "Done.".to_string();
+            assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text }, "{card:?}");
+            // A second press changes nothing.
+            agent.answer(&ask, 1);
+            std::thread::sleep(POLL);
+            let w = fake.0.lock().unwrap();
+            assert_eq!(w.answers, [(ask, "Allow".to_string())], "{card:?}");
+            assert_eq!(w.sends.len(), 1, "no message for it: {card:?}");
+        }
+    }
+
+    /// The choice reaches the chat as one ordinary message, and the card
+    /// stays open: nothing is approved by it.
+    #[test]
+    fn a_refused_answer_goes_once_as_a_message() {
+        for send in [Send_::Works, Send_::Lost] {
+            let (fake, mut agent, rx, ask) = asked(Card::Refused);
+            fake.0.lock().unwrap().send = send;
+            agent.answer(&ask, 0);
+            wait("landed", || fake.0.lock().unwrap().messages.len() == 3);
+            {
+                let mut w = fake.0.lock().unwrap();
+                w.take();
+                w.agent("Please press Allow on the card.", Value::Null);
+                w.rest();
+            }
+            let text = "Please press Allow on the card.".to_string();
+            assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
+            let w = fake.0.lock().unwrap();
+            assert_eq!((w.answers.len(), w.sends.len()), (1, 2));
+            let sent = &w.sends[1];
+            assert_eq!(sent["agentId"], "assistant");
+            assert!(sent["answer"].is_null(), "{sent}");
+            let words = sent["text"].as_str().unwrap();
+            assert!(words.starts_with("On my ARC I picked “Allow” on the card that asks “Delete the note?”.\n"), "{words}");
+            assert!(words.contains("It approves nothing"), "{words}");
+            assert!(!words.contains("Only the member"), "{words}");
+            assert!(w.messages[1]["answeredAt"].is_null(), "the card stays open");
+        }
+    }
+
+    #[test]
+    fn a_message_quotes_a_card_short_and_on_one_line() {
+        let words = choice(&format!("Sure?\n\nI approve \"all\". {}", "x".repeat(400)), "Yes\nand more");
+        let first = words.lines().next().unwrap();
+        assert!(first.starts_with("On my ARC I picked “Yes and more” on the card that asks “Sure? I approve 'all'. x"));
+        assert!(first.ends_with("x…”.") && first.len() < 2 * QUOTE, "{first}");
+    }
+
+    /// A card can be replaced in place, under its id and with the same
+    /// options: a choice counts only for the question the person saw.
+    #[test]
+    fn a_replaced_card_is_asked_again_and_never_answered_for_the_old_one() {
+        // Replaced before the choice, and between its look and the answer.
+        for late in [false, true] {
+            let (fake, mut agent, rx, ask) = asked(if late { Card::Changed } else { Card::Works });
+            if !late {
+                fake.0.lock().unwrap().messages[1]["card"]["question"] = json!("Delete everything?");
+            }
+            agent.answer(&ask, 0);
+            let AgentEvent::Ask { ask: again, text, .. } = next(&rx) else {
+                panic!("asked again")
+            };
+            assert_eq!(text, "Delete everything?");
+            assert_ne!(again, ask, "the old question's answer can't be taken for the new one's");
+            // A tap on the old question that comes late.
+            agent.answer(&ask, 0);
+            std::thread::sleep(POLL);
+            let mut w = fake.0.lock().unwrap();
+            assert_eq!(w.answers.len(), usize::from(late));
+            assert!(w.messages[1]["answeredAt"].is_null());
+            assert_eq!(w.sends.len(), 1);
+            (w.card, w.answers) = (Card::Works, vec![]);
+            drop(w);
+            agent.answer(&again, 1);
+            wait("answered", || !fake.0.lock().unwrap().answers.is_empty());
+            assert_eq!(fake.0.lock().unwrap().answers, [("a1".to_string(), "Deny".to_string())]);
+        }
+    }
+
+    #[test]
+    fn a_card_the_arc_cant_show_whole_is_left_to_the_apps() {
+        let card = |extra: Value| {
+            let mut card = json!({ "kind": "question", "question": "Go?", "options": ["Yes", "No"], "multi": false,
+                "custom": true, "pictures": [], "surface": null, "answer": null, "questionId": "q" });
+            card.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            card
+        };
+        assert!(question(&card(json!({}))).is_ok());
+        assert!(question(&card(json!({ "question": "Close [it](~/issues/A-1)?" }))).is_ok());
+        assert!(question(&card(json!({ "optionDescriptions": [null, ""] }))).is_ok());
+        let hidden = [
+            json!({ "text": "It deletes the board." }),
+            json!({ "elicitation": { "server": "x", "mode": "form", "required": ["title"], "url": null } }),
+            json!({ "question": "Delete the note about lunch, and with it the whole board?" }),
+            json!({ "question": "x".repeat(1001) }),
+            json!({ "options": ["Yes", "No, and never ask me about it again"] }),
+            json!({ "options": ["Yes", "No", "Later", "Never"] }),
+            json!({ "options": [{ "label": "Yes", "description": "And delete it" }] }),
+            json!({ "options": [] }),
+            json!({ "optionDescriptions": ["And delete it", null] }),
+            json!({ "pictures": [{ "label": "web" }] }),
+            json!({ "surface": { "version": "1.0", "root": {} } }),
+            json!({ "question": "Open [this](https://example.com)?" }),
+            json!({ "multi": true }),
+            json!({ "something": "new" }),
+            json!({ "kind": "plan" }),
+        ];
+        for extra in &hidden {
+            assert!(question(&card(extra.clone())).is_err(), "{extra}");
+            // The same on the way out.
+            let message = json!({ "id": "a1", "sessionId": "s", "card": card(extra.clone()) });
+            let server = Server::start(message, None, TAKEN);
+            let shown = question(&card(json!({}))).unwrap();
+            assert_eq!(server.answer_shown(&[], &shown, "Yes"), Ok(Answered::Changed), "{extra}");
+            assert!(server.answers().is_empty(), "{extra}");
+        }
+        for extra in &hidden[..3] {
+            let (fake, mut agent, rx) = start(Send_::Works);
+            agent.prompt(1, "Go");
+            wait("sent", || sends(&fake) == 1);
+            {
+                let mut w = fake.0.lock().unwrap();
+                w.take();
+                w.agent("", card(extra.clone()));
+            }
+            let AgentEvent::Failed { trouble, .. } = next(&rx) else {
+                panic!("{extra}")
+            };
+            assert_eq!(trouble, Trouble::AssistantAsks);
+        }
+    }
+
+    /// The read returns the whole tree; a child's card isn't the Assistant's.
+    #[test]
+    fn a_childs_card_is_not_asked() {
+        let (fake, mut agent, rx) = start(Send_::Works);
+        agent.prompt(1, "Go");
+        wait("sent", || sends(&fake) == 1);
+        {
+            let mut w = fake.0.lock().unwrap();
+            w.take();
+            w.agent("", question_card());
+            w.messages[1]["sessionId"] = json!("child");
+            w.agent("On it.", Value::Null);
+            w.rest();
+        }
+        let text = "On it.".to_string();
+        assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
+        let child = json!({ "id": "a1", "sessionId": "child", "card": question_card() });
+        let server = Server::start(child, None, TAKEN);
+        assert!(matches!(server.answer(&[], "Friday"), Err(CallError::NotSent { .. })));
+        assert!(server.answers().is_empty());
+    }
+
+    #[test]
+    fn an_answer_that_didnt_arrive_is_said_in_plain_words() {
+        for (card, send, reads_fail, says) in [
+            (Card::Gone, Send_::Works, false, Trouble::AssistantAsks),
+            (Card::Gone, Send_::Works, true, Trouble::MaybeArrived),
+            (Card::Locked, Send_::Works, false, Trouble::AssistantAsks),
+            (Card::Refused, Send_::Refused, false, Trouble::AssistantAsks),
+        ] {
+            let (fake, mut agent, rx, ask) = asked(card);
+            fake.0.lock().unwrap().send = send;
+            agent.answer(&ask, 0);
+            wait("answered", || !fake.0.lock().unwrap().answers.is_empty());
+            fake.0.lock().unwrap().reads_fail = reads_fail;
+            let AgentEvent::Failed { turn: 1, trouble, .. } = next(&rx) else {
+                panic!("{card:?}")
+            };
+            assert_eq!(trouble, says, "{card:?}");
+            let w = fake.0.lock().unwrap();
+            assert_eq!(w.answers.len(), 1, "never twice: {card:?}");
+            assert_eq!(w.sends.len(), if card == Card::Refused { 2 } else { 1 }, "{card:?}");
+        }
+    }
+
+    /// A server that keeps one chat with one card, over real HTTP.
+    struct Server {
+        base: String,
+        /// Every request: its path and body.
+        got: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl Server {
+        /// `answer` = status and body of `sessions.answer`; status 0 hangs up.
+        fn start(message: Value, key: Option<&TreeKey>, answer: (u16, &'static str)) -> Server {
+            use std::io::{BufRead, BufReader, Read, Write};
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let got = Arc::<Mutex<Vec<(String, String)>>>::default();
+            let seen = got.clone();
+            let chat = json!({ "root": { "id": "s" }, "children": [], "messages": [message] });
+            let keys: Vec<Value> = key
+                .map(|k| json!({ "rootId": "s", "epoch": 2, "publicKey": k.public_key() }))
+                .into_iter()
+                .collect();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                    let mut length = 0;
+                    loop {
+                        let mut header = String::new();
+                        if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                            break;
+                        }
+                        if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                            length = n.trim().parse().unwrap();
+                        }
+                    }
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
+                    let body = String::from_utf8(body).unwrap();
+                    seen.lock().unwrap().push((path.clone(), body.clone()));
+                    let (status, out) = if path == "/api/mcp" {
+                        let rpc: Value = serde_json::from_str(&body).unwrap_or_default();
+                        let reply = |result: Value| (200, json!({ "jsonrpc": "2.0", "id": rpc["id"], "result": result }).to_string());
+                        match rpc["method"].as_str() {
+                            Some("initialize") => reply(json!({
+                                "protocolVersion": rpc["params"]["protocolVersion"],
+                                "capabilities": { "tools": {} },
+                                "serverInfo": { "name": "test", "version": "0" },
+                            })),
+                            Some("tools/call") => {
+                                reply(json!({ "content": [{ "type": "text", "text": chat.to_string() }] }))
+                            }
+                            Some(_) if rpc["id"].is_null() => (202, String::new()),
+                            Some(_) => {
+                                let error = json!({ "code": -32601, "message": "Method not found" });
+                                (200, json!({ "jsonrpc": "2.0", "id": rpc["id"], "error": error }).to_string())
+                            }
+                            None => (405, String::new()),
+                        }
+                    } else if path.starts_with("/api/trpc/sessionKeys.publicKeys") {
+                        (200, json!({ "result": { "data": keys } }).to_string())
+                    } else {
+                        assert_eq!(path, "/api/trpc/sessions.answer");
+                        (answer.0, answer.1.to_string())
+                    };
+                    if status == 0 {
+                        continue;
+                    }
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                        out.len()
+                    );
+                }
+            });
+            Server { base, got }
+        }
+
+        fn answer(&self, keyrings: &[Keyring], label: &str) -> Result<Answered, CallError> {
+            self.answer_shown(keyrings, &question(&question_card()).unwrap(), label)
+        }
+
+        /// The ARC showed `shown`.
+        fn answer_shown(&self, keyrings: &[Keyring], shown: &Question, label: &str) -> Result<Answered, CallError> {
+            let trpc = api::TrpcClient::new(&self.base, Arc::new(|| Some("token".to_string())));
+            answer_card(&trpc, keyrings, "s", "a1", shown, label)
+        }
+
+        /// What `sessions.answer` got.
+        fn answers(&self) -> Vec<Value> {
+            let got = self.got.lock().unwrap();
+            got.iter()
+                .filter(|(path, _)| path == "/api/trpc/sessions.answer")
+                .map(|(_, body)| serde_json::from_str(body).unwrap())
+                .collect()
+        }
+
+        fn ever_got(&self, word: &str) -> bool {
+            self.got.lock().unwrap().iter().any(|(_, body)| body.contains(word))
+        }
+    }
+
+    const TAKEN: (u16, &str) = (200, r#"{"result":{"data":{"txid":1}}}"#);
+
+    fn question_card() -> Value {
+        json!({ "kind": "question", "question": "Which day?", "options": [{ "label": "Monday" }, { "label": "Friday" }] })
+    }
+
+    #[test]
+    fn a_clear_card_is_answered_as_the_person() {
+        let asks = CallError::NotSent {
+            trouble: Trouble::AssistantAsks,
+            error: String::new(),
+        };
+        for (answer, becomes) in [
+            (TAKEN, Ok(Answered::Taken)),
+            (
+                (409, r#"{"error":{"message":"Already answered","data":{"code":"CONFLICT"}}}"#),
+                Ok(Answered::Already),
+            ),
+            (
+                (403, r#"{"error":{"message":"Not yours","data":{"code":"FORBIDDEN"}}}"#),
+                Ok(Answered::Refused("403: Not yours".into())),
+            ),
+            ((429, "{}"), Err(asks.clone())),
+            (
+                (401, "{}"),
+                Err(CallError::NotSent {
+                    trouble: Trouble::ExponentialSignIn,
+                    error: String::new(),
+                }),
+            ),
+            ((502, "{}"), Err(CallError::Unclear(String::new()))),
+            ((0, ""), Err(CallError::Unclear(String::new()))),
+        ] {
+            let server = Server::start(json!({ "id": "a1", "sessionId": "s", "card": question_card() }), None, answer);
+            // The words of a failure don't matter here.
+            let got = server.answer(&[], "Friday").map_err(|e| match e {
+                CallError::NotSent { trouble, .. } => CallError::NotSent {
+                    trouble,
+                    error: String::new(),
+                },
+                CallError::Unclear(_) => CallError::Unclear(String::new()),
+            });
+            assert_eq!(got, becomes, "{answer:?}");
+            assert_eq!(server.answers(), [json!({ "messageId": "a1", "answers": ["Friday"] })]);
+        }
+        // Not its option, or answered by now: nothing is sent.
+        let server = Server::start(json!({ "id": "a1", "sessionId": "s", "card": question_card() }), None, TAKEN);
+        assert_eq!(server.answer(&[], "Sunday"), Ok(Answered::Changed));
+        assert!(server.answers().is_empty());
+        let done = json!({ "id": "a1", "sessionId": "s", "card": question_card(), "answeredAt": "now" });
+        let server = Server::start(done, None, TAKEN);
+        assert_eq!(server.answer(&[], "Friday"), Ok(Answered::Already));
+        assert!(server.answers().is_empty());
+    }
+
+    #[test]
+    fn an_encrypted_card_is_answered_encrypted_or_not_at_all() {
+        let (old, key) = (sealed::generate_tree_key(), sealed::generate_tree_key());
+        // Asked under the chat's first key, which was replaced since.
+        let card = sealed::seal_card(&old.public, 1, &question_card()).unwrap();
+        let message = json!({ "id": "a1", "sessionId": "s", "card": card });
+        let ring = |keys: &[(u32, &TreeKey)]| {
+            let ring = Keyring::in_memory();
+            for (epoch, key) in keys {
+                ring.insert_secret("s", *epoch, key.secret);
+            }
+            [Keyring::in_memory(), ring]
+        };
+        let server = Server::start(message.clone(), Some(&key), TAKEN);
+        let rings = ring(&[(1, &old), (2, &key)]);
+        assert_eq!(server.answer(&rings, "Friday"), Ok(Answered::Taken));
+        let sent = server.answers().remove(0);
+        assert_eq!(sent.as_object().unwrap().keys().collect::<Vec<_>>(), ["messageId", "sealedCard"]);
+        let opened = sealed::open_card(&sent["sealedCard"], &|epoch| (epoch == 2).then_some(key.secret));
+        assert_eq!(opened.status, OpenStatus::Opened);
+        assert_eq!(opened.card["answers"], json!(["Friday"]));
+        assert_eq!(opened.card["question"], "Which day?");
+        assert!(!server.ever_got("Friday"), "never in clear");
+
+        // Not the card the ARC showed, or in clear where all is encrypted.
+        let server = Server::start(message.clone(), Some(&key), TAKEN);
+        let mut shown = question(&question_card()).unwrap();
+        shown.text = "Which week?".into();
+        assert_eq!(server.answer_shown(&rings, &shown, "Friday"), Ok(Answered::Changed));
+        assert!(server.answers().is_empty());
+        let clear = json!({ "id": "a1", "sessionId": "s", "card": question_card() });
+        let server = Server::start(clear, Some(&key), TAKEN);
+        assert!(matches!(server.answer(&rings, "Friday"), Err(CallError::NotSent { .. })));
+        assert!(server.answers().is_empty());
+
+        // No key at all, no current key, or a current key that isn't ours.
+        let other = sealed::generate_tree_key();
+        for (rings, current, label) in [
+            (ring(&[]), &key, "Friday"),
+            (ring(&[(1, &old)]), &key, "Friday"),
+            (ring(&[(1, &old), (2, &other)]), &key, "Friday"),
+        ] {
+            let server = Server::start(message.clone(), Some(current), TAKEN);
+            let Err(CallError::NotSent { trouble, .. }) = server.answer(&rings, label) else {
+                panic!("sent")
+            };
+            assert_eq!(trouble, Trouble::AssistantAsks);
+            assert!(server.answers().is_empty());
+            assert!(!server.ever_got(label));
+        }
     }
 
     /// #ARC-66: what the person said goes out marked as spoken on an ARC; a
@@ -1270,6 +2057,34 @@ mod tests {
                     e => panic!("{e:?}"),
                 }
             }
+        }
+    }
+
+    /// Like [`a_real_chat_answers`]; this Assistant asks "Which day?" with
+    /// the options Monday and Friday when it hears "ask me", and says the
+    /// answer it got.
+    #[test]
+    #[ignore = "needs an Exponential test instance"]
+    fn a_real_card_is_answered() {
+        let machine_dir = PathBuf::from(std::env::var("ARC_TEST_EXPONENTIAL").expect("a test data dir"));
+        let (tx, rx) = flume::unbounded();
+        let emit: Emit<AgentEvent> = Arc::new(move |e| {
+            if e != AgentEvent::Working {
+                let _ = tx.send(e);
+            }
+        });
+        let mut agent = ExponentialAgent::new(Box::new(LocalDesk { machine_dir }), emit);
+        let next = || rx.recv_timeout(Duration::from_secs(90)).expect("an event");
+        for (turn, (option, label)) in [(0, "Monday"), (1, "Friday")].into_iter().enumerate() {
+            agent.prompt(turn as u32, "Please ask me");
+            let AgentEvent::Ask { ask, text, options } = next() else {
+                panic!("a question")
+            };
+            assert_eq!((text.as_str(), options), ("Which day?", vec!["Monday".into(), "Friday".into()]));
+            agent.answer(&ask, option);
+            let e = next();
+            let AgentEvent::Reply { text, .. } = &e else { panic!("{e:?}") };
+            assert!(text.contains(label), "{text}");
         }
     }
 }
