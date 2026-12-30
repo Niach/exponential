@@ -1879,7 +1879,7 @@ impl Hub {
             self.seal_to(arc, msg);
         }
         if finished {
-            if let Some(tts) = &t.tts {
+            if let Some((t, tts)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?))) {
                 let s = tts.stats();
                 self.head = tts.next_head();
                 log::info!(
