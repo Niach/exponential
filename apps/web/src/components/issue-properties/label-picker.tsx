@@ -12,6 +12,7 @@ import {
   conceptIcon,
   FEEDBACK_WORDS,
   FieldError,
+  useInk,
 } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -44,6 +45,7 @@ export function LabelPicker({
   onToggle,
   renderTrigger,
 }: LabelPickerProps) {
+  const ink = useInk()
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<`list` | `create`>(`list`)
   const [newName, setNewName] = useState(``)
@@ -206,7 +208,7 @@ export function LabelPicker({
                     <span
                       key={l.id}
                       className="h-2 w-2 shrink-0 rounded-full ring-1 ring-background"
-                      style={{ backgroundColor: l.color }}
+                      style={{ backgroundColor: ink(l.color) }}
                     />
                   ))}
                 </span>

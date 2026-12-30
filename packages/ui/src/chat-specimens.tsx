@@ -242,7 +242,7 @@ function DeleteConfirm() {
       <div className="grid gap-2">
         <p className="text-xs text-muted-foreground">The delete confirm</p>
         <div
-          className="relative flex w-full max-w-md flex-col gap-4 overflow-hidden rounded-2xl border border-glass-stroke-card bg-card/85 p-5 shadow-2xl shadow-black/40 backdrop-blur-2xl"
+          className="relative flex w-full max-w-md flex-col gap-4 overflow-hidden rounded-2xl border border-glass-stroke-card bg-card dark:bg-card/85 p-5 shadow-2xl shadow-black/40 backdrop-blur-2xl"
         >
           <PromptLayout
             title={COPY.confirmDelete.title}
@@ -654,7 +654,7 @@ export function ChatTranscriptSpecimen({ single = false }: { single?: boolean })
           <input id="sg-surface-enter" type="checkbox" className="peer sr-only" />
           <label
             htmlFor="sg-surface-enter"
-            className="mb-3 inline-flex cursor-pointer items-center rounded-full border border-glass-stroke-card bg-glass-row px-3 py-1 text-xs text-foreground peer-checked:bg-glass-active"
+            className="mb-3 inline-flex cursor-pointer items-center rounded-full border border-glass-stroke-card bg-glass-group px-3 py-1 text-xs text-foreground peer-checked:bg-glass-active"
           >
             Replay the enter
           </label>

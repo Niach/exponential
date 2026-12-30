@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
-import { conceptIcon, getAppIcon, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, type MenuTargetProps } from "@exp/ui"
+import { conceptIcon, getAppIcon, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, type MenuTargetProps, useInk } from "@exp/ui"
 import { useSidebarTreeDensity, type SidebarRowItemProps } from "@/components/team/sidebar-folders"
 import type { AppListEntry } from "@/hooks/use-apps"
 import { cn } from "@/lib/utils"
@@ -16,7 +16,8 @@ const NavSettingsIcon = conceptIcon(`nav-settings`)
 /** An app's glyph: the curated set boards and agents share. */
 export function AppIcon({ app, className }: { app: Pick<AppListEntry, `icon` | `color`>; className?: string }) {
   const Icon = getAppIcon({ icon: app.icon })
-  return <Icon className={cn(`size-4 shrink-0`, className)} style={{ color: app.color ?? undefined }} />
+  const ink = useInk()
+  return <Icon className={cn(`size-4 shrink-0`, className)} style={{ color: ink(app.color) ?? undefined }} />
 }
 
 /** #EXP-2027: an app's row in its team's list (sidebar-tree.json

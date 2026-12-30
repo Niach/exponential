@@ -70,7 +70,7 @@ export function ScriptCard({
     <div
       data-testid={TEST_IDS.card}
       className={cn(
-        `min-w-0 overflow-clip rounded-lg border border-glass-stroke-card bg-glass-row text-xs`,
+        `min-w-0 overflow-clip rounded-lg border border-glass-stroke-card bg-glass-group text-xs`,
         className
       )}
     >

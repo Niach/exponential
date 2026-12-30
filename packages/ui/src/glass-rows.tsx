@@ -258,7 +258,7 @@ function ListRow({
  *  hairline, with no layout of its own. `GlassRow` adds the row's flex box and
  *  padding; a bigger box that wants the same paint (`FileDiffCard`) takes this
  *  and brings its own. */
-export const GLASS_SURFACE = `rounded-md border border-glass-stroke bg-glass-row`
+export const GLASS_SURFACE = `rounded-md border border-glass-stroke bg-glass-group`
 
 const GLASS_ROW = `flex items-center gap-3 ${GLASS_SURFACE} p-3`
 const GLASS_ROW_INTERACTIVE = `cursor-pointer transition-colors duration-fast outline-none hover:bg-glass-active/50 focus-visible:ring-[3px] focus-visible:ring-ring/50`
@@ -363,7 +363,8 @@ function GlassGroup({
       className={cn(
         `flex flex-col divide-y divide-glass-stroke`,
         GLASS_GROUP_CONTENTS_DIVIDERS,
-        !bare && `rounded-lg bg-glass-row`,
+        // Light: a white card needs its hairline on the white dialog.
+        !bare && `rounded-lg bg-glass-group shadow-[inset_0_0_0_1px_var(--glass-stroke-row)] dark:shadow-none`,
         scroll ? `overflow-x-hidden overflow-y-auto` : `overflow-hidden`,
         className
       )}
@@ -410,7 +411,7 @@ function GlassInputRow({
           // glyph for the LIGHT scheme (black on the dark row) unless the
           // control itself says dark.
           (inputProps.type === `time` || inputProps.type === `date`) &&
-            `[color-scheme:dark]`,
+            `dark:[color-scheme:dark]`,
           inputClassName
         )}
         {...inputProps}

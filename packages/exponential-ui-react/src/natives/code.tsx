@@ -137,7 +137,7 @@ export function CodeBlockNative({ node, props, rootProps, domId, emit, scope, th
             {who ? (
               <>
                 <span {...(part.at(`blameAvatar`, i) as Record<string, string>)} role="img" aria-label={str(who.author) || undefined}>
-                  <span className="xui-codeblock-avatar" style={avatarTint(str(who.seed), str(who.author))}>
+                  <span className="xui-codeblock-avatar" style={avatarTint(ctx.mode, str(who.seed), str(who.author))}>
                     {avatarInitials(str(who.author))}
                   </span>
                 </span>

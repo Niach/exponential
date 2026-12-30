@@ -275,7 +275,7 @@ export function TranscriptDivider({
       data-kind={kind}
       className={cn(`flex justify-center`, className)}
     >
-      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-glass-stroke-card bg-glass-row px-3 py-1 text-xs text-muted-foreground">
+      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-glass-stroke-card bg-glass-group px-3 py-1 text-xs text-muted-foreground">
         <Icon className="size-3.5 shrink-0" />
         <span className="truncate">{label}</span>
       </span>

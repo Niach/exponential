@@ -522,7 +522,7 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   box-shadow:
-    0 6px 18px -8px oklch(0 0 0 / 0.42),
+    0 6px 18px -8px var(--floating-shadow),
     inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent);
   /* EXP-523: the shared `fast` duration + `standard` curve. */
   transition:
@@ -602,7 +602,7 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   box-shadow:
-    0 6px 18px -8px oklch(0 0 0 / 0.42),
+    0 6px 18px -8px var(--floating-shadow),
     inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -883,7 +883,7 @@
    scrollbar-width: none above) still win. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: oklch(1 0 0 / 18%) transparent;
+  scrollbar-color: var(--scrollbar-color) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -896,14 +896,14 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: oklch(1 0 0 / 14%);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: oklch(1 0 0 / 24%);
+  background: var(--scrollbar-thumb-hover);
   background-clip: content-box;
 }
 

@@ -104,6 +104,7 @@
     "./stack": "./src/stack.ts",
     "./plan-card": "./src/plan-card.ts",
     "./annotation": "./src/annotation.ts",
+    "./appearance": "./src/appearance.ts",
     "./plan-page": "./src/plan-page.ts",
     "./decision-card": "./src/decision-card.ts",
     "./apps": "./src/apps.ts",
