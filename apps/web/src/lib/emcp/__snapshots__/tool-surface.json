@@ -6228,7 +6228,7 @@
     {
       "name": "exponential_invites_create",
       "title": null,
-      "description": "Create an invite link for a team, returning the token to share. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); an email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.",
+      "description": "Invite someone to a team. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); without email, or when the mail failed, token is the link to share. An owner invite needs email and never returns its token. An email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {

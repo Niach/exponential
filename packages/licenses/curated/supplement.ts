@@ -140,7 +140,7 @@ export const ICONS: CuratedEntry[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Bundled data — MIT
+// Bundled data — MIT, MPL-2.0
 // ---------------------------------------------------------------------------
 //
 // EXP-551: the emoji dataset is not a package on any client. packages/emoji
@@ -157,6 +157,17 @@ export const DATA: CuratedEntry[] = [
     ],
     reproduce: [
       { label: `MIT License — Emojibase`, path: `packages/emoji/LICENSE-emojibase.txt` },
+    ],
+  },
+  {
+    // The tldts package (MIT) carries it; its own licence file doesn't say so.
+    title: `Public Suffix List`,
+    clients: [`web`],
+    body: [
+      `The web application's server uses the Public Suffix List, compiled into the tldts package, to tell which site an address belongs to. The list is maintained by Mozilla and its contributors and is covered by the Mozilla Public License 2.0. Its Source Code Form is available at https://publicsuffix.org/list/public_suffix_list.dat and https://github.com/publicsuffix/list.`,
+    ],
+    reproduce: [
+      { label: `Mozilla Public License 2.0 — Public Suffix List`, path: `packages/licenses/texts/spdx/MPL-2.0.txt` },
     ],
   },
 ]

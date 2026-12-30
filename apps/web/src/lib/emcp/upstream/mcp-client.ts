@@ -15,7 +15,7 @@ import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } fr
 import { z } from "zod"
 import { eventsAdvertised, UPSTREAM_EVENTS } from "@exp/emcp/upstream-events"
 import { McpHttpError, mcpFetch } from "@/lib/emcp/upstream/net"
-import { discover } from "@/lib/emcp/upstream/oauth-client"
+import { discover, McpOauthError, NoOauthProviderError } from "@/lib/emcp/upstream/oauth-client"
 
 const CLIENT_INFO = { name: `Exponential`, version: `1.0.0` }
 
@@ -219,8 +219,12 @@ export async function probeMcpServer(rawUrl: string): Promise<ProbeResult> {
     const discovery = await discover(url)
     result.auth = `oauth`
     result.scopes = discovery.scopesSupported.slice(0, 16)
-  } catch {
-    result.error = `the server needs authentication but advertises no OAuth sign-in; add it with a secret header instead`
+  } catch (e) {
+    // A provider that can't be used has its own reason.
+    result.error =
+      e instanceof McpOauthError && !(e instanceof NoOauthProviderError)
+        ? e.message
+        : `the server needs authentication but advertises no OAuth sign-in; add it with a secret header instead`
   }
   return result
 }

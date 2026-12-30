@@ -173,7 +173,7 @@ export function registerAdminTools(scope: ToolScope) {
   server.registerTool(
     `exponential_invites_create`,
     {
-      description: `Create an invite link for a team, returning the token to share. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); an email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.`,
+      description: `Invite someone to a team. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); without email, or when the mail failed, token is the link to share. An owner invite needs email and never returns its token. An email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.`,
       inputSchema: strictInput({
         teamId: uuidString,
         role: z.enum([`owner`, `member`]).default(`member`),
@@ -184,12 +184,22 @@ export function registerAdminTools(scope: ToolScope) {
     async (input) => {
       try {
         assertTeamFullyGranted(access, input.teamId)
+        if (input.role === `owner` && !input.email) {
+          throw new Error(`An owner invite needs an email address. Without one, make the link in the team's settings under Members.`)
+        }
         const result = await caller(user, request).teamInvites.create(input)
+        // The token lets whoever reads it join: a result says it only when
+        // sharing it by hand is the one way left.
+        const { token: _token, ...invite } = result.invite as typeof result.invite & { token?: string }
+        const shareByHand = input.role !== `owner` && result.emailDelivered !== true
         return ok({
-          invite: result.invite,
-          token: result.token,
+          invite,
+          ...(shareByHand ? { token: result.token } : {}),
           emailDelivered: result.emailDelivered,
           memberUserId: result.memberUserId,
+          ...(input.role === `owner` && result.emailDelivered !== true
+            ? { note: `The email didn't go out, so nobody has the link. Send it again, or invite them as a member in the team's settings under Members and make them an owner once they have joined.` }
+            : {}),
         })
       } catch (e) {
         return err(e)
