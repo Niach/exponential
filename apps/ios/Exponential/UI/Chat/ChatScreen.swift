@@ -1045,12 +1045,12 @@ struct ChatScreen: View {
             // #EXP-1834: Link or file an issue (a member; never an app).
             linkIssue: canEdit,
             settings: mayOpenSettings(rows, kind: screenKind),
-            publish: app?.publish ?? false,
+            publish: app?.publish != nil,
             export: app?.export ?? false,
             delete: screenKind == .app ? (app?.delete ?? false) : (screenKind == .session && canSteer && canDelete)
         )
         // #EXP-2239: an agent chat has no +; New conversation stays here, after Compact.
-        var own = ChatMenuSheet.screenEntries(entries, kind: screenKind)
+        var own = ChatMenuSheet.screenEntries(entries, kind: screenKind, publishing: app?.publish)
         // #EDE-130 (find-in-chat.json `menuCases`): Search in chat first, its
         // own group, while the chat shows (an item over it: not).
         if tab == .chat, opened == nil {
@@ -1105,13 +1105,15 @@ struct ChatScreen: View {
                 openItem(.settings)
             case .details:
                 openItem(.details)
-            case .publish, .export:
+            case .export:
                 editor?.menu?.onPick(entry)
             case .delete:
                 if let menu = editor?.menu { menu.onPick(entry) } else { deleteTarget = rows.root.id }
-            case .separator:
+            case .publish, .separator:
                 break
             }
+        case let .publishDraft(number):
+            editor?.menu?.onPublish(number)
         case .checks:
             // The sheet pushes its own Checks page.
             break

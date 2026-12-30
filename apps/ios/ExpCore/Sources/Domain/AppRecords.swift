@@ -831,13 +831,22 @@ public enum AppRecords {
             public static let rowIssue = "row {row}: {message}"
             /// `+{n} more`.
             public static let moreIssues = "+{n} more"
-            /// `{n} of {total} rows ready`.
-            public static let ready = "{n} of {total} rows ready"
+            public static let ready = "{n} ready"
+            public static let rows = "{n} rows"
+            public static let rowsOne = "1 row"
+            public static let skipped = "{n} skipped"
+            public static let mapping = "Column mapping"
+            public static let row = "Row {n}"
+            public static let editRow = "Edit row"
+            public static let step = "{n} of {total}"
+            public static let previous = "Previous skipped row"
+            public static let next = "Next skipped row"
             /// `Up to {max} rows per import`.
             public static let tooMany = "Up to {max} rows per import"
             public static let noRows = "No rows"
             /// `Import {n}`.
             public static let importAction = "Import {n}"
+            public static let importSome = "Import {n} of {total}"
             /// `{n} records imported`.
             public static let imported = "{n} records imported"
         }
@@ -863,20 +872,27 @@ public enum AppRecords {
             public static let map = "app-csv-map"
             public static let author = "app-csv-author"
             public static let preview = "app-csv-preview"
+            public static let skipped = "app-csv-skipped"
+            public static let skippedCount = "app-csv-skipped-count"
+            public static let editRow = "app-csv-edit-row"
             public static let error = "app-csv-error"
             public static let confirm = "app-csv-confirm"
         }
     }
 
     /// One data row: its record number (header = 1, blank lines counted)
-    /// and its cells as written.
+    /// and its cells as written; `source` (#EXP-2999) = where its record sits
+    /// in the text as typed, in UTF-16 units (a `UITextView`'s), the line end
+    /// excluded, a BOM counted.
     public struct CsvRow: Equatable, Sendable {
         public let row: Int
         public let cells: [String]
+        public let source: Range<Int>
 
-        public init(row: Int, cells: [String]) {
+        public init(row: Int, cells: [String], source: Range<Int> = 0..<0) {
             self.row = row
             self.cells = cells
+            self.source = source
         }
     }
 
@@ -943,16 +959,22 @@ public enum AppRecords {
     /// Iterates unicode scalars: `\r\n` is ONE Character in Swift.
     public static func csvParse(_ input: String) -> CsvTable {
         var text = Array(input.unicodeScalars)
-        if let first = text.first, first.value == 0xFEFF { text.removeFirst() }
+        // The UTF-16 offset of `text[i]` in `input`.
+        var at = 0
+        if let first = text.first, first.value == 0xFEFF {
+            text.removeFirst()
+            at = 1
+        }
+        var start = at
         let delimiter = csvDelimiter(text)
-        var records: [[String]] = []
+        var records: [(cells: [String], source: Range<Int>)] = []
         var record: [String] = []
         var field: [Unicode.Scalar] = []
         var quoted = false
         var i = 0
         func endRecord() {
             record.append(string(of: field))
-            records.append(record)
+            records.append((record, start..<at))
             record = []
             field = []
         }
@@ -963,6 +985,7 @@ public enum AppRecords {
                     if i + 1 < text.count, text[i + 1] == "\"" {
                         field.append("\"")
                         i += 2
+                        at += 2
                         continue
                     }
                     quoted = false
@@ -970,6 +993,7 @@ public enum AppRecords {
                     field.append(ch)
                 }
                 i += 1
+                at += UTF16.width(ch)
                 continue
             }
             if ch == "\"" {
@@ -979,15 +1003,20 @@ public enum AppRecords {
                 field = []
             } else if ch == "\r" || ch == "\n" {
                 endRecord()
-                if ch == "\r", i + 1 < text.count, text[i + 1] == "\n" { i += 1 }
+                if ch == "\r", i + 1 < text.count, text[i + 1] == "\n" {
+                    i += 1
+                    at += 1
+                }
+                start = at + 1
             } else {
                 field.append(ch)
             }
             i += 1
+            at += UTF16.width(ch)
         }
         if !field.isEmpty || !record.isEmpty { endRecord() }
         let numbered = records.enumerated()
-            .map { CsvRow(row: $0.offset + 1, cells: $0.element) }
+            .map { CsvRow(row: $0.offset + 1, cells: $0.element.cells, source: $0.element.source) }
             .filter { !($0.cells.count == 1 && $0.cells[0].isEmpty) }
         guard let first = numbered.first else { return CsvTable(header: [], rows: []) }
         var seen: [String: Int] = [:]
@@ -1004,7 +1033,7 @@ public enum AppRecords {
         var rows: [CsvRow] = []
         for r in numbered.dropFirst() {
             if r.cells.count < header.count {
-                rows.append(CsvRow(row: r.row, cells: r.cells + Array(repeating: "", count: header.count - r.cells.count)))
+                rows.append(CsvRow(row: r.row, cells: r.cells + Array(repeating: "", count: header.count - r.cells.count), source: r.source))
             } else {
                 rows.append(r)
             }
@@ -1278,10 +1307,66 @@ public enum AppRecords {
         }
     }
 
-    /// The preview's count line (TS `csvSummary`, `copy.ready`).
-    public static func csvSummary(_ records: [CsvRecord]) -> String {
+    /// The preview's words (TS `csvCounts`, `countsCases`).
+    public struct CsvCounts: Equatable, Sendable {
+        public let rows: String
+        public let ready: String
+        /// nil = nothing is skipped.
+        public let skipped: String?
+        public let action: String
+
+        public init(rows: String, ready: String, skipped: String?, action: String) {
+            self.rows = rows
+            self.ready = ready
+            self.skipped = skipped
+            self.action = action
+        }
+    }
+
+    public static func csvCounts(_ records: [CsvRecord]) -> CsvCounts {
+        let total = records.count
         let ready = records.filter { $0.issues.isEmpty }.count
-        return replaceFirst(replaceFirst(CsvImport.Copy.ready, "{n}", String(ready)), "{total}", String(records.count))
+        let skipped = total - ready
+        return CsvCounts(
+            rows: total == 1 ? CsvImport.Copy.rowsOne : replaceFirst(CsvImport.Copy.rows, "{n}", String(total)),
+            ready: replaceFirst(CsvImport.Copy.ready, "{n}", String(ready)),
+            skipped: skipped > 0 ? replaceFirst(CsvImport.Copy.skipped, "{n}", String(skipped)) : nil,
+            action: replaceFirst(
+                replaceFirst(skipped > 0 ? CsvImport.Copy.importSome : CsvImport.Copy.importAction, "{n}", String(ready)),
+                "{total}", String(total)
+            )
+        )
+    }
+
+    /// Every row the import leaves out, in file order (TS `csvSkipped`).
+    public static func csvSkipped(_ records: [CsvRecord]) -> [CsvRecord] {
+        records.filter { !$0.issues.isEmpty }
+    }
+
+    /// A skipped row's title (TS `csvRowTitle`, `rowTitleCases`): the first
+    /// field's value, else the raw cell mapped to it (its value may be the
+    /// very problem).
+    public static func csvRowTitle(
+        fields: [String], data: [String: CardJSON], cells: [String], mapping: [String: Int]
+    ) -> String {
+        guard let first = fields.first else { return "" }
+        let value = cellText(data[first])
+        if !value.isEmpty { return value }
+        guard let column = mapping[first], cells.indices.contains(column) else { return "" }
+        return csvTrim(cells[column])
+    }
+
+    /// An issue without its `row {row}: ` (TS `csvIssueText`, `issueTextCases`):
+    /// the card names the row.
+    public static func csvIssueText(row: Int, issue: String) -> String {
+        let prefix = replaceFirst(replaceFirst(CsvImport.Copy.rowIssue, "{row}", String(row)), "{message}", "")
+        return issue.hasPrefix(prefix) ? String(issue.dropFirst(prefix.count)) : issue
+    }
+
+    /// Whether the column mapping starts open (TS `csvMappingOpen`,
+    /// `mappingOpenCases`): a required field without a column.
+    public static func csvMappingOpen(required: [String], mapping: [String: Int]) -> Bool {
+        required.contains { mapping[$0] == nil }
     }
 
     // MARK: - Settings → Apps → the app

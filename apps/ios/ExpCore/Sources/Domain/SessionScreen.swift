@@ -260,7 +260,7 @@ public enum SessionScreen {
     public static func tabs(_ kind: String) -> [Tab] { spec(kind).tabs }
 
     public static func screen(
-        kind: String, wide: Bool, requested: String?, open: String?, counts: Counts
+        kind: String, wide: Bool, requested: String?, open: String?, counts: Counts, blank: Bool = false
     ) -> Screen {
         let spec = spec(kind)
         // #EXP-1834: a counted tab with nothing in it is disabled.
@@ -296,7 +296,8 @@ public enum SessionScreen {
         } else if active == .chat {
             .chat
         } else if wide, active == spec.besideTab {
-            .beside
+            // #EXP-2999: an app with no version yet has nothing to preview.
+            blank ? .chat : .beside
         } else {
             .tab
         }
@@ -465,8 +466,8 @@ public enum SessionScreen {
     }
 
     /// The typed overload a screen calls (phones: `wide` false).
-    public static func screen(kind: Kind, wide: Bool = false, requested: Tab?, open: Open?, counts: Counts) -> Screen {
-        screen(kind: kind.rawValue, wide: wide, requested: requested?.rawValue, open: open?.rawValue, counts: counts)
+    public static func screen(kind: Kind, wide: Bool = false, requested: Tab?, open: Open?, counts: Counts, blank: Bool = false) -> Screen {
+        screen(kind: kind.rawValue, wide: wide, requested: requested?.rawValue, open: open?.rawValue, counts: counts, blank: blank)
     }
 
     // MARK: - THE `…` menu (#FEED-239)
