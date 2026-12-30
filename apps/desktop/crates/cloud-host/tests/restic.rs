@@ -57,6 +57,7 @@ fn suspended_device(cfg: &HostConfig, id: &str) -> PathBuf {
         slot: 0,
         state: VmState::Suspended,
         pid: None,
+        pid_mark: None,
         mmds: MmdsDocument {
             v: 1,
             install_token: None,

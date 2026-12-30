@@ -1,7 +1,7 @@
 // #EXP-2407: Pull requests: open, merge, close, retarget, update, unlink,
 // files. Moved verbatim out of tools.ts's registerExponentialTools, which
 // composes the groups in registration order.
-import { mergeNowQueuedText } from "@exp/domain-contract/merge-train"
+import { approvalAskText, mergeNowQueuedText } from "@exp/domain-contract/merge-train"
 import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
 import { z } from "zod"
 import { and, eq, inArray, isNull } from "drizzle-orm"
@@ -40,13 +40,17 @@ export function registerPullRequestTools(scope: ToolScope) {
     prNumber: z.number().int().positive().optional(),
   }
 
-  /** #EXP-1711: `pr merge {force}` = Merge now for a team owner, or for a
-   *  session of a team agent (its root is an agent's conversation). */
+  /** #EXP-1711: `pr merge {force}` = Merge now for a team owner, their agents
+   *  included; a session also needs its own member to be one (a teammate's
+   *  session on an owner's computer calls with the owner's key). */
   async function mayMergeNow(teamId: string): Promise<boolean> {
     const own = await loadCallerSession()
-    if (own?.rootAgentId && own.teamId === teamId) return true
-    const member = await getTeamMember(user.id, teamId).catch(() => null)
-    return member?.role === `owner`
+    const people = new Set([user.id, ...(own ? [own.userId] : [])])
+    for (const id of people) {
+      const member = await getTeamMember(id, teamId).catch(() => null)
+      if (member?.role !== `owner`) return false
+    }
+    return true
   }
 
   async function selectPr(args: {
@@ -204,7 +208,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_merge`,
     {
-      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. It lands as a squash unless the base's .exponential/merge-train.json says otherwise: {"merge": [{"base": "main", "method": "merge"}]} = a merge commit. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. It lands as a squash unless the base's .exponential/merge-train.json says otherwise: {"merge": [{"base": "main", "method": "merge"}]} = a merge commit. Where the team merges after approval, only a person approves, in the app: the reply says so (needsApproval), never retry. Merging your own PR never ends your session. force: true from a team owner = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         ...prSelector,
@@ -220,7 +224,7 @@ export function registerPullRequestTools(scope: ToolScope) {
         // its stack only on `stack: true`) and reports the position.
         const train = await import(`@/lib/merge-train/worker`)
         // #EXP-1711 (merge-train.json `merge_now`): force from a team owner
-        // or a team agent = Merge now: next, alone, past any session wait.
+        // = Merge now: next, alone, past any session wait.
         // #FEED-293: past its own red checks, recorded (who, which red); a
         // draft or a person's Hold is refused with its reason, never queued.
         if (force && (await mayMergeNow(pr.teamId))) {
@@ -233,9 +237,14 @@ export function registerPullRequestTools(scope: ToolScope) {
           const note = mergeNowQueuedText(pr.number, now.red, mergeQueue?.behind ?? [], now.tested)
           return ok({ ...prRef(pr), merged: false, queued: true, mergeNow: true, note, mergeQueue, checks })
         }
-        await train.queuePullRequest(pr.id, { stack: stack === true })
+        const asks = await train.queuePullRequest(pr.id, { stack: stack === true })
         await train.runRepository(pr.repositoryId)
-        return ok({ ...prRef(pr), merged: false, queued: true, mergeQueue: await train.queueReport(pr.id), checks })
+        // #EXP-3000: only a person approves.
+        if (asks.length > 0) {
+          return ok({ ...prRef(pr), merged: false, queued: false, needsApproval: asks, note: approvalAskText(asks), mergeQueue: await train.queueReport(pr.id), checks })
+        }
+        const note = force ? { note: `Only a team owner can use Merge now, so #${pr.number} is queued normally.` } : {}
+        return ok({ ...prRef(pr), merged: false, queued: true, ...note, mergeQueue: await train.queueReport(pr.id), checks })
       } catch (e) {
         return err(e)
       }

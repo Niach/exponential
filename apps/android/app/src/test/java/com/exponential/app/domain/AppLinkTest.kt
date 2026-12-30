@@ -168,6 +168,8 @@ class AppLinkTest {
             "pull" -> AppLink.Pull(s("teamSlug"), s("repo"), link.getValue("number").jsonPrimitive.int)
             "branch" -> AppLink.Branch(s("teamSlug"), s("repo"), s("ref"))
             "commit" -> AppLink.Commit(s("teamSlug"), s("repo"), s("sha"))
+            "designSystems" -> AppLink.DesignSystems(s("teamSlug"))
+            "designSystem" -> AppLink.DesignSystem(s("teamSlug"), s("designSystemId"))
             "ciRun" -> AppLink.CiRun(s("teamSlug"), s("runId"), o("jobId"))
             "app" -> AppLink.App(s("path"))
             "external" -> AppLink.External(s("url"))

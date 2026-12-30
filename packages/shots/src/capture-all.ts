@@ -186,6 +186,8 @@ const FLEET_VIEWS = new Set([
   `new-composer-account`,
   // Owner 2026-12-21: the Assistant tab names its machine read-only.
   `new-composer-model`,
+  // #EXP-2974: the grouped row's third place is a machine.
+  `new-composer-agents`,
   `new-composer-plus`,
   `new-composer-teams`,
   `composer-teams-menu`,

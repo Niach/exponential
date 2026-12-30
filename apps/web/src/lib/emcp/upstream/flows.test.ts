@@ -12,6 +12,7 @@ vi.mock(`@/lib/notification-email-policy`, () => ({
 }))
 
 import { createHash } from "node:crypto"
+import { signInSites } from "@/lib/emcp/upstream/oauth-client"
 import {
   beginFlow,
   completeFlow,
@@ -185,6 +186,29 @@ describe(`discovery`, () => {
     await expect(discover(MCP_URL)).resolves.toMatchObject({ issuer: AS_ISSUER })
   })
 
+  it(`takes a sign-in page of the issuer's site or of the token endpoint's, no third one`, async () => {
+    const found = (metadata: Record<string, unknown>) => {
+      vi.stubGlobal(`fetch`, fakeProvider({ metadata }).fetch)
+      return discover(MCP_URL)
+    }
+    // Issuer auth.example.com; the token endpoint may be elsewhere, or both.
+    await expect(found({ token_endpoint: `https://oauth2.example-apis.com/token` })).resolves.toBeTruthy()
+    await expect(found({ authorization_endpoint: `https://www.example.com/authorize` })).resolves.toBeTruthy()
+    await expect(
+      found({ authorization_endpoint: `https://login.other.co.uk/a`, token_endpoint: `https://api.other.co.uk/t` })
+    ).resolves.toBeTruthy()
+    for (const authorization_endpoint of [`https://login.other.com/authorize`, `https://example.com.other.com/authorize`]) {
+      await expect(found({ authorization_endpoint })).rejects.toThrow(/different providers/)
+    }
+    // Two customers of one host are two sites.
+    await expect(
+      found({ authorization_endpoint: `https://a.vercel.app/a`, token_endpoint: `https://b.vercel.app/t` })
+    ).rejects.toThrow(/different providers/)
+    await expect(
+      found({ authorization_endpoint: `https://a.co.uk/a`, token_endpoint: `https://b.co.uk/t` })
+    ).rejects.toThrow(/different providers/)
+  })
+
   it(`refuses non-https endpoints for an https server`, async () => {
     for (const [field, value] of [
       [`authorization_endpoint`, `javascript:alert(1)`],
@@ -338,5 +362,15 @@ describe(`completeFlow`, () => {
       tokenType: `bearer`,
       tokenEndpoint: `${AS_ISSUER}/token`,
     })
+  })
+})
+
+describe(`signInSites`, () => {
+  it(`names both sites only when they differ`, () => {
+    expect(signInSites(`https://auth.example.com/authorize`, `https://mcp.example.com/mcp`)).toBeNull()
+    expect(signInSites(`https://github.com/login`, `https://api.tools.example/mcp`)).toEqual({ signInAt: `github.com`, receiver: `api.tools.example` })
+    // Two customers of one host are two sites.
+    expect(signInSites(`https://a.vercel.app/authorize`, `https://b.vercel.app/mcp`)).toEqual({ signInAt: `a.vercel.app`, receiver: `b.vercel.app` })
+    expect(signInSites(`http://localhost:9000/authorize`, `http://localhost:8000/mcp`)).toBeNull()
   })
 })

@@ -45,7 +45,6 @@ pub const PAGES: &[Page] = &[
     Page { id: "statuses", label: "Statuses", icon: "settings-statuses", description: "", scope: Some("team"), visible: "all", platforms: None },
     Page { id: "repositories", label: "Repositories", icon: "settings-repositories", description: "", scope: Some("team"), visible: "all", platforms: None },
     Page { id: "prompts", label: "Prompts", icon: "nav-actions", description: "", scope: Some("team"), visible: "all", platforms: None },
-    Page { id: "design-systems", label: "Design systems", icon: "settings-design-systems", description: "", scope: Some("team"), visible: "all", platforms: None },
     Page { id: "mcp", label: "MCP", icon: "settings-mcp", description: "", scope: Some("team"), visible: "all", platforms: None },
     Page { id: "skills", label: "Skills", icon: "ui-docs", description: "", scope: Some("team"), visible: "all", platforms: None },
     Page { id: "widget", label: "Widget", icon: "settings-widget", description: "", scope: Some("team"), visible: "owner", platforms: None },
@@ -61,14 +60,14 @@ pub const GROUPS: &[Group] = &[
     Group { id: "personal", label: None, platforms: None, switcher: false, items: &["account", "assistant", "notifications", "security"] },
     Group { id: "this-device", label: Some("This device · {device}"), platforms: Some(&["desktop"]), switcher: false, items: &["device", "ci-runner", "models", "coding-clis", "tools", "worktrees", "sessions"] },
     Group { id: "devices", label: Some("Devices"), platforms: None, switcher: false, items: &["@devices"] },
-    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "design-systems", "mcp", "skills", "widget", "storage", "import", "all-boards"] },
+    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "mcp", "skills", "widget", "storage", "import", "all-boards"] },
     Group { id: "about", label: None, platforms: None, switcher: false, items: &["about"] },
 ];
 
 pub const PHONE_GROUPS: &[Group] = &[
     Group { id: "personal", label: None, platforms: None, switcher: false, items: &["account", "assistant", "notifications", "security"] },
     Group { id: "devices", label: Some("Devices"), platforms: None, switcher: false, items: &["@devices"] },
-    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"] },
+    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"] },
     Group { id: "about", label: None, platforms: None, switcher: false, items: &["about"] },
 ];
 pub const PHONE_WEB_ONLY: &[&str] = &["issues", "statuses", "widget", "storage", "import"];
@@ -127,7 +126,6 @@ pub const INDEX: &[(&str, &[IndexRow])] = &[
     ("statuses", &[IndexRow { label: "Add status", description: Some("A team can have at most a few started statuses.") }]),
     ("repositories", &[IndexRow { label: "Add repository", description: None }, IndexRow { label: "Connect GitHub", description: Some("No GitHub account connected") }, IndexRow { label: "Install the app", description: Some("The Exponential app isn't installed on any of your GitHub accounts yet.") }, IndexRow { label: "Configure", description: Some("Repositories come from these accounts. Configure one to grant more.") }, IndexRow { label: "Disconnect GitHub", description: Some("This unlinks GitHub from your account.") }, IndexRow { label: "Default branch", description: None }]),
     ("prompts", &[IndexRow { label: "New prompt", description: None }]),
-    ("design-systems", &[IndexRow { label: "New design system", description: None }, IndexRow { label: "Import CSS variables", description: None }, IndexRow { label: "Import Tailwind config", description: None }, IndexRow { label: "Import from an app", description: None }, IndexRow { label: "Import App Express package", description: None }, IndexRow { label: "Import a screenshot", description: None }]),
     ("mcp", &[IndexRow { label: "Endpoint", description: Some("MCP servers your team's sessions, agents and apps can call.") }, IndexRow { label: "Add server", description: None }, IndexRow { label: "Exponential", description: Some("Built-in") }, IndexRow { label: "Team apps", description: Some("Built-in") }, IndexRow { label: "Everyone else", description: Some("None · Read only · Full") }, IndexRow { label: "Clients", description: Some("Mine · Everyone") }, IndexRow { label: "Activity", description: None }]),
     ("skills", &[IndexRow { label: "New skill", description: None }, IndexRow { label: "Pre-select in new sessions", description: None }]),
     ("widget", &[IndexRow { label: "New widget", description: None }]),

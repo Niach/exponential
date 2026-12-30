@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/design-system-pages.json" with { type: "json" }
 import settingsNav from "../fixtures/settings-nav.json" with { type: "json" }
 import {
+  designSystemEditorPath,
+  designSystemPath,
+  designSystemsPath,
   detailMenu,
   editorTab,
   extensionWarning,
@@ -42,10 +45,11 @@ describe(`design-system-pages.json (#EXP-2329)`, () => {
     }
   })
 
-  test(`the nav row sits in settings-nav.json right after prompts`, () => {
-    const ids = settingsNav.rows.map((row) => row.id)
-    expect(ids.indexOf(fixture.navRow.id)).toBe(ids.indexOf(fixture.navRow.after) + 1)
-    expect(settingsNav.phoneRows).toContain(fixture.navRow.id)
+  test(`the pages are the team's own, no settings row (#EXP-3001)`, () => {
+    expect(designSystemsPath(`a b`)).toBe(`/t/a%20b/design-systems`)
+    expect(designSystemPath(`acme`, `y-1`)).toBe(`/t/acme/design-systems/y-1`)
+    expect(designSystemEditorPath(`acme`, `y-1`)).toBe(`/t/acme/design-system-editor/y-1`)
+    expect(settingsNav.rows.map((row) => row.id)).not.toContain(`design-systems`)
   })
 
   test(`specimen surfaces use only core components`, async () => {

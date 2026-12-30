@@ -870,6 +870,8 @@ final class HostBridge: HostPlugin {
         base?.imageMenu(target, onTap: onTap, content: content) ?? content
     }
 
+    func imageFailed(_ src: String, alt: String) -> AnyView? { base?.imageFailed(src, alt: alt) }
+
     var markdownOptions: MarkdownOptions { host?.options.policy.markdownOptions ?? base?.markdownOptions ?? MarkdownOptions() }
 
     func attachment(_ href: String) -> MarkdownAttachmentInfo? {

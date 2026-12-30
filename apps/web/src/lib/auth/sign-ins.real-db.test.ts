@@ -261,7 +261,7 @@ describe.skipIf(!ready.ok)(`ordinary sign-ins`, () => {
     for (const path of [`/passkey/list-user-passkeys`, `/passkey/generate-register-options`]) {
       expect((await get(path, { cookie: old })).status, path).toBe(401)
     }
-    for (const [path, json] of [[`/api-key/create`, { name: `k` }], [`/update-user`, { name: `Ida` }]] as const) {
+    for (const [path, json] of [[`/update-session`, {}], [`/update-user`, { name: `Ida` }]] as const) {
       const res = await post(path, json, { cookie: old })
       expect(res.status, path).toBe(401)
       expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)

@@ -457,6 +457,16 @@ enum LinkOpener {
             )
             guard let id else { return Target(found: false, teamId: teamId) }
             return Target(teamId: teamId, destination: .push(.ciRun(accountId: accountId, runId: id, job: jobId), over: nil))
+        case .designSystems:
+            return Target(teamId: teamId, destination: .push(.designSystems(accountId: accountId, teamId: teamId), over: .teams))
+        case let .designSystem(_, designSystemId):
+            // #EXP-3001: a missing one opens too, the page says not found.
+            let id = await rowId(
+                #"SELECT "id" FROM "design_systems" WHERE "team_id" = ? AND "id" = ? LIMIT 1"#, teamId, designSystemId, pool: pool
+            )
+            return Target(found: id != nil, teamId: teamId, destination: .push(
+                .designSystem(accountId: accountId, teamId: teamId, id: designSystemId), over: .teams
+            ))
         case let .app(path):
             // #EXP-1804 (ci-run.json): a run of our own CI synced for this
             // team opens THE run page; every other `app` path is web-only.
@@ -570,7 +580,6 @@ enum LinkOpener {
         let route: AppRoute = switch (section, target.sub) {
         case let (.prompts, sub?): .prompt(accountId: accountId, teamId: teamId, id: sub == "new" ? nil : sub)
         case let (.skills, sub?) where sub != "new": .skill(accountId: accountId, teamId: teamId, id: sub)
-        case let (.designSystems, sub?) where sub != "new": .designSystem(accountId: accountId, teamId: teamId, id: sub)
         case (.mcp, "activity"?): .mcpActivity(accountId: accountId, teamId: teamId)
         case let (.agents, sub?) where sub != "new": .agentChannel(accountId: accountId, agentId: sub, settings: true)
         default: .teamSettingsSection(accountId: accountId, teamId: teamId, section: section)

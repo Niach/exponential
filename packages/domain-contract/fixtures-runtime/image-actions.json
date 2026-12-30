@@ -5,7 +5,9 @@
     "copied": "Image copied",
     "copyFailed": "Couldn't copy image",
     "shareFailed": "Couldn't share image",
-    "linkHost": "Image: {host}"
+    "linkHost": "Image: {host}",
+    "unavailable": "Image unavailable",
+    "unavailableNamed": "Image unavailable: {name}"
   },
   "icons": {
     "copyImage": "ui-copy",

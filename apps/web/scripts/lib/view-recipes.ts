@@ -623,6 +623,22 @@ async function recipeExpandFirstDiffFile(page: Page): Promise<void> {
     .waitFor({ timeout: 30_000 })
 }
 
+/** #EXP-2975: a review under way: the first file viewed (a rerun finds it so),
+ *  the page back at its top. */
+async function recipeMarkFirstDiffFileViewed(page: Page): Promise<void> {
+  const cards = page.locator(`[data-testid="file-diff-card"]`)
+  await cards.first().waitFor({ timeout: 60_000 })
+  await page.getByTestId(`review-viewed-progress`).waitFor({ timeout: 30_000 })
+  if ((await page.getByTestId(`file-diff-viewed`).count()) === 0) {
+    await page.getByTestId(`file-diff-mark-viewed`).first().click()
+  }
+  await page.getByTestId(`file-diff-viewed`).first().waitFor({ timeout: 15_000 })
+  await cards.locator(`[data-diff-row="hunk"]`).first().waitFor({ timeout: 30_000 })
+  // The jump to the next unread file scrolls smoothly: let it end first.
+  await page.waitForTimeout(800)
+  await page.getByTestId(`chat-results-review-back`).scrollIntoViewIfNeeded()
+}
+
 // ------------------------------------------------------------------ agent
 
 /** The Agent composer's field, focused (the page autofocuses it on a pointer,
@@ -632,9 +648,7 @@ async function focusComposer(page: Page): Promise<Locator> {
   await field.waitFor({ timeout: 30_000 })
   // EXP-1558: first let the agents shape land: the composer re-picks its
   // default tab (the Assistant) when it arrives and starts afresh.
-  const assistant = page.getByTestId(`new-composer-tabs`).getByRole(`tab`, { name: `Assistant` }).filter({ visible: true }).first()
-  await assistant.waitFor({ timeout: 15_000 })
-  await assistant.click()
+  await pickComposerTarget(page, `Assistant`, `agent`)
   // #EXP-2425: drafts are SYNCED rows: what an earlier view typed is restored.
   await field.fill(``)
   await field.click()
@@ -675,18 +689,51 @@ async function recipeTypeIssueRef(page: Page): Promise<void> {
   }
 }
 
-/**
- * #EXP-2696: a Temporary session is the New composer's DEVICE tab (the agent
- * row's dotted circle is gone). The tab sits in the row or, past the form
- * factor's limit, in the `…` menu; picking it there moves it into the row.
- */
+/** #EXP-2696: a Temporary session is the New composer's DEVICE tab. */
 async function pickComposerDevice(page: Page): Promise<void> {
-  const tab = page.getByTestId(`new-composer-tabs`).getByRole(`tab`, { name: DEMO_DEVICE_LABEL }).filter({ visible: true }).first()
-  if (!(await appears(tab, 8_000))) {
-    await page.getByTestId(`new-composer-more`).filter({ visible: true }).first().click()
-    await page.getByRole(`menuitemradio`, { name: DEMO_DEVICE_LABEL }).first().click()
+  await pickComposerTarget(page, DEMO_DEVICE_LABEL, `device`)
+}
+
+/** The grouped row's picker (new-composer.json #EXP-2974). */
+const composerPlace = (page: Page, kind: `agent` | `device`): Locator =>
+  page.getByTestId(`new-composer-${kind}s`).filter({ visible: true }).first()
+
+/**
+ * Selects a target in the New composer's top row: its tab, or, in a grouped
+ * row (#EXP-2974), its row in the agent or device picker's menu.
+ */
+async function pickComposerTarget(page: Page, name: string, kind: `agent` | `device`): Promise<void> {
+  const tab = page.getByTestId(`new-composer-tabs`).getByRole(`tab`, { name }).filter({ visible: true }).first()
+  const place = composerPlace(page, kind)
+  await tab.or(place).first().waitFor({ timeout: 15_000 })
+  if (await tab.isVisible()) {
+    await tab.click()
+    return
   }
-  await tab.click()
+  if ((await place.getAttribute(`aria-pressed`)) === `true` && (await place.innerText()).trim() === name) return
+  await place.click()
+  await page.getByRole(`option`, { name }).filter({ visible: true }).first().click()
+}
+
+/**
+ * #EXP-2974: the grouped top row (Issue · the agent · Device) with the agent
+ * picker's menu open, the recipient ticked. A phone's row is grouped as it
+ * is; the wide card is narrowed until its tabs no longer fit.
+ */
+async function recipeOpenNewComposerAgents(page: Page): Promise<void> {
+  await recipeRestNewComposer(page)
+  const place = composerPlace(page, `agent`)
+  if (!(await place.isVisible())) {
+    await page.addStyleTag({ content: `[data-testid="new-composer"]{width:100%;max-width:420px;margin-inline:auto}` })
+  }
+  await place.waitFor({ timeout: 15_000 })
+  await pickComposerTarget(page, `Release`, `agent`)
+  // The pick's own menu closes with a transition: open it again once it is gone.
+  const row = page.getByRole(`option`, { name: `Designer` }).filter({ visible: true })
+  await row.first().waitFor({ state: `hidden`, timeout: 15_000 })
+  await place.click()
+  await row.first().waitFor({ timeout: 15_000 })
+  await page.mouse.move(0, 0)
 }
 
 /**
@@ -1275,6 +1322,7 @@ export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`
   `openNewComposerAccount`,
   // The open model pick IS the view.
   `openNewComposerModel`,
+  `openNewComposerAgents`,
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
@@ -1312,6 +1360,7 @@ export const RECIPES: Record<string, Recipe> = {
   openFirstBoardSettings: recipeOpenFirstBoardSettings,
   openIssuePropertiesMobile: recipeOpenIssuePropertiesMobile,
   expandFirstDiffFile: recipeExpandFirstDiffFile,
+  markFirstDiffFileViewed: recipeMarkFirstDiffFileViewed,
   openMachineSettings: recipeOpenMachineSettings,
   previewDeviceLimits: recipePreviewDeviceLimits,
   openAddServer: recipeOpenAddServer,
@@ -1331,6 +1380,7 @@ export const RECIPES: Record<string, Recipe> = {
   openNewComposerDesign: recipeOpenNewComposerDesign,
   openNewComposerAccount: recipeOpenNewComposerAccount,
   openNewComposerModel: recipeOpenNewComposerModel,
+  openNewComposerAgents: recipeOpenNewComposerAgents,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   attachComposerFiles: recipeAttachComposerFiles,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,

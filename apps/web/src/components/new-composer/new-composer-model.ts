@@ -250,6 +250,8 @@ export interface NewComposerIssueFields {
 
 export function newComposerState(input: {
   tab: string | null
+  /** The tab's target's last known name (#EXP-2974). */
+  tabName?: string | null
   teams: TeamFilter
   issue: NewComposerIssueFields
   picks: ComposerDraftState[`picks`]
@@ -259,6 +261,7 @@ export function newComposerState(input: {
 }): ComposerDraftState {
   return {
     tab: input.tab,
+    tabName: input.tab ? (input.tabName ?? null) : null,
     teams: input.teams,
     issue: {
       title: input.issue.title,

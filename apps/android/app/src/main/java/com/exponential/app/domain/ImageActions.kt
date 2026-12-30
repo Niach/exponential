@@ -17,6 +17,8 @@ object ImageActions {
         const val COPY_FAILED = DomainContract.imageActionsCopyFailed
         const val SHARE_FAILED = DomainContract.imageActionsShareFailed
         const val LINK_HOST = DomainContract.imageActionsLinkHost
+        const val UNAVAILABLE = DomainContract.imageActionsUnavailable
+        const val UNAVAILABLE_NAMED = DomainContract.imageActionsUnavailableNamed
     }
 
     object Icons {
@@ -117,6 +119,14 @@ object ImageActions {
         val host = linkHost(rest)
         if (host.isEmpty()) return plain
         return ImageSource.Link(href, altText.ifEmpty { Copy.LINK_HOST.replace("{host}", host) })
+    }
+
+    private val NO_NAME = Regex("image( [0-9]+)?", RegexOption.IGNORE_CASE)
+
+    /** What a picture that failed to load reads: its name, unless the alt is none (empty, or the `image` / `Image 2` the apps write for a sent one). */
+    fun unavailableText(alt: String): String {
+        val name = trimAscii(alt)
+        return if (name.isEmpty() || NO_NAME.matches(name)) Copy.UNAVAILABLE else Copy.UNAVAILABLE_NAMED.replace("{name}", name)
     }
 
     /** True when the picture may be fetched at all. */

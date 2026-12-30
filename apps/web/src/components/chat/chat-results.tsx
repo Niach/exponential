@@ -1,5 +1,5 @@
 import type { ActionEvent } from "@exp/domain-contract/chat-express"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { additionsLabel, deletionsLabel, type DiffFile } from "@exp/domain-contract/diff"
 import { RESULTS_TAB, type Result } from "@exp/domain-contract/results-tab"
@@ -19,7 +19,7 @@ import {
   useIsMobile,
 } from "@exp/ui"
 import { StackMergeConfirmDialog } from "@/components/stack-merge-choice-dialog"
-import { usePullRequestFiles } from "@/hooks/use-review-files"
+import { usePullRequestFiles, type ReviewViewed } from "@/hooks/use-review-files"
 import { usePullRequestStackConfirm, usePullRequestStackView } from "@/hooks/use-stack-merge-choice"
 import type { ResultsTabState } from "@/hooks/use-results-tab"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -38,6 +38,7 @@ import { trpc } from "@/lib/trpc-client"
 
 const PrStackIcon = conceptIcon(`pr-stack`)
 const UiBackIcon = conceptIcon(`ui-back`)
+const AllViewedIcon = conceptIcon(`ui-success`)
 
 /** The base row's label when the bottom PR's base is unknown: never an
  *  assumed `main` (default branches resolve live). */
@@ -129,17 +130,33 @@ const sum = (files: DiffFile[]) => ({
  *  file tree beside the file cards, phones the cards alone. */
 function ResultsReview({
   files,
+  viewed,
+  onOpen,
   selected,
   onSelect,
   onBack,
 }: {
   files: DiffFile[]
+  viewed: ReviewViewed | null
+  /** The page opened, or the reader came back to it: read the files again. */
+  onOpen: () => void
   selected: string | null
   onSelect: (path: string) => void
   onBack: () => void
 }) {
   const isMobile = useIsMobile()
   const counts = sum(files)
+  const showTree = !isMobile && files.length > 1
+  const openRef = useRef(onOpen)
+  openRef.current = onOpen
+  useEffect(() => {
+    openRef.current()
+    const back = () => {
+      if (document.visibilityState === `visible`) openRef.current()
+    }
+    document.addEventListener(`visibilitychange`, back)
+    return () => document.removeEventListener(`visibilitychange`, back)
+  }, [])
   return (
     <div className="flex flex-col" data-testid="chat-results-review">
       <div className="flex min-w-0 items-center gap-2 px-4 pt-4 pb-2 md:px-5">
@@ -155,18 +172,30 @@ function ResultsReview({
         </Button>
         <span aria-hidden className="h-4 w-px shrink-0 bg-glass-stroke" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{RESULTS_TAB.copy.changes}</span>
-        <span
-          className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums"
-          title={`${additionsLabel(counts.additions)} ${deletionsLabel(counts.deletions)} · ${guideFileCountLabel(counts.fileCount)}`}
-        >
-          <DiffCounts additions={counts.additions} deletions={counts.deletions} className="text-xs" />
-          <span>{`· ${guideFileCountLabel(counts.fileCount)}`}</span>
-        </span>
+        {/* The tree column says the totals itself. */}
+        {!showTree && (
+          <span
+            className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums"
+            title={`${additionsLabel(counts.additions)} ${deletionsLabel(counts.deletions)} · ${guideFileCountLabel(counts.fileCount)}`}
+          >
+            <DiffCounts additions={counts.additions} deletions={counts.deletions} className="text-xs" />
+            {!viewed && <span>{`· ${guideFileCountLabel(counts.fileCount)}`}</span>}
+          </span>
+        )}
+        {viewed && (
+          <span
+            className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+            data-testid="review-viewed-progress"
+          >
+            {viewed.all && <AllViewedIcon className="size-3.5 text-diff-add-fg" />}
+            {viewed.label}
+          </span>
+        )}
       </div>
       <div className="flex min-w-0 gap-3 md:px-5">
-        {!isMobile && files.length > 1 && (
+        {showTree && (
           <aside className="sticky top-0 hidden shrink-0 self-start md:block" style={{ width: REVIEW_TREE_WIDTH }}>
-            <FileDiffTree files={files} selected={selected} onSelect={onSelect} />
+            <FileDiffTree files={files} viewed={viewed?.viewed} selected={selected} onSelect={onSelect} />
           </aside>
         )}
         <FileDiffList
@@ -174,6 +203,7 @@ function ResultsReview({
           nav="none"
           focusPath={selected}
           onSelect={onSelect}
+          review={viewed ?? undefined}
           emptyLabel={emptyStateCopy(`changed-files`).title}
           className="min-w-0 flex-1 md:px-0"
         />
@@ -206,12 +236,24 @@ export function ChatResults({
   onSurfaceAction?: (result: Result, event: ActionEvent) => void
 }) {
   const isMobile = useIsMobile()
-  const files = usePullRequestFiles(pullRequest?.id ?? null)
+  const files = usePullRequestFiles(
+    pullRequest?.id ?? null,
+    pullRequest ? `${pullRequest.base} ${pullRequest.state} ${pullRequest.checksState}` : ``
+  )
   const diff = files.state.kind === `files` ? files.state.files : null
   const counts = useMemo(() => (diff ? sum(diff) : null), [diff])
 
   if (review && diff) {
-    return <ResultsReview files={diff} selected={file} onSelect={(path) => onReview(true, path)} onBack={() => onReview(false)} />
+    return (
+      <ResultsReview
+        files={diff}
+        viewed={files.viewed}
+        onOpen={files.reload}
+        selected={file}
+        onSelect={(path) => onReview(true, path)}
+        onBack={() => onReview(false)}
+      />
+    )
   }
 
   const lead = pullRequest ? (

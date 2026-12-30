@@ -23,7 +23,9 @@ enum AppRoute: Hashable {
     /// #EXP-1661: one skill's read-only page in Settings › Skills (phones
     /// never create or edit a skill).
     case skill(accountId: String, teamId: String, id: String)
-    /// #EXP-2329: Settings › Design systems › one system's specimen page.
+    /// #EXP-3001: a team's design systems (THE LIST).
+    case designSystems(accountId: String, teamId: String)
+    /// #EXP-2329: one design system's specimen page.
     case designSystem(accountId: String, teamId: String, id: String)
     /// #EXP-2329: a design system's editor (`tab` = a requested tab id).
     case designSystemEditor(accountId: String, teamId: String, id: String, tab: String?)
@@ -154,7 +156,7 @@ enum AppRoute: Hashable {
     var phonePage: Chats.Shell.Page? {
         switch self {
         case .board: .board
-        case .teamSettings, .teamSettingsSection, .prompt, .skill, .designSystem, .designSystemEditor, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
+        case .teamSettings, .teamSettingsSection, .prompt, .skill, .designSystems, .designSystem, .designSystemEditor, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
         case .devices: .devices
         case .serverDetail, .voiceSettings, .notificationSettings, .securitySettings, .assistantSettings,
              .deviceSettings, .syncDebug, .about, .thirdPartyLicenses: .settingsPage
@@ -177,7 +179,8 @@ enum AppRoute: Hashable {
         case .search, .myWork, .chats, .settings, .invite, .syncDebug, .about, .thirdPartyLicenses:
             nil
         case let .teamSettings(id, _), let .devices(id), let .deviceSettings(id, _), let .prompt(id, _, _),
-             let .skill(id, _, _), let .designSystem(id, _, _), let .designSystemEditor(id, _, _, _),
+             let .skill(id, _, _), let .designSystems(id, _), let .designSystem(id, _, _),
+             let .designSystemEditor(id, _, _, _),
              let .agentChannel(id, _, _, _), let .app(id, _, _), let .appRun(id, _, _, _), let .ciRun(id, _, _),
              let .ci(id), let .archivedChats(id), let .needsYou(id, _), let .board(id, _), let .boardFlow(id, _),
              let .issue(id, _), let .issueComment(id, _, _), let .issueDraft(id, _, _, _, _, _, _),
@@ -1258,9 +1261,34 @@ struct MainNavigator: View {
             navigate { landOnAssistant(landing.page) }
         } else if case let .chat(_, chatId, child) = route, let index = Self.chatIndex(chatId, in: path) {
             navigate { landOnChat(at: index, chatId: chatId, page: child) }
+        } else if case .designSystems = route {
+            navigate { landOnDesignSystems(route) }
+        } else if case let .designSystemEditor(accountId, teamId, id, _) = route {
+            // #EXP-3001: the editor's Back is the system's page.
+            let page = AppRoute.designSystem(accountId: accountId, teamId: teamId, id: id)
+            navigate {
+                let onPage = path.last == page
+                    || (splitActive && path.isEmpty && sidebar == .designSystem(teamId: teamId, id: id))
+                path.append(contentsOf: onPage ? [route] : [page, route])
+            }
         } else {
             navigate { path.append(route) }
         }
+    }
+
+    /// #EXP-3001: the list (a link, after a delete): the deleted system's
+    /// pages go, the list below them shows, else it takes their place.
+    private func landOnDesignSystems(_ list: AppRoute) {
+        var next = path
+        while let top = next.last {
+            switch top {
+            case .designSystem, .designSystemEditor: next.removeLast()
+            default:
+                path = top == list ? next : next + [list]
+                return
+            }
+        }
+        path = [list]
     }
 
     /// A cold launch's target may be the Assistant: its tab is known once the
@@ -1609,6 +1637,12 @@ extension MainNavigator {
         case .devices: .devices
         case .ci: .ci
         case let .board(_, id): .board(id)
+        case let .designSystems(accountId, teamId) where accountId == deps.auth.activeAccountId:
+            .designSystems(teamId: teamId)
+        // From the list it pushes, so Back is the list.
+        case let .designSystem(accountId, teamId, id)
+            where accountId == deps.auth.activeAccountId && sidebar != .designSystems(teamId: teamId):
+            .designSystem(teamId: teamId, id: id)
         default: nil
         }
     }
@@ -1653,7 +1687,7 @@ extension MainNavigator {
             return AnyView(SettingsTabView().environment(\.accountId, accountId))
         case let .board(boardId):
             return AnyView(BoardPageView(boardId: boardId).id(boardId).environment(\.accountId, accountId))
-        case .agent, .devices, .ci, .agentChannel, .app, .chat:
+        case .agent, .devices, .ci, .agentChannel, .app, .chat, .designSystems, .designSystem:
             return nil
         }
     }
@@ -1672,6 +1706,10 @@ extension MainNavigator {
             return AnyView(AgentChatRoute(agentId: agentId).id(agentId).environment(\.accountId, accountId))
         case let .app(appId):
             return AnyView(AppRunScreen(appId: appId).id(appId).environment(\.accountId, accountId))
+        case let .designSystems(teamId):
+            return AnyView(DesignSystemsListPage(teamId: teamId).id(teamId).environment(\.accountId, accountId))
+        case let .designSystem(teamId, id):
+            return AnyView(DesignSystemPage(teamId: teamId, designSystemId: id).id(id).environment(\.accountId, accountId))
         case let .chat(rootId):
             return AnyView(ChatScreen(rootId: rootId, initialPage: .conversation).id(rootId)
                 .environment(\.accountId, accountId))
@@ -1708,6 +1746,10 @@ extension MainNavigator {
                 .environment(\.accountId, accountId)
         case let .skill(accountId, _, id):
             SkillSettingsPage(skillId: id)
+                .environment(\.accountId, accountId)
+        case let .designSystems(accountId, teamId):
+            DesignSystemsListPage(teamId: teamId)
+                .id(teamId)
                 .environment(\.accountId, accountId)
         case let .designSystem(accountId, teamId, id):
             DesignSystemPage(teamId: teamId, designSystemId: id)

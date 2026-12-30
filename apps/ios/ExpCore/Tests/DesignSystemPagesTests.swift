@@ -224,12 +224,16 @@ final class DesignSystemPagesTests: XCTestCase {
         let imports = try XCTUnwrap(f["imports"] as? [String: Any])
         XCTAssertEqual(imports["kinds"] as? [String], DesignSystems.Imports.kinds)
         XCTAssertEqual(imports["screenshotPrompt"] as? String, DesignSystems.Imports.screenshotPrompt)
-        let nav = try XCTUnwrap(f["navRow"] as? [String: Any])
-        let row = SettingsNav.row(.designSystems)
-        XCTAssertEqual(row.label, nav["label"] as? String)
-        XCTAssertEqual(row.icon, nav["icon"] as? String)
-        XCTAssertEqual(row.group, nav["group"] as? String)
-        XCTAssertEqual(row.phone, nav["phone"] as? Bool)
+        // #EXP-3001: the pages' own paths open them, and no settings row does.
+        let routes = try XCTUnwrap(f["routes"] as? [String: String])
+        func link(_ key: String) throws -> AppLink {
+            let path = try XCTUnwrap(routes[key], key)
+                .replacingOccurrences(of: "{team}", with: "acme").replacingOccurrences(of: "{id}", with: "y-1")
+            return AppLink.classify(path, origin: "https://app.exponential.at")
+        }
+        XCTAssertEqual(try link("list"), .designSystems(teamSlug: "acme"))
+        XCTAssertEqual(try link("page"), .designSystem(teamSlug: "acme", designSystemId: "y-1"))
+        XCTAssertNil(SettingsNav.page("design-systems"))
 
         // The model (design-systems.json).
         let model = try load("design-systems")

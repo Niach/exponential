@@ -10,6 +10,7 @@ const liveRows = vi.hoisted(() => ({
   apps: [] as unknown[],
   devices: [] as unknown[],
   repositories: [] as unknown[],
+  designSystems: [] as unknown[],
   repositoriesReady: false,
 }))
 
@@ -23,7 +24,7 @@ vi.mock(`@tanstack/react-db`, async (importOriginal) => {
     ...actual,
     useLiveQuery: (build: (query: unknown) => unknown) => {
       let source: { rows?: () => unknown[] } | undefined
-      const chain = { where: () => chain }
+      const chain = { where: () => chain, select: () => chain }
       const built = build({
         from: (sources: Record<string, { rows?: () => unknown[] }>) => {
           source = Object.values(sources)[0]
@@ -38,6 +39,7 @@ vi.mock(`@/lib/collections`, () => ({
   agentCollection: { isReady: () => false, get: () => undefined },
   appCollection: { isReady: () => false, get: () => undefined, rows: () => liveRows.apps },
   deviceCollection: { isReady: () => false, toArray: [], rows: () => liveRows.devices },
+  designSystemCollection: { isReady: () => false, get: () => undefined, rows: () => liveRows.designSystems },
   issueCollection: { isReady: () => false, get: () => undefined, rows: () => [] },
   repositoryCollection: {
     isReady: () => liveRows.repositoriesReady,
@@ -130,6 +132,7 @@ describe(`WorkTabsSync pages (#EXP-2124)`, () => {
     liveRows.apps = []
     liveRows.devices = []
     liveRows.repositories = []
+    liveRows.designSystems = []
     liveRows.repositoriesReady = false
   })
 
@@ -166,6 +169,27 @@ describe(`WorkTabsSync pages (#EXP-2124)`, () => {
     liveRows.repositories = []
     visit(`/t/acme/repos/gone`).unmount()
     expect(keys()).toEqual([`repository:r1`])
+  })
+
+  it(`opens a design system's tab when its row syncs after the page (#EXP-3001)`, () => {
+    const view = visit(`/t/acme/design-systems/y1`)
+    expect(keys()).toEqual([])
+    liveRows.designSystems = [{ id: `y1`, teamId: `t1`, name: `Invoice` }]
+    view.rerender(createElement(WorkTabsSync, { teams: [...teams], boards }))
+    expect(keys()).toEqual([`design-system:y1`])
+  })
+
+  it(`#EXP-3001: opens a design system's page and the list, never the editor or another team's`, () => {
+    liveRows.designSystems = [{ id: `y1`, teamId: `t1`, name: `Invoice` }]
+    visit(`/t/acme/design-system-editor/y1`).unmount()
+    visit(`/t/other/design-systems/y1`).unmount()
+    expect(keys()).toEqual([])
+    visit(`/t/acme/design-systems/y1`).unmount()
+    expect(store.state.tabs).toEqual([
+      { kind: `design-system`, designSystemId: `y1`, from: null, teamId: `t1`, teamSlug: `acme` },
+    ])
+    visit(`/t/acme/design-systems`).unmount()
+    expect(keys()).toEqual([`design-system:y1`, `design-systems:t1`])
   })
 
   it(`lands a page opened from Home in Home's tab`, () => {

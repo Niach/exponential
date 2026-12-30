@@ -162,6 +162,7 @@ vi.mock(`@/lib/sessions/watchdog`, () => ({
   recordSessionActivityInTx: vi.fn(async () => 0),
 }))
 vi.mock(`@/lib/steer`, () => ({
+  relayDisconnect: async () => true,
   getSteerRelayConfig: h.getSteerRelayConfig,
   relayPostNudge: h.relayPostNudge,
 }))

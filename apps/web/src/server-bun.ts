@@ -51,6 +51,7 @@ import { bootstrapBeforeListen } from "@/lib/bootstrap-cloud"
 import { bootstrapSelfHosted } from "@/lib/bootstrap-self-hosted"
 import { startFcmTokenSweepScheduler } from "@/lib/fcm-token-sweep"
 import { startDeviceCodeSweepScheduler } from "@/lib/device-code-sweep"
+import { startEndAccessRetry } from "@/lib/auth/end-access-retry"
 import { startDeviceCommandSweepScheduler } from "@/lib/device-command-sweep"
 import { kickImportWorker } from "@/lib/import/kick"
 import { startEmailDigestScheduler } from "@/lib/notification-email-digest"
@@ -148,6 +149,9 @@ startFcmTokenSweepScheduler()
 // the plugin only deletes rows whose grant resolves, and /device/code is
 // unauthenticated, so unpolled leftovers would accumulate unboundedly.
 startDeviceCodeSweepScheduler()
+
+// Access that a password reset could not end at once: every minute.
+startEndAccessRetry()
 
 // Device commands: hourly sweep deleting rows a device already completed
 // (`done`/`failed`) past the retention window — completion results are only

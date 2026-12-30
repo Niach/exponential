@@ -66,7 +66,7 @@ async function expectEnded(cookie: string, userId: string) {
   expect(await session.json()).toBeNull()
   expect(cookiesOf(session)).not.toMatch(/session_(token|data)=[^;]/)
   expect((await get(`/list-accounts`, { cookie })).status).toBe(401)
-  for (const [path, json] of [[`/update-user`, { name: `Ida` }], [`/api-key/create`, { name: `k` }]] as const) {
+  for (const [path, json] of [[`/update-user`, { name: `Ida` }], [`/update-session`, {}]] as const) {
     const res = await post(path, json, { cookie })
     expect(res.status, path).toBe(401)
     expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)

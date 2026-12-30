@@ -64,6 +64,16 @@ export function versionLabel(publishedVersion: number, hasDraft: boolean): strin
   return fill(hasDraft ? fixture.copy.versionWithDraft : fixture.copy.version, { n: publishedVersion })
 }
 
+// ── The routes ────────────────────────────────────────────────────────────
+
+const route = (template: string, team: string, id = ``) => fill(template, { team: encodeURIComponent(team), id: encodeURIComponent(id) })
+/** THE LIST's path. */
+export const designSystemsPath = (team: string) => route(fixture.routes.list, team)
+/** THE SPECIMEN PAGE's path. */
+export const designSystemPath = (team: string, id: string) => route(fixture.routes.page, team, id)
+/** THE EDITOR's path. */
+export const designSystemEditorPath = (team: string, id: string) => route(fixture.routes.editor, team, id)
+
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) => {
   const x = a.name.toLowerCase()
   const y = b.name.toLowerCase()

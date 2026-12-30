@@ -653,7 +653,8 @@ export const mcpServersRouter = router({
           userId: ctx.session.user.id,
           returnTo,
         })
-        return { authorizeUrl: flow.authorizeUrl }
+        // `confirm`: what the member reads before the browser leaves.
+        return { authorizeUrl: flow.authorizeUrl, confirm: flow.sites && { name: server.name, ...flow.sites } }
       } catch (e) {
         outboundError(e)
       }

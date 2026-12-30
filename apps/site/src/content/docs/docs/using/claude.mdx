@@ -43,7 +43,7 @@ Run `/mcp` to sign in; the same consent screen opens in your browser.
 
 ## Encrypted chats from your editor or a script
 
-Chats are end-to-end encrypted, so a connector cannot write into one: it holds no key. The desktop app and the CLI daemon on your machine do, and both seal for your own clients there. Keep one of them running, signed in and approved.
+Your chats are end-to-end encrypted, so a connector cannot read or write into one: it holds no key. A chat the connector starts itself is the exception: it is never encrypted, and Exponential's server can read it. The desktop app and the CLI daemon on your machine do, and both seal for your own clients there. Keep one of them running, signed in and approved.
 
 Claude Code through the CLI:
 

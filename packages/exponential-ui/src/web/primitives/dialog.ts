@@ -33,7 +33,7 @@ export const DIALOG_CLASSES = {
   // unprefixed max-w-[calc(100%-2rem)] used to give, without sitting in
   // the max-w-* tailwind-merge group — so a caller's sm:max-w-* still
   // caps the panel instead of dropping the gutter.
-  content: `fixed z-50 flex flex-col gap-4 overflow-hidden shadow-lg outline-none motion-dialog sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border sm:border-glass-stroke-card sm:bg-card/85 sm:shadow-2xl sm:shadow-black/40 sm:backdrop-blur-2xl`,
+  content: `fixed z-50 flex flex-col gap-4 overflow-hidden shadow-lg outline-none motion-dialog sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border sm:border-glass-stroke-card sm:bg-card dark:sm:bg-card/85 sm:shadow-2xl sm:shadow-black/40 sm:backdrop-blur-2xl`,
   /** The sheet arms' grabber on the centred panel: a phone only. */
   grabber: `hidden max-sm:block`,
   /** The hidden Close a drag-to-dismiss clicks. */

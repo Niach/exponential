@@ -13,6 +13,8 @@ import SwiftUI
 struct DiffFileListSheet: View {
     let files: [Diff.File]
     var selected: String?
+    /// #EXP-2975: the reader's viewed marks, one per file.
+    var viewed: [Bool] = []
     let onSelect: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -57,6 +59,7 @@ struct DiffFileListSheet: View {
                         files: files,
                         query: filter,
                         selected: selected,
+                        viewed: viewed,
                         onSelect: { path in
                             dismiss()
                             onSelect(path)

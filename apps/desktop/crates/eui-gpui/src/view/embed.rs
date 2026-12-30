@@ -380,6 +380,10 @@ impl HostPlugin for EmbedHost {
         self.inner.image_source(src, alt)
     }
 
+    fn image_failed(&self, src: &str, alt: &str) -> Option<crate::host::ImageFailed> {
+        self.inner.image_failed(src, alt)
+    }
+
     fn has_image_menu(&self, cx: &App) -> bool {
         self.inner.has_image_menu(cx)
     }

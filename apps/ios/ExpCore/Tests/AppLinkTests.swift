@@ -110,6 +110,13 @@ final class AppLinkTests: XCTestCase {
                 runId: try XCTUnwrap(raw["runId"] as? String),
                 jobId: raw["jobId"] as? String
             )
+        case "designSystems":
+            return .designSystems(teamSlug: try XCTUnwrap(raw["teamSlug"] as? String))
+        case "designSystem":
+            return .designSystem(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                designSystemId: try XCTUnwrap(raw["designSystemId"] as? String)
+            )
         case "app":
             return .app(path: try XCTUnwrap(raw["path"] as? String))
         case "external":

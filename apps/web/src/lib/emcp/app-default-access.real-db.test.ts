@@ -194,3 +194,20 @@ describe.skipIf(!ready.ok)(`app default access (real db, #FEED-242)`, () => {
     expect(unknown.isError).toBe(true)
   })
 })
+
+describe.skipIf(!ready.ok)(`the MCP settings of a member at none`, () => {
+  it(`do not have the app, everyone else's do`, async () => {
+    const w = await world()
+    await db.insert(appAccess).values({ teamId: w.teamId, appId: w.appId, userId: w.mate.id, level: `none` })
+    const seen = async (u: McpUser) => {
+      const { apps: listed, rows } = await asUser(u).appAccess.list({ teamId: w.teamId })
+      return { apps: listed.map((a) => a.id), levels: rows.find((r) => r.userId === u.id)?.levels }
+    }
+    expect(await seen(w.mate)).toEqual({ apps: [], levels: {} })
+    expect(await seen(w.other)).toEqual({ apps: [w.appId], levels: { [w.appId]: `write` } })
+    const owner = await asUser(w.owner).appAccess.list({ teamId: w.teamId })
+    expect(owner.rows.find((r) => r.userId === w.mate.id)?.levels).toEqual({ [w.appId]: `none` })
+    await expect(asUser(w.mate).appAccess.appTools({ appId: w.appId })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    expect((await asUser(w.other).appAccess.appTools({ appId: w.appId })).tools).toHaveLength(1)
+  })
+})

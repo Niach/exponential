@@ -2,7 +2,10 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
+import { assertProven, beforeFirstProof, resetProof } from "@/lib/auth/first-proof"
 import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
+import { codeLimitsPlugin, countCodeTry, EMAIL_CODE_TRIES, longerCode } from "@/lib/auth/code-limits"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
@@ -39,7 +42,9 @@ import {
 } from "@/lib/auth/config"
 import { androidPasskeyOrigins, parseFingerprints } from "@/lib/app-links"
 import { logSignInEvent } from "./sign-in-log"
+import { startOf, withAccessEnds } from "./access-ends"
 import { stepUpPlugin } from "./step-up"
+import { resetLinkStands } from "./reset-link"
 import {
   recordEmailDelivery,
   sendEmailChangeCodeEmail,
@@ -60,9 +65,10 @@ import {
 } from "@/lib/placeholder-members"
 import { mintAppleClientSecret } from "./apple"
 import { oidcPkcePlugin } from "./oidc-pkce"
+import { confirmsEmail, oidcEmailPlugin } from "./oidc-email"
 import { githubOAuthClient } from "@/lib/integrations/github-app"
 import { withAuthDbFailureSignal } from "./db-failure-signal"
-import { askNameBeforeHook, fallbackUserName } from "./ask-name"
+import { askNameBeforeHook, fallbackUserName, hashOtp, SHORT_CODE_DIGITS } from "./ask-name"
 import {
   DISABLED_AUTH_PATHS,
   emailChangeNotice,
@@ -179,7 +185,7 @@ if (
 
 // EXP-857: a code burns after this many wrong tries (the plugin's
 // `allowedAttempts`; the EXP-1026 name gate reads the same bound).
-const EMAIL_OTP_ALLOWED_ATTEMPTS = 5
+const EMAIL_OTP_ALLOWED_ATTEMPTS = EMAIL_CODE_TRIES
 
 const clientMetadata = cimdOptions()
 
@@ -199,13 +205,15 @@ export const auth = betterAuth({
   // #EXP-1491: the `accounts` tokens are sealed by the eMCP vault at the
   // adapter (lib/emcp/account-vault.ts); better-auth reads plaintext.
   database: withAuthDbFailureSignal(
-    withAccountTokenVault(
-      withRefreshFamilies(
-        drizzleAdapter(db, {
-          provider: `pg`,
-          usePlural: true,
-          schema,
-        })
+    withAccessEnds(db, (on) =>
+      withAccountTokenVault(
+        withRefreshFamilies(
+          drizzleAdapter(on, {
+            provider: `pg`,
+            usePlural: true,
+            schema,
+          })
+        )
       )
     )
   ),
@@ -224,7 +232,9 @@ export const auth = betterAuth({
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: async ({ user, url }) => {
+    onPasswordReset: async ({ user }) => resetProof(db, user, () => endAccessNow(db, user.id)),
+    sendResetPassword: async ({ user, url, token }) => {
+      if (!(await resetLinkStands(user, token))) return
       const result = await sendPasswordResetEmail({ to: user.email, url })
       await recordEmailDelivery({
         userId: user.id,
@@ -406,7 +416,7 @@ export const auth = betterAuth({
     accountLinking: {
       enabled: true,
       trustedProviders: [
-        ...oidcProviders.map((p) => p.id),
+        ...oidcProviders.filter((p) => p.trustEmail).map((p) => p.id),
         ...(googleSocialEnabled ? [`google`] : []),
         ...(appleLoginEnabled ? [`apple`] : []),
         ...(githubOAuth ? [`github`] : []),
@@ -441,7 +451,8 @@ export const auth = betterAuth({
     // ordinary accounts.
     account: {
       create: {
-        after: async (account) => {
+        after: async (account, ctx) => {
+          await assertLinkStands(db, account, ctx)
           if (!account.idToken) return
           try {
             await adoptProviderProfile(
@@ -458,6 +469,8 @@ export const auth = betterAuth({
     session: {
       create: {
         after: async (session, ctx) => {
+          await assertSignInStands(db, session, startOf(ctx))
+          await assertProven(db, session, ctx)
           if (ctx?.path === `/device/token`) {
             await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
@@ -534,12 +547,17 @@ export const auth = betterAuth({
       // this account for good: a changed address never grants admin.
       update: {
         before: async (data, ctx) => {
+          await beforeFirstProof(db, data, ctx)
           if (typeof data.email !== `string`) return
+          return { data: { ...data, emailChangedAt: new Date() } }
+        },
+        after: async (user, ctx) => {
+          if (ctx?.path !== `/email-otp/change-email`) return
           // Tell the OLD address (the requester's session still carries it)
-          // that the account moved. Fire-and-forget: a mail failure never
-          // blocks the change, and without a transport it is a no-op like
-          // every other send.
-          const notice = emailChangeNotice(data, ctx?.context.session)
+          // that the account moved, once it has. Fire-and-forget: a mail
+          // failure never blocks the change, and without a transport it is a
+          // no-op like every other send.
+          const notice = emailChangeNotice(user, ctx?.context.session)
           if (notice) {
             void sendEmailChangedNoticeEmail(notice)
               .then((result) =>
@@ -554,7 +572,6 @@ export const auth = betterAuth({
                 console.error(`[auth] email-changed notice failed:`, err)
               })
           }
-          return { data: { ...data, emailChangedAt: new Date() } }
         },
       },
     },
@@ -566,6 +583,7 @@ export const auth = betterAuth({
     before: askNameBeforeHook({
       signUpDisabled: isPasswordSignupDisabled(),
       allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
+      countTry: countCodeTry,
     }),
     after: createAuthMiddleware(async (ctx) => {
       // Re-evaluate admin status after every OIDC sign-in, so that group
@@ -619,7 +637,8 @@ export const auth = betterAuth({
   plugins: [
     bearer(),
     // EXP-857 passwordless "Continue with email": a 6-digit code mailed by the
-    // ONE transactional sender, valid 10 minutes, burned after 5 wrong tries.
+    // ONE transactional sender, valid 10 minutes, burned after a few wrong tries
+    // (lib/auth/code-limits.ts).
     // Sign-up through the code follows the same public-signup switch as the
     // password form (a closed instance mails nothing for unknown addresses).
     // Registered only when mail is configured — without a transport the
@@ -627,12 +646,13 @@ export const auth = betterAuth({
     ...(isEmailOtpEnabled()
       ? [
           emailOTP({
-            otpLength: 6,
+            otpLength: SHORT_CODE_DIGITS,
+            generateOTP: ({ email, type }) => longerCode(email, type),
             expiresIn: 60 * 10,
             allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
             // Stored hashed: a live sign-in code in `verifications.value` is
             // a 10-minute session for anyone with a database read.
-            storeOTP: `hashed`,
+            storeOTP: { hash: async (otp) => hashOtp(otp) },
             disableSignUp: isPasswordSignupDisabled(),
             // EXP-1126: the primary email is changeable — a code mailed to
             // the NEW address (`/email-otp/request-email-change` then
@@ -641,9 +661,8 @@ export const auth = betterAuth({
             changeEmail: { enabled: true },
             sendVerificationOTP: async ({ email, otp, type }) => {
               // Two codes are offered in the product: the sign-in code and
-              // the change-email code. The plugin's other flows
-              // (verification/reset by code) are never called by a client,
-              // so their mail stays unsent.
+              // the change-email code. The plugin's other flows are off
+              // (DISABLED_AUTH_PATHS).
               if (type === `sign-in`) {
                 const result = await sendSignInCodeEmail({ to: email, code: otp })
                 await recordEmailDelivery({
@@ -689,6 +708,8 @@ export const auth = betterAuth({
     // EXP-1126: "at least one way in remains" in front of /unlink-account and
     // /passkey/delete-passkey for direct API callers (clients use tRPC).
     signInMethodsGuardPlugin(),
+    // After the guard: a refused request takes nothing from an allowance.
+    codeLimitsPlugin(),
     // #EXP-1153: password sign-in only for AUTH_PASSWORD_ALLOWLIST's addresses.
     passwordAllowlistPlugin(),
     // #EXP-2143 follow-up: "Confirm it's you" — a SESSION_NOT_FRESH refusal
@@ -776,6 +797,7 @@ export const auth = betterAuth({
                 name:
                   [profile.name, profile.preferred_username, profile.nickname, profile.email]
                     .find((v): v is string => typeof v === `string` && v.length > 0),
+                emailVerified: p.trustEmail === true || confirmsEmail(profile),
                 isAdmin: isAdminFromProfile(profile, p),
               }),
             })),
@@ -783,6 +805,7 @@ export const auth = betterAuth({
           // PKCE when the IdP's discovery lists S256, sealed per flow
           // (lib/auth/oidc-pkce.ts). After genericOAuth: wraps its providers.
           oidcPkcePlugin(oidcProviders.map((p) => ({ id: p.id, discoveryUrl: p.discoveryUrl }))),
+          oidcEmailPlugin(oidcProviders),
         ]
       : []),
     ...(isCloudInstance() && process.env.CREEM_API_KEY
@@ -879,6 +902,7 @@ export const auth = betterAuth({
         session,
       }
     }),
+    endAccessPlugin(db),
     // Must be last so it can capture Set-Cookie from any plugin's hooks.after.
     tanstackStartCookies(),
   ],

@@ -382,9 +382,15 @@ pub fn auto_check_due(data_dir: &std::path::Path, interval_secs: u64) -> bool {
 
 /// Replace this process with the (freshly installed) binary at the same
 /// path, same argv. Same pid — a daemon pidfile stays valid across it.
+/// Returns when it didn't, also for a stop that came meanwhile (`systemctl
+/// restart` right after an update): the new program would never hear of it,
+/// and the service manager kills it after 90 s.
 #[cfg(unix)]
 pub fn exec_self() {
     use std::os::unix::process::CommandExt as _;
+    if crate::daemon::shutdown_requested() {
+        return;
+    }
     let Ok(exe) = running_exe() else {
         return;
     };
@@ -460,6 +466,32 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// In a process of its own: the stop is process-wide, and without the
+    /// check this one would become the program anew.
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_before_the_new_program_is_not_lost() {
+        const INSIDE: &str = "EXP_TEST_STOP_BEFORE_EXEC";
+        match std::env::var(INSIDE).as_deref() {
+            Ok("first") => {
+                crate::daemon::install_signal_handler();
+                unsafe { libc::raise(libc::SIGTERM) };
+                std::env::set_var(INSIDE, "anew");
+                super::exec_self();
+                return assert!(crate::daemon::shutdown_requested());
+            }
+            Ok(_) => panic!("the program started anew, the stop is lost"),
+            Err(_) => {}
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "self_update::tests::a_stop_before_the_new_program_is_not_lost", "--nocapture"])
+            .env(INSIDE, "first")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    }
+
     use runner_core::host::heal_deleted_suffix;
     use super::{
         is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset, TAG_PREFIX,

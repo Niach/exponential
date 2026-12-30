@@ -77,6 +77,8 @@ fun DiffFileTree(
     files: List<Diff.File>,
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** #EXP-2975: the reader's viewed marks, one per file. */
+    viewed: List<Boolean> = emptyList(),
 ) {
     var filter by remember { mutableStateOf("") }
     // The header counts the WHOLE diff, never the filtered slice: it is the
@@ -125,6 +127,7 @@ fun DiffFileTree(
                         node = row.node,
                         depth = row.depth,
                         file = files.getOrNull(row.node.index),
+                        viewed = viewed.getOrNull(row.node.index) == true,
                         onClick = { onPick(row.node.path) },
                     )
                 }
@@ -191,6 +194,7 @@ private fun DiffTreeFileRow(
     node: DiffTree.Node,
     depth: Int,
     file: Diff.File?,
+    viewed: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
@@ -203,7 +207,7 @@ private fun DiffTreeFileRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DiffStatusLetter(file?.status ?: Diff.Status.MODIFIED)
+        if (viewed) DiffViewedMark() else DiffStatusLetter(file?.status ?: Diff.Status.MODIFIED)
         Text(
             node.name,
             fontFamily = ExpMono,

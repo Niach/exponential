@@ -28,6 +28,7 @@ import { createFakeDb } from "@/lib/emcp/upstream/test-db"
 import {
   API_KEY_PREFIX_CODE,
   API_KEY_MANAGEMENT_PATHS,
+  API_KEY_PATHS,
   DISABLED_AUTH_PATHS,
   PLACEHOLDER_EMAIL_CHANGE_MESSAGE,
   PROVIDER_LOGIN_DISABLED_CODE,
@@ -54,8 +55,9 @@ function makeAuth() {
     database: memoryAdapter(db),
     rateLimit: { enabled: false },
     logger: { disabled: true },
-    // As production configures it (lib/auth/index.ts).
-    disabledPaths: DISABLED_AUTH_PATHS,
+    // As production configures it (lib/auth/index.ts), but with the key routes
+    // there: the guard must hold without the list.
+    disabledPaths: DISABLED_AUTH_PATHS.filter((path) => !API_KEY_PATHS.includes(path)),
     emailAndPassword: { enabled: true },
     socialProviders: {
       github: { clientId: `gh-client`, clientSecret: `gh-secret` },

@@ -94,7 +94,7 @@ final class ComposerDraftTests: XCTestCase {
             let got = ComposerDraft.restore(
                 raw: input["state"],
                 available: ComposerDraft.Available(
-                    tabs: available["tabs"] ?? [], teamIds: available["teamIds"] ?? [],
+                    teamIds: available["teamIds"] ?? [],
                     deviceIds: available["deviceIds"] ?? [], repositoryIds: available["repositoryIds"] ?? []
                 )
             )
@@ -102,7 +102,7 @@ final class ComposerDraftTests: XCTestCase {
             XCTAssertTrue(NSDictionary(dictionary: got.json).isEqual(to: expected), "\(name): \(got.json)")
             // The JSON text round-trips to the same state.
             let all = ComposerDraft.Available(
-                tabs: available["tabs"] ?? [], teamIds: available["teamIds"] ?? [],
+                teamIds: available["teamIds"] ?? [],
                 deviceIds: available["deviceIds"] ?? [], repositoryIds: available["repositoryIds"] ?? []
             )
             XCTAssertEqual(ComposerDraft.restore(json: got.jsonText, available: all), got, name)

@@ -47,6 +47,8 @@ for lane in light heavy android; do
   [ -z "$leaked" ] && ok "$lane: the job sees none of the session's variables" || no "$lane: the job sees none of the session's variables (leaked:$leaked)"
   printf '%s\n' "$seen" | grep -qx "EXP_MCP_SESSION_ID=keep-me" && printf '%s\n' "$seen" | grep -q "^CARGO_TARGET_DIR=" \
     && ok "$lane: the rest of the environment stays" || no "$lane: the rest of the environment stays"
+  # #EXP-2979: the job knows its lane (apps/web/vitest.config.ts asks).
+  printf '%s\n' "$seen" | grep -qx "EXP_LANE=$lane" && ok "$lane: EXP_LANE names the lane" || no "$lane: EXP_LANE names the lane"
   rd=$(printf '%s\n' "$seen" | sed -n 's/^XDG_RUNTIME_DIR=//p')
   if [ "$(uname -s)" = Linux ]; then
     case "$rd" in

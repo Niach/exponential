@@ -39,6 +39,12 @@ describe(`resolveLaunchDeviceId`, () => {
     expect(resolveLaunchDeviceId([pi, mac], { picked: `gone` })).toBe(`mac`)
   })
 
+  it(`#EXP-2974: the one named target never becomes another machine`, () => {
+    expect(resolveLaunchDeviceId([pi, mac], { only: `gone` })).toBeNull()
+    expect(resolveLaunchDeviceId([pi, mac], { only: `gone`, picked: `pi`, requested: `mac` })).toBeNull()
+    expect(resolveLaunchDeviceId([pi, mac], { only: `pi`, picked: `mac` })).toBe(`pi`)
+  })
+
   it(`reports the flagged default, or null`, () => {
     expect(defaultCandidateId([pi, mac])).toBe(`mac`)
     expect(defaultCandidateId([pi, mint])).toBeNull()

@@ -48,7 +48,7 @@ import XCTest
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
 ///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772) ·
-///   sg_new-composer-account (#EXP-2782) · sg_new-composer-model (Opus 5.6) · sg_composer-attachments (#EXP-2900)
+///   sg_new-composer-agents (#EXP-2974) · sg_new-composer-account (#EXP-2782) · sg_new-composer-model (Opus 5.6) · sg_composer-attachments (#EXP-2900)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -852,6 +852,13 @@ final class StyleguideScreenshots: XCTestCase {
             settle(1)
         }
 
+        // ── sg_review-diff: APP-14's complete diff, one file viewed ─────
+        if ScreenshotShots.isWanted("sg_review-diff") {
+            walkReviewDiff(app)
+            showBoard(app)
+            settle(1)
+        }
+
         // ── sg_session-details: APP-14's chat › … › Session details ────
         // #EXP-2295 (session-screen.json DETAILS): THE session details page,
         // a pushed settings-style page (its device, model, branch, PR and
@@ -1162,9 +1169,13 @@ final class StyleguideScreenshots: XCTestCase {
         let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
             || ScreenshotShots.isWanted("sg_design-system-editor")
         if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
-            let designRow = teamSettingsRow(app, "Design systems")
-            revealAndTap(app, designRow, "Team settings › Design systems never cleared the tab bar")
-            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            // #EXP-3001: a page of its own: Teams › Acme › … › Design systems.
+            showTeam(app)
+            teamButton(app, "team-actions").tap()
+            let item = anyElement(app, identified: "sidebar-menu-design-systems")
+            expect(item, within: Wait.nav, "The team menu has no Design systems")
+            item.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Acme's design systems did not open")
             expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
             snapshot("sg_settings-design-systems", settle: 2)
             if wantsDesignSystem {
@@ -1181,7 +1192,6 @@ final class StyleguideScreenshots: XCTestCase {
                 }
                 goBack(app)
             }
-            goBack(app)
         }
 
         // ── sg_settings-account: the account / server detail ──────────────────
@@ -1456,6 +1466,8 @@ final class StyleguideScreenshots: XCTestCase {
         "new-composer-account",
         // Owner 2026-12-21: the Assistant tab's Model pick open (Opus 5.6).
         "new-composer-model",
+        // #EXP-2974: the grouped top row, its agent picker's menu open.
+        "new-composer-agents",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
         // #EXP-2900: the same composer holding 25 attachments.
@@ -1647,6 +1659,11 @@ final class StyleguideScreenshots: XCTestCase {
             // THE genUI Select's sheet: Fable, Opus, Haiku; no Sonnet.
             expect(app.staticTexts["Haiku"].firstMatch, within: Wait.nav, "The model pick never opened")
             snapshot("sg_new-composer-model", settle: 3)
+        case "new-composer-agents":
+            // THE genUI Select's sheet over the grouped row: every agent.
+            expect(anyElement(app, identified: "new-composer-devices"), within: Wait.nav, "The grouped row drew no device picker")
+            expect(app.staticTexts["Bug hunter"].firstMatch, within: Wait.nav, "The agent picker never opened")
+            snapshot("sg_new-composer-agents", settle: 3)
         case "new-composer-account":
             // #EXP-2782: THE account picker's sheet, every login over its bars.
             expect(app.staticTexts["ops@acme.dev"].firstMatch, within: Wait.nav, "The account picker never opened")
@@ -2164,6 +2181,47 @@ final class StyleguideScreenshots: XCTestCase {
         )
         expect(anyElement(app, identified: "result-section"), within: Wait.sync, "The Results tab drew no result")
         snapshot("sg_chat-results", settle: 3)
+        goBack(app)
+        settle(1)
+    }
+
+    /// #EXP-2975: Chats → APP-14's chat → Results → the Changes row → THE
+    /// review page with its first file marked as viewed (a rerun finds it so);
+    /// ends back on the Chats list.
+    @MainActor
+    private func walkReviewDiff(_ app: XCUIApplication) {
+        let chatsTab = app.buttons["tab-chats"]
+        expect(chatsTab, within: Wait.nav, "Chats tab missing")
+        chatsTab.tap()
+        let row = chatRow(app, containing: Self.guideTitle)
+        expect(row, within: Wait.sync, "The Chats list has no \"\(Self.guideTitle)\" chat — reseed with `bun run seed:screenshots`")
+        row.tap()
+        let tab = anyElement(app, identified: "session-tabs-results")
+        expect(tab, within: Wait.sync, "The session screen drew no Results tab")
+        tab.tap()
+        let changes = anyElement(app, identified: "chat-results-changes")
+        expect(changes, within: Wait.network, "The Results tab drew no Changes row — are the seeded PR's files reachable on GitHub?")
+        changes.tap()
+        expect(anyElement(app, identified: "review-viewed-progress"), within: Wait.network, "The review page shows no viewed files")
+        settle(2)
+        let viewed = app.buttons.matching(identifier: "file-diff-viewed").firstMatch
+        if !viewed.exists {
+            let mark = app.buttons.matching(identifier: "file-diff-mark-viewed").firstMatch
+            expect(mark, within: Wait.nav, "The first file has no Viewed & next button")
+            var swipes = 0
+            while !mark.isHittable, swipes < 8 {
+                app.swipeUp()
+                swipes += 1
+            }
+            mark.tap()
+            settle(1)
+        }
+        for _ in 0..<4 { app.swipeDown() }
+        expect(viewed, within: Wait.nav, "The first file isn't marked as viewed")
+        snapshot("sg_review-diff", settle: 3)
+        let back = anyElement(app, identified: "chat-results-review-back")
+        expect(back, within: Wait.nav, "The review page has no way back")
+        back.tap()
         goBack(app)
         settle(1)
     }

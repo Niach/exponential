@@ -8,6 +8,7 @@ import contentFixture from "../fixtures/sealed-content.json" with { type: "json"
 import { b64urlDecode, generateTreeKey, openBody, pushOpen } from "./sealed-content"
 import {
   cleanFileName,
+  clearFileCard,
   fileDisplay,
   openFile,
   openFileCard,
@@ -18,6 +19,7 @@ import {
   sealFileWith,
   sealMessage,
   senderMayForget,
+  sessionSender,
   shownFiles,
   type SealedFile,
 } from "./sealed-file"
@@ -92,6 +94,7 @@ describe(`the file format`, () => {
 })
 
 type Files = SealedFile[] | null
+const person = (rootId: string) => ({ rootId, authorKind: `user`, authorId: `u`, authorSessionId: null })
 
 describe(`a message with files`, () => {
   for (const c of fixture.messageCases) {
@@ -126,7 +129,7 @@ describe(`a message with files`, () => {
       const card = sealFileCard(tree.publicKey, 1, rootId, { kind: `question`, text: given, options: [{ [given]: given }] }, [file])
       const { localPath: _own, ...kept } = file
       const files = [{ ...kept, name: c.written, type: c.written }]
-      expect(openMessage(body, { rootId, authorId: `u` }, own)).toEqual({ status: `opened`, epoch: 1, text: c.written, files })
+      expect(openMessage(body, person(rootId), own)).toEqual({ status: `opened`, epoch: 1, text: c.written, files })
       expect(openFileCard(card, { rootId }, own)).toMatchObject({ card: { text: c.written, options: [{ [c.written]: c.written }] }, files })
       for (const json of [plaintext(body, fixture.message.info), plaintext(card.sealed as string, fixture.message.cardInfo)]) {
         // An escaped backslash before `ud83d` is text; a lone one is a half.
@@ -142,21 +145,40 @@ describe(`a message with files`, () => {
     const files: SealedFile[] = [{ attachmentId: crypto.randomUUID(), ...object, name: `a.txt`, type: `text/plain` }]
     const rootId = crypto.randomUUID()
     const body = sealMessage(tree.publicKey, 3, { rootId, sender: `u`, text: ``, files })
-    expect(openMessage(body, { rootId, authorId: `u` }, own)).toEqual({ status: `opened`, epoch: 3, text: ``, files })
+    expect(openMessage(body, person(rootId), own)).toEqual({ status: `opened`, epoch: 3, text: ``, files })
+    const sessionId = crypto.randomUUID()
+    const agents = sealMessage(tree.publicKey, 3, { rootId, sender: sessionSender(sessionId), text: `done`, files })
+    expect(openMessage(agents, { rootId, authorKind: `agent`, authorId: null, authorSessionId: sessionId }, own).status).toBe(`opened`)
     expect(() => sealMessage(tree.publicKey, 3, { rootId, sender: `u`, text: ``, files: [] })).toThrow()
     expect(() => sealMessage(tree.publicKey, 3, { rootId, sender: `u`, text: ``, files: [...files, ...files] })).toThrow()
     const card = sealFileCard(tree.publicKey, 3, rootId, { kind: `question`, text: `?` }, files)
-    expect(openFileCard(card, { rootId }, own)).toEqual({ status: `opened`, epoch: 3, card: { kind: `question`, text: `?` }, files })
+    expect(openFileCard(card, { rootId }, own)).toEqual({ status: `opened`, epoch: 3, card: { kind: `question`, text: `?` }, files, answerFiles: [] })
+  })
+  test(`the writer refuses a picture or an answer's file that is not among the files`, () => {
+    const tree = generateTreeKey()
+    const own = new Map([[1, tree.secret]])
+    const { sealed: _bytes, ...object } = sealFile(content(5))
+    const attachmentId = crypto.randomUUID()
+    const files: SealedFile[] = [{ attachmentId, ...object, name: `a.png`, type: `image/png` }]
+    const rootId = crypto.randomUUID()
+    const seal = (pictures: unknown[], answerFiles?: string[]) =>
+      sealFileCard(tree.publicKey, 1, rootId, { kind: `question`, pictures }, files, answerFiles)
+    for (const bad of [{ label: `web-a` }, { label: `web-a`, attachmentId: crypto.randomUUID() }, null]) expect(() => seal([bad])).toThrow()
+    expect(() => seal([], [crypto.randomUUID()])).toThrow()
+    const card = seal([{ label: `web-a`, attachmentId }], [attachmentId])
+    expect(Object.keys(card).sort()).toEqual([`kind`, `sealed`])
+    expect(openFileCard(card, { rootId }, own)).toMatchObject({ card: { pictures: [{ label: `web-a`, attachmentId }] }, answerFiles: [attachmentId] })
   })
 })
 
 describe(`a card with files`, () => {
   for (const c of fixture.cardCases) {
     test(c.name, () => {
-      const { status, card, files } = openFileCard(c.card, { rootId: c.rootId }, keys)
-      expect({ status, card, files } as unknown).toEqual({ status: c.status, card: c.opened, files: c.files })
+      const { status, card, files, answerFiles } = openFileCard(c.card, { rootId: c.rootId }, keys)
+      expect({ status, card, files, answerFiles } as unknown).toEqual({ status: c.status, card: c.opened, files: c.files, answerFiles: c.answerFiles })
     })
   }
+  for (const c of fixture.clearCases) test(`in the clear: ${c.name}`, () => expect(clearFileCard(c.card)).toEqual(c.clear))
 })
 
 test(`the file cap is the contract's`, () => expect(fixture.message.maxFiles).toBe(contract.sessionsSend.maxAttachments))

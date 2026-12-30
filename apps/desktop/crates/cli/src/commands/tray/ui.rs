@@ -146,10 +146,13 @@ pub fn settings_height(data: &Value) -> f64 {
     let signed_out = if data["signedOut"] == true { 50.0 } else { 0.0 };
     let base = background + service + signed_out + if data["paired"] == true { 450.0 } else { 358.0 };
     // Who is connected: a row each, and the gap.
-    match data["connected"].as_array().map_or(0, Vec::len) {
-        0 => base,
-        rows => base + 14.0 + 58.0 * rows as f64,
+    let rows = data["connected"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if rows.is_empty() {
+        return base;
     }
+    // A name of more than two lines makes its row taller.
+    let lines = |row: &Value| row["title"].as_str().unwrap_or_default().chars().count().div_ceil(16);
+    base + 14.0 + rows.iter().map(|row| 58.0 + 24.0 * lines(row).saturating_sub(2) as f64).sum::<f64>()
 }
 
 #[cfg(test)]
@@ -167,7 +170,8 @@ mod tests {
         assert_eq!(shown, templates);
     }
 
-    /// #ARC-87: who is connected, on every screen a phone may be connected at.
+    /// #ARC-87: who is connected, on every screen a phone may be connected at, or
+    /// the way there where another device is to confirm.
     #[test]
     fn every_screen_has_the_rows() {
         for (name, template) in package()["templates"].as_object().unwrap() {
@@ -178,7 +182,8 @@ mod tests {
             }
             let nodes = template["components"].as_array().unwrap();
             let root = nodes.iter().find(|node| node["id"] == "root").unwrap();
-            assert!(root["children"].as_array().unwrap().contains(&"connected".into()), "{name}");
+            let leads = nodes.iter().any(|node| node["on"]["press"]["event"]["name"] == "manage");
+            assert!(leads || root["children"].as_array().unwrap().contains(&"connected".into()), "{name}");
         }
     }
 

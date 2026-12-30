@@ -6,6 +6,7 @@ import { isAssistant } from "@exp/domain-contract/agent-settings"
 import {
   agentCollection,
   appCollection,
+  designSystemCollection,
   deviceCollection,
   issueCollection,
   repositoryCollection,
@@ -172,6 +173,17 @@ export function WorkTabsSync({
             .where(({ r }) => and(eq(r.teamId, teamId), eq(r.slug, routeRepoSlug)))
         : undefined
   )
+  // #EXP-3001: a design system's page names the route team's system by id.
+  const routeSystemId = path?.kind === `design-system` ? path.designSystemId : null
+  const { data: systemRows } = useLiveQuery(
+    (query) =>
+      teamId && routeSystemId
+        ? query
+            .from({ d: designSystemCollection })
+            .where(({ d }) => and(eq(d.teamId, teamId), eq(d.id, routeSystemId)))
+            .select(({ d }) => ({ id: d.id }))
+        : undefined
+  )
   // A device page's param is the LOGICAL id (the row id still resolves).
   const routeDeviceId = path?.kind === `device` ? path.deviceId : null
   const { data: deviceRows } = useLiveQuery(
@@ -231,6 +243,11 @@ export function WorkTabsSync({
       const repository = ((repoRows ?? []) as SyncedRepository[])[0]
       return repository ? { kind: `repository`, repositoryId: repository.id, from: null, ...team } : null
     }
+    if (path.kind === `design-systems`) return { kind: `design-systems`, from: null, ...team }
+    if (path.kind === `design-system`) {
+      const system = ((systemRows ?? []) as { id: string }[])[0]
+      return system ? { kind: `design-system`, designSystemId: system.id, from: null, ...team } : null
+    }
     if (path.kind === `issue`) {
       const issue = ((issueRows ?? []) as Issue[])[0]
       return issue ? { kind: `issue`, issueId: issue.id, from: path.from, ...team } : null
@@ -253,7 +270,7 @@ export function WorkTabsSync({
     return sessionRoot?.agentId
       ? { kind: `session`, sessionId: path.sessionId, from: path.from, ...team }
       : null
-  }, [path, routeTeam, issueRows, sessionRow, sessionRoot, routeSessionId, routeAgent, routeBoard, appRows, repoRows, deviceRows])
+  }, [path, routeTeam, issueRows, sessionRow, sessionRoot, routeSessionId, routeAgent, routeBoard, appRows, repoRows, systemRows, deviceRows])
   const routeKey = route ? JSON.stringify(route) : null
 
   useEffect(() => {
@@ -311,6 +328,11 @@ export function WorkTabsSync({
         if (tab.kind === `repository`) {
           if (!repositoryCollection.isReady()) return true
           return repositoryCollection.get(tab.repositoryId)?.teamId === tab.teamId
+        }
+        if (tab.kind === `design-systems`) return true
+        if (tab.kind === `design-system`) {
+          if (!designSystemCollection.isReady()) return true
+          return designSystemCollection.get(tab.designSystemId)?.teamId === tab.teamId
         }
         if (tab.kind === `issue`) {
           const issue = issueCollection.get(tab.issueId)
