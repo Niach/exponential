@@ -296,7 +296,8 @@ final class CiRunViewTests: XCTestCase {
                 phone: try XCTUnwrap(item["phone"] as? Bool),
                 busy: ciString(item["busy"]).flatMap(CiRunView.Busy.init(rawValue:)),
                 jobOpen: item["jobOpen"] as? Bool ?? false,
-                filter: item["filter"] as? String ?? ""
+                filter: item["filter"] as? String ?? "",
+                anchor: item["anchor"] as? String
             )
             let expected = try XCTUnwrap(CardJSON(any: item["tree"]))
             XCTAssertNil(diff(expected, tree), item["name"] as? String ?? "")

@@ -57,11 +57,9 @@ cp "${DESKTOP_DIR}/assets/licenses/NOTICES.txt" \
    "$APPDIR/usr/share/doc/exponential/NOTICES.txt"
 
 # --- Icon (rasterize the vector logo) -------------------------------------
-# Use the WHITE-on-transparent logo variant (EXP-16): the plain `logo.svg` is a
-# black disc that all but vanishes on the dark taskbars/launchers desktop Linux
-# defaults to. The white disc reads on both light and dark shelves.
+# The app icon: the white mark on its dark plate reads on light and dark shelves.
 ICON_PNG="$APPDIR/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
-LOGO_SVG="${DESKTOP_DIR}/assets/icons/logo-white.svg"
+LOGO_SVG="${DESKTOP_DIR}/assets/icons/logo-app.svg"
 if command -v rsvg-convert >/dev/null; then
   rsvg-convert -w 256 -h 256 "$LOGO_SVG" -o "$ICON_PNG"
 elif command -v convert >/dev/null; then

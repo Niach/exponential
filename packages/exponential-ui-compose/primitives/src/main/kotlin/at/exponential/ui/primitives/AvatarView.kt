@@ -39,11 +39,17 @@ object AvatarFallback {
     /** design-tokens `avatar` in ITS order (append-only, never reorder: the index is what the hash lands on). */
     val PALETTE: List<String> = listOf("#F87171", "#FB923C", "#FACC15", "#4ADE80", "#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6")
 
+    /** The same hues where the surface is light: dark enough to read on white. */
+    val PALETTE_LIGHT: List<String> = listOf("#B91C1C", "#9A3412", "#854D0E", "#166534", "#115E59", "#1D4ED8", "#6D28D9", "#9D174D")
+
     /** The hue's alpha in the fill. */
     const val FILL_ALPHA: Float = 0.2f
 
     /** [PALETTE] as colours. */
     val palette: List<Color> = PALETTE.map { requireNotNull(parseHexColor(it)) }
+
+    /** [PALETTE_LIGHT] as colours. */
+    val paletteLight: List<Color> = PALETTE_LIGHT.map { requireNotNull(parseHexColor(it)) }
 
     /**
      * The initials of [name]: an email reduces to its local part, the rest
@@ -86,8 +92,8 @@ object AvatarFallback {
     }
 
     /** The seed's tint: the hue at [FILL_ALPHA] under the letters in the hue. */
-    fun tint(seed: String): AvatarTint {
-        val hue = palette[hueIndex(seed)]
+    fun tint(seed: String, dark: Boolean = true): AvatarTint {
+        val hue = (if (dark) palette else paletteLight)[hueIndex(seed)]
         return AvatarTint(fill = hue.copy(alpha = FILL_ALPHA), ink = hue)
     }
 }
@@ -104,7 +110,8 @@ data class AvatarTint(val fill: Color, val ink: Color)
  * clips a rounded square instead of a circle. The letters sit on a line box
  * trimmed to the glyph, so they centre optically. [textStyle] is the base
  * the letters merge onto. [pictureFill] (#EXP-1629, the `Avatar/image`
- * background) fills the whole round box behind the picture, under the ring.
+ * background) fills the whole round box behind the picture, under the ring. [dark] picks
+ * the palette ([AvatarFallback.PALETTE_LIGHT] on a light surface).
  */
 @Composable
 fun AvatarView(
@@ -124,6 +131,7 @@ fun AvatarView(
     ringWidth: Dp = 1.dp,
     picture: (@Composable () -> Unit)? = null,
     pictureFill: Color? = null,
+    dark: Boolean = true,
 ) {
     val tokens = LocalPrimitiveTokens.current
     val key = seed.orEmpty()
@@ -146,7 +154,7 @@ fun AvatarView(
                 picture()
             }
         } else {
-            val tint = remember(key) { if (key.isEmpty()) null else AvatarFallback.tint(key) }
+            val tint = remember(key, dark) { if (key.isEmpty()) null else AvatarFallback.tint(key, dark) }
             val letters = initials ?: AvatarFallback.initials(name)
             val bg = fill ?: tint?.fill ?: tokens.muted
             val fg = ink ?: tint?.ink ?: tokens.mutedForeground

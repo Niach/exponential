@@ -19,8 +19,10 @@
  * Then, from apps/web:
  *   bun run capture:views
  *   bun run capture:views -- --form-factor web --views board,issue-detail
+ *   bun run capture:views -- --appearance light --views board   # #EXP-2976
  *
  * Writes <out>/<form-factor>/<view-id>.png, defaulting to <repo-root>/.shots-raw
+ * (light: .shots-raw-light, never the store's input)
  * (NOT committed — EXP-348 keeps screenshots out of git).
  *
  * A failed view never stops the lane (EXP-913): it is recorded, the identity's
@@ -30,6 +32,7 @@
  * a killed run still says what it got.
  */
 import { randomUUID } from "node:crypto"
+import type { AppearanceMode } from "@exp/domain-contract/appearance"
 import { chromium, type BrowserContext, type Page } from "@playwright/test"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -213,6 +216,7 @@ interface Args {
   viewIds: string[] | null
   baseUrl: string
   out: string
+  appearance: AppearanceMode
 }
 
 function parseArgs(argv: string[]): Args {
@@ -239,6 +243,9 @@ function parseArgs(argv: string[]): Args {
             throw new Error(`--form-factor must be web, web-mobile or all (got "${factor}")`)
           })()
 
+  const appearance = flags.get(`appearance`) ?? `dark`
+  if (appearance !== `dark` && appearance !== `light`) throw new Error(`--appearance must be dark or light (got "${appearance}")`)
+
   const views = flags.get(`views`)?.trim()
   return {
     formFactors,
@@ -247,7 +254,8 @@ function parseArgs(argv: string[]): Args {
       /\/$/,
       ``
     ),
-    out: resolve(flags.get(`out`) || resolve(REPO_ROOT, `.shots-raw`)),
+    out: resolve(flags.get(`out`) || resolve(REPO_ROOT, appearance === `light` ? `.shots-raw-light` : `.shots-raw`)),
+    appearance,
   }
 }
 
@@ -520,7 +528,7 @@ async function main() {
             await notificationBaseline?.restore()
 
             if (identity === `anonymous`) {
-              throwaway = await launchContext(browser, geometry)
+              throwaway = await launchContext(browser, geometry, args.appearance)
               page = await throwaway.newPage()
             } else {
               // One long-lived context per identity: signing in is the slowest
@@ -528,7 +536,7 @@ async function main() {
               let session = sessions.get(identity)
               if (!session) {
                 const credentials = CREDENTIALS[identity]
-                const context = await launchContext(browser, geometry)
+                const context = await launchContext(browser, geometry, args.appearance)
                 // In the map BEFORE signing in, so a failed sign-in is recycled
                 // like any other failure below.
                 session = { context, page: await context.newPage() }

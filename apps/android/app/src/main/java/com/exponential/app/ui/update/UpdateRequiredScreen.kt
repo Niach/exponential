@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
@@ -24,23 +23,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.Image
 import com.exponential.app.AppConstants
 import com.exponential.app.PlayStore
-import com.exponential.app.R
 import com.exponential.app.data.api.UpdateGate
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.components.ExponentialMark
 import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.domain.Prompts
 
@@ -90,23 +84,7 @@ fun UpdateRequiredScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
-        // MUST be the plain vector, never R.mipmap.ic_launcher: the launcher
-        // icon only exists as an adaptive-icon XML (mipmap-anydpi-v26), which
-        // painterResource rejects with an IllegalArgumentException — crashing
-        // the app at the exact moment the 426 gate tries to show this screen
-        // (EXP-138). The foreground's logo circle spans 58/108 of the adaptive
-        // viewport (EXP-143 geometry), so scale it back up to a 64dp visual;
-        // the outer clip cuts the stroke tails that overflow the circle
-        // (normally hidden by the adaptive-icon mask). Keep this factor in
-        // sync with the circle diameter in ic_launcher_foreground.xml.
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .scale(108f / 58f),
-        )
+        ExponentialMark(size = 48.dp)
         Spacer(Modifier.height(24.dp))
         Text(
             "Update required",

@@ -3952,6 +3952,17 @@ data class DcCiFailureSummary (
     var `title`: kotlin.String
     , 
     var `message`: kotlin.String
+    , 
+    /**
+     * #EXP-2997: only with a recognised diagnostic (`line` is some).
+     */
+    var `file`: kotlin.String?
+    , 
+    var `test`: kotlin.String?
+    , 
+    var `line`: kotlin.Long?
+    , 
+    var `exitCode`: kotlin.String?
     
 ){
     
@@ -3970,17 +3981,29 @@ public object FfiConverterTypeDcCiFailureSummary: FfiConverterRustBuffer<DcCiFai
         return DcCiFailureSummary(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: DcCiFailureSummary) = (
             FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterString.allocationSize(value.`message`)
+            FfiConverterString.allocationSize(value.`message`) +
+            FfiConverterOptionalString.allocationSize(value.`file`) +
+            FfiConverterOptionalString.allocationSize(value.`test`) +
+            FfiConverterOptionalLong.allocationSize(value.`line`) +
+            FfiConverterOptionalString.allocationSize(value.`exitCode`)
     )
 
     override fun write(value: DcCiFailureSummary, buf: ByteBuffer) {
             FfiConverterString.write(value.`title`, buf)
             FfiConverterString.write(value.`message`, buf)
+            FfiConverterOptionalString.write(value.`file`, buf)
+            FfiConverterOptionalString.write(value.`test`, buf)
+            FfiConverterOptionalLong.write(value.`line`, buf)
+            FfiConverterOptionalString.write(value.`exitCode`, buf)
     }
 }
 
@@ -5538,6 +5561,11 @@ data class DcCiRunLimits (
      * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
      */
     var `jobFilterAbove`: kotlin.Long
+    , 
+    /**
+     * #EXP-2997: the most lines a diagnostic's message takes.
+     */
+    var `failureLines`: kotlin.Long
     
 ){
     
@@ -5558,6 +5586,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -5565,7 +5594,8 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.allocationSize(value.`liveTailMs`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesWide`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesPhone`) +
-            FfiConverterLong.allocationSize(value.`jobFilterAbove`)
+            FfiConverterLong.allocationSize(value.`jobFilterAbove`) +
+            FfiConverterLong.allocationSize(value.`failureLines`)
     )
 
     override fun write(value: DcCiRunLimits, buf: ByteBuffer) {
@@ -5573,6 +5603,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.write(value.`logMaxLinesWide`, buf)
             FfiConverterLong.write(value.`logMaxLinesPhone`, buf)
             FfiConverterLong.write(value.`jobFilterAbove`, buf)
+            FfiConverterLong.write(value.`failureLines`, buf)
     }
 }
 
@@ -15695,7 +15726,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `failureSummary`: `Failed in {job}` and the log's first error line.
+         * `failureSummary`: the failed step's diagnostic, else its first error line.
          */
     @Throws(DcException::class) fun `ciRunFailureSummary`(`check`: kotlin.String?, `log`: kotlin.String?): DcCiFailureSummary? {
             return FfiConverterOptionalTypeDcCiFailureSummary.lift(

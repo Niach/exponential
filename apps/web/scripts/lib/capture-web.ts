@@ -13,6 +13,7 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test"
 import { mkdirSync } from "node:fs"
 import { dirname } from "node:path"
+import { APPEARANCE, type AppearanceMode } from "@exp/domain-contract/appearance"
 import { latestChangelogEntry } from "@/lib/changelog"
 import { DEMO_EMAIL, DEMO_PASSWORD } from "../screenshot-demo"
 
@@ -27,13 +28,14 @@ export interface ContextOptions {
 /**
  * A context pinned to the demo instance's conditions: self-signed certs
  * accepted (captures go through the Caddy h2 proxy on https://localhost:3000),
- * dark theme — the app forces `html.dark` anyway, but the browser chrome and
- * form controls follow this — and a fixed locale/timezone so relative dates and
+ * the app's dark default, or its light appearance (#EXP-2976: chosen as a
+ * person would have, in this browser's storage), and a fixed locale/timezone so relative dates and
  * number formats are byte-stable between runs.
  */
 export async function launchContext(
   browser: Browser,
-  options: ContextOptions
+  options: ContextOptions,
+  appearance: AppearanceMode = `dark`
 ): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: options.viewport,
@@ -41,10 +43,13 @@ export async function launchContext(
     isMobile: options.isMobile,
     hasTouch: options.isMobile,
     ignoreHTTPSErrors: true,
-    colorScheme: `dark`,
+    colorScheme: appearance,
     locale: `en-US`,
     timezoneId: `Europe/Berlin`,
   })
+  if (appearance === `light`) {
+    await context.addInitScript(([key]) => window.localStorage.setItem(key, `light`), [APPEARANCE.storageKey])
+  }
   // Pre-dismiss the sidebar "What's new" card — a screenshot store shouldn't
   // carry a release-specific banner that changes every ship (key + semantics:
   // lib/changelog-seen.ts).

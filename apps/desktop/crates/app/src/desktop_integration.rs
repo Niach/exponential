@@ -56,12 +56,12 @@ fn desktop_file_name() -> String {
     format!("{APP_ID}.desktop")
 }
 
-/// The white-on-transparent logo (the variant that reads on the dark shelves
-/// desktop Linux defaults to), embedded so the RUNNING app can install it as
+/// The app icon (the white mark on its dark plate, readable on light and dark
+/// shelves), embedded so the RUNNING app can install it as
 /// its hicolor icon — the AppImage's bundled icon lives inside the squashfs
 /// where no icon theme can see it (EXP-68). Shared with `x11_window_icon`,
 /// which rasterizes the same bytes into `_NET_WM_ICON` (EXP-79).
-pub(crate) const ICON_SVG: &[u8] = include_bytes!("../../../assets/icons/logo-white.svg");
+pub(crate) const ICON_SVG: &[u8] = include_bytes!("../../../assets/icons/logo-app.svg");
 
 /// Install the app icon into the user hicolor theme
 /// (`~/.local/share/icons/hicolor/scalable/apps/<APP_ID>.svg`) so the
@@ -261,7 +261,7 @@ mod tests {
             trimmed.starts_with("<svg")
                 || trimmed.starts_with("<?xml")
                 || trimmed.starts_with("<!DOCTYPE svg"),
-            "logo-white.svg must start with an SVG magic prefix, not `{}`",
+            "logo-app.svg must start with an SVG magic prefix, not `{}`",
             &trimmed[..trimmed.len().min(16)],
         );
     }

@@ -282,7 +282,7 @@ export function SupportConversationView({ token }: { token: string }) {
             <p
               className={`mt-1 text-[0.65rem] ${
                 message.direction === `inbound`
-                  ? `text-black/60`
+                  ? `text-white/70 dark:text-black/60`
                   : `text-muted-foreground`
               }`}
             >

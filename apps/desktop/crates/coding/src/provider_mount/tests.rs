@@ -1026,7 +1026,7 @@ fn the_switch_grants_reads_of_listed_directories_and_nothing_else() {
         assert_eq!(config::bindings(&entry(&link, "root"), &provider, &data.0), BTreeMap::from([("root".to_string(), real.clone())]));
         std::fs::remove_file(&link).unwrap();
     }
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
+    let home = dirs::home_dir().unwrap();
     let missing = data.0.join("nope");
     for dir in [Path::new("/"), home.as_path(), data.0.as_path(), data.0.parent().unwrap(), missing.as_path()] {
         assert!(config::bindings(&entry(dir, "root"), &provider, &data.0).is_empty(), "{}", dir.display());

@@ -37,15 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.FeedbackStates
+import com.exponential.app.domain.LogoMark
 import com.exponential.app.domain.MarkSpan
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.TextEmphasis
@@ -262,12 +258,11 @@ fun SkeletonRows(
 private val SKELETON_BAR_WIDTHS = listOf(56.dp to 168.dp, 56.dp to 120.dp, 56.dp to 192.dp)
 
 /**
- * D8.4 THE MARK: the logo disc (foreground) whose three cut stripes sweep in
- * turn on a `mark.loopMs` loop, the cuts punched through to the CALLER's
- * ground. Static logo under reduce motion; [phase] freezes one frame of the
- * loop (the styleguide's specimens, drawn as that frame whatever the motion
- * setting, as web does); [still] = the static logo (the contained blocking
- * specimen).
+ * D8.4 THE MARK (#EXP-3002): the logo (foreground) whose two blades sweep in
+ * turn on a `mark.loopMs` loop over a faint copy of the whole. Static logo
+ * under reduce motion; [phase] freezes one frame of the loop (the
+ * styleguide's specimens, drawn as that frame whatever the motion setting, as
+ * web does); [still] = the static logo (the contained blocking specimen).
  */
 @Composable
 fun FeedbackMark(
@@ -303,49 +298,48 @@ fun FeedbackMark(
 }
 
 /**
- * The disc + its cut stripes at [spans], painted into its own layer so the
- * cuts CLEAR to whatever is behind the mark. ONE painter for the brand mark
- * ([ExponentialMark], static spans) and the animated [FeedbackMark], off the
- * ONE copy of the stripe geometry ([FeedbackStates.STRIPES]).
+ * The logo with each blade filled over its part of [spans], the rest of it
+ * faint. ONE painter for the brand mark ([ExponentialMark], static spans) and
+ * the animated [FeedbackMark], off the logo's own edges ([LogoMark.BLADES]).
  */
 @Composable
 internal fun MarkCanvas(spans: List<MarkSpan?>, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-        drawExponentialMark(spans, color)
-    }
-}
-
-private fun DrawScope.drawExponentialMark(spans: List<MarkSpan?>, color: Color) {
-    val scale = size.minDimension / 100f
-    val disc = Path().apply {
-        addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, androidx.compose.ui.geometry.Size(100f * scale, 100f * scale)))
-    }
-    drawPath(disc, color)
-    clipPath(disc) {
-        spans.forEachIndexed { index, span ->
-            val path = markStripePath(index, span, scale) ?: return@forEachIndexed
-            drawPath(
-                path,
-                Color.Black,
-                style = Stroke(width = FeedbackStates.MARK_STRIPE_WIDTH.toFloat() * scale, cap = StrokeCap.Butt),
-                blendMode = BlendMode.Clear,
-            )
+    Canvas(modifier = modifier) {
+        val scale = size.minDimension / 100f
+        LogoMark.BLADES.forEachIndexed { index, blade ->
+            val span = spans[index]
+            val whole = bladePath(blade, scale)
+            if (span == WHOLE_BLADE) {
+                drawPath(whole, color)
+                return@forEachIndexed
+            }
+            drawPath(whole, color, alpha = FeedbackStates.MARK_TRACK_OPACITY.toFloat())
+            if (span == null || span.to <= span.from) return@forEachIndexed
+            val part = Path()
+            FeedbackStates.markBladeOutline(index, span).forEachIndexed { step, (x, y) ->
+                if (step == 0) part.moveTo(x.toFloat() * scale, y.toFloat() * scale)
+                else part.lineTo(x.toFloat() * scale, y.toFloat() * scale)
+            }
+            part.close()
+            drawPath(part, color)
         }
     }
 }
 
-/** One stripe's visible span, sampled over [t0, t1] at `mark.samples` steps. */
-private fun markStripePath(index: Int, span: MarkSpan?, scale: Float): Path? {
-    if (span == null || span.to <= span.from) return null
-    val steps = FeedbackStates.MARK_SAMPLES
-    val path = Path()
-    for (step in 0..steps) {
-        val t = span.from + (span.to - span.from) * step / steps
-        val (x, y) = FeedbackStates.markStripePoint(index, t)
-        if (step == 0) path.moveTo(x.toFloat() * scale, y.toFloat() * scale)
-        else path.lineTo(x.toFloat() * scale, y.toFloat() * scale)
+private val WHOLE_BLADE = MarkSpan(0.0, 1.0)
+
+/** One whole blade, its edges as true curves. */
+private fun bladePath(blade: LogoMark.Blade, scale: Float): Path {
+    fun at(p: Pair<Double, Double>) = Offset(p.first.toFloat() * scale, p.second.toFloat() * scale)
+    val inner = blade.inner.map(::at)
+    val outer = blade.outer.map(::at)
+    return Path().apply {
+        moveTo(inner[0].x, inner[0].y)
+        cubicTo(inner[1].x, inner[1].y, inner[2].x, inner[2].y, inner[3].x, inner[3].y)
+        lineTo(outer[3].x, outer[3].y)
+        cubicTo(outer[2].x, outer[2].y, outer[1].x, outer[1].y, outer[0].x, outer[0].y)
+        close()
     }
-    return path
 }
 
 /**
