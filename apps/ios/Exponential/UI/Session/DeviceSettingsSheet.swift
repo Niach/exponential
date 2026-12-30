@@ -618,7 +618,7 @@ struct DeviceSettingsSheet: View {
 
     /// The viewer's teams, in their order (the pickers' options).
     private var sharingTeams: [DeviceSharing.Team] {
-        teams.map { DeviceSharing.Team(id: $0.id, name: $0.name, image: $0.iconUrl) }
+        TeamGroups.ordered(teams).map { DeviceSharing.Team(id: $0.id, name: $0.name, image: $0.iconUrl) }
     }
 
     /// The row's synced set.
@@ -652,7 +652,7 @@ struct DeviceSettingsSheet: View {
                     let rows = DeviceSharing.rows(
                         kind: device.kind, platform: device.platform, sharedTeamIds: device.sharedTeamIds,
                         runnerTeamIds: device.runnerTeamIds, assistantsDisabled: optIn.disabled ? (optIn.detail ?? "") : nil,
-                        teamIds: teams.map(\.id)
+                        teamIds: sharingTeams.map(\.id)
                     )
                     ForEach(rows, id: \.id) { row in
                         teamsRow(row, device: device)
