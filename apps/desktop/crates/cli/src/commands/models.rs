@@ -28,7 +28,7 @@ Commands:
   import <file.gguf> --id <id> --name <name> [--version <v>] [--quant <q>]
                          Import a UI generation model into this machine's models
   import <file.gguf> --id <id> --adapter
-                         Import our adapter for an imported model
+                         Import our adapter for a model
   download <id>          Download a base model (qwen3.5-4b, qwen3.5-2b)
   list                   The imported models
   remove <id>            Remove one

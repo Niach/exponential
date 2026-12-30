@@ -1399,7 +1399,7 @@
       "claude": {
         "logins": [
           {
-            "key": "aa4fd2b6",
+            "key": "9578bdde",
             "label": "alex@example.com",
             "email": "alex@example.com",
             "status": "",
@@ -1815,7 +1815,7 @@
       "claude": {
         "logins": [
           {
-            "key": "38465e8c",
+            "key": "cbf1abf5",
             "label": "alex@example.com",
             "email": "alex@example.com",
             "status": "",
@@ -2001,7 +2001,7 @@
       "claude": {
         "logins": [
           {
-            "key": "d8a868cb",
+            "key": "983fbd6b",
             "label": "alex@example.com",
             "email": "alex@example.com",
             "status": "",
@@ -16800,7 +16800,7 @@
                 "title": "Profile the cold start",
                 "icon": "ci-running",
                 "pressable": true,
-                "meta": "13 days ago"
+                "meta": "3 days ago"
               },
               "on": {
                 "press": {
@@ -16881,7 +16881,7 @@
                   "props": {
                     "title": "Alex",
                     "density": "compact",
-                    "meta": "13 days ago"
+                    "meta": "3 days ago"
                   },
                   "slots": {
                     "leading": {
@@ -16920,7 +16920,7 @@
                   "props": {
                     "title": "Sam",
                     "density": "compact",
-                    "meta": "13 days ago"
+                    "meta": "3 days ago"
                   },
                   "slots": {
                     "leading": {

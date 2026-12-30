@@ -53,6 +53,11 @@ impl Weights {
     }
 }
 
+/// Whether our adapter for `id` is here, with or without its model.
+pub fn has_adapter(data_dir: &Path, id: &str) -> bool {
+    store::model_dir(data_dir, id).is_ok_and(|dir| dir.join(ADAPTER_FILE).is_file())
+}
+
 /// The models here, `true` = with our adapter.
 pub fn list(data_dir: &Path) -> Vec<(String, bool)> {
     store::list(data_dir)

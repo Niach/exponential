@@ -2790,8 +2790,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 32580,
-        "sha256": "125e73723bb5b915acbbb9aa5359ee2e18fd41cb2c0080f9d7045d3575f830f9"
+        "bytes": 32554,
+        "sha256": "a1dcd08ef59c349e71db0afd92253af06647cfc2da5455a1b715daabee27117d"
       }
     },
     "ede-settings-account": {

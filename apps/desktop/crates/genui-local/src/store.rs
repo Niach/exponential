@@ -175,11 +175,22 @@ pub fn staging_dir(data_dir: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Whether a model's directory holds our adapter and nothing else.
+fn only_adapter(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    let names: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
+    names.len() == 1 && names[0] == crate::weights::ADAPTER_FILE
+}
+
 /// Move a verified staging dir into place under `manifest.id`.
 pub fn install_staged(data_dir: &Path, staging: &Path, manifest: &Manifest) -> Result<(), String> {
     let target = model_dir(data_dir, &manifest.id)?;
     let json = serde_json::to_string_pretty(manifest).map_err(|err| err.to_string())?;
     fs::write(staging.join(MANIFEST_FILE), json).map_err(|err| format!("write the manifest: {err}"))?;
+    if only_adapter(&target) {
+        let file = crate::weights::ADAPTER_FILE;
+        fs::rename(target.join(file), staging.join(file)).and_then(|()| fs::remove_dir(&target)).map_err(|err| format!("install {}: {err}", manifest.id))?;
+    }
     if target.exists() {
         return Err(format!("{} is already installed.", manifest.id));
     }
@@ -205,11 +216,14 @@ fn open_gguf(source: &Path) -> Result<(File, bool), String> {
 }
 
 /// #AOS-4: copy our adapter for the installed model `id` in beside it (an
-/// earlier one is replaced). Only ever from a file on this computer: nothing
+/// earlier one is replaced); a base model's may come before the model, whose
+/// Download is offered from then on. Only ever from a file on this computer: nothing
 /// sends it on or fetches it. The source file is left as is.
 pub fn import_adapter(data_dir: &Path, source: &Path, id: &str) -> Result<(), String> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let model = installed(data_dir, id).ok_or_else(|| format!("This device has no model {id}: import it first."))?;
+    if installed(data_dir, id).is_none() && crate::base::find(id).is_none() {
+        return Err(format!("This device has no model {id}: import it first."));
+    }
     let (mut reader, is_adapter) = open_gguf(source)?;
     if !is_adapter {
         return Err(format!("{} is a model, not an adapter.", source.display()));
@@ -217,7 +231,11 @@ pub fn import_adapter(data_dir: &Path, source: &Path, id: &str) -> Result<(), St
     let staging = staging_dir(data_dir, id)?;
     let staged = staging.join(crate::weights::ADAPTER_FILE);
     let result = copy_hashed(&mut reader, &staged, |_| {})
-        .and_then(|_| fs::rename(&staged, model_dir(data_dir, &model.id).map_err(io::Error::other)?.join(crate::weights::ADAPTER_FILE)))
+        .and_then(|_| {
+            let dir = model_dir(data_dir, id).map_err(io::Error::other)?;
+            fs::create_dir_all(&dir)?;
+            fs::rename(&staged, dir.join(crate::weights::ADAPTER_FILE))
+        })
         .map_err(|err| format!("copy {}: {err}", source.display()));
     let _ = fs::remove_dir_all(&staging);
     result
@@ -230,7 +248,8 @@ pub fn import(data_dir: &Path, source: &Path, spec: &ImportSpec, progress: impl 
     if spec.name.trim().is_empty() {
         return Err("Name the model (--name).".into());
     }
-    if installed(data_dir, &spec.id).is_some() || model_dir(data_dir, &spec.id)?.exists() {
+    let dir = model_dir(data_dir, &spec.id)?;
+    if dir.exists() && !only_adapter(&dir) {
         return Err(format!("{} is already installed: remove it first.", spec.id));
     }
     let (mut reader, is_adapter) = open_gguf(source)?;
@@ -289,11 +308,18 @@ pub fn install_pulled(data_dir: &Path, staging: &Path, expected: &Manifest) -> R
 /// etalk's `failure_sentence` for a checksum mismatch, word for word.
 pub const CHECKSUM_SENTENCE: &str = "Checksum mismatch: the file was discarded.";
 
-/// Remove an installed model (its whole directory).
+/// Remove an installed model (its whole directory). A base model's adapter
+/// stays, so its Download is offered again.
 pub fn remove(data_dir: &Path, id: &str) -> Result<Manifest, String> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let manifest = installed(data_dir, id).ok_or_else(|| format!("This device has no model {id}."))?;
-    fs::remove_dir_all(model_dir(data_dir, id)?).map_err(|err| format!("remove {id}: {err}"))?;
+    let dir = model_dir(data_dir, id)?;
+    if crate::base::find(id).is_some() && crate::weights::has_adapter(data_dir, id) {
+        fs::remove_file(dir.join(MANIFEST_FILE)).and_then(|()| fs::remove_file(dir.join(MODEL_FILE)))
+    } else {
+        fs::remove_dir_all(dir)
+    }
+    .map_err(|err| format!("remove {id}: {err}"))?;
     Ok(manifest)
 }
 

@@ -1805,6 +1805,9 @@ fn settings_reap(shell: &SharedShell) {
 }
 
 fn settings_feed(shell: &SharedShell) {
+    if !shell.borrow().demo {
+        shell.borrow_mut().settings_nav.set_local_ai(genui_local::local::offered(&api::default_data_dir()));
+    }
     let feed = shell.borrow().settings_nav.feed();
     shell.borrow_mut().feed.set("/settings", feed);
     // #EDE-359: the open holder module's page is followed (none: dropped).

@@ -223,16 +223,28 @@ fn item_of(manifest: &store::Manifest, state: &str) -> ModelItem {
         bytes: manifest.bytes,
         state: state.into(),
         needs: Some(Needs { vram_mb: None, ram_mb: Some(manifest.ram_mb()) }),
-        sha256: Some(manifest.sha256.clone()),
+        // A base comes from its pin, never from another device.
+        sha256: base::find(&manifest.id).is_none().then(|| manifest.sha256.clone()),
         ..Default::default()
     }
+}
+
+/// The installed models a person sees ([`base::offered`]).
+fn listed(data_dir: &Path) -> Vec<store::Manifest> {
+    store::list(data_dir).into_iter().filter(|model| base::offered(data_dir, &model.id)).collect()
+}
+
+/// Whether this computer has a local model to show, here or to download:
+/// arcOS lists its Local AI page only then.
+pub fn offered(data_dir: &Path) -> bool {
+    !listed(data_dir).is_empty() || (runtime::supported() && base::BASES.iter().any(|base| base::offered(data_dir, base.id)))
 }
 
 /// The `ui` items + `runtime.genui` of this machine's report. Also keeps
 /// the runtime in step: downloaded once a model is installed, dropped when
 /// none is left.
 pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
-    let installed = store::list(data_dir);
+    let installed = listed(data_dir);
     let active = active();
     let mut items: Vec<ModelItem> = installed
         .iter()
@@ -252,7 +264,7 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     }
     // #AOS-4: the base models a person can download, after what is here.
     for base in base::BASES {
-        if items.iter().any(|item| item.id == base.id) {
+        if !base::offered(data_dir, base.id) || items.iter().any(|item| item.id == base.id) {
             continue;
         }
         let manifest = base.manifest();
@@ -307,7 +319,7 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
 /// genui-model.json availability: (the installed `ui` ids, localRuntime,
 /// ramMb).
 pub fn availability(data_dir: &Path) -> (Vec<String>, bool, Option<u64>) {
-    let installed = store::list(data_dir).into_iter().map(|m| m.id).collect();
+    let installed = listed(data_dir).into_iter().map(|m| m.id).collect();
     (installed, runtime::is_ready(data_dir), ram_mb())
 }
 
@@ -445,8 +457,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("genui-local-report-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
-        // Nothing installed: the runtime and the base models to download (#AOS-4).
-        assert!(report_items(&data).iter().all(|item| item.kind == "runtime" || (item.state == "absent" && crate::base::find(&item.id).is_some())));
+        assert!(report_items(&data).iter().all(|item| item.kind == "runtime"));
         let source = data.join("in.gguf");
         std::fs::write(&source, b"GGUFweights").unwrap();
         store::import(&data, &source, &store::ImportSpec { id: "r6-2b".into(), name: "Express 2B".into(), ..Default::default() }, |_| {}).unwrap();
@@ -463,6 +474,36 @@ mod tests {
         }
         set_genui_model(None);
         set_runtime_live(RuntimeLive::Idle);
+    }
+
+    /// #AOS-4: a base model is there only with our adapter for it.
+    #[test]
+    fn a_base_is_listed_only_with_its_adapter() {
+        let data = std::env::temp_dir().join(format!("genui-local-offered-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data).unwrap();
+        let ui = |data: &Path| report_items(data).into_iter().filter(|item| item.kind == "ui").map(|item| (item.id, item.state, item.sha256)).collect::<Vec<_>>();
+        let model = data.join("in.gguf");
+        std::fs::write(&model, b"GGUFweights").unwrap();
+        let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
+        store::import(&data, &model, &spec, |_| {}).unwrap();
+        assert_eq!((ui(&data), offered(&data), availability(&data).0), (vec![], false, vec![]), "the base alone is not shown");
+        store::remove(&data, "qwen3.5-4b").unwrap();
+        assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());
+
+        let adapter = data.join("adapter.gguf");
+        std::fs::write(&adapter, [b"GGUF\x03\0\0\0general.type\x08\0\0\0\x07\0\0\0\0\0\0\0adapter".as_slice(), b"ours"].concat()).unwrap();
+        store::import_adapter(&data, &adapter, "qwen3.5-4b").unwrap();
+        let waits = if runtime::supported() { vec![("qwen3.5-4b".to_string(), "absent".to_string(), None)] } else { vec![] };
+        assert_eq!((ui(&data), offered(&data)), (waits.clone(), runtime::supported()), "the adapter came first: its Download");
+        // Never a network fetch in a unit test.
+        set_runtime_live(RuntimeLive::Failed("Offline.".into()));
+        store::import(&data, &model, &spec, |_| {}).unwrap();
+        assert_eq!(ui(&data), [("qwen3.5-4b".to_string(), "installed".to_string(), None)], "no other device pulls it from here");
+        assert_eq!((crate::weights::list(&data), availability(&data).0), (vec![("qwen3.5-4b".to_string(), true)], vec!["qwen3.5-4b".to_string()]));
+        store::remove(&data, "qwen3.5-4b").unwrap();
+        assert_eq!(ui(&data), waits, "the adapter stays, the Download is back");
+        set_runtime_live(RuntimeLive::Idle);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

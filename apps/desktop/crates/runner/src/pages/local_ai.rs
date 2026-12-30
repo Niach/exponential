@@ -1,6 +1,7 @@
 //! #AOS-4: `settings:local-ai`, the models that run on this computer: the
-//! plain base models a person can download (genui-local `base`) and the ones
-//! imported here. The rows are the Models block's (device-models.json, drawn
+//! base models a person can download while our adapter for them is here
+//! (genui-local `base`) and the ones imported here. With neither, arcOS does
+//! not list the page. The rows are the Models block's (device-models.json, drawn
 //! by [`domain::device_models::row_node`]); works with no account. Which job a
 //! model does is the Models page's, so a row offers only Download, Retry
 //! and Remove here.
@@ -127,18 +128,25 @@ mod tests {
         dir
     }
 
-    /// Nothing starts by itself: both models wait for their Download.
+    /// Nothing starts by itself: a model waits for its Download, and is
+    /// there only with our adapter for it.
     #[test]
-    fn a_fresh_computer_offers_both_downloads_with_their_real_size() {
+    fn a_computer_with_the_adapters_offers_the_downloads_with_their_real_size() {
         if !genui_local::runtime::supported() {
             return;
         }
         let dir = temp();
+        assert!(LocalAi::new(&dir).rows().is_empty());
+        for base in genui_local::base::BASES {
+            let model = genui_local::store::model_dir(&dir, base.id).unwrap();
+            std::fs::create_dir_all(&model).unwrap();
+            std::fs::write(model.join(genui_local::weights::ADAPTER_FILE), b"GGUFadapter").unwrap();
+        }
         let rows = LocalAi::new(&dir).rows();
         let seen: Vec<_> = rows.iter().map(|row| (row.title.as_str(), row.button.as_ref().map(|b| b.action.as_str()))).collect();
         assert_eq!(seen, [("Qwen3.5 4B", Some("download")), ("Qwen3.5 2B", Some("download"))]);
         assert!(rows[0].subtitle.contains("2.7 GB") && rows[1].subtitle.contains("1.3 GB"), "{rows:?}");
-        assert!(!genui_local::store::ui_dir(&dir).exists());
+        assert!(genui_local::store::list(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

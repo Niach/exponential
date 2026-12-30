@@ -37,6 +37,8 @@ eengine-runner = { path = "../eengine-runner", default-features = false }
 emcp = { path = "../emcp" }
 # #EDE-56: Local desktops (elocal), the accounts (api) and their teams (sync, no gpui).
 api = { path = "../api" }
+# #AOS-4: whether this computer has a local model to show (Local AI).
+genui-local = { path = "../genui-local" }
 # #VAPP-273: a connected team's rows (apps, app_records, team_members) as the IDE types them.
 domain = { path = "../domain" }
 # #AOS-3: which agents have a login here (the Ask widget's name).

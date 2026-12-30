@@ -4,6 +4,10 @@
 //! Hugging Face repository. Only a person's Download starts one, never the
 //! app. Nothing of ours is here: our adapter has no address.
 //!
+//! A base alone does not draw interfaces well enough (measured 2026-12-30),
+//! so one is offered only while our adapter for it is on this computer
+//! ([`offered`]).
+//!
 //! The app and the background service share the models dir, so a download
 //! holds its directory's lock ([`artifact::LOCK_FILE`]) and either process
 //! reads the other's progress off the partial file.
@@ -55,6 +59,12 @@ pub const BASES: &[Base] = &[
 
 pub fn find(id: &str) -> Option<&'static Base> {
     BASES.iter().find(|base| base.id == id)
+}
+
+/// Whether `id` is listed here: a base only with our adapter for it, any
+/// other model always.
+pub fn offered(data_dir: &Path, id: &str) -> bool {
+    find(id).is_none() || crate::weights::has_adapter(data_dir, id)
 }
 
 /// Where a base stands when it is not installed.
