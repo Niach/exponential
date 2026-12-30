@@ -1874,8 +1874,8 @@
         "file": "shots/ci-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33944,
-        "sha256": "ff447a58b281dac87e0b223a10c5d5f596bbfaf8de860708b39e47f8ee6979bc"
+        "bytes": 41050,
+        "sha256": "e804d5ea56c2c95c0e70b7d7b00386355df46448c980ec2c5ea21960c86d43b1"
       },
       "web": {
         "file": "shots/ci-run/web.webp",
