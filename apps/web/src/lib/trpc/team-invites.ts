@@ -7,7 +7,8 @@ import {
   teams,
   users,
 } from "@/db/schema"
-import { and, asc, count, eq, gt, isNull, ne, sql } from "drizzle-orm"
+import { verifications } from "@/db/auth-schema"
+import { and, asc, count, eq, gt, isNull, like, ne, sql } from "drizzle-orm"
 import { randomBytes } from "crypto"
 import { TRPCError } from "@trpc/server"
 import { db } from "@/db/connection"
@@ -183,6 +184,8 @@ export const teamInvitesRouter = router({
               )
               .where(eq(users.id, input.placeholderUserId))
               .limit(1)
+              // Signing in as them comes before or after.
+              .for(`update`, { of: users })
             if (!target) {
               throw new TRPCError({
                 code: `NOT_FOUND`,
@@ -196,6 +199,19 @@ export const teamInvitesRouter = router({
               })
             }
             if (email !== normalizeInviteEmail(target.email)) {
+              const [signedIn] = await tx
+                .select({ id: users.id })
+                .from(users)
+                .where(
+                  and(
+                    eq(users.id, target.id),
+                    sql`(EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = users.id) OR EXISTS (SELECT 1 FROM auth_sessions s WHERE s.user_id = users.id))`
+                  )
+                )
+                .limit(1)
+              if (signedIn) {
+                throw new TRPCError({ code: `BAD_REQUEST`, message: `That member has already joined.` })
+              }
               // `users.email` is global, and the claim is by address: an
               // owner may only re-address a placeholder that belongs to THIS
               // team alone. One seated elsewhere too would otherwise be
@@ -228,6 +244,10 @@ export const teamInvitesRouter = router({
                   message: `${email} already belongs to another account.`,
                 })
               }
+              // A link mailed to the address before ends with it.
+              await tx
+                .delete(verifications)
+                .where(and(eq(verifications.value, target.id), like(verifications.identifier, `reset-password:%`)))
             }
             const identity = resolvePlaceholderIdentity({
               email,

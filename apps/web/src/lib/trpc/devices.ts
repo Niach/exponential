@@ -2963,6 +2963,7 @@ export const devicesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       assertOutsideSpace()
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot remove a device`)
       const { txid, ending, label, spaces } = await ctx.db.transaction(async (tx) => {
         const id = await generateTxId(tx)
         await lockRemovals(tx, userId)

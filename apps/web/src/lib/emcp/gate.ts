@@ -41,6 +41,7 @@ import {
   FULL_ACCESS,
   resolveMcpAccessForGrant,
   resolveMcpTokenAccess,
+  withinMemberTeams,
   type McpAccess,
 } from "@/lib/emcp/scope"
 import {
@@ -175,7 +176,7 @@ async function resolveCredential(
     return {
       userId,
       clientId: null,
-      access: await resolveMcpAccessForGrant(grant, keyKind === `agent` ? `agent` : `apiKey`),
+      access: await withinMemberTeams(await resolveMcpAccessForGrant(grant, keyKind === `agent` ? `agent` : `apiKey`), userId),
       key: { id: session.session?.id ?? null, kind: keyKind ?? null, scope: keyScope },
     }
   }
@@ -252,7 +253,15 @@ function unauthorized(request: Request): Response {
 /** #EXP-2028: the refusal of a session-bound key's request that names
  *  another session, or whose session no longer resolves as the caller's. */
 export const BOUND_KEY_MISMATCH_MESSAGE = `This key speaks for one session only: the request named another one.`
-export const BOUND_KEY_UNKNOWN_MESSAGE = `This key's session no longer exists or is no longer yours.`
+export const BOUND_KEY_UNKNOWN_MESSAGE = `This key's session has ended, no longer exists or is no longer yours.`
+
+/** How long a session's key outlives its end: the agent's last calls. */
+const ENDED_KEY_GRACE_MS = 2 * 60_000
+
+async function endedAWhileAgo(sessionId: string): Promise<boolean> {
+  const [row] = await db.select({ status: sessions.status, endedAt: sessions.endedAt }).from(sessions).where(eq(sessions.id, sessionId)).limit(1)
+  return row?.status === `ended` && row.endedAt !== null && Date.now() - row.endedAt.getTime() > ENDED_KEY_GRACE_MS
+}
 
 /** The same request, carrying `X-Exp-Session-Id: sessionId` (what every
  *  tool and tRPC procedure behind the gate reads). */
@@ -308,7 +317,7 @@ export async function authenticateMcpRequest(
   let request = incoming
   if (keySessionId) {
     const bound = await actingSessionForRequest(incoming, user.id, keySessionId)
-    const verdict = actingSession({ keySessionId, headerSessionId, resolves: bound !== null })
+    const verdict = actingSession({ keySessionId, headerSessionId, resolves: bound !== null && !(await endedAWhileAgo(keySessionId)) })
     if (`refused` in verdict) {
       const message = verdict.refused === `mismatch` ? BOUND_KEY_MISMATCH_MESSAGE : BOUND_KEY_UNKNOWN_MESSAGE
       return { response: jsonResponse(403, { error: message }) }

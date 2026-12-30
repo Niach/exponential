@@ -42,6 +42,7 @@ import { androidPasskeyOrigins, parseFingerprints } from "@/lib/app-links"
 import { logSignInEvent } from "./sign-in-log"
 import { startOf, withAccessEnds } from "./access-ends"
 import { stepUpPlugin } from "./step-up"
+import { resetLinkStands } from "./reset-link"
 import {
   recordEmailDelivery,
   sendEmailChangeCodeEmail,
@@ -229,7 +230,8 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: async ({ user }) => endAccessNow(db, user.id),
-    sendResetPassword: async ({ user, url }) => {
+    sendResetPassword: async ({ user, url, token }) => {
+      if (!(await resetLinkStands(user, token))) return
       const result = await sendPasswordResetEmail({ to: user.email, url })
       await recordEmailDelivery({
         userId: user.id,
