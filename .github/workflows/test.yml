@@ -374,10 +374,11 @@ jobs:
         # floating zed git deps).
         run: cargo check --workspace --locked
       # #ARC-88: the switch that loses packets is for enet-path-tests only.
+      # Off-by-default features count too: a release build could turn one on.
       - name: No fault injection in what ships
         working-directory: apps/desktop
         run: |
-          tree=$(cargo tree --workspace --locked --target all -e features,no-dev)
+          tree=$(cargo tree --workspace --all-features --locked --target all -e no-dev -f '{p} {f}')
           grep -q 'iroh v' <<<"$tree"
           if grep 'fault-injection' <<<"$tree"; then
             echo "::error::iroh's fault-injection feature is on outside the tests"
