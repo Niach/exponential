@@ -115,7 +115,8 @@ fun DesignSystemsSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = DesignSystemPages.Copy.TITLE,
+                title = com.exponential.app.ui.components.settingsPageTitle(DesignSystemPages.Copy.TITLE),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(DesignSystemPages.Copy.TITLE),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

@@ -111,7 +111,17 @@ class SettingsDialogTest {
                 device = case.str("device"),
                 deviceName = case.str("deviceName"),
             )
-            assertEquals(case.str("name"), SettingsDialog.Head(expected.str("title")!!, expected.str("description")!!), head)
+            assertEquals(
+                case.str("name"),
+                SettingsDialog.Head(
+                    title = expected.str("title")!!,
+                    description = expected.str("description")!!,
+                    scope = expected.str("scope"),
+                    icon = expected.str("icon"),
+                    heading = expected.str("heading")!!,
+                ),
+                head,
+            )
         }
     }
 

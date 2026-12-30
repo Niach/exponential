@@ -390,7 +390,8 @@ fun AgentsSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = AgentSettings.Copy.TITLE,
+                title = com.exponential.app.ui.components.settingsPageTitle(AgentSettings.Copy.TITLE),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(AgentSettings.Copy.TITLE),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

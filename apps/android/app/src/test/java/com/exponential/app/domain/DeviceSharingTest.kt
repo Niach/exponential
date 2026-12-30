@@ -49,8 +49,7 @@ class DeviceSharingTest {
         assertEquals(copy.str("noTeams"), c.NO_TEAMS)
         assertEquals(copy.str("none"), c.NONE)
         assertEquals(copy.str("all"), c.ALL)
-        assertEquals(copy.str("count"), c.COUNT)
-        assertEquals(setOf("section", "sessions", "ci", "assistants", "noTeams", "none", "all", "count"), copy.keys)
+        assertEquals(setOf("section", "sessions", "ci", "assistants", "noTeams", "none", "all"), copy.keys)
         val ids = fixture["testIds"]!!.jsonObject
         assertEquals(ids.str("section"), DeviceSharing.TestIds.SECTION)
         for (row in DeviceSharing.Row.entries) assertEquals(ids.str(row.wire), DeviceSharing.TestIds.row(row))
@@ -128,6 +127,13 @@ class DeviceSharingTest {
     fun labelCases() {
         for (case in cases("labelCases")) {
             assertEquals(case.str("name"), case.str("expect"), DeviceSharing.label(teams, case.input().strings("teamIds")))
+        }
+    }
+
+    @Test
+    fun namesCases() {
+        for (case in cases("namesCases")) {
+            assertEquals(case.str("name"), case.str("expect"), DeviceSharing.names(case.strings("names")))
         }
     }
 

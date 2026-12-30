@@ -79,7 +79,8 @@ private fun SkillsPageScaffold(title: String, onBack: () -> Unit, testTag: Strin
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = title,
+                title = com.exponential.app.ui.components.settingsPageTitle(title),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(title),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

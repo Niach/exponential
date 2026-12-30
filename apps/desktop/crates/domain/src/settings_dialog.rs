@@ -106,16 +106,53 @@ pub fn groups(viewer: &Viewer<'_>) -> Vec<Group> {
     out
 }
 
-/// A page's head: (title, muted description), `{team}` / `{device}` filled;
-/// a remote device's page = its name over `devices.description`.
-pub fn page_head(id: &str, team: Option<&str>, device: Option<&str>, device_name: Option<&str>) -> (String, String) {
-    if device_page_device(id).is_some() {
-        let name = device_name.unwrap_or_default();
-        return (name.to_string(), tables::DEVICE_DESCRIPTION.replace("{device}", name));
+/// A page's head (`headCases`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Head {
+    pub title: String,
+    /// The muted line (personal pages and About), else empty.
+    pub description: String,
+    /// The team or device the page changes; None = none, or not synced yet.
+    pub scope: Option<String>,
+    /// The scope's icon concept; a remote device's page: the device's.
+    pub icon: Option<&'static str>,
+    /// The whole head as one line.
+    pub heading: String,
+}
+
+/// `text` in at most `max` characters, a longer one clipped with `…`.
+pub fn clip_text(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
     }
-    let Some(page) = page(id) else { return (String::new(), String::new()) };
-    let description = page.description.replace("{team}", team.unwrap_or_default()).replace("{device}", device.unwrap_or_default());
-    (page.label.to_string(), description)
+    let kept: String = text.chars().take(max - 1).collect();
+    format!("{}…", kept.trim_end())
+}
+
+/// A page's head: whose setting it is, then its label.
+pub fn page_head(id: &str, team: Option<&str>, device: Option<&str>, device_name: Option<&str>) -> Head {
+    use tables::head as spec;
+    if device_page_device(id).is_some() {
+        let name = device_name.unwrap_or_default().to_string();
+        return Head { title: name.clone(), icon: Some(spec::DEVICE_ICON), heading: name, ..Head::default() };
+    }
+    let Some(page) = page(id) else { return Head::default() };
+    let title = page.label.to_string();
+    let scope = match page.scope {
+        Some("team") => team.map(|name| (name, spec::TEAM_ICON)),
+        Some("device") => device.map(|name| (name, spec::DEVICE_ICON)),
+        _ => None,
+    };
+    match scope.filter(|(name, _)| !name.is_empty()) {
+        Some((name, icon)) => Head {
+            heading: format!("{} {} {title}", clip_text(name, spec::SCOPE_MAX), spec::SEPARATOR),
+            title,
+            description: String::new(),
+            scope: Some(name.to_string()),
+            icon: Some(icon),
+        },
+        None => Head { heading: title.clone(), title, description: page.description.to_string(), ..Head::default() },
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -428,9 +465,10 @@ mod tests {
     fn settings_dialog_replays_head_cases() {
         let fixture = fixture();
         for case in fixture["headCases"].as_array().unwrap() {
-            let (title, description) =
+            let head =
                 page_head(case["page"].as_str().unwrap(), s(&case["team"]), s(&case["device"]), s(&case["deviceName"]));
-            assert_eq!(serde_json::json!({ "title": title, "description": description }), case["expected"], "{}", case["name"]);
+            let got = serde_json::json!({ "title": head.title, "description": head.description, "scope": head.scope, "icon": head.icon, "heading": head.heading });
+            assert_eq!(got, case["expected"], "{}", case["name"]);
         }
         assert_eq!(search_head(" digest ", 3, 2), ("Results for “digest”".to_string(), "3 settings on 2 pages".to_string()));
         assert_eq!(search_head("x", 1, 1).1, "1 setting on 1 page");

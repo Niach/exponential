@@ -385,7 +385,6 @@ export function TeamGeneralSection({ team }: { team: Team }) {
   return (
     <div className="space-y-5">
       <div>
-        <GlassSectionHeader label="General" />
         {/* EXP-818: the Linear settings row — label left, value right, and
             it SAVES ITSELF on blur and on Enter (the device editor's Name row,
             the IDE's team_general.rs twin). No Save button. */}

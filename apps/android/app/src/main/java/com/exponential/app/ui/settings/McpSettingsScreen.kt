@@ -104,7 +104,8 @@ private fun McpPageScaffold(title: String, onBack: () -> Unit, testTag: String, 
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = title,
+                title = com.exponential.app.ui.components.settingsPageTitle(title),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(title),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

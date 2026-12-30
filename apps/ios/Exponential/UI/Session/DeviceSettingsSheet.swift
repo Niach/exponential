@@ -216,8 +216,8 @@ struct DeviceSettingsSheet: View {
                 AppBackground()
                 form(device)
             }
-            .settingsPageHead(SettingsDialog.pageHead(SettingsDialog.devicePageId(deviceId), deviceName: deviceName(device)).description)
-            .pageHeader(deviceName(device), pushed: true)
+            // #EXP-2998: the device's own icon and name (settings-nav.json `dialog` HEAD).
+            .pageHeader(deviceName(device), pushed: true, glyph: .icon(DeviceIconDisplay.iconName(for: device), color: "#ffffff"))
         } else {
             // EXP-686: the static sheet title — the machine's name is already
             // the first field below it.
