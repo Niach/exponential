@@ -275,11 +275,12 @@ struct PageHeaderDetailTitle: View {
     static let customWidth: CGFloat = 240
 
     /// #EXP-2998: what a page of `page` points leaves beside THE round back:
-    /// the bar's margins (20 pt on the widest phones), the circle, its gap
-    /// and 8 pt of air. An item the bar can't place whole goes into the
-    /// system's overflow menu, the back button with it.
+    /// the bar's margins (16 pt, 20 on the widest phones), the 12 pt it keeps
+    /// free after a leading item (measured, iOS 27), the circle and its gap.
+    /// An item the bar can't place whole goes into the system's overflow
+    /// menu, the back button with it.
     static func plainMaxWidth(page: CGFloat?) -> CGFloat? {
-        page.map { max(0, $0 - 2 * 20 - CGFloat(HeaderActions.circle + HeaderActions.gap) - 8) }
+        page.map { max(0, $0 - 2 * 20 - 12 - CGFloat(HeaderActions.circle + HeaderActions.gap)) }
     }
 
     var body: some View {
