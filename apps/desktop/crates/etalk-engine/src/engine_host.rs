@@ -248,12 +248,20 @@ pub(crate) fn run(data_dir: PathBuf) -> ! {
 struct Recognizer<R = Engines> {
     engines: R,
     made_do: bool,
+    since: Instant,
 }
+
+/// How long the processor listens before the card gets another try: one that
+/// fails although it has room costs a load only this often.
+const CARD_AGAIN: Duration = Duration::from_secs(60);
 
 /// What [`recognize`] needs of [`Engines`].
 trait Recognizes: crate::listen::Transcriber + Sized {
+    /// On the card if that works, else (or with `cpu`) on the processor.
     fn load(data_dir: &Path, cpu: bool) -> Result<Self, String>;
     fn on_card(&self) -> bool;
+    /// Whether the computer has a card it could be on.
+    fn has_card(&self) -> bool;
 }
 
 impl Recognizes for Engines {
@@ -264,21 +272,31 @@ impl Recognizes for Engines {
     fn on_card(&self) -> bool {
         self.device() != Device::Cpu
     }
+
+    fn has_card(&self) -> bool {
+        Engines::has_card(self)
+    }
 }
 
 /// The recognizer, loaded when it isn't: on the processor when `short` says
 /// what the card has too little room for, or when it fails there.
 fn recognizer<'a, R: Recognizes>(there: &'a mut Option<Recognizer<R>>, data_dir: &Path, short: impl FnOnce() -> Result<(), String>) -> Result<&'a mut Recognizer<R>, String> {
     if there.is_none() {
-        let loaded = short().and_then(|()| R::load(data_dir, false));
-        let made_do = loaded.is_err();
-        let engines = loaded.or_else(|why| {
+        let engines = short().and_then(|()| R::load(data_dir, false)).or_else(|why| {
             eprintln!("listening on the processor: {why}");
             R::load(data_dir, true)
         })?;
-        *there = Some(Recognizer { engines, made_do });
+        let made_do = !engines.on_card() && engines.has_card();
+        *there = Some(Recognizer { engines, made_do, since: Instant::now() });
     }
     Ok(there.as_mut().expect("loaded above"))
+}
+
+/// Off the processor when it only made do and the card has room again.
+fn back_to_card<R>(there: &mut Option<Recognizer<R>>, now: Instant, room: impl FnOnce() -> bool) {
+    if there.as_ref().is_some_and(|there| there.made_do && now.duration_since(there.since) >= CARD_AGAIN) && room() {
+        *there = None;
+    }
 }
 
 /// What was said. The card may run out of memory over it: then the processor
@@ -407,10 +425,7 @@ impl Models for Loads {
             Ask::Fetch => Engines::download(&self.data_dir, |received, total| say(Answer::Progress { received, total })).map_or_else(failed, |()| Answer::Done),
             Ask::Hear => {
                 let mut there = lock(&self.recognizer);
-                // There is room again: off the processor.
-                if there.as_ref().is_some_and(|there| there.made_do) && crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok() {
-                    *there = None;
-                }
+                back_to_card(&mut there, Instant::now(), || crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok());
                 recognizer(&mut there, &self.data_dir, recognizer_fits).map(|on| on.engines.partials()).map_or_else(failed, |partials| Answer::Hears { partials })
             }
             Ask::Transcribe { pcm, language } => match decode(&pcm) {
@@ -689,6 +704,7 @@ mod tests {
     /// A recognizer whose card runs out of memory over a long sound.
     struct Hears {
         cpu: bool,
+        card: bool,
     }
 
     impl crate::listen::Transcriber for Hears {
@@ -703,11 +719,16 @@ mod tests {
 
     impl Recognizes for Hears {
         fn load(data_dir: &Path, cpu: bool) -> Result<Self, String> {
-            if cpu || data_dir != Path::new("full") { Ok(Hears { cpu }) } else { Err("out of memory".into()) }
+            // Like the real one: a card that fails is no error.
+            Ok(Hears { cpu: cpu || data_dir != Path::new(""), card: data_dir != Path::new("none") })
         }
 
         fn on_card(&self) -> bool {
             !self.cpu
+        }
+
+        fn has_card(&self) -> bool {
+            self.card
         }
     }
 
@@ -723,9 +744,22 @@ mod tests {
         assert_eq!(hear("", Ok(()), 5), ("card 5".into(), false));
         assert_eq!(hear("", Ok(()), 50), ("processor 50".into(), true));
         assert_eq!(hear("", Ok(()), 5), ("processor 5".into(), true));
-        // It doesn't even load there.
+        // It doesn't even load there: another try later, once there is room.
         let mut there = None::<Recognizer<Hears>>;
         assert_eq!(recognize(&mut there, Path::new("full"), || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        let loaded = there.as_ref().unwrap().since;
+        back_to_card(&mut there, loaded + CARD_AGAIN / 2, || true);
+        back_to_card(&mut there, loaded + CARD_AGAIN, || false);
+        assert!(there.is_some());
+        back_to_card(&mut there, loaded + CARD_AGAIN, || true);
+        assert!(there.is_none());
+        assert_eq!(recognize(&mut there, Path::new(""), || Ok(()), &[0.0; 5], "en"), Ok("card 5".into()));
+        // No card at all: it stays where it is.
+        let mut there = None::<Recognizer<Hears>>;
+        assert_eq!(recognize(&mut there, Path::new("none"), || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        let loaded = there.as_ref().unwrap().since;
+        back_to_card(&mut there, loaded + CARD_AGAIN, || true);
+        assert!(there.is_some());
         let mut there = None::<Recognizer<Hears>>;
         assert_eq!(recognize(&mut there, Path::new(""), || Err("a game".into()), &[0.0; 5], "en"), Ok("processor 5".into()));
         assert!(there.unwrap().made_do);

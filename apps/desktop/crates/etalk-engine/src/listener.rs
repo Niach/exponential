@@ -124,7 +124,12 @@ pub struct Engines {
 /// is not an integrated one. Measured on an Intel UHD 770 (2026-12-22): a
 /// 9.1 s clip cost 6.6 s of compute with its partials, on the CPU 1.1 s.
 fn transcribes_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
-    gpu.free_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
+    gpu.free_bytes >= MIN_GPU_BYTES && could_transcribe_on(gpu, linux)
+}
+
+/// The same with nothing else on the card.
+fn could_transcribe_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
+    gpu.total_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
 }
 
 impl Engines {
@@ -186,6 +191,12 @@ impl Engines {
 
     pub fn device(&self) -> Device {
         self.device
+    }
+
+    /// Whether this computer has a card for the transcriber, however full.
+    pub(crate) fn has_card(&self) -> bool {
+        self.runtime.build() == Build::Gpu
+            && self.runtime.gpus().iter().any(|gpu| could_transcribe_on(gpu, cfg!(target_os = "linux")))
     }
 
     /// A fresh VAD stream (its recurrent state starts clean per Listen).
