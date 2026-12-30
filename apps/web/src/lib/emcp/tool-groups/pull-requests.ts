@@ -1,7 +1,7 @@
 // #EXP-2407: Pull requests: open, merge, close, retarget, update, unlink,
 // files. Moved verbatim out of tools.ts's registerExponentialTools, which
 // composes the groups in registration order.
-import { mergeNowQueuedText } from "@exp/domain-contract/merge-train"
+import { approvalAskText, mergeNowQueuedText } from "@exp/domain-contract/merge-train"
 import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
 import { z } from "zod"
 import { and, eq, inArray, isNull } from "drizzle-orm"
@@ -204,7 +204,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_merge`,
     {
-      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. It lands as a squash unless the base's .exponential/merge-train.json says otherwise: {"merge": [{"base": "main", "method": "merge"}]} = a merge commit. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. It lands as a squash unless the base's .exponential/merge-train.json says otherwise: {"merge": [{"base": "main", "method": "merge"}]} = a merge commit. Where the team merges after approval, only a person approves, in the app: the reply says so (needsApproval), never retry. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         ...prSelector,
@@ -233,8 +233,12 @@ export function registerPullRequestTools(scope: ToolScope) {
           const note = mergeNowQueuedText(pr.number, now.red, mergeQueue?.behind ?? [], now.tested)
           return ok({ ...prRef(pr), merged: false, queued: true, mergeNow: true, note, mergeQueue, checks })
         }
-        await train.queuePullRequest(pr.id, { stack: stack === true })
+        const asks = await train.queuePullRequest(pr.id, { stack: stack === true })
         await train.runRepository(pr.repositoryId)
+        // #EXP-3000: only a person approves.
+        if (asks.length > 0) {
+          return ok({ ...prRef(pr), merged: false, queued: false, needsApproval: asks, note: approvalAskText(asks), mergeQueue: await train.queueReport(pr.id), checks })
+        }
         return ok({ ...prRef(pr), merged: false, queued: true, mergeQueue: await train.queueReport(pr.id), checks })
       } catch (e) {
         return err(e)
