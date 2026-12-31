@@ -1,5 +1,5 @@
 {
-  "$comment": "#AOS-4 ONE MODEL PER JOB, the spec ×4 (TS reference `src/model-jobs.ts`; every mirror replays the case lists). It replaces `launch_defaults.computerUseModel`, `genuiModel`, `genuiFallback` and arcd's `genui.json`. SETTING {interface?, computerUse?, fallback?}, each a PICK: {kind: off} | {kind: local, id (`locals`)} | {kind: account, agent, email?, model (`models`)}. A job without a pick reads as its `preset`; Off is stored as {kind: off}. An account = agent + email (trimmed, case-insensitive); no email = any signed-in login of that agent (a login that has none, or a value from before #AOS-4). `jobs[]`: off = Off is offered; local = which local models it takes (none | base = the plain model | adapter = the plain model with our adapter, offered only where the adapter is); account false = the login can't be chosen (Computer use is a subagent of the session, on the session's own login): each model once, no email stored or shown; fallsBack = the Emergency fallback is tried after it. Interface = what `generate_ui` draws with (genui-model.json `tool`); the fallback is a job of its own, tied to no tool. STORAGE: one server-only row per person (`user_model_jobs`), read with `modelJobs.get`, written with `modelJobs.update` {jobs: only the changed ones, expectedUpdatedAt?}, and on every heartbeat as `modelJobs` {jobs, updatedAt} (null = no row; the key missing = an older server). A computer keeps its copy in its data dir and reads only that, so it works with no account. A client's save sends no `expectedUpdatedAt`. A computer's push always does (the stamp it last took over, null = there was none); a stamp that moved = `conflict` and the server's copy wins. A push with no pick in it creates no row. A computer uses its OWNER's setting for every session it runs; a second Exponential account on it is a backend with a data dir, a copy and a row of its own. CLAMP (`clampCases`; server + every reader): an unknown job, kind, model or local id is dropped, never an error; a retired model reads as its successor (contract.json `codingModel.retired`). VIEW (`viewCases`) = one row per job, in order: {job, title, subtitle, icon, value, options [{key, label, description, pick}]}: Off, the local models, then every model of every signed-in login; description = the email, or for a local model copy.local.here on the computer itself, .elsewhere on another client, .absent when no computer holds it (it can still be picked). A stored pick nothing offers now stays the last option. CHAIN (`chainCases`) = what a job runs on, on this computer: {on, chain, skipped [{pick, reason}]}: the pick, then the fallback when it fallsBack, usable ones only: noLogin (that account isn't signed in here), notDownloaded, noAdapter, noRuntime; repeats left out (the plain model and the one with the adapter are two). LOW RAM: below `localLowRam.belowRamMb` (total RAM in MiB, null = unknown) `insteadOf` runs as `model` when that one is usable. BEFORE #AOS-4 (`legacyCases`): a computer converts its old values once, only when it holds no copy yet; a value that equals the old default (`legacy.model`) is no choice, so an untouched computer converts to {} and creates no row. A fallback goes along with a chosen interface model. An imported `local:<id>` becomes the 2B when it ends in one of `legacy.smallLocal`, else the 4B.",
+  "$comment": "#AOS-4 ONE MODEL PER JOB, the spec ×4 (TS reference `src/model-jobs.ts`; every mirror replays the case lists). It replaces `launch_defaults.computerUseModel`, `genuiModel`, `genuiFallback` and arcd's `genui.json`. SETTING {interface?, computerUse?, fallback?}, each a PICK: {kind: off} | {kind: local, id (`locals`)} | {kind: account, agent, email?, model (`models`)}. A job without a pick reads as its `preset`; Off is stored as {kind: off}. An account = agent + email (trimmed, case-insensitive); no email = any signed-in login of that agent (a login that has none, or a value from before #AOS-4). `jobs[]`: off = Off is offered; local = it takes the local models of `locals`, which always run with our adapter, never without; account false = the login can't be chosen (Computer use is a subagent of the session, on the session's own login): each model once, no email stored or shown; fallsBack = the Emergency fallback is tried after it; whenLocal = the job is there only once a local model is listed or a pick is stored for it: no row and never tried before that. LOCALS, in both contexts = [{id, installed}]: a model is listed only where its adapter is (on this computer; on a client: any computer's report lists it), installed = the model is there too. Interface = what `generate_ui` draws with (genui-model.json `tool`); the fallback is a job of its own, tied to no tool. STORAGE: one server-only row per person (`user_model_jobs`), read with `modelJobs.get`, written with `modelJobs.update` {jobs: only the changed ones, expectedUpdatedAt?}, and on every heartbeat as `modelJobs` {jobs, updatedAt} (null = no row; the key missing = an older server). A computer keeps its copy in its data dir and reads only that, so it works with no account. A client's save sends no `expectedUpdatedAt`. A computer's push always does (the stamp it last took over, null = there was none); a stamp that moved = `conflict` and the server's copy wins, except that a pick made here for a job the server has none for is pushed again. A push with no pick in it creates no row. A computer uses its OWNER's setting for every session it runs; a second Exponential account on it is a backend with a data dir, a copy and a row of its own. CLAMP (`clampCases`; server + every reader): an unknown job, kind, model or local id is dropped, never an error; a retired model reads as its successor (contract.json `codingModel.retired`). VIEW (`viewCases`) = one row per job that is there, in order: {job, title, subtitle, icon, value, options [{key, label, description, pick}]}: Off, the listed local models, then every model of every signed-in login; description = the email, or for a local model copy.local.here on the computer itself, .elsewhere on another client, .absent when it isn't installed (it can still be picked). A stored pick nothing offers now stays the last option. CHAIN (`chainCases`) = what a job runs on, on this computer: {on, chain, skipped [{pick, reason}]}: the pick, then the fallback when it fallsBack, usable ones only: noLogin (that account isn't signed in here), noAdapter (not listed), notDownloaded, noRuntime; repeats left out. LOW RAM: below `localLowRam.belowRamMb` (total RAM in MiB, null = unknown) `insteadOf` runs as `model` when that one is installed. BEFORE #AOS-4 (`legacyCases`): a computer converts each old file once (settings.json; the ARC's genui.json) and only in its main folder, never in a second account's, which began as a copy of it; what it finds fills the jobs that have no pick yet. A value that equals the old default (`legacy.model`) is no choice, so an untouched desktop app or CLI converts to {} and creates no row. The default fallback goes along only with a local interface model that is taken over; any other fallback is a choice and always kept. An ARC whose genui.json was never written did draw: where our adapter for a model of `locals` is on it, it converts `local` and then `legacy.model`; without one, `legacy.model` alone, on the login it draws with. An imported `local:<id>` becomes the 2B when it ends in one of `legacy.smallLocal`, else the 4B.",
   "jobs": [
     {
       "job": "interface",
@@ -7,9 +7,10 @@
       "subtitle": null,
       "icon": "layout-grid",
       "off": true,
-      "local": "adapter",
+      "local": true,
       "account": true,
       "fallsBack": true,
+      "whenLocal": false,
       "preset": {
         "kind": "off"
       }
@@ -20,9 +21,10 @@
       "subtitle": null,
       "icon": "monitor",
       "off": false,
-      "local": "none",
+      "local": false,
       "account": false,
       "fallsBack": false,
+      "whenLocal": false,
       "preset": {
         "kind": "account",
         "agent": "claude",
@@ -35,9 +37,10 @@
       "subtitle": "Draws interfaces when the usual model isn't available",
       "icon": "circle-dot",
       "off": true,
-      "local": "base",
+      "local": true,
       "account": true,
       "fallsBack": false,
+      "whenLocal": true,
       "preset": {
         "kind": "local",
         "id": "qwen3.5-4b"
@@ -299,7 +302,7 @@
   ],
   "viewCases": [
     {
-      "name": "a new computer: Off, Haiku, the 4B not downloaded",
+      "name": "a new computer: Off and Haiku, no Emergency fallback without a local model",
       "ctx": {
         "jobs": {},
         "accounts": [
@@ -401,6 +404,126 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "a computer that has the 4B's adapter only: the 4B can be picked, the Emergency fallback is there",
+      "ctx": {
+        "jobs": {},
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": [
+          {
+            "id": "qwen3.5-4b",
+            "installed": false
+          }
+        ],
+        "here": true
+      },
+      "expect": [
+        {
+          "job": "interface",
+          "title": "Interface",
+          "subtitle": null,
+          "icon": "layout-grid",
+          "value": "off",
+          "options": [
+            {
+              "key": "off",
+              "label": "Off",
+              "description": null,
+              "pick": {
+                "kind": "off"
+              }
+            },
+            {
+              "key": "local:qwen3.5-4b",
+              "label": "Qwen3.5 4B",
+              "description": "Not downloaded",
+              "pick": {
+                "kind": "local",
+                "id": "qwen3.5-4b"
+              }
+            },
+            {
+              "key": "account:claude:fable:sam@example.com",
+              "label": "Claude Fable",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "fable"
+              }
+            },
+            {
+              "key": "account:claude:opus:sam@example.com",
+              "label": "Claude Opus",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "opus"
+              }
+            },
+            {
+              "key": "account:claude:haiku:sam@example.com",
+              "label": "Claude Haiku",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "haiku"
+              }
+            }
+          ]
+        },
+        {
+          "job": "computerUse",
+          "title": "Computer use",
+          "subtitle": null,
+          "icon": "monitor",
+          "value": "account:claude:haiku:",
+          "options": [
+            {
+              "key": "account:claude:fable:",
+              "label": "Claude Fable",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "fable"
+              }
+            },
+            {
+              "key": "account:claude:opus:",
+              "label": "Claude Opus",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "opus"
+              }
+            },
+            {
+              "key": "account:claude:haiku:",
+              "label": "Claude Haiku",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "haiku"
+              }
+            }
+          ]
         },
         {
           "job": "fallback",
@@ -424,15 +547,6 @@
               "pick": {
                 "kind": "local",
                 "id": "qwen3.5-4b"
-              }
-            },
-            {
-              "key": "local:qwen3.5-2b",
-              "label": "Qwen3.5 2B",
-              "description": "Not downloaded",
-              "pick": {
-                "kind": "local",
-                "id": "qwen3.5-2b"
               }
             },
             {
@@ -473,7 +587,183 @@
       ]
     },
     {
-      "name": "two logins, the 4B here with our adapter",
+      "name": "a stored Emergency fallback stays without a local model",
+      "ctx": {
+        "jobs": {
+          "interface": {
+            "kind": "local",
+            "id": "qwen3.5-4b"
+          },
+          "fallback": {
+            "kind": "account",
+            "agent": "claude",
+            "email": "sam@example.com",
+            "model": "haiku"
+          }
+        },
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": [],
+        "here": true
+      },
+      "expect": [
+        {
+          "job": "interface",
+          "title": "Interface",
+          "subtitle": null,
+          "icon": "layout-grid",
+          "value": "local:qwen3.5-4b",
+          "options": [
+            {
+              "key": "off",
+              "label": "Off",
+              "description": null,
+              "pick": {
+                "kind": "off"
+              }
+            },
+            {
+              "key": "account:claude:fable:sam@example.com",
+              "label": "Claude Fable",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "fable"
+              }
+            },
+            {
+              "key": "account:claude:opus:sam@example.com",
+              "label": "Claude Opus",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "opus"
+              }
+            },
+            {
+              "key": "account:claude:haiku:sam@example.com",
+              "label": "Claude Haiku",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "haiku"
+              }
+            },
+            {
+              "key": "local:qwen3.5-4b",
+              "label": "Qwen3.5 4B",
+              "description": "Not downloaded",
+              "pick": {
+                "kind": "local",
+                "id": "qwen3.5-4b"
+              }
+            }
+          ]
+        },
+        {
+          "job": "computerUse",
+          "title": "Computer use",
+          "subtitle": null,
+          "icon": "monitor",
+          "value": "account:claude:haiku:",
+          "options": [
+            {
+              "key": "account:claude:fable:",
+              "label": "Claude Fable",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "fable"
+              }
+            },
+            {
+              "key": "account:claude:opus:",
+              "label": "Claude Opus",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "opus"
+              }
+            },
+            {
+              "key": "account:claude:haiku:",
+              "label": "Claude Haiku",
+              "description": null,
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "model": "haiku"
+              }
+            }
+          ]
+        },
+        {
+          "job": "fallback",
+          "title": "Emergency fallback",
+          "subtitle": "Draws interfaces when the usual model isn't available",
+          "icon": "circle-dot",
+          "value": "account:claude:haiku:sam@example.com",
+          "options": [
+            {
+              "key": "off",
+              "label": "Off",
+              "description": null,
+              "pick": {
+                "kind": "off"
+              }
+            },
+            {
+              "key": "account:claude:fable:sam@example.com",
+              "label": "Claude Fable",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "fable"
+              }
+            },
+            {
+              "key": "account:claude:opus:sam@example.com",
+              "label": "Claude Opus",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "opus"
+              }
+            },
+            {
+              "key": "account:claude:haiku:sam@example.com",
+              "label": "Claude Haiku",
+              "description": "sam@example.com",
+              "pick": {
+                "kind": "account",
+                "agent": "claude",
+                "email": "sam@example.com",
+                "model": "haiku"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two logins, the 4B here",
       "ctx": {
         "jobs": {
           "interface": {
@@ -511,7 +801,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           }
         ],
         "here": true
@@ -673,15 +963,6 @@
               }
             },
             {
-              "key": "local:qwen3.5-2b",
-              "label": "Qwen3.5 2B",
-              "description": "Not downloaded",
-              "pick": {
-                "kind": "local",
-                "id": "qwen3.5-2b"
-              }
-            },
-            {
               "key": "account:claude:fable:sam@example.com",
               "label": "Claude Fable",
               "description": "sam@example.com",
@@ -765,8 +1046,12 @@
         "accounts": [],
         "locals": [
           {
+            "id": "qwen3.5-4b",
+            "installed": false
+          },
+          {
             "id": "qwen3.5-2b",
-            "adapter": false
+            "installed": true
           }
         ],
         "here": false
@@ -785,6 +1070,24 @@
               "description": null,
               "pick": {
                 "kind": "off"
+              }
+            },
+            {
+              "key": "local:qwen3.5-4b",
+              "label": "Qwen3.5 4B",
+              "description": "Not downloaded",
+              "pick": {
+                "kind": "local",
+                "id": "qwen3.5-4b"
+              }
+            },
+            {
+              "key": "local:qwen3.5-2b",
+              "label": "Qwen3.5 2B",
+              "description": "On your computers",
+              "pick": {
+                "kind": "local",
+                "id": "qwen3.5-2b"
               }
             },
             {
@@ -991,74 +1294,6 @@
               }
             }
           ]
-        },
-        {
-          "job": "fallback",
-          "title": "Emergency fallback",
-          "subtitle": "Draws interfaces when the usual model isn't available",
-          "icon": "circle-dot",
-          "value": "local:qwen3.5-4b",
-          "options": [
-            {
-              "key": "off",
-              "label": "Off",
-              "description": null,
-              "pick": {
-                "kind": "off"
-              }
-            },
-            {
-              "key": "local:qwen3.5-4b",
-              "label": "Qwen3.5 4B",
-              "description": "Not downloaded",
-              "pick": {
-                "kind": "local",
-                "id": "qwen3.5-4b"
-              }
-            },
-            {
-              "key": "local:qwen3.5-2b",
-              "label": "Qwen3.5 2B",
-              "description": "Not downloaded",
-              "pick": {
-                "kind": "local",
-                "id": "qwen3.5-2b"
-              }
-            },
-            {
-              "key": "account:claude:fable:sam@example.com",
-              "label": "Claude Fable",
-              "description": "sam@example.com",
-              "pick": {
-                "kind": "account",
-                "agent": "claude",
-                "email": "sam@example.com",
-                "model": "fable"
-              }
-            },
-            {
-              "key": "account:claude:opus:sam@example.com",
-              "label": "Claude Opus",
-              "description": "sam@example.com",
-              "pick": {
-                "kind": "account",
-                "agent": "claude",
-                "email": "sam@example.com",
-                "model": "opus"
-              }
-            },
-            {
-              "key": "account:claude:haiku:sam@example.com",
-              "label": "Claude Haiku",
-              "description": "sam@example.com",
-              "pick": {
-                "kind": "account",
-                "agent": "claude",
-                "email": "sam@example.com",
-                "model": "haiku"
-              }
-            }
-          ]
         }
       ]
     }
@@ -1079,7 +1314,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1092,7 +1327,7 @@
       }
     },
     {
-      "name": "the picked login, then the plain 4B",
+      "name": "the picked login, then the 4B",
       "jobs": {
         "interface": {
           "kind": "account",
@@ -1113,7 +1348,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": false
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1130,8 +1365,7 @@
           },
           {
             "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "id": "qwen3.5-4b"
           }
         ],
         "skipped": []
@@ -1159,7 +1393,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": false
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1170,8 +1404,7 @@
         "chain": [
           {
             "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "id": "qwen3.5-4b"
           }
         ],
         "skipped": [
@@ -1306,7 +1539,7 @@
       }
     },
     {
-      "name": "the 4B with our adapter, then the plain 4B",
+      "name": "the 4B, and the fallback is the same: once",
       "jobs": {
         "interface": {
           "kind": "local",
@@ -1319,7 +1552,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1330,13 +1563,7 @@
         "chain": [
           {
             "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": true
-          },
-          {
-            "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "id": "qwen3.5-4b"
           }
         ],
         "skipped": []
@@ -1353,12 +1580,47 @@
       "job": "interface",
       "availability": {
         "accounts": [],
-        "locals": [
+        "locals": [],
+        "localRuntime": true,
+        "ramMb": null
+      },
+      "expect": {
+        "on": true,
+        "chain": [],
+        "skipped": [
           {
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "pick": {
+              "kind": "local",
+              "id": "qwen3.5-4b"
+            },
+            "reason": "noAdapter"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no adapter here, a stored fallback is tried",
+      "jobs": {
+        "interface": {
+          "kind": "local",
+          "id": "qwen3.5-4b"
+        },
+        "fallback": {
+          "kind": "account",
+          "agent": "claude",
+          "model": "haiku"
+        }
+      },
+      "job": "interface",
+      "availability": {
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
           }
         ],
+        "locals": [],
         "localRuntime": true,
         "ramMb": null
       },
@@ -1366,9 +1628,9 @@
         "on": true,
         "chain": [
           {
-            "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "kind": "account",
+            "agent": "claude",
+            "model": "haiku"
           }
         ],
         "skipped": [
@@ -1383,7 +1645,41 @@
       }
     },
     {
-      "name": "nothing downloaded",
+      "name": "no local model: only the picked login, no word of the fallback",
+      "jobs": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "model": "haiku"
+        }
+      },
+      "job": "interface",
+      "availability": {
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": [],
+        "localRuntime": true,
+        "ramMb": null
+      },
+      "expect": {
+        "on": true,
+        "chain": [
+          {
+            "kind": "account",
+            "agent": "claude",
+            "model": "haiku"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "the fallback is not downloaded",
       "jobs": {
         "interface": {
           "kind": "account",
@@ -1401,7 +1697,12 @@
             "signedIn": true
           }
         ],
-        "locals": [],
+        "locals": [
+          {
+            "id": "qwen3.5-4b",
+            "installed": false
+          }
+        ],
         "localRuntime": true,
         "ramMb": null
       },
@@ -1440,7 +1741,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           }
         ],
         "localRuntime": false,
@@ -1456,19 +1757,12 @@
               "id": "qwen3.5-4b"
             },
             "reason": "noRuntime"
-          },
-          {
-            "pick": {
-              "kind": "local",
-              "id": "qwen3.5-4b"
-            },
-            "reason": "noRuntime"
           }
         ]
       }
     },
     {
-      "name": "low RAM: the 2B, with its adapter and without",
+      "name": "low RAM: the 2B",
       "jobs": {
         "interface": {
           "kind": "local",
@@ -1481,11 +1775,11 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           },
           {
             "id": "qwen3.5-2b",
-            "adapter": true
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1496,20 +1790,14 @@
         "chain": [
           {
             "kind": "local",
-            "id": "qwen3.5-2b",
-            "adapter": true
-          },
-          {
-            "kind": "local",
-            "id": "qwen3.5-2b",
-            "adapter": false
+            "id": "qwen3.5-2b"
           }
         ],
         "skipped": []
       }
     },
     {
-      "name": "low RAM, the 2B without the adapter: the interface keeps the 4B",
+      "name": "low RAM, the 2B not downloaded: the 4B stays",
       "jobs": {
         "interface": {
           "kind": "local",
@@ -1522,11 +1810,11 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": true
+            "installed": true
           },
           {
             "id": "qwen3.5-2b",
-            "adapter": false
+            "installed": false
           }
         ],
         "localRuntime": true,
@@ -1537,44 +1825,7 @@
         "chain": [
           {
             "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": true
-          },
-          {
-            "kind": "local",
-            "id": "qwen3.5-2b",
-            "adapter": false
-          }
-        ],
-        "skipped": []
-      }
-    },
-    {
-      "name": "low RAM without the 2B: the 4B stays",
-      "jobs": {
-        "interface": {
-          "kind": "off"
-        }
-      },
-      "job": "fallback",
-      "availability": {
-        "accounts": [],
-        "locals": [
-          {
-            "id": "qwen3.5-4b",
-            "adapter": false
-          }
-        ],
-        "localRuntime": true,
-        "ramMb": 8192
-      },
-      "expect": {
-        "on": true,
-        "chain": [
-          {
-            "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "id": "qwen3.5-4b"
           }
         ],
         "skipped": []
@@ -1589,11 +1840,11 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": false
+            "installed": true
           },
           {
             "id": "qwen3.5-2b",
-            "adapter": false
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1604,8 +1855,7 @@
         "chain": [
           {
             "kind": "local",
-            "id": "qwen3.5-4b",
-            "adapter": false
+            "id": "qwen3.5-4b"
           }
         ],
         "skipped": []
@@ -1668,7 +1918,7 @@
         "locals": [
           {
             "id": "qwen3.5-4b",
-            "adapter": false
+            "installed": true
           }
         ],
         "localRuntime": true,
@@ -1722,7 +1972,7 @@
       }
     },
     {
-      "name": "an interface model takes its unwritten fallback along",
+      "name": "an account's interface model has no fallback until one is chosen",
       "old": {
         "computerUseModel": "haiku",
         "genuiModel": "opus"
@@ -1734,12 +1984,6 @@
           "agent": "claude",
           "email": "sam@example.com",
           "model": "opus"
-        },
-        "fallback": {
-          "kind": "account",
-          "agent": "claude",
-          "email": "sam@example.com",
-          "model": "haiku"
         }
       }
     },
@@ -1795,6 +2039,42 @@
         },
         "fallback": {
           "kind": "off"
+        }
+      }
+    },
+    {
+      "name": "arcd's file was never written: the 4B with our adapter, then Haiku",
+      "old": {
+        "genuiModel": "local",
+        "genuiFallback": "haiku"
+      },
+      "email": "sam@example.com",
+      "expect": {
+        "interface": {
+          "kind": "local",
+          "id": "qwen3.5-4b"
+        },
+        "fallback": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "haiku"
+        }
+      }
+    },
+    {
+      "name": "arcd's file was never written: no adapter of ours, so Haiku alone",
+      "old": {
+        "genuiModel": "haiku",
+        "genuiFallback": "haiku"
+      },
+      "email": "sam@example.com",
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "haiku"
         }
       }
     },

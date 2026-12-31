@@ -20,7 +20,7 @@ arcd doctor               # pairing, devices, agent login, speech
 | --- | --- |
 | `pair [--name] [--agent claude\|codex] [--cwd] [--language auto\|de\|en] [--no-speech]` | `backends add arc`: pairs with the phone and adds a backend |
 | `agent [list]`, `agent use <claude\|codex> <account> <model>` | The logins the agent can run on, with health and usage; picks one for this ARC |
-| `voice …`, `genui …` | The voices; the genUI model |
+| `voice …`, `genui …` | The voices; the Interface model |
 | `doctor`, `caps` | Checks; what this build can do |
 | `install` | An older arcd's pairing first (`migrate`), then the daemon's service |
 | `migrate [--dry-run] [--now]`, `migrate --rollback` | Below |
@@ -143,27 +143,24 @@ The agent gets an MCP server `arc` (emcp, local, a bearer token per run):
 | `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages, sent inside the session (amendments 31); `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
 | `tasks_list`, `tasks_add`, `tasks_update` | The ARC's task list (until #ARC-7); changes go out as a `tasks` glance |
 | `ci_report` | A CI run's state, shown as the `ci` glance |
-| `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Off when `arcd genui use off` |
+| `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Not listed while Interface is Off |
 
 ### generate_ui
 
-`generate_ui` runs on this machine's genUI model, the chain of
-Exponential's genUI model contract (genui-model.json):
+`generate_ui` draws with the computer's Interface model, the one setting
+the desktop app, the phone and the web show under Models (model-jobs.json):
 
-1. **Local:** a private genUI model imported on this machine (`arcd genui
-   import <file.gguf> --id r9-4b --name …`), run by genui-local's pinned
-   `llama-server` on the GPU (Vulkan on Linux, Metal on macOS): a draft
-   under the Express grammar, then one critique pass. The default pick
-   `local` is the contract's `localDefault` (r9-4b; below 12 GB of RAM the
-   smaller `localLowRam` model when it is imported).
-2. **Hosted fallback:** this machine's claude CLI in print mode (`haiku` by
-   default) when no local model or runtime is there or the local model fails.
+1. **Interface:** a model of a connected Claude account, or Qwen3.5 with our
+   adapter on this machine (genui-local's pinned `llama-server` on the GPU,
+   Vulkan on Linux, Metal on macOS: a draft under the Express grammar, then
+   one critique pass). Off = the tool isn't offered.
+2. **Emergency fallback:** when that one is missing, signed out or fails.
 
-The weights stay on the machine: arcd never downloads, uploads or offers a
-genUI model; only the pinned llama.cpp runtime is downloaded. The setting
-is `<data>/genui.json` (`arcd genui use <local[:id]|haiku|opus|off>
-[--fallback …]`); `arcd genui` and `arcd doctor` show the chain;
-`arcd genui generate <request>` is one call by hand.
+The adapter stays on the machine: arcd never downloads, uploads or offers
+it. The setting is `<data>/models.json`, read on every call, so a change
+needs no restart (`arcd genui use <model> [--fallback <model>]`; what
+`genui.json` held converts once). `arcd genui` and `arcd doctor` show the
+chain; `arcd genui generate <request>` is one call by hand.
 
 A live feed of the same events (steer-style `AF1` frames: subscribe with a
 `since`, catch up, then live) goes to the phone for its own screens.

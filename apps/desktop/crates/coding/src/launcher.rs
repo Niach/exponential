@@ -1939,9 +1939,9 @@ fn attach_code_mode(
     }
 }
 
-/// #EXP-2524 (genui-model.json THE DEVICE): wire `generate_ui` while the
-/// device's genUI model is not Off (Off = no server and no prompt line),
-/// its calls on the claude login the doctor found ([`crate::genui_tool::attach`]).
+/// #EXP-2524, #AOS-4: wire `generate_ui` while the Interface job is not Off
+/// (Off = no server and no prompt line), its calls on the claude logins the
+/// doctor found ([`crate::genui_tool::attach`]).
 /// Wired AFTER computer use and BEFORE code mode, so code mode's scripts
 /// reach it like the `computer` entry; it reads nothing of the person's, so
 /// unlike screen memory it may. BEST-EFFORT: a failed bind launches
@@ -1954,8 +1954,8 @@ fn attach_genui(
     session_id: &str,
     label: &str,
 ) -> bool {
-    let login = crate::genui_tool::resolve_login(report, &deps.settings, &deps.data_dir);
-    crate::genui_tool::attach(&deps.settings.genui_settings(), login, &deps.data_dir, team_mcp, session_id, label)
+    let logins = crate::genui_tool::logins(report, &deps.settings, &deps.data_dir);
+    crate::genui_tool::attach(logins, &deps.data_dir, team_mcp, session_id, label)
 }
 
 /// EXP-1196/EXP-1236: what this launch carries beyond the playbook, for
@@ -1973,7 +1973,7 @@ fn run_extras(
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
-    let model = || deps.settings.computer_use_model.clone();
+    let model = || crate::model_jobs::computer_use(&deps.data_dir);
     crate::skill::Extras {
         computer_use: match computer_use {
             Placed::Person => Some(ComputerUse::Screen(model())),

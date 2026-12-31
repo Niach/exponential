@@ -65,13 +65,13 @@ pub fn args(system: &str, model: &str) -> Vec<String> {
 /// no signed-in claude login on this device = the search offers no row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Translator {
-    pub(crate) program: String,
-    pub(crate) path_env: String,
-    /// The login's config dir (`CLAUDE_CONFIG_DIR`).
-    pub(crate) config_dir: PathBuf,
-    /// The login's long-lived token pair, when it holds one.
-    pub(crate) token: Option<(String, String)>,
-    pub(crate) scratch: PathBuf,
+    pub program: String,
+    /// The login: its config dir (`CLAUDE_CONFIG_DIR`) and long-lived token,
+    /// when it holds one. Empty = the CLI's own login.
+    pub login: Vec<(String, String)>,
+    /// `PATH`, where the host found a better one than its own.
+    pub path_env: Option<String>,
+    pub scratch: PathBuf,
 }
 
 impl Translator {
@@ -85,14 +85,18 @@ impl Translator {
         }
         let profile = check.signed_in_profile.as_deref()?;
         // #AOS-1: a linked login has no dir of ours to point at.
-        let config_dir = crate::agent_profiles::config_root(data_dir, CodingAgent::Claude, profile)?;
-        Some(Translator {
+        crate::agent_profiles::config_root(data_dir, CodingAgent::Claude, profile)?;
+        Some(Translator::on(settings, data_dir, profile, SCRATCH_DIR))
+    }
+
+    /// The claude login `profile`, its calls in `{data}/{scratch}`.
+    pub(crate) fn on(settings: &Settings, data_dir: &Path, profile: &str, scratch: &str) -> Translator {
+        Translator {
             program: settings.resolved_path_for(CodingAgent::Claude),
-            path_env: terminal::pty::login_path(),
-            token: crate::claude_token::env(&config_dir),
-            config_dir,
-            scratch: data_dir.join(SCRATCH_DIR),
-        })
+            login: crate::agent_profiles::launch_env(data_dir, CodingAgent::Claude, Some(profile)),
+            path_env: Some(terminal::pty::login_path()),
+            scratch: data_dir.join(scratch),
+        }
     }
 }
 
@@ -153,7 +157,7 @@ fn run_until(
 /// ([`crate::genui_tool`]): `prompt` on stdin, at most `max_output` bytes of
 /// the answer back. `Err` says why there is none (it cannot start, it exited
 /// non-zero, the deadline, a cancel), never with a secret in it. Blocking.
-pub(crate) fn run_capped(
+pub fn run_capped(
     translator: &Translator,
     args: &[String],
     prompt: &str,
@@ -163,19 +167,21 @@ pub(crate) fn run_capped(
 ) -> Result<String, String> {
     std::fs::create_dir_all(&translator.scratch).map_err(|err| format!("no scratch dir: {err}"))?;
     let mut cmd = eagent::process::background_command(&translator.program);
-    for key in crate::claude_token::OUTRANKING_ENV {
-        cmd.env_remove(key);
+    // The CLI's own login may be one of these keys.
+    if !translator.login.is_empty() {
+        for key in crate::claude_token::OUTRANKING_ENV {
+            cmd.env_remove(key);
+        }
     }
-    cmd.env("PATH", &translator.path_env)
-        .env("CLAUDE_CONFIG_DIR", &translator.config_dir)
+    if let Some(path) = &translator.path_env {
+        cmd.env("PATH", path);
+    }
+    cmd.envs(translator.login.iter().map(|(key, value)| (key, value)))
         .current_dir(&translator.scratch)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if let Some((key, value)) = &translator.token {
-        cmd.env(key, value);
-    }
     // Its own process group: the CLI is a wrapper around its real binary,
     // and a kill has to reach both.
     #[cfg(unix)]
@@ -248,9 +254,8 @@ mod tests {
         write_stub(&program, body);
         Translator {
             program: program.to_string_lossy().into_owned(),
-            path_env: std::env::var("PATH").unwrap_or_default(),
-            config_dir: dir.join("profile"),
-            token: None,
+            login: vec![("CLAUDE_CONFIG_DIR".into(), dir.join("profile").to_string_lossy().into_owned())],
+            path_env: None,
             scratch: dir.join("scratch"),
         }
     }
@@ -294,7 +299,7 @@ mod tests {
     fn a_login_token_and_no_outranking_key_reach_the_cli() {
         let dir = temp_dir("search-translate-env");
         let mut translator = stub(&dir.0, r#"echo "$CLAUDE_CODE_OAUTH_TOKEN|${ANTHROPIC_API_KEY:-none}""#);
-        translator.token = Some(("CLAUDE_CODE_OAUTH_TOKEN".into(), "tok".into()));
+        translator.login.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), "tok".into()));
         let out = answer(&translator, &[], "", &Cancel::new(), Duration::from_secs(10)).unwrap();
         assert!(out.starts_with("tok|"), "{out}");
     }

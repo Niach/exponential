@@ -280,6 +280,7 @@ pub mod device_models;
 pub mod phone_runner;
 /// #EXP-2524: a device's genUI model (genui-model.json).
 pub mod genui_model;
+pub mod model_jobs;
 pub mod pr_graph;
 pub mod pr_stack;
 // EXP-1230: every confirm/choice prompt's words + roles, fixture-locked ×4.

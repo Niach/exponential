@@ -36,6 +36,7 @@ pub mod launch;
 pub mod launch_defaults;
 pub mod local_kind;
 pub mod machine;
+pub mod model_jobs;
 #[cfg(unix)]
 pub mod pages;
 // #EXP-2750: the Exponential backend's (members' spaces, the voice host).

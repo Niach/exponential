@@ -1862,15 +1862,21 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
     let wizard = shell.borrow().wizard_doc.clone();
     let mut toasted = false;
     if wizard.borrow().key.as_deref() == Some(key) {
-        if let Some((title, detail)) = wizard.borrow_mut().landed(key, doc.clone()).toast {
+        let asks = wizard.borrow_mut().landed(key, doc.clone());
+        // #AOS-4: Models' Local AI row opens Settings beside the wizard.
+        if let Some(go) = asks.go {
+            settings_open_page(shell, go.trim_start_matches("settings:"), cx);
+        }
+        if let Some((title, detail)) = asks.toast {
             toast(shell, &title, &detail, cx);
             toasted = true;
         }
         first_run_feed(shell);
         let view = shell.borrow().surfaces.region(first_run::DOCUMENT).map(|r| r.view.clone());
         if let Some(view) = view {
-            uicore_gpui::inline::host_leaf_resized(&view, first_run::CU_LEAF, cx);
-            uicore_gpui::inline::host_leaf_resized(&view, first_run::AGENT_LEAF, cx);
+            for leaf in [first_run::AGENT_LEAF, first_run::MODELS_LEAF, first_run::CU_LEAF] {
+                uicore_gpui::inline::host_leaf_resized(&view, leaf, cx);
+            }
         }
         if shell.borrow().holder_doc.borrow().key.as_deref() != Some(key) {
             refresh(shell, cx);

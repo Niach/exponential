@@ -1,7 +1,8 @@
 //! #EXP-2302: what the hosts (the IDE and the CLI daemon) call: the
 //! `devices.models` items of the local genUI models + their runtime, the
-//! availability `effectiveGenuiModel` reads, the owner's model commands,
-//! and ONE local completion in the training prompt format.
+//! owner's model commands,
+//! and the request of ONE local completion in the training prompt format
+//! ([`crate::weights::complete`] runs it).
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -316,13 +317,6 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     items
 }
 
-/// genui-model.json availability: (the installed `ui` ids, localRuntime,
-/// ramMb).
-pub fn availability(data_dir: &Path) -> (Vec<String>, bool, Option<u64>) {
-    let installed = listed(data_dir).into_iter().map(|m| m.id).collect();
-    (installed, runtime::is_ready(data_dir), ram_mb())
-}
-
 /// The owner's command on a `ui` model or the UI runtime (device-models
 /// commands): `Ok(sentence)` done, `Err(sentence)` refused or failed.
 pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, String> {
@@ -366,12 +360,6 @@ pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, Stri
 /// Whether `model_id` is one of this module's (a `ui` model or the runtime).
 pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
-}
-
-/// ONE completion of the model `id` ([`crate::weights`]): a base with our
-/// adapter for it, as it is listed; any other model as it is.
-pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
-    crate::weights::complete(data_dir, id, base::find(id).is_some(), arguments, pass, timeout, warm)
 }
 
 /// The request of one pass (prompt, grammar, sampling).
@@ -487,8 +475,8 @@ mod tests {
         std::fs::write(&model, b"GGUFweights").unwrap();
         let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
         store::import(&data, &model, &spec, |_| {}).unwrap();
-        assert_eq!((ui(&data), offered(&data), availability(&data).0), (vec![], false, vec![]), "the base alone is not shown");
-        let ask = || complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
+        assert_eq!((ui(&data), offered(&data)), (vec![], false), "the base alone is not shown");
+        let ask = || crate::weights::complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
         assert!(ask().unwrap_err().contains("no adapter"), "never drawn with the base alone");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());
@@ -502,7 +490,7 @@ mod tests {
         set_runtime_live(RuntimeLive::Failed("Offline.".into()));
         store::import(&data, &model, &spec, |_| {}).unwrap();
         assert_eq!(ui(&data), [("qwen3.5-4b".to_string(), "installed".to_string(), None)], "no other device pulls it from here");
-        assert_eq!((crate::weights::list(&data), availability(&data).0), (vec![("qwen3.5-4b".to_string(), true)], vec!["qwen3.5-4b".to_string()]));
+        assert_eq!(crate::weights::list(&data), [("qwen3.5-4b".to_string(), true)]);
         assert!(ask().unwrap_err().contains("no local runtime"), "with the adapter only the runtime is missing here");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert_eq!(ui(&data), waits, "the adapter stays, the Download is back");

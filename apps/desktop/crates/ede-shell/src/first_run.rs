@@ -2,7 +2,8 @@
 //! (`apps/ede/ui/first-run.express`): Welcome, Import (only when another
 //! desktop is installed and has something eDE can take), Appearance (the
 //! Themes rows Settings has), Agent (#AOS-2: the daemon's Agent page,
-//! Settings' own; it replaced Connect Exponential), Computer Use, Desktop
+//! Settings' own; it replaced Connect Exponential), Models (#AOS-4: the
+//! daemon's Models page, Settings' own), Computer Use, Desktop
 //! (#AOS-3: the designer) and Done. It
 //! opens at the first login of a new install, in place of the Connect
 //! dialog, and again from Settings › General.
@@ -36,10 +37,17 @@ pub const AGENT_LEAF: &str = "agent_page";
 /// and an ARC.
 pub const AGENT_PAGE: &str = "settings:coding-clis";
 
+/// #AOS-4: the Models step's host leaf, drawing [`MODELS_PAGE`].
+pub const MODELS_LEAF: &str = "models_page";
+
+/// #AOS-4: the daemon's Models page, Settings › Models' own.
+pub const MODELS_PAGE: &str = "settings:models";
+
 /// The daemon's page `step` shows in its host leaf, if any.
 pub fn step_page(step: Step) -> Option<&'static str> {
     match step {
         Step::Agent => Some(AGENT_PAGE),
+        Step::Models => Some(MODELS_PAGE),
         Step::ComputerUse => Some(CU_PAGE),
         _ => None,
     }
@@ -48,7 +56,7 @@ pub fn step_page(step: Step) -> Option<&'static str> {
 /// Is `component_id` one of the wizard's host leaves (each draws the page
 /// its step follows)?
 pub fn is_page_leaf(component_id: &str) -> bool {
-    component_id == CU_LEAF || component_id == AGENT_LEAF
+    [AGENT_LEAF, MODELS_LEAF, CU_LEAF].contains(&component_id)
 }
 
 /// #AOS-1: the daemon's Computer use page, Settings › Computer Use's own.
@@ -489,6 +497,8 @@ pub enum Step {
     Appearance,
     /// #AOS-2: the agents (the daemon's Agent page).
     Agent,
+    /// #AOS-4: one model per job (the daemon's Models page).
+    Models,
     /// Exponential's one screen permission (#EXP-2898), Settings › Computer
     /// Use's switch.
     ComputerUse,
@@ -504,6 +514,7 @@ impl Step {
             Step::Import => "import",
             Step::Appearance => "appearance",
             Step::Agent => "agent",
+            Step::Models => "models",
             Step::ComputerUse => "computer-use",
             Step::Desktop => "desktop",
             Step::Done => "done",
@@ -511,7 +522,7 @@ impl Step {
     }
 
     pub fn parse(id: &str) -> Option<Step> {
-        [Step::Welcome, Step::Import, Step::Appearance, Step::Agent, Step::ComputerUse, Step::Desktop, Step::Done].into_iter().find(|s| s.id() == id)
+        [Step::Welcome, Step::Import, Step::Appearance, Step::Agent, Step::Models, Step::ComputerUse, Step::Desktop, Step::Done].into_iter().find(|s| s.id() == id)
     }
 }
 
@@ -558,7 +569,7 @@ impl Wizard {
         if !self.desktops.is_empty() {
             steps.push(Step::Import);
         }
-        steps.extend([Step::Appearance, Step::Agent, Step::ComputerUse, Step::Desktop, Step::Done]);
+        steps.extend([Step::Appearance, Step::Agent, Step::Models, Step::ComputerUse, Step::Desktop, Step::Done]);
         steps
     }
 
@@ -825,12 +836,14 @@ mod tests {
         w.next();
         assert_eq!((w.step, w.feed()["step"].as_str()), (Step::Agent, Some("agent")));
         w.next();
+        assert_eq!((w.step, w.feed()["step"].as_str(), step_page(w.step)), (Step::Models, Some("models"), Some("settings:models")));
+        w.next();
         assert_eq!((w.step, w.feed()["step"].as_str()), (Step::ComputerUse, Some("computer-use")));
         assert_eq!(Step::parse("computer-use"), Some(Step::ComputerUse));
         w.next();
         assert_eq!((w.step, Step::parse("desktop")), (Step::Desktop, Some(Step::Desktop)));
         w.next();
-        assert_eq!((w.step, w.feed()["index"].as_u64()), (Step::Done, Some(6)));
+        assert_eq!((w.step, w.feed()["index"].as_u64()), (Step::Done, Some(7)));
         w.next();
         assert_eq!(w.step, Step::Done, "Done is the last");
     }

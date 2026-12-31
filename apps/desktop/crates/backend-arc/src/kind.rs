@@ -383,7 +383,7 @@ impl Kind for ArcKind {
             language: s.language,
             speech_exe: if s.speech { self.speech_exe.clone() } else { None },
             net: net_config(s.local),
-            genui: crate::genui::Genui::start(&worker.data_dir, choice),
+            genui: Some(crate::genui::Genui::start(&worker.data_dir, choice)),
             sign_in: Arc::new(crate::link::ComputerSignIn {
                 machine_dir: worker.data_dir.clone(),
                 instance: api::login::default_instance(),

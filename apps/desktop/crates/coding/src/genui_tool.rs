@@ -1,23 +1,25 @@
-//! #EXP-2524 — THE DEVICE side of the genUI model
-//! (`packages/domain-contract/fixtures/genui-model.json`, `$comment` "THE
-//! DEVICE"; the pure half is [`domain::genui_model`]): while the device's
-//! genUI model is not Off, every run gets ONE loopback MCP server
-//! (`tool.server`) with ONE tool (`tool.name`, `generate_ui`) and one line in
-//! its prompt ([`crate::skill::genui_line`]). Off = neither.
+//! #EXP-2524, #AOS-4: `generate_ui`, the ONE code path for every host (a
+//! coding session's loopback server here, the ARC's tools in
+//! `backend-arc::genui`, the two CLIs' hand calls). It draws with the
+//! INTERFACE job of this computer's setting ([`crate::model_jobs`],
+//! `fixtures/model-jobs.json`), then with the Emergency fallback; the tool
+//! itself (name, schema, prompt line, retries, texts) is genui-model.json's.
 //!
-//! The server is the twin of screen memory's (`epilot_screen`): Streamable
-//! HTTP on loopback via [`emcp::Server`], one listener per process, each run
-//! admitted by its own bearer token ([`grant`] / [`revoke`]), the token
-//! behind [`TOKEN_ENV`] in the run's config ([`crate::mcp_servers::attach_genui`]).
+//! While the job is not Off, every run gets ONE loopback MCP server
+//! (`tool.server`) with ONE tool (`tool.name`) and one line in its prompt
+//! ([`crate::skill::genui_line`]). Off = neither. The server is the twin of
+//! screen memory's (`epilot_screen`): Streamable HTTP on loopback via
+//! [`emcp::Server`], one listener per process, each run admitted by its own
+//! bearer token ([`grant`] / [`revoke`]) behind [`TOKEN_ENV`] in the run's
+//! config ([`crate::mcp_servers::attach_genui`]).
 //!
-//! A call walks the run's chain ([`domain::genui_model::effective_genui_model`]):
-//! per LOCAL model a draft of the device's llama-server, then (#EXP-2717)
-//! ONE critique pass over a valid draft whose improved block replaces it
-//! only when it passes the same checks ([`critique_pass`]); per hosted
-//! model ONE print-mode call of the device's own claude CLI
-//! ([`crate::search_translate::run_capped`]: `--model <alias>`, no tools, no
-//! MCP, no session) with eui-core's Express prompt as the system prompt and
-//! the request (+ data, + the block to change) on stdin. The answer's first
+//! [`draw`] walks the job's chain ([`domain::model_jobs::chain`]): per LOCAL
+//! model a draft of the computer's llama-server ([`genui_local::weights`]),
+//! then (#EXP-2717) ONE critique pass over a valid draft
+//! ([`critique_pass`]); per ACCOUNT model ONE print-mode call of that login's
+//! claude CLI ([`crate::search_translate::run_capped`]: no tools, no MCP, no
+//! session) with eui-core's Express prompt as the system prompt and the
+//! request (+ data, + the block to change) on stdin. The answer's first
 //! `<a2ui>` block (or the whole answer) must compile over the core catalog;
 //! a failed check retries up to `tool.retries` more times with the
 //! compiler's message appended; a failed CALL (no start, non-zero exit, the
@@ -33,10 +35,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use domain::genui_model::{self as model, Availability, Effective, Failure, GenuiSettings};
+use domain::genui_model::{self as model, Failure};
+use domain::model_jobs::{self as jobs, AgentLogin, Availability, LocalHere, ModelChain, ModelJob, ModelRun};
 use genui_local::local::Pass;
 use serde_json::{json, Value};
 
+use crate::agent::CodingAgent;
 use crate::doctor::DoctorReport;
 use crate::mcp_servers::ResolvedMcp;
 use crate::search_translate::{Cancel, Translator};
@@ -93,17 +97,19 @@ pub fn tools() -> Vec<Value> {
     })]
 }
 
-/// One model call: (model alias, prompt) → the answer's text, or why there
-/// is none.
-pub type Ask = Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>;
+/// One call of a claude login: (its email, `None` = whichever this computer
+/// uses; the model; the prompt) → the answer's text, or why there is none.
+pub type Ask = Arc<dyn Fn(Option<&str>, &str, &str) -> Result<String, String> + Send + Sync>;
 
-/// #EXP-2302: one LOCAL completion: (model id, the tool's arguments, the
-/// pass: a draft's attempt (0 = first) or #EXP-2717's critique of a valid
-/// draft) → the raw answer (the training prompt format and the grammar are
-/// the callee's: `genui_local::local::complete`).
+/// [`Ask`] as the walk calls it.
+pub type AskFn<'a> = dyn Fn(Option<&str>, &str, &str) -> Result<String, String> + 'a;
+
+/// #EXP-2302: one LOCAL completion: (model id, the tool's arguments, the pass: a draft's attempt (0 = first) or #EXP-2717's critique
+/// of a valid draft) → the raw answer (the training prompt format and the
+/// grammar are the callee's: [`genui_local::weights::complete`]).
 pub type LocalAsk = Arc<dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + Send + Sync>;
 
-/// The local completion as the walk calls it.
+/// [`LocalAsk`] as the walk calls it.
 pub type LocalFn<'a> = dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + 'a;
 
 /// What a run reaches the endpoint with.
@@ -121,7 +127,7 @@ impl std::fmt::Debug for Grant {
 
 /// One admitted run: its chain as the launch found it, and how it calls.
 struct Run {
-    effective: Effective,
+    chain: ModelChain,
     ask: Ask,
     local: LocalAsk,
 }
@@ -141,7 +147,7 @@ impl emcp::ToolProvider for Provider {
 
     fn call(&self, caller: &emcp::Caller, name: &str, arguments: Value) -> Value {
         match run_of(caller.session_id.as_str()) {
-            Some(run) => call(&run.effective, run.ask.as_ref(), run.local.as_ref(), name, &arguments),
+            Some(run) => call(&run.chain, run.ask.as_ref(), run.local.as_ref(), name, &arguments),
             // Revoked between the token check and here.
             None => error_result(model::unavailable_message(&[])),
         }
@@ -163,15 +169,15 @@ fn live() -> Result<&'static emcp::Server, String> {
     .map_err(Clone::clone)
 }
 
-/// Admit `session_id` to `generate_ui`, its calls walking `effective` with
+/// Admit `session_id` to `generate_ui`, its calls walking `chain` with
 /// `ask`. A second grant replaces the first (a resume).
-pub fn grant(session_id: &str, label: &str, effective: Effective, ask: Ask, local: LocalAsk) -> Result<Grant, String> {
+pub fn grant(session_id: &str, label: &str, chain: ModelChain, ask: Ask, local: LocalAsk) -> Result<Grant, String> {
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let server = live()?;
     RUNS.lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
-        .insert(session_id.to_string(), Arc::new(Run { effective, ask, local }));
+        .insert(session_id.to_string(), Arc::new(Run { chain, ask, local }));
     Ok(Grant { url: server.url().to_string(), token: server.grant(&id, label).into() })
 }
 
@@ -186,12 +192,62 @@ pub fn revoke(session_id: &str) {
     }
 }
 
-/// What this device can run: the claude login (the one a fresh launch would
-/// run on, [`Translator::resolve`]) and (#EXP-2302) the imported `ui` models
-/// with the UI runtime downloaded.
-pub fn availability(translator: Option<&Translator>, data_dir: &Path) -> Availability {
-    let (installed, local_runtime, ram_mb) = genui_local::local::availability(data_dir);
-    Availability { claude_signed_in: translator.is_some(), installed, local_runtime, ram_mb }
+/// A signed-in claude login and how it is called.
+#[derive(Clone, Debug)]
+pub struct Login {
+    pub email: Option<String>,
+    pub runner: Translator,
+}
+
+/// The claude logins the doctor found signed in, the one a fresh launch
+/// would run on first.
+pub fn logins(report: &DoctorReport, settings: &Settings, data_dir: &Path) -> Vec<Login> {
+    let check = &report.claude;
+    if !check.ok {
+        return Vec::new();
+    }
+    let mut found: Vec<_> = check
+        .profiles
+        .iter()
+        .filter(|probe| probe.account.signed_in)
+        .filter(|probe| crate::agent_profiles::backend_allows(data_dir, CodingAgent::Claude, &probe.id))
+        .collect();
+    found.sort_by_key(|probe| Some(&probe.id) != check.signed_in_profile.as_ref());
+    found
+        .into_iter()
+        .map(|probe| Login {
+            email: probe
+                .account
+                .email
+                .clone()
+                .or_else(|| crate::agent_profiles::known_email(data_dir, CodingAgent::Claude, &probe.id)),
+            runner: Translator::on(settings, data_dir, &probe.id, SCRATCH_DIR),
+        })
+        .collect()
+}
+
+/// The local models this computer has our adapter for.
+pub fn locals(data_dir: &Path) -> Vec<LocalHere> {
+    genui_local::weights::list(data_dir).into_iter().map(|(id, installed)| LocalHere { id, installed }).collect()
+}
+
+/// What this computer can draw with: `accounts` and the local models.
+pub fn availability(accounts: Vec<AgentLogin>, data_dir: &Path) -> Availability {
+    Availability {
+        accounts,
+        locals: locals(data_dir),
+        local_runtime: genui_local::runtime::is_ready(data_dir),
+        ram_mb: genui_local::local::ram_mb(),
+    }
+}
+
+/// The Interface job's chain on `logins` and this computer's models.
+fn chain_here(logins: &[Login], data_dir: &Path) -> ModelChain {
+    let accounts = logins
+        .iter()
+        .map(|login| AgentLogin { agent: CodingAgent::Claude.id().to_string(), email: login.email.clone(), signed_in: true })
+        .collect();
+    jobs::chain(&crate::model_jobs::current(data_dir), ModelJob::Interface, &availability(accounts, data_dir))
 }
 
 /// #EXP-2302: how long a local model stays loaded after its last answer.
@@ -203,34 +259,21 @@ pub fn local_warm() -> Duration {
 pub fn local_ask(data_dir: &Path) -> LocalAsk {
     let data_dir = data_dir.to_path_buf();
     Arc::new(move |id: &str, arguments: &Value, pass: Pass<'_>| {
-        genui_local::local::complete(&data_dir, id, arguments, pass, timeout(), local_warm())
+        genui_local::weights::complete(&data_dir, id, arguments, pass, timeout(), local_warm())
     })
 }
 
 /// #EXP-2302: one `generate_ui` call outside a run (`exponential models
-/// generate`, the hand check): the device's settings, its doctor's login,
+/// generate`, the hand check): this computer's setting, its doctor's logins,
 /// its local models, the same chain and checks a run's tool walks.
-pub fn generate_here(settings: &Settings, data_dir: &Path, arguments: &Value) -> (Effective, Result<(String, String), String>) {
-    let genui = settings.genui_settings();
-    genui_local::local::set_genui_model(model::clamp(&genui).genui_model.as_deref());
-    let report = crate::doctor::run_doctor(settings, data_dir);
-    let login = resolve_login(&report, settings, data_dir);
-    let effective = model::effective_genui_model(&genui, &availability(login.as_ref(), data_dir));
-    if !effective.on {
-        return (effective, Err("The genUI model is Off on this device.".into()));
+pub fn generate_here(settings: &Settings, data_dir: &Path, arguments: &Value) -> (ModelChain, Result<(String, ModelRun), String>) {
+    let logins = logins(&crate::doctor::run_doctor(settings, data_dir), settings, data_dir);
+    let chain = chain_here(&logins, data_dir);
+    if !chain.on {
+        return (chain, Err("Interface is Off on this computer.".into()));
     }
-    let ask: Ask = match login {
-        Some(login) => claude_ask(login),
-        None => Arc::new(|_: &str, _: &str| -> Result<String, String> { Err(model::copy("errors.reasons.noLogin").to_string()) }),
-    };
-    let local = local_ask(data_dir);
-    let result = generate_by(&effective, ask.as_ref(), local.as_ref(), arguments);
-    (effective, result)
-}
-
-/// The doctor's claude login as the calls' runner (its own scratch dir).
-pub fn resolve_login(report: &DoctorReport, settings: &Settings, data_dir: &Path) -> Option<Translator> {
-    Translator::resolve(report, settings, data_dir).map(|login| Translator { scratch: data_dir.join(SCRATCH_DIR), ..login })
+    let result = draw(&chain, claude_ask(logins).as_ref(), local_ask(data_dir).as_ref(), arguments);
+    (chain, result)
 }
 
 /// The Express prompt plus [`ANSWER_RULE`], built once per process.
@@ -246,50 +289,42 @@ fn system_prompt() -> Result<&'static str, String> {
         .map_err(Clone::clone)
 }
 
-/// The real call: ONE print-mode run of `login`'s claude per attempt.
-pub fn claude_ask(login: Translator) -> Ask {
-    Arc::new(move |alias: &str, prompt: &str| {
-        let system = system_prompt()?;
-        // Opus is always 5.6 (Fable 5.2): the pinned id, never the CLI's alias.
-        let args = crate::search_translate::args(system, &crate::agent::claude_cli_model(alias));
-        crate::search_translate::run_capped(&login, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
+/// ONE print-mode run of `runner`'s claude.
+pub fn ask_claude(runner: &Translator, model: &str, prompt: &str) -> Result<String, String> {
+    // Opus is always 5.6 (Fable 5.2): the pinned id, never the CLI's alias.
+    let args = crate::search_translate::args(system_prompt()?, &crate::agent::claude_cli_model(model));
+    crate::search_translate::run_capped(runner, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
+}
+
+/// The real call on `logins`: the one named by its email, else the first.
+pub fn claude_ask(logins: Vec<Login>) -> Ask {
+    Arc::new(move |email: Option<&str>, model: &str, prompt: &str| {
+        let login = logins
+            .iter()
+            .find(|login| email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email))
+            .ok_or_else(|| model::copy("errors.reasons.noLogin").to_string())?;
+        ask_claude(&login.runner, model, prompt)
     })
 }
 
-/// #EXP-2524: wire `generate_ui` into this launch when the device's genUI
-/// model is on (`settings`, `login` = the claude login the doctor found).
-/// Off = nothing (no server, no prompt line). On with nothing usable still
-/// wires it: the tool then answers why (never silent). A failed bind
-/// launches without, with a warning. Returns whether the run got it.
-pub fn attach(
-    settings: &GenuiSettings,
-    login: Option<Translator>,
-    data_dir: &Path,
-    team_mcp: &mut ResolvedMcp,
-    session_id: &str,
-    label: &str,
-) -> bool {
-    genui_local::local::set_genui_model(model::clamp(settings).genui_model.as_deref());
-    let effective = model::effective_genui_model(settings, &availability(login.as_ref(), data_dir));
-    if !effective.on {
-        return false;
-    }
-    let ask: Ask = match login {
-        Some(login) => claude_ask(login),
-        // The chain holds no hosted model then; never called.
-        None => Arc::new(|_: &str, _: &str| -> Result<String, String> { Err(model::copy("errors.reasons.noLogin").to_string()) }),
-    };
-    attach_with(effective, ask, local_ask(data_dir), team_mcp, session_id, label)
+/// #EXP-2524: wire `generate_ui` into this launch while the Interface job is
+/// not Off (`logins` = [`logins`]). Off = nothing (no server, no prompt
+/// line). On with nothing usable still wires it: the tool then answers why
+/// (never silent). A failed bind launches without, with a warning. Returns
+/// whether the run got it.
+pub fn attach(logins: Vec<Login>, data_dir: &Path, team_mcp: &mut ResolvedMcp, session_id: &str, label: &str) -> bool {
+    let chain = chain_here(&logins, data_dir);
+    chain.on && attach_with(chain, claude_ask(logins), local_ask(data_dir), team_mcp, session_id, label)
 }
 
-pub(crate) fn attach_with(effective: Effective, ask: Ask, local: LocalAsk, team_mcp: &mut ResolvedMcp, session_id: &str, label: &str) -> bool {
-    match grant(session_id, label, effective, ask, local) {
+pub(crate) fn attach_with(chain: ModelChain, ask: Ask, local: LocalAsk, team_mcp: &mut ResolvedMcp, session_id: &str, label: &str) -> bool {
+    match grant(session_id, label, chain, ask, local) {
         Ok(grant) => {
             crate::mcp_servers::attach_genui(team_mcp, &grant);
             true
         }
         Err(reason) => {
-            log::warn!("coding: the genUI model is on but its server is unavailable, launching without it: {reason}");
+            log::warn!("coding: Interface is on but its server is unavailable, launching without it: {reason}");
             false
         }
     }
@@ -300,12 +335,12 @@ fn error_result(text: String) -> Value {
 }
 
 /// One `tools/call` as an MCP call result.
-pub fn call(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, local: &LocalFn<'_>, name: &str, arguments: &Value) -> Value {
+pub fn call(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, name: &str, arguments: &Value) -> Value {
     if name != tool_name() {
         return error_result(format!("Unknown tool: {name}"));
     }
-    match generate(effective, ask, local, arguments) {
-        Ok(block) => json!({ "content": [{ "type": "text", "text": block }] }),
+    match draw(chain, ask, local, arguments) {
+        Ok((block, _)) => json!({ "content": [{ "type": "text", "text": block }] }),
         Err(message) => error_result(message),
     }
 }
@@ -350,81 +385,63 @@ pub fn check(answer: &str) -> Result<String, String> {
     Ok(block.to_string())
 }
 
-/// Walk the chain: `Ok` = the checked block wrapped in `<a2ui>` tags, `Err`
-/// = the tool's error text.
-pub fn generate(
-    effective: &Effective,
-    ask: &dyn Fn(&str, &str) -> Result<String, String>,
-    local: &LocalFn<'_>,
-    arguments: &Value,
-) -> Result<String, String> {
-    generate_by(effective, ask, local, arguments).map(|(block, _)| block)
-}
-
-/// [`generate`] plus the model that answered (the chain entry).
-pub fn generate_by(
-    effective: &Effective,
-    ask: &dyn Fn(&str, &str) -> Result<String, String>,
-    local: &LocalFn<'_>,
-    arguments: &Value,
-) -> Result<(String, String), String> {
+/// Walk the chain: `Ok` = the checked block wrapped in `<a2ui>` tags and the
+/// model that drew it, `Err` = the tool's error text.
+pub fn draw(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, arguments: &Value) -> Result<(String, ModelRun), String> {
     let prompt = request_prompt(arguments)?;
-    let mut parts: Vec<Failure> = effective
+    let mut parts: Vec<Failure> = chain
         .skipped
         .iter()
-        .map(|s| Failure { model: s.model.clone(), reason: s.reason.clone(), message: None })
+        .map(|skipped| Failure { model: skipped.label(), reason: skipped.reason.id().into(), message: None })
         .collect();
-    for alias in &effective.chain {
-        let mut last: Option<(String, String)> = None;
-        let mut failure = None;
-        // #EXP-2302: a local model answers in its training format under the
-        // grammar; a retry is the same prompt hotter (as it was benched), and
-        // its stage-A flavour is normalised before the core compile.
-        if let Some(id) = alias.strip_prefix(model::local_prefix()) {
-            for attempt in 0..=retries() as u32 {
-                match local(id, arguments, Pass::Draft { attempt }) {
-                    Ok(answer) => match check(&genui_local::flavour::normalize(&answer)) {
-                        Ok(block) => {
-                            let block = critique_pass(id, arguments, &answer, block, local);
-                            return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone()));
-                        }
-                        Err(message) => failure = Some(Failure { model: alias.clone(), reason: "failedChecks".into(), message: Some(message) }),
-                    },
-                    Err(message) => {
-                        failure = Some(Failure { model: alias.clone(), reason: "failedCall".into(), message: Some(message) });
-                        break;
-                    }
-                }
-            }
-            parts.extend(failure);
-            continue;
+    for run in &chain.chain {
+        let drawn = match run {
+            ModelRun::Local { id } => draw_local(id, local, arguments),
+            ModelRun::Account { email, model, .. } => draw_account(&|prompt| ask(email.as_deref(), model, prompt), &prompt),
+        };
+        match drawn {
+            Ok(block) => return Ok((format!("<a2ui>\n{block}\n</a2ui>"), run.clone())),
+            Err((reason, message)) => parts.push(Failure { model: run.label(), reason: reason.into(), message: Some(message) }),
         }
-        for _ in 0..=retries() {
-            let asked = match &last {
-                None => prompt.clone(),
-                Some((answer, message)) => format!(
-                    "{prompt}\n\nYour last answer failed the checks: {message}\nIt was:\n{}\nAnswer again with one corrected <a2ui> block.",
-                    answer.trim()
-                ),
-            };
-            let answer = match ask(alias.as_str(), &asked) {
-                Ok(answer) => answer,
-                Err(message) => {
-                    failure = Some(Failure { model: alias.clone(), reason: "failedCall".into(), message: Some(message) });
-                    break;
-                }
-            };
-            match check(&answer) {
-                Ok(block) => return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone())),
-                Err(message) => {
-                    failure = Some(Failure { model: alias.clone(), reason: "failedChecks".into(), message: Some(message.clone()) });
-                    last = Some((answer, message));
-                }
-            }
-        }
-        parts.extend(failure);
     }
     Err(model::unavailable_message(&parts))
+}
+
+/// Why a model drew nothing: the reason's key, the message.
+type NotDrawn = (&'static str, String);
+
+/// #EXP-2302: a local model answers in its training format under the
+/// grammar; a retry is the same prompt hotter (as it was benched), and its
+/// stage-A flavour is normalised before the core compile.
+fn draw_local(id: &str, local: &LocalFn<'_>, arguments: &Value) -> Result<String, NotDrawn> {
+    let mut last = String::new();
+    for attempt in 0..=retries() as u32 {
+        let answer = local(id, arguments, Pass::Draft { attempt }).map_err(|message| ("failedCall", message))?;
+        match check(&genui_local::flavour::normalize(&answer)) {
+            Ok(block) => return Ok(critique_pass(id, arguments, &answer, block, local)),
+            Err(message) => last = message,
+        }
+    }
+    Err(("failedChecks", last))
+}
+
+fn draw_account(ask: &dyn Fn(&str) -> Result<String, String>, prompt: &str) -> Result<String, NotDrawn> {
+    let mut asked = prompt.to_string();
+    let mut last = String::new();
+    for _ in 0..=retries() {
+        let answer = ask(&asked).map_err(|message| ("failedCall", message))?;
+        match check(&answer) {
+            Ok(block) => return Ok(block),
+            Err(message) => {
+                asked = format!(
+                    "{prompt}\n\nYour last answer failed the checks: {message}\nIt was:\n{}\nAnswer again with one corrected <a2ui> block.",
+                    answer.trim()
+                );
+                last = message;
+            }
+        }
+    }
+    Err(("failedChecks", last))
 }
 
 /// #EXP-2717: round 8's critique pass over a VALID local draft (`answer`
@@ -456,19 +473,32 @@ mod tests {
     const GOOD: &str = "<a2ui>\nroot = Text(text=\"Hello\")\n</a2ui>";
     const BAD: &str = "<a2ui>\nroot = Sparkle(text=\"hi\")\n</a2ui>";
 
-    fn on(model: &str, fallback: &str) -> Effective {
-        model::effective_genui_model(
-            &GenuiSettings { genui_model: Some(model.into()), genui_fallback: Some(fallback.into()) },
-            &Availability { claude_signed_in: true, ..Availability::default() },
-        )
+    fn account(model: &str) -> ModelRun {
+        ModelRun::Account { agent: "claude".into(), email: None, model: model.into() }
+    }
+
+    fn walk(chain: Vec<ModelRun>) -> ModelChain {
+        ModelChain { on: true, chain, skipped: vec![] }
+    }
+
+    fn on(model: &str, fallback: &str) -> ModelChain {
+        walk(vec![account(model), account(fallback)])
+    }
+
+    fn local_only() -> ModelChain {
+        walk(vec![ModelRun::Local { id: "qwen3.5-4b".into() }])
+    }
+
+    fn generate(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, arguments: &Value) -> Result<String, String> {
+        draw(chain, ask, local, arguments).map(|(block, _)| block)
     }
 
     /// A fake runner answering from a script; records (model, prompt).
-    fn scripted(answers: Vec<Result<&'static str, &'static str>>) -> (impl Fn(&str, &str) -> Result<String, String>, Arc<Mutex<Vec<(String, String)>>>) {
+    fn scripted(answers: Vec<Result<&'static str, &'static str>>) -> (impl Fn(Option<&str>, &str, &str) -> Result<String, String>, Arc<Mutex<Vec<(String, String)>>>) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let next = AtomicUsize::new(0);
         let log = seen.clone();
-        let ask = move |alias: &str, prompt: &str| {
+        let ask = move |_: Option<&str>, alias: &str, prompt: &str| {
             log.lock().unwrap().push((alias.to_string(), prompt.to_string()));
             let i = next.fetch_add(1, Ordering::SeqCst);
             answers.get(i).cloned().expect("asked too often").map(str::to_string).map_err(str::to_string)
@@ -541,8 +571,8 @@ mod tests {
         let effective = on("opus", "haiku");
         let err = generate(&effective, &ask, &no_local, &json!({ "request": "Hi" })).unwrap_err();
         let expect = model::unavailable_message(&[
-            Failure { model: "opus".into(), reason: "failedChecks".into(), message: Some(check(BAD).unwrap_err()) },
-            Failure { model: "haiku".into(), reason: "failedCall".into(), message: Some("claude exited with exit status: 1".into()) },
+            Failure { model: "Claude Opus".into(), reason: "failedChecks".into(), message: Some(check(BAD).unwrap_err()) },
+            Failure { model: "Claude Haiku".into(), reason: "failedCall".into(), message: Some("claude exited with exit status: 1".into()) },
         ]);
         assert_eq!(err, expect);
         let result = call(&effective, &ask_never(), &no_local, "generate_ui", &json!({}));
@@ -557,12 +587,7 @@ mod tests {
     /// then falls back to the hosted model.
     #[test]
     fn a_local_model_retries_then_falls_back_to_the_hosted_one() {
-        let effective = Effective {
-            on: true,
-            model: "local:r9-4b".into(),
-            chain: vec!["local:r9-4b".into(), "haiku".into()],
-            skipped: vec![],
-        };
+        let effective = walk(vec![ModelRun::Local { id: "qwen3.5-4b".into() }, account("haiku")]);
         let attempts = Mutex::new(Vec::new());
         let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
             let Pass::Draft { attempt } = pass else { panic!("no critique of an invalid draft") };
@@ -572,7 +597,7 @@ mod tests {
         let (ask, calls) = scripted(vec![Ok(GOOD)]);
         let got = generate(&effective, &ask, &local, &json!({ "request": "Hi" })).unwrap();
         assert_eq!(got, format!("<a2ui>\n{}\n</a2ui>", check(GOOD).unwrap()));
-        assert_eq!(*attempts.lock().unwrap(), vec![("r9-4b".to_string(), "Hi".to_string(), 0), ("r9-4b".into(), "Hi".into(), 1), ("r9-4b".into(), "Hi".into(), 2)]);
+        assert_eq!(*attempts.lock().unwrap(), vec![("qwen3.5-4b".to_string(), "Hi".to_string(), 0), ("qwen3.5-4b".into(), "Hi".into(), 1), ("qwen3.5-4b".into(), "Hi".into(), 2)]);
         assert_eq!(calls.lock().unwrap().len(), 1);
         // A failed local CALL (the runtime killed) goes straight to the fallback.
         let dead = |_: &str, _: &Value, _: Pass<'_>| -> Result<String, String> { Err("llama-server exited".into()) };
@@ -580,16 +605,12 @@ mod tests {
         assert!(generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).is_ok());
         let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD)]);
         let err = generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).unwrap_err();
-        assert!(err.starts_with("genUI model unavailable: r9-4b: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
+        assert!(err.starts_with("genUI model unavailable: Qwen3.5 4B: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
     }
 
     /// #EXP-2717: the critique pass over a valid local draft.
     const DRAFT: &str = "<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello\")\n</a2ui>";
     const IMPROVED: &str = "<critique>\n- The greeting misses the name.\n</critique>\n<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello, Ada\")\n</a2ui>";
-
-    fn local_only() -> Effective {
-        Effective { on: true, model: "local:r9-4b".into(), chain: vec!["local:r9-4b".into()], skipped: vec![] }
-    }
 
     fn checked(answer: &str) -> String {
         format!("<a2ui>\n{}\n</a2ui>", check(&genui_local::flavour::normalize(answer)).unwrap())
@@ -600,7 +621,7 @@ mod tests {
     fn with_critique(critique: Result<&'static str, &'static str>) -> (Result<String, String>, Vec<(String, Option<String>)>) {
         let seen = Mutex::new(Vec::new());
         let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
-            assert_eq!((id, arguments["request"].as_str()), ("r9-4b", Some("Greet Ada")));
+            assert_eq!((id, arguments["request"].as_str()), ("qwen3.5-4b", Some("Greet Ada")));
             match pass {
                 Pass::Draft { attempt } => {
                     seen.lock().unwrap().push((format!("draft {attempt}"), None));
@@ -650,52 +671,56 @@ mod tests {
         assert_eq!(model::tool()["localCritique"]["ask"], genui_local::local::CRITIQUE_ASK);
     }
 
+    /// A pick names its login; without one the first is asked.
     #[test]
-    fn the_default_and_the_low_ram_model() {
-        assert_eq!(model::local_default(), "r9-4b");
-        assert_eq!(model::local_low_ram(), ("r8-2b", 12288));
-        let settings = GenuiSettings { genui_model: Some("local".into()), genui_fallback: None };
-        let at = |ram_mb| Availability {
-            claude_signed_in: true,
-            installed: vec!["r8-2b".into(), "r9-4b".into()],
-            local_runtime: true,
-            ram_mb,
+    fn a_call_runs_on_the_login_the_pick_names() {
+        let missing = |email: &str| Login {
+            email: Some(email.into()),
+            runner: Translator {
+                program: format!("/nowhere/{email}"),
+                login: vec![],
+                path_env: None,
+                scratch: std::env::temp_dir().join("genui-logins"),
+            },
         };
-        assert_eq!(model::effective_genui_model(&settings, &at(Some(8 * 1024))).model, "local:r8-2b");
-        assert_eq!(model::effective_genui_model(&settings, &at(Some(16 * 1024))).model, "local:r9-4b");
-        assert_eq!(model::effective_genui_model(&settings, &at(None)).model, "local:r9-4b");
+        let ask = claude_ask(vec![missing("first@example.com"), missing("second@example.com")]);
+        // Neither CLI exists: the scratch dir and the spawn are all that runs.
+        assert!(ask(None, "opus", "x").unwrap_err().contains("did not start"));
+        assert!(ask(Some("Second@Example.com"), "opus", "x").unwrap_err().contains("did not start"));
+        assert_eq!(ask(Some("other@example.com"), "opus", "x").unwrap_err(), model::copy("errors.reasons.noLogin"));
     }
 
-    fn ask_never() -> impl Fn(&str, &str) -> Result<String, String> {
-        |_: &str, _: &str| -> Result<String, String> { panic!("never asked") }
+    fn ask_never() -> impl Fn(Option<&str>, &str, &str) -> Result<String, String> {
+        |_: Option<&str>, _: &str, _: &str| -> Result<String, String> { panic!("never asked") }
     }
 
     #[test]
     fn no_login_names_the_skipped_models_without_a_call() {
-        let effective = model::effective_genui_model(
-            &GenuiSettings { genui_model: Some("haiku".into()), genui_fallback: None },
-            &Availability::default(),
-        );
+        let setting = jobs::clamp(&json!({ "interface": { "kind": "account", "agent": "claude", "model": "haiku" }, "fallback": { "kind": "off" } }));
+        let effective = jobs::chain(&setting, ModelJob::Interface, &Availability::default());
         assert!(effective.on && effective.chain.is_empty());
         let result = call(&effective, &ask_never(), &no_local, "generate_ui", &json!({ "request": "Hi" }));
         assert_eq!(result["isError"], true);
-        let expect = model::unavailable_message(&[Failure { model: "haiku".into(), reason: "noLogin".into(), message: None }]);
+        let expect = model::unavailable_message(&[Failure { model: "Claude Haiku".into(), reason: "noLogin".into(), message: None }]);
         assert_eq!(result["content"][0]["text"], expect);
     }
 
     #[test]
     fn off_attaches_nothing() {
         let mut resolved = ResolvedMcp::default();
-        assert!(!attach(&GenuiSettings::default(), None, &std::env::temp_dir().join("genui-off-none"), &mut resolved, "genui-off", "off"));
+        let dir = crate::test_support::temp_dir("genui-off");
+        assert!(!attach(vec![], &dir.0, &mut resolved, "genui-off", "off"));
         assert_eq!(resolved, ResolvedMcp::default());
     }
 
     #[test]
     fn on_attaches_the_server_and_its_endpoint_serves_the_run() {
         let mut resolved = ResolvedMcp::default();
-        let settings = GenuiSettings { genui_model: Some("haiku".into()), genui_fallback: None };
+        let dir = crate::test_support::temp_dir("genui-on");
+        let haiku = jobs::ModelPick::Account { agent: "claude".into(), email: None, model: "haiku".into() };
+        crate::model_jobs::set(&dir.0, ModelJob::Interface, haiku).unwrap();
         // No login: still wired, the tool says why.
-        assert!(attach(&settings, None, &std::env::temp_dir().join("genui-on-none"), &mut resolved, "genui-on", "on"));
+        assert!(attach(vec![], &dir.0, &mut resolved, "genui-on", "on"));
         let wire = &resolved.servers[0];
         assert_eq!(wire.name, "genui");
         assert_eq!(wire.headers, vec![("Authorization".to_string(), "Bearer ${EXP_GENUI_TOKEN}".to_string())]);
@@ -717,7 +742,7 @@ mod tests {
 
         // A fake runner on a second run answers through the same endpoint.
         let mut second = ResolvedMcp::default();
-        let ask: Ask = Arc::new(|_: &str, _: &str| -> Result<String, String> { Ok(GOOD.to_string()) });
+        let ask: Ask = Arc::new(|_: Option<&str>, _: &str, _: &str| -> Result<String, String> { Ok(GOOD.to_string()) });
         assert!(attach_with(on("opus", "haiku"), ask, Arc::new(no_local), &mut second, "genui-on-2", "on"));
         let upstream = emcp::Upstream {
             headers: vec![("Authorization".into(), emcp::ecore::bearer_header(&second.env[0].1))],
@@ -743,14 +768,13 @@ mod tests {
         std::fs::create_dir_all(&scratch).unwrap();
         let login = Translator {
             program: std::env::var("GENUI_LIVE_CLAUDE").unwrap_or_else(|_| "claude".into()),
-            path_env: std::env::var("PATH").unwrap_or_default(),
-            config_dir: std::path::PathBuf::from(config),
-            token: None,
+            login: vec![("CLAUDE_CONFIG_DIR".into(), config)],
+            path_env: None,
             scratch: scratch.clone(),
         };
-        let ask = claude_ask(login);
+        let ask = claude_ask(vec![Login { email: None, runner: login }]);
         let started = std::time::Instant::now();
-        let out = generate(&on("haiku", "off"), &|m, p| ask(m, p), &no_local, &serde_json::json!({"request": "A login card with email, password and a sign-in button"}));
+        let out = generate(&walk(vec![account("haiku")]), ask.as_ref(), &no_local, &serde_json::json!({"request": "A login card with email, password and a sign-in button"}));
         eprintln!("live generate_ui took {:?}: {}", started.elapsed(), out.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|e| e.clone()));
         let _ = std::fs::remove_dir_all(&scratch);
         let block = out.expect("a checked block");

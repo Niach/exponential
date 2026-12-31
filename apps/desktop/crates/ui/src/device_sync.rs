@@ -581,6 +581,7 @@ fn watch_devices_shape(
 #[derive(Clone)]
 struct BeatSnapshot {
     trpc: Arc<api::TrpcClient>,
+    account_id: String,
     device_id: String,
     /// The app data dir — EXP-637's `runs.json` lives here.
     data_dir: PathBuf,
@@ -727,6 +728,7 @@ fn snapshot_for(account: &api::Account, cx: &mut App) -> Result<BeatSnapshot, Sn
     };
     Ok(BeatSnapshot {
         trpc,
+        account_id: account.id.clone(),
         device_id,
         data_dir,
         repos_root: settings.repos_root_path(),
@@ -995,6 +997,11 @@ fn beat(
                 // dirty pushes, hand-edit drift and the first-ever seed must
                 // still act (EXP-490 — the retry the module doc promises).
                 defaults_changed = runner::launch_defaults::reconcile_local(&defaults_at(snapshot));
+            }
+            // #AOS-4: after the launch defaults: the old values convert from
+            // those.
+            if let Some(row) = result.model_jobs.as_ref().filter(|_| file_current) {
+                runner::model_jobs::sync(&snapshot.trpc, &snapshot.data_dir, &snapshot.account_id, row.as_ref());
             }
             if !result.commands.is_empty() {
                 // One batch at a time — a long prune must not pile up.

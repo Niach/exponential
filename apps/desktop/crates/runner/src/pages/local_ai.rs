@@ -73,7 +73,7 @@ impl Page for LocalAi {
 
     fn build(&mut self, _shared: &Shared) -> (Value, Value) {
         let rows: Vec<Value> = self.rows().iter().map(row_node).collect();
-        let root = json!({"id": "local_ai_section", "component": "Section", "props": {"title": "Local AI", "icon": "settings-models"}, "children": rows});
+        let root = json!({"id": "local_ai_section", "component": "Section", "props": {"title": "Local AI", "icon": "ui-download"}, "children": rows});
         (root, json!({}))
     }
 

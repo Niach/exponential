@@ -10491,7 +10491,7 @@
       "id": "ede-settings-computer-use",
       "group": "ede",
       "title": "Exponential Desktop · Computer Use settings",
-      "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the Computer use section the computer's daemon serves (#AOS-1, with or without an account: its switch, model and work screen); drawn here with no account.",
+      "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the Computer use section the computer's daemon serves (#AOS-1, with or without an account: its switch and work screen); drawn here with no account.",
       "order": 50,
       "ede": {
         "size": "1280x720",
@@ -10500,6 +10500,31 @@
         ],
         "env": {
           "EDE_SHELL_SETTINGS_PAGE": "computer-use",
+          "EDE_SHELL_SIGNED_OUT": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-models",
+      "group": "ede",
+      "title": "Exponential Desktop · Models settings",
+      "blurb": "#AOS-4: System Settings › Exponential › Models in the Settings window: one model per job (Interface, Computer use, Emergency fallback), each picked by name from the logins found here and the local models, then Local AI, which opens that page; served by the computer's daemon with or without an account; drawn here with no account. Emergency fallback and Local AI are there only on a computer with a local model.",
+      "order": 70,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "models",
           "EDE_SHELL_SIGNED_OUT": "1"
         },
         "settleMs": 2500
@@ -11029,7 +11054,7 @@
       "id": "ede-first-run-welcome",
       "group": "ede",
       "title": "Exponential Desktop · First run · Welcome",
-      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the Exponential mark and the step list (Welcome, Import, Appearance, Agent, Computer Use, Done).",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the Exponential mark and the step list (Welcome, Import, Appearance, Agent, Models, Computer Use, Desktop, Done).",
       "order": 44,
       "ede": {
         "size": "1280x720",
@@ -11110,6 +11135,30 @@
         ],
         "env": {
           "EDE_SHELL_FIRST_RUN_STEP": "agent"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-models",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Models",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Models (#AOS-4): the daemon's Models page, Settings' own: one model per job, then Local AI while this computer has a local model.",
+      "order": 71,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "models"
         },
         "settleMs": 2500
       },

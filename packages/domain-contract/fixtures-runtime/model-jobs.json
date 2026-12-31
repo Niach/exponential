@@ -6,9 +6,10 @@
       "subtitle": null,
       "icon": "layout-grid",
       "off": true,
-      "local": "adapter",
+      "local": true,
       "account": true,
       "fallsBack": true,
+      "whenLocal": false,
       "preset": {
         "kind": "off"
       }
@@ -19,9 +20,10 @@
       "subtitle": null,
       "icon": "monitor",
       "off": false,
-      "local": "none",
+      "local": false,
       "account": false,
       "fallsBack": false,
+      "whenLocal": false,
       "preset": {
         "kind": "account",
         "agent": "claude",
@@ -34,9 +36,10 @@
       "subtitle": "Draws interfaces when the usual model isn't available",
       "icon": "circle-dot",
       "off": true,
-      "local": "base",
+      "local": true,
       "account": true,
       "fallsBack": false,
+      "whenLocal": true,
       "preset": {
         "kind": "local",
         "id": "qwen3.5-4b"

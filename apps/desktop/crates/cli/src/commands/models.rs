@@ -10,7 +10,7 @@
 //! - `list`
 //! - `remove <id>`
 //! - `generate <request> [--data <json>] [--current <block>]`: one
-//!   `generate_ui` call with this device's genUI model setting (the same
+//!   `generate_ui` call with this computer's Interface model (the same
 //!   chain, checks and fallback a run's tool walks).
 
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ Commands:
   list                   The imported models
   remove <id>            Remove one
   generate <request> [--data <json>] [--current <block>]
-                         One generate_ui call with this device's genUI model
+                         One generate_ui call with this computer's Interface model
 ";
 
 pub fn run(args: &[String]) -> CommandResult {
@@ -53,7 +53,7 @@ pub fn run(args: &[String]) -> CommandResult {
             reject_unknown_flags(&rest)?;
             let [file] = rest.as_slice() else { bail!("Name one GGUF file.\n\n{USAGE}") };
             if id.is_empty() {
-                bail!("Name the model's id (--id), e.g. r9-4b.");
+                bail!("Name the model's id (--id), e.g. qwen3.5-4b.");
             }
             if adapter {
                 store::import_adapter(&data_dir, &PathBuf::from(file), &id).map_err(anyhow::Error::msg)?;
@@ -81,9 +81,8 @@ pub fn run(args: &[String]) -> CommandResult {
             if models.is_empty() {
                 println!("No UI generation models on this machine.");
             }
-            let adapters = genui_local::weights::list(&data_dir);
             for m in models {
-                let adapter = adapters.contains(&(m.id.clone(), true)).then_some("with adapter");
+                let adapter = genui_local::weights::has_adapter(&data_dir, &m.id).then_some("with adapter");
                 let extra = [m.version.as_deref(), m.quant.as_deref(), adapter].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                 println!("{}  {}  {}  {} bytes  sha256 {}", m.id, m.name, extra, m.bytes, m.sha256);
             }
@@ -116,12 +115,14 @@ pub fn run(args: &[String]) -> CommandResult {
             }
             let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
             let started = std::time::Instant::now();
-            let (effective, result) = coding::genui_tool::generate_here(&settings, &data_dir, &arguments);
-            eprintln!("chain: {:?} · skipped: {:?} · {} ms", effective.chain, effective.skipped, started.elapsed().as_millis());
+            let (chain, result) = coding::genui_tool::generate_here(&settings, &data_dir, &arguments);
+            let tried: Vec<String> = chain.chain.iter().map(|run| run.label()).collect();
+            let skipped: Vec<String> = chain.skipped.iter().map(|skip| format!("{} ({})", skip.label(), skip.reason.id())).collect();
+            eprintln!("chain: {} · skipped: {} · {} ms", tried.join(" → "), skipped.join(", "), started.elapsed().as_millis());
             genui_local::server::shutdown();
             match result {
                 Ok((block, model)) => {
-                    eprintln!("answered by {model}");
+                    eprintln!("answered by {}", model.label());
                     println!("{block}");
                     Ok(ExitCode::SUCCESS)
                 }

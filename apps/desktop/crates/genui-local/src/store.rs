@@ -410,10 +410,10 @@ mod tests {
         assert!(import(&data, &adapter, &spec("m"), |_| {}).unwrap_err().contains("--adapter"));
         let manifest = import(&data, &model, &spec("m"), |_| {}).unwrap();
         assert!(import_adapter(&data, &model, "m").unwrap_err().contains("not an adapter"));
-        assert_eq!(crate::weights::list(&data), [("m".to_string(), false)]);
+        assert!(!crate::weights::has_adapter(&data, "m"));
         import_adapter(&data, &adapter, "m").unwrap();
         import_adapter(&data, &adapter, "m").unwrap();
-        assert_eq!(crate::weights::list(&data), [("m".to_string(), true)]);
+        assert!(crate::weights::has_adapter(&data, "m"));
         assert_eq!(list(&data), [manifest], "the model is as it was, no staging is left");
         assert_eq!(fs::read_dir(ui_dir(&data)).unwrap().count(), 1);
         remove(&data, "m").unwrap();

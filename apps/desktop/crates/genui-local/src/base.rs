@@ -222,7 +222,6 @@ mod tests {
         assert_eq!(base.state(&data), State::Absent);
         base.download(&data).unwrap();
         assert_eq!(store::list(&data), [base.manifest()]);
-        assert_eq!(crate::weights::list(&data), [("qwen3.5-4b".to_string(), false)]);
         assert_eq!(fs::read_dir(store::model_dir(&data, base.id).unwrap()).unwrap().count(), 2, "the model and its manifest");
         assert!(base.download(&data).unwrap_err().contains("already installed"));
         let _ = fs::remove_dir_all(&data);

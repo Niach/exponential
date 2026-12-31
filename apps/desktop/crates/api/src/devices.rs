@@ -244,10 +244,19 @@ pub struct HeartbeatResult {
     /// NEW-67: the member's voice settings, on every beat.
     #[serde(default)]
     pub voice: Option<etalk::voice::VoiceSettings>,
+    /// #AOS-4: the person's model per job, on every beat: `Some(None)` = no
+    /// row yet, `None` = an older server.
+    #[serde(default, deserialize_with = "stated")]
+    pub model_jobs: Option<Option<crate::model_jobs::StoredModelJobs>>,
     /// EXP-1417: `ok: false` because the owner REMOVED the machine: do not
     /// re-register until the next launch (the server refuses it anyway).
     #[serde(default)]
     pub removed: bool,
+}
+
+/// Tells a stated null from a missing key.
+fn stated<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 /// `devices.heartbeat` — bump `last_seen_at`, report the live-session count
@@ -1227,6 +1236,16 @@ pub fn get_command(trpc: &TrpcClient, command_id: &str) -> Result<CommandRow, Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #AOS-4: no row yet and a server that doesn't know the key are two.
+    #[test]
+    fn a_beat_tells_no_model_row_from_an_older_server() {
+        let read = |json: &str| serde_json::from_str::<HeartbeatResult>(json).unwrap().model_jobs;
+        assert_eq!(read(r#"{"ok":true}"#), None);
+        assert_eq!(read(r#"{"ok":true,"modelJobs":null}"#), Some(None));
+        let row = read(r#"{"ok":true,"modelJobs":{"jobs":{"fallback":{"kind":"off"}},"updatedAt":"s"}}"#);
+        assert_eq!(row.unwrap().unwrap().jobs.fallback, Some(domain::model_jobs::ModelPick::Off));
+    }
     use crate::trpc::tests::one_shot_server;
     use crate::StaticToken;
     use std::sync::Arc;

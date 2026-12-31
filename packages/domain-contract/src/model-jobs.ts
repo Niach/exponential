@@ -23,9 +23,10 @@ interface JobSpec {
   subtitle: string | null
   icon: string
   off: boolean
-  local: `none` | `base` | `adapter`
+  local: boolean
   account: boolean
   fallsBack: boolean
+  whenLocal: boolean
   preset: ModelPick
 }
 
@@ -46,7 +47,7 @@ function clampPick(spec: JobSpec, input: unknown): ModelPick | null {
   if (input.kind === `off`) return spec.off ? { kind: `off` } : null
   if (input.kind === `local`) {
     const known = LOCAL_MODELS.find((local) => local.id === input.id)
-    return spec.local !== `none` && known ? { kind: `local`, id: known.id } : null
+    return spec.local && known ? { kind: `local`, id: known.id } : null
   }
   if (input.kind !== `account` || typeof input.model !== `string`) return null
   const model = Object.hasOwn(RETIRED, input.model) ? RETIRED[input.model] : input.model
@@ -76,11 +77,23 @@ export function modelPick(jobs: unknown, job: ModelJob): ModelPick {
 
 const emailKey = (email: string | null | undefined) => (email ?? ``).trim().toLowerCase()
 
+/** Whether the job is there at all: a `whenLocal` one waits for a local model
+ *  of ours, unless a pick is stored for it. */
+const isShown = (spec: JobSpec, jobs: ModelJobs, locals: LocalModel[]) =>
+  !spec.whenLocal || jobs[spec.job] !== undefined || locals.length > 0
+
 /** The option key a picker holds for a pick. */
 export function modelPickKey(pick: ModelPick): string {
   if (pick.kind === `off`) return `off`
   if (pick.kind === `local`) return `local:${pick.id}`
   return `account:${pick.agent}:${pick.model}:${emailKey(pick.email)}`
+}
+
+/** A model of `LOCAL_MODELS` whose adapter is on a computer (without it the
+ *  model isn't listed); `installed` = the model is there too. */
+export interface LocalModel {
+  id: string
+  installed: boolean
 }
 
 export interface AgentLogin {
@@ -95,8 +108,7 @@ export interface ModelJobsContext {
   jobs: unknown
   /** The logins of the person's computers (one computer's when `here`). */
   accounts: AgentLogin[]
-  /** The local models there: absent = not downloaded. */
-  locals: { id: string; adapter: boolean }[]
+  locals: LocalModel[]
   /** The client is the computer itself. */
   here: boolean
 }
@@ -121,7 +133,7 @@ function option(pick: ModelPick, ctx: ModelJobsContext): ModelOption {
   const key = modelPickKey(pick)
   if (pick.kind === `off`) return { key, label: MODEL_JOBS_COPY.off, description: null, pick }
   if (pick.kind === `local`) {
-    const has = ctx.locals.some((local) => local.id === pick.id)
+    const has = ctx.locals.some((local) => local.id === pick.id && local.installed)
     const copy = MODEL_JOBS_COPY.local
     return {
       key,
@@ -134,13 +146,13 @@ function option(pick: ModelPick, ctx: ModelJobsContext): ModelOption {
   return { key, label: known?.label ?? pick.model, description: pick.email ?? null, pick }
 }
 
-/** The three rows, in order. */
+/** The rows, in order. */
 export function modelJobsView(ctx: ModelJobsContext): ModelJobRow[] {
-  return MODEL_JOBS.map((spec) => {
+  const jobs = clampModelJobs(ctx.jobs)
+  return MODEL_JOBS.filter((spec) => isShown(spec, jobs, ctx.locals)).map((spec) => {
     const picks: ModelPick[] = spec.off ? [{ kind: `off` }] : []
     for (const { id } of LOCAL_MODELS) {
-      const adapter = ctx.locals.some((local) => local.id === id && local.adapter)
-      if (spec.local === `base` || (spec.local === `adapter` && adapter)) picks.push({ kind: `local`, id })
+      if (spec.local && ctx.locals.some((local) => local.id === id)) picks.push({ kind: `local`, id })
     }
     if (spec.account) {
       for (const { agent, email, signedIn } of ctx.accounts) {
@@ -153,7 +165,7 @@ export function modelJobsView(ctx: ModelJobsContext): ModelJobRow[] {
     } else {
       for (const { agent, model } of ACCOUNT_MODELS) picks.push({ kind: `account`, agent, model })
     }
-    const stored = modelPick(ctx.jobs, spec.job)
+    const stored = jobs[spec.job] ?? spec.preset
     // A pick no list offers now (its login is gone) stays visible as it is.
     picks.push(stored)
     const options = new Map<string, ModelOption>()
@@ -176,15 +188,14 @@ export function modelJobsView(ctx: ModelJobsContext): ModelJobRow[] {
 
 export interface ModelAvailability {
   accounts: AgentLogin[]
-  /** The local models on this computer, `adapter` = ours is there too. */
-  locals: { id: string; adapter: boolean }[]
+  locals: LocalModel[]
   /** The llama.cpp runtime is installed. */
   localRuntime: boolean
   /** Total RAM in MiB; absent or null = unknown. */
   ramMb?: number | null
 }
 
-export type ModelRun = { kind: `local`; id: string; adapter: boolean } | (ModelPick & { kind: `account` })
+export type ModelRun = Exclude<ModelPick, { kind: `off` }>
 export type ModelSkip = `noLogin` | `notDownloaded` | `noAdapter` | `noRuntime`
 
 export interface ModelChain {
@@ -206,35 +217,33 @@ function resolve(spec: JobSpec, pick: ModelPick, a: ModelAvailability): ModelRun
     )
     return signedIn ? pick : `noLogin`
   }
-  const adapter = spec.local === `adapter`
-  const usable = (id: string) => a.locals.some((local) => local.id === id && (!adapter || local.adapter))
+  const installed = (id: string) => a.locals.some((local) => local.id === id && local.installed)
   const small = a.ramMb != null && a.ramMb < LOCAL_LOW_RAM.belowRamMb
-  const id = small && pick.id === LOCAL_LOW_RAM.insteadOf && usable(LOCAL_LOW_RAM.model) ? LOCAL_LOW_RAM.model : pick.id
-  if (!a.locals.some((local) => local.id === id)) return `notDownloaded`
-  if (!usable(id)) return `noAdapter`
-  return a.localRuntime ? { kind: `local`, id, adapter } : `noRuntime`
+  const id = small && pick.id === LOCAL_LOW_RAM.insteadOf && installed(LOCAL_LOW_RAM.model) ? LOCAL_LOW_RAM.model : pick.id
+  if (!a.locals.some((local) => local.id === id)) return `noAdapter`
+  if (!installed(id)) return `notDownloaded`
+  return a.localRuntime ? { kind: `local`, id } : `noRuntime`
 }
 
 /** What `job` runs on here: its pick, then (when it `fallsBack`) the
  *  Emergency fallback. */
 export function modelChain(jobs: unknown, job: ModelJob, a: ModelAvailability): ModelChain {
   const spec = JOB[job]
-  const pick = modelPick(jobs, job)
+  const stored = clampModelJobs(jobs)
+  const pick = stored[job] ?? spec.preset
   const out: ModelChain = { on: pick.kind !== `off`, chain: [], skipped: [] }
   if (!out.on) return out
   const tries: [JobSpec, ModelPick][] = [[spec, pick]]
-  if (spec.fallsBack) tries.push([JOB.fallback, modelPick(jobs, `fallback`)])
+  if (spec.fallsBack && isShown(JOB.fallback, stored, a.locals)) tries.push([JOB.fallback, stored.fallback ?? JOB.fallback.preset])
   const seen = new Set<string>()
   for (const [as, next] of tries) {
     const run = resolve(as, next, a)
     if (run === null) continue
-    if (typeof run === `string`) {
-      out.skipped.push({ pick: next, reason: run })
-      continue
-    }
-    const key = run.kind === `local` ? `${modelPickKey(run)}:${run.adapter}` : modelPickKey(run)
-    if (!seen.has(key)) out.chain.push(run)
+    const key = modelPickKey(typeof run === `string` ? next : run)
+    if (seen.has(key)) continue
     seen.add(key)
+    if (typeof run === `string`) out.skipped.push({ pick: next, reason: run })
+    else out.chain.push(run)
   }
   return out
 }
@@ -248,13 +257,15 @@ export interface LegacyModelSettings {
 }
 
 /** What a computer chose before #AOS-4, or {} when it never chose: the old
- *  files write their defaults out too, so a default is no choice.
+ *  files write their defaults out too, so a default is no choice; the default
+ *  fallback goes along only with a local interface model.
  *  `email` = the login those models ran on. */
 export function modelJobsFromLegacy(old: LegacyModelSettings, email: string | null): ModelJobs {
   const { model: haiku, smallLocal } = fixture.legacy
+  const isLocal = (value: string) => value === `local` || value.startsWith(`local:`)
   const pick = (value: string): ModelPick => {
     if (value === `off`) return { kind: `off` }
-    if (value === `local` || value.startsWith(`local:`)) {
+    if (isLocal(value)) {
       const small = smallLocal.some((suffix) => value.endsWith(suffix))
       return { kind: `local`, id: small ? LOCAL_LOW_RAM.model : LOCAL_LOW_RAM.insteadOf }
     }
@@ -264,6 +275,6 @@ export function modelJobsFromLegacy(old: LegacyModelSettings, email: string | nu
   return clampModelJobs({
     ...(old.genuiModel ? { interface: pick(old.genuiModel) } : {}),
     ...(old.computerUseModel && old.computerUseModel !== haiku ? { computerUse: pick(old.computerUseModel) } : {}),
-    ...((old.genuiModel && old.genuiModel !== `off`) || fallback !== haiku ? { fallback: pick(fallback) } : {}),
+    ...(isLocal(old.genuiModel ?? ``) || fallback !== haiku ? { fallback: pick(fallback) } : {}),
   })
 }
