@@ -224,7 +224,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                     let _ = tx.send(Input::AgentInfo { to, event });
                 });
                 let tx = hub_tx.clone();
-                let apps = crate::apps::watch(machine_dir_apps, move |told| {
+                let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
                 let mut hub = Hub::new(

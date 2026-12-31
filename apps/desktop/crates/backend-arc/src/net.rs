@@ -20,7 +20,7 @@ use enet_core::{CallId, EndpointId, Event, Node, PathKind};
 
 use crate::hub::Input;
 use crate::outbox::Went;
-use crate::session::Trust;
+use crate::session::{ArcStanding, Trust};
 
 /// The registry as the Noise trust callback: the ARC's handshake cert must
 /// be a current, unrevoked device of this user with cap `remote`.
@@ -37,6 +37,10 @@ impl Trust for RegistryTrust {
 
     fn is_phone(&self, endpoint: &str) -> bool {
         self.0.with(|r| is_phone(r, endpoint))
+    }
+
+    fn arc(&self, arc: &[u8; 32]) -> ArcStanding {
+        self.0.with(|r| arc_standing(r, arc))
     }
 
     fn path(&self, endpoint: &str) -> Option<&'static str> {
@@ -61,6 +65,21 @@ impl Trust for StaticTrust {
 
     fn is_phone(&self, endpoint: &str) -> bool {
         is_phone(&self.0, endpoint)
+    }
+
+    fn arc(&self, arc: &[u8; 32]) -> ArcStanding {
+        arc_standing(&self.0, arc)
+    }
+}
+
+/// What `registry` says of the ARC with ed25519 key `arc`.
+pub fn arc_standing(registry: &Registry, arc: &[u8; 32]) -> ArcStanding {
+    if registry.is_revoked(arc) {
+        return ArcStanding::Removed;
+    }
+    match registry.check(arc, Caps::REMOTE, device_registry::net::now_secs()) {
+        Ok(cert) if cert.kind == DeviceKind::Remote => ArcStanding::Mine,
+        _ => ArcStanding::Unknown,
     }
 }
 

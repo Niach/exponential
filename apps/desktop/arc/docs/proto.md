@@ -282,6 +282,8 @@ could send one. So the screens go inside the session, as SCREEN:
     frame of the last one sent. Amendments 36: `n?: u32` = the ARC's own number
     for the tap, see [Fast taps](#fast-taps).
   - `display.close {surface: u32}`: the person left the surface.
+- Amendments 35 (#ARC-67), [a computer's apps in the ARC's
+  list](#apps-in-the-arcs-list): `apps.open {id}`: the person picked this app.
 
 **EVENT** `"t"`:
 
@@ -310,6 +312,8 @@ could send one. So the screens go inside the session, as SCREEN:
     ("My voice 2", …); a fresh `voices` follows.
   - `voice.failed {wizard, reason}`: `takes` (fewer than three good takes) |
     `busy` | `unavailable` | `error`. The wizard is over.
+- Amendments 35 (#ARC-67): `apps.on {apps: [{id, name}]}`, [a computer's apps in
+  the ARC's list](#apps-in-the-arcs-list).
 - Amendments 15: `display.ack {surface, frame, el, ok: bool}`, sent at once
   with the tap's own fields. `ok: true` = accepted, its action started;
   `ok: false` = dropped as stale. Amendments 36: with the tap's `n` if it had
@@ -420,9 +424,10 @@ phone brings each one as a file (genUI, the ARC's small part of it); the ARC
 keeps up to 8:
 
 - Phone → ARC `apps {}`: which ones do you have? ARC → phone `apps.list {apps:
-  [{id: text, v: uint, h: bstr 8}], free: uint, max: uint}`: `h` = the first 8
-  bytes of the file's SHA-256, `free` = how many more apps fit, `max` = the
-  largest file in bytes (16384). No answer after two tries of 5 s = the ARC
+  [{id: text, v: uint, h: bstr 8}], free: uint, max: uint, on?: 1}`: `h` = the
+  first 8 bytes of the file's SHA-256, `free` = how many more apps fit, `max` =
+  the largest file in bytes (16384), `on` (amendments 35) = the ARC has a
+  computer's apps in [its own list](#apps-in-the-arcs-list). No answer after two tries of 5 s = the ARC
   needs an update first. The phone sends only what is missing or older.
 - Phone → ARC `app.begin {m: bstr, sig: bstr 64}`: an order the user signed.
   `m` = CBOR `{1: the ARC's ed25519_pk (bstr 32), 2: 1 install | 2 remove, 3:
@@ -835,3 +840,48 @@ messages on eNet `chat`, the same device rule:
   data, an account's name or a token.
 - An endpoint before amendments 23 ignores `apps.*`; the phone tells by a
   `voices.get` right behind `apps.get`.
+
+<a id="apps-in-the-arcs-list"></a>
+### A computer's apps in the ARC's list (amendments 35, #ARC-67)
+
+The person chooses on the phone which of a computer's apps an ARC lists, and
+opens them on the ARC. The computer still runs them; the ARC gets names only.
+
+| `t` | way | fields |
+|---|---|---|
+| `apps.choose` | phone → endpoint, `AV1` COMMAND | `arc` (bstr 32), `ids: [text]`, in order; empty = none |
+| `apps.info` | endpoint → phone, `AV1` EVENT | new per app: `on: [bstr 32]`, the ARCs that list it |
+| `apps.on` | endpoint → ARC, sealed EVENT | `apps: [{id, name}]`, in the order to show |
+| `apps.open` | ARC → endpoint, sealed COMMAND | `id` |
+
+- **Limits:** ≤ 16 apps, `id` ≤ 64 B, `name` ≤ 60 B. The computer shortens
+  names; both sides check.
+- **The choice** is the computer's, stored under the ARC's ed25519 key. It takes
+  `apps.choose` under the same device rule as `apps.show`, and only for an ARC
+  of the user that isn't removed. An `id` it doesn't list is kept but not sent
+  to the ARC. The choice goes when the ARC is removed, and isn't carried over to
+  another Exponential account.
+- **The phone** sends `apps.choose` when the person changes something, and again
+  on a new connection only until an `apps.info` confirms it; then it follows
+  `on`. It keeps an unconfirmed choice only while the app runs, and a phone that
+  never chose sends nothing. So a phone that was away can't undo a newer choice.
+- **`on` is always there**, empty for none. Missing = the computer needs an
+  update. `apps.list` without `on: 1`, or no answer to `apps` = the ARC does.
+- **`apps.on`** goes out after every new session and when the list changes. It is
+  always the whole list; an empty one clears it. The ARC keeps it in memory only
+  (its flash isn't encrypted) and drops it when another agent is picked, on
+  "Start fresh" and on a restart. When only the connection drops, the names stay,
+  shown as "Computer offline".
+  After a break in the phone's connection the computer sends the list as soon as
+  the phone says something, into the session it kept (amendments 27); the rest of
+  what the ARC missed waits for the ARC's next message.
+- **`apps.open`** counts only inside the session and names no ARC: the endpoint
+  takes the one whose session it came through. It opens only an app chosen for
+  that ARC and listed for the account signed in now; otherwise it sends `apps.on`
+  again. The app's screen follows as for `apps.show`, at once with "loading"; no
+  screen for 10 s = the computer can't be reached. Back is `display.close`. After
+  another agent was picked, the ARC never sends an `id` of the old list.
+- Older sides ignore all of this: the list stays empty, `apps.show` works on.
+
+`Command::{AppsChoose, AppsOpen}`, `Event::{AppsOn, AppsInfo}`. Vectors:
+`messages.json` `commands` and `events`, `voice_wire.json`.

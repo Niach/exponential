@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use arc_proto::frame::Kind;
 use arc_proto::noise::WaitsFor;
 use arc_proto::relay::Envelope;
-use arc_proto::sealed::{Command, Event, Sealed, State};
+use arc_proto::sealed::{AppName, Command, Event, Sealed, State};
 use arc_voice::Lang;
 
 use super::{Asker, Connected, Hub, Phase, Turn, MAX_TEXT, PREVIEW_TURN};
@@ -48,8 +48,10 @@ impl Stamp {
 /// What an ARC did not get, besides answers and questions.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Missed {
-    /// Glances or the voice list.
+    /// Glances, the voice list or the app list.
     pub modules: bool,
+    /// The app list: it goes out as soon as the phone says something.
+    pub apps: bool,
     /// A sent DISPLAY message or `display.clear`.
     pub screen: bool,
 }
@@ -129,6 +131,7 @@ impl Hub {
             let c = self.arcs.get_mut(&arc).expect("just listed");
             if c.session.is_sealed() {
                 c.away.get_or_insert(Stamp::new(now));
+                c.phone_back = false;
                 self.display.pause(&arc);
                 log::info!("arc: the phone of ARC {} is away, its session is kept", &hex(&arc)[..8]);
             } else {
@@ -210,6 +213,48 @@ impl Hub {
         }
     }
 
+    /// `phone` said something itself: it is here, whatever its ARCs do. Their app
+    /// lists don't wait for a word of the ARC (#ARC-67): the phone shows an app
+    /// as on the ARC once it is chosen, and an ARC nobody uses says nothing
+    /// when only this side saw the connection drop. After an absence the
+    /// phone's device list came first.
+    pub(super) fn phone_heard(&mut self, phone: &str) {
+        let mut ask = Vec::new();
+        for (arc, c) in self.arcs.iter_mut().filter(|(_, c)| c.via == phone) {
+            c.phone_back = true;
+            if c.session.is_sealed() && std::mem::take(&mut c.missed.apps) {
+                ask.push(*arc);
+            }
+        }
+        for arc in ask {
+            self.ask_apps(crate::apps::Ask::Here { arc });
+        }
+    }
+
+    /// The app list of an ARC that isn't heard since its phone was away: out
+    /// when the phone is back. The rest of what it missed still waits for the
+    /// ARC, and the list goes out again with it.
+    pub(super) fn names_to_kept(&mut self, arc: [u8; 32], apps: Vec<AppName>, now: Instant) {
+        let Some(c) = self.arcs.get_mut(&arc).filter(|c| c.session.is_sealed()) else {
+            return;
+        };
+        c.missed.modules = true;
+        if !c.phone_back {
+            c.missed.apps = true;
+            return;
+        }
+        if let Err(why) = c.may_go_on(self.trust.as_ref(), now) {
+            return self.end_session(arc, &why);
+        }
+        match c.session.seal(&Sealed::Event(Event::AppsOn { apps })) {
+            Ok(env) => {
+                let via = c.via.clone();
+                self.send_env(&via, &env);
+            }
+            Err(e) => log::debug!("arc: seal to {}: {e}", &hex(&arc)[..8]),
+        }
+    }
+
     /// Ends `arc`'s session and all that runs for it. Dropping the session
     /// wipes its keys.
     pub(super) fn end_session(&mut self, arc: [u8; 32], why: &str) {
@@ -286,6 +331,7 @@ impl Hub {
                 self.answers_of.iter_mut().for_each(|a| same(&mut a.sent));
                 self.questions.iter_mut().for_each(|q| same(&mut q.sent));
                 c.missed.modules = true;
+                c.missed.apps = true;
                 // Sealed, a lost part of a screen looks like anything else.
                 c.missed.screen |= c.session.seals_screens();
             }
@@ -364,6 +410,7 @@ impl Hub {
             self.send_glance(arc, "tasks");
             self.send_glance(arc, "ci");
             self.send_voices(arc);
+            self.ask_apps(crate::apps::Ask::Here { arc });
         }
         if back.is_some() || missed.screen {
             match self.display.resume(arc, missed.screen) {

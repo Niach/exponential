@@ -71,10 +71,25 @@ pub trait Trust: Send + Sync {
         false
     }
 
+    /// What the device list says of the ARC with ed25519 key `arc`.
+    fn arc(&self, _arc: &[u8; 32]) -> ArcStanding {
+        ArcStanding::Unknown
+    }
+
     /// How `endpoint` is reached now, for the log: `direct` or `relay`.
     fn path(&self, _endpoint: &str) -> Option<&'static str> {
         None
     }
+}
+
+/// An ARC in the user's device list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArcStanding {
+    /// One of the user's ARCs.
+    Mine,
+    Removed,
+    /// Not (yet) in the list, expired, or no ARC.
+    Unknown,
 }
 
 /// What an envelope from the relay did.

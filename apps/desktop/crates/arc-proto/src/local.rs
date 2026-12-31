@@ -17,7 +17,7 @@
 //! - amendments 32 (#AOS-5), apps that run on the ARC itself: phone → ARC
 //!   `apps {}`, `app.begin {m: bstr, sig: bstr 64}` ([`crate::app`]),
 //!   `app.part {off: uint, b: bstr}`; ARC → phone `apps.list {apps: [{id: text,
-//!   v: uint, h: bstr 8}], free: uint, max: uint}`, `app.next {off: uint}`,
+//!   v: uint, h: bstr 8}], free: uint, max: uint, on?: 1}`, `app.next {off: uint}`,
 //!   `app.done {ok: bool, why?: text}`
 
 use ciborium::Value;
@@ -139,11 +139,13 @@ pub enum Local {
     /// Phone → ARC `apps {}`: which apps do you have? No answer = an older ARC.
     Apps,
     /// ARC → phone `apps.list {…}`: `free` = how many more fit, `max` = the
-    /// largest file in bytes.
+    /// largest file in bytes, `on` (amendments 35) = the ARC has a computer's
+    /// apps in its own list ([`crate::sealed::Event::AppsOn`]).
     AppsList {
         apps: Vec<ArcApp>,
         free: u32,
         max: u32,
+        on: bool,
     },
     /// Phone → ARC `app.begin {m, sig}`: a signed order ([`crate::app`]).
     AppBegin {
@@ -265,7 +267,7 @@ impl Local {
             }
             Local::DisplayClear | Local::Apps => {}
             Local::Settings(s) | Local::SettingsSet(s) => s.encode_into(&mut m)?,
-            Local::AppsList { apps, free, max } => {
+            Local::AppsList { apps, free, max, on } => {
                 let app = |a: &ArcApp| {
                     Value::Map(vec![
                         entry("id", text(&a.id)),
@@ -276,6 +278,9 @@ impl Local {
                 m.push(entry("apps", Value::Array(apps.iter().map(app).collect())));
                 m.push(entry("free", uint(*free as u64)));
                 m.push(entry("max", uint(*max as u64)));
+                if *on {
+                    m.push(entry("on", uint(1)));
+                }
             }
             Local::AppBegin { m: order, sig } => {
                 m.push(entry("m", Value::Bytes(order.clone())));
@@ -380,6 +385,7 @@ impl Local {
                 },
                 free: req_u32(m, "free")?,
                 max: req_u32(m, "max")?,
+                on: matches!(cbor::opt_uint(m, "on", W), Ok(Some(n)) if n > 0),
             },
             "app.begin" => Local::AppBegin {
                 m: req_bytes(m, "m")?,

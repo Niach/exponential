@@ -18,7 +18,7 @@ use arc_proto::local::{ArcApp, Local, Screen, Settings};
 use arc_proto::noise::{HandshakePayload, Initiator, Responder, WaitsFor, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
-use arc_proto::sealed::{AgentOption, AppItem, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
+use arc_proto::sealed::{AgentOption, AppItem, AppName, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
 use arc_proto::transport::{Receiver, Sender};
 use arc_proto::Error;
 use serde_json::{json, Value};
@@ -610,6 +610,12 @@ fn cbor() -> Value {
             json!({"t": "display.close", "surface": 4_000_000_001u32}),
             Sealed::Command(Command::DisplayClose { surface: 4_000_000_001 }),
         ),
+        // Amendments 35 (#ARC-67).
+        sealed(
+            "apps.open",
+            json!({"t": "apps.open", "id": "exponential-time-tracker"}),
+            Sealed::Command(Command::AppsOpen { id: "exponential-time-tracker".into() }),
+        ),
     ];
     let events = vec![
         sealed(
@@ -811,6 +817,18 @@ fn cbor() -> Value {
                 n: None,
             }),
         ),
+        // Amendments 35 (#ARC-67).
+        sealed(
+            "apps.on",
+            json!({"t": "apps.on", "apps": [{"id": "exponential-counter", "name": "Zähler"}, {"id": "exponential-time-tracker", "name": "Time tracker"}]}),
+            Sealed::Event(Event::AppsOn {
+                apps: vec![
+                    AppName { id: "exponential-counter".into(), name: "Zähler".into() },
+                    AppName { id: "exponential-time-tracker".into(), name: "Time tracker".into() },
+                ],
+            }),
+        ),
+        sealed("apps.on_none", json!({"t": "apps.on", "apps": []}), Sealed::Event(Event::AppsOn { apps: vec![] })),
     ];
     let audio = vec![
         sealed(
@@ -1077,6 +1095,18 @@ fn cbor() -> Value {
                 }],
                 free: 7,
                 max: 16384,
+                on: false,
+            },
+        ),
+        // Amendments 35: this ARC lists a computer's apps too.
+        local(
+            "apps_list_on",
+            json!({"t": "apps.list", "apps": [], "free": 8, "max": 16384, "on": 1}),
+            Local::AppsList {
+                apps: vec![],
+                free: 8,
+                max: 16384,
+                on: true,
             },
         ),
         begin_case(
@@ -1321,6 +1351,7 @@ fn cbor() -> Value {
                 apps: vec![],
                 free: 8,
                 max: 16384,
+                on: false,
             },
         ),
         ("app_begin", install),
@@ -1607,6 +1638,19 @@ fn voice_wire() -> Value {
                     arc: ARC_KEY,
                 }),
             ),
+            v(
+                "apps.choose",
+                json!({"t": "apps.choose", "arc": hex::encode(ARC_KEY), "ids": ["exponential-counter", "exponential-time-tracker"]}),
+                Sealed::Command(Command::AppsChoose {
+                    arc: ARC_KEY,
+                    ids: vec!["exponential-counter".into(), "exponential-time-tracker".into()],
+                }),
+            ),
+            v(
+                "apps.choose: none",
+                json!({"t": "apps.choose", "arc": hex::encode(ARC_KEY), "ids": []}),
+                Sealed::Command(Command::AppsChoose { arc: ARC_KEY, ids: vec![] }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1672,9 +1716,11 @@ fn voice_wire() -> Value {
             agent_link_info("already", None),
             agent_link_info("local", None),
             agent_link_info("failed", None),
-            apps_info("not signed in", false, None),
-            apps_info("available", true, None),
-            apps_info("showing on an ARC", true, Some(ARC_KEY)),
+            apps_info("not signed in", false, None, None),
+            apps_info("available", true, None, None),
+            apps_info("showing on an ARC", true, Some(ARC_KEY), None),
+            apps_info("in no ARC's list", true, None, Some(&[])),
+            apps_info("in an ARC's list", true, None, Some(&[ARC_KEY])),
         ],
     })
 }
@@ -1688,7 +1734,8 @@ fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
 /// An ARC's ed25519 key in the `apps.*` vectors.
 const ARC_KEY: [u8; 32] = [0xa7; 32];
 
-fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::Value {
+/// `on`: `None` = a computer before amendments 35.
+fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>, on: Option<&[[u8; 32]]>) -> serde_json::Value {
     let item = AppItem {
         id: "exponential-time-tracker".into(),
         name: "Time tracker".into(),
@@ -1696,6 +1743,7 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
         team: "Exponential".into(),
         state: if arc.is_some() { "showing" } else { "available" }.into(),
         arc,
+        on: on.map(<[_]>::to_vec),
     };
     let apps = if signed_in { vec![item] } else { Vec::new() };
     let fields = json!({
@@ -1705,6 +1753,9 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
             let mut m = json!({"id": a.id, "name": a.name, "about": a.about, "team": a.team, "state": a.state});
             if let Some(arc) = a.arc {
                 m["arc"] = json!(hex::encode(arc));
+            }
+            if let Some(on) = &a.on {
+                m["on"] = on.iter().map(hex::encode).collect();
             }
             m
         }).collect::<Vec<_>>(),

@@ -363,6 +363,8 @@ struct Connected {
     /// Since when that phone is away. The session is kept whole, its keys
     /// with their counters, and not used meanwhile.
     away: Option<Stamp>,
+    /// `away`, but the phone has said something since: only the ARC hasn't.
+    phone_back: bool,
     missed: Missed,
 }
 
@@ -652,7 +654,10 @@ impl Hub {
                 self.phone_away(&from, now);
             }
             Input::Undelivered { to, bytes } => self.undelivered(&to, &bytes),
-            Input::DevicesChanged => self.check_devices(),
+            Input::DevicesChanged => {
+                self.check_devices();
+                self.ask_apps(crate::apps::Ask::Devices);
+            }
             Input::Unchecked { from } => self.drop_kept(&from),
             Input::Speech(e) => self.on_speech(e, now),
             Input::Agent(e) => self.on_agent(e, now),
@@ -687,7 +692,7 @@ impl Hub {
                 self.voice_event(&Asker::Phone(to), event);
             }
             Input::VoicesChanged => self.voices_changed(),
-            Input::Apps(told) => self.on_apps(told),
+            Input::Apps(told) => self.on_apps(told, now),
             Input::Tick => self.on_tick(now),
         }
         self.feed_agent(now);
@@ -790,6 +795,7 @@ impl Hub {
             return;
         }
         if publisher::is_feed(bytes) {
+            self.phone_heard(&from);
             if let Some(req) = publisher::decode_request(bytes) {
                 for b in self.publisher.request(&from, req) {
                     self.out.push(Output::Send {
@@ -802,6 +808,7 @@ impl Hub {
             return;
         }
         if arc_proto::voice_wire::is_voice(bytes) {
+            self.phone_heard(&from);
             return self.on_phone_voice(from, bytes, now);
         }
         let env = match Envelope::decode(bytes) {
@@ -810,6 +817,7 @@ impl Hub {
         };
         let arc = env.arc_pk;
         if env.kind == Kind::Local {
+            self.phone_heard(&from);
             // Amendments 7: `display.refresh` comes this way; #ARC-19: and
             // the ARC's `settings`, #AOS-5: and its `battery`, from the phone
             // that relays it.
@@ -836,6 +844,7 @@ impl Hub {
             session: ArcSession::new(arc),
             via: from.clone(),
             away: None,
+            phone_back: false,
             missed: Missed::default(),
         });
         if env.kind != Kind::Handshake {
@@ -886,6 +895,7 @@ impl Hub {
         self.send_glance(arc, "tasks");
         self.send_glance(arc, "ci");
         self.send_voices(arc);
+        self.ask_apps(crate::apps::Ask::Here { arc });
         let key = self.display.established(arc);
         self.send_display(arc, key);
     }
@@ -1011,6 +1021,7 @@ impl Hub {
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
+            Sealed::Command(Command::AppsChoose { arc, ids }) => self.ask_apps(crate::apps::Ask::Choose { phone: from, arc, ids }),
             Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {
                 phone: from,
                 who,
@@ -1467,6 +1478,12 @@ impl Hub {
                     }
                 }
                 self.agent.answer(&ask, option);
+            }
+            Sealed::Command(Command::AppsOpen { id }) => {
+                // Not over a question that is being asked.
+                if !self.turn.as_ref().is_some_and(|t| t.arc == arc && t.phase == Phase::Listening) {
+                    self.ask_apps(crate::apps::Ask::Open { arc, id });
+                }
             }
             Sealed::Command(Command::DisplayTap { surface, frame, el, n }) => self.on_tap(arc, surface, frame, el, n),
             Sealed::Command(Command::DisplayClose { surface }) => {
@@ -2167,12 +2184,19 @@ impl Hub {
     }
 
     /// What the apps thread says (#ARC-67).
-    fn on_apps(&mut self, told: crate::apps::Told) {
+    fn on_apps(&mut self, told: crate::apps::Told, now: Instant) {
         use crate::apps::Told;
         match told {
             Told::Info { to, event } => {
                 for phone in to {
                     self.voice_event(&Asker::Phone(phone), event.clone());
+                }
+            }
+            Told::Names { arc, apps } => {
+                if self.is_here(&arc) {
+                    self.event(arc, Event::AppsOn { apps });
+                } else {
+                    self.names_to_kept(arc, apps, now);
                 }
             }
             Told::Screen { arc, messages, fresh, repeat } => {

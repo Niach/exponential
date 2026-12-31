@@ -341,6 +341,44 @@
         "t": "apps.info"
       },
       "name": "apps.info: showing on an ARC"
+    },
+    {
+      "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef5646170707381a662696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572647465616d6b4578706f6e656e7469616c65737461746569617661696c61626c656561626f7574774c6f6720796f757220686f75727320706572206461792e626f6e80",
+      "fields": {
+        "apps": [
+          {
+            "about": "Log your hours per day.",
+            "id": "exponential-time-tracker",
+            "name": "Time tracker",
+            "on": [],
+            "state": "available",
+            "team": "Exponential"
+          }
+        ],
+        "signedIn": true,
+        "t": "apps.info"
+      },
+      "name": "apps.info: in no ARC's list"
+    },
+    {
+      "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef5646170707381a662696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572647465616d6b4578706f6e656e7469616c65737461746569617661696c61626c656561626f7574774c6f6720796f757220686f75727320706572206461792e626f6e815820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "fields": {
+        "apps": [
+          {
+            "about": "Log your hours per day.",
+            "id": "exponential-time-tracker",
+            "name": "Time tracker",
+            "on": [
+              "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7"
+            ],
+            "state": "available",
+            "team": "Exponential"
+          }
+        ],
+        "signedIn": true,
+        "t": "apps.info"
+      },
+      "name": "apps.info: in an ARC's list"
     }
   ],
   "magic": "415631",
@@ -520,6 +558,27 @@
         "t": "apps.hide"
       },
       "name": "apps.hide"
+    },
+    {
+      "bytes": "41563110a361746b617070732e63686f6f7365636172635820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a76369647382736578706f6e656e7469616c2d636f756e74657278186578706f6e656e7469616c2d74696d652d747261636b6572",
+      "fields": {
+        "arc": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+        "ids": [
+          "exponential-counter",
+          "exponential-time-tracker"
+        ],
+        "t": "apps.choose"
+      },
+      "name": "apps.choose"
+    },
+    {
+      "bytes": "41563110a361746b617070732e63686f6f7365636172635820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a76369647380",
+      "fields": {
+        "arc": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+        "ids": [],
+        "t": "apps.choose"
+      },
+      "name": "apps.choose: none"
     }
   ]
 }

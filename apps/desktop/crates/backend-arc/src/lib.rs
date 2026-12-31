@@ -25,6 +25,7 @@
 pub mod accounts;
 pub mod agent;
 pub mod answers;
+pub mod app_lists;
 pub mod apps;
 pub mod audio;
 pub mod backend;

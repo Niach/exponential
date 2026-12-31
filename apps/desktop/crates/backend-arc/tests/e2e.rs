@@ -2868,6 +2868,104 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
     assert!(r.speech_log.lock().unwrap().is_empty(), "the key isn't speech");
 }
 
+/// Amendments 35 (#ARC-67): the ARC gets its app list with each session, and
+/// again when it missed one; what the person opens goes to the apps thread.
+#[test]
+fn an_arc_gets_its_app_list_and_opens_from_it() {
+    use arc_proto::sealed::AppName;
+    use backend_arc::apps::{Ask, Told};
+
+    let (chain, mut r, _) = sealed_rig(json!({}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let (tx, asks) = flume::unbounded();
+    r.hub = r.hub.with_apps(tx);
+    let here = || asks.try_iter().filter(|a| *a == Ask::Here { arc }).count();
+    reconnect(&mut r, &chain);
+    assert_eq!(here(), 1);
+
+    let apps = vec![AppName { id: "counter".into(), name: "Counter".into() }];
+    let list = || Input::Apps(Told::Names { arc, apps: apps.clone() });
+    assert_eq!(r.run(list()).events, [Event::AppsOn { apps: apps.clone() }]);
+
+    r.seal(&Sealed::Command(Command::AppsOpen { id: "counter".into() }));
+    assert_eq!(asks.try_iter().collect::<Vec<_>>(), [Ask::Open { arc, id: "counter".into() }]);
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    r.seal(&Sealed::Command(Command::AppsOpen { id: "counter".into() }));
+    assert_eq!(asks.try_iter().count(), 0, "not while the person talks");
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 5 }));
+
+    // Changed while the phone is away: asked for again when it is back.
+    gone(&mut r);
+    assert!(r.run(list()).events.is_empty());
+    asks.drain();
+    ping(&mut r);
+    assert_eq!(here(), 1);
+}
+
+/// #ARC-67: only the computer saw the connection drop, so the ARC has no
+/// reason to say anything. An app chosen meanwhile is in its list as soon as
+/// the phone is back, in the same session; the rest still waits for the ARC.
+#[test]
+fn a_kept_session_gets_the_app_list_from_the_phones_first_word() {
+    use arc_proto::sealed::AppName;
+    use backend_arc::apps::{Ask, Told};
+
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let (tx, asks) = flume::unbounded();
+    r.hub = r.hub.with_apps(tx);
+    let here = || asks.try_iter().filter(|a| *a == Ask::Here { arc }).count();
+    let apps = vec![AppName { id: "counter".into(), name: "Counter".into() }];
+    let list = || Input::Apps(Told::Names { arc, apps: apps.clone() });
+    let phone_says = |r: &mut Rig, c: Command| {
+        let bytes = arc_proto::voice_wire::encode(&Sealed::Command(c)).unwrap();
+        r.run(Input::Relay { from: PHONE.into(), bytes })
+    };
+    let on = [Event::AppsOn { apps: apps.clone() }];
+    talk(&mut r, 5, 60);
+
+    // Chosen by the phone that is back.
+    gone(&mut r);
+    r.run(answer(5));
+    phone_says(&mut r, Command::AppsChoose { arc, ids: vec!["counter".into()] });
+    assert!(matches!(asks.try_iter().last(), Some(Ask::Choose { .. })));
+    assert_eq!(r.run(list()).events, on, "without a word of the ARC");
+    assert!(r.hub.sealed_arcs().is_empty(), "the ARC itself isn't back");
+    phone_says(&mut r, Command::AppsGet);
+    assert_eq!(here(), 0, "once is enough");
+    let got = ping(&mut r);
+    assert!(got.events.contains(&reply(5)), "the answer waited for the ARC: {:?}", got.events);
+    assert_eq!(here(), 1, "in case the first one got lost");
+
+    // Changed while the phone was away.
+    gone(&mut r);
+    assert!(r.run(list()).events.is_empty());
+    assert_eq!(here(), 0);
+    phone_says(&mut r, Command::AppsGet);
+    assert_eq!(here(), 1);
+    assert_eq!(r.run(list()).events, on);
+
+    // Sent into a dead connection.
+    ping(&mut r);
+    asks.drain();
+    let Some(Output::Send { to, bytes, .. }) = r.hub.handle(list(), r.now).pop() else { panic!() };
+    r.run(Input::Undelivered { to, bytes });
+    phone_says(&mut r, Command::AppsGet);
+    assert_eq!(here(), 1);
+
+    // Another phone's word doesn't count, nor does a removed ARC get anything.
+    gone(&mut r);
+    r.run(list());
+    asks.drain();
+    let bytes = arc_proto::voice_wire::encode(&Sealed::Command(Command::AppsGet)).unwrap();
+    r.run(Input::Relay { from: "another-phone".into(), bytes });
+    assert_eq!(here(), 0);
+    phone_says(&mut r, Command::AppsGet);
+    revoke_arc(&r, &chain);
+    assert!(r.run(list()).events.is_empty());
+    assert!(ping(&mut r).events.is_empty(), "its session is over");
+}
+
 /// #AOS-5: the phone passes the ARC's battery on, and this computer's own
 /// screens get it while the ARC is here.
 #[test]

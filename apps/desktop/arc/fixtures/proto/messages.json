@@ -185,6 +185,15 @@
       "link_kind": 3,
       "name": "display.close",
       "plaintext": "10a261746d646973706c61792e636c6f736567737572666163651aee6b2801"
+    },
+    {
+      "fields": {
+        "id": "exponential-time-tracker",
+        "t": "apps.open"
+      },
+      "link_kind": 3,
+      "name": "apps.open",
+      "plaintext": "10a2617469617070732e6f70656e62696478186578706f6e656e7469616c2d74696d652d747261636b6572"
     }
   ],
   "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored. `local` `app.begin` also says what was signed (`order`) and with which key (`user`).",
@@ -433,6 +442,33 @@
       "link_kind": 3,
       "name": "display.ack_stale",
       "plaintext": "11a561746b646973706c61792e61636b677375726661636507656672616d650062656c00626f6bf4"
+    },
+    {
+      "fields": {
+        "apps": [
+          {
+            "id": "exponential-counter",
+            "name": "Zähler"
+          },
+          {
+            "id": "exponential-time-tracker",
+            "name": "Time tracker"
+          }
+        ],
+        "t": "apps.on"
+      },
+      "link_kind": 3,
+      "name": "apps.on",
+      "plaintext": "11a2617467617070732e6f6e646170707382a2626964736578706f6e656e7469616c2d636f756e746572646e616d65675ac3a4686c6572a262696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572"
+    },
+    {
+      "fields": {
+        "apps": [],
+        "t": "apps.on"
+      },
+      "link_kind": 3,
+      "name": "apps.on_none",
+      "plaintext": "11a2617467617070732e6f6e646170707380"
     }
   ],
   "handshake_payloads": [
@@ -718,6 +754,17 @@
         "t": "apps.list"
       },
       "name": "apps_list"
+    },
+    {
+      "body": "a5617469617070732e6c697374646170707380646672656508636d6178194000626f6e01",
+      "fields": {
+        "apps": [],
+        "free": 8,
+        "max": 16384,
+        "on": 1,
+        "t": "apps.list"
+      },
+      "name": "apps_list_on"
     },
     {
       "body": "a36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",

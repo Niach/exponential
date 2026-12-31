@@ -10,6 +10,10 @@
 //! are the person's own and stay out of every repository. The screens saved
 //! as apps on this computer (`app_host::save`) are listed too.
 //!
+//! The person also chooses which of them an ARC has in its own list
+//! (`apps.choose`, amendments 35, [`crate::app_lists`]). That ARC gets their
+//! names (`apps.on`) and opens one itself (`apps.open`).
+//!
 //! One thread does the work: listing, reading and saving block on
 //! Exponential, and the hub must not wait for them. A second one saves the
 //! presses that count and reads a shown app's rows again, so the first can
@@ -18,21 +22,32 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use app_host::count::MAX_WAITING;
 use app_host::host::{AppRef, Clock, Io, IoError, LocalClock, Running};
 use app_host::{slot, Do, Done, Face, Job, Phase, Press, Shown, SlotApp};
-use arc_proto::sealed::{AppItem, Event, MAX_APPS};
+use arc_proto::sealed::{AppItem, AppName, Event, MAX_APPS, MAX_APP_ID, MAX_APP_NAME};
 use serde_json::{json, Value};
 
+use crate::app_lists::Lists;
 use crate::exponential::{self, CallError, Desk, LocalDesk, Standing};
+use crate::session::{ArcStanding, Trust};
+use crate::store::Store;
 
 /// Where the faces are, in the data folder.
 pub const FACES: &str = "app-faces";
 /// A phone that doesn't ask again this long gets no more changes.
 const INTEREST: Duration = Duration::from_secs(90);
+/// An app the ARC opens is looked up again in a list older than this. While
+/// Exponential can't be reached, the last list for the same account counts on:
+/// the server checks every read and save itself.
+const FRESH: Duration = Duration::from_secs(60);
+/// An ARC that connects gets a new look at a list older than this.
+const RELIST: Duration = Duration::from_secs(600);
+/// When a list that couldn't be read is tried again for an ARC that waits.
+const RETRY: Duration = Duration::from_secs(30);
 /// How often the rows of an app that shows are read again.
 const AGAIN: Duration = Duration::from_secs(12);
 /// Rows read per call, and the most read of one kind.
@@ -59,6 +74,18 @@ pub enum Ask {
         id: String,
         arc: [u8; 32],
     },
+    /// `apps.choose`: the apps in `arc`'s own list.
+    Choose {
+        phone: String,
+        arc: [u8; 32],
+        ids: Vec<String>,
+    },
+    /// `arc` has a new session, or missed something: it gets its list.
+    Here { arc: [u8; 32] },
+    /// `apps.open`: the person opened an app of that list on `arc`.
+    Open { arc: [u8; 32], id: String },
+    /// The user's device list changed.
+    Devices,
     /// The phone's connection closed.
     Gone { phone: String },
     /// A tap on the app's screen, or the orange key on its first button that
@@ -81,6 +108,8 @@ pub enum Ask {
 pub enum Told {
     /// `apps.info` for these phones.
     Info { to: Vec<String>, event: Event },
+    /// `apps.on`: the whole list of `arc`.
+    Names { arc: [u8; 32], apps: Vec<AppName> },
     /// The app's whole screen as A2UI messages; `fresh` = show it as a new
     /// surface even when only its data changed (the ARC left it).
     Screen {
@@ -95,8 +124,8 @@ pub enum Told {
 }
 
 /// Answers the phones' `apps.*` and runs the shown app. `tell` reaches the
-/// hub.
-pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
+/// hub; `store` keeps the ARCs' lists, `trust` knows the user's ARCs.
+pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
     let (tx, rx) = flume::unbounded::<Ask>();
     let run = move || {
         let desk = || DeskIo::new(LocalDesk { machine_dir: machine_dir.clone() });
@@ -119,7 +148,8 @@ pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flum
             Box::new(io),
             Box::new(LocalClock),
             Box::new(tell),
-        );
+        )
+        .with_lists(Lists::load(store), trust);
         host.worker = Some(work);
         enum Came {
             Ask(Result<Ask, flume::RecvError>),
@@ -131,7 +161,7 @@ pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flum
                 Ok(Came::Ask(Ok(ask))) => host.on(ask),
                 Ok(Came::Done(Ok((app, done)))) => host.finished(app, done),
                 Ok(_) => return,
-                Err(_) => host.work(),
+                Err(_) => host.tick(),
             }
         }
     };
@@ -169,7 +199,17 @@ pub struct Host {
     tell: Box<dyn Fn(Told) + Send>,
     phones: Vec<(String, Instant)>,
     listed: Vec<Listed>,
+    /// Whose apps `listed` has, and when they were read; `None` = not yet, or
+    /// Exponential couldn't be asked for this account.
+    listed_for: Option<String>,
+    listed_at: Option<Instant>,
     signed_in: bool,
+    /// The apps in each ARC's own list, and who knows the user's ARCs.
+    lists: Lists,
+    trust: Option<Arc<dyn Trust>>,
+    /// What each ARC that was here got last; `None` = nothing yet.
+    names: HashMap<[u8; 32], Option<Vec<AppName>>>,
+    retry: Option<Instant>,
     /// The app on each ARC (one app per ARC; the ARCs share one screen
     /// today, so one app at a time).
     showing: HashMap<[u8; 32], Box<dyn Shown>>,
@@ -210,7 +250,13 @@ impl Host {
             tell,
             phones: Vec::new(),
             listed: Vec::new(),
+            listed_for: None,
+            listed_at: None,
             signed_in: false,
+            lists: Lists::default(),
+            trust: None,
+            names: HashMap::new(),
+            retry: None,
             showing: HashMap::new(),
             numbers: HashMap::new(),
             leaving: Vec::new(),
@@ -221,6 +267,30 @@ impl Host {
         }
     }
 
+    pub fn with_lists(mut self, lists: Lists, trust: Arc<dyn Trust>) -> Host {
+        (self.lists, self.trust) = (lists, Some(trust));
+        self.forget_removed();
+        self
+    }
+
+    fn standing(&self, arc: &[u8; 32]) -> ArcStanding {
+        self.trust.as_ref().map_or(ArcStanding::Unknown, |t| t.arc(arc))
+    }
+
+    /// A removed ARC's choice goes; whether there was one.
+    fn forget_removed(&mut self) -> bool {
+        let Some(trust) = self.trust.clone() else { return false };
+        self.lists.forget(|arc| trust.arc(arc) == ArcStanding::Removed)
+    }
+
+    /// Reads the list again that couldn't be read.
+    fn relist(&mut self) {
+        self.list();
+        if self.listed_at.is_some() {
+            self.info(None);
+        }
+    }
+
     pub fn on(&mut self, ask: Ask) {
         self.take(ask);
         self.work();
@@ -228,10 +298,17 @@ impl Host {
 
     /// How long nothing is to be done.
     fn pause(&self) -> Duration {
-        if self.showing.is_empty() {
-            return Duration::from_secs(3600);
+        let again = (!self.showing.is_empty()).then_some(self.again);
+        let next = again.into_iter().chain(self.retry).min();
+        next.map_or(Duration::from_secs(3600), |at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The pause is over.
+    fn tick(&mut self) {
+        if self.retry.is_some_and(|at| at <= Instant::now()) {
+            self.relist();
         }
-        self.again.saturating_duration_since(Instant::now())
+        self.work();
     }
 
     /// Starts what the apps need done.
@@ -300,6 +377,50 @@ impl Host {
 
     fn take(&mut self, ask: Ask) {
         match ask {
+            Ask::Choose { phone, arc, ids } => {
+                self.interested(&phone);
+                if self.standing(&arc) == ArcStanding::Mine {
+                    if self.io.me() != self.listed_for {
+                        self.list();
+                    }
+                    self.lists.choose(&arc, ids);
+                    self.names_changed();
+                } else {
+                    log::info!("arc: apps.choose for an ARC that isn't one of the user's");
+                }
+                self.info(None);
+            }
+            Ask::Here { arc } => {
+                self.names.insert(arc, None);
+                if self.io.me() != self.listed_for {
+                    // Never the names of another account's apps.
+                    return self.list();
+                }
+                self.names_changed();
+                // Nobody waits for a list while an app is open.
+                let old = self.listed_at.is_none_or(|at| at.elapsed() >= RELIST);
+                if old && self.showing.is_empty() && !self.lists.of(&arc).is_empty() {
+                    self.list();
+                }
+            }
+            Ask::Open { arc, id } => {
+                if self.io.me() != self.listed_for || self.listed_at.is_none_or(|at| at.elapsed() >= FRESH) {
+                    self.list();
+                }
+                if self.lists.of(&arc).contains(&id) && self.show(&id, arc) {
+                    self.info(None);
+                } else {
+                    log::info!("arc: the ARC {} opened an app it can't", &hex(&arc)[..8]);
+                    self.names.insert(arc, None);
+                    self.names_changed();
+                }
+            }
+            Ask::Devices => {
+                if self.forget_removed() {
+                    self.names_changed();
+                    self.info(None);
+                }
+            }
             Ask::Gone { phone } => self.phones.retain(|(p, _)| *p != phone),
             Ask::Get { phone } => {
                 self.list();
@@ -375,21 +496,59 @@ impl Host {
     /// ones of this computer (they need no connection).
     fn list(&mut self) {
         self.signed_in = self.io.signed_in();
+        let me = self.io.me();
+        if let Some(me) = &me {
+            self.lists.claim(me);
+        }
         let mut listed = Vec::new();
-        if self.signed_in {
+        if me != self.listed_for {
+            // Another account's apps are no answer for this one.
+            self.listed.clear();
+            self.listed_at = None;
+        }
+        self.listed_for = me;
+        self.retry = None;
+        if !self.signed_in {
+            self.listed_at = Some(Instant::now());
+        } else {
             match self.published() {
-                Ok(apps) => listed = apps,
+                Ok(apps) => {
+                    listed = apps;
+                    self.listed_at = Some(Instant::now());
+                }
                 Err(e) => {
                     log::info!("arc: listing the apps failed: {}", what(&e));
                     // The person's from the last list stay.
                     listed = std::mem::take(&mut self.listed);
                     listed.retain(|l| !matches!(l.drawn, Drawn::Slot(Some(_))));
+                    if self.listed_at.is_none() && self.names.keys().any(|arc| !self.lists.of(arc).is_empty()) {
+                        self.retry = Some(Instant::now() + RETRY);
+                    }
                 }
             }
         }
         listed.extend(self.apps_dir.iter().flat_map(|dir| on_this_computer(dir)));
         listed.truncate(MAX_APPS);
         self.listed = listed;
+        self.names_changed();
+    }
+
+    /// The list of every ARC that was here goes out where it isn't what the
+    /// ARC has. The person's order; an app that isn't listed now is left out.
+    fn names_changed(&mut self) {
+        for (arc, had) in &mut self.names {
+            let ids = self.lists.of(arc);
+            if self.listed_at.is_none() && !ids.is_empty() {
+                // Not known yet: what the ARC has may well be right.
+                continue;
+            }
+            let listed = |id: &String| self.listed.iter().find(|l| l.app.id == *id && id.len() <= MAX_APP_ID);
+            let apps: Vec<AppName> = ids.iter().filter_map(listed).map(|l| AppName { id: l.app.id.clone(), name: short(&l.app.name) }).collect();
+            if had.as_ref() != Some(&apps) {
+                *had = Some(apps.clone());
+                (self.tell)(Told::Names { arc: *arc, apps });
+            }
+        }
     }
 
     fn published(&self) -> Result<Vec<Listed>, IoError> {
@@ -442,6 +601,7 @@ impl Host {
                     }
                     .into(),
                     arc,
+                    on: Some(self.lists.with(&l.app.id)),
                 }
             })
             .collect();
@@ -457,14 +617,15 @@ impl Host {
         });
     }
 
-    fn show(&mut self, id: &str, arc: [u8; 32]) {
+    /// Whether it shows now.
+    fn show(&mut self, id: &str, arc: [u8; 32]) -> bool {
         let Some(listed) = self.listed.iter().find(|l| l.app.id == id) else {
             log::info!("arc: apps.show for an app that isn't listed here");
-            return;
+            return false;
         };
         let me = self.io.me();
         if me.is_none() && !matches!(listed.drawn, Drawn::Slot(Some(_))) {
-            return;
+            return false;
         }
         let me = me.unwrap_or_default();
         let (app, drawn) = (listed.app.clone(), listed.drawn.clone());
@@ -486,6 +647,7 @@ impl Host {
         self.numbers.insert(arc, self.last);
         self.again = Instant::now() + AGAIN;
         self.run(arc, Some(todo), true);
+        true
     }
 
     /// Sends the screen, then does `todo` and what follows, sending the
@@ -529,6 +691,15 @@ impl Host {
     pub fn phase(&self, arc: &[u8; 32]) -> Option<Phase> {
         self.showing.get(arc).map(|r| r.phase())
     }
+}
+
+/// A name the ARC's list takes.
+fn short(name: &str) -> String {
+    if name.len() <= MAX_APP_NAME {
+        return name.into();
+    }
+    let end = (0..=MAX_APP_NAME - '…'.len_utf8()).rev().find(|i| name.is_char_boundary(*i)).unwrap_or(0);
+    format!("{}…", name[..end].trim_end())
 }
 
 /// Whether `envelope` brings a screen the ARC draws.
@@ -770,7 +941,6 @@ pub fn faces_dir(machine_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     /// The time-tracker sample with its seed, as Exponential.
     struct Fake {
@@ -1070,6 +1240,175 @@ mod tests {
         up.store(false, Ordering::SeqCst);
         save("Tides");
         assert_eq!(get(&mut host), ["Time tracker", "Tides", "Weather"], "saved while it is down, nothing twice");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Amendments 35: the choice is stored, the ARC gets the names, and opens
+    /// only what was chosen for it and is listed for the account signed in.
+    #[test]
+    fn an_arc_opens_the_apps_chosen_for_it() {
+        #[derive(Clone)]
+        struct World {
+            me: Arc<Mutex<Option<String>>>,
+            up: Arc<Mutex<bool>>,
+            apps: Arc<Mutex<Vec<AppRef>>>,
+            gone: Arc<Mutex<Vec<[u8; 32]>>>,
+        }
+        impl Io for World {
+            fn apps(&self) -> Result<Vec<AppRef>, IoError> {
+                if *self.up.lock().unwrap() { Ok(self.apps.lock().unwrap().clone()) } else { Err(IoError::Unreachable("down".into())) }
+            }
+            fn envelope(&self, app: &AppRef) -> Result<Value, IoError> {
+                Fake { commits: Arc::default() }.envelope(app)
+            }
+            fn rows(&self, app: &AppRef, me: &str, kinds: &[String]) -> Result<Vec<Value>, IoError> {
+                Fake { commits: Arc::default() }.rows(app, me, kinds)
+            }
+            fn commit(&self, _: &AppRef, _: &str, _: &[Value], _: &str) -> Result<(), IoError> {
+                panic!()
+            }
+        }
+        impl AppsIo for World {
+            fn me(&self) -> Option<String> {
+                self.me.lock().unwrap().clone()
+            }
+            fn signed_in(&self) -> bool {
+                self.me.lock().unwrap().is_some()
+            }
+        }
+        impl Trust for World {
+            fn check(&self, _: &arc_proto::noise::HandshakePayload) -> Result<(), String> {
+                panic!()
+            }
+            fn arc(&self, arc: &[u8; 32]) -> ArcStanding {
+                match arc[0] {
+                    _ if self.gone.lock().unwrap().contains(arc) => ArcStanding::Removed,
+                    1 | 2 => ArcStanding::Mine,
+                    _ => ArcStanding::Unknown,
+                }
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("arc-lists-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(FACES)).unwrap();
+        let face = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../app-host/faces/time-tracker.json")).unwrap();
+        std::fs::write(dir.join(FACES).join("time-tracker.json"), face).unwrap();
+        let hours = AppRef { name: "Ä".repeat(40), ..app() };
+        let world = World {
+            me: Arc::new(Mutex::new(Some("me".into()))),
+            up: Arc::new(Mutex::new(true)),
+            apps: Arc::new(Mutex::new(vec![hours.clone()])),
+            gone: Arc::default(),
+        };
+        let told = Arc::new(Mutex::new(Vec::<Told>::new()));
+        let host = || {
+            let (sink, store) = (told.clone(), Store::new(dir.join("store")));
+            Host::new(dir.clone(), None, Box::new(world.clone()), Box::new(Fixed), Box::new(move |t| sink.lock().unwrap().push(t)))
+                .with_lists(Lists::load(store), Arc::new(world.clone()))
+        };
+        let take = || std::mem::take(&mut *told.lock().unwrap());
+        let names = |told: &[Told]| {
+            told.iter()
+                .filter_map(|t| match t {
+                    Told::Names { arc, apps } => Some((arc[0], apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let on = |told: &[Told]| match told.last() {
+            Some(Told::Info { event: Event::AppsInfo { apps, .. }, .. }) => apps[0].on.clone(),
+            other => panic!("{other:?}"),
+        };
+        let shows = |told: &[Told]| told.iter().any(|t| matches!(t, Told::Screen { .. }));
+        let (one, two, foreign) = ([1u8; 32], [2u8; 32], [9u8; 32]);
+        let id = hours.id.clone();
+
+        let mut h = host();
+        h.on(Ask::Here { arc: one });
+        assert_eq!(names(&take()), [(1, vec![])], "nothing chosen: an empty list");
+        h.on(Ask::Get { phone: "p".into() });
+        assert_eq!(on(&take()), Some(vec![]), "always there");
+
+        let choose = |arc, ids: &[&str]| Ask::Choose { phone: "p".into(), arc, ids: ids.iter().map(|i| i.to_string()).collect() };
+        h.on(choose(foreign, &[&id]));
+        assert_eq!(on(&take()), Some(vec![]), "not one of the user's ARCs");
+        h.on(choose(one, &["not listed now", &id]));
+        let got = take();
+        assert_eq!((names(&got), on(&got)), (vec![(1, vec![id.clone()])], Some(vec![one])));
+        let Some(Told::Names { apps, .. }) = got.first() else { panic!() };
+        assert!(apps[0].name.len() <= MAX_APP_NAME && apps[0].name.ends_with('…'), "a long name is shortened");
+
+        // Only what was chosen for this ARC; else it gets its list again.
+        h.on(Ask::Here { arc: two });
+        take();
+        for (arc, open) in [(two, id.as_str()), (one, "not listed now"), (one, "never heard of")] {
+            h.on(Ask::Open { arc, id: open.into() });
+            let got = take();
+            assert!(!shows(&got) && names(&got).len() == 1, "{open}");
+        }
+        h.on(Ask::Open { arc: one, id: id.clone() });
+        assert!(shows(&take()));
+        assert_eq!(h.phase(&one), Some(Phase::Ready));
+        h.on(Ask::Back { arc: one });
+        take();
+
+        // A restart keeps the choice. Without Exponential the ARC isn't told
+        // that its list is empty, and gets it when Exponential is back.
+        *world.up.lock().unwrap() = false;
+        let mut h = host();
+        h.on(Ask::Here { arc: one });
+        assert_eq!(names(&take()), []);
+        assert!(h.retry.is_some());
+        *world.up.lock().unwrap() = true;
+        h.relist();
+        assert_eq!((names(&take()), h.retry), (vec![(1, vec![id.clone()])], None));
+
+        // Signed out, the app can't be opened and leaves the list.
+        let me = world.me.lock().unwrap().take();
+        h.on(Ask::Open { arc: one, id: id.clone() });
+        let got = take();
+        assert!(!shows(&got));
+        assert_eq!(names(&got).last(), Some(&(1, vec![])));
+        // The same person again: the choice was kept.
+        *world.me.lock().unwrap() = me;
+        h.on(Ask::Get { phone: "p".into() });
+        assert_eq!(on(&take()), Some(vec![one]));
+        // Somebody else: it isn't carried over, even with Exponential down.
+        *world.me.lock().unwrap() = Some("somebody else".into());
+        *world.up.lock().unwrap() = false;
+        h.on(Ask::Open { arc: one, id: id.clone() });
+        assert!(!shows(&take()));
+        *world.up.lock().unwrap() = true;
+        h.on(Ask::Get { phone: "p".into() });
+        assert_eq!(on(&take()), Some(vec![]));
+
+        // Nor does an ARC that connects, or a phone that chooses, get the
+        // names of the account before.
+        h.on(choose(one, &[&id]));
+        take();
+        for ask in [Ask::Here { arc: one }, choose(one, &["theirs"])] {
+            let next = format!("{}+", world.me.lock().unwrap().clone().unwrap());
+            *world.me.lock().unwrap() = Some(next);
+            world.apps.lock().unwrap()[0].id += "+";
+            h.on(ask);
+            let got = take();
+            assert!(names(&got).iter().all(|(_, apps)| apps.is_empty()), "{got:?}");
+            let listed = &world.apps.lock().unwrap()[0].id;
+            assert_eq!(&h.listed[0].app.id, listed, "read again for this account");
+        }
+        world.apps.lock().unwrap()[0].id = id.clone();
+        h.on(Ask::Get { phone: "p".into() });
+        take();
+
+        // A removed ARC takes its choice with it.
+        h.on(choose(one, &[&id]));
+        h.on(choose(two, &[&id]));
+        take();
+        world.gone.lock().unwrap().push(one);
+        h.on(Ask::Devices);
+        assert_eq!(on(&take()), Some(vec![two]));
+        assert!(Lists::load(Store::new(dir.join("store"))).of(&one).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

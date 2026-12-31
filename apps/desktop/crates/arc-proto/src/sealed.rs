@@ -217,6 +217,13 @@ pub enum Command {
     AppsShow { id: String, arc: [u8; 32] },
     /// `apps.hide {id, arc}`: it stops. Answered with `apps.info`.
     AppsHide { id: String, arc: [u8; 32] },
+    /// Amendments 35 (#ARC-67), phone → endpoint only: `apps.choose {arc,
+    /// ids}`: the apps in that ARC's own list, in this order; none = an empty
+    /// list. At most [`MAX_LISTED_APPS`]. Answered with `apps.info`.
+    AppsChoose { arc: [u8; 32], ids: Vec<String> },
+    /// Amendments 35, ARC → endpoint: `apps.open {id}`, the person picked an
+    /// app of the last [`Event::AppsOn`].
+    AppsOpen { id: String },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -240,6 +247,11 @@ pub const MAX_LISTEN_PACKET: usize = 400;
 pub const MAX_AGENT_OPTIONS: usize = 8;
 /// The most apps in one `apps.info`.
 pub const MAX_APPS: usize = 32;
+/// The most apps in an ARC's own list (`apps.choose`, `apps.on`), and the
+/// caps on an id and on a name there (bytes).
+pub const MAX_LISTED_APPS: usize = 16;
+pub const MAX_APP_ID: usize = 64;
+pub const MAX_APP_NAME: usize = 60;
 /// The most voices a `voices` list carries.
 pub const MAX_VOICES: usize = 16;
 /// The cap on a voice's name and a wizard line (bytes).
@@ -258,10 +270,18 @@ pub struct AgentOption {
     pub code: Option<String>,
 }
 
-/// One of `apps.info`'s apps: `{id, name, about?, team, state, arc?}`.
+/// One of `apps.on`'s apps: `{id, name}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppName {
+    pub id: String,
+    pub name: String,
+}
+
+/// One of `apps.info`'s apps: `{id, name, about?, team, state, arc?, on?}`.
 /// `about` = one line on what it does, from the app. `state` =
 /// `available` | `showing`; `arc` = the ed25519 key of the ARC it shows on,
-/// only while `showing`.
+/// only while `showing`. `on` (amendments 35) = the ARCs whose own list it is
+/// in, empty for none; `None` = the computer is older and keeps no such list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppItem {
     pub id: String,
@@ -270,6 +290,7 @@ pub struct AppItem {
     pub team: String,
     pub state: String,
     pub arc: Option<[u8; 32]>,
+    pub on: Option<Vec<[u8; 32]>>,
 }
 
 /// One row of `voices`: `{id, name, lang}` (`lang` = the language the
@@ -452,6 +473,10 @@ pub enum Event {
     /// changes. `signedIn: false` = the computer has no Exponential sign-in;
     /// `apps` is empty then. At most [`MAX_APPS`].
     AppsInfo { signed_in: bool, apps: Vec<AppItem> },
+    /// Amendments 35 (#ARC-67), endpoint → ARC: `apps.on {apps[]}`, the
+    /// computer's apps in the ARC's own list, always all of them, in order.
+    /// At most [`MAX_LISTED_APPS`].
+    AppsOn { apps: Vec<AppName> },
     /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
     /// `display.tap` with its fields; `ok: false` = dropped as stale.
     DisplayAck {
@@ -547,6 +572,8 @@ impl Command {
             Command::AppsGet => "apps.get",
             Command::AppsShow { .. } => "apps.show",
             Command::AppsHide { .. } => "apps.hide",
+            Command::AppsChoose { .. } => "apps.choose",
+            Command::AppsOpen { .. } => "apps.open",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::Unknown(t) => t,
@@ -599,6 +626,13 @@ impl Command {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
             }
+            Command::AppsChoose { arc, ids } => {
+                listed(ids.len())?;
+                let ids = ids.iter().map(|id| capped(id, MAX_APP_ID)).collect::<Result<_>>()?;
+                m.push(entry("arc", Value::Bytes(arc.to_vec())));
+                m.push(entry("ids", Value::Array(ids)));
+            }
+            Command::AppsOpen { id } => m.push(entry("id", capped(id, MAX_APP_ID)?)),
             Command::AgentUse { who, account, model } => {
                 m.push(entry("who", checked(who)?));
                 if let Some(account) = account {
@@ -740,6 +774,24 @@ impl Command {
                     _ => Command::AppsHide { id, arc },
                 }
             }
+            "apps.choose" => {
+                let ids = array(m, "ids", W)?;
+                listed(ids.len())?;
+                Command::AppsChoose {
+                    arc: cbor::key32(cbor::get(m, "arc").ok_or(Error::Malformed(W))?, W)?,
+                    ids: ids
+                        .iter()
+                        .map(|id| match id {
+                            Value::Text(id) if id.len() <= MAX_APP_ID => Ok(id.clone()),
+                            Value::Text(id) => Err(Error::TooLarge(id.len())),
+                            _ => Err(Error::Malformed(W)),
+                        })
+                        .collect::<Result<_>>()?,
+                }
+            }
+            "apps.open" => Command::AppsOpen {
+                id: capped_field(m, "id", MAX_APP_ID, W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -784,6 +836,7 @@ impl Event {
             Event::AgentInfo { .. } => "agent.info",
             Event::AgentLinkInfo { .. } => "agent.link.info",
             Event::AppsInfo { .. } => "apps.info",
+            Event::AppsOn { .. } => "apps.on",
             Event::DisplayAck { .. } => "display.ack",
             Event::Unknown(t) => t,
         }
@@ -991,10 +1044,27 @@ impl Event {
                         if let Some(arc) = &a.arc {
                             m.push(entry("arc", Value::Bytes(arc.to_vec())));
                         }
+                        if let Some(on) = &a.on {
+                            let on = on.iter().map(|arc| Value::Bytes(arc.to_vec())).collect();
+                            m.push(entry("on", Value::Array(on)));
+                        }
                         Ok(Value::Map(m))
                     })
                     .collect::<Result<_>>()?;
                 m.push(entry("signedIn", Value::Bool(*signed_in)));
+                m.push(entry("apps", Value::Array(apps)));
+            }
+            Event::AppsOn { apps } => {
+                listed(apps.len())?;
+                let apps = apps
+                    .iter()
+                    .map(|a| {
+                        Ok(Value::Map(vec![
+                            entry("id", capped(&a.id, MAX_APP_ID)?),
+                            entry("name", capped(&a.name, MAX_APP_NAME)?),
+                        ]))
+                    })
+                    .collect::<Result<_>>()?;
                 m.push(entry("apps", Value::Array(apps)));
             }
             Event::DisplayAck { surface, frame, el, ok, n } => {
@@ -1205,6 +1275,11 @@ impl Event {
                                     None | Some(Value::Null) => None,
                                     Some(v) => Some(cbor::key32(v, W)?),
                                 },
+                                on: match cbor::get(am, "on") {
+                                    None | Some(Value::Null) => None,
+                                    Some(Value::Array(on)) => Some(on.iter().map(|arc| cbor::key32(arc, W)).collect::<Result<_>>()?),
+                                    Some(_) => return Err(Error::Malformed(W)),
+                                },
                             })
                         })
                         .collect::<Result<_>>()?,
@@ -1214,6 +1289,22 @@ impl Event {
                 Event::AppsInfo {
                     signed_in: cbor::req_bool(m, "signedIn", W)?,
                     apps,
+                }
+            }
+            "apps.on" => {
+                let apps = array(m, "apps", W)?;
+                listed(apps.len())?;
+                Event::AppsOn {
+                    apps: apps
+                        .iter()
+                        .map(|a| {
+                            let am = cbor::map(a, W)?;
+                            Ok(AppName {
+                                id: capped_field(am, "id", MAX_APP_ID, W)?,
+                                name: capped_field(am, "name", MAX_APP_NAME, W)?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
                 }
             }
             "display.ack" => Event::DisplayAck {
@@ -1239,6 +1330,21 @@ fn listen_packets(sizes: impl ExactSizeIterator<Item = usize>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Checks the length of an ARC's own app list.
+fn listed(n: usize) -> Result<()> {
+    match n <= MAX_LISTED_APPS {
+        true => Ok(()),
+        false => Err(Error::TooLarge(n)),
+    }
+}
+
+fn array<'a>(m: &'a [(Value, Value)], k: &str, what: &'static str) -> Result<&'a [Value]> {
+    match cbor::get(m, k) {
+        Some(Value::Array(a)) => Ok(a),
+        _ => Err(Error::Malformed(what)),
+    }
 }
 
 fn capped(s: &str, max: usize) -> Result<Value> {
@@ -1320,6 +1426,36 @@ mod tests {
         let v = Value::Map(vec![entry("t", text("agent.link.info")), entry("later", uint(1)), entry("state", text("resting"))]);
         let info = Event::AgentLinkInfo { state: "resting".into(), server: None, code: None };
         assert_eq!(Event::from_value(&v).unwrap(), info);
+    }
+
+    /// Amendments 35: the caps hold on both sides, and the fullest list fits
+    /// in one message.
+    #[test]
+    fn an_arcs_app_list_is_capped() {
+        let app = |id: usize, name: usize| AppName { id: "i".repeat(id), name: "n".repeat(name) };
+        let on = |apps: Vec<AppName>| Sealed::Event(Event::AppsOn { apps });
+        let full = on(vec![app(MAX_APP_ID, MAX_APP_NAME); MAX_LISTED_APPS]);
+        let bytes = full.encode().unwrap();
+        assert!(bytes.len() < 3 * 1024, "{}", bytes.len());
+        assert_eq!(Sealed::decode(&bytes).unwrap(), full);
+        for bad in [vec![app(1, 1); MAX_LISTED_APPS + 1], vec![app(MAX_APP_ID + 1, 1)], vec![app(1, MAX_APP_NAME + 1)]] {
+            assert!(matches!(on(bad).encode(), Err(Error::TooLarge(_))));
+        }
+        let decode = |t: &str, key: &str, value: Value| {
+            let v = Value::Map(vec![entry("t", text(t)), entry("arc", Value::Bytes(vec![7; 32])), entry(key, value)]);
+            (Command::from_value(&v), Event::from_value(&v))
+        };
+        let many = Value::Array(vec![text("a"); MAX_LISTED_APPS + 1]);
+        let long = text(&"a".repeat(MAX_APP_ID + 1));
+        for (t, key, value) in [("apps.choose", "ids", many), ("apps.choose", "ids", Value::Array(vec![long.clone()])), ("apps.open", "id", long)] {
+            assert!(matches!(decode(t, key, value).0, Err(Error::TooLarge(_))), "{t}");
+        }
+        let long = Value::Map(vec![entry("id", text("a")), entry("name", text(&"a".repeat(MAX_APP_NAME + 1)))]);
+        for apps in [vec![long.clone()], vec![long; MAX_LISTED_APPS + 1]] {
+            assert!(matches!(decode("apps.on", "apps", Value::Array(apps)).1, Err(Error::TooLarge(_))));
+        }
+        assert!(decode("apps.choose", "ids", text("a")).0.is_err());
+        assert!(decode("apps.choose", "ids", Value::Array(vec![uint(1)])).0.is_err());
     }
 
     #[test]
