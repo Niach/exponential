@@ -616,6 +616,8 @@ struct PlannedPass {
     quick: Vec<PickupAction>,
     /// #EXP-2354: the sessions held for memory to tell (id, reason).
     memory_told: Vec<(String, String)>,
+    /// The forwarded issues still to fetch.
+    issue_asks: Vec<coding::forwarded_issues::Ask>,
 }
 
 /// Does `action` block (network + git)? Those run one per session on the
@@ -885,6 +887,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     let reclaim = reclaim_left_behind(&device_id, &data_dir, &sessions, &messages, &live, &in_flight);
     let mut in_flight = in_flight;
     in_flight.extend(reclaim.mid_turn.iter().map(|row| row.id.clone()));
+    let forwarded = live.forwarded_issues(&device_id, &sessions, &messages);
     let views = live.live_views();
     let revive_held = live.revive_held();
     let wall_due = live.wall_due(&data_dir);
@@ -892,7 +895,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     let mut actions: Vec<PickupAction> = pickup::plan(PickupInput {
         device_id: &device_id,
         sessions: &sessions,
-        messages: &messages,
+        messages: &forwarded.messages,
         live: &views,
         in_flight: &in_flight,
         revive_held: &revive_held,
@@ -924,20 +927,21 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         .map(action_session_id)
         .chain(reclaim.mid_turn.iter().map(|row| row.id.as_str()))
         .collect();
+    let issue_asks = forwarded.asks;
     let sessions: Vec<WorkItem> = sessions.into_iter().filter(|row| acting.contains(row.id.as_str())).collect();
     let fingerprints: HashMap<String, String> = fingerprints
         .into_iter()
         .filter(|(id, _)| acting.contains(id.as_str()) || stalled.contains_key(id))
         .collect();
     let checked: HashSet<String> = stalled.into_keys().collect();
-    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait }
+    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait, issue_asks }
 }
 
 /// #PERF-21: back on the main thread: the stalls, the re-claim's reports,
 /// the blocking steps put in flight. Returns the quick steps (with their
 /// deps) for the background executor.
 fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction>, Arc<PickupDeps>)> {
-    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait } = planned;
+    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait, issue_asks } = planned;
     if let Some(wait) = bus_wait {
         retry_bus_burst(cx, wait);
     }
@@ -961,6 +965,13 @@ fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction
         }
     }
     let device_id = queries::own_device_id(cx);
+    if !issue_asks.is_empty() {
+        if let Some(trpc) = queries::login_client(cx) {
+            let live = Arc::clone(&cx.global::<PickupHost>().live);
+            let sink: Arc<dyn runner_core::WorkSink> = Arc::new(trpc);
+            coding::forwarded_issues::ask(&live, &sink, &device_id, issue_asks);
+        }
+    }
     finish_reclaim(&device_id, &sessions, reclaim, &fingerprints, cx);
     // A step that finished meanwhile may have parked its session, or a
     // re-claim put it in flight: those wait.

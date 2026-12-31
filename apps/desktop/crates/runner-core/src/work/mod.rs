@@ -193,6 +193,12 @@ pub struct WorkMessage {
     pub card: Option<serde_json::Value>,
     pub attachment_ids: Vec<String>,
     pub issue_brief: Option<String>,
+    /// How many issues the message forwards (the backend composes their
+    /// section when asked: [`WorkSink::forwarded_issues`]).
+    pub forwarded_issue_count: Option<i64>,
+    /// Set by the host's pickup: that section is not here yet, so the
+    /// message and what came after it wait.
+    pub awaits_issues: bool,
     /// #ARC-66: where a person's message was spoken (`arc`).
     pub via: Option<String>,
     pub answered_at: Option<String>,
@@ -239,6 +245,8 @@ impl From<&domain::rows::MessageRow> for WorkMessage {
             card: row.card.clone(),
             attachment_ids: row.attachment_ids.clone(),
             issue_brief: row.issue_brief.clone(),
+            forwarded_issue_count: row.forwarded_issue_count,
+            awaits_issues: false,
             via: row.via.clone(),
             answered_at: row.answered_at.clone(),
             consumed_at: row.consumed_at.clone(),
@@ -331,8 +339,16 @@ pub trait WorkSink: crate::run::RunSink {
     /// BEFORE anything is prepared.
     fn claim(&self, session_id: &str, device_id: Option<&str>, branch: Option<&str>) -> Result<(), WorkError>;
     /// The item's first prompt and its system layers (with the run's
-    /// memories).
-    fn brief(&self, session_id: &str) -> Result<SessionBrief, WorkError>;
+    /// memories), for `device_id`, the device that runs it.
+    fn brief(&self, session_id: &str, device_id: &str) -> Result<SessionBrief, WorkError>;
+    /// The forwarded issues' section of those of `message_ids` that forward
+    /// any, as the issues are now.
+    fn forwarded_issues(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        message_ids: &[String],
+    ) -> Result<Vec<ForwardedIssues>, WorkError>;
     /// These messages went into the agent.
     fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), WorkError>;
     /// The plaintext first message a sealed tree should re-seal, if any.

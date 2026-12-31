@@ -82,9 +82,14 @@ fn with_inbox<T>(f: impl FnOnce(&mut Inbox) -> T) -> T {
 
 /// A direct message arrived: keep it and wake the host's pickup.
 pub fn push(row: MessageRow) {
-    if !with_inbox(|inbox| inbox.push(row, Instant::now())) {
-        return;
+    if with_inbox(|inbox| inbox.push(row, Instant::now())) {
+        run_pass();
     }
+}
+
+/// Asks the host for a pickup pass now ([`on_arrival`]); without a hook the
+/// host's own tick runs the next one.
+pub fn run_pass() {
     let hook = HOOK.lock().unwrap_or_else(|p| p.into_inner()).clone();
     if let Some(hook) = hook {
         hook();
