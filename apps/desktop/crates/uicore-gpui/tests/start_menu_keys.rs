@@ -43,15 +43,17 @@ fn draw(cx: &mut VisualTestContext) {
 /// uicore shell.json `startMenuNav`): three apps and an issue, the row
 /// `selected` marked by the shell.
 fn row(id: &str, title: &str, heading: Option<&str>, selected: bool) -> Value {
-    json!({"id": id, "kind": "app", "title": title, "subtitle": "A terminal", "icon": "nav-apps", "image": null, "depth": 0, "count": 0, "tone": null, "identifier": null, "heading": heading, "target": {"app": id}, "selected": selected})
+    json!({"id": id, "kind": "app", "title": title, "subtitle": "A terminal", "icon": "nav-apps", "image": null, "depth": 0, "count": 0, "tone": null, "identifier": null, "plain": true, "detail": null, "enter": selected, "heading": heading, "target": {"app": id}, "selected": selected})
 }
 
 fn nav_feed(query: &str, rows: Vec<Value>) -> Feed {
+    // One row to a line, as the shell draws results.
+    let lines: Vec<Value> = rows.iter().map(|r| json!({"id": format!("line:{}", r["id"].as_str().unwrap()), "heading": r["heading"], "separator": false, "cells": [r]})).collect();
     let mut feed = Feed::new();
     feed.set(
         "/shell",
         json!({
-            "startMenu": {"open": true, "query": query, "favourites": [], "assistant": null, "nav": {"category": "team:t1", "assistant": false, "categories": [{"id": "team:t1", "kind": "team", "title": "Feedback", "icon": "ui-team", "image": null, "count": 0, "tone": null, "separator": true, "selected": true}], "rows": rows}},
+            "startMenu": {"open": true, "query": query, "nav": {"category": "all", "columns": 1, "categories": [{"id": "all", "title": "All apps", "icon": "layout-grid", "separator": false, "selected": false}], "places": [], "empty": rows.is_empty(), "lines": lines}},
         }),
     );
     feed.set("/user", json!({"name": "Ada", "initials": "A"}));
@@ -61,7 +63,7 @@ fn nav_feed(query: &str, rows: Vec<Value>) -> Feed {
 fn shell_feed(selected: Option<usize>) -> Feed {
     let apps = [("app:gnome-terminal", "Terminal"), ("app:uxterm", "UXTerm"), ("app:xterm", "XTerm")];
     let mut rows: Vec<Value> = apps.iter().enumerate().map(|(i, (id, name))| row(id, name, (i == 0).then_some("Apps"), selected == Some(i))).collect();
-    rows.push(json!({"id": "issue:i1", "kind": "issue", "title": "The terminal", "subtitle": "Feedback · Desktop", "icon": "status-backlog", "image": null, "depth": 0, "count": 0, "tone": null, "identifier": "EDE-1", "heading": "Issues", "target": {"issue": "EDE-1", "source": "team", "sourceId": "t1"}, "selected": selected == Some(3)}));
+    rows.push(json!({"id": "issue:i1", "kind": "issue", "title": "The terminal", "subtitle": "Feedback · Desktop", "icon": "status-backlog", "image": null, "depth": 0, "count": 0, "tone": null, "identifier": "EDE-1", "plain": true, "detail": "EDE-1", "enter": selected == Some(3), "heading": "Exponential", "target": {"issue": "EDE-1", "source": "team", "sourceId": "t1"}, "selected": selected == Some(3)}));
     nav_feed("term", rows)
 }
 
@@ -95,7 +97,7 @@ fn start_menu_with(feed: &Feed, unscrolled: bool, cx: &mut TestAppContext) -> (P
         unscroll(&mut factory["root"]);
     }
     let source = json!({
-        "surface": {"layer": "top", "anchor": ["bottom", "left"], "size": {"width": 860, "height": 620}, "keyboard": "on-demand", "functions": factory["surface"]["functions"]},
+        "surface": {"layer": "top", "anchor": ["bottom", "left"], "size": {"width": 800, "height": 638}, "keyboard": "on-demand", "functions": factory["surface"]["functions"]},
         "root": factory["root"],
         "data": factory["data"],
     });
@@ -238,7 +240,7 @@ fn forty_results_and_twenty_four_downs_keep_the_highlight_in_view(cx: &mut TestA
     let selected = selected.expect("the highlighted row is drawn");
     assert!(selected.0 >= viewport.0 - 0.5 && selected.1 <= viewport.1 + 0.5, "the highlight is in view: {selected:?} in {viewport:?}");
     assert!(rows.contains(&24), "row 24 is the one shown: {rows:?}");
-    let full = ((viewport.1 - viewport.0) / 50.0).floor() as usize;
+    let full = ((viewport.1 - viewport.0) / 36.0).floor() as usize;
     assert!(rows.len() + 1 >= full, "the viewport is full of drawn rows, none blank: {rows:?} in {viewport:?}");
     assert!(rows.windows(2).all(|w| w[1] == w[0] + 1), "no gap between the drawn rows: {rows:?}");
     // Enter: the shell runs the row the feed marks, the one drawn highlighted.

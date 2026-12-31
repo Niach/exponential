@@ -132,6 +132,7 @@ mod control;
 mod dbus;
 mod desktop_files;
 mod desktop_icons;
+mod menu_files;
 mod mime;
 mod device_applet;
 mod computer_rows;
@@ -444,11 +445,8 @@ struct Shell {
     chat_tx: mpsc::Sender<Value>,
     /// #EDE-360: the composer's literal props as last drawn.
     chat_composer: Value,
-    /// #EDE-302: the start menu Assistant composer's draft
-    /// (`/shell/startMenu/ask`, as the composer reports it): `/shell` is
-    /// rebuilt from the model on every change, and without it there every
-    /// rebuild emptied the composer (a category hovered on the way).
-    start_menu_ask: String,
+    /// #AOS-50: the start menu's places and files, as of its last opening.
+    menu_files: Arc<menu_files::Files>,
     /// #EDE-258: the machine's Local desktops with their boards (the tree's Local node).
     local_tree: Vec<uicore_model::StartMenuLocalRow>,
     /// #EXP-2024: THE capture loop's plan and asks (`captures.rs`): the
@@ -1560,7 +1558,7 @@ impl HostPlugin for Host {
                     });
                     return;
                 }
-                // #EDE-258: a press on a row; the Assistant's composer.
+                // #EDE-258: a press on a row or a place.
                 if let Some(id) = args.get("open").and_then(Value::as_str).map(String::from) {
                     let (host, event) = (self.clone(), event.clone());
                     cx.defer(move |cx| {
@@ -1568,22 +1566,6 @@ impl HostPlugin for Host {
                         if let Some(target) = target {
                             host.start_menu_open(target, &event, cx);
                         }
-                    });
-                    return;
-                }
-                if let Some(text) = args.get("ask").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from) {
-                    // #EDE-360: the line goes to the Assistant and its chat
-                    // window (the shell's) comes up showing it.
-                    cx.defer(move |cx| {
-                        close(&shell, "start-menu", cx);
-                        dispatch(&shell, ShellEvent::StartMenuClose, cx);
-                        chat_show(&shell, assistant_chat::ASSISTANT_PAGE, cx);
-                        chat_press(&shell, assistant_chat::Press::Send { text }, cx);
-                    });
-                    let shell = self.shell.clone();
-                    cx.defer(move |cx| {
-                        shell.borrow_mut().start_menu_ask.clear();
-                        model_changed(&shell, cx);
                     });
                     return;
                 }
@@ -1675,8 +1657,6 @@ impl HostPlugin for Host {
                 clipboard_changed(&shell, cx);
             }),
             Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
-            // #EDE-302: the Assistant's draft rides every `/shell` rebuild.
-            Some("/shell/startMenu/ask") => shell.borrow_mut().start_menu_ask = query,
             _ => {}
         }
     }
@@ -3044,7 +3024,7 @@ fn category_icon(id: &str) -> &'static str {
 }
 
 /// What the documents need on top of the reducer's `/shell`: names and
-/// icons for apps, the start menu's favourites.
+/// icons for apps, the start menu.
 fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
     if let Some(buttons) = value["taskbar"]["buttons"].as_array_mut() {
         for b in buttons {
@@ -3094,16 +3074,7 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
             a["icon"] = json!(app_icon(shell, &id));
         }
     }
-    let favourites: Vec<Value> = {
-        let mut state = shell.model.clone();
-        state.start_menu.query.clear();
-        state.start_menu.category = "favourites".into();
-        uicore_model::start_menu_apps(&state, &shell.menu_apps, favourites_of(shell)).into_iter().map(|e| json!({"id": e.id, "name": e.name, "icon": app_icon(shell, &e.id)})).collect()
-    };
-    value["startMenu"]["favourites"] = Value::Array(favourites);
     value["startMenu"]["nav"] = start_menu_nav(shell);
-    value["startMenu"]["assistant"] = holder_feeds::assistant_json(&shell.holder_feeds);
-    value["startMenu"]["ask"] = json!(shell.start_menu_ask);
     value
 }
 
@@ -3112,7 +3083,7 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
 /// apps' pictures and the keyboard's selection on top.
 fn start_menu_nav(shell: &Shell) -> Value {
     let tree: Vec<uicore_model::StartMenuNode> = shell.holder_feeds.tree().iter().filter_map(|node| serde_json::from_value(node.clone()).ok()).collect();
-    let nav = uicore_model::start_menu_nav(&shell.model, &tree, &shell.local_tree, &shell.menu_apps, favourites_of(shell), start_menu::settings_modules(), &shell.issue_hits);
+    let nav = uicore_model::start_menu_nav(&shell.model, &tree, &shell.local_tree, &shell.menu_apps, favourites_of(shell), start_menu::settings_modules(), &shell.menu_files.index, &shell.issue_hits);
     let mut nav = serde_json::to_value(nav).unwrap_or(Value::Null);
     let remove = shell.model.start_menu.open && remove_tool().is_some();
     for row in nav["rows"].as_array_mut().into_iter().flatten() {
@@ -3130,7 +3101,8 @@ fn start_menu_nav(shell: &Shell) -> Value {
             }
         }
     }
-    start_menu::mark(&mut nav, &shell.menu_selection, &shell.model.start_menu.query);
+    nav["places"] = json!(shell.menu_files.places);
+    start_menu::draw(&mut nav, &shell.menu_selection, &shell.model.start_menu.query);
     nav
 }
 
@@ -3350,7 +3322,7 @@ fn popup_output_size(shell: &Shell) -> (u32, u32) {
 /// scrolls; a root that hugs its content takes the window down to it
 /// ([`fit_popups`]). #EDE-259: and never wider than the output less the
 /// panel's margin either side (Cinnamon's menu shrinks to the work area:
-/// the 860 px start menu on an 854 px output was cut off at the right).
+/// an 860 px start menu on an 854 px output was cut off at the right).
 fn taskbar_popup_room(header: &mut SurfaceHeader, (out_w, out_h): (u32, u32)) {
     use ede_ui::surface::Placement;
     let SurfaceHeader::Popup { popup, .. } = header else { return };
@@ -4747,12 +4719,27 @@ fn start_menu_toggle(shell: &SharedShell, cx: &mut App) {
     }
     dispatch(shell, ShellEvent::StartMenuOpen, cx);
     issues_reindex(shell, cx);
+    menu_files_read(shell, cx);
     widgets::menu_opening(shell, cx);
     toggle_popup(shell, name, cx);
     refresh(shell, cx);
     shell.borrow().surfaces.focus_component(name, "search", cx);
     // #EDE-258: the menu is built from the feeds it already has (< 100 ms).
     tracing::info!(ms = started.elapsed().as_secs_f64() * 1000.0, "start menu opened");
+}
+
+/// #AOS-50: the places and files of the menu, read again as it opens.
+fn menu_files_read(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().demo {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let files = blocking::unblock(menu_files::read).await;
+        shell.borrow_mut().menu_files = Arc::new(files);
+        cx.update(|cx| model_changed(&shell, cx));
+    })
+    .detach();
 }
 
 /// #EDE-92, #EDE-258: an arrow pressed in `window`: in the start menu it
@@ -4781,15 +4768,15 @@ fn start_menu_step(shell: &SharedShell, window: gpui::AnyWindowHandle, key: star
                     shell.borrow().surfaces.reveal_row(name, "categories_scroll", "categories", at, cx);
                 }
             }
-            start_menu::Moved::Row(row) => {
+            start_menu::Moved::Line(line) => {
                 model_changed(&shell, cx);
-                match row {
+                match line {
                     // #EDE-133: the first row = the results' top, its group heading included.
                     Some(0) => {
                         shell.borrow().surfaces.reveal_top(name, "rows_scroll", cx);
                     }
-                    Some(row) => {
-                        shell.borrow().surfaces.reveal_row(name, "rows_scroll", "rows", row, cx);
+                    Some(line) => {
+                        shell.borrow().surfaces.reveal_row(name, "rows_scroll", "rows", line, cx);
                     }
                     None => {}
                 }
@@ -4799,23 +4786,22 @@ fn start_menu_step(shell: &SharedShell, window: gpui::AnyWindowHandle, key: star
     true
 }
 
-/// #EDE-258: Enter in the search box: the selected row opens; on a
-/// category its page opens (Home, Chats, the Assistant…), or the keyboard
-/// goes into its contents when it has none (a team, Devices).
+/// #EDE-258: Enter in the search box: the selected row or place opens; on a
+/// category the keyboard goes into its contents.
 fn start_menu_activate(shell: &SharedShell, cx: &mut App) -> Option<Value> {
     let (activation, nav) = {
         let s = shell.borrow();
         let nav = s.feed.get("/shell").map(|v| v["startMenu"]["nav"].clone())?;
-        (s.menu_selection.activation(&nav, &s.model.start_menu.query), nav)
+        (s.menu_selection.activation(&nav, &s.model.start_menu.query)?, nav)
     };
-    match activation? {
+    match activation {
         start_menu::Activation::Target(target) => Some(target),
-        start_menu::Activation::Category(category) => {
-            let key = shell.borrow().holder_feeds.tree().iter().find(|node| node["id"] == category.as_str()).and_then(|node| node["key"].as_str().map(String::from));
-            if key.is_none() && shell.borrow_mut().menu_selection.enter_contents(&nav) {
+        start_menu::Activation::Contents => {
+            let entered = shell.borrow_mut().menu_selection.enter_contents(&nav);
+            if entered {
                 model_changed(shell, cx);
             }
-            key.map(|key| json!({"page": key}))
+            None
         }
     }
 }
@@ -4841,6 +4827,10 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
     let text = |key: &str| target[key].as_str().map(String::from);
     if let Some(page) = text("settings") {
         settings_open_page(shell, &page, cx);
+    } else if let Some(uri) = text("file") {
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        person_launch(shell, &format!("xdg-open {}", desktop_files::quoted(&uri)));
     } else if text("page").as_deref() == Some(assistant_chat::ASSISTANT_PAGE) {
         // #EDE-360: the Assistant is the shell's own chat window.
         close(shell, "start-menu", cx);
@@ -7050,7 +7040,7 @@ fn main() {
             holder_windows: Default::default(),
             // #EDE-258: the goldens' menu draws the draft's sample tree.
             holder_feeds: if demo { holder_feeds::demo() } else { Default::default() },
-            start_menu_ask: String::new(),
+            menu_files: Arc::new(if demo { menu_files::demo() } else { menu_files::Files::default() }),
             chat: {
                 let mut chat = assistant_chat::Chat::default();
                 if demo {
@@ -8248,7 +8238,7 @@ mod layer_sizes {
         }
     }
 
-    /// #EDE-259: on that 854×534 output the 860×620 start menu was cut off
+    /// #EDE-259: on that 854×534 output an 860×620 start menu was cut off
     /// at the right and the bottom. Like Cinnamon's, every taskbar popup
     /// shrinks to the work area: no wider than the output less the panel's
     /// margin either side, its root no wider than its window, so its columns
@@ -8270,7 +8260,7 @@ mod layer_sizes {
             (popup.size.width, popup.size.height)
         };
         assert_eq!(sized("start-menu", (854, 534)), (854 - 2 * margin, 534 - 48 - margin));
-        assert_eq!(sized("start-menu", (1280, 720)), (860, 620), "1280×720 has room for all of it");
+        assert_eq!(sized("start-menu", (1280, 720)), (800, 638), "1280×720 has room for all of it");
         assert_eq!(sized("sessions-panel", (854, 534)).0, 460, "a popup that fits keeps its width");
         for d in uicore_docs::DOCS.iter() {
             let doc = factory(d.name);
@@ -8637,28 +8627,30 @@ mod start_menu_document {
         (f["@call"].as_str().unwrap_or_default(), &f["args"])
     }
 
-    /// #EDE-258: Cinnamon's layout: the favourites and power on the left,
-    /// the search on top, the categories and the contents; no switcher.
+    /// #AOS-50: Cinnamon's layout: the search on top, the categories, the
+    /// contents, the places, the person and the session's buttons below.
     #[test]
-    fn the_start_menu_is_cinnamons_with_the_tree_and_no_switcher() {
+    fn the_start_menu_is_cinnamons_and_no_switcher() {
         let doc: Value = uicore_docs::doc("start-menu").expect("the start menu").json();
         let root = &doc["root"];
-        let side = node(root, "side").expect("the left sidebar");
-        assert_eq!(node(side, "favourites").unwrap()["template"]["path"], "/shell/startMenu/favourites");
-        for (id, f) in [("lock", "ede_lock"), ("logout", "ede_logout")] {
-            assert_eq!(call(node(side, id).expect(id)).0, f, "{id}");
+        let foot = node(root, "foot").expect("the foot");
+        for (id, f) in [("spaces", "ede_cu"), ("lock", "ede_lock"), ("logout", "ede_logout")] {
+            assert_eq!(call(node(foot, id).expect(id)).0, f, "{id}");
         }
-        assert!(node(side, "power").is_some());
+        assert!(node(foot, "power").is_some() && node(foot, "person").is_some());
         assert!(node(node(root, "top").unwrap(), "search").is_some(), "the search on top");
-        assert_eq!(node(root, "categories").unwrap()["template"]["path"], "/shell/startMenu/nav/categories");
-        assert_eq!(node(root, "rows").unwrap()["template"]["path"], "/shell/startMenu/nav/rows");
+        for (id, path) in [("categories", "categories"), ("rows", "lines"), ("places", "places")] {
+            assert_eq!(node(root, id).expect(id)["template"]["path"], format!("/shell/startMenu/nav/{path}"), "{id}");
+        }
         let hover = &node(root, "category").unwrap()["on"]["hover"]["functionCall"];
-        assert_eq!((hover["@call"].as_str(), &hover["args"]), (Some("ede_start_menu"), &serde_json::json!({"category": {"@path": "id"}})), "a hovered category switches");
-        let (f, args) = call(node(root, "row_item").unwrap());
-        assert_eq!((f, &args["open"]), ("ede_start_menu", &serde_json::json!({"@path": "id"})));
+        assert_eq!((hover["@call"].as_str(), &hover["args"]), (Some("ede_start_menu"), &serde_json::json!({"category": {"@path": "id"}})), "a hovered category switches, the text stays");
+        assert_eq!(call(node(root, "category_row").unwrap()).1["query"], "", "a pressed one ends the search");
+        for id in ["row_item", "row_app", "place_row"] {
+            let (f, args) = call(node(root, id).expect(id));
+            assert_eq!((f, &args["open"]), ("ede_start_menu", &serde_json::json!({"@path": "id"})), "{id}");
+        }
         let text = doc.to_string();
         assert!(!text.contains("ede_switcher") && !text.contains("/shell/switcher"), "no team switcher (#EDE-238)");
-        assert!(text.contains("/shell/startMenu/assistant/messages"), "the Assistant pane");
     }
 
     /// #EXP-2782: no account or team switcher anywhere: no document calls
@@ -8710,20 +8702,17 @@ mod start_menu_document {
     }
 
     /// #EDE-92: the rows draw the shell's selection with the Row's selected
-    /// state; Enter in the search box asks the shell to open it, the
-    /// composer asks the Assistant.
+    /// state; Enter in the search box asks the shell to open it.
     #[test]
     fn the_start_menu_selects_a_row_and_enter_opens_it() {
         let source = uicore_docs::doc("start-menu").expect("the start menu").source;
         let doc: Value = uicore_docs::doc("start-menu").expect("the start menu").json();
         let root = &doc["root"];
-        for id in ["row_item", "category_row"] {
+        for id in ["row_item", "row_app", "place_row", "category_row"] {
             assert_eq!(node(root, id).expect(id)["props"]["selected"], serde_json::json!({"@path": "selected"}), "{id}");
         }
         let submit = &node(root, "search").expect("the search box")["on"]["submit"]["functionCall"];
         assert_eq!((submit["@call"].as_str(), &submit["args"]), (Some("ede_start_menu"), &serde_json::json!({"activate": true})));
-        let ask = &node(root, "assistant_composer").expect("the composer")["on"]["submit"]["functionCall"];
-        assert_eq!(ask["args"]["ask"], serde_json::json!({"@path": "/shell/startMenu/ask"}));
         assert!(source.lines().any(|l| l.starts_with('#') && l.contains("#EDE-92")), "the document says what the keys do");
         assert_eq!(doc.to_string().matches("\"activate\"").count(), 1, "only the search box opens the selection");
     }

@@ -78,13 +78,18 @@ fn globs() -> &'static Globs {
     })
 }
 
+/// The type a file of this name has, where its name says it.
+pub fn by_name(name: &str) -> Option<&'static str> {
+    globs().of(name)
+}
+
 /// The type of the file at `path`: by its name, else by whether it reads as text.
 pub fn of(path: &Path) -> String {
     if path.is_dir() {
         return FOLDER.into();
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if let Some(mime) = globs().of(&name) {
+    if let Some(mime) = by_name(&name) {
         return mime.to_string();
     }
     use std::io::Read as _;

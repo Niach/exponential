@@ -36,7 +36,8 @@ pub fn parse_user_dir(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
     (path.components().ne(home.components())).then_some(path)
 }
 
-fn user_dir(key: &str) -> Option<PathBuf> {
+/// The person's folder `user-dirs.dirs` names by `key`.
+pub fn user_dir(key: &str) -> Option<PathBuf> {
     let text = std::fs::read_to_string(config_home().join("user-dirs.dirs")).ok()?;
     parse_user_dir(&text, key, &home())
 }
