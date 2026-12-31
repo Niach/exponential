@@ -225,11 +225,13 @@ fn pr_held(pull: &domain::rows::PullRequestRow, state: &str, cx: &App) -> Option
 /// closed PR has none). `member` approves in `approval` mode; a viewer's
 /// `Needs approval` is a plain status. Its tap opens the PR's check rows as
 /// a menu (no rows = readonly).
+/// `on_look` opens the changes an approval waits for.
 pub(crate) fn merge_status_pill(
     id: impl Into<gpui::ElementId>,
     pull: &domain::rows::PullRequestRow,
     member: bool,
     size: PillSize,
+    on_look: crate::pr_merge::OnLook,
     cx: &mut App,
 ) -> Option<AnyElement> {
     use domain::contract::{PR_MERGE_STATE_CHECKS, PR_MERGE_STATE_TESTING};
@@ -266,7 +268,7 @@ pub(crate) fn merge_status_pill(
     Some(match view.tap {
         None => status_pill_readonly(id, &view, size, cx).into_any_element(),
         Some(PillTap::Approve) => status_pill_button(id, &view, busy, size, cx)
-            .on_click(move |_, window, cx| crate::pr_merge::ask_approve(&pull_request_id, window, cx))
+            .on_click(move |_, window, cx| crate::pr_merge::ask_approve(&pull_request_id, &on_look, window, cx))
             .into_any_element(),
         Some(PillTap::Checks) => {
             let list = domain::pr_checks::checks_list(&checks, crate::session_data::now_ms());

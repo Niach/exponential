@@ -148,7 +148,7 @@ impl SelectHost {
                 let options = eui_gpui::view::SurfaceViewOptions {
                     surface_id: "select".into(),
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-                    mode: eui_core::theme::Mode::Dark,
+                    mode: theme::mode(),
                     host: plugin,
                     lift_layers: true,
                     layer_priority: gpui_base::POPUP_PRIORITY,

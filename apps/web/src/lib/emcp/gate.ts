@@ -79,6 +79,8 @@ export interface EmcpCaller {
   call?: McpCall
   /** When the request came, before its credential was read (unix ms). */
   since?: number
+  /** The member's own session or key; null for an OAuth token. */
+  credentialId?: string | null
 }
 
 /** #VAPP-181: what an endpoint adds to its audit rows: the team, the app of
@@ -145,10 +147,13 @@ async function resolveCredential(
   key?: { id: string | null; kind: ApiKeyKind | null; scope: ApiKeyScope }
   /** #EXP-1153: the RFC 8707 resources an OAuth token was minted for. */
   resources?: string[] | null
+  /** The member's own credential: the session's or the key's id. */
+  credentialId?: string | null
 } | null> {
   const { session, keyScope, keyKind, keySessionId, keySpaceId } = await resolveMcpCredential(request)
   if (session?.user) {
     const userId = session.user.id
+    const credentialId = session.session?.id ?? null
     // #EXP-2161: a space's own key is no MCP credential; an agent key minted
     // through it lives while the space does and reaches its teams only.
     if (keyKind === `space`) return null
@@ -162,11 +167,12 @@ async function resolveCredential(
         access: await resolveMcpAccessForGrant({ allTeams: false, teamIds, boardIds: [] }, keyScope ? `agent` : `session`),
         keySessionId: keySessionId ?? null,
         space,
+        credentialId,
       }
     }
     // #EXP-2028: a session-bound launcher key carries the member's access,
     // always clamped below to its session's tree.
-    if (!keyScope) return { userId, clientId: null, access: FULL_ACCESS, keySessionId: keySessionId ?? null }
+    if (!keyScope) return { userId, clientId: null, access: FULL_ACCESS, keySessionId: keySessionId ?? null, credentialId }
     // #EXP-1720: the Assistant's key reaches the member's teams of the moment
     // (the acting session's clamp narrows it to the turn's pick).
     const grant = keyScope.assistant
@@ -178,6 +184,7 @@ async function resolveCredential(
       clientId: null,
       access: await withinMemberTeams(await resolveMcpAccessForGrant(grant, keyKind === `agent` ? `agent` : `apiKey`), userId),
       key: { id: session.session?.id ?? null, kind: keyKind ?? null, scope: keyScope },
+      credentialId,
     }
   }
 
@@ -350,7 +357,7 @@ export async function authenticateMcpRequest(
   // #EXP-2341: + whether the device gateway reports a history index.
   const gates = { ...(await inSpace(() => resolveMcpToolGates(user.id, access, sessionId))), deviceHistory: deviceHistoryOn(request) }
   const grant = grantOf({ clientId: resolved.clientId, signInId: resolved.signInId, keyId: resolved.key?.id ?? null })
-  return { caller: { user, access, clientId: resolved.clientId, signInId: resolved.signInId ?? null, sessionId, gates, grant }, request, ...(space ? { space } : {}) }
+  return { caller: { user, access, clientId: resolved.clientId, signInId: resolved.signInId ?? null, sessionId, gates, grant, credentialId: resolved.credentialId ?? null }, request, ...(space ? { space } : {}) }
 }
 
 /** The access of a request speaking for `sessionId`: the credential's,
@@ -492,7 +499,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
   if ((body as { method?: unknown } | null)?.method === `events/stream`) {
     if (provider === exponentialToolProvider && !caller.sessionId && caller.client?.era === `modern`) {
       const message = body as { id?: unknown; params?: unknown }
-      return serveEventsStream({ userId: caller.user.id, access: caller.access, since: caller.since, grant: caller.grant }, message, { signal: request.signal })
+      return serveEventsStream({ userId: caller.user.id, access: caller.access, since: caller.since, signInId: caller.signInId ?? null, credentialId: caller.credentialId ?? null }, message, { signal: request.signal })
     }
     return jsonResponse(200, { jsonrpc: `2.0`, id: (body as { id?: unknown } | null)?.id ?? null, error: { code: -32601, message: `Method not found` } })
   }

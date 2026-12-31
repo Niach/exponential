@@ -18,7 +18,8 @@
 // each time one is issued
 // (`syncCredentials`); any other remote the repository's sealed deploy token
 // (`sync_token_ciphertext`,
-// the eMCP vault), never the device's own git credentials. A job's token is
+// the eMCP vault), never the device's own git credentials. Without one only an
+// import of a public repository runs (`remoteReach`). A job's token is
 // stripped from its `device_commands` row once it answers.
 //
 // Every outcome lands in `sync` (`lastSyncedAt` | `lastError` + `failedAt`);
@@ -92,6 +93,17 @@ export const SYNC_NEEDS_TOKEN_MESSAGE = `A mirror needs a deploy token for this 
 
 /** Connected, but GitHub gave the App no token for it. */
 export const SYNC_NO_ACCESS_MESSAGE = `GitHub gave no access to this repository. Reconnect it in team settings → Repositories if this stays.`
+
+/** An import without a credential of a repository not everybody can read. */
+export const SYNC_NOT_PUBLIC_MESSAGE = `This repository is not public. Add a token to import it.`
+export const SYNC_NOT_PUBLIC_GITHUB_MESSAGE = `This repository is not public. Connect it to your team first (team settings → Repositories).`
+
+/** ... and of one that gave no answer to judge by. */
+export const SYNC_UNREACHABLE_MESSAGE = `The server could not reach this repository to check that it is public. Add a token, or switch the sync off and on to try again.`
+export const SYNC_UNREACHABLE_GITHUB_MESSAGE = `The server could not reach GitHub to check that this repository is public. To try again, switch the sync off and on.`
+
+/** An import or a restore that the default branch's protection ended. */
+export const SYNC_PROTECTED_MESSAGE = `Stopped: the default branch is protected now`
 
 /** `owner/name` of a github.com URL, null = another host. */
 function githubPath(url: string): string | null {
@@ -240,16 +252,60 @@ async function queueSync(row: SyncRow, op: SyncOp): Promise<string | null> {
   const pending = await pendingMaintenance(row.id, op)
   if (pending) return pending
   const job = await syncJob(op, row, url)
-  // A mirror pushes only with a credential (an import of a public
-  // repository needs none).
+  // A mirror pushes only with a credential; an import without one is of a
+  // public repository.
   if (job.op === `mirror` && !job.token) {
     await failSync(row, await syncRefusal(row, url))
     return null
   }
+  if (job.op === `import` && !job.token && !(await publicImport(row, url))) return null
   const queued = await queueMaintenance(row, job)
   // A stored token waits for an owner's device: say so while others are there.
   if (!queued && row.syncTokenCiphertext && (await pickJobDevice(row.teamId))) await failSync(row, await noDeviceText(row))
   return queued
+}
+
+const settingsKey = (row: Pick<SyncRow, `sync` | `syncTokenCiphertext`>) => JSON.stringify([row.sync.mode, row.sync.url ?? null, row.syncTokenCiphertext])
+
+/** What an import runs under now: the repository's sync settings, and since
+ *  when its default branch is protected (null = it is not). */
+async function importTerms(repositoryId: string): Promise<{ settings: string; protectedSince: string | null } | null> {
+  const [row] = await db
+    .select({ ...syncColumns, ciConfig: repositories.ciConfig })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .limit(1)
+  if (!row) return null
+  return {
+    settings: settingsKey(row),
+    protectedSince: (row.ciConfig?.protectedDefaultBranch && row.ciConfig.protectedSince) || null,
+  }
+}
+
+/** #EXP-2863: whether the import of `url` may run without a credential, its
+ *  refusal into the status. The remote takes its time to answer: settings
+ *  changed meanwhile win, and a default branch protected meanwhile stops
+ *  the import like one already queued (`withdrawRefJobsInTx`). */
+async function publicImport(row: SyncRow, url: string): Promise<boolean> {
+  const before = await importTerms(row.id)
+  const { remoteReach } = await import(`@/lib/ecode/public-remote`)
+  const reach = await remoteReach(url)
+  const after = await importTerms(row.id)
+  if (!after || after.settings !== settingsKey(row)) return false
+  if (after.protectedSince && after.protectedSince !== before?.protectedSince) {
+    await failSync(row, SYNC_PROTECTED_MESSAGE)
+    return false
+  }
+  if (reach === `public`) return true
+  const unreachable = githubPath(url) === null ? SYNC_UNREACHABLE_MESSAGE : SYNC_UNREACHABLE_GITHUB_MESSAGE
+  await failSync(row, reach === `unreachable` ? unreachable : await notPublicMessage(row, url))
+  return false
+}
+
+/** Why a repository that is not public cannot be imported as it is. */
+async function notPublicMessage(row: SyncRow, url: string): Promise<string> {
+  if (githubPath(url) === null) return SYNC_NOT_PUBLIC_MESSAGE
+  return (await syncNotConnected(row, url)) ? SYNC_NOT_PUBLIC_GITHUB_MESSAGE : SYNC_NO_ACCESS_MESSAGE
 }
 
 /** A sync that cannot start: its failure into the status (a new one is an
@@ -429,7 +485,7 @@ async function withdrawPending(repositoryId: string): Promise<void> {
 export async function withdrawRefJobsInTx(tx: Tx, repositoryId: string): Promise<() => Promise<void>> {
   const rows = await tx
     .update(deviceCommands)
-    .set({ status: `failed`, result: `Stopped: the default branch is protected now`, completedAt: new Date() })
+    .set({ status: `failed`, result: SYNC_PROTECTED_MESSAGE, completedAt: new Date() })
     .where(
       and(
         eq(deviceCommands.kind, ECODE_JOB_KIND),
@@ -533,8 +589,11 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
     })
     return updated
   })
-  if (input.mode !== `none`) await queueSync(row!, input.mode)
-  return syncView(row!)
+  if (input.mode === `none`) return syncView(row!)
+  await queueSync(row!, input.mode)
+  // A sync that could not start says so in the answer.
+  const [current] = await db.select(syncColumns).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+  return syncView(current ?? row!)
 }
 
 /** The watchdog's minute: jobs whose device went away are withdrawn, jobs

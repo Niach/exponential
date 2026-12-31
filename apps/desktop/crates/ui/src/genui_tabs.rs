@@ -241,7 +241,7 @@ impl GenuiTabs {
                 let options = eui_gpui::view::SurfaceViewOptions {
                     surface_id: "genui-tabs".into(),
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-                    mode: eui_core::theme::Mode::Dark,
+                    mode: theme::mode(),
                     host: plugin,
                     ..Default::default()
                 };

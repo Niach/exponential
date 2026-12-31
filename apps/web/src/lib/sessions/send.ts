@@ -632,7 +632,7 @@ async function postSendMessage(
   authorId: string,
   uploaderIds: string[],
   from?: { sessionId: string; asSession: boolean } | null,
-  issueBrief?: { brief: string; line: string | null } | null
+  issueBrief?: { brief: string; line: string | null; issueIds: string[] } | null
 ): Promise<string | null> {
   // EXP-1458: the install named by `seal` is the CALLER's (a hosted run's
   // agent acts with its host's key, so the caller is the uploader set's
@@ -711,7 +711,17 @@ async function postSendMessage(
     body: text,
   })
   // #EXP-1584: the forwarded issues ride in the clear beside the body.
-  if (issueBrief) await tx.update(messages).set({ issueBrief: issueBrief.brief }).where(eq(messages.id, messageId))
+  // The ids and their count stay; the text only until it is consumed.
+  if (issueBrief) {
+    await tx
+      .update(messages)
+      .set({
+        issueBrief: issueBrief.brief,
+        forwardedIssueIds: issueBrief.issueIds,
+        forwardedIssueCount: issueBrief.issueIds.length,
+      })
+      .where(eq(messages.id, messageId))
+  }
   return messageId
 }
 
@@ -724,7 +734,7 @@ async function forwardedIssueBrief(
   tx: Tx,
   session: Pick<Session, `status` | `agentId`>,
   issueIds: string[] | undefined
-): Promise<{ brief: string; line: string | null } | null> {
+): Promise<{ brief: string; line: string | null; issueIds: string[] } | null> {
   if (!issueIds?.length || (session.status === `queued` && linksIssues(session))) return null
   const rows = await tx
     .select({ id: issues.id, identifier: issues.identifier, title: issues.title, description: issues.description })
@@ -738,7 +748,11 @@ async function forwardedIssueBrief(
   const brief = composeIssueBrief(ordered)
   if (!brief) return null
   const identifiers = ordered.map((row) => row.identifier)
-  return { brief, line: linksIssues(session) ? manualLinkText(identifiers) : agentForwardLine(identifiers) }
+  return {
+    brief,
+    line: linksIssues(session) ? manualLinkText(identifiers) : agentForwardLine(identifiers),
+    issueIds: ordered.map((row) => row.id),
+  }
 }
 
 /** Who a new session belongs to: the real person. A hosted run's agent acts

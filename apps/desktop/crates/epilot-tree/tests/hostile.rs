@@ -73,8 +73,15 @@ fn rig(bulk: bool) -> Option<Rig> {
     let dir = PathBuf::from(format!("/tmp/eh-{}-{}", std::process::id(), nanos % 1_000_000));
     std::fs::create_dir_all(&dir).unwrap();
     let address = format!("unix:path={}", dir.join("bus").display());
-    let bus = Command::new("dbus-daemon").args(["--session", "--nofork", "--nopidfile", &format!("--address={address}")]).stdout(Stdio::null()).spawn().unwrap();
-    until("the test's bus never listened", Duration::from_secs(10), || dir.join("bus").exists().then_some(()));
+    let mut bus = Command::new("dbus-daemon").args(["--session", "--nofork", "--nopidfile", &format!("--address={address}")]).stdout(Stdio::null()).spawn().unwrap();
+    // The file is there from bind on, a moment before the daemon listens:
+    // only a connection says it is up (#AOS-69).
+    until("the test's bus never listened", Duration::from_secs(30), || {
+        if let Some(status) = bus.try_wait().unwrap() {
+            panic!("the test's dbus-daemon ended before it listened: {status}");
+        }
+        std::os::unix::net::UnixStream::connect(dir.join("bus")).ok()
+    });
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hostile_bus.py");
     let ready = dir.join("ready");
     let app = Command::new("python3").arg(script).arg(&address).arg(&ready).env_remove("DBUS_SESSION_BUS_ADDRESS").env("HOSTILE_BULK", if bulk { "1" } else { "0" }).spawn().unwrap();

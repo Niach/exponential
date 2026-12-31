@@ -84,6 +84,7 @@ import com.exponential.app.ui.markdown.IssueRefTarget
 import com.exponential.app.ui.markdown.withEmoji
 import com.exponential.app.ui.markdown.withIssueRef
 import com.exponential.app.ui.markdown.withMention
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 // ── Steering input ───────────────────────────────────────────────────────────
@@ -902,7 +903,7 @@ private fun SlashCommandMenu(
                         .heightIn(min = 44.dp)
                         .background(
                             if (highlighted) {
-                                Color.White.copy(alpha = 0.06f)
+                                Ink.copy(alpha = 0.06f)
                             } else {
                                 Color.Transparent
                             },
@@ -960,7 +961,7 @@ internal fun SlashPromptRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .background(if (highlighted) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+            .background(if (highlighted) Ink.copy(alpha = 0.06f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("slash-prompt-${prompt.id}"),

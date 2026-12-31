@@ -20,6 +20,7 @@
 // forge.json against an in-memory host whose device is eCode's reference
 // model.
 import type { TrainCheck, TrainMergeMethod, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
+import type { ComposeCheck } from "@/lib/ecode/compose-check"
 import { capabilityValues, supports, type ForgeReason, type Mergeability, type PrState } from "@exp/ecode"
 import {
   ForgeError,
@@ -35,6 +36,8 @@ import {
   type ForgeRepo,
 } from "@/lib/ecode/forge"
 import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
+import type { ObjectReader } from "@/lib/ecode/code/object-reader"
+import { checkBudgetMs, checkLanding, withinBudget, type LandingCheck, type Unfinished } from "@/lib/ecode/landing-check"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
 export interface EcodePr {
@@ -108,7 +111,10 @@ export interface EcodeJobAnswers {
 }
 
 /** A device's answer: the result, or the spec's refusal. */
-export type EcodeJobOutcome<K extends EcodeJob[`op`]> = { ok: true; result: EcodeJobAnswers[K] } | { ok: false; reason: ForgeReason; message: string }
+export type EcodeJobOutcome<K extends EcodeJob[`op`]> = ({ ok: true; result: EcodeJobAnswers[K] } | { ok: false; reason: ForgeReason; message: string }) & {
+  /** #EXP-2866: the device that answered (for the checks' log). */
+  device?: string
+}
 
 /** One ref move: `expected` null = the branch must not exist; `sha` null = delete. */
 export interface BranchMove {
@@ -150,7 +156,28 @@ export interface EcodeHost {
   requiredChecks(repo: ForgeRepo, base: string): Promise<string[]>
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   credentials(repo: ForgeRepo): Promise<ForgeCredentials | null>
+  /** #EXP-2866: how the server checks a landing's commit (absent = off). */
+  landingCheck?(repo: ForgeRepo, check: `landing` | `compose`): Promise<LandingCheckMode>
+  /** The repository's objects, for the landing check. */
+  objects?(repo: ForgeRepo): Promise<ObjectReader>
+  /** Every landing check, passed or not (the log). */
+  noteLanding?(repo: ForgeRepo, note: CheckNote & { number: number; method: TrainMergeMethod; sha: string; check: LandingCheck | Unfinished }): Promise<void>
+  /** Every compose check, passed or not (the log). */
+  noteCompose?(repo: ForgeRepo, note: CheckNote & { trainId: string; head: string; check: ComposeCheck | Unfinished }): Promise<void>
 }
+
+/** What every check's log line carries. */
+export interface CheckNote {
+  /** The base tip the check ran against. */
+  base: string
+  /** The device that ran the job (null = unknown). */
+  device: string | null
+  /** How long the check took. */
+  ms: number
+}
+
+/** `log` = checked and recorded, never refused; `enforce` = a failure refuses the landing. */
+export type LandingCheckMode = `off` | `log` | `enforce`
 
 const LIVE: ReadonlySet<PrState> = new Set([`open`, `draft`])
 const isLive = (pr: EcodePr) => LIVE.has(pr.state)
@@ -210,6 +237,12 @@ function unwrap<K extends EcodeJob[`op`]>(outcome: EcodeJobOutcome<K>): EcodeJob
   return outcome.result
 }
 
+/** The commit a job made. A branch only ever moves to one: for a ref move no
+ *  sha means the branch goes. (`moveBranches` checks its form.) */
+function madeCommit(sha: unknown, what: string): string {
+  return typeof sha === `string` && sha !== `` ? sha : refuse(`commit`, `No commit was made for ${what}`)
+}
+
 /** eCode's forge over `host`. */
 export function createEcodeForge(host: EcodeHost): Forge {
   const code = ecodeCodeReads({ defaultBranch: (repo) => host.defaultBranch(repo) })
@@ -241,7 +274,16 @@ export function createEcodeForge(host: EcodeHost): Forge {
     const merge = unwrap(await host.job(repo, { op: `mergeability`, base, head }))
     if (merge.mergeability === `dirty`) refuse(`dirty`, `#${number} conflicts with ${pr.base}: ${merge.conflicts.join(`, `)}`)
     const message = `${title ?? pr.title} (#${number})`
-    const { sha } = unwrap(await host.job(repo, { op: method, base, head, message }))
+    const job = await host.job(repo, { op: method, base, head, message })
+    const sha = madeCommit(unwrap(job).sha, `#${number}`)
+    // #EXP-2866: the commit must be the PR on the base the server read.
+    const mode = (await host.landingCheck?.(repo, `landing`)) ?? `off`
+    if (mode !== `off` && host.objects) {
+      const started = Date.now()
+      const check = await withinBudget<LandingCheck>(async (bind) => checkLanding(bind(await host.objects!(repo)), { method, base, head, sha, message }), checkBudgetMs(mode))
+      await host.noteLanding?.(repo, { number, method, base, sha, device: job.device ?? null, ms: Date.now() - started, check }).catch(() => {})
+      if (!check.ok && mode === `enforce`) refuse(`commit`, `The commit made for #${number} is not the pull request on ${pr.base}: ${check.reason}`)
+    }
     const defaultBranch = (await host.defaultBranch(repo)) ?? `main`
     const children = prs.filter((child) => isLive(child) && child.base === pr.head)
     // The head goes unless it is the default branch or another live PR's head.
@@ -558,6 +600,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
     },
 
     async fastForward(repo, { branch, from, to, composedAt }): Promise<FastForwardResult> {
+      if (!to) return { ok: false, reason: `refused`, message: `The train names no commit for ${branch}` }
       // The train composed `to` on top of `from`; the CAS on `from` is the
       // fast-forward guard (a landing in between = moved).
       if (await host.moveBranches(repo, [{ branch, expected: from, sha: to }], composedAt)) {
@@ -648,7 +691,7 @@ export async function rebaseOnto(
   const branches = await host.branches(repo)
   const tip = branches[args.branch] ?? refuse(`head`, `The branch ${args.branch} does not exist`)
   const onto = branches[args.onto] ?? refuse(`base`, `The branch ${args.onto} does not exist`)
-  const { sha } = unwrap(await host.job(repo, { op: `rebase_onto`, tip, onto, upstream: args.upstream }))
+  const sha = madeCommit(unwrap(await host.job(repo, { op: `rebase_onto`, tip, onto, upstream: args.upstream })).sha, args.branch)
   if (!(await host.moveBranches(repo, [{ branch: args.branch, expected: tip, sha }]))) {
     refuse(`head_moved`, `${args.branch} moved during the rebase`)
   }

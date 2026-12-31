@@ -100,7 +100,7 @@ import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.toPickerDevice
 import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.DesignTokens
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -127,7 +127,7 @@ internal fun AgentGlyph(icon: String, color: String, modifier: Modifier = Modifi
     Icon(
         ExpIcons.byName(icon) ?: ExpIcons.byName(SessionTree.ListCopy.AGENT_DEFAULT_ICON) ?: ExpIcons.settingsAgents,
         contentDescription = null,
-        tint = remember(color) { parseColor(color) },
+        tint = inkColor(color),
         modifier = modifier.size(16.dp),
     )
 }
@@ -426,7 +426,8 @@ fun AgentsSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = AgentSettings.Copy.TITLE,
+                title = com.exponential.app.ui.components.settingsPageTitle(AgentSettings.Copy.TITLE),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(AgentSettings.Copy.TITLE),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -923,7 +924,7 @@ internal fun AgentSettingsContent(
                     // The Assistant wears the brand mark, never an icon pick.
                     com.exponential.app.ui.components.ExponentialMark(size = 36.dp, tint = MaterialTheme.colorScheme.onSurface)
                 } else if (editable) {
-                    IconPicker(selected = icon, onSelect = onIconChange, accentColor = parseColor(color))
+                    IconPicker(selected = icon, onSelect = onIconChange, accentColor = inkColor(color))
                     ColorPicker(selected = color, onSelect = onColorChange)
                 } else {
                     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { AgentGlyph(icon, color) }

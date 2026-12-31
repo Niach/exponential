@@ -18,7 +18,15 @@ final class StepUpModel {
     private(set) var state = StepUp.State()
     private(set) var email = ""
     var secret = ""
+    /// The gate refused and the account's ways in are loading: the screen
+    /// stays busy until the sheet is there.
+    private(set) var checking = false
 
+    /// One action at a time, up to the sheet: a second tap does nothing.
+    @ObservationIgnored private var running = false
+    /// The newest run; an older one that is still finishing (a slow mail)
+    /// leaves its flags alone.
+    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var accountId = ""
     @ObservationIgnored private var pending: (() async -> Void)?
     private let ceremony = PasskeyRegistrationCeremony()
@@ -39,10 +47,16 @@ final class StepUpModel {
         onFailed: @escaping (String) -> Void,
         action: @escaping () async -> Gated
     ) async {
+        guard !running else { return }
+        running = true
+        generation += 1
+        let mine = generation
+        defer { if mine == generation { settle() } }
         guard await action() == .notFresh else {
             dispatch(.done)
             return
         }
+        checking = true
         self.accountId = accountId
         var methods: [StepUp.Method] = []
         if !state.retried, let account = credentials(deps) {
@@ -52,6 +66,8 @@ final class StepUpModel {
                 methods = answer.methods
                 email = answer.email
             }
+            // The screen closed meanwhile (`leave`).
+            guard mine == generation else { return }
         }
         let next = dispatch(.refused(code: StepUp.notFresh, methods: methods))
         if next.action == .failed {
@@ -64,7 +80,21 @@ final class StepUpModel {
         pending = { [weak self] in
             await self?.run(deps: deps, accountId: accountId, onFailed: onFailed, action: action)
         }
+        // The sheet is there: from here on it is in charge.
+        settle()
         if next.method == .email { await sendCode(deps: deps) }
+    }
+
+    /// The screen under it closes: a sheet that isn't there yet never opens.
+    func leave() {
+        guard checking else { return }
+        generation += 1
+        settle()
+    }
+
+    private func settle() {
+        running = false
+        checking = false
     }
 
     /// Choosing email mails the code at once (and again on "Send a new code").
@@ -75,7 +105,7 @@ final class StepUpModel {
         ) {
             // The sheet stays; the error reads under the field.
             dispatch(.submit)
-            dispatch(.rejected(code: refused.code))
+            dispatch(.rejected(code: refused.code, message: refused.message))
         }
     }
 
@@ -120,7 +150,7 @@ final class StepUpModel {
             dispatch(.proved)
             secret = ""
         case let .failure(refused):
-            dispatch(.rejected(code: refused.code))
+            dispatch(.rejected(code: refused.code, message: refused.message))
         }
     }
 
@@ -162,6 +192,18 @@ final class StepUpModel {
         guard let account = deps.auth.accounts.first(where: { $0.id == accountId }),
               let token = account.token else { return nil }
         return Credentials(instanceUrl: account.instanceUrl, token: token)
+    }
+}
+
+extension View {
+    /// The sheet over the screen whose action the gate refused.
+    func stepUpSheet(_ model: StepUpModel) -> some View {
+        sheet(
+            isPresented: Binding(get: { model.isPresented }, set: { if !$0 { model.cancel() } }),
+            onDismiss: { Task { await model.dismissed() } }
+        ) {
+            StepUpSheet(model: model)
+        }
     }
 }
 

@@ -1275,14 +1275,14 @@ console.log(`Wrote ${settingsNavKotlinPath}`)
 // and desktop `domain::settings_dialog_tables`. The rules (groups, links,
 // search) are each platform's own pure code, replaying `dialogCases`,
 // `linkCases`, `searchCases`, `headCases`.
-type DialogPage = { label: string; icon: string; description: string; visible: string; platforms?: string[] }
+type DialogPage = { label: string; icon: string; description?: string; scope?: string; visible: string; platforms?: string[] }
 type DialogGroup = { id: string; label: string | null; platforms?: string[]; switcher?: boolean; items: string[] }
 const dialogSpec = (settingsNav as unknown as { dialog: {
   frame: { width: number; height: number; sidebar: number }
   pages: Record<string, DialogPage>
   groups: DialogGroup[]
   phone: { title: string; groups: DialogGroup[]; webOnly: string[] }
-  devices: { description: string }
+  head: { teamIcon: string; deviceIcon: string; separator: string; scopeMax: number }
   links: { aliases: Record<string, string>; phoneAliases: Record<string, string> }
   search: { placeholder: string; title: string; caption: string; rowsWord: { one: string; other: string }; pagesWord: { one: string; other: string }; empty: string; open: string; render: string }
   testIds: Record<string, string>
@@ -1302,6 +1302,7 @@ public enum SettingsDialogTables {
         public let label: String
         public let icon: String
         public let description: String
+        public let scope: String?
         public let visible: String
         public let platforms: [String]?
     }
@@ -1322,7 +1323,7 @@ public enum SettingsDialogTables {
     public static let sidebarWidth = ${dialogSpec.frame.sidebar}
 
     public static let pages: [Page] = [
-${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `        Page(id: ${q(id)}, label: ${q(p.label)}, icon: ${q(p.icon)}, description: ${q(p.description)}, visible: ${q(p.visible)}, platforms: ${p.platforms ? `[${p.platforms.map(q).join(`, `)}]` : `nil`}),` }).join(`\n`)}
+${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `        Page(id: ${q(id)}, label: ${q(p.label)}, icon: ${q(p.icon)}, description: ${q(p.description ?? ``)}, scope: ${q(p.scope)}, visible: ${q(p.visible)}, platforms: ${p.platforms ? `[${p.platforms.map(q).join(`, `)}]` : `nil`}),` }).join(`\n`)}
     ]
 
     public static let groups: [Group] = [
@@ -1335,7 +1336,12 @@ ${dialogSpec.phone.groups.map((g) => `        Group(id: ${q(g.id)}, label: ${q(g
     ]
     public static let phoneWebOnly: [String] = [${dialogSpec.phone.webOnly.map(q).join(`, `)}]
 
-    public static let deviceDescription = ${q(dialogSpec.devices.description)}
+    public enum HeadSpec {
+        public static let teamIcon = ${q(dialogSpec.head.teamIcon)}
+        public static let deviceIcon = ${q(dialogSpec.head.deviceIcon)}
+        public static let separator = ${q(dialogSpec.head.separator)}
+        public static let scopeMax = ${dialogSpec.head.scopeMax}
+    }
 
     public static let aliases: [String: String] = [${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `${q(k)}: ${q(v)}`).join(`, `)}]
     public static let phoneAliases: [String: String] = [${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `${q(k)}: ${q(v)}`).join(`, `)}]
@@ -1373,6 +1379,7 @@ object SettingsDialogTables {
         val label: String,
         val icon: String,
         val description: String,
+        val scope: String?,
         val visible: String,
         val platforms: List<String>?,
     )
@@ -1390,7 +1397,7 @@ object SettingsDialogTables {
     const val SIDEBAR_WIDTH = ${dialogSpec.frame.sidebar}
 
     val PAGES: List<Page> = listOf(
-${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `        Page(${qk(id)}, ${qk(p.label)}, ${qk(p.icon)}, ${qk(p.description)}, ${qk(p.visible)}, ${p.platforms ? `listOf(${p.platforms.map(qk).join(`, `)})` : `null`}),` }).join(`\n`)}
+${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `        Page(${qk(id)}, ${qk(p.label)}, ${qk(p.icon)}, ${qk(p.description ?? ``)}, ${qk(p.scope)}, ${qk(p.visible)}, ${p.platforms ? `listOf(${p.platforms.map(qk).join(`, `)})` : `null`}),` }).join(`\n`)}
     )
 
     val GROUPS: List<Group> = listOf(
@@ -1403,7 +1410,12 @@ ${dialogSpec.phone.groups.map((g) => `        Group(${qk(g.id)}, ${qk(g.label)},
     )
     val PHONE_WEB_ONLY: List<String> = listOf(${dialogSpec.phone.webOnly.map(qk).join(`, `)})
 
-    const val DEVICE_DESCRIPTION = ${qk(dialogSpec.devices.description)}
+    object HeadSpec {
+        const val TEAM_ICON = ${qk(dialogSpec.head.teamIcon)}
+        const val DEVICE_ICON = ${qk(dialogSpec.head.deviceIcon)}
+        const val SEPARATOR = ${qk(dialogSpec.head.separator)}
+        const val SCOPE_MAX = ${dialogSpec.head.scopeMax}
+    }
 
     val ALIASES: Map<String, String> = mapOf(${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `${qk(k)} to ${qk(v)}`).join(`, `)})
     val PHONE_ALIASES: Map<String, String> = mapOf(${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `${qk(k)} to ${qk(v)}`).join(`, `)})
@@ -1439,6 +1451,7 @@ pub struct Page {
     pub label: &'static str,
     pub icon: &'static str,
     pub description: &'static str,
+    pub scope: Option<&'static str>,
     pub visible: &'static str,
     pub platforms: Option<&'static [&'static str]>,
 }
@@ -1459,7 +1472,7 @@ pub struct IndexRow {
 pub const SIDEBAR_WIDTH: f32 = ${dialogSpec.frame.sidebar}.0;
 
 pub const PAGES: &[Page] = &[
-${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `    Page { id: ${JSON.stringify(id)}, label: ${JSON.stringify(p.label)}, icon: ${JSON.stringify(p.icon)}, description: ${JSON.stringify(p.description)}, visible: ${JSON.stringify(p.visible)}, platforms: ${p.platforms ? `Some(&[${p.platforms.map((x) => JSON.stringify(x)).join(`, `)}])` : `None`} },` }).join(`\n`)}
+${pageIds.map((id) => { const p = dialogSpec.pages[id]!; return `    Page { id: ${JSON.stringify(id)}, label: ${JSON.stringify(p.label)}, icon: ${JSON.stringify(p.icon)}, description: ${JSON.stringify(p.description ?? ``)}, scope: ${qr(p.scope)}, visible: ${JSON.stringify(p.visible)}, platforms: ${p.platforms ? `Some(&[${p.platforms.map((x) => JSON.stringify(x)).join(`, `)}])` : `None`} },` }).join(`\n`)}
 ];
 
 pub const GROUPS: &[Group] = &[
@@ -1471,7 +1484,12 @@ ${dialogSpec.phone.groups.map((g) => `    Group { id: ${JSON.stringify(g.id)}, l
 ];
 pub const PHONE_WEB_ONLY: &[&str] = &[${dialogSpec.phone.webOnly.map((x) => JSON.stringify(x)).join(`, `)}];
 
-pub const DEVICE_DESCRIPTION: &str = ${JSON.stringify(dialogSpec.devices.description)};
+pub mod head {
+    pub const TEAM_ICON: &str = ${JSON.stringify(dialogSpec.head.teamIcon)};
+    pub const DEVICE_ICON: &str = ${JSON.stringify(dialogSpec.head.deviceIcon)};
+    pub const SEPARATOR: &str = ${JSON.stringify(dialogSpec.head.separator)};
+    pub const SCOPE_MAX: usize = ${dialogSpec.head.scopeMax};
+}
 
 pub const ALIASES: &[(&str, &str)] = &[${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(`, `)}];
 pub const PHONE_ALIASES: &[(&str, &str)] = &[${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(`, `)}];

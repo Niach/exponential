@@ -1,6 +1,7 @@
 package com.exponential.app.data.auth
 
 import java.net.URLDecoder
+import com.exponential.app.domain.StepUp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -56,6 +57,13 @@ class OauthReturnTest {
     fun emptyOrMissingIsNone() {
         assertEquals(OauthReturn.Result.None, OauthReturn.parse(null, null, decode))
         assertEquals(OauthReturn.Result.None, OauthReturn.parse("code=", "other=1", decode))
+    }
+
+    @Test
+    fun signInErrorCopy() {
+        assertEquals("Sign-in was cancelled.", OauthReturn.signInErrorMessage("access_denied"))
+        assertEquals(StepUp.SignIn.ACCOUNT_NOT_LINKED, OauthReturn.signInErrorMessage("account_not_linked"))
+        assertEquals("Couldn't complete sign-in. Please try again.", OauthReturn.signInErrorMessage("whatever"))
     }
 
     @Test

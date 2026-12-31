@@ -1,5 +1,6 @@
 package com.exponential.app.ui.chat
 
+import com.exponential.app.ui.theme.AppSurfaceMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -157,7 +158,7 @@ private fun rememberBlockSurfaceModel(block: ChatExpress.RowSegment.Block, surfa
     val applied = remember(block.key, surfaceId, block.generation) { intArrayOf(0) }
     val model = remember(block.key, surfaceId, block.generation) {
         runCatching {
-            SurfaceModel(id = surfaceId, options = SurfaceOptions(), host = host()) { error("set by ExponentialSurface") }
+            SurfaceModel(id = surfaceId, options = SurfaceOptions(mode = AppSurfaceMode), host = host()) { error("set by ExponentialSurface") }
                 .also { m -> applied[0] = m.applyBlock(block.messages, surfaceId, 0) }
         }.getOrNull()
     }

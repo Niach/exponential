@@ -47,6 +47,18 @@ describe(`changing the email on an older sign-in`, () => {
     expect(screen.getByText(CHANGE_ENDS)).toBeTruthy()
   })
 
+  it(`too many password tries read the server's message`, async () => {
+    const message = `Too many attempts. Try again in 12 minutes.`
+    mock.methods = [`password`]
+    mock.request.mockResolvedValue(NOT_FRESH)
+    askForCode()
+    await screen.findByText(fixture.copy.title)
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: `TOO_MANY_TRIES`, message }, { status: 429 }))
+    fireEvent.change(document.getElementById(`step-up-secret`)!, { target: { value: `wrong` } })
+    fireEvent.click(screen.getByRole(`button`, { name: fixture.copy.confirm }))
+    expect(await screen.findByText(message)).toBeTruthy()
+  })
+
   it(`with nothing to confirm with, says so under the address`, async () => {
     mock.methods = []
     mock.request.mockResolvedValue(NOT_FRESH)

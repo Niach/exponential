@@ -297,7 +297,7 @@ impl Default for HostOptions {
             packages: Vec::new(),
             policy: HostPolicy::default(),
             theme: Some(default_theme()),
-            mode: Mode::Dark,
+            mode: eui_core::theme::host_mode(),
             formatter: None,
             plugin: Rc::new(NoHost),
             on_send: None,
@@ -402,6 +402,9 @@ pub struct ExponentialHost {
     paint_errors: std::collections::HashSet<String>,
     theme: Option<Arc<ResolvedTheme>>,
     mode: Mode,
+    /// The host set a mode of its own; otherwise new surfaces open in
+    /// [`eui_core::theme::host_mode`], as open ones follow it.
+    mode_set: bool,
     formatter: Option<Arc<dyn eui_core::format::Formatter>>,
     read_only: bool,
     lift_layers: bool,
@@ -464,6 +467,7 @@ impl ExponentialHost {
             policy: options.policy,
             theme: options.theme,
             mode: options.mode,
+            mode_set: options.mode != eui_core::theme::host_mode(),
             formatter: options.formatter,
             read_only: options.read_only,
             lift_layers: options.lift_layers,
@@ -638,6 +642,7 @@ impl ExponentialHost {
 
     pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.mode = mode;
+        self.mode_set = true;
         for s in &self.surfaces {
             s.view.update(cx, |v, cx| v.set_mode(mode, cx));
         }
@@ -986,6 +991,9 @@ impl ExponentialHost {
         let sid = op["surfaceId"].as_str().unwrap_or("").to_string();
         match op["op"].as_str().unwrap_or("") {
             "create" => {
+                if !self.mode_set {
+                    self.mode = eui_core::theme::host_mode();
+                }
                 self.unbind(&sid);
                 self.forget_paint_errors(&sid);
                 self.surfaces.retain(|s| s.id != sid);

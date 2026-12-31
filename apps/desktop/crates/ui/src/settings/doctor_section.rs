@@ -219,7 +219,7 @@ impl DoctorPanel {
             }
             binding
         });
-        let tree = document(&Ink::of(cx), &Paint::of(cx), "doctor", "/doctor");
+        let tree = super::doc::live(|cx| document(&Ink::of(cx), &Paint::of(cx), "doctor", "/doctor"));
         let view = super::doc::mount_with("settings-doctor", tree, &binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
         Self { doctor: LocalDoctor::new(cx), binding, view, _subscriptions: subscriptions }
     }

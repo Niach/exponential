@@ -7,6 +7,7 @@ import {
   deviceTeamsChange,
   deviceTeamsConfirm,
   deviceTeamsLabel,
+  deviceTeamsNames,
   deviceTeamsSection,
   deviceTeamsSelect,
   devicePickup,
@@ -31,6 +32,9 @@ describe(`device-sharing.json (#EXP-2305)`, () => {
   })
   it.each(fixture.labelCases)(`label: $name`, (c) => {
     expect(deviceTeamsLabel({ teams, teamIds: c.input.teamIds })).toBe(c.expect)
+  })
+  it.each(fixture.namesCases)(`names: $name`, (c) => {
+    expect(deviceTeamsNames(c.names)).toBe(c.expect)
   })
   it.each(fixture.confirmCases)(`confirm: $name`, (c) => {
     expect(deviceTeamsConfirm({ ...c.input, row: c.input.row as DeviceTeamsRowId, teams })).toEqual(c.expect as never)

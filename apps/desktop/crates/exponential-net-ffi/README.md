@@ -49,6 +49,21 @@ bindings. License: MIT OR Apache-2.0.
   / `openCard(cardJson, keys)`; `keys` = `[EnetEpochKey {epoch, secret}]`,
   results carry an `EnetSealStatus` (`plain | opened | noKey | unsupported |
   malformed | refused`).
+- Sealed files (EXP-2969, spec + vectors in
+  `packages/domain-contract/fixtures/sealed-file.json`), path to path:
+  `sealFile(source, target)` → `EnetFileEntry {fileId, key, size}`,
+  `openSealedFile(entry, source, target)` (`target` appears only after the
+  whole file verified; it lies in a private folder of the app, which deletes
+  leftover `.exp-part` files there at start and on sign-out),
+  `sealedFileBytes(size)`, `fileDisplay(contentType)`,
+  `cleanFileName(name)`; errors `EnetFileError` = `Malformed | Unsupported |
+  WrongFile | Length | Refused | TooLarge | Io`. The messages and cards that
+  carry them: `sealMessage` / `openMessage`, `sealFileCard` / `openFileCard`,
+  `clearFileCard`, `sessionSender`, `shownFiles`, `senderMayForget`; results
+  carry an `EnetMessageStatus` (the ones above and `wrongMessage`), a refused
+  writer throws `EnetSealError` = `Files | Picture | AnswerFile | Card | Epoch
+  | TreeKey`. These calls block: make them off the main thread. A Kotlin
+  string with half a surrogate pair cannot cross; make it whole first.
 - Errors: `EnetError` = `Invalid | Bind | Connect | Refused | Crypto |
   NotFound | Transport | Closed | Panic`, each with a `reason`. Async work runs
   in spawned tasks, so a Rust panic comes back as `Panic` instead of crossing
@@ -68,7 +83,7 @@ bash apps/desktop/crates/exponential-net-ffi/run-binding-tests.sh  # the Swift s
 `ENET_PUSH_ONLY=1` on any of the three scripts builds the facade with
 `--no-default-features`: `enet-core` without its `node` feature, so
 only `pushOpen`, `pushSeal`, `pushKeypairGenerate`/`Derive`, the
-sealed-content functions and `EnetError` remain, on RustCrypto alone (no iroh, no tokio). It is what the iOS
+sealed-content and sealed-file functions and their errors remain, on RustCrypto alone (no iroh, no tokio). It is what the iOS
 Notification Service Extension links (~24 MB memory cap): bindings under
 `bindings/push/swift` (committed), artifacts under `out/push/`
 (`ExponentialNetPush.xcframework`). Android links the FULL node instead

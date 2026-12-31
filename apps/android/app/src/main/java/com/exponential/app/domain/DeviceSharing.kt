@@ -28,7 +28,6 @@ object DeviceSharing {
         const val NO_TEAMS = "Join a team to share this device."
         const val NONE = "No teams"
         const val ALL = "All teams"
-        const val COUNT = "{count} teams"
     }
 
     /** The fixture's `testIds`. */
@@ -117,7 +116,7 @@ object DeviceSharing {
             put("placeholder", Copy.NONE)
             put("multiple", true)
             put("value", offered.filter { it.id in picked }.joinToString(",") { it.id })
-            put("countLabel", Copy.COUNT)
+            put("countLabel", names(offered.filter { it.id in picked }.map { it.name }))
             putJsonArray("options") {
                 for (team in offered) add(buildJsonObject {
                     put("label", team.name)
@@ -139,15 +138,30 @@ object DeviceSharing {
     /** The comma-list form (`GenUiSelect`'s multiple value). */
     fun change(teams: List<Team>, value: String): List<String> = change(teams, value.split(','))
 
-    /** What the trigger reads for a set: No teams, a name, All teams, `{count} teams`. */
+    /** What the trigger reads for a set: No teams, a name, All teams, the names. */
     fun label(teams: List<Team>, teamIds: List<String>): String {
         val picked = change(teams, teamIds)
         return when {
             picked.isEmpty() -> Copy.NONE
             picked.size == 1 -> teams.first { it.id == picked[0] }.name
             picked.size == teams.size -> Copy.ALL
-            else -> Copy.COUNT.replace("{count}", picked.size.toString())
+            else -> names(teams.filter { it.id in picked }.map { it.name })
         }
+    }
+
+    /** The longest text of several names (`namesMax`). */
+    const val NAMES_MAX = 18
+
+    /**
+     * Several picked teams by name (`namesCases`): every name while they fit
+     * [NAMES_MAX], else the first and the number of the others.
+     */
+    fun names(names: List<String>): String {
+        if (names.size < 2) return names.firstOrNull() ?: ""
+        val all = names.joinToString(", ")
+        if (all.codePointCount(0, all.length) <= NAMES_MAX) return all
+        val rest = " +${names.size - 1}"
+        return SettingsDialog.clipText(names[0], NAMES_MAX - rest.length) + rest
     }
 
     sealed interface Confirm {

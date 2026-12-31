@@ -51,6 +51,7 @@ import com.exponential.app.domain.AnsiCode
 import com.exponential.app.domain.CodeToken
 import com.exponential.app.domain.TraceSpec
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.DesignTokens
 import kotlinx.coroutines.delay
 
@@ -71,8 +72,8 @@ enum class CodeBlockLanguage { Plain, Ansi }
  *  success = `--hljs-addition`, warning = `--hljs-number`, comment =
  *  muted-foreground, error = destructive; dark values). */
 internal fun codeTokenColor(kind: String): Color? = when (kind) {
-    "success" -> Color(0xFF67BB6B)
-    "warning", "number" -> Color(0xFFF2943C)
+    "success" -> if (AppMode.light) DesignTokens.Semantic.Green else Color(0xFF67BB6B)
+    "warning", "number" -> if (AppMode.light) DesignTokens.Semantic.Orange else Color(0xFFF2943C)
     "comment", "operator", "punctuation" -> DesignTokens.Palette.MutedForeground
     "error" -> DesignTokens.Palette.Destructive
     else -> null

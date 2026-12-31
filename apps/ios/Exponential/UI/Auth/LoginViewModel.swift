@@ -173,13 +173,17 @@ final class LoginViewModel: NSObject, ASWebAuthenticationPresentationContextProv
             code = ""
             codeSentTo = address
             emailStep = .code
+        case let .tooManyCodes(message):
+            // The latest code still works: on to the field for it.
+            error = message
+            codeSentTo = address
+            emailStep = .code
         case let .failure(message):
             error = message
         }
     }
 
     func resendCode() async {
-        code = ""
         await sendCode()
     }
 
@@ -579,6 +583,8 @@ final class LoginViewModel: NSObject, ASWebAuthenticationPresentationContextProv
             return "That sign-in link expired. Please try again."
         case "no_session", "session_cookie_missing":
             return "Sign-in didn't complete on the server. Please try again."
+        case "account_not_linked":
+            return SignInCopy.accountNotLinked
         default:
             return "Couldn't complete sign-in. Please try again."
         }

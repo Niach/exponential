@@ -163,6 +163,10 @@ async function getSmtpTransporter() {
           pass: process.env.SMTP_PASS,
         }
       : undefined,
+    // nodemailer waits minutes for a server that never answers.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   })
   return smtpTransporter
 }
@@ -288,10 +292,22 @@ function escapeHtml(value: string): string {
 function actionEmailHtml(args: {
   heading: string
   body: string
+  /** Listed under the body, one row each, then a closing line. */
+  list?: { items: string[]; after: string }
+  /** A line below the button. */
+  note?: string
   actionLabel: string
   actionUrl: string
   unsubscribeUrl?: string
 }): string {
+  const paragraph = (text: string) => `
+      <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(text)}</p>`
+  const list = args.list
+    ? `
+      <ul style="margin:0 0 24px;padding-left:20px;font-size:14px;line-height:1.6;color:#18181b;">${args.list.items.map((item) => `<li>${escapeHtml(item)}</li>`).join(``)}</ul>${paragraph(args.list.after)}`
+    : ``
+  const note = args.note ? `
+      <p style="margin:24px 0 0;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(args.note)}</p>` : ``
   const unsubscribeFooter = args.unsubscribeUrl
     ? `
       <p style="margin:16px 0 0;font-size:12px;line-height:1.6;color:#a1a1aa;">
@@ -304,11 +320,11 @@ function actionEmailHtml(args: {
   <body style="margin:0;padding:32px 16px;background:#fafafa;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px;">
       <h1 style="margin:0 0 12px;font-size:18px;">${escapeHtml(args.heading)}</h1>
-      <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(args.body)}</p>
+      <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(args.body)}</p>${list}
       <a href="${args.actionUrl}"
          style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 20px;border-radius:8px;">
         ${args.actionLabel}
-      </a>
+      </a>${note}
       <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#a1a1aa;">
         If the button doesn't work, copy this link into your browser:<br/>
         <a href="${args.actionUrl}" style="color:#71717a;word-break:break-all;">${args.actionUrl}</a>
@@ -318,7 +334,7 @@ function actionEmailHtml(args: {
 </html>`
 }
 
-// EXP-857 passwordless login: the 6-digit one-time code the email-otp plugin
+// EXP-857 passwordless login: the one-time code the email-otp plugin
 // minted. No link on purpose (the code is typed where the login started, on
 // any client), and the code is a short-lived credential — never log it.
 function codeEmailHtml(args: { heading: string; body: string; code: string }): string {
@@ -425,6 +441,27 @@ export async function sendPasswordResetEmail(args: {
       actionUrl: args.url,
     }),
     text: `Reset your Exponential password: ${args.url}\n\nIf you didn't request this, ignore this email.`,
+  })
+}
+
+/** After a password reset, to an account that passkeys or linked logins can
+ *  still sign in to. */
+export async function sendPasswordChangedEmail(args: { to: string; ways: string[]; url: string }): Promise<EmailSendResult> {
+  const signedOut = `All devices, API keys and connected apps were signed out. These can still sign in to your account:`
+  const remove = `Remove any you don't recognise. That also signs out everything that was signed in with it.`
+  const note = `If you didn't reset your password, someone else may have access to your mailbox. Secure your email account first.`
+  return await sendEmail({
+    to: args.to,
+    subject: `Your Exponential password was changed`,
+    html: actionEmailHtml({
+      heading: `Your password was changed`,
+      body: signedOut,
+      list: { items: args.ways, after: remove },
+      actionLabel: `Review sign-in methods`,
+      actionUrl: args.url,
+      note,
+    }),
+    text: `Your password was changed\n\n${signedOut}\n\n${args.ways.map((way) => `- ${way}`).join(`\n`)}\n\n${remove}\n\nReview sign-in methods: ${args.url}\n\n${note}`,
   })
 }
 

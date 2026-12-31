@@ -55,6 +55,7 @@ export const installTokenRedeemLimiter = new TokenBucketLimiter({
 export async function createInstallToken(
   database: Pick<Database, `delete` | `insert`>,
   userId: string,
+  signedInWith: string | null,
   now = new Date()
 ): Promise<{ token: string; expiresAt: Date }> {
   const { token, tokenHash } = generateInstallToken()
@@ -65,7 +66,7 @@ export async function createInstallToken(
   await database
     .delete(cliInstallTokens)
     .where(and(eq(cliInstallTokens.userId, userId), isNull(cliInstallTokens.cloudDeviceId)))
-  await database.insert(cliInstallTokens).values({ userId, tokenHash, expiresAt })
+  await database.insert(cliInstallTokens).values({ userId, tokenHash, expiresAt, signedInWith })
   return { token, expiresAt }
 }
 
@@ -88,7 +89,7 @@ export async function mintCloudInstallToken(
   return { token, expiresAt }
 }
 
-export type InstallTokenClaim = { userId: string; cloudDeviceId: string | null }
+export type InstallTokenClaim = { userId: string; cloudDeviceId: string | null; signedInWith: string | null }
 
 /** Claims the token (atomic `used_at` stamp) and returns its user (and its
  *  cloud device, #EXP-2363), or null
@@ -109,7 +110,7 @@ export async function claimInstallToken(
         gt(cliInstallTokens.expiresAt, now)
       )
     )
-    .returning({ userId: cliInstallTokens.userId, cloudDeviceId: cliInstallTokens.cloudDeviceId })
+    .returning({ userId: cliInstallTokens.userId, cloudDeviceId: cliInstallTokens.cloudDeviceId, signedInWith: cliInstallTokens.signedInWith })
   return row ?? null
 }
 

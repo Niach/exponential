@@ -27,7 +27,7 @@ struct TeamSettingsPage: View {
 
     var body: some View {
         page
-            // #EXP-2549: the head line names the team (`{team}`).
+            // #EXP-2998: the top bar names the team (`Acme › General`).
             .environment(\.settingsTeamName, teamState.team(teamId)?.name)
     }
 
@@ -59,9 +59,11 @@ struct TeamSettingsPageChrome<Content: View>: View {
     @Environment(\.settingsTeamName) private var teamName
 
     var body: some View {
+        let head = SettingsDialog.pageHead(section.rawValue, team: teamName)
         SettingsPageScaffold(
-            title: section.row.label,
-            description: SettingsDialog.pageHead(section.rawValue, team: teamName).description
+            title: head.heading,
+            description: head.description,
+            glyph: head.scope == nil ? nil : .team(iconUrl: nil)
         ) {
             content
         }
@@ -283,7 +285,6 @@ private struct TeamGeneralPage: View {
         TeamSettingsPageChrome(section: .general) {
             if let team = data.team {
                 VStack(alignment: .leading, spacing: 4) {
-                    GlassSectionBand("General")
                     VStack(spacing: 0) {
                         nameRow(team)
                         Rectangle()
@@ -733,7 +734,7 @@ private struct TeamGeneralPage: View {
             GlassSectionBand("Danger zone", danger: true)
 
             HStack(spacing: 12) {
-                Text("Permanently delete this team and all its data.")
+                Text(deleteConsequence)
                     .font(.expSubheadline)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -742,9 +743,13 @@ private struct TeamGeneralPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .settingsRow("Delete team", description: "Permanently delete this team and all its data.")
+            .settingsRow("Delete team", description: deleteConsequence)
             .glassSection()
         }
+    }
+
+    private var deleteConsequence: String {
+        "Permanently delete \(data.team?.name ?? "this team") and all its data."
     }
 
     private func deleteTeam() async {

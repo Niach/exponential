@@ -38,6 +38,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.exponential.app.ui.components.GlassMenuSurface
 import com.exponential.app.ui.components.StatusIcon
 import com.exponential.app.ui.emoji.EmojiRecord
+import com.exponential.app.ui.theme.Ink
 
 /**
  * The `@`/`#`/`:` autocomplete menu, in two pieces (EXP-802/EXP-805).
@@ -236,7 +237,7 @@ internal fun AutocompleteRows(
  * what "this row is what Enter picks" looks like.
  */
 private fun selectionFill(selected: Boolean): Color =
-    if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent
+    if (selected) Ink.copy(alpha = 0.06f) else Color.Transparent
 
 /**
  * The flat candidate count the ↑/↓ selection wraps around: at most one of the

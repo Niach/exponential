@@ -19,6 +19,8 @@ export interface Principal {
   oauth?: { clientId: string; signInId: string }
   /** When the request came (unix ms). */
   since?: number
+  /** The member's own session or key; absent for an OAuth token. */
+  credentialId?: string
 }
 
 export interface EmcpContext {
@@ -49,10 +51,11 @@ export function grantOf(credential: { clientId: string | null; signInId?: string
 }
 
 /** Whose request it is, as the tool handlers read it. */
-export const principalOf = (caller: { user: { id: string }; grant: string; clientId: string | null; signInId?: string | null; since?: number }): Principal => ({
+export const principalOf = (caller: { user: { id: string }; grant: string; clientId: string | null; signInId?: string | null; since?: number; credentialId?: string | null }): Principal => ({
   userId: caller.user.id,
   grant: caller.grant,
   ...(caller.since === undefined ? {} : { since: caller.since }),
+  ...(caller.credentialId ? { credentialId: caller.credentialId } : {}),
   ...(caller.clientId && caller.signInId ? { oauth: { clientId: caller.clientId, signInId: caller.signInId } } : {}),
 })
 

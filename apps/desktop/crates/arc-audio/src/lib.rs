@@ -20,6 +20,15 @@ pub const FRAME: usize = (RATE * etalk_codec::FRAME_MS / 1000) as usize;
 pub const TTS_BITRATE: i32 = 24_000;
 /// How far ahead of real time TTS is sent (the ARC buffers 10 s).
 pub const TTS_LEAD: Duration = Duration::from_secs(3);
+/// #ARC-46: when speech is made too slowly, it is gathered before the ARC goes
+/// on: one longer pause instead of many. At least and at most this much of it,
+/// twice as much after each time the ARC ran dry.
+pub const MIN_HEAD: Duration = Duration::from_millis(600);
+pub const MAX_HEAD: Duration = Duration::from_millis(2400);
+/// But no longer than this, however slowly it comes.
+const LONGEST_HOLD: Duration = Duration::from_secs(4);
+/// The fade of an answer that breaks off.
+const FADE: usize = RATE as usize * 60 / 1000;
 /// The first TTS stream id.
 pub const TTS_STREAM_BASE: u8 = 0x80;
 
@@ -517,6 +526,11 @@ pub struct TtsOut {
     /// Audio handed out so far.
     sent: Duration,
     ended: bool,
+    /// Gathered before playing starts, or starts again; since when it is.
+    head: Duration,
+    holds: Option<Instant>,
+    /// The last [`FADE`] samples, for an end that must not click.
+    tail: Vec<i16>,
     /// For the log: times the ARC ran dry while the voice still had more
     /// to say, how long in all, and the most it was ahead.
     gaps: u32,
@@ -547,6 +561,9 @@ impl TtsOut {
             first: None,
             sent: Duration::ZERO,
             ended: false,
+            head: Duration::ZERO,
+            holds: None,
+            tail: Vec::new(),
             gaps: 0,
             dry: Duration::ZERO,
             max_lead: Duration::ZERO,
@@ -557,6 +574,20 @@ impl TtsOut {
         self.stream
     }
 
+    /// Gather `head` of speech before it plays ([`TtsOut::next_head`] of the
+    /// answer before).
+    pub fn with_head(mut self, head: Duration) -> Self {
+        self.head = head.min(MAX_HEAD);
+        self
+    }
+
+    /// What the next answer should gather: as much as this one had to in the
+    /// end, or half of it when the ARC never ran dry.
+    pub fn next_head(&self) -> Duration {
+        let head = if self.gaps > 0 { self.head } else { self.head / 2 };
+        if head < MIN_HEAD { Duration::ZERO } else { head }
+    }
+
     /// Speech audio at `rate` (after the end it is dropped: nothing may
     /// follow AUDIO_END).
     pub fn push(&mut self, pcm: &[i16], rate: u32) {
@@ -564,8 +595,14 @@ impl TtsOut {
             return;
         }
         let levelled = self.level.push(&to_rate(&mut self.resampler, pcm, rate));
-        self.pending.extend(levelled);
+        self.add(&levelled);
         self.frame_out();
+    }
+
+    fn add(&mut self, levelled: &[i16]) {
+        self.pending.extend_from_slice(levelled);
+        self.tail.extend_from_slice(&levelled[levelled.len().saturating_sub(FADE)..]);
+        self.tail.drain(..self.tail.len().saturating_sub(FADE));
     }
 
     fn frame_out(&mut self) {
@@ -595,10 +632,33 @@ impl TtsOut {
         if self.ended {
             return;
         }
-        if let Some(mut r) = self.resampler.take() {
-            self.pending.extend(self.level.push(&r.flush()));
+        self.flush();
+        self.close();
+    }
+
+    /// The voice broke off in the middle: what there is of it fades out.
+    pub fn cut(&mut self) {
+        if self.ended {
+            return;
         }
-        self.pending.extend(self.level.flush());
+        self.flush();
+        // Backwards from where it broke off, so that nothing jumps.
+        let all = self.tail.len() as i32;
+        let fade: Vec<i16> = self.tail.iter().rev().zip(1..).map(|(s, i)| (i32::from(*s) * (all - i) / all) as i16).collect();
+        self.pending.extend(fade);
+        self.close();
+    }
+
+    fn flush(&mut self) {
+        if let Some(mut r) = self.resampler.take() {
+            let last = self.level.push(&r.flush());
+            self.add(&last);
+        }
+        let last = self.level.flush();
+        self.add(&last);
+    }
+
+    fn close(&mut self) {
         self.frame_out();
         if !self.pending.is_empty() {
             let mut frame = std::mem::take(&mut self.pending);
@@ -616,14 +676,23 @@ impl TtsOut {
     pub fn due(&mut self, now: Instant) -> Vec<Sealed> {
         // Time the ARC had nothing to play is no lead: the clock waits for audio.
         if matches!(self.queue.front(), Some(Sealed::Audio { .. })) {
+            let frame = Duration::from_millis(etalk_codec::FRAME_MS as u64);
             let dry = now.checked_sub(self.sent).unwrap_or(now);
-            if let Some(t) = self.first.filter(|t| dry > *t) {
-                // The ARC had nothing to play since `t + sent`: a gap.
-                if dry - t >= Duration::from_millis(etalk_codec::FRAME_MS as u64) {
+            // How long the ARC has had nothing to play; `None` = it never had.
+            let gap = self.first.map(|t| dry.saturating_duration_since(t));
+            if gap.is_none_or(|gap| gap >= frame) {
+                if gap.is_some() && self.holds.is_none() {
                     self.gaps += 1;
+                    self.head = (self.head * 2).clamp(MIN_HEAD, MAX_HEAD);
                 }
-                self.dry += dry - t;
+                let since = *self.holds.get_or_insert(now);
+                let ready = frame * self.queue.len() as u32;
+                if ready < self.head && !self.ended && now.saturating_duration_since(since) < LONGEST_HOLD {
+                    return Vec::new();
+                }
+                self.holds = None;
             }
+            self.dry += gap.unwrap_or_default();
             self.first = Some(self.first.map_or(now, |t| t.max(dry)));
         }
         let budget = self.first.map_or(Duration::ZERO, |t| now.saturating_duration_since(t)) + TTS_LEAD;
@@ -859,6 +928,78 @@ mod tests {
         assert_eq!(s.dry, Duration::from_millis(15_020));
         assert_eq!(s.audio, Duration::from_millis(6_980));
         assert_eq!(s.max_lead, TTS_LEAD);
+    }
+
+    /// #ARC-46: a voice slower than real time (a game on the same card): a few
+    /// longer pauses instead of one after every piece, and the next answer
+    /// starts with a head.
+    #[test]
+    fn a_slow_voice_is_gathered() {
+        let run = |mut out: TtsOut, slow: f32| {
+            let t0 = Instant::now();
+            let ms = |n: u64| t0 + Duration::from_millis(n);
+            // Pieces of 0.64 s, each made in 0.64 s * slow.
+            let piece = tone(RATE, RATE as usize * 64 / 100);
+            let every = (640.0 * slow) as u64;
+            for n in 0..30u64 {
+                out.push(&piece, RATE);
+                (0..every / 50).for_each(|i| drop(out.due(ms(n * every + i * 50))));
+            }
+            out.end();
+            (0..400).for_each(|i| drop(out.due(ms(30 * every + i * 50))));
+            assert!(out.done());
+            out
+        };
+        let slow = run(TtsOut::new(0x80).unwrap(), 1.25);
+        assert!((1..=4).contains(&slow.stats().gaps), "{:?}", slow.stats());
+        let head = slow.next_head();
+        assert!(head >= MIN_HEAD * 2);
+        let again = run(TtsOut::new(0x81).unwrap().with_head(head), 1.25);
+        assert!(again.stats().gaps < slow.stats().gaps, "{:?}", again.stats());
+
+        let fast = run(TtsOut::new(0x82).unwrap(), 0.3);
+        assert_eq!((fast.stats().gaps, fast.next_head()), (0, Duration::ZERO));
+        let calm = run(TtsOut::new(0x83).unwrap().with_head(MAX_HEAD), 0.3);
+        assert_eq!((calm.stats().gaps, calm.next_head()), (0, MAX_HEAD / 2));
+    }
+
+    /// The head is waited for only so long, and never after the end.
+    #[test]
+    fn a_short_answer_does_not_wait_for_the_head() {
+        let t0 = Instant::now();
+        let mut out = TtsOut::new(0x80).unwrap().with_head(MAX_HEAD);
+        out.push(&tone(RATE, RATE as usize), RATE);
+        assert!(out.due(t0).is_empty());
+        out.end();
+        assert_eq!(out.due(t0).len(), 51, "1 s and its end");
+        let mut out = TtsOut::new(0x80).unwrap().with_head(MAX_HEAD);
+        out.push(&tone(RATE, RATE as usize), RATE);
+        assert!(out.due(t0).is_empty());
+        assert!(!out.due(t0 + LONGEST_HOLD).is_empty());
+    }
+
+    #[test]
+    fn a_voice_that_breaks_off_fades_out() {
+        let end_of = |cut: bool| {
+            let mut out = TtsOut::new(0x80).unwrap();
+            // Broken off at the top of the wave.
+            out.push(&vec![8000; RATE as usize], RATE);
+            out.push(&tone(RATE, RATE as usize / 2), RATE);
+            if cut { out.cut() } else { out.end() }
+            let mut decoder = MicIn::new().unwrap();
+            let mut pcm = Vec::new();
+            for sealed in out.due(Instant::now()) {
+                if let Sealed::Audio { seq, opus, .. } = sealed {
+                    pcm.extend(decoder.push(seq, &opus));
+                }
+            }
+            pcm
+        };
+        let (plain, faded) = (end_of(false), end_of(true));
+        assert!(faded.len() > plain.len());
+        let loud = |pcm: &[i16]| pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        let body = loud(&faded[faded.len() / 2..]);
+        assert!(loud(&faded[faded.len() - 160..]) < body / 4, "it ends quietly");
     }
 
     #[test]

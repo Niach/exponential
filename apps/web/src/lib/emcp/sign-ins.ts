@@ -9,6 +9,7 @@ import { oauthAccessTokens, oauthRefreshTokens } from "@/db/auth-schema"
 import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import type { db as Database } from "@/db/connection"
 import { holdSignInInTx } from "@/lib/auth/device-sign-ins"
+import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { TRPCError } from "@trpc/server"
 
 type Db = typeof Database
@@ -32,7 +33,7 @@ export async function writeSignIn(db: Db, by: { userId: string; signInId: string
   await db.transaction(async (tx) => {
     // The browser's sign-in ended meanwhile: so does what it started.
     if (!(await holdSignInInTx(tx, userId, by.signInId))) throw new TRPCError({ code: `UNAUTHORIZED` })
-    await tx.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId, ...limits })
+    await tx.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId, signedInWith: await wayOfSignIn(tx, by.signInId), ...limits })
     // The previous table's row is not needed once the client signs in here.
     await tx.delete(mcpGrants).where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId)))
   })

@@ -1,5 +1,7 @@
 package com.exponential.app.data.auth
 
+import com.exponential.app.domain.StepUp
+
 /**
  * The `exponential://oauth-return` deep link, parsed without `android.net.Uri`
  * so it runs on the JVM (the caller passes the ENCODED fragment + query and a
@@ -39,6 +41,21 @@ object OauthReturn {
         param("linked")?.let { return Result.Linked(it) }
         param("code")?.let { return Result.Code(it) }
         return Result.None
+    }
+
+    /**
+     * Human copy for the server's error reason (REV2-53). Mirrors the web's
+     * `oauthErrorMessage` and iOS `LoginViewModel.oauthErrorMessage`; unknown
+     * reasons get the generic line so a new server slug is never shown raw.
+     */
+    fun signInErrorMessage(reason: String): String = when (reason) {
+        "access_denied" -> "Sign-in was cancelled."
+        "state_missing", "state_invalid", "state_mismatch", "state_not_found",
+        "please_restart_the_process" -> "That sign-in link expired. Please try again."
+        "no_session", "session_cookie_missing" ->
+            "Sign-in didn't complete on the server. Please try again."
+        "account_not_linked" -> StepUp.SignIn.ACCOUNT_NOT_LINKED
+        else -> "Couldn't complete sign-in. Please try again."
     }
 
     /**

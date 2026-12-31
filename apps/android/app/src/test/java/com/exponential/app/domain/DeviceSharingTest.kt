@@ -49,8 +49,7 @@ class DeviceSharingTest {
         assertEquals(copy.str("noTeams"), c.NO_TEAMS)
         assertEquals(copy.str("none"), c.NONE)
         assertEquals(copy.str("all"), c.ALL)
-        assertEquals(copy.str("count"), c.COUNT)
-        assertEquals(setOf("section", "sessions", "ci", "assistants", "noTeams", "none", "all", "count"), copy.keys)
+        assertEquals(setOf("section", "sessions", "ci", "assistants", "noTeams", "none", "all"), copy.keys)
         val ids = fixture["testIds"]!!.jsonObject
         assertEquals(ids.str("section"), DeviceSharing.TestIds.SECTION)
         for (row in DeviceSharing.Row.entries) assertEquals(ids.str(row.wire), DeviceSharing.TestIds.row(row))
@@ -131,6 +130,13 @@ class DeviceSharingTest {
         }
     }
 
+    @Test
+    fun namesCases() {
+        for (case in cases("namesCases")) {
+            assertEquals(case.str("name"), case.str("expect"), DeviceSharing.names(case.strings("names")))
+        }
+    }
+
     private fun DeviceSharing.Confirm.wire(): JsonObject = when (this) {
         is DeviceSharing.Confirm.Share -> buildJsonObject { put("kind", "share"); put("team", team) }
         is DeviceSharing.Confirm.Unshare -> buildJsonObject { put("kind", "unshare"); put("team", team) }
@@ -182,6 +188,6 @@ class DeviceSharingTest {
     @Test
     fun `the unshare prompt fills the picker's label`() {
         val prompt = Prompts.UnshareDevice.prompt(DeviceSharing.label(teams, listOf("t1", "t2")))
-        assertEquals("Stop sharing with \"2 teams\"?", prompt.title)
+        assertEquals("Stop sharing with \"Exponential +1\"?", prompt.title)
     }
 }

@@ -575,6 +575,70 @@ fn a_worktree_fetch_is_incremental_and_keeps_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A snapshot (`refs/exp-wip/*`) is a sibling of the one before it, never its
+/// child: its push still uploads only the files that one lacked, a clone
+/// reads all of them, and a repack of the packs loses none.
+#[test]
+fn a_second_snapshot_uploads_only_what_is_new() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    ecode::spawn_policy::install(|_, _| Ok(()));
+    let root = tempdir("snapshots");
+    let server = Server::start(&root);
+    let work = root.join("work");
+    std::fs::create_dir_all(work.join("film")).unwrap();
+    let run = |dir: &Path, args: &[&str]| ok(dir, args, &server.url).trim().to_string();
+    run(&work, &["init", "-q", "-b", "main"]);
+    run(&work, &["remote", "add", "origin", "exp://acme/app"]);
+    let head = commit(&work, &server.url, "a.txt", "one\n");
+    run(&work, &["push", "-q", "origin", "main"]);
+
+    // Noise, so no frame compresses or deltas away.
+    let mut noise = 0x9e37_79b9_7f4a_7c15u64;
+    let mut frame = |n: usize| {
+        let bytes: Vec<u8> = (0..50_000)
+            .map(|_| {
+                noise ^= noise << 13;
+                noise ^= noise >> 7;
+                noise ^= noise << 17;
+                noise as u8
+            })
+            .collect();
+        std::fs::write(work.join(format!("film/{n}.jpg")), bytes).unwrap();
+    };
+    let snapshot = || {
+        run(&work, &["add", "-A"]);
+        let tree = run(&work, &["write-tree"]);
+        let sha = run(&work, &["commit-tree", &tree, "-p", &head, "-m", "snapshot"]);
+        run(&work, &["push", "-q", "--force", "origin", &format!("{sha}:refs/exp-wip/film")]);
+        let key = server.state.lock().unwrap().packs.last().unwrap().2.clone();
+        (sha, std::fs::metadata(server.bucket.join(key.replace('/', "__"))).unwrap().len())
+    };
+    (0..10).for_each(&mut frame);
+    let (_, first) = snapshot();
+    assert!(first > 500_000, "ten frames: {first}");
+    frame(10);
+    let (last, second) = snapshot();
+    assert!(second > 50_000 && second < 60_000, "one new frame, not eleven: {second}");
+
+    let whole = |name: &str| {
+        let clone = root.join(name);
+        run(&root, &["clone", "-q", "exp://acme/app", clone.to_str().unwrap()]);
+        run(&clone, &["fetch", "-q", "origin", "refs/exp-wip/film"]);
+        assert_eq!(run(&clone, &["rev-parse", "FETCH_HEAD"]), last);
+        run(&clone, &["fsck", "--full", "--strict"]);
+        assert_eq!(run(&clone, &["ls-tree", "-r", "--name-only", "FETCH_HEAD"]).lines().count(), 12);
+    };
+    whole("before");
+    let remote = ecode::exp_git::ExpGit::new(&server.url, "expg_test").unwrap();
+    ecode::exp_jobs::run_job(&remote, &root.join("cache.git"), &json!({ "op": "repack" })).unwrap();
+    assert_eq!(server.state.lock().unwrap().packs.iter().filter(|p| !p.3).count(), 1);
+    whole("after");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// #FEED-424: a runner that was away fetches many packs in one job, and that
 /// job reads them (the store it opened was sized before its own fetch); so
 /// does the first job of a new cache.

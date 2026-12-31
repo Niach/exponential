@@ -387,16 +387,22 @@ impl ExpGit {
     }
 
     /// Builds a pack of `tips` minus everything the remote's `refs` reach
-    /// (when here); `None` = nothing to send.
+    /// (when here); `None` = nothing to send. Each ref's TREE is excluded by
+    /// name too: `^commit` alone leaves out only the files of commits `tips`
+    /// descend from, so a snapshot (`refs/exp-wip/*`, always a sibling of the
+    /// one before) uploaded every file again each time.
     fn pack_for(&self, git_dir: &Path, tips: &[String], remote: &RemoteRefs) -> Result<Option<Scratch>> {
         if tips.is_empty() {
             return Ok(None);
         }
         let input = Scratch(scratch("revs"));
         let mut lines: Vec<String> = tips.to_vec();
-        let shas: Vec<&str> = remote.refs.values().map(String::as_str).collect();
-        let missing = missing_objects(git_dir, &shas)?;
-        lines.extend(shas.iter().filter(|sha| !missing.iter().any(|m| m == *sha)).map(|sha| format!("^{sha}")));
+        let mut held: Vec<String> = remote.refs.values().flat_map(|sha| [sha.clone(), format!("{sha}^{{tree}}")]).collect();
+        held.sort_unstable();
+        held.dedup();
+        let names: Vec<&str> = held.iter().map(String::as_str).collect();
+        let missing: std::collections::HashSet<String> = missing_objects(git_dir, &names)?.into_iter().collect();
+        lines.extend(held.iter().filter(|name| !missing.contains(*name)).map(|name| format!("^{name}")));
         std::fs::write(&input.0, lines.join("\n") + "\n").map_err(|e| Error::git("pack-objects", e))?;
         let pack = Scratch(scratch("push.pack"));
         git_at(git_dir).args(["pack-objects", "--stdout", "--revs", "--quiet"]).run_files(Some(&input.0), Some(&pack.0))?;

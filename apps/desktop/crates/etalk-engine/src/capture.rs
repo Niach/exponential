@@ -24,8 +24,9 @@ use etalk::ListenFailure;
 use crate::listen::RATE;
 
 /// The chunks the capture channel holds (pw-record's 4 KiB reads are 64 ms;
-/// cpal's callbacks 10-20 ms): a few seconds of slack before audio drops.
-pub const CAPACITY: usize = 128;
+/// cpal's callbacks 10-20 ms): some seconds of slack before audio drops
+/// (#ARC-46: the recognizer may load while the person speaks).
+pub const CAPACITY: usize = 1024;
 
 /// eTalk device pass (2026-11-03): how long a cpal open may take. CoreAudio
 /// blocks the open inside the HAL while macOS asks for the microphone

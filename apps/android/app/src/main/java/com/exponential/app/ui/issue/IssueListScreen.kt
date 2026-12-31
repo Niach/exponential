@@ -101,7 +101,7 @@ import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.dueDateColor
@@ -806,7 +806,7 @@ internal fun IssueRow(
                     Spacer(Modifier.width(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         labels.take(3).forEach { label ->
-                            LabelDot(remember(label.color) { parseColor(label.color) })
+                            LabelDot(inkColor(label.color))
                         }
                     }
                 }

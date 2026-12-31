@@ -78,7 +78,10 @@ export function AppCsvImportDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const [text, setText] = useState(``)
+  // Closing keeps the text, per kind (`csvImport` CLOSING KEEPS THE TEXT); Cancel and an import drop it.
+  const [texts, setTexts] = useState<Record<string, string>>({})
+  const text = texts[kind] ?? ``
+  const setText = (next: string) => setTexts((all) => ({ ...all, [kind]: next }))
   const [mapping, setMapping] = useState<Record<string, number | null>>({})
   const [authorColumn, setAuthorColumn] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -187,7 +190,7 @@ export function AppCsvImportDialog({
       open={open}
       onOpenChange={(next) => {
         if (submitting) return
-        if (!next) reset()
+        if (!next) setError(null)
         onOpenChange(next)
       }}
     >
@@ -324,7 +327,7 @@ export function AppCsvImportDialog({
             )}
           </DialogBody>
           <DialogFooter>
-            <DialogCancel disabled={submitting}>{APP_DATA_COPY.cancel}</DialogCancel>
+            <DialogCancel disabled={submitting} onClick={reset}>{APP_DATA_COPY.cancel}</DialogCancel>
             {counts.skipped && (
               <span className="self-center text-xs text-muted-foreground tabular-nums" data-testid={T.skippedCount}>
                 {counts.skipped}

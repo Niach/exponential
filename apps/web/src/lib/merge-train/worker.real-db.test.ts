@@ -777,10 +777,40 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     it(`the person may name the commit they saw; another newest one is refused`, async () => {
       const w = await ask()
       await push(w.a, 212, `pushed`)
-      await expect(worker.approvePullRequest(w.a, { headSha: `head-212` })).rejects.toMatchObject({ code: `CONFLICT`, message: `#212 has new commits. Look at them, then approve again.` })
+      const onMoved = vi.fn(async () => {})
+      await expect(worker.approvePullRequest(w.a, { headSha: `head-212`, onMoved })).rejects.toMatchObject({ code: `CONFLICT`, message: `#212 has new commits. Look at them, then approve again.` })
       expect(await prRow(w.a)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
-      await worker.approvePullRequest(w.a, { headSha: `pushed` })
+      expect(onMoved).toHaveBeenCalledExactlyOnceWith(w.a, `pushed`)
+      await worker.approvePullRequest(w.a, { headSha: `pushed`, onMoved })
+      expect(onMoved).toHaveBeenCalledOnce()
       expect(await prRow(w.a)).toMatchObject({ mergeApprovedHead: `pushed` })
+    })
+
+    it(`a stack names the commit seen of every PR; one with another newest is refused, and nothing is approved`, async () => {
+      const w = await ask()
+      const top = await w.pr(213, { base: `exp/212` })
+      await db.update(pullRequests).set({ basePullRequestId: w.a }).where(eq(pullRequests.id, top))
+      await w.idle()
+      await push(w.a, 212, `pushed`)
+      await expect(worker.approvePullRequest(top, { stack: true, heads: { [w.a]: `head-212`, [top]: `head-213` } })).rejects.toMatchObject({
+        code: `CONFLICT`,
+        message: `#212 has new commits. Look at them, then approve again.`,
+      })
+      for (const id of [w.a, top]) expect(await prRow(id)).toMatchObject({ mergeApprovedAt: null, mergeWithStack: false })
+      await worker.approvePullRequest(top, { stack: true, heads: { [w.a]: `pushed` } })
+      expect(await prRow(w.a)).toMatchObject({ mergeApprovedHead: `pushed`, mergeWithStack: true })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedHead: `head-213`, mergeWithStack: true })
+    })
+
+    it(`a team that merges by itself compares nothing`, async () => {
+      const w = await ask(`auto`)
+      const top = await w.pr(213, { base: `exp/212` })
+      await db.update(pullRequests).set({ basePullRequestId: w.a }).where(eq(pullRequests.id, top))
+      await w.idle()
+      await push(w.a, 212, `pushed`)
+      await worker.approvePullRequest(w.a, { headSha: `head-212` })
+      await worker.approvePullRequest(top, { stack: true, headSha: `other`, heads: { [w.a]: `head-212` } })
+      expect(await prRow(top)).toMatchObject({ mergeWithStack: true })
     })
 
     it(`an agent's merge never approves, and goes on once a person did`, async () => {

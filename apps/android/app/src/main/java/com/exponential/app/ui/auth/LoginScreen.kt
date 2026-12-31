@@ -301,7 +301,7 @@ fun LoginScreen(
                             }
                         } else if (state.emailStep == LoginEmailStep.CodeSent) {
                             Text(
-                                "We sent a 6-digit code to ${state.codeEmail}.",
+                                com.exponential.app.domain.StepUp.SignIn.sent(state.codeEmail.orEmpty()),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

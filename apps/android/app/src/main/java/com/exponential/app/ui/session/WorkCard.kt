@@ -93,10 +93,10 @@ internal fun chatCardTextStyle(): TextStyle = MaterialTheme.typography.labelMedi
 internal fun chatCardMuted(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
 
 /** The rose a failure reads in (the semantic red the failed tool rows use). */
-internal val ChatCardRose: Color = DesignTokens.Semantic.Red
+internal val ChatCardRose: Color get() = DesignTokens.Semantic.Red
 
 /** A running lane's dot (web `emerald-400`). */
-private val LaneGreen = DesignTokens.Semantic.Live
+private val LaneGreen get() = DesignTokens.Semantic.Live
 
 @Composable
 fun WorkCardView(

@@ -131,7 +131,7 @@ export function DeviceTeamsSection({
                   }
                   disabled={row.disabled || busy}
                   onChange={(value) => change(row.id, options, value)}
-                  className="max-w-40 md:max-w-56"
+                  className="max-w-48 md:max-w-56"
                 />
               </div>
             )

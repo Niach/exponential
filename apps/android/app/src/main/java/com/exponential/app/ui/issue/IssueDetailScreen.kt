@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.theme.DesignTokens
@@ -82,6 +81,7 @@ import com.exponential.app.ui.components.picker.assigneePickerValue
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.FloatingBarEdge
 import com.exponential.app.ui.components.detailHazeSource
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.work.LocalTitleCollapse
 import com.exponential.app.ui.work.reportsTitleRow
 import com.exponential.app.ui.components.CircleIconButton
@@ -294,7 +294,7 @@ private fun IssueMenuValue(value: String?) {
     Text(
         value,
         style = MaterialTheme.typography.bodyMedium,
-        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+        color = Ink.copy(alpha = TextEmphasis.Tertiary),
         maxLines = 1,
     )
 }

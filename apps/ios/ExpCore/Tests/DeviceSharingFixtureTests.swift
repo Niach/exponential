@@ -40,8 +40,8 @@ final class DeviceSharingFixtureTests: XCTestCase {
         XCTAssertEqual(copy["noTeams"] as? String, c.noTeams)
         XCTAssertEqual(copy["none"] as? String, c.none)
         XCTAssertEqual(copy["all"] as? String, c.all)
-        XCTAssertEqual(copy["count"] as? String, c.count)
-        XCTAssertEqual(copy.count, 8, "a copy key without a mirror")
+        XCTAssertEqual(f["namesMax"] as? Int, DeviceSharing.namesMax)
+        XCTAssertEqual(copy.count, 7, "a copy key without a mirror")
         XCTAssertEqual(DeviceSharing.RowId.assistants.label, MemberSpace.Copy.optIn)
         XCTAssertEqual(
             f["testIds"] as? [String: String],
@@ -119,6 +119,12 @@ final class DeviceSharingFixtureTests: XCTestCase {
             let name = c["name"] as! String
             let input = try XCTUnwrap(c["input"] as? Object, name)
             XCTAssertEqual(DeviceSharing.label(teams: teams, teamIds: input["teamIds"] as! [String]), c["expect"] as? String, name)
+        }
+    }
+
+    func testNamesCases() throws {
+        for c in try cases("namesCases") {
+            XCTAssertEqual(DeviceSharing.names(c["names"] as! [String]), c["expect"] as? String, c["name"] as! String)
         }
     }
 

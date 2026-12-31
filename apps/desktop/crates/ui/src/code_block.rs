@@ -69,7 +69,7 @@ fn token_color(kind: &str, destructive: bool, cx: &App) -> Hsla {
     if destructive {
         return theme.danger;
     }
-    let hue = |c: theme::Srgb8| c.to_hsla();
+    let hue = |c: theme::Token| c.to_hsla();
     match kind {
         "comment" | "punctuation" | "operator" => theme.muted_foreground,
         "success" | "string" => hue(theme::tokens::avatar::GREEN),

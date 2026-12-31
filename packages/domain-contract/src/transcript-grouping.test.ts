@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import contract from "../contract.json" with { type: "json" }
 import fixture from "../fixtures/transcript-grouping.json" with { type: "json" }
-import { TRANSCRIPT_LAYOUT, askInput, askOrigin, checkInLabel, crossSessionInput, feedInput, feedRows, memberInput, isBlankText, isSteerCommand, markersShown, traceNotice, transcriptLayout } from "./transcript-grouping"
+import { TRANSCRIPT_LAYOUT, askInput, askOrigin, checkInLabel, crossSessionInput, feedInput, feedRows, memberInput, isBlankText, isSteerCommand, markersShown, spokenWords, traceNotice, transcriptLayout } from "./transcript-grouping"
 
 describe(`transcript grouping (EXP-1736)`, () => {
   test(`layout comes from the fixture`, () => {
@@ -22,6 +22,11 @@ describe(`transcript grouping (EXP-1736)`, () => {
     test(`member input: ${entry.name}`, () => {
       expect(memberInput(entry.input.name, entry.input.userId, entry.input.body)).toBe(entry.expected)
       expect(feedInput(entry.expected)).toEqual({ kind: `member`, ...entry.input })
+    })
+  }
+  for (const entry of fixture.spokenInputCases) {
+    test(`spoken input: ${entry.name}`, () => {
+      expect(spokenWords(entry.text)).toBe(entry.expected)
     })
   }
   test(`member commands keep the bare body`, () => {

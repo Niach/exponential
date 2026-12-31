@@ -251,6 +251,17 @@ pub(crate) fn toast(title: &str, detail: Option<&str>, cx: &mut App) -> bool {
     })
 }
 
+/// The page `key` was left for the one it was opened from: a write that
+/// fails from now on is that one's to say.
+pub(crate) fn left(key: &str, cx: &mut App) {
+    let Some(publisher) = cx.try_global::<Docs>().map(|docs| docs.0.clone()) else { return };
+    publisher.update(cx, |this, _| {
+        if let Some(shown) = this.pages.iter_mut().find(|p| p.key == key) {
+            shown.last_event = None;
+        }
+    });
+}
+
 /// A page's confirm (the app's alert, headless): the shell asks it; `ok`
 /// runs on its OK. The page the shell handed an event most lately asks it
 /// (`false`: no such page, the caller's window shows it).

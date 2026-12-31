@@ -208,8 +208,8 @@ impl AppDetailPane {
         let head_binding = make_binding(cx);
         let host = Rc::new(RefCell::new(HostState { pane: Some(pane.clone()), ..Default::default() }));
         let plugin: Rc<dyn HostPlugin> = Rc::new(PaneHost { ide: super::doc::ide_plugin(), state: host.clone() });
-        let head_view = super::doc::mount_with("settings-app-identity", head_document(&Ink::of(cx)), &head_binding, plugin.clone(), true, window, cx);
-        let view = super::doc::mount_with("settings-app", document(&Ink::of(cx), &Tints::of(cx)), &binding, plugin, true, window, cx);
+        let head_view = super::doc::mount_with("settings-app-identity", super::doc::live(|cx| head_document(&Ink::of(cx))), &head_binding, plugin.clone(), true, window, cx);
+        let view = super::doc::mount_with("settings-app", super::doc::live(|cx| document(&Ink::of(cx), &Tints::of(cx))), &binding, plugin, true, window, cx);
         Self {
             app_id,
             name_draft: None,

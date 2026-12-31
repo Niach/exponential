@@ -47,6 +47,23 @@ pub enum Mode {
     Dark,
 }
 
+static HOST_LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The appearance the host app draws in, for this process: dark until
+/// [`set_host_mode`]. A painter's surface without a mode of its own uses it.
+pub fn host_mode() -> Mode {
+    if HOST_LIGHT.load(std::sync::atomic::Ordering::Relaxed) {
+        Mode::Light
+    } else {
+        Mode::Dark
+    }
+}
+
+/// The host app switched its appearance (its person's Light / Dark / System).
+pub fn set_host_mode(mode: Mode) {
+    HOST_LIGHT.store(mode == Mode::Light, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Mode {
     pub const ALL: [Mode; 2] = [Mode::Light, Mode::Dark];
     pub fn as_str(self) -> &'static str {

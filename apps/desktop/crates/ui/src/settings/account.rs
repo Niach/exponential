@@ -22,6 +22,7 @@
 
 use std::rc::Rc;
 
+use domain::appearance::{Appearance, LABEL as APPEARANCE_LABEL};
 use eui_gpui::{
     binding::Binding,
     host::HostPlugin,
@@ -106,7 +107,7 @@ impl AccountPane {
     pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let mut this = Self::build(nav, Some(window.window_handle()), None, cx);
         let plugin = this.plugin();
-        this.view = Some(super::doc::mount_with(SURFACE_ID, Self::document(cx), &this.binding, plugin, true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| Self::document(cx)), &this.binding, plugin, true, window, cx));
         this
     }
 
@@ -139,7 +140,7 @@ impl AccountPane {
 
     fn build(nav: Entity<Navigation>, handle: Option<gpui::AnyWindowHandle>, go: Option<super::ede::Go>, cx: &mut gpui::Context<Self>) -> Self {
         let users = sync::Store::global(cx).collections().users.clone();
-        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), cx));
+        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), go.clone(), cx));
         let subscriptions = vec![
             // The identity rides the users shape (profile image URL).
             cx.observe(&users, |_, _, cx| cx.notify()),
@@ -151,7 +152,7 @@ impl AccountPane {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["row", "addPasskey", "copy", "retry", "timezone", "retryTimezone", "diagnostics", "deleteAccount"] {
+            for name in ["row", "addPasskey", "copy", "retry", "timezone", "appearance", "retryTimezone", "diagnostics", "deleteAccount"] {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let context = |key: &str| event.context.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -326,6 +327,13 @@ impl AccountPane {
                     }
                 }
             }
+            "appearance" => {
+                let picked = value.as_str().and_then(|value| Appearance::ALL.into_iter().find(|choice| choice.value() == value));
+                if let Some(choice) = picked.filter(|choice| *choice != crate::appearance::current(cx)) {
+                    crate::appearance::choose(choice, cx);
+                    cx.notify();
+                }
+            }
             "retryTimezone" => self.retry_timezone(cx),
             "diagnostics" => {
                 let on = value.as_bool().unwrap_or(!self.send_diagnostics);
@@ -419,6 +427,7 @@ impl AccountPane {
         let mut projection = self.sign_in_methods.read(cx).project(cx);
         projection["account"] = self.project_identity(cx);
         projection["tz"] = self.project_timezone();
+        projection["appearance"] = json!(crate::appearance::current_ref(cx).value());
         projection["diagnostics"] = json!(self.send_diagnostics);
         projection["hasDanger"] = json!(self.manage_url(cx).is_some());
         projection
@@ -580,6 +589,15 @@ fn timezone(ink: &Ink, chrome: &Chrome) -> Value {
     ink.group("timezone_group", vec![select, loading, failed])
 }
 
+/// #EXP-2976 (appearance.json): Light / Dark / System, for this device.
+fn appearance(ink: &Ink) -> Value {
+    let options: Vec<Value> = Appearance::ALL.iter().map(|choice| json!({"value": choice.value(), "label": choice.label()})).collect();
+    let select = json!({"id": "appearance", "component": "Select",
+        "props": {"label": APPEARANCE_LABEL, "name": "appearance", "triggerVariant": "row", "value": path("/pane/appearance"), "options": options},
+        "on": {"change": {"event": {"name": "appearance"}}}});
+    ink.group("appearance_group", vec![select])
+}
+
 /// #LOGS-2 web parity: the Privacy band, one switch row.
 fn privacy(ink: &Ink) -> Value {
     let row = ink.shell("diagnostics", false, json!(true), vec![
@@ -620,6 +638,9 @@ fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
 /// sign-in bands, Privacy and the Danger zone.
 fn document(ink: &Ink, chrome: &Chrome, sign_in: [Value; 2]) -> Value {
     let mut children = vec![identity(ink), timezone(ink, chrome)];
+    if domain::appearance::AVAILABLE {
+        children.push(appearance(ink));
+    }
     children.extend(sign_in);
     children.push(privacy(ink));
     children.push(danger_zone(ink, chrome));

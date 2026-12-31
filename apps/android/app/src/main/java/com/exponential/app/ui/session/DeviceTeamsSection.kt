@@ -144,7 +144,7 @@ fun DeviceTeamsSection(
                                     ),
                                 )
                             }
-                            Box(Modifier.widthIn(max = 160.dp)) {
+                            Box(Modifier.widthIn(max = 192.dp)) {
                                 GenUiSelect(
                                     surfaceId = "device-teams-${row.id.wire}",
                                     props = props,

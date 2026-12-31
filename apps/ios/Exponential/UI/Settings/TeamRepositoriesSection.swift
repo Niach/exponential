@@ -54,6 +54,8 @@ struct TeamRepositoriesSection: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var connectSession = GithubConnectSession()
     @State private var connecting = false
+    @State private var stepUp = StepUpModel()
+    private var connectBusy: Bool { connecting || stepUp.checking }
     // "Add repository" picker sheet (EXP-225): the add runs inside the sheet
     // (FEED-42), which shows its own failures.
     @State private var showAddRepo = false
@@ -110,6 +112,7 @@ struct TeamRepositoriesSection: View {
             }
         }
         .onDisappear { connectSession.cancel() }
+        .stepUpSheet(stepUp)
         // The add lands in the registry (repositories.add) INSIDE the sheet:
         // a throw keeps the picker open with the error inline.
         .sheet(isPresented: $showAddRepo) {
@@ -364,7 +367,7 @@ struct TeamRepositoriesSection: View {
                 icon: AppIcons.uiGithub,
                 mode: .action { connect(status) },
                 primary: true,
-                enabled: !connecting
+                enabled: !connectBusy
             )
         }
         .padding(.vertical, 4)
@@ -386,7 +389,7 @@ struct TeamRepositoriesSection: View {
                 icon: AppIcons.uiRefresh,
                 mode: .action { connect(status) },
                 primary: true,
-                enabled: !connecting
+                enabled: !connectBusy
             )
             disconnectButton
         }
@@ -548,9 +551,24 @@ struct TeamRepositoriesSection: View {
     // hop in the in-app auth sheet, the guided page as the fallback. Every
     // outcome but a failure re-probes.
     private func connect(_ status: GithubStatusResult) {
-        guard !connecting else { return }
+        guard !connectBusy else { return }
+        Task {
+            await stepUp.run(
+                deps: deps,
+                accountId: accountId,
+                onFailed: { message in
+                    toaster.error(FeedbackStates.Errors.title(verb: "connect", thing: "GitHub"), description: message)
+                },
+                action: { await connectOnce(status) }
+            )
+        }
+    }
+
+    private func connectOnce(_ status: GithubStatusResult) async -> StepUpModel.Gated {
         connecting = true
-        connectSession.start(deps: deps, accountId: accountId, connectUrl: status.connectUrl) { outcome in
+        let answer = await connectSession.start(
+            deps: deps, accountId: accountId, connectUrl: status.connectUrl
+        ) { outcome in
             connecting = false
             switch outcome {
             case .connected, .cancelled:
@@ -559,6 +577,8 @@ struct TeamRepositoriesSection: View {
                 toaster.error(FeedbackStates.Errors.title(verb: "connect", thing: "GitHub"), description: message)
             }
         }
+        if answer == .notFresh { connecting = false }
+        return answer
     }
 
     // GitHub's install page in the system browser: the App's setup URL lands

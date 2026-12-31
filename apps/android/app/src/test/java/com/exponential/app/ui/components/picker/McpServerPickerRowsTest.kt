@@ -1,6 +1,5 @@
 package com.exponential.app.ui.components.picker
 
-import androidx.compose.ui.graphics.Color
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.McpServerGlyph
 import com.exponential.app.domain.McpServerOption
@@ -10,6 +9,7 @@ import com.exponential.app.domain.mcpServerCaption
 import com.exponential.app.domain.mcpServerGlyph
 import com.exponential.app.ui.icons.ExpBrandIcons
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.Ink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,7 +93,7 @@ class McpServerPickerRowsTest {
         )
         assertEquals("mcp.linear.app", ready.description)
         assertEquals(ExpBrandIcons.linear, ready.icon)
-        assertEquals(Color.Unspecified, ready.color)
+        assertEquals(Ink, ready.color)
         assertFalse(ready.disabled)
         assertEquals(listOf("Linear", "mcp.linear.app"), ready.keywords)
         assertEquals("uvx tool", shell.description)

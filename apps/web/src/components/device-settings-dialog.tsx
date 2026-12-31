@@ -178,12 +178,12 @@ export function DeviceSettingsDialog({
   /** Refresh the caller's device list after an update request or a remove. */
   onChanged?: () => void
 }) {
+  const HeadIcon = getDeviceIcon({ icon: device?.icon, kind: device?.kind })
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* EXP-686: no description — the machine's name is already the row you
-          opened this from, and repeating it pushed the settings down a line
-          on every client. `aria-describedby={undefined}` keeps Radix from
-          pointing at a description that no longer exists. */}
+      {/* EXP-686: no description; `aria-describedby={undefined}` keeps Radix
+          from pointing at one that doesn't exist. #EXP-2998 (settings-nav.json
+          `dialog` HEAD): the title names the device. */}
       <DialogContent
         mobile="sheet-full"
         // EXP-862: height = CONTENT, capped. Losing the account block left a
@@ -199,7 +199,10 @@ export function DeviceSettingsDialog({
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>Device settings</DialogTitle>
+          <DialogTitle className="flex min-w-0 items-center gap-2 pr-8">
+            {device && <HeadIcon className="size-4 shrink-0" />}
+            <span className="truncate">{device ? device.deviceLabel || device.deviceId : `Device settings`}</span>
+          </DialogTitle>
         </DialogHeader>
         <DeviceSettingsBody
           device={device}

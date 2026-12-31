@@ -33,7 +33,7 @@ export const lockSignIns = (tx: Writer, userId: string) => tx.execute(sql`SELECT
  * client's other sign-ins stay. The consent, the previous table's row and the
  * 1.6 rows belong to the client: they go with its last sign-in, so a rollback
  * cannot revive a revoked client. */
-async function endSignIns(tx: Writer, signIns: SignIn[]): Promise<void> {
+export async function endSignIns(tx: Writer, signIns: SignIn[]): Promise<void> {
   for (const { id, userId, clientId, authorizationCodeId } of signIns) {
     await tx.delete(mcpSignIns).where(eq(mcpSignIns.id, id))
     await tx.delete(oauthAccessTokens).where(and(eq(oauthAccessTokens.userId, userId), eq(oauthAccessTokens.authorizationCodeId, authorizationCodeId)))

@@ -115,7 +115,7 @@ impl NewAgentPane {
             binding
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("settings-new-agent", document(&Ink::of(cx), &Chrome::of(cx)), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-new-agent", super::doc::live(|cx| document(&Ink::of(cx), &Chrome::of(cx))), &binding, plugin, true, window, cx);
         let defaults = &domain::session_tree::CHATS_LIST.agent_defaults;
         let mut this = Self {
             team_id,

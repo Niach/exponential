@@ -24,6 +24,8 @@ struct PushedTitleKey: PreferenceKey {
         var glyph: PageHeaderGlyphKind?
         /// Caps the text (`pageHeader(titleWidth:)`); nil = its own width.
         var maxWidth: CGFloat?
+        /// The page's circles on the right.
+        var trailing = 0
         /// `detailHeaderTitle`'s own view.
         var custom: Custom?
     }
@@ -46,6 +48,8 @@ private struct BareBackButton: ViewModifier {
     let enabled: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var pushedTitle: PushedTitleKey.Title?
+    /// The page's width: the bar item is offered none of its own.
+    @State private var pageWidth: CGFloat?
 
     func body(content: Content) -> some View {
         if enabled {
@@ -53,6 +57,7 @@ private struct BareBackButton: ViewModifier {
                 .onPreferenceChange(PushedTitleKey.self) { title in
                     MainActor.assumeIsolated { pushedTitle = title }
                 }
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
                 .navigationBarBackButtonHidden(true)
                 .ownChromeToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: CGFloat(HeaderActions.gap)) {
@@ -61,7 +66,7 @@ private struct BareBackButton: ViewModifier {
                             dismiss()
                         }
                         if let pushedTitle {
-                            PageHeaderDetailTitle(title: pushedTitle)
+                            PageHeaderDetailTitle(title: pushedTitle, page: pageWidth)
                         }
                     }
                 }

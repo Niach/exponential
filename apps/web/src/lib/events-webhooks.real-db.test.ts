@@ -293,6 +293,23 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     expect(await db.select().from(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.userId, w.userId))).toHaveLength(1)
   })
 
+  it(`keeps what the member's own sign-in was made with, and nothing once that sign-in is gone`, async () => {
+    const w = await world()
+    const signInId = `s-${id8()}`
+    await db.execute(sql`INSERT INTO auth_sessions (id, token, user_id, signed_in_with, expires_at, created_at, updated_at) VALUES (${signInId}, ${signInId}, ${w.userId}, 'passkey:one', now() + interval '1 day', now(), now())`)
+    const rows = () => db.select().from(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.userId, w.userId))
+    const own = (path: string) =>
+      subscribeWebhook(
+        { userId: w.userId, clientId: null, signInId: null, access: FULL_ACCESS, credentialId: signInId },
+        { name: `issue.updated`, delivery: { mode: `webhook`, url: `${base.replace(`127.0.0.1`, `localhost`)}${path}`, secret: SECRET } }
+      )
+    await own(`/hooks/way-${id8()}`)
+    expect((await rows()).map((row) => row.signedInWith)).toEqual([`passkey:one`])
+    await db.execute(sql`DELETE FROM auth_sessions WHERE id = ${signInId}`)
+    await expect(own(`/hooks/way-${id8()}`)).rejects.toThrow(`has ended`)
+    expect(await rows()).toHaveLength(1)
+  })
+
   it(`refuses a malformed secret, a non-https url, a non-webhook mode with InvalidParams`, async () => {
     const w = await world()
     const badSecret = await subscribe(w, `/hooks/x`, { delivery: { mode: `webhook`, url: `${base}/hooks/x`, secret: `whsec_short` } })

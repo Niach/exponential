@@ -441,7 +441,7 @@ impl Runtime {
             Device::Gpu => default_threads(),
         };
         let session = self.open(backend, model, device, threads)?;
-        Ok(AsrSession { runtime: self, session })
+        Ok(AsrSession { runtime: self, session, device })
     }
 
     /// NEW-78: open a streaming Silero VAD on `model` (one thread, on the
@@ -536,7 +536,9 @@ unsafe extern "C" fn log_warnings(level: c_int, text: *const c_char, _user: *mut
         let line = c_text(text);
         let line = line.trim_end();
         if !line.is_empty() {
-            eprintln!("crispasr: {line}");
+            use std::io::Write as _;
+            // Not `eprintln!`: a panic in here would end the process.
+            let _ = writeln!(std::io::stderr(), "crispasr: {line}");
         }
     }
 }
@@ -564,11 +566,14 @@ fn default_threads() -> c_int {
 /// talk pays ~70 ms more per segment.
 pub const CPU_ASR_THREADS: c_int = 2;
 
-/// One open TTS session (a resident model). Not shared between threads.
+/// One open TTS session (a resident model). One thread at a time.
 pub struct TtsSession<'a> {
     runtime: &'a Runtime,
     session: SessionPtr,
 }
+
+// SAFETY: as [`AsrSession`].
+unsafe impl Send for TtsSession<'_> {}
 
 impl TtsSession<'_> {
     /// Clone the voice of `wav` (its transcript `ref_text`), spoken in
@@ -628,11 +633,14 @@ impl Drop for TtsSession<'_> {
 /// talker still generates. The codec decodes each window with 96 frames of
 /// left context, so the chunks join into the whole-clip decode. Every chunk
 /// is watermarked here (`crispasr_watermark_embed`, the mark the session
-/// puts on its clips). Output at 24 kHz. Not shared between threads.
+/// puts on its clips). Output at 24 kHz. One thread at a time.
 pub struct StreamingTts<'a> {
     qwen3: &'a Qwen3Fns,
     ctx: Qwen3Ptr,
 }
+
+// SAFETY: as [`AsrSession`].
+unsafe impl Send for StreamingTts<'_> {}
 
 /// The codec's output rate.
 pub const QWEN3_TTS_RATE: u32 = 24_000;
@@ -752,12 +760,21 @@ fn qwen3_language(language: &str) -> &str {
     }
 }
 
-/// NEW-78: one open speech-to-text session (a resident model). Not shared
-/// between threads.
+/// NEW-78: one open speech-to-text session (a resident model). One thread at
+/// a time.
 pub struct AsrSession<'a> {
     runtime: &'a Runtime,
     session: SessionPtr,
+    device: Device,
 }
+
+/// The shortest clip a transcription says anything about (one 25 ms window).
+const ASR_WINDOW: usize = 400;
+
+// SAFETY: the libraries keep per thread only scratch buffers and what an open
+// call reads (their TLS symbols), nothing of an open session; and every call
+// takes `&mut self`.
+unsafe impl Send for AsrSession<'_> {}
 
 impl AsrSession<'_> {
     /// Transcribe mono 16 kHz `pcm` spoken in `language` (an ISO-639-1
@@ -773,7 +790,14 @@ impl AsrSession<'_> {
                 return Err("transcription failed".into());
             }
             let mut text = String::new();
-            for index in 0..(fns.result_n_segments)(result).max(0) {
+            let segments = (fns.result_n_segments)(result).max(0);
+            // #ARC-46: a card without memory for the encoder is no error to
+            // CrispASR 0.8.55. Silence is one segment without a word.
+            if segments == 0 && self.device != Device::Cpu && pcm.len() >= ASR_WINDOW {
+                (fns.result_free)(result);
+                return Err("the graphics card heard nothing at all (out of memory?)".into());
+            }
+            for index in 0..segments {
                 if !text.is_empty() {
                     text.push(' ');
                 }

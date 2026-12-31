@@ -4,10 +4,11 @@ import SwiftUI
 
 /// EXP-1126: change the account's primary email — web `ChangeEmailDialog`
 /// parity. Two steps against Better Auth's email-otp plugin: the NEW address
-/// gets a 6-digit code (`request-email-change`), the code swaps the address
+/// gets a code (`request-email-change`), the code swaps the address
 /// (`change-email`). The signed-in session is the ownership proof of the old
 /// mailbox. Every call carries the SCREEN's account credentials, never the
-/// active account's (Settings can show a non-active server).
+/// active account's (Settings can show a non-active server). An older sign-in
+/// confirms it in place first (`StepUpSheet`), then the step goes on by itself.
 @MainActor
 @Observable
 final class ChangeEmailModel {
@@ -26,16 +27,17 @@ final class ChangeEmailModel {
         self.currentEmail = currentEmail
     }
 
-    /// Step 1 (and "Resend code"). Returns nothing — the step flips on success.
-    func sendCode(deps: AppDependencies) async {
+    /// Step 1 (and "Resend code"): the step flips on success. The gate's
+    /// refusal keeps what was typed (the view runs it again after the proof).
+    func sendCode(deps: AppDependencies) async -> StepUpModel.Gated {
         let target = newEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !target.isEmpty, !busy else { return }
+        guard !target.isEmpty, !busy else { return .handled }
         if target == currentEmail.lowercased() {
             error = "That is already your email."
-            return
+            return .handled
         }
         guard let account = deps.auth.accounts.first(where: { $0.id == accountId }),
-              let token = account.token else { return }
+              let token = account.token else { return .handled }
         busy = true
         error = nil
         defer { busy = false }
@@ -46,18 +48,21 @@ final class ChangeEmailModel {
             newEmail = target
             code = ""
             step = .code
+        case .notFresh:
+            return .notFresh
         case let .failure(message):
             error = message
         }
+        return .handled
     }
 
     /// Step 2. On success re-reads the session and persists the new identity
-    /// into the account store; returns whether the change landed.
-    func confirm(deps: AppDependencies) async -> Bool {
+    /// into the account store; `changed` runs once the change landed.
+    func confirm(deps: AppDependencies, changed: () -> Void) async -> StepUpModel.Gated {
         let otp = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard otp.count >= 6, !busy else { return false }
+        guard otp.count >= 6, !busy else { return .handled }
         guard let account = deps.auth.accounts.first(where: { $0.id == accountId }),
-              let token = account.token else { return false }
+              let token = account.token else { return .handled }
         busy = true
         error = nil
         defer { busy = false }
@@ -73,11 +78,13 @@ final class ChangeEmailModel {
                 email: user?.email ?? newEmail,
                 name: user?.name
             )
-            return true
+            changed()
+        case .notFresh:
+            return .notFresh
         case let .failure(message):
             error = message
-            return false
         }
+        return .handled
     }
 
     func useDifferentEmail() {
@@ -89,6 +96,7 @@ final class ChangeEmailModel {
 
 struct ChangeEmailSheet: View {
     @State private var model: ChangeEmailModel
+    @State private var stepUp = StepUpModel()
     let onChanged: (String) -> Void
 
     @Environment(AppDependencies.self) private var deps
@@ -115,9 +123,14 @@ struct ChangeEmailSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focused)
-                        .onSubmit { Task { await model.sendCode(deps: deps) } }
+                        .onSubmit { Task { await sendCode() } }
                         .overlay { invalidBorder }
                 } else {
+                    Text(ChangeEmailCopy.ends)
+                        .font(.expFootnote)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("change-email-ends")
                     GlassTextField("Code", text: $model.code, accessibilityIdentifier: "change-email-code-field")
                         .textContentType(.oneTimeCode)
                         .keyboardType(.numberPad)
@@ -140,7 +153,7 @@ struct ChangeEmailSheet: View {
                 if model.step == .code {
                     HStack(spacing: 16) {
                         actionLink("Resend code") {
-                            Task { await model.sendCode(deps: deps) }
+                            Task { await sendCode() }
                         }
                         actionLink("Use a different email") {
                             model.useDifferentEmail()
@@ -148,25 +161,25 @@ struct ChangeEmailSheet: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .disabled(model.busy)
+                    .disabled(busy)
                 }
             }
             .padding(16)
         } primaryAction: {
             if model.step == .address {
                 GlassSubmitButton(
-                    model.busy ? "Sending…" : "Send code",
+                    busy ? "Sending…" : "Send code",
                     enabled: !model.newEmail.trimmingCharacters(in: .whitespaces).isEmpty,
-                    loading: model.busy
+                    loading: busy
                 ) {
-                    Task { await model.sendCode(deps: deps) }
+                    Task { await sendCode() }
                 }
                 .accessibilityIdentifier("change-email-send-button")
             } else {
                 GlassSubmitButton(
-                    model.busy ? "Checking…" : "Confirm",
+                    busy ? "Checking…" : "Confirm",
                     enabled: model.code.trimmingCharacters(in: .whitespaces).count >= 6,
-                    loading: model.busy
+                    loading: busy
                 ) {
                     Task { await confirm() }
                 }
@@ -174,7 +187,12 @@ struct ChangeEmailSheet: View {
             }
         }
         .onAppear { focused = true }
+        .onDisappear { stepUp.leave() }
+        .stepUpSheet(stepUp)
     }
+
+    /// Also while the ways to confirm it's you load.
+    private var busy: Bool { model.busy || stepUp.checking }
 
     @ViewBuilder private var invalidBorder: some View {
         if model.error != nil {
@@ -188,16 +206,27 @@ struct ChangeEmailSheet: View {
         case .address:
             return "We'll send a code to the new address. Sign-in codes, notifications and @mentions use it once confirmed; your old address stops working for sign-in."
         case .code:
-            return "Enter the 6-digit code we sent to \(model.newEmail). It expires in 10 minutes."
+            return ChangeEmailCopy.sent(to: model.newEmail)
         }
     }
 
     private func confirm() async {
-        let target = model.newEmail
-        if await model.confirm(deps: deps) {
-            onChanged(target)
-            dismiss()
+        await gated {
+            await model.confirm(deps: deps) {
+                onChanged(model.newEmail)
+                dismiss()
+            }
         }
+    }
+
+    private func sendCode() async {
+        await gated { await model.sendCode(deps: deps) }
+    }
+
+    private func gated(_ action: @escaping () async -> StepUpModel.Gated) async {
+        await stepUp.run(
+            deps: deps, accountId: model.accountId, onFailed: { model.error = $0 }, action: action
+        )
     }
 
     private func actionLink(_ label: String, action: @escaping () -> Void) -> some View {

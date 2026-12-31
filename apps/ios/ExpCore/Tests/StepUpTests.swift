@@ -48,7 +48,7 @@ final class StepUpTests: XCTestCase {
             return .choose(try XCTUnwrap(StepUp.Method(rawValue: try XCTUnwrap(row["method"] as? String))))
         case "submit": return .submit
         case "proved": return .proved
-        case "rejected": return .rejected(code: try XCTUnwrap(row["code"] as? String))
+        case "rejected": return .rejected(code: try XCTUnwrap(row["code"] as? String), message: row["message"] as? String)
         case "cancel": return .cancel
         case "done": return .done
         case let other:
@@ -89,6 +89,26 @@ final class StepUpTests: XCTestCase {
         }
         XCTAssertEqual(StepUp.errorCopy("SOMETHING_ELSE"), errors["default"])
         XCTAssertNil(StepUp.errorCopy(StepUp.cancelled), "a dismissed passkey prompt is no error")
+    }
+
+    func testServerMessageCodesMatchTheFixture() throws {
+        XCTAssertEqual(StepUp.serverMessage, Set(try XCTUnwrap(try fixture()["serverMessage"] as? [String])))
+    }
+
+    func testTheRefusedTicketIsTheGates() {
+        XCTAssertTrue(StepUp.isNotFresh(trpcCode: "FORBIDDEN", message: StepUp.notFreshCopy))
+        XCTAssertFalse(StepUp.isNotFresh(trpcCode: "FORBIDDEN", message: "No access"))
+        XCTAssertFalse(StepUp.isNotFresh(trpcCode: nil, message: StepUp.notFreshCopy))
+    }
+
+    func testTheCodeStepsReadTheFixture() throws {
+        let change = try XCTUnwrap(try fixture()["changeEmail"] as? [String: String])
+        XCTAssertEqual(ChangeEmailCopy.sent(to: "{email}"), change["sent"])
+        XCTAssertEqual(ChangeEmailCopy.ends, change["ends"])
+        let signIn = try XCTUnwrap(try fixture()["signIn"] as? [String: String])
+        XCTAssertEqual(SignInCopy.sent(to: "{email}"), signIn["sent"])
+        XCTAssertEqual(SignInCopy.tooManyCodes, signIn["tooManyCodes"])
+        XCTAssertEqual(SignInCopy.accountNotLinked, signIn["accountNotLinked"])
     }
 
     func testEveryFlow() throws {

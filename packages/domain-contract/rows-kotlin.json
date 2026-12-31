@@ -796,6 +796,7 @@
       ],
       "skip": [
         "issue_brief",
+        "forwarded_issue_count",
         "via"
       ],
       "columns": {

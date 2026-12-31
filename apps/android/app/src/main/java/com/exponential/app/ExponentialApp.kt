@@ -61,6 +61,8 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // #LOGS-2: before Hilt injects, so a crash building the graph is reported.
         Observability.start(this)
         super.onCreate()
+        // #EXP-2976: before the first frame, so Light never flashes dark.
+        com.exponential.app.ui.theme.AppMode.start(this)
         // #EXP-1629: a genUI theme's `JetBrains Mono` = the bundled face.
         at.exponential.ui.ExponentialUi.registerFont(com.exponential.app.ui.theme.EXP_MONO_FAMILY, com.exponential.app.ui.theme.ExpMono)
         // #EXP-2427: genUI on a phone always draws the phone density (rows 44, body 16),

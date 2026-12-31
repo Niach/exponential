@@ -216,13 +216,13 @@ struct DeviceSettingsSheet: View {
                 AppBackground()
                 form(device)
             }
-            .settingsPageHead(SettingsDialog.pageHead(SettingsDialog.devicePageId(deviceId), deviceName: deviceName(device)).description)
-            .pageHeader(deviceName(device), pushed: true)
+            // #EXP-2998: the device's own icon and name (settings-nav.json `dialog` HEAD).
+            .pageHeader(deviceName(device), pushed: true, glyph: .icon(DeviceIconDisplay.iconName(for: device), color: "#ffffff"))
         } else {
-            // EXP-686: the static sheet title — the machine's name is already
-            // the first field below it.
+            // #EXP-2998: the same head as the page.
             GlassSheetChrome(
-                title: "Device settings",
+                title: deviceName(device),
+                titleIcon: DeviceIconDisplay.iconName(for: device),
                 height: .full,
                 content: { form(device) }
             )
@@ -618,7 +618,7 @@ struct DeviceSettingsSheet: View {
 
     /// The viewer's teams, in their order (the pickers' options).
     private var sharingTeams: [DeviceSharing.Team] {
-        teams.map { DeviceSharing.Team(id: $0.id, name: $0.name, image: $0.iconUrl) }
+        TeamGroups.ordered(teams).map { DeviceSharing.Team(id: $0.id, name: $0.name, image: $0.iconUrl) }
     }
 
     /// The row's synced set.
@@ -652,7 +652,7 @@ struct DeviceSettingsSheet: View {
                     let rows = DeviceSharing.rows(
                         kind: device.kind, platform: device.platform, sharedTeamIds: device.sharedTeamIds,
                         runnerTeamIds: device.runnerTeamIds, assistantsDisabled: optIn.disabled ? (optIn.detail ?? "") : nil,
-                        teamIds: teams.map(\.id)
+                        teamIds: sharingTeams.map(\.id)
                     )
                     ForEach(rows, id: \.id) { row in
                         teamsRow(row, device: device)
@@ -688,7 +688,7 @@ struct DeviceSettingsSheet: View {
             PropertySelectControl(
                 props: props,
                 disabled: row.disabled || savingTeams,
-                layoutWidth: 160,
+                layoutWidth: 192,
                 onDismiss: { commitTeams(row.id, device: device) },
                 onChange: { raw in teamDrafts[row.id] = DeviceSharing.change(teams: options, value: raw) }
             )

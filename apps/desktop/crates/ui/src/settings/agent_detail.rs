@@ -557,6 +557,8 @@ pub struct AgentDetailPane {
     wake_invalid: Option<String>,
     clip_busy: bool,
     wake_placeholder: String,
+    /// #EXP-2976: the look `root` is written in.
+    light: bool,
     /// #EXP-1847: the member's voice settings (`voice.get`, once per page),
     /// every agent's voice fallback, as on web; `None` until they landed
     /// (the settings this IDE last received stand in).
@@ -694,6 +696,7 @@ impl AgentDetailPane {
             wake_invalid: None,
             clip_busy: false,
             wake_placeholder,
+            light: theme::is_light(),
             member_voice: None,
             member_voice_requested: false,
             wake_word_error: None,
@@ -1908,8 +1911,10 @@ impl AgentDetailPane {
         // #EXP-1847: the wake phrase's placeholder names the agent (a
         // static prop): a renamed agent rebuilds the tree.
         let placeholder = domain::agent_settings::agent_wake_phrase_placeholder(agent.name.as_deref().unwrap_or_default());
-        if self.slot.is_none() && (placeholder != self.wake_placeholder || teams != self.doc_teams) {
-            let root = document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams);
+        let light = theme::is_light();
+        if light != self.light || (self.slot.is_none() && (placeholder != self.wake_placeholder || teams != self.doc_teams)) {
+            self.light = light;
+            let root = if self.slot.is_some() { slot_document(&Ink::of(cx)) } else { document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams) };
             let tree: eui_core::NestedNode = serde_json::from_value(root.clone()).expect("the agent document parses");
             if let Some(view) = self.view.clone() {
                 view.update(cx, |view, cx| {
