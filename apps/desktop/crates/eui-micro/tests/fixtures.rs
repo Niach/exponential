@@ -120,15 +120,14 @@ fn every_op_lands_on_the_visible_screen() {
     let root = fixtures::repo_root();
     let specimens = fixtures::specimens(&root);
     assert!(specimens.iter().any(|s| s["id"] == "micro-tasks"));
-    for (screen, _) in fixtures::screens() {
+    for (screen, suffix) in fixtures::screens() {
         for spec in &specimens {
             let id = spec["id"].as_str().unwrap();
-            let mut s = fixtures::screen_at(Assets::embedded(), screen, &spec["node"]);
+            let mut s = fixtures::specimen_at(Assets::embedded(), screen, spec, &fixture(&format!("micro-keyframes{suffix}")));
             let list = s.display_list(0.0);
             for item in &list.items {
                 // The unclipped bounds: `item.bounds` never leaves the canvas.
-                let whole = eui_micro::render::op_bounds(Assets::embedded(), &item.op);
-                assert!(screen.shows(&whole), "{id}: {:?} ({whole:?}) is cut off on {screen:?}", item.op);
+                assert!(eui_micro::render::on_screen(Assets::embedded(), screen, &item.op), "{id}: {:?} is cut off on {screen:?}", item.op);
             }
         }
     }
@@ -212,7 +211,7 @@ fn the_keyframes_fixture_is_each_specimens_keyframe() {
         assert_eq!(doc["keyframes"].as_object().map(|k| k.len()), Some(specimens.len()));
         for spec in &specimens {
             let id = spec["id"].as_str().unwrap();
-            let mut s = fixtures::screen_at(Assets::embedded(), screen, &spec["node"]);
+            let mut s = fixtures::specimen_at(Assets::embedded(), screen, spec, &doc);
             let got: Vec<String> = s.frame(0.0).iter().map(|m| fixtures::hex(m)).collect();
             assert_eq!(doc["keyframes"][id], serde_json::json!(got), "{id}{suffix}: run `eui-micro goldens`");
         }
@@ -394,10 +393,14 @@ mod raster {
     fn the_goldens_hold() {
         let root = fixtures::repo_root();
         for (screen_spec, suffix) in fixtures::screens() {
+            let keyframes = fixture(&format!("micro-keyframes{suffix}"));
             for spec in fixtures::specimens(&root) {
                 let id = spec["id"].as_str().unwrap();
-                let mut s = fixtures::screen_at(Assets::embedded(), screen_spec, &spec["node"]);
+                let mut s = fixtures::specimen_at(Assets::embedded(), screen_spec, &spec, &keyframes);
                 let mut screen = Screen::new(screen_spec);
+                for (pic, picture) in fixtures::picture_files(&root, &spec, &keyframes) {
+                    screen.set_picture(pic, picture);
+                }
                 paint(&mut screen, &s.frame(0.0));
                 let got = screen.golden();
                 let want = image::open(root.join(format!("packages/exponential-ui/micro/goldens{suffix}/{id}.png"))).expect("golden").to_rgba8();
