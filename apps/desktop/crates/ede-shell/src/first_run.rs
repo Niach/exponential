@@ -532,7 +532,7 @@ fn kde_habits(src: &Sources) -> Habits {
         let app = ini(src.data_home.join("applications").join(id));
         let Some((_, entry)) = app.iter().find(|(h, _)| h == "[Desktop Entry]") else { continue };
         let launch = get(&keys, "_launch").unwrap_or_default();
-        let launch: Vec<String> = launch.split(',').next().unwrap_or_default().split("\t").filter_map(qt_trigger).collect();
+        let launch: Vec<String> = launch.split(',').next().unwrap_or_default().split("\\t").filter_map(qt_trigger).collect();
         if let Some(mut custom) = command_of(get(entry, "Name"), get(entry, "Exec"), &[]) {
             custom.keys = launch;
             shortcuts.push(custom);
