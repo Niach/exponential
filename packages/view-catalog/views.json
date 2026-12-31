@@ -10922,7 +10922,7 @@
       "id": "ede-desktop-icons",
       "group": "ede",
       "title": "Exponential Desktop · desktop icons",
-      "blurb": "#AOS-26: the desktop's icons (crates/ede-shell/src/desktop_icons.rs): Home, Trash, a mounted drive, then the desktop folder's folders and files on a grid down the columns, the last one selected; the widgets at the top right keep their cells free, and their own clicks.",
+      "blurb": "#AOS-26: the desktop's icons (crates/ede-shell/src/desktop_icons.rs): Home, Trash, a mounted drive, then the desktop folder's folders and files on a grid down the columns, the last one selected, its long name on two lines with the ending kept.",
       "order": 128,
       "ede": {
         "size": "1280x720",
