@@ -16,13 +16,14 @@ use crate::instant::parse_instant;
 use crate::rows::DeviceRow;
 
 /// The columns read here; the others are not kept.
-const COLUMNS: [&str; 9] = [
+const COLUMNS: [&str; 10] = [
     "id",
     "user_id",
     "device_id",
     "label",
     "kind",
     "last_seen_at",
+    "signed_out",
     "agent_accounts",
     "agent_usage",
     "space_host_id",
@@ -116,8 +117,8 @@ fn computer(row: &DeviceRow, keys: &BTreeMap<String, String>, now_ms: i64) -> Op
         kind: ComputerKind::Computer,
         key: keys.get(&device_id).cloned().unwrap_or_default(),
         label: row.label.clone().unwrap_or_default(),
-        // `deviceRowIsOnline` ×4; no readable stamp = off.
-        online: last_seen_ms.is_some_and(|seen| now_ms - seen < crate::contract::DEVICE_ONLINE_WINDOW_MS),
+        // `deviceRowIsOnline` ×4; no readable stamp = off, signed out = off (#EXP-2873).
+        online: !row.is_signed_out() && last_seen_ms.is_some_and(|seen| now_ms - seen < crate::contract::DEVICE_ONLINE_WINDOW_MS),
         last_seen_ms,
         // `sortDeviceLogins`: the contract's agents in its order, then the
         // computer's own order.
@@ -242,6 +243,9 @@ mod tests {
         assert_eq!(computers[0].accounts[0].email.as_deref(), Some("a@x.at"));
         assert_eq!(computers[0].last_seen_ms, Some(at("2026-12-22T08:05:00Z")));
         assert_eq!((computers[1].label.as_str(), computers[1].online), ("mac", false));
+        rows.apply(&json!([update("1", json!({"id": "1", "signed_out": true}))]));
+        assert!(rows.computers(&BTreeMap::new(), later).iter().all(|c| !c.online), "a signed-out device is off");
+        rows.apply(&json!([update("1", json!({"id": "1", "signed_out": false}))]));
         // A field set to null is a change too.
         rows.apply(&json!([update("1", json!({"id": "1", "agent_accounts": null}))]));
         assert!(rows.computers(&BTreeMap::new(), later)[0].accounts.is_empty());

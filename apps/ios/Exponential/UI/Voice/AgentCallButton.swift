@@ -95,7 +95,7 @@ final class AgentCallAvailability {
                 VoiceCall.TargetDevice(
                     id: row.deviceId,
                     name: row.label,
-                    online: DeviceLiveness.isOnline(lastSeenAt: row.lastSeenAt, now: now),
+                    online: DeviceLiveness.isOnline(row, now: now),
                     speech: VoiceCall.callSpeech(ofJSON: row.doctor),
                     // #NEW-57: a meeting runs on the voice device.
                     meeting: settings.meetingOn && row.deviceId == settings.voiceDeviceId

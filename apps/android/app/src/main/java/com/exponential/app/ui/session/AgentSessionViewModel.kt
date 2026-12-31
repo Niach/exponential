@@ -311,9 +311,10 @@ class AgentSessionViewModel @AssistedInject constructor(
             // #EXP-2466 (cloud-device.json `devicePresence`): a cloud host a
             // send wakes (creating, suspended, resetting) is never offline;
             // its presence reads unknown, so nothing pauses or says Offline.
-            val hostRowId = devices
+            val host = devices
                 .filter { it.deviceId == row.deviceId }
-                .let { m -> (m.firstOrNull { it.userId == row.userId } ?: m.firstOrNull())?.id }
+                .let { m -> (m.firstOrNull { it.userId == row.userId } ?: m.firstOrNull()) }
+            val hostRowId = host?.id?.takeIf { !host.signedOut }
             val cloudRow = cloud.firstOrNull { it.deviceRowId != null && it.deviceRowId == hostRowId && it.state != "deleted" }
             if (cloudRow != null && cloudRow.state != "running" &&
                 CloudDevice.devicePresence(false, CloudDevice.CloudPresenceInput(cloudRow.state, cloudRow.queued)).pickable

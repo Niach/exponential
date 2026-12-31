@@ -58,6 +58,25 @@ final class SteerDeviceRowMappingTests: XCTestCase {
         XCTAssertTrue(device.updateBlocked == false)
     }
 
+    /// #EXP-2873: a device whose sign-in was ended is offline inside its
+    /// heartbeat window too, in the lists and for a picker.
+    func testSignedOutDeviceReadsOffline() throws {
+        let fields = #""device_id":"d2","label":"box","kind":"server","agents":["claude"],"last_seen_at":"\#(fresh)""#
+        let live = try mapRow(fields)
+        XCTAssertFalse(live.signedOut)
+        XCTAssertTrue(live.isOnline)
+        let ended = try mapRow(fields + #","signed_out":true"#)
+        XCTAssertTrue(ended.signedOut)
+        XCTAssertFalse(ended.isOnline)
+        // A suspended cloud device is wakeable, a signed-out one is not.
+        let states = ["row-1": CloudDeviceRows.State(state: "suspended", queued: false)]
+        XCTAssertTrue(CloudDeviceRows.presence(live, states: states).pickable)
+        let presence = CloudDeviceRows.presence(ended, states: states)
+        XCTAssertFalse(presence.pickable)
+        XCTAssertTrue(presence.muted)
+        XCTAssertNil(presence.badge)
+    }
+
     /// EXP-420: `devices.latestVersions` is its own two-field result now — the
     /// machines themselves arrive over the devices shape, so nothing carries
     /// the hint as an envelope field any more. Either channel may be null:

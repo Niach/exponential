@@ -2,7 +2,7 @@ import { useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { DELETE_ACCOUNT_CHATS, deleteAccountPrompt, promptActions } from "@/lib/prompts"
-import { authClient } from "@/lib/auth/client"
+import { invalidateSessionCache, authClient } from "@/lib/auth/client"
 import { useSession } from "@/hooks/use-session"
 import {
   Button,
@@ -37,6 +37,7 @@ export function DeleteAccountSection() {
       // The users-row delete already cascaded the server session; this just
       // clears the local cookie before landing on the login page.
       await authClient.signOut().catch(() => {})
+      invalidateSessionCache()
       window.location.href = `/auth/login`
     } catch (err) {
       failedAction(`delete`, `your account`, err)

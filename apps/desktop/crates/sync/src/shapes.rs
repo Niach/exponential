@@ -935,6 +935,7 @@ mod tests {
                 "space_team_id",
                 "is_default",
                 "update_requested_at",
+                "signed_out",
                 "runner",
                 "runner_team_ids",
                 "sandbox",

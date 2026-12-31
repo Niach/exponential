@@ -26,7 +26,7 @@ const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { Route: TrpcRoute } = await import(`@/routes/api/trpc/$`)
 const { invalidateSessionCache } = await import(`./resolve-bearer`)
 const { installMessage } = await import(`@/lib/trpc/installs`)
-const { clearDeviceSignInMemory, holdSignInInTx, learnKeySignIn, noteMergedSignInInTx, signedOutText, tieKeyToSignIn } = await import(`./device-sign-ins`)
+const { clearDeviceSignInMemory, holdSignInInTx, learnKeySignIn, noteMergedSignInInTx, noteSignedInAgain, signedOutText, tieKeyToSignIn } = await import(`./device-sign-ins`)
 
 type Handler = (ctx: { request: Request }) => Promise<Response>
 type Handlers = { options: { server: { handlers: { GET: Handler; POST: Handler } } } }
@@ -143,6 +143,39 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
       expect((await register(id, bearer)).status).toBe(401)
     }
     expect(await listed(me.userId, id)).toBeNull()
+  })
+
+  it(`a computer that lost its last sign-in is marked, until it beats on a new one (#EXP-2873)`, async () => {
+    const me = await person()
+    const id = box()
+    const marked = async () => (await db.select({ out: devices.signedOut }).from(devices).where(eq(devices.deviceId, id)))[0]!.out
+    const revoke = (key: { id: string }) => call(`users.revokePersonalApiKey`, { id: key.id }, me.browser.token)
+    // An expired sign-in from long ago holds nothing.
+    const old = await signIn(me)
+    await register(id, old.token)
+    await db.update(authSessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(authSessions.id, old.id))
+    const [one, two] = [await mint(me.browser.token), await mint(me.browser.token)]
+    await db.insert(deviceSignIns).values([one, two].map((key) => ({ userId: me.userId, deviceId: id, signInId: key.id })))
+    await revoke(one)
+    expect(await marked()).toBe(false)
+    await revoke(two)
+    expect(await marked()).toBe(true)
+    // Both at once: one of the two sees that nothing is left.
+    const [three, four] = [await mint(me.browser.token), await mint(me.browser.token)]
+    await db.insert(deviceSignIns).values([three, four].map((key) => ({ userId: me.userId, deviceId: id, signInId: key.id })))
+    await db.update(devices).set({ signedOut: false }).where(eq(devices.deviceId, id))
+    await Promise.all([revoke(three), revoke(four)])
+    expect(await marked()).toBe(true)
+    // The beat that clears it leaves the link its end is found by.
+    const again = await signIn(me)
+    await noteSignedInAgain(db, { userId: me.userId, deviceId: id }, again.id)
+    expect(await marked()).toBe(false)
+    expect(await db.select().from(deviceSignIns).where(and(eq(deviceSignIns.deviceId, id), eq(deviceSignIns.signInId, again.id)))).toHaveLength(1)
+    // An ended one clears nothing.
+    await db.update(devices).set({ signedOut: true }).where(eq(devices.deviceId, id))
+    await db.delete(authSessions).where(eq(authSessions.id, again.id))
+    await noteSignedInAgain(db, { userId: me.userId, deviceId: id }, again.id)
+    expect(await marked()).toBe(true)
   })
 
   it(`comes back after a new sign-in, also without a restart`, async () => {

@@ -114,7 +114,7 @@ pub(crate) fn format_ago(seen_ms: i64, now_ms: i64) -> String {
 /// `{id, deviceId, value, label, detail, icon, discTone, tone, status}`
 /// (FEED-301: `deviceId` = `value` = the id sessions_send takes).
 pub(crate) fn device_row(row: &domain::rows::DeviceRow, now_ms: i64) -> Value {
-    let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms);
+    let online = crate::device_settings::device_is_online(row, now_ms);
     let seen_ms = row
         .last_seen_at
         .as_deref()

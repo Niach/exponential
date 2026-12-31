@@ -49,6 +49,33 @@ final class AuthRepositoryTests: XCTestCase {
         XCTAssertEqual(Set(auth.signedInAccounts.map(\.id)), [cloudId, selfHostedId])
     }
 
+    // #EXP-2873 (devices-list.json `signedOut.copy.session`): the sign-in page
+    // gives a reason only when the server ended the session, until a sign-in.
+    func testSessionHasEndedOnlyWhenTheServerEndedIt() {
+        let keychain = FakeKeychain()
+        let auth = AuthRepository(accountStore: AccountStore(keychain: keychain))
+        signIn(auth, url: cloud, userId: "A", token: "tA")
+        let id = ServerAccount.makeId(instanceUrl: cloud, userId: "A")
+        XCTAssertFalse(auth.sessionHasEnded)
+        auth.signOutLocally(accountId: id)
+        XCTAssertFalse(auth.sessionHasEnded)
+        signIn(auth, url: cloud, userId: "A", token: "tA2")
+        auth.endSession(accountId: id)
+        XCTAssertTrue(auth.sessionHasEnded)
+        // It outlives a restart, and Reauthenticate's pending record.
+        XCTAssertTrue(AuthRepository(accountStore: AccountStore(keychain: keychain)).sessionHasEnded)
+        auth.setInstanceUrl(cloud)
+        XCTAssertTrue(auth.sessionHasEnded)
+        // Another server's sign-in page says nothing about it.
+        auth.setInstanceUrl(selfHosted)
+        XCTAssertFalse(auth.sessionHasEnded)
+        // Anybody's sign-in on that server ends it.
+        signIn(auth, url: cloud, userId: "B", token: "tB")
+        XCTAssertFalse(auth.sessionHasEnded)
+        auth.signOutLocally(accountId: ServerAccount.makeId(instanceUrl: cloud, userId: "B"))
+        XCTAssertFalse(auth.sessionHasEnded)
+    }
+
     // #EXP-2782: a list over every server reads the home account first.
     func testSignedInHomeFirst() {
         let auth = makeAuth()

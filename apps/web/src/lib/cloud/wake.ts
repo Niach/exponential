@@ -12,13 +12,14 @@ import { and, eq, ne } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { cloudDevices, devices } from "@/db/schema"
 import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
+import { DEVICE_SIGNED_OUT } from "@exp/domain-contract/devices-list"
 import { runCloudAction, sqlCloudStore } from "./devices"
 import { kickCloudScheduler } from "./scheduler"
 
 /** The live cloud device behind a steer deviceId, if it is one. */
-export async function cloudDeviceOf(deviceId: string): Promise<{ id: string; state: string } | null> {
+export async function cloudDeviceOf(deviceId: string): Promise<{ id: string; state: string; signedOut: boolean } | null> {
   const [row] = await db
-    .select({ id: cloudDevices.id, state: cloudDevices.state })
+    .select({ id: cloudDevices.id, state: cloudDevices.state, signedOut: devices.signedOut })
     .from(cloudDevices)
     .innerJoin(devices, eq(devices.id, cloudDevices.deviceRowId))
     .where(and(eq(devices.deviceId, deviceId), ne(cloudDevices.state, `deleted`)))
@@ -40,6 +41,8 @@ export async function wakeCloudDeviceForSend(callerId: string, deviceId: string 
   if (!deviceId) return `none`
   const device = await cloudDeviceOf(deviceId)
   if (!device) return `none`
+  // #EXP-2873: signed out it can take nothing, so nothing runs up its hours.
+  if (device.signedOut) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: DEVICE_SIGNED_OUT.refused })
   let woken = false
   try {
     await db.transaction(async (tx) => {

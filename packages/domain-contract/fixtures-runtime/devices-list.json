@@ -90,6 +90,21 @@
   "accountRow": {
     "usageWidth": 288
   },
+  "signedOut": {
+    "copy": {
+      "own": "Sign in again",
+      "refused": "This device is signed out.",
+      "team": "Signed out",
+      "session": "Your session expired. Please sign in again.",
+      "alert": {
+        "title": "This device was signed out",
+        "server": "Run this on the device to sign in again:",
+        "app": "Open Exponential on the device and sign in again.",
+        "cloud": "Reset signs it in again, but everything on its disk is lost.",
+        "command": "exponential login --instance {origin}"
+      }
+    }
+  },
   "dangerZone": {
     "band": "Danger zone",
     "text": "Remove this device until someone signs in on it again.",

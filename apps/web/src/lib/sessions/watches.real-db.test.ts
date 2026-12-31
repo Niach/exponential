@@ -128,6 +128,33 @@ describe.skipIf(!ready.ok)(`#NEW-49 event watches`, () => {
     expect(await w.watching(w.coordinator)).toBeNull()
   })
 
+  it(`#FEED-427: a bare number means the session's own live PR, then its chat's, never a merged one of its repository beside a live one elsewhere`, async () => {
+    const w = await world()
+    const main = (await db.select({ repositoryId: pullRequests.repositoryId }).from(pullRequests).where(eq(pullRequests.id, await w.pr(92))))[0]!.repositoryId
+    await db.update(pullRequests).set({ state: `merged` }).where(eq(pullRequests.repositoryId, main))
+    await db.update(sessions).set({ repositoryId: main }).where(eq(sessions.id, w.coordinator))
+    const fullName = `org/arc-${id8()}`
+    const [arc] = await db.insert(repositories).values({ teamId: w.teamId, fullName, defaultBranch: `main` }).returning({ id: repositories.id })
+    const [open] = await db
+      .insert(pullRequests)
+      .values({ teamId: w.teamId, repositoryId: arc!.id, number: 92, url: `https://github.com/org/arc/pull/92`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    // Nobody's: two PRs fit, so it is refused and nothing fires.
+    await expect(w.watchFrom(w.coordinator, [`pr:92`])).rejects.toMatchObject({ code: `BAD_REQUEST`, message: expect.stringContaining(`owner/repo#92`) })
+    expect(await w.fired(w.coordinator)).toHaveLength(0)
+    // Its chat's, then its own.
+    for (const mine of [{ rootSessionId: w.coordinator, sessionId: null }, { rootSessionId: null, sessionId: w.coordinator }]) {
+      await db.update(pullRequests).set(mine).where(eq(pullRequests.id, open!.id))
+      await w.watchFrom(w.coordinator, [`pr:92`])
+      expect(await w.watching(w.coordinator)).toEqual([expect.objectContaining({ kind: `pr_checks`, subjectId: open!.id })])
+      expect(await w.fired(w.coordinator)).toHaveLength(0)
+    }
+    // The full name still reaches the merged one.
+    const [repo] = await db.select({ fullName: repositories.fullName }).from(repositories).where(eq(repositories.id, main))
+    await w.watchFrom(w.coordinator, [`pr:${repo!.fullName}#92`])
+    expect((await w.fired(w.coordinator)).map((line) => line.body)).toEqual([`#92 was merged.`])
+  })
+
   it(`#FEED-343: a watch on a PR whose red rows belong to an older head waits for the head; a settled head fires at once with its names`, async () => {
     const w = await world()
     const prId = await w.pr(1190)

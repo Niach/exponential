@@ -90,7 +90,7 @@ export function DeviceAccountsSection({
   // sign-in wakes it).
   const cloud = useCloudDeviceSource().view(device.rowId ?? ``)
   const canAdd =
-    mine && loginReachable({ online, cloudState: cloud?.state ?? null }) && addableAgents(device).length > 0
+    mine && !device.signedOut && loginReachable({ online, cloudState: cloud?.state ?? null }) && addableAgents(device).length > 0
 
   return (
     <section data-testid="device-accounts">

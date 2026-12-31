@@ -797,7 +797,8 @@ pub(crate) fn agent_profile_usage_rows(
         let device_id = device.device_id.clone().unwrap_or_default();
         let device_label = device.label.clone().unwrap_or_default();
         let mine = device.user_id.as_deref() == Some(current_user_id);
-        let online = is_online(device.last_seen_at.as_deref());
+        // #EXP-2873: a signed-out device is offline.
+        let online = !device.is_signed_out() && is_online(device.last_seen_at.as_deref());
         for agent in agents {
             let account = accounts.get(agent);
             let base = |profile_id: &str| AgentProfileUsageRow {

@@ -125,6 +125,8 @@ import com.exponential.app.ui.styleguide.ChatHeaderSpecimenTestId
 import com.exponential.app.ui.styleguide.ChatHeaderSpecimenScreen
 import com.exponential.app.ui.styleguide.DeviceAttentionSpecimenScreen
 import com.exponential.app.ui.styleguide.DeviceAttentionSpecimenTestId
+import com.exponential.app.ui.styleguide.DeviceSignedOutSpecimenScreen
+import com.exponential.app.ui.styleguide.DeviceSignedOutSpecimenTestId
 import com.exponential.app.ui.styleguide.OsLiveActivityChipSpecimenScreen
 import com.exponential.app.ui.styleguide.OsLiveActivityChipSpecimenTestId
 import com.exponential.app.ui.styleguide.OsLiveActivitySpecimenScreen
@@ -203,7 +205,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview · sg_app-record-history ·
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
  *   sg_app-events (#EXP-1850) ·
- *   sg_device-attention · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
+ *   sg_device-attention · sg_device-signed-out (#EXP-2873) · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
@@ -321,6 +323,8 @@ class StyleguideScreenshotsTest {
             "sg_team-avatar",
             // #EXP-1643: the device cards' attention badge + THE account panel.
             "sg_device-attention",
+            // #EXP-2873: a signed-out device: its notice by kind and its card.
+            "sg_device-signed-out",
             // #EXP-2231: the sandbox's group, badges and session chip.
             "sg_device-sandbox",
             // #EXP-2369: the cloud device's cards, page top and limit state.
@@ -2302,6 +2306,9 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_team-avatar")
         show(DeviceAttentionSpecimenTestId) { DeviceAttentionSpecimenScreen() }
         flow.screenshot("sg_device-attention")
+        // #EXP-2873 (devices-list.json `signedOut`): web's `?dev=device-signed-out`.
+        show(DeviceSignedOutSpecimenTestId) { DeviceSignedOutSpecimenScreen() }
+        flow.screenshot("sg_device-signed-out")
         // #EXP-2231 (device-sandbox.json): web's `?dev=device-sandbox`.
         show(DeviceSandboxSpecimenTestId) { DeviceSandboxSpecimenScreen() }
         flow.screenshot("sg_device-sandbox")

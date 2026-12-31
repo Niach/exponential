@@ -15,6 +15,7 @@ import com.exponential.app.data.api.SignInResult
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.api.SendCodeRefusedException
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.StepUp
 import com.exponential.app.domain.EmailCodeSignUpCopy
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -117,6 +118,7 @@ class LoginViewModel @Inject constructor(
 
     init {
         loadConfig()
+        viewModelScope.launch { auth.sessionEnded.collect(::showSessionEnded) }
         // Mirror a login failure reported from outside this screen (the OAuth
         // deep-link return, handled in MainActivity) into the form's error, then
         // consume it so it shows once.
@@ -127,6 +129,17 @@ class LoginViewModel @Inject constructor(
                     auth.consumeLoginError()
                 }
             }
+        }
+    }
+
+    // #EXP-2873 (devices-list.json `signedOut`): why this screen is up again;
+    // the next attempt clears it like any other error.
+    private fun showSessionEnded(ended: Boolean) {
+        val error = _state.value.error
+        if (ended && error == null) {
+            _state.value = _state.value.copy(error = DevicesList.SignedOut.SESSION)
+        } else if (!ended && error == DevicesList.SignedOut.SESSION) {
+            _state.value = _state.value.copy(error = null)
         }
     }
 

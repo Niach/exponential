@@ -349,7 +349,7 @@ pub(crate) fn candidates(session: &domain::rows::SessionRow, cx: &mut App) -> Ve
                 });
             // #EXP-2473: a cloud device by `devicePresence.pickable`.
             let presence = row.as_ref().map(|row| {
-                crate::cloud_device::presence(row, crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms), cx)
+                crate::cloud_device::presence(row, crate::device_settings::device_is_online(row, now_ms), cx)
             });
             out.push(MoveCandidate {
                 device_id: current.to_string(),

@@ -1,6 +1,7 @@
 import * as React from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { authClient } from "@/lib/auth/client"
+import { authClient, sessionHasEnded } from "@/lib/auth/client"
+import { DEVICE_SIGNED_OUT } from "@exp/domain-contract/devices-list"
 import { type AuthConfig, getAuthConfig } from "@/lib/auth/config"
 import { captureOAuthResumeUrl } from "@/lib/auth/oauth-resume"
 import { withFirstTouchParams } from "@/lib/conversion/first-touch"
@@ -155,6 +156,7 @@ function LoginPage() {
   // of showing a blank form; any later sign-in attempt clears it as usual.
   React.useEffect(() => {
     if (errorParam) setError(oauthErrorMessage(errorParam))
+    else if (sessionHasEnded()) setError(DEVICE_SIGNED_OUT.session)
   }, [errorParam, setError])
 
   const finishLogin = React.useCallback(async () => {

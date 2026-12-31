@@ -106,14 +106,14 @@ public enum AgentAccountsRows {
     public static func profileRows(
         devices: [DeviceEntity],
         currentUserId: String?,
-        isOnline: (String?) -> Bool
+        isOnline: (DeviceEntity) -> Bool
     ) -> [AgentProfileUsageRow] {
         devices.flatMap { device in
             rows(
                 deviceId: device.deviceId,
                 deviceLabel: device.label,
                 mine: currentUserId != nil && device.userId == currentUserId,
-                online: isOnline(device.lastSeenAt),
+                online: isOnline(device),
                 accounts: AgentUsagePresentation.parseAccounts(device.agentAccounts) ?? [:],
                 usageMap: AgentUsagePresentation.parseMap(device.agentUsage) ?? [:]
             )

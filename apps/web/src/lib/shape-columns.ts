@@ -366,6 +366,8 @@ export const DEVICE_COLUMNS = [
   `space_team_id`,
   `is_default`,
   `update_requested_at`,
+  // #EXP-2873 (devices-list.json `signedOut`): when its sign-in was ended.
+  `signed_out`,
   // #EXP-1617: the CI runner settings (NULL = not a runner).
   `runner`,
   // #EXP-2305 (device-sharing.json): the teams whose CI runs here.

@@ -186,7 +186,7 @@ struct DeviceLogins: View {
 
     /// Online, or a suspended cloud device (`loginReachable`, #EXP-2372).
     private var reachable: Bool {
-        CloudDevice.loginReachable(online: device.isOnline, cloudState: cloudState)
+        !device.signedOut && CloudDevice.loginReachable(online: device.isOnline, cloudState: cloudState)
     }
 
     // MARK: - Adding one

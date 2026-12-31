@@ -1332,7 +1332,7 @@ async function hostOfflineWarning(sessionId: string, now: Date = new Date()): Pr
         isNull(sessions.subagentKey),
         sql`NOT COALESCE(${sessions.lastActivityAt} BETWEEN ${online} AND ${now}, false)`,
         sql`EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)})`,
-        sql`NOT EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online})`
+        sql`NOT EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online} AND NOT h.signed_out)`
       )
     )
   if (!row) return null

@@ -1620,6 +1620,9 @@ export const devices = pgTable(
     // to the daemon via the heartbeat response, cleared by the next register
     // (the daemon re-registers after acting on the request).
     updateRequestedAt: timestamp(`update_requested_at`, { withTimezone: true }),
+    // #EXP-2873: every sign-in of this device was ended (a password reset, a
+    // removed way to sign in). False again once it beats on one that stands.
+    signedOut: boolean(`signed_out`).notNull().default(false),
     // EXP-411: live coding sessions the daemon supervises, refreshed on every
     // heartbeat (off-cadence whenever the count changes). Heartbeat-owned —
     // register never touches it. A pending update request parks until this
