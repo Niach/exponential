@@ -16,9 +16,9 @@ use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
+    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW, SetEvent, TerminateProcess, WaitForMultipleObjects,
     WaitForSingleObject, CREATE_NO_WINDOW, EVENT_MODIFY_STATE, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE,
+    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, SYNCHRONIZATION_SYNCHRONIZE,
 };
 
 use crate::{Keeper, Next, EXE, SERVICE_ARG, SUPERVISED_FLAG};
@@ -107,6 +107,12 @@ pub fn exited(pid: u32) -> Option<Option<i32>> {
 /// Whether a process `pid` runs.
 pub fn alive(pid: u32) -> bool {
     pid != 0 && exit_status(pid).is_none()
+}
+
+/// Ends `pid` without asking it.
+pub fn kill(pid: u32) -> bool {
+    // SAFETY: plain calls on a pid and the handle it opened.
+    unsafe { owned(OpenProcess(PROCESS_TERMINATE, 0, pid)).is_ok_and(|process| TerminateProcess(process.as_raw_handle(), 1) != 0) }
 }
 
 /// The file `pid` runs.

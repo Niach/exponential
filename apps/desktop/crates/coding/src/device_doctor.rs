@@ -56,6 +56,13 @@ pub const KEY_MEMORY_ESCAPED: &str = "memory_escaped";
 /// #EXP-1892: the storage row of writers a full disk refuses (see
 /// [`add_disk_writes`]).
 pub const KEY_DISK_WRITES: &str = "disk_writes";
+/// #EXP-3019: the required row of a daemon whose local database can't be
+/// opened (see [`add_database`]).
+pub const KEY_DATABASE: &str = "database";
+pub const DATABASE_LABEL: &str = "Local database";
+pub const DATABASE_CLOSED: &str = "Can't be opened · trying again";
+/// Each agent's detail while it lasts.
+pub const DATABASE_WAIT: &str = "Waits for the local database";
 /// #EXP-2144: the storage row of a newer build that waits for its restart
 /// (see [`add_app_update`]).
 pub const KEY_APP_UPDATE: &str = "app_update";
@@ -788,6 +795,25 @@ pub fn add_key_holder(doctor: &mut DeviceDoctor, running: bool, off: Option<&str
     doctor.items.push(row);
 }
 
+/// #EXP-3019 (device-doctor.json): the daemon learns of its sessions from its
+/// local database, so while that can't be opened nothing starts here: an error
+/// row after Git, and no agent reads `ok`, which every client takes as not
+/// ready. Open = nothing changes.
+pub fn add_database(doctor: &mut DeviceDoctor, open: bool) {
+    if open {
+        return;
+    }
+    for row in doctor.items.iter_mut().filter(|row| row.group == DoctorGroup::Agents && row.state == DoctorState::Ok) {
+        row.state = DoctorState::Off;
+        row.detail = Some(DATABASE_WAIT.to_string());
+        row.action = None;
+    }
+    let mut row = item(KEY_DATABASE, DoctorGroup::Required, DoctorState::Error).detail(DATABASE_CLOSED);
+    row.label = Some(DATABASE_LABEL.to_string());
+    let after = doctor.items.iter().rposition(|row| row.group == DoctorGroup::Required).map_or(0, |at| at + 1);
+    doctor.items.insert(after, row);
+}
+
 /// #EXP-1950 (install-trust.json): the daemon is a NEW install its account's
 /// trusted installs have not approved yet: the `Encryption keys` row says so
 /// with its code (`copy.waiting` · the code), approved from any trusted
@@ -1426,7 +1452,7 @@ mod tests {
             // NEW-78: the first case's machine, plus its microphone row.
             6..=10 => case_input(0),
             // EXP-1375: the first case's machine, plus its storage group.
-            11 | 12 | 14 | 20 | 21 => case_input(0),
+            11 | 12 | 14 | 20 | 21 | 22 => case_input(0),
             // #EXP-1899: the first case's machine, switched on in a Wayland session.
             13 => {
                 let (report, _, _) = case_input(0);
@@ -1434,11 +1460,11 @@ mod tests {
             }
             // #EXP-1514: the first case's machine, switched on, on Linux:
             // the agent space row says what this desktop can do.
-            15..=18 | 22 => {
+            15..=18 | 23 => {
                 use crate::computer::{SpaceBlock, SpaceOffer};
                 let (report, _, _) = case_input(0);
                 let offer = match index {
-                    15 | 22 => SpaceOffer::Offered,
+                    15 | 23 => SpaceOffer::Offered,
                     16 => SpaceOffer::No(SpaceBlock::NotDesktop),
                     17 => SpaceOffer::No(SpaceBlock::OlderDesktop),
                     _ => SpaceOffer::No(SpaceBlock::Unavailable("no systemd user manager".into())),
@@ -1460,7 +1486,7 @@ mod tests {
     fn every_fixture_case_builds_exactly() {
         let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
         let cases = fixture["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 23, "a new fixture case needs an input here");
+        assert_eq!(cases.len(), 24, "a new fixture case needs an input here");
         for (index, case) in cases.iter().enumerate() {
             let name = case["name"].as_str().unwrap();
             let (report, settings, computer) = case_input(index);
@@ -1483,8 +1509,9 @@ mod tests {
                 add_app_update_at(&mut doctor, "0.14.182", "25 Nov 07:56", index == 21);
             }
             add_key_holder(&mut doctor, index != 12, None);
+            add_database(&mut doctor, index != 22);
             // #EDE-340: signals open, said only under a space that is offered.
-            add_space_signals(&mut doctor, matches!(index, 11 | 16..=19 | 22));
+            add_space_signals(&mut doctor, matches!(index, 11 | 16..=19 | 23));
             assert_eq!(
                 low_disk(&doctor),
                 case["composerWarning"].as_str() == Some(KEY_DISK),
@@ -1752,6 +1779,10 @@ mod tests {
             row.detail.as_deref(),
             Some(copy["diskWritesFailing"].as_str().unwrap().replace("{writers}", "log, state").replace("{when}", "16 Nov 18:45").as_str())
         );
+        // #EXP-3019
+        for (key, text) in [("databaseLabel", DATABASE_LABEL), ("databaseClosed", DATABASE_CLOSED), ("databaseWait", DATABASE_WAIT)] {
+            assert_eq!(copy[key].as_str(), Some(text));
+        }
         // #EXP-2144: a newer build this device does not run yet.
         let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_app_update(&mut doctor, None, std::time::SystemTime::now());

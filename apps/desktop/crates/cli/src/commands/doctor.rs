@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(tail(17, Some("ignored")), ["Computer use (optional)", "  ✓ On", "    – Agent space       Update arcOS"], "a cause only behind Not available here");
         assert_eq!(tail(18, None)[2], "    – Agent space       Not available here");
         assert_eq!(tail(18, Some("no systemd user manager"))[2], "    – Agent space       Not available here  (no systemd user manager)");
-        assert_eq!(tail(22, None)[3], "    – Space guard       Agents can end your apps");
+        assert_eq!(tail(23, None)[3], "    – Space guard       Agents can end your apps");
         let mut blocked = case(0);
         device_doctor::add_sandbox(&mut blocked, &Err("AppArmor blocks it · see Sandbox setup".into()));
         if cfg!(target_os = "linux") {

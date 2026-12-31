@@ -48,6 +48,7 @@ pub mod self_update;
 pub mod session_env;
 pub mod session_host;
 pub mod space;
+mod store_open;
 pub use backend_exponential::voice_host;
 
 /// The CLI's own version: release CI injects the `cli-v*` tag version via

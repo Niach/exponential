@@ -77,7 +77,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +88,11 @@ pub const REGISTRY_FILE: &str = "backends.json";
 pub const BACKENDS_DIR: &str = "backends";
 /// A worker's own pidfile, in its [`backend_dir`].
 pub const WORKER_PIDFILE: &str = "worker.pid";
+/// #EXP-3019: a managed worker's sign of life, in its backend's dir: a file
+/// whose mtime its MAIN thread renews ([`Worker::alive`]). The host makes it.
+pub const WORKER_ALIVE: &str = "worker.alive";
+/// How often a sign is written at most.
+const ALIVE_EVERY: Duration = Duration::from_secs(5);
 /// The separator of a scoped session key (`<backend>:<id>`).
 pub const SCOPE_SEPARATOR: char = ':';
 /// [`SCOPE_SEPARATOR`] in a file name.
@@ -491,12 +497,19 @@ pub struct Worker {
     /// The kinds the host runs (what its layout is read under).
     pub kinds: Kinds,
     stop: Arc<AtomicBool>,
+    signed: Arc<Mutex<Option<Instant>>>,
+}
+
+/// Signs for a worker while it lasts ([`Worker::busy`]).
+#[derive(Debug)]
+pub struct Busy {
+    _over: std::sync::mpsc::Sender<()>,
 }
 
 impl Worker {
     pub fn new(entry: Entry, mode: WorkerMode, data_dir: PathBuf, label: Option<String>) -> Self {
         let dir = Registry::data_dir_of(&entry, &data_dir);
-        Self { entry, mode, data_dir, dir, label, kinds: Kinds::default(), stop: Arc::new(AtomicBool::new(false)) }
+        Self { entry, mode, data_dir, dir, label, kinds: Kinds::default(), stop: Arc::new(AtomicBool::new(false)), signed: Arc::default() }
     }
 
     /// The kinds its host runs.
@@ -510,8 +523,41 @@ impl Worker {
         self.stop.store(true, Ordering::SeqCst);
     }
 
+    /// Asked by the worker's loop every round, which is also its sign of
+    /// life ([`Self::alive`]).
     pub fn stop_requested(&self) -> bool {
+        self.alive();
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// #EXP-3019: the worker's main thread got this far. A managed worker
+    /// without a sign for ten minutes is taken as hung and started again
+    /// by its host, so a start-up signs between its steps. Cheap.
+    pub fn alive(&self) {
+        if self.mode != WorkerMode::Managed {
+            return;
+        }
+        let mut signed = self.signed.lock().unwrap_or_else(|e| e.into_inner());
+        if signed.is_none_or(|at| at.elapsed() >= ALIVE_EVERY) && sign(&self.alive_file()) {
+            *signed = Some(Instant::now());
+        }
+    }
+
+    /// Signs on a thread while one known long step runs (a download), at
+    /// most for `longest`: until the returned guard goes.
+    pub fn busy(&self, longest: Duration) -> Busy {
+        let (over, ended) = std::sync::mpsc::channel();
+        let (worker, until) = (self.clone(), Instant::now() + longest);
+        let _ = std::thread::Builder::new().name("exp-worker-busy".to_string()).spawn(move || {
+            while Instant::now() < until && ended.recv_timeout(ALIVE_EVERY) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                worker.alive();
+            }
+        });
+        Busy { _over: over }
+    }
+
+    fn alive_file(&self) -> PathBuf {
+        backend_dir(&self.data_dir, &self.entry.id).join(WORKER_ALIVE)
     }
 
     /// Where this worker's pid is kept: the machine pidfile when it owns the
@@ -536,6 +582,13 @@ impl Worker {
             machine_dir: self.data_dir.clone(),
         }
     }
+}
+
+/// Renews (or makes) the sign of life at `path`. Only its time changes, so a
+/// full disk is no silence.
+pub fn sign(path: &Path) -> bool {
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
+    file.and_then(|file| file.set_modified(SystemTime::now())).is_ok()
 }
 
 /// A backend kind: how its backends are added, described, run and removed.

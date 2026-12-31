@@ -9,7 +9,8 @@
 //! - **several**: this process supervises one worker process per backend
 //!   (`daemon --backend <id>`, [`WorkerMode::Managed`]), each with its own
 //!   data dir as `EXP_DATA_DIR`, and owns the machine's pidfile. A worker
-//!   that dies is started again (with a back-off); one whose entry goes is
+//!   that dies is started again (with a back-off), one that hangs (no sign of
+//!   life for [`SILENT_LOOKS`], #EXP-3019) is ended first; one whose entry goes is
 //!   stopped; a new build on disk re-execs the host (its workers keep running
 //!   and are adopted through their `worker.pid`).
 //!
@@ -30,7 +31,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{anyhow, bail, Context as _};
 use runner_core::backends::{self, Entry, Kinds, Registry, Worker, WorkerMode, EXIT_RESTART};
@@ -49,6 +50,14 @@ const HEALTHY_RUN: Duration = Duration::from_secs(10 * 60);
 /// How long a stop waits for the workers' quit sweeps (each pushes its
 /// runs' work, up to 20 s, and gives its agents 5 s) before the host goes.
 const STOP_WAIT: Duration = Duration::from_secs(80);
+/// #EXP-3019: a worker whose main thread gave no sign ([`Worker::alive`]) for
+/// this many looks of the host (one a second) hangs. Looks, not clock time: a
+/// computer that slept or a host that was held up has not looked. Far above
+/// what one busy step takes (network timeouts, git, agent checks: seconds).
+const SILENT_LOOKS: u32 = 600;
+/// How many looks a hung worker has to follow its SIGTERM before it is killed:
+/// one that comes free after all pushes its runs' work first ([`STOP_WAIT`]).
+const HUNG_GRACE: u32 = 90;
 /// How often the kinds' [`backends::Kind::tick`] runs.
 const TICK_EVERY: Duration = Duration::from_secs(5);
 
@@ -229,6 +238,7 @@ fn run_here(kinds: &Kinds, entry: Entry, mode: WorkerMode, data_dir: PathBuf, la
     );
     let worker = Worker::new(entry, mode, data_dir, label).with_kinds(kinds.clone());
     std::fs::create_dir_all(&worker.dir).with_context(|| format!("create {}", worker.dir.display()))?;
+    worker.alive();
     if mode == WorkerMode::Managed && !worker.entry.root && api::default_data_dir() != worker.dir {
         bail!(
             "backend `{}` runs with EXP_DATA_DIR={} (its host, `exponential daemon`, starts it)",
@@ -329,6 +339,112 @@ struct Child {
     started: Instant,
     /// A stop was sent (its entry went, or the host stops).
     stopping: bool,
+    signs: Signs,
+}
+
+/// What the host sees of a worker's sign of life ([`backends::WORKER_ALIVE`]).
+#[derive(Debug, Default)]
+struct Signs {
+    /// `None` = this worker isn't judged: a build from before the sign, or
+    /// a data dir the host can't write to.
+    file: Option<PathBuf>,
+    last: Option<SystemTime>,
+    silent: u32,
+}
+
+#[derive(Debug, PartialEq)]
+enum Look {
+    Fine,
+    /// Silent for too long: ask it to end.
+    Hung,
+    /// It did not follow.
+    Kill,
+}
+
+impl Signs {
+    fn file(data_dir: &Path, id: &str) -> PathBuf {
+        backends::backend_dir(data_dir, id).join(backends::WORKER_ALIVE)
+    }
+
+    /// Of a worker about to be started: its first sign is due from now on.
+    fn starting(data_dir: &Path, id: &str) -> Self {
+        let file = Self::file(data_dir, id);
+        let made = file.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) && backends::sign(&file);
+        Self { last: modified(&file), file: made.then_some(file), silent: 0 }
+    }
+
+    /// Of a worker another host started: judged only when it signed after it
+    /// wrote its pidfile, so one from before the sign is left alone.
+    /// `ours`: the pid is this backend's worker, not a process that got the
+    /// number after a crash.
+    fn adopted(data_dir: &Path, id: &str, pidfile: &Path, ours: bool) -> Self {
+        let file = Self::file(data_dir, id);
+        let last = modified(&file);
+        let signs = ours && last.zip(modified(pidfile)).is_some_and(|(sign, pid)| sign > pid);
+        Self { file: signs.then_some(file), last, silent: 0 }
+    }
+
+    /// One look, one a second.
+    fn look(&mut self) -> Look {
+        let Some(file) = &self.file else { return Look::Fine };
+        let now = modified(file);
+        if now != self.last {
+            self.last = now;
+            self.silent = 0;
+            return Look::Fine;
+        }
+        self.silent += 1;
+        match self.silent {
+            // A disk that takes no write keeps every sign away: no hang.
+            SILENT_LOOKS if !writable(file) => {
+                self.silent = 0;
+                Look::Fine
+            }
+            SILENT_LOOKS => Look::Hung,
+            // Again each minute: one stuck in the kernel can't die yet.
+            n if n >= SILENT_LOOKS + HUNG_GRACE && (n - SILENT_LOOKS - HUNG_GRACE) % 60 == 0 => Look::Kill,
+            _ => Look::Fine,
+        }
+    }
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
+/// Whether `pid` was started as `id`'s worker ([`spawn`]).
+#[cfg(unix)]
+fn runs_backend(pid: u32, id: &str) -> bool {
+    let out = terminal::process::background_command("ps").args(["-ww", "-o", "args=", "-p", &pid.to_string()]).stdin(std::process::Stdio::null()).output();
+    out.is_ok_and(|out| names_backend(&String::from_utf8_lossy(&out.stdout), id))
+}
+
+/// Not asked here: an adopted worker isn't judged until its next start.
+#[cfg(windows)]
+fn runs_backend(_: u32, _: &str) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn names_backend(args: &str, id: &str) -> bool {
+    let words: Vec<&str> = args.split_whitespace().collect();
+    words.windows(3).any(|three| three == ["daemon", "--backend", id])
+}
+
+/// Whether the host can sign beside `file` itself right now.
+fn writable(file: &Path) -> bool {
+    let probe = file.with_extension("probe");
+    let ok = backends::sign(&probe);
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+/// Where a hung worker's main thread sits, for the log (Linux).
+fn stuck_in(pid: u32) -> String {
+    let wait = std::fs::read_to_string(format!("/proc/{pid}/wchan")).unwrap_or_default();
+    let state = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+    let state = state.lines().find_map(|line| line.strip_prefix("State:")).unwrap_or("unknown").trim().to_string();
+    format!("state {state}, waiting in {}", if wait.is_empty() { "?" } else { wait.as_str() })
 }
 
 /// A backend with no worker right now.
@@ -359,7 +475,8 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
         let path = backends::backend_dir(data_dir, &entry.id).join(backends::WORKER_PIDFILE);
         if let Some(pid) = runner_core::host::live_pid(&path) {
             log::info!("backend `{}`: adopting its running worker (pid {pid})", entry.id);
-            children.insert(entry.id.clone(), Child { pid, entry: entry.clone(), started: Instant::now(), stopping: false });
+            let signs = Signs::adopted(data_dir, &entry.id, &path, runs_backend(pid, &entry.id));
+            children.insert(entry.id.clone(), Child { pid, entry: entry.clone(), started: Instant::now(), stopping: false, signs });
         }
     }
     log::info!("daemon hosting {} backends: {}", registry.backends.len(), registry.ids().join(", "));
@@ -395,6 +512,7 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
             }
         }
         reap(&mut children, &mut down);
+        end_hung(&mut children);
         // Stop what went or changed; start what has no worker.
         for child in children.values_mut().filter(|child| !child.stopping) {
             let wanted = registry.get(&child.entry.id);
@@ -412,10 +530,11 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
             if state.next_start.is_some_and(|at| Instant::now() < at) {
                 continue;
             }
+            let signs = Signs::starting(data_dir, &entry.id);
             match spawn(data_dir, entry, label.as_deref()) {
                 Ok(pid) => {
                     log::info!("backend `{}`: worker started (pid {pid})", entry.id);
-                    children.insert(entry.id.clone(), Child { pid, entry: entry.clone(), started: Instant::now(), stopping: false });
+                    children.insert(entry.id.clone(), Child { pid, entry: entry.clone(), started: Instant::now(), stopping: false, signs });
                 }
                 Err(err) => {
                     state.failures += 1;
@@ -472,6 +591,23 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
         crate::self_update::exec_self();
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// #EXP-3019: ends the workers that hang; [`reap`] then starts them again.
+fn end_hung(children: &mut HashMap<String, Child>) {
+    for (id, child) in children.iter_mut() {
+        match child.signs.look() {
+            Look::Fine => {}
+            Look::Hung => {
+                log::error!("backend `{id}`: its worker (pid {}) gave no sign of life for {SILENT_LOOKS} s ({}): starting it again", child.pid, stuck_in(child.pid));
+                terminate(child.pid);
+            }
+            Look::Kill => {
+                log::warn!("backend `{id}`: its worker (pid {}) did not end: killing it", child.pid);
+                kill(child.pid);
+            }
+        }
+    }
 }
 
 /// The back-off after `failures` failed starts in a row.
@@ -568,9 +704,109 @@ fn terminate(pid: u32) {
     }
 }
 
+#[cfg(unix)]
+fn kill(pid: u32) {
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+}
+
+#[cfg(windows)]
+fn kill(pid: u32) {
+    runner_service::win::kill(pid);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-3019
+    #[test]
+    fn a_silent_worker_hangs_and_one_that_signs_late_does_not() {
+        let dir = temp_dir("signs");
+        let mut signs = Signs::starting(&dir, "home");
+        let file = signs.file.clone().expect("the host made it");
+        // Later each time, whatever the file system's clock steps are.
+        let mut at = SystemTime::now();
+        let mut sign = || {
+            at += Duration::from_secs(1);
+            std::fs::File::options().append(true).open(&file).unwrap().set_modified(at).unwrap();
+        };
+        for _ in 0..3 {
+            assert!((1..SILENT_LOOKS).all(|_| signs.look() == Look::Fine), "busy, not hung");
+            sign();
+            assert_eq!(signs.look(), Look::Fine);
+        }
+        assert!((1..SILENT_LOOKS).all(|_| signs.look() == Look::Fine));
+        assert_eq!(signs.look(), Look::Hung);
+        // It follows its SIGTERM, or is killed.
+        assert!((1..HUNG_GRACE).all(|_| signs.look() == Look::Fine));
+        assert_eq!(signs.look(), Look::Kill);
+        assert_eq!(signs.look(), Look::Fine, "not again every second");
+        sign();
+        assert_eq!(signs.look(), Look::Fine);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worker_from_before_the_sign_is_not_judged() {
+        let dir = temp_dir("signs-old");
+        let backend = backends::backend_dir(&dir, "home");
+        std::fs::create_dir_all(&backend).unwrap();
+        let (pidfile, file) = (backend.join(backends::WORKER_PIDFILE), backend.join(backends::WORKER_ALIVE));
+        std::fs::write(&pidfile, "1").unwrap();
+        assert!(Signs::adopted(&dir, "home", &pidfile, true).file.is_none(), "it never signed");
+        let day = Duration::from_secs(86_400);
+        assert!(backends::sign(&file));
+        let set = |by: SystemTime| std::fs::File::options().append(true).open(&file).unwrap().set_modified(by).unwrap();
+        set(SystemTime::now() - day);
+        let mut old = Signs::adopted(&dir, "home", &pidfile, true);
+        assert!((0..2 * SILENT_LOOKS).all(|_| old.look() == Look::Fine), "an earlier worker's sign");
+        set(SystemTime::now() + day);
+        assert!(Signs::adopted(&dir, "home", &pidfile, true).file.is_some());
+        assert!(Signs::adopted(&dir, "home", &pidfile, false).file.is_none(), "another process has its number");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worker_is_known_by_how_it_was_started() {
+        assert!(names_backend("/opt/exponential daemon --backend home --label My PC", "home"));
+        for args in ["", "/opt/exponential tray", "/opt/exponential daemon", "/opt/exponential daemon --backend home-2"] {
+            assert!(!names_backend(args, "home"), "{args}");
+        }
+        assert!(!runs_backend(std::process::id(), "home"));
+    }
+
+    /// The whole way with a real process that ignores its SIGTERM.
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_worker_is_ended_and_started_again_after_the_back_off() {
+        let dir = temp_dir("hung");
+        let mut shell = std::process::Command::new("sh");
+        let child = shell.args(["-c", "trap '' TERM; echo up; while :; do sleep 1; done"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let pid = child.id();
+        let mut up = [0u8; 3];
+        std::io::Read::read_exact(&mut child.stdout.unwrap(), &mut up).unwrap();
+        let mut signs = Signs::starting(&dir, "home");
+        signs.silent = SILENT_LOOKS - 1;
+        let hung = Child { pid, entry: entry("home", true), started: Instant::now(), stopping: false, signs };
+        let (mut children, mut down) = (HashMap::from([("home".to_string(), hung)]), HashMap::new());
+        end_hung(&mut children);
+        std::thread::sleep(Duration::from_millis(200));
+        reap(&mut children, &mut down);
+        assert!(children.contains_key("home"), "it ignored the SIGTERM");
+        (0..HUNG_GRACE).for_each(|_| end_hung(&mut children));
+        let until = Instant::now() + Duration::from_secs(20);
+        while children.contains_key("home") {
+            assert!(Instant::now() < until, "killed");
+            std::thread::sleep(Duration::from_millis(20));
+            reap(&mut children, &mut down);
+        }
+        assert_eq!(down["home"].failures, 1);
+        assert!(down["home"].next_start.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn entry(id: &str, root: bool) -> Entry {
         Entry {

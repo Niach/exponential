@@ -38,6 +38,7 @@ use crate::registry;
 use crate::device_commands::live_run_accounts;
 use crate::pickup_steps::{idle_report, live_session_ids, switch_kind, Reclaim};
 use crate::session_host::RunningSession;
+use crate::store_open::DaemonSync;
 
 /// EXP-481: 30s (down from 60) — online-ness now derives from
 /// `last_seen_at` freshness against the contract's 90s window, so one
@@ -447,6 +448,13 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // #EXP-2939: what this computer's tray shows of CI, and its switch.
     let mut ci_switch = worker.map(|worker| crate::ci_switch::CiSwitch::new(&worker.data_dir, &worker.entry.id));
     let mut restart = false;
+    // #EXP-3019: this thread got this far; the steps of the start-up that can
+    // take long each say so.
+    let alive = || {
+        if let Some(worker) = worker {
+            worker.alive();
+        }
+    };
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
     let shutdown = runner_core::backend::Shutdown::new();
@@ -493,6 +501,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // sandbox's path (`<data>/sandbox/`) runs in a git-only space, startup's
     // own (a teammate's last session may have planted the clone).
     coding::git_space::install(&ctx.data_dir, &ctx.account.instance_url);
+    alive();
 
     // EXP-746: ONE registry decision for every end this process issues.
     // Installed before any session can launch (first caller wins,
@@ -546,6 +555,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if orphans > 0 {
         log::info!("reaped {orphans} orphaned agent process(es) from an earlier run");
     }
+    alive();
 
     let runtime = match steer::SteerRuntime::new() {
         Ok(runtime) => Some(runtime),
@@ -604,21 +614,26 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // EXP-1292: the pickup host — this daemon's own Electric
     // pipeline (a shape subset in `sync-cli.sqlite`, never the GUI's store),
     // ONE delta drain nudging the ONE serialized worker, plus the 30s
-    // self-tick below. Sync failing to open is not fatal for the device row
-    // (heartbeat, worktrees, history keep working), but nothing reaches this
-    // machine to run until it does.
+    // self-tick below. A store that can't be opened is not fatal for the
+    // device row (heartbeat, worktrees, history keep working), but nothing
+    // reaches this machine to run until it opens: it is tried again until it
+    // does, and the device says so meanwhile (#EXP-3019).
     // EXP-641: raised by every path the server can 426 (the sync pipeline's
     // upgrade hook, the heartbeat) — the loop below turns it into an
     // immediate, throttle-free self-update attempt.
     let gated = Arc::new(AtomicBool::new(false));
-    let sync_manager = start_daemon_sync(&ctx, &gated, &sync_refused);
+    alive();
+    let daemon_sync = start_daemon_sync(&ctx, &gated, &sync_refused, &check_in);
+    if daemon_sync.closed() {
+        check_in.store(true, Ordering::SeqCst);
+    }
     let pickup = Arc::new(DaemonPickup {
         ctx: Arc::clone(&ctx),
         runtime: runtime.clone(),
         personal_key: personal_key.clone(),
         sessions: Arc::clone(&sessions),
         live: crate::launch::answer_tapped_registry(Arc::clone(&ctx.trpc)),
-        sync: sync_manager.clone(),
+        sync: Some(Arc::clone(&daemon_sync.manager)),
         device_id: device_id.clone(),
         in_flight: Arc::new(Mutex::new(HashMap::new())),
         backoff: Mutex::new(HashMap::new()),
@@ -629,17 +644,13 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // left behind are RE-CLAIMED once the shapes sync ([`DaemonHost::
     // reconcile_rows`]: a mid-turn row continues, a pending message
     // replays, the rest idles) — never ended. Pid-guarded: rows owned by a
-    // live sibling process are skipped. Without a sync pipeline nothing can
-    // re-claim them, so they only go idle (the pre-NEW-5 rule).
-    let reclaim = reconcile_stale_sessions(&ctx, sync_manager.is_some());
+    // live sibling process are skipped.
+    let reclaim = reconcile_stale_sessions(&ctx);
     lock_or_recover(&pickup.reclaiming).extend(reclaim);
     // S-4: the sweep reads the synced rows too (`open_branches`).
     let synced = Arc::new(SyncedShapes::default());
-    let daemon_worker = sync_manager.as_ref().map(|manager| {
-        let worker = spawn_daemon_worker(Arc::clone(&pickup), Arc::clone(&synced));
-        spawn_delta_drain(manager, Arc::clone(&synced), worker.clone());
-        worker
-    });
+    let daemon_worker = spawn_daemon_worker(Arc::clone(&pickup), Arc::clone(&synced));
+    spawn_delta_drain(&daemon_sync.manager, Arc::clone(&synced), daemon_worker.clone());
 
     // #EXP-2138 (held-gone.json): what this daemon holds of a deleted chat
     // goes; a kill that says so is heard off the control socket.
@@ -659,7 +670,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if !space {
         crate::session_env::adopt();
     }
+    alive();
     let (mut advertised, mut doctor) = probe_agents(&ctx);
+    alive();
     if !space {
         maybe_fetch_codex(&ctx, &doctor_soon);
     }
@@ -671,9 +684,6 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // would call an unchanged map "changed" on every single beat.
     let mut sent_accounts: Option<String> = None;
     let mut sent_usage: Option<String> = None;
-    // EXP-1196: the readiness block's items as last ACCEPTED by a beat
-    // (`device_doctor::items_key`, `checkedAt` excluded).
-    let mut sent_doctor: Option<String> = None;
     // #EXP-2248: the Models report as last ACCEPTED (`device_models::key`).
     let mut sent_models: Option<String> = None;
     // EXP-1099: warn-level failure logging + the optional-payload back-off
@@ -684,7 +694,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // EXP-414: a failed register (network not up yet at boot) is retried on
     // the heartbeat cadence — otherwise the registry row goes stale (old
     // version/agents, a never-cleared update request) until the next restart.
-    let mut registration = Registration::new(!reexec);
+    let mut registration = Registration::new(!reexec, daemon_sync.open_flag());
     let mut registered_ok = register_device(
         &ctx,
         &device_id,
@@ -694,6 +704,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         &device_worker,
         &mut registration,
     );
+    alive();
     device_worker.send(DeviceWork::ReportWorktrees).ok();
     // EXP-1457: this install's eNet node, registered after the devices row
     // it names; the allowlist reads the synced `teams` rows.
@@ -1245,6 +1256,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 let off = coding::sealing::holder_off_reason().map(coding::sealing::HolderOff::detail);
                 coding::device_doctor::record_key_holder(&ctx.data_dir, missing, off);
                 coding::device_doctor::add_key_holder(&mut device, !missing, off);
+                // #EXP-3019: no session starts here until the store opens.
+                coding::device_doctor::add_database(&mut device, !daemon_sync.closed());
                 // #EXP-1950: a NEW install waits for a trusted install's Approve.
                 coding::device_doctor::add_install_waiting(&mut device, coding::sealing::install_waiting().as_deref());
                 // #EXP-1858: the `speech` row while an agent runs here.
@@ -1258,7 +1271,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 device
             };
             let doctor_key = coding::device_doctor::items_key(&device_doctor);
-            let send_doctor = include_optional && sent_doctor.as_ref() != Some(&doctor_key);
+            let send_doctor = include_optional && registration.sent_doctor.as_ref() != Some(&doctor_key);
             let doctor_json = send_doctor
                 .then(|| serde_json::to_value(&device_doctor).ok())
                 .flatten();
@@ -1315,7 +1328,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         sent_usage = usage_text.clone();
                     }
                     if doctor_json.is_some() {
-                        sent_doctor = Some(doctor_key.clone());
+                        registration.sent_doctor = Some(doctor_key.clone());
                     }
                     if models_json.is_some() {
                         sent_models = Some(models_key.clone());
@@ -1469,20 +1482,18 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             device_worker.send(DeviceWork::ReportWorktrees).ok();
         }
 
-        if let Some(worker) = &daemon_worker {
-            if last_worker_tick.elapsed() >= DAEMON_TICK {
-                last_worker_tick = Instant::now();
-                worker.send(DaemonWork::Tick).ok();
+        if last_worker_tick.elapsed() >= DAEMON_TICK {
+            last_worker_tick = Instant::now();
+            daemon_worker.send(DaemonWork::Tick).ok();
+        }
+        let keys = coding::sealing::changed();
+        if keys != seen_keys {
+            seen_keys = keys;
+            // #EXP-2161: a start that waited for this key waits no longer.
+            if space {
+                lock_or_recover(&pickup.backoff).clear();
             }
-            let keys = coding::sealing::changed();
-            if keys != seen_keys {
-                seen_keys = keys;
-                // #EXP-2161: a start that waited for this key waits no longer.
-                if space {
-                    lock_or_recover(&pickup.backoff).clear();
-                }
-                worker.send(DaemonWork::Pickup).ok();
-            }
+            daemon_worker.send(DaemonWork::Pickup).ok();
         }
 
         // FEED-36: an `update_now` command (web "Update now") arms an
@@ -1615,6 +1626,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             }
             if gate == updater::restart::RestartGate::Now {
                 pending_update = None;
+                // A download on a slow line outlasts the host's patience.
+                let _busy = worker.map(|worker| worker.busy(Duration::from_secs(60 * 60)));
                 let installed = if managed || crate::inside_app::version().is_some() {
                     // #EXP-2751: one install per machine, whichever worker
                     // gets there first.
@@ -1821,9 +1834,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // EXP-530: stop the shape threads before the session teardown so the
     // pipeline isn't long-polling while children die (the store stays on
     // disk — it is a cache, and the next start resumes from its offsets).
-    if let Some(manager) = &sync_manager {
-        manager.stop_all();
-    }
+    daemon_sync.stop();
     held_gone.stop();
     let live: Vec<Arc<RunningSession>> = lock_sessions(&sessions)
         .iter()
@@ -1968,11 +1979,17 @@ struct Registration {
     removed: bool,
     /// #EXP-1941: the caps the last register that landed carried.
     caps: Option<Vec<String>>,
+    /// EXP-1196: the readiness block's items as last ACCEPTED by a beat
+    /// (`device_doctor::items_key`, `checkedAt` excluded). A register replaces
+    /// the server's copy with a shorter one, so the next beat sends it again.
+    sent_doctor: Option<String>,
+    /// #EXP-3019: whether the local database is open.
+    database_open: Arc<AtomicBool>,
 }
 
 impl Registration {
-    fn new(launch: bool) -> Self {
-        Self { launch_pending: launch, removed: false, caps: None }
+    fn new(launch: bool, database_open: Arc<AtomicBool>) -> Self {
+        Self { launch_pending: launch, removed: false, caps: None, sent_doctor: None, database_open }
     }
 
     fn mark_removed(&mut self) {
@@ -2028,8 +2045,9 @@ fn register_device(
     let agent_accounts = (!accounts.is_empty())
         .then(|| serde_json::to_value(&accounts).ok())
         .flatten();
-    let device_doctor =
-        serde_json::to_value(coding::device_doctor::current(&settings, &ctx.data_dir, doctor)).ok();
+    let mut device_doctor = coding::device_doctor::current(&settings, &ctx.data_dir, doctor);
+    coding::device_doctor::add_database(&mut device_doctor, registration.database_open.load(Ordering::SeqCst));
+    let device_doctor = serde_json::to_value(device_doctor).ok();
     // #EXP-2248: the Models report, always on register.
     let models = serde_json::to_value(etalk_engine::device_models::report(&ctx.data_dir)).ok();
     // #EXP-2750: Exponential's own blocks ride the advert by wire name.
@@ -2078,6 +2096,7 @@ fn register_device(
             registration.launch_pending = false;
             registration.removed = false;
             registration.caps = Some(caps.clone());
+            registration.sent_doctor = None;
             if proof.is_some() && !result.key_accepted {
                 log::warn!(
                     "another account holds this machine's key in Exponential — sharing it with a team is refused until an instance admin resets the key"
@@ -2203,12 +2222,11 @@ fn sweep_scratch_dirs(ctx: &Ctx, keep: Vec<String>) {
 /// always idles). Only a chat whose final `ended` report never resolved
 /// (its run record says so) gets that END again.
 ///
-/// NEW-5: with `reclaim` (the daemon syncs its shapes) the rest is returned
-/// instead of idled — [`DaemonHost::reconcile_rows`] re-claims them from
+/// NEW-5: the rest is returned instead of idled — [`DaemonHost::reconcile_rows`] re-claims them from
 /// their synced rows (a mid-turn one gets a continuation turn), and the
 /// heartbeat counts them live until it has. Their registry entries are
 /// dropped here: a re-claimed run records itself afresh under this pid.
-fn reconcile_stale_sessions(ctx: &Ctx, reclaim: bool) -> HashSet<String> {
+fn reconcile_stale_sessions(ctx: &Ctx) -> HashSet<String> {
     let stale = registry::stale_entries(&ctx.data_dir, &ctx.account.id);
     let mut reclaimed = HashSet::new();
     if stale.is_empty() {
@@ -2224,7 +2242,7 @@ fn reconcile_stale_sessions(ctx: &Ctx, reclaim: bool) -> HashSet<String> {
     let stale: Vec<registry::StaleEntry> = stale
         .into_iter()
         .filter(|entry| {
-            let take = reclaim && (entry.crashed || !owed_end(&entry.id));
+            let take = entry.crashed || !owed_end(&entry.id);
             if take {
                 log::info!("reclaim: session {} was left behind by an earlier process — re-claiming it", entry.id);
                 registry::remove(&data_dir, &entry.id);
@@ -3174,23 +3192,10 @@ const RECLAIM_GRACE: Duration = Duration::from_secs(5 * 60);
 /// answers and kills with it).
 const SWITCH_BUSY_RETRY: Duration = Duration::from_secs(2);
 
-/// Open the daemon's shape store and start its pipeline. `None` (logged, not
-/// fatal) leaves the pickup dormant while every other daemon
-/// duty — heartbeat, worktree commands, history serving — keeps running.
-fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>, refused: &Arc<AtomicBool>) -> Option<Arc<sync::SyncManager>> {
-    // NEVER `sync-v2.sqlite`: that file belongs to the desktop GUI, and two
-    // pipelines writing one store would fight over shape offsets.
-    let db_path = ctx
-        .data_dir
-        .join("accounts")
-        .join(&ctx.account.id)
-        .join("sync-cli.sqlite");
-    if let Some(parent) = db_path.parent() {
-        if let Err(err) = std::fs::create_dir_all(parent) {
-            log::warn!("daemon sync: store dir ({err}) — sessions disabled");
-            return None;
-        }
-    }
+/// Open the daemon's shape store and start its pipeline ([`DaemonSync`]):
+/// while the store can't be opened the pickup is dormant and every other
+/// daemon duty — heartbeat, worktree commands, history serving — keeps running.
+fn start_daemon_sync(ctx: &Arc<Ctx>, gated: &Arc<AtomicBool>, refused: &Arc<AtomicBool>, check_in: &Arc<AtomicBool>) -> DaemonSync {
     // EXP-641: the pipeline's 426 hook (the desktop routes it to the blocking
     // "Update required" view; the daemon has nobody to show that to, so it
     // self-updates instead — see the loop's gated trigger).
@@ -3206,31 +3211,30 @@ fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>, refused: &Arc<AtomicBoo
         Arc::new(move |_| refused.store(true, Ordering::SeqCst))
     };
     let manager = Arc::new(sync::SyncManager::new().on_upgrade_required(on_upgrade_required).on_unauthorized(on_unauthorized));
-    let config = sync::AccountSyncConfig {
-        account_id: ctx.account.id.clone(),
-        base_url: ctx.account.instance_url.clone(),
-        db_path,
-        // Call-time token access (§5.7) — never captured once, so a refresh
-        // mid-run is picked up by the next poll.
-        token: ctx.auth.token_provider_fn(&ctx.account.id),
-        shapes: Some(daemon_shapes()),
+    // EXP-533: a suspended (or hibernated) host leaves every shape
+    // thread parked in a read on a connection that died with it —
+    // the daemon has the same bug the GUI had, and the same fix.
+    sync::spawn_wake_watchdog(&manager);
+    // #EXP-2365: on a cloud guest the resume ping (vsock → the
+    // guest agent → SIGUSR1) wakes it at once.
+    crate::cloud_guest::install_resume_signal();
+    let config = {
+        let ctx = Arc::clone(ctx);
+        move || sync::AccountSyncConfig {
+            account_id: ctx.account.id.clone(),
+            base_url: ctx.account.instance_url.clone(),
+            // NEVER `sync-v2.sqlite`: that file belongs to the desktop GUI, and
+            // two pipelines writing one store would fight over shape offsets.
+            db_path: ctx.data_dir.join("accounts").join(&ctx.account.id).join("sync-cli.sqlite"),
+            // Call-time token access (§5.7) — never captured once, so a refresh
+            // mid-run is picked up by the next poll.
+            token: ctx.auth.token_provider_fn(&ctx.account.id),
+            shapes: Some(daemon_shapes()),
+        }
     };
-    match manager.start_account(config) {
-        Ok(_) => {
-            // EXP-533: a suspended (or hibernated) host leaves every shape
-            // thread parked in a read on a connection that died with it —
-            // the daemon has the same bug the GUI had, and the same fix.
-            sync::spawn_wake_watchdog(&manager);
-            // #EXP-2365: on a cloud guest the resume ping (vsock → the
-            // guest agent → SIGUSR1) wakes it at once.
-            crate::cloud_guest::install_resume_signal();
-            Some(manager)
-        }
-        Err(err) => {
-            log::warn!("daemon sync: store failed to open ({err}) — sessions disabled");
-            None
-        }
-    }
+    // Its readiness goes out with a beat of its own.
+    let check_in = Arc::clone(check_in);
+    DaemonSync::start(manager, config, move || check_in.store(true, Ordering::SeqCst))
 }
 
 /// Why the worker woke up. Every variant runs the same full pass.

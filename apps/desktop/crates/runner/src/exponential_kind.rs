@@ -138,6 +138,7 @@ impl Kind for ExponentialKind {
         if !worker.entry.root {
             prepare(&worker.data_dir, &worker.dir, &account_id);
         }
+        worker.alive();
         let auth = AuthStore::load(worker.dir.clone());
         let account = auth
             .signed_in_accounts()
