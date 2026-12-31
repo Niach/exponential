@@ -15,6 +15,10 @@ private struct DeviceIdInput: Encodable {
     let deviceId: String
 }
 
+private struct RemoveSignsOut: Decodable {
+    let devices: String?
+}
+
 /// #EXP-2248: `devices.modelCommand` (device-models.json `commands`).
 private struct ModelCommandInput: Encodable {
     let deviceId: String
@@ -444,6 +448,15 @@ public final class DevicesApi: Sendable {
         var out: [String: [DeviceModels.Item]] = [:]
         for device in answer.devices { out[device.deviceId] = device.items }
         return out
+    }
+
+    /// `devices.removeSignsOut`: the other listed devices a Remove signs out,
+    /// in words; nil = none.
+    public func removeSignsOut(accountId: String, deviceId: String) async throws -> String? {
+        let answer: RemoveSignsOut = try await trpc.query(
+            accountId: accountId, path: "devices.removeSignsOut", input: DeviceIdInput(deviceId: deviceId)
+        )
+        return answer.devices
     }
 
     /// Forget a machine — drops the registry row only. A still-running daemon

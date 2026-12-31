@@ -171,10 +171,13 @@ export const deleteActionPrompt = (name: string) =>
     name,
   })
 
-export const removeDevicePrompt = (name: string) =>
-  copyOf(P[`remove-device`], P[`remove-device`].title, P[`remove-device`].body, {
-    name,
-  })
+/** `devices` = the server's words for the others it signs out. */
+export const removeDevicePrompt = (name: string, devices?: string | null) => {
+  const entry = P[`remove-device`]
+  return devices
+    ? copyOf(entry, entry.title, entry.bodySignsOut, { name, devices })
+    : copyOf(entry, entry.title, entry.body, { name })
+}
 
 /** FEED-149: a team owner drops a member's share of a machine. */
 export const removeDeviceSharePrompt = (name: string) =>

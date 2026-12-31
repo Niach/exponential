@@ -60,7 +60,7 @@ const STILL_USED_MS = 10 * 60_000
  *  `lastSeenAt` = the removed machine's: a computer that is off keeps its
  *  own two devices' times together, so now is not the measure. */
 async function usedElsewhere(
-  tx: Tx,
+  tx: Db | Tx,
   machine: Machine,
   signInIds: readonly string[],
   lastSeenAt: Date | null
@@ -135,6 +135,20 @@ export async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promis
   await dropReaderKeysInTx(tx, { installIds: ids })
 }
 
+const signInsOf = (machine: Machine) => and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
+
+/** What a Remove does with the machine's sign-ins: `ending`, and `kept` = the
+ *  one that asks, while another device in use has it too. */
+async function endingWith(
+  tx: Db | Tx,
+  machine: Machine & { lastSeenAt: Date | null },
+  askingSignInId: string | null
+): Promise<{ ending: string[]; kept: Set<string> }> {
+  const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(signInsOf(machine))).map((row) => row.id)
+  const kept = await usedElsewhere(tx, machine, linked.filter((id) => id === askingSignInId), machine.lastSeenAt)
+  return { ending: linked.filter((id) => !kept.has(id)), kept }
+}
+
 /** The keys of the sessions that run on the machine. */
 async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
   const rows = await tx
@@ -178,16 +192,50 @@ export async function cutOffDeviceInTx(
     .limit(1)
   if (cloud) throw new TRPCError({ code: `BAD_REQUEST`, message: REMOVE_CLOUD_DEVICE_MESSAGE })
 
-  const mine = and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
-  const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(mine)).map((row) => row.id)
-  const kept = await usedElsewhere(tx, machine, linked.filter((id) => id === askingSignInId), machine.lastSeenAt)
-  await endSignInsInTx(tx, machine.userId, linked.filter((id) => !kept.has(id)))
+  const { ending, kept } = await endingWith(tx, machine, askingSignInId)
+  await endSignInsInTx(tx, machine.userId, ending)
   await endSessionKeysOnInTx(tx, machine)
   // On a shared sign-in the install may be the remaining device's app.
   if (kept.size === 0) {
     await revokeInstallsInTx(tx, and(eq(installs.userId, machine.userId), eq(installs.deviceId, machine.rowId)))
   }
-  await tx.delete(deviceSignIns).where(mine)
+  await tx.delete(deviceSignIns).where(signInsOf(machine))
+}
+
+/** The labels of the other listed devices that a Remove of this one signs
+ *  out: they have used a live sign-in it ends, or a live key made under one.
+ *  A device that signed in anew since is still named. */
+export async function alsoSignedOut(
+  db: Db,
+  machine: Machine & { lastSeenAt: Date | null },
+  askingSignInId: string | null
+): Promise<string[]> {
+  const { ending } = await endingWith(db, machine, askingSignInId)
+  if (ending.length === 0) return []
+  const { rows } = await db.execute<{ label: string }>(sql`
+    WITH RECURSIVE ended AS (
+      SELECT id, true AS live FROM auth_sessions WHERE user_id = ${machine.userId} AND ${oneOf(authSessions.id, ending)} AND expires_at > (now() AT TIME ZONE 'utc')
+      UNION
+      SELECT id, enabled IS NOT FALSE AND (expires_at IS NULL OR expires_at > (now() AT TIME ZONE 'utc')) FROM apikeys WHERE reference_id = ${machine.userId}
+        AND (${oneOf(apikeys.id, ending)} OR ${oneOf(apikeys.mintedBySignInId, ending)} OR ${oneOf(apikeys.mintedByKeyId, ending)})
+      UNION
+      SELECT made.id, made.enabled IS NOT FALSE AND (made.expires_at IS NULL OR made.expires_at > (now() AT TIME ZONE 'utc')) FROM apikeys made JOIN ended ON made.minted_by_key_id = ended.id OR made.minted_by_sign_in_id = ended.id
+        WHERE made.reference_id = ${machine.userId}
+    )
+    SELECT coalesce(nullif(btrim(d.label), ''), d.device_id) AS label FROM devices d
+    WHERE d.user_id = ${machine.userId} AND d.device_id <> ${machine.deviceId} AND d.space_host_id IS NULL
+      AND EXISTS (SELECT 1 FROM device_sign_ins s JOIN ended ON ended.id = s.sign_in_id AND ended.live WHERE s.user_id = d.user_id AND s.device_id = d.device_id)
+    ORDER BY d.last_seen_at DESC NULLS LAST, d.id`)
+  return rows.map((row) => row.label)
+}
+
+/** The Remove confirm's {devices} (prompts.json `remove-device`): one that
+ *  has the removed device's own name is "the other" one. */
+export function signedOutText(name: string, labels: readonly string[]): string | null {
+  const names = [...new Set(labels.map((label) => (label === name ? `the other ${label}` : label)))]
+  if (names.length === 0) return null
+  if (names.length === 1) return names[0]!
+  return `${names.slice(0, -1).join(`, `)} and ${names.at(-1)}`
 }
 
 /** `devices.merge` went through: the caller, the desktop app, belongs to both
