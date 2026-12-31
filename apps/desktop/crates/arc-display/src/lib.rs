@@ -117,6 +117,8 @@ pub struct Display {
     shows: u64,
     /// The last surface id given out.
     last_id: u32,
+    /// What the latest surface's app says counts every press.
+    repeat: Vec<String>,
     started: std::time::Instant,
 }
 
@@ -143,6 +145,7 @@ impl Display {
             shows: 0,
             // Random: never an id an ARC still remembers from before a restart.
             last_id: random_u32(),
+            repeat: Vec::new(),
             started: std::time::Instant::now(),
         }
     }
@@ -235,7 +238,15 @@ impl Display {
 
     /// The show tool: keep `surface`; returns each connected ARC's keyframe.
     pub fn show(&mut self, surface: Surface, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
+        self.show_app(surface, Vec::new(), arcs)
+    }
+
+    /// [`Self::show`] for an app of the person's: every press on an element
+    /// that calls one of the functions `repeat` counts by itself
+    /// (`MicroSurface::set_repeat`). What an agent draws never says so.
+    pub fn show_app(&mut self, surface: Surface, repeat: Vec<String>, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
         Self::check(&surface)?;
+        self.repeat = repeat;
         self.latest = Some(surface);
         self.over();
         self.persist();
@@ -342,6 +353,7 @@ impl Display {
         screen.micro.set_screen(spec);
         screen.micro.set_icons(icons);
         screen.micro.set_input(input);
+        screen.micro.set_repeat(self.repeat.clone());
         screen.shown = true;
         screen.micro.reset();
         screen.paint(t)
@@ -351,6 +363,11 @@ impl Display {
     /// without a `frame` is checked against (amendments 17).
     pub fn last_frame(&self, arc: &[u8; 32]) -> u16 {
         self.screens.get(arc).map_or(0, |s| s.frame)
+    }
+
+    /// Whether `surface` is what `arc` shows.
+    pub fn is_current(&self, arc: &[u8; 32], surface: u32) -> bool {
+        self.screens.get(arc).is_some_and(|s| s.shown) && self.kept.get(&hex(arc)).and_then(|k| k.ids.last()) == Some(&surface)
     }
 
     /// `display.tap`: fires the element's press. `None` = not accepted (a

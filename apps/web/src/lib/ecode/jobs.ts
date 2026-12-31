@@ -62,8 +62,9 @@ const WAIT_MS: Record<EcodeJob[`op`], number> = {
 }
 
 /** #EXP-2176: the job token of the jobs that move a whole repository
- *  (an import of a GB, a first mirror push) outlives the default 20 min. */
-const LONG_JOB_TTL_MS = { import: 4 * 60 * 60_000, mirror: 60 * 60_000 } as const
+ *  (an import of a GB, a first mirror push, a repack) outlives the default
+ *  20 min. */
+const LONG_JOB_TTL_MS = { import: 4 * 60 * 60_000, mirror: 60 * 60_000, repack: 60 * 60_000 } as const
 
 export interface JobDevice {
   rowId: string

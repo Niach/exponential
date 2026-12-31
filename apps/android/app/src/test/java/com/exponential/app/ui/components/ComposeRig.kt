@@ -161,27 +161,26 @@ internal class ComposeRig(val activity: ComponentActivity) {
 
 /** The host of [ComposeRig]s. */
 abstract class ComposeRigTest {
-    private val controllers = mutableListOf<org.robolectric.android.controller.ActivityController<ComponentActivity>>()
+    private val activities = RigActivities()
 
     /** A test must end with Compose's main dispatcher drained: a focused
      *  field's caret keeps a dispatch pending, and Robolectric's looper reset
      *  between tests would drop it, starving every later test's recomposition. */
     @After
     fun destroy() {
-        rigs.forEach { it.blur() }
-        controllers.forEach { it.pause().stop().destroy() }
-        repeat(10) {
-            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
-            org.robolectric.shadows.ShadowTrace.reset()
+        try {
+            rigs.forEach { it.blur() }
+        } finally {
+            activities.close()
         }
     }
 
     private val rigs = mutableListOf<ComposeRig>()
 
     internal fun mount(content: @Composable (ComposeRig) -> Unit): ComposeRig {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).also { controllers += it }
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller, framesByClock = false)
         val rig = ComposeRig(activity).also { rigs += it }
         activity.setContent {
             ExponentialTheme {

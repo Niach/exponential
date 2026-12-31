@@ -36,6 +36,7 @@ import com.exponential.app.domain.PlanCard
 import com.exponential.app.domain.QuestionOption
 import com.exponential.app.domain.TURN_STATE_STARTED
 import com.exponential.app.ui.agent.ComposerAttachPicker
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -44,6 +45,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -65,6 +67,8 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class SessionScreenCharacterizationTest {
+    @get:Rule
+    val activities = RigActivities()
 
     // ── The rig (AnswerModeTest's) ──────────────────────────────────────────
 
@@ -154,7 +158,7 @@ class SessionScreenCharacterizationTest {
     private fun rig(content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit): Rig {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller)
         activity.setContent {
             ExponentialTheme {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, androidx.compose.ui.platform.LocalInspectionMode provides true) {

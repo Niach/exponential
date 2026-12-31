@@ -21,12 +21,14 @@ import androidx.compose.ui.semantics.getOrNull
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.ui.chat.PlanAnswer
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -48,6 +50,9 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class PlanPageApproveTest {
+    @get:Rule
+    val activities = RigActivities()
+
     private val card = Json.parseToJsonElement(
         """{"kind":"plan","title":"Settings dialog, draft 2","pages":[
         {"title":"Layout","text":"One dialog, two tabs.","pictures":[],"question":null},
@@ -116,7 +121,7 @@ class PlanPageApproveTest {
     private fun rig(row: SessionTree.SessionChatRow.Plan, decisions: MutableList<PlanAnswer>): Rig {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller)
         activity.setContent {
             ExponentialTheme {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, androidx.compose.ui.platform.LocalInspectionMode provides true) {

@@ -399,6 +399,8 @@ fn finish_locked(cleanup: &RunCleanup, live: &LiveHolders, session_id8: &str, pu
             log::info!("run finish {}: the WIP snapshot stays on origin: {detail}", cleanup.branch);
         }
     }
+    // Its session is found by the worktree, so before that goes.
+    crate::auto_push::tell_kept(&own);
     // Everything worth keeping is on `origin` now; untracked debris goes
     // with the worktree (EXP-1536 A: refused when locked or changed since;
     // content first, `.git` last).
