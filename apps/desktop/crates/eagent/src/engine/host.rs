@@ -2995,6 +2995,7 @@ fn gate_or_start(
     message_id: Option<String>,
     author: PromptAuthor,
 ) {
+    let announce = person_words(&announce).to_string();
     if ctx.compaction_open() {
         hold_prompt(ctx, announce, prompt, message_id, author);
         return;
@@ -3268,6 +3269,18 @@ impl TurnGate {
     }
 }
 
+/// #EXP-3020: where the skill starts that the device adds to a message spoken
+/// on an ARC (`domain::transcript_grouping::SPOKEN_LEAD`; a test in `steer`
+/// holds them together).
+const SPOKEN_LEAD: &str = "\n\n[arc] The user spoke this on their ARC.";
+
+/// What a person sees of a prompt: a spoken one without its skill, which is
+/// the agent's alone (it drew a 9 KB bubble, and no client could pair the
+/// message with it); any other text as it is.
+pub fn person_words(text: &str) -> &str {
+    text.split_once(SPOKEN_LEAD).map_or(text, |(words, _)| words)
+}
+
 /// EXP-825: one prompt split into what the FEED sees and what the AGENT
 /// gets. `announce` is the text as the person wrote it — image embeds as the
 /// `![image](/api/attachments/<id>)` tokens every viewer renders and dedupes
@@ -3287,7 +3300,7 @@ impl LocalizedPrompt {
     pub(crate) fn plain(text: String) -> LocalizedPrompt {
         LocalizedPrompt {
             blocks: text_blocks(&text),
-            announce: text,
+            announce: person_words(&text).to_string(),
             fresh: false,
         }
     }
@@ -3307,7 +3320,7 @@ pub(crate) async fn localize_for_agent(
         _ => text.clone(),
     };
     LocalizedPrompt {
-        announce: text,
+        announce: person_words(&text).to_string(),
         blocks: text_blocks(&agent_text),
         fresh: false,
     }
@@ -3381,8 +3394,8 @@ fn start_turn(
 ) {
     let (announce, ready_blocks, localize, fresh) = match prompt {
         TurnPrompt::Ready(localized) => (localized.announce, Some(localized.blocks), None, localized.fresh),
-        TurnPrompt::Localize(text) => (text.clone(), None, Some(text), false),
-        TurnPrompt::LocalizeFresh(text) => (text.clone(), None, Some(text), true),
+        TurnPrompt::Localize(text) => (person_words(&text).to_string(), None, Some(text), false),
+        TurnPrompt::LocalizeFresh(text) => (person_words(&text).to_string(), None, Some(text), true),
     };
     // #EXP-2069: the last turn's note leads what the AGENT gets; the
     // announced row (the feed's `user_message`) stays the input alone.
@@ -4673,6 +4686,12 @@ mod tests {
         assert_eq!(blocks_text(&localized.blocks), "AN EMBED");
         let plain = runtime.block_on(localize_for_agent("just words".to_string(), Some(&localizer)));
         assert_eq!(blocks_text(&plain.blocks), "just words");
+        // #EXP-3020: the agent gets the ARC skill, the feed only the words.
+        let spoken = format!("What's next?{SPOKEN_LEAD} Answer it as this skill says:\n\n# Skill");
+        for prompt in [LocalizedPrompt::plain(spoken.clone()), runtime.block_on(localize_for_agent(spoken.clone(), None))] {
+            assert_eq!(prompt.announce, "What's next?");
+            assert_eq!(blocks_text(&prompt.blocks), spoken);
+        }
         let unhooked = runtime.block_on(localize_for_agent("an embed".to_string(), None));
         assert_eq!(blocks_text(&unhooked.blocks), "an embed");
     }

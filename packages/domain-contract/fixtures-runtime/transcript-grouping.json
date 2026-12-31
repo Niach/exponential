@@ -33,6 +33,9 @@
   "notices": {
     "session_self_quiet": "Ended turn quietly"
   },
+  "spoken": {
+    "lead": "\n\n[arc] The user spoke this on their ARC."
+  },
   "blank": {
     "codePoints": [
       "0009",

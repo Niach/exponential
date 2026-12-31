@@ -1705,7 +1705,8 @@ fun ActivityFeedState.applyActivityEvent(
     // the pinned "Latest changes" chip.
     "diff" -> copy(latestDiff = event.str("diff")?.takeIf { it.isNotBlank() })
     "user_message" -> {
-        val text = event.str("text")
+        // #EXP-3020: the ARC skill after a spoken message is the agent's alone.
+        val text = event.str("text")?.let(TranscriptGrouping::spokenWords)
         if (text == null || TranscriptGrouping.isBlankText(text) || isEcho(text)) {
             this
         } else {

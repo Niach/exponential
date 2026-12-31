@@ -1448,8 +1448,11 @@ impl SteerFeed {
                 self.trim();
             }
             ActivityEvent::UserMessage {
-                text, subagent_id, at,
+                mut text, subagent_id, at,
             } => {
+                // #EXP-3020: the ARC skill after a spoken message is the
+                // agent's alone (a journal from before the fix holds it).
+                text.truncate(domain::transcript_grouping::spoken_words(&text).len());
                 if domain::transcript_grouping::is_blank_text(&text) {
                     return;
                 }
@@ -2931,6 +2934,17 @@ mod exp850_tests {
             state,
             ..WorkflowAgent::default()
         }
+    }
+
+    /// #EXP-3020: a journal from before the fix holds the ARC skill after the
+    /// spoken words; the row is the words. The engine cuts at the same lead.
+    #[test]
+    fn a_spoken_message_is_its_words() {
+        let sent = domain::arc_skill::with_arc_skill("What's next?", Some("arc"));
+        assert_eq!(eagent::engine::person_words(&sent), "What's next?");
+        let mut feed = SteerFeed::new();
+        feed.apply(ActivityEvent::user_message(sent));
+        assert!(matches!(&feed.items().last().unwrap().kind, FeedKind::UserMessage { text, .. } if text == "What's next?"));
     }
 
     /// EXP-850 §3: the card is a SIDE map keyed by id, never a feed item —

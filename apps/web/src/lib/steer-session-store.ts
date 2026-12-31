@@ -80,7 +80,7 @@ import { currentKeySource } from "@/lib/enet/current-key-holder"
 import { openSteerFeed, type FeedStats, type SteerFeedClose } from "@/lib/enet/steer-feed"
 import type { TunnelDeps, TunnelSocket, TunnelTicket } from "@/lib/enet/steer-tunnel"
 import { sessionCollection } from "@/lib/collections"
-import { isBlankText } from "@exp/domain-contract/transcript-grouping"
+import { isBlankText, spokenWords } from "@exp/domain-contract/transcript-grouping"
 import { openStoredTail, recordFeed, storedPage } from "@/lib/chat-store/client"
 
 // EXP-621: the viewer connection to the session's feed, lifted OUT of
@@ -1368,18 +1368,20 @@ export function createSteerSessionStore(
         return
       }
       case `user_message`: {
-        if (!event.text.trim()) return
+        // #EXP-3020: the ARC skill after a spoken message is the agent's alone.
+        const text = spokenWords(event.text)
+        if (!text.trim()) return
         // A message this client just sent was already echoed locally — skip
         // its transcript-derived twin. Never inside a replay fold: the replay
         // is authoritative and the echo FIFO was emptied when it began.
-        if (!foldingReplay && consumeEcho(recentEchoes, event.text, Date.now()))
+        if (!foldingReplay && consumeEcho(recentEchoes, text, Date.now()))
           return
         // EXP-1342: a message a Stop dropped (its text is back in the draft).
-        if (!foldingReplay && consumeEcho(droppedEchoes, event.text, Date.now()))
+        if (!foldingReplay && consumeEcho(droppedEchoes, text, Date.now()))
           return
         append({
           kind: `user_message`,
-          text: event.text,
+          text,
           subagentId: event.subagentId,
           at:
             typeof event.at === `number` && Number.isFinite(event.at)
