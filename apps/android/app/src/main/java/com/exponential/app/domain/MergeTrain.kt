@@ -34,6 +34,8 @@ object MergeTrain {
             const val MERGE_NOW = "Merge now"
             const val HOLD = "Hold auto-merge"
             const val RESUME = "Resume auto-merge"
+            const val RUN_FIRST = "Run checks first"
+            const val STOP_FIRST = "Stop running first"
         }
 
         object Settings {
@@ -57,6 +59,7 @@ object MergeTrain {
         const val MERGE_NOW = "pr-merge-now"
         const val HOLD = "pr-merge-hold"
         const val RESUME = "pr-merge-resume"
+        const val RUN_FIRST = "pr-run-first"
         const val SETTINGS_ROW = "settings-merge-mode"
     }
 
@@ -211,6 +214,8 @@ object MergeTrain {
 
     enum class MenuEntry(val wire: String) {
         Checks("checks"),
+        RunFirst("run-first"),
+        StopFirst("stop-first"),
         MergeNow("merge-now"),
         Hold("hold"),
         Resume("resume"),
@@ -219,7 +224,9 @@ object MergeTrain {
 
     /**
      * The header `…` (the chat menu): checks
-     * (any viewer, any PR with rows), Merge now (owners; a live PR not draft,
+     * (any viewer, any PR with rows), Run checks first | Stop running first
+     * (#EXP-2994, owners: [first] = it goes first, [waiting] = a run of our own
+     * CI is still pending), Merge now (owners; a live PR not draft,
      * merged or conflict), Hold | Resume auto-merge (members; a live PR not
      * draft or merged: Resume while held), Close PR (members, live PR).
      * [state] = contract prState of the guide PR (null = none).
@@ -230,6 +237,8 @@ object MergeTrain {
         owner: Boolean,
         checks: Int,
         mergeState: String?,
+        first: Boolean = false,
+        waiting: Boolean = false,
     ): List<MenuEntry> {
         if (state == null) return emptyList()
         val entries = mutableListOf<MenuEntry>()
@@ -237,6 +246,7 @@ object MergeTrain {
         val live = state == "open" || state == "draft"
         if (!live || !member) return entries
         val ms = mergeState ?: "checks"
+        if (owner && (first || waiting)) entries += if (first) MenuEntry.StopFirst else MenuEntry.RunFirst
         if (owner && ms != "draft" && ms != "merged" && ms != "conflict") entries += MenuEntry.MergeNow
         if (ms != "draft" && ms != "merged") entries += if (ms == "held") MenuEntry.Resume else MenuEntry.Hold
         entries += MenuEntry.ClosePr

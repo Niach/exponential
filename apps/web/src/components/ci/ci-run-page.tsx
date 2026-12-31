@@ -24,6 +24,7 @@ export function CiRunView({
   onRerun,
   onRerunAll,
   onCancel,
+  onFirst,
   onOpenExternal,
 }: {
   model: CiRunModel
@@ -40,6 +41,8 @@ export function CiRunView({
   onRerun: () => void
   onRerunAll: () => void
   onCancel: () => void
+  /** #EXP-2994: put its pull request first, or stop that. */
+  onFirst: (first: boolean) => void
   onOpenExternal: () => void
 }) {
   const phone = useIsMobile()
@@ -81,6 +84,7 @@ export function CiRunView({
     } else if (event.name === CI_RUN_EVENTS.menu) {
       const value = event.payload?.value
       if (value === `rerunAll`) onRerunAll()
+      else if (value === `runFirst` || value === `stopFirst`) onFirst(value === `runFirst`)
       else if (value === `openExternal`) onOpenExternal()
     } else if (event.name === CI_RUN_EVENTS.rerun) onRerun()
     else if (event.name === CI_RUN_EVENTS.rerunAll) onRerunAll()
@@ -125,6 +129,7 @@ export function CiRunSpecimen() {
       onRerun={() => undefined}
       onRerunAll={() => undefined}
       onCancel={() => undefined}
+      onFirst={() => undefined}
       onOpenExternal={() => undefined}
     />
   )
@@ -146,6 +151,7 @@ export function CiRunQueueSpecimen() {
       onRerun={() => undefined}
       onRerunAll={() => undefined}
       onCancel={() => undefined}
+      onFirst={() => undefined}
       onOpenExternal={() => undefined}
     />
   )

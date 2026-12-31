@@ -21,6 +21,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm"
 import { ciEnabled } from "@/lib/ci/enabled"
+import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isOwnersDevice, keepsSecrets, ownersDevice, secretsOf } from "@/lib/ci/owner-devices"
 import { servesTeam } from "@/lib/ci/serves-team"
@@ -1052,6 +1053,14 @@ export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: 
     const live = run.prState !== `merged` && run.prState !== `closed` && !run.outdated
     await stop(run, run.pullRequestId, (check) => run.prState !== `closed` && !again.has(check) && (live || required.has(check)))
   }
+  // Nothing of a closed one runs any more: what was pending is unknown.
+  const closed = [...new Set(prRuns.flatMap((run) => (run.prState === `closed` && run.pullRequestId ? [run.pullRequestId] : [])))]
+  if (closed.length > 0) {
+    await db
+      .update(pullRequests)
+      .set({ checksState: `none`, updatedAt: now })
+      .where(and(inArray(pullRequests.id, closed), eq(pullRequests.state, `closed`), eq(pullRequests.checksState, `pending`)))
+  }
   return cancelled
 }
 
@@ -1100,7 +1109,8 @@ function checkInputOf(job: CiJob, detailsUrl: string): CheckInput {
 }
 
 function githubState(job: Pick<CiJob, `status` | `conclusion`>): `pending` | `success` | `failure` | `error` {
-  if (job.status !== `completed`) return `pending`
+  // #FEED-315: a stopped check is no red one; its next run decides.
+  if (job.status !== `completed` || job.conclusion === `cancelled`) return `pending`
   if (job.conclusion === `success` || job.conclusion === `skipped` || job.conclusion === `neutral`) return `success`
   return job.conclusion === `startup_failure` ? `error` : `failure`
 }
@@ -1339,7 +1349,11 @@ async function applyToRun(
 }
 
 async function afterChange(runId: string, changed: readonly string[], teamId: string | null): Promise<void> {
-  if (changed.length > 0) await reportRun(runId, { jobIds: changed })
+  if (changed.length > 0) {
+    await reportRun(runId, { jobIds: changed })
+    // #EXP-2994: its pull request went first until its checks passed.
+    await import(`@/lib/ci/first`).then((m) => m.endChecksFirst(runId)).catch((err) => console.error(`[ci] ending the first place of run ${runId} failed`, err))
+  }
   if (teamId) await dispatchQueued({ teamId })
 }
 
@@ -1502,6 +1516,15 @@ function readyJobs(teamId: string, forOwners: readonly string[], staleBefore: Da
   )
 }
 
+/** #EXP-2994: the runs of the team's open pull requests that go first. */
+function firstRuns(tx: Tx, teamId: string) {
+  return tx
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .innerJoin(pullRequests, eq(pullRequests.id, ciRuns.pullRequestId))
+    .where(and(eq(pullRequests.teamId, teamId), isNotNull(pullRequests.checksFirstAt), inArray(pullRequests.state, [...LIVE_PR_STATES])))
+}
+
 /** Hands the next job to a runner with a free slot, counted and written under
  *  the runners' locks. Every read goes through `tx`: one through the pool could
  *  wait for a connection that calls waiting for these locks hold.
@@ -1572,7 +1595,8 @@ async function handOutOne(
     .select({ runId: ciJobs.runId })
     .from(ciJobs)
     .where(ready)
-    .orderBy(asc(ciJobs.queuedAt), asc(ciJobs.position))
+    // #EXP-2994: a pull request put first is always among those read.
+    .orderBy(sql`${ciJobs.runId} IN (${firstRuns(tx, teamId)}) DESC`, asc(ciJobs.queuedAt), asc(ciJobs.position))
     .limit(200)
   if (queued.length === 0) return null
 
@@ -1582,12 +1606,15 @@ async function handOutOne(
     rowsByRun.set(runId, await tx.select().from(ciJobs).where(eq(ciJobs.runId, runId)).orderBy(asc(ciJobs.position)))
   }
   const runMeta = await tx
-    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, trigger: ciRuns.trigger })
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, trigger: ciRuns.trigger, firstAt: pullRequests.checksFirstAt, prState: pullRequests.state })
     .from(ciRuns)
+    .leftJoin(pullRequests, eq(pullRequests.id, ciRuns.pullRequestId))
     .where(inArray(ciRuns.id, runIds))
   const runRepos = new Map(runMeta.map((run) => [run.id, run.repositoryId]))
   // #EXP-2377: a merge train's jobs before any single PR's.
   const trainRuns = new Set(runMeta.filter((run) => run.trigger === `merge_train`).map((run) => run.id))
+  // #EXP-2994: since when a run's pull request goes first.
+  const first = new Map(runMeta.flatMap((run) => (run.firstAt && (LIVE_PR_STATES as readonly string[]).includes(run.prState ?? ``) ? [[run.id, run.firstAt.getTime()] as const] : [])))
   // #EXP-2377: a repository's `maxRunning` caps its jobs running (or
   // dispatched) at once over every runner, so one repo never fills them all.
   const repoBusy = await repositoryLoad(tx, [...new Set(runRepos.values())], staleBefore)
@@ -1629,7 +1656,7 @@ async function handOutOne(
             !gone.has(row.id) &&
             (runner.owners || !given.has(runId) || !(row.spec.secrets?.length > 0)) &&
             !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
-            !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin)) &&
+            !(longFull && !first.has(runId) && longLoad.isLongOptional(repoId, row.check, row.timeoutMin)) &&
             hasPlace(spec, load, longLoad.isLight(repoId, row.check))
         )
         const pick = (open: CiJob[]): SpecJob | undefined => {
@@ -1649,7 +1676,7 @@ async function handOutOne(
         // #EXP-2377: every required job before any optional one, then a
         // train's before a single PR's, then the scheduler's order.
         const overdue = optionalTurn.has(runner.id) && now.getTime() - job.queuedAt >= OPTIONAL_TURN_MS
-        const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId), overdue)
+        const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId), overdue, first.get(runId) ?? null)
         if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
           best = job
           bestRank = rank
@@ -1708,8 +1735,11 @@ export const OPTIONAL_TURN_MS = 30 * 60_000
 /** #EXP-2377: the dispatch rank of a run's best job (lower first): required
  *  jobs before optional ones, a train's before a single PR's. #EXP-2979: an
  *  optional job whose turn it is (`overdue`) goes right after a train's
- *  required ones, so none waits forever behind other PRs' required jobs. */
-export function claimRank(required: boolean, train: boolean, overdue = false): number {
+ *  required ones, so none waits forever behind other PRs' required jobs.
+ *  #EXP-2994: before all of them a pull request an owner put first (`first` =
+ *  when, ms; the one chosen earlier goes before). */
+export function claimRank(required: boolean, train: boolean, overdue = false, first: number | null = null): number {
+  if (first !== null) return first - Number.MAX_SAFE_INTEGER
   if (overdue && !required) return 0.5
   return (required ? 0 : 2) + (train ? 0 : 1)
 }
@@ -2161,7 +2191,8 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
     const ids = new Map(old.map((job) => [job.id, crypto.randomUUID()]))
     // #EXP-2826: a job its paths skipped stays skipped (same commit, same
     // paths), on a full re-run too; it never queues for a runner.
-    const skipped = (job: CiJob) => job.status === `completed` && job.conclusion === `skipped`
+    // #EXP-2994: one skipped because a job it needs did not pass comes back.
+    const skipped = (job: CiJob) => job.status === `completed` && job.conclusion === `skipped` && job.reason !== `needs`
     const keep = (job: CiJob) => skipped(job) || (args.failedOnly && job.status === `completed` && job.conclusion === `success`)
     if (old.length > 0) {
       await tx.insert(ciJobs).values(

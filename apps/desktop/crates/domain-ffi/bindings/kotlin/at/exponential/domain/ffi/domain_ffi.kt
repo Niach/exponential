@@ -716,6 +716,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_agent_with_check_in(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_checks_first_text(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_copy(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_repo_name(
@@ -1006,6 +1008,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_agent_with_check_in(`triggers`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`tz`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_checks_first_text(`by`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_repo_name(`repos`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1034,9 +1038,9 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_test_id(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_actions(`run`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_actions(`run`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_chips(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_chips(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1064,7 +1068,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_log_view(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,`mayFirst`: Byte,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_status(`state`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`conclusion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -3905,6 +3909,43 @@ public object FfiConverterTypeDcCheckInEdit: FfiConverterRustBuffer<DcCheckInEdi
 
 
 
+/**
+ * #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+ * a user id on the CI page's input, a name on the run page.
+ */
+data class DcChecksFirst (
+    var `by`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChecksFirst: FfiConverterRustBuffer<DcChecksFirst> {
+    override fun read(buf: ByteBuffer): DcChecksFirst {
+        return DcChecksFirst(
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChecksFirst) = (
+            FfiConverterOptionalString.allocationSize(value.`by`)
+    )
+
+    override fun write(value: DcChecksFirst, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`by`, buf)
+    }
+}
+
+
+
 data class DcChildStream (
     var `phase`: DcChildStreamPhase
     , 
@@ -4645,6 +4686,11 @@ data class DcCiPagePr (
     var `mergePosition`: kotlin.Long?
     , 
     var `mergeTrainId`: kotlin.String?
+    , 
+    /**
+     * #EXP-2994: its checks go first; `by` = the user who chose it.
+     */
+    var `first`: DcChecksFirst? = null 
     
 ){
     
@@ -4675,6 +4721,7 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeDcChecksFirst.read(buf),
         )
     }
 
@@ -4692,7 +4739,8 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterBoolean.allocationSize(value.`mergeNow`) +
             FfiConverterLong.allocationSize(value.`mergeAttempts`) +
             FfiConverterOptionalLong.allocationSize(value.`mergePosition`) +
-            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`)
+            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`) +
+            FfiConverterOptionalTypeDcChecksFirst.allocationSize(value.`first`)
     )
 
     override fun write(value: DcCiPagePr, buf: ByteBuffer) {
@@ -4710,6 +4758,7 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.write(value.`mergeAttempts`, buf)
             FfiConverterOptionalLong.write(value.`mergePosition`, buf)
             FfiConverterOptionalString.write(value.`mergeTrainId`, buf)
+            FfiConverterOptionalTypeDcChecksFirst.write(value.`first`, buf)
     }
 }
 
@@ -5862,7 +5911,9 @@ public object FfiConverterTypeDcCiRunOutcome: FfiConverterRustBuffer<DcCiRunOutc
  * #EXP-2453: everything ONE draw of the run page reads, from one crossing
  * of the run and its jobs (the page asked ten functions before, each taking
  * the jobs across again). `selected` = the job the page shows (`None` = the
- * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ * default job); `selected_steps` = its steps, `log` = its log as read so far;
+ * `first` / `may_first` (#EXP-2994) = its pull request goes first (`by` = a
+ * name) / the viewer may change that.
  */
 data class DcCiRunPage (
     /**
@@ -6152,7 +6203,7 @@ data class DcCiRunsRow (
     var `phoneDetail`: kotlin.String
     , 
     /**
-     * The duration, else copy.runs.queued.
+     * The duration, else its status label.
      */
     var `meta`: kotlin.String
     
@@ -12448,6 +12499,38 @@ public object FfiConverterOptionalTypeDcChatSessionsPatch: FfiConverterRustBuffe
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcChecksFirst: FfiConverterRustBuffer<DcChecksFirst?> {
+    override fun read(buf: ByteBuffer): DcChecksFirst? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChecksFirst.read(buf)
+    }
+
+    override fun allocationSize(value: DcChecksFirst?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChecksFirst.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChecksFirst?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChecksFirst.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcChildStream: FfiConverterRustBuffer<DcChildStream?> {
     override fun read(buf: ByteBuffer): DcChildStream? {
         if (buf.get().toInt() == 0) {
@@ -15441,6 +15524,21 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
+         * `First · Ann`, the name when known.
+         */
+    @Throws(DcException::class) fun `checksFirstText`(`by`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_checks_first_text(
+    
+        
+        FfiConverterOptionalString.lower(`by`),_status)
+}
+    )
+    }
+    
+
+        /**
          * ci-page.json `copy.<path>` (dotted), `""` when absent.
          */
     @Throws(DcException::class) fun `ciPageCopy`(`path`: kotlin.String): kotlin.String {
@@ -15665,24 +15763,26 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `actions`: the primary button, the ⋯ menu.
+         * `actions`: the primary button, the ⋯ menu; `first` (#EXP-2994) = whether
+         * its pull request goes first, for a team owner.
          */
-    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun): DcCiRunActions {
+    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun, `first`: kotlin.Boolean?): DcCiRunActions {
             return FfiConverterTypeDcCiRunActions.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_actions(
     
         
-        FfiConverterTypeDcCiRun.lower(`run`),_status)
+        FfiConverterTypeDcCiRun.lower(`run`),
+        FfiConverterOptionalBoolean.lower(`first`),_status)
 }
     )
     }
     
 
         /**
-         * `chips`: status · ref → base · sha · #PR · author · duration · runners.
+         * `chips`: status · First · ref → base · sha · #PR · author · duration · runners.
          */
-    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long): List<DcCiRunChip> {
+    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `first`: DcChecksFirst?, `nowMs`: kotlin.Long): List<DcCiRunChip> {
             return FfiConverterSequenceTypeDcCiRunChip.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_chips(
@@ -15692,6 +15792,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
         FfiConverterOptionalTypeDcCiPullRequest.lower(`pullRequest`),
         FfiConverterOptionalString.lower(`author`),
+        FfiConverterOptionalTypeDcChecksFirst.lower(`first`),
         FfiConverterLong.lower(`nowMs`),_status)
 }
     )
@@ -15906,7 +16007,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         /**
          * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
          */
-    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage {
+    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `first`: DcChecksFirst?, `mayFirst`: kotlin.Boolean, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage {
             return FfiConverterTypeDcCiRunPage.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_page(
@@ -15916,6 +16017,8 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
         FfiConverterOptionalTypeDcCiPullRequest.lower(`pullRequest`),
         FfiConverterOptionalString.lower(`author`),
+        FfiConverterOptionalTypeDcChecksFirst.lower(`first`),
+        FfiConverterBoolean.lower(`mayFirst`),
         FfiConverterLong.lower(`nowMs`),
         FfiConverterOptionalString.lower(`selected`),
         FfiConverterSequenceTypeDcCiStep.lower(`selectedSteps`),

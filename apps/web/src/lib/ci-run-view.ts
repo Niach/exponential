@@ -69,9 +69,13 @@ export interface CiRunModel {
   /** The repository's full name (null while its row has not synced). */
   repository: string | null
   /** The run's pull request, when known. */
-  pullRequest: { number: number; base: string } | null
+  pullRequest: { id?: string; number: number; base: string } | null
   /** The author's name (the users row of createdByUserId), when known. */
   author: string | null
+  /** #EXP-2994: its pull request goes first, and who chose it. */
+  first?: { by: string | null } | null
+  /** The viewer owns the team and the pull request's checks are not done. */
+  mayFirst?: boolean
   /** #EXP-2214 (ci-page.json `ciRunContext`): why the run exists: its kind
    *  (a Chip first in the strip), a merge queue run's batch title and What
    *  happened to each of its PRs. Absent = none drawn. */
@@ -259,14 +263,14 @@ export function ciRunTree(
     props: { direction: `horizontal`, gap: `xs`, align: `center`, wrap: true },
     children: [
       ...(model.context ? [{ id: `${CI_RUN_TEST_IDS.chips}.kind`, component: `Badge`, props: { text: model.context.badge, variant: `outline` } } satisfies NestedNode] : []),
-      ...ciRunChips({ run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, now }).map((chip) => ({
+      ...ciRunChips({ run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, first: model.first, now }).map((chip) => ({
         id: `${CI_RUN_TEST_IDS.chips}.${chip.id}`,
         component: `Chip`,
         props: { label: chip.label, ...(chip.icon ? { icon: chip.icon } : {}), ...(chip.dot ? { dot: chip.dot } : {}) },
       })),
     ],
   }
-  const actions = ciRunActions(run)
+  const actions = ciRunActions({ ...run, first: model.mayFirst ? Boolean(model.first) : null })
   const button = (id: string, label: string, event: string, busy: CiRunBusy, extra: Record<string, unknown> = {}): NestedNode => ({
     id,
     component: `Button`,
@@ -286,7 +290,7 @@ export function ciRunTree(
       props: {
         label: CI_RUN_COPY.more,
         align: `end`,
-        items: actions.menu.map((item) => ({ label: item === `rerunAll` ? CI_RUN_COPY.rerunAll : CI_RUN_COPY.openExternal, value: item })),
+        items: actions.menu.map((item) => ({ label: CI_RUN_COPY[item], value: item })),
       },
       on: { select: { event: { name: CI_RUN_EVENTS.menu } } },
       children: [

@@ -23,6 +23,7 @@
     "agent_wake_row",
     "agent_wake_toggle",
     "agent_with_check_in",
+    "checks_first_text",
     "ci_page_copy",
     "ci_page_repo_name",
     "ci_page_run_context",

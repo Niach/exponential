@@ -8,8 +8,8 @@ use gpui::{div, px, AnyElement, App, Hsla, IntoElement as _, ParentElement as _,
 use gpui_component::{menu::PopupMenuItem, ActiveTheme as _, Icon};
 use theme::tokens as t;
 
-use domain::pr_checks::{CheckGlyph, CheckListRow, CheckTone};
-use domain::rows::PullRequestCheckRow;
+use domain::pr_checks::{CheckGlyph, CheckListRow, CheckTone, ChecksFirst};
+use domain::rows::{PullRequestCheckRow, PullRequestRow};
 use sync::Store;
 
 use crate::icons::{registry, ExpIcon};
@@ -73,6 +73,42 @@ pub(crate) fn checks_of(pull_request_id: &str, cx: &App) -> Vec<PullRequestCheck
     })
 }
 
+/// #EXP-2994 (pr-checks.json FIRST): who put `pull`'s checks first (`by` = the
+/// member's name; None = they go in turn, or the pull request is not live).
+pub(crate) fn checks_first_of(pull: &PullRequestRow, cx: &App) -> Option<ChecksFirst> {
+    pull.checks_first_at.as_ref()?;
+    if !(pull.is_open() || pull.is_draft()) {
+        return None;
+    }
+    let by = pull
+        .checks_first_by
+        .as_deref()
+        .and_then(|id| Store::try_global(cx)?.collections().users.read(cx).get(id)?.name.clone())
+        .filter(|name| !name.is_empty());
+    Some(ChecksFirst { by })
+}
+
+/// Whether a run of our own CI of `pull_request_id` is still pending (the
+/// header reads it every frame: indexed once per change, like [`checks_of`]).
+pub(crate) fn own_ci_waiting(pull_request_id: &str, cx: &App) -> bool {
+    let Some(store) = Store::try_global(cx) else { return false };
+    let runs = &store.collections().ci_runs;
+    let stamp = (runs.entity_id(), runs.read(cx).revision());
+    WAITING_PULLS.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        if memo.0 != Some(stamp) {
+            let waiting = runs
+                .read(cx)
+                .iter()
+                .filter(|run| run.state == "pending" && run.provider.as_deref() != Some("github"))
+                .filter_map(|run| run.pull_request_id.clone())
+                .collect();
+            *memo = (Some(stamp), waiting);
+        }
+        memo.1.contains(pull_request_id)
+    })
+}
+
 /// #PERF-4: how many issues `pull_request_id` closes (`pull_request_issues`),
 /// indexed once per change of the collection like [`checks_of`].
 pub(crate) fn linked_issue_count(pull_request_id: &str, cx: &App) -> usize {
@@ -96,6 +132,7 @@ type Stamp = Option<(gpui::EntityId, u64)>;
 
 thread_local! {
     static CHECKS_BY_PULL: std::cell::RefCell<(Stamp, std::collections::HashMap<String, Vec<String>>)> = Default::default();
+    static WAITING_PULLS: std::cell::RefCell<(Stamp, std::collections::HashSet<String>)> = Default::default();
     static LINKS_BY_PULL: std::cell::RefCell<(Stamp, std::collections::HashMap<String, usize>)> = Default::default();
 }
 
@@ -143,13 +180,37 @@ pub(crate) fn check_menu_item(index: usize, row: CheckListRow) -> PopupMenuItem 
     })
 }
 
+/// #EXP-2994: the Checks submenu's leading line, `First · Ann` (no press).
+pub(crate) fn first_menu_item(first: &ChecksFirst) -> PopupMenuItem {
+    let label = domain::pr_checks::checks_first_text(first.by.as_deref());
+    PopupMenuItem::element(move |_, cx| {
+        use gpui::InteractiveElement as _;
+        let muted = cx.theme().muted_foreground;
+        crate::controls::pointer_row_fill(
+            gpui_component::h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(t::menu::pointer::ITEM_GAP))
+                .items_center()
+                .child(Icon::new(registry::UI_ARROW_UP).size(px(t::menu::pointer::ICON_SIZE)).flex_shrink_0())
+                .child(div().flex_1().min_w_0().truncate().child(label.clone())),
+            true,
+        )
+        .text_color(muted)
+        .id(domain::pr_checks::TEST_ID_CHECKS_FIRST)
+    })
+    .disabled(true)
+}
+
 /// The `…` menu's leading Checks submenu over `rows` (#EXP-1611): the entry
 /// = the summary glyph tinted by its tone, `Checks` with the summary as the
 /// row's muted trailing value (#EXP-1620, THE Menu `value`); its rows =
-/// `checks_list`. No rows = no entry (the menu is unchanged).
+/// `checks_list`, led by who put them first (`first`). No rows = no entry
+/// (the menu is unchanged).
 pub(crate) fn checks_submenu(
     menu: gpui_component::menu::PopupMenu,
     rows: &[PullRequestCheckRow],
+    first: Option<&ChecksFirst>,
     window: &mut Window,
     cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
 ) -> gpui_component::menu::PopupMenu {
@@ -157,6 +218,7 @@ pub(crate) fn checks_submenu(
         return menu;
     };
     let list = domain::pr_checks::checks_list(rows, crate::session_data::now_ms());
+    let first = first.cloned();
     let (glyph, tone) = (summary.glyph, summary.tone);
     let label = domain::pr_checks::CHECKS_LABEL;
     // #EXP-2001: THE pointer submenu row (the `…`'s other rows' anatomy),
@@ -170,6 +232,9 @@ pub(crate) fn checks_submenu(
         cx,
         move |mut sub, _, _| {
             sub = sub.min_w(px(t::menu::pointer::MIN_WIDTH + 60.));
+            if let Some(first) = &first {
+                sub = sub.item(first_menu_item(first));
+            }
             for (index, row) in list.iter().cloned().enumerate() {
                 sub = sub.item(check_menu_item(index, row));
             }

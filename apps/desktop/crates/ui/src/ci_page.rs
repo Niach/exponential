@@ -266,6 +266,7 @@ pub(crate) fn page_pr(pr: &domain::rows::PullRequestRow) -> CiPagePr {
         merge_wait: pr.merge_wait.clone(),
         merge_hold: pr.merge_hold.clone(),
         merge_now: pr.merge_now.unwrap_or(false),
+        first: pr.checks_first_at.as_ref().map(|_| domain::pr_checks::ChecksFirst { by: pr.checks_first_by.clone() }),
         merge_attempts: pr.merge_attempts.unwrap_or_default(),
         merge_position: pr.merge_position,
         merge_train_id: pr.merge_train_id.clone(),

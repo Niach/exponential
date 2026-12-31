@@ -39,7 +39,8 @@ func ciPageInput(_ raw: [String: Any]) throws -> CiPage.Input {
             rootSessionId: str(p["rootSessionId"]), base: str(p["base"]) ?? "", state: str(p["state"]) ?? "open",
             mergeState: str(p["mergeState"]), mergeWait: str(p["mergeWait"]), mergeHold: str(p["mergeHold"]),
             mergeNow: p["mergeNow"] as? Bool ?? false, mergeAttempts: p["mergeAttempts"] as? Int ?? 0,
-            mergePosition: p["mergePosition"] as? Int, mergeTrainId: str(p["mergeTrainId"])
+            mergePosition: p["mergePosition"] as? Int, mergeTrainId: str(p["mergeTrainId"]),
+            first: (p["first"] as? [String: Any]).map { PrChecks.First(by: str($0["by"])) }
         )
     }
     let users = try ((raw["users"] as? [[String: Any]]) ?? []).map {

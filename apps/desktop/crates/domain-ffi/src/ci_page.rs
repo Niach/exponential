@@ -63,6 +63,33 @@ pub struct DcCiPageRepo {
     pub default_branch: Option<String>,
 }
 
+/// #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+/// a user id on the CI page's input, a name on the run page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DcChecksFirst {
+    pub by: Option<String>,
+}
+
+impl From<DcChecksFirst> for domain::pr_checks::ChecksFirst {
+    fn from(f: DcChecksFirst) -> Self {
+        let DcChecksFirst { by } = f;
+        Self { by }
+    }
+}
+
+impl From<domain::pr_checks::ChecksFirst> for DcChecksFirst {
+    fn from(f: domain::pr_checks::ChecksFirst) -> Self {
+        let domain::pr_checks::ChecksFirst { by } = f;
+        Self { by }
+    }
+}
+
+/// `First · Ann`, the name when known.
+#[uniffi::export]
+pub fn checks_first_text(by: Option<String>) -> DcResult<String> {
+    guard(|| Ok(domain::pr_checks::checks_first_text(by.as_deref())))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct DcCiPagePr {
     pub id: String,
@@ -79,6 +106,9 @@ pub struct DcCiPagePr {
     pub merge_attempts: i64,
     pub merge_position: Option<i64>,
     pub merge_train_id: Option<String>,
+    /// #EXP-2994: its checks go first; `by` = the user who chose it.
+    #[uniffi(default = None)]
+    pub first: Option<DcChecksFirst>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
@@ -364,6 +394,7 @@ impl From<DcCiPagePr> for d::CiPagePr {
             merge_wait,
             merge_hold,
             merge_now,
+            first,
             merge_attempts,
             merge_position,
             merge_train_id,
@@ -380,6 +411,7 @@ impl From<DcCiPagePr> for d::CiPagePr {
             merge_wait,
             merge_hold,
             merge_now,
+            first: first.map(Into::into),
             merge_attempts,
             merge_position,
             merge_train_id,
@@ -401,6 +433,7 @@ impl From<d::CiPagePr> for DcCiPagePr {
             merge_wait,
             merge_hold,
             merge_now,
+            first,
             merge_attempts,
             merge_position,
             merge_train_id,
@@ -417,6 +450,7 @@ impl From<d::CiPagePr> for DcCiPagePr {
             merge_wait,
             merge_hold,
             merge_now,
+            first: first.map(Into::into),
             merge_attempts,
             merge_position,
             merge_train_id,
@@ -1122,7 +1156,7 @@ pub struct DcCiRunsRow {
     pub detail: String,
     /// Phones: `repo · ref` (the age follows, drawn relative).
     pub phone_detail: String,
-    /// The duration, else copy.runs.queued.
+    /// The duration, else its status label.
     pub meta: String,
 }
 

@@ -1069,6 +1069,8 @@ mod tests {
             "merge_now",
             "merge_position",
             "merge_train_id",
+            "checks_first_at",
+            "checks_first_by",
         ] {
             assert!(pulls.columns.contains(&column), "{column}");
         }

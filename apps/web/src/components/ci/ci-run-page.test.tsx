@@ -32,6 +32,7 @@ const view = (over: Partial<Parameters<typeof CiRunView>[0]> = {}) => (
     onRerun={() => undefined}
     onRerunAll={() => undefined}
     onCancel={() => undefined}
+    onFirst={() => undefined}
     onOpenExternal={() => undefined}
     {...over}
   />

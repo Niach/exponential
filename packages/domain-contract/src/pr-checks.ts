@@ -418,3 +418,8 @@ export function checksSummary(
   }
 }
 
+/** #EXP-2994 (FIRST): `First · Ann`, the name when known: the Checks
+ *  submenu's leading line, the run page's chip, a waiting run's list meta. */
+export function checksFirstText(by: string | null): string {
+  return by ? PR_CHECKS_COPY.firstBy.replace(`{name}`, by) : PR_CHECKS_COPY.first
+}

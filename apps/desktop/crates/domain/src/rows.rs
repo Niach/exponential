@@ -340,6 +340,10 @@ impl MessageRow {
 }
 
 impl PullRequestRow {
+    pub fn is_draft(&self) -> bool {
+        self.state.as_deref() == Some(crate::contract::PR_STATE_DRAFT)
+    }
+
     pub fn is_open(&self) -> bool {
         self.state.as_deref() == Some(crate::contract::PR_STATE_OPEN)
     }

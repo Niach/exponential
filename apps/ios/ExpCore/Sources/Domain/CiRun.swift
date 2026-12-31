@@ -14,6 +14,9 @@ public enum CiRun {
         public static let rerunFailed = text("rerunFailed")
         public static let cancel = text("cancel")
         public static let rerunAll = text("rerunAll")
+        /// #EXP-2994: the ⋯ menu's owner entries.
+        public static let runFirst = text("runFirst")
+        public static let stopFirst = text("stopFirst")
         public static let openExternal = text("openExternal")
         public static let emptyLog = text("emptyLog")
         public static let pipelineError = text("pipelineError")
@@ -243,7 +246,7 @@ public enum CiRun {
 
     public struct Actions: Equatable, Sendable {
         public enum Primary: String, Sendable { case rerunFailed, rerunAll, cancel }
-        public enum MenuItem: String, Sendable { case rerunAll, openExternal }
+        public enum MenuItem: String, Sendable { case runFirst, stopFirst, rerunAll, openExternal }
 
         /// THE one default button: Cancel while it runs or waits, Re-run
         /// failed after a failure, Re-run all after a pass; nil when the run
@@ -319,14 +322,14 @@ public enum CiRun {
         dc("") { try ciRunJobSummary(job: job.dc, nowMs: nowMs(now)) }
     }
 
-    /// The chip strip under the title: status (with its dot) · ref → base ·
+    /// The chip strip under the title: status (with its dot) · first · ref → base ·
     /// sha · #PR · author · duration · runners; a chip without data is left out.
-    public static func chips(run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, now: Date) -> [Chip] {
+    public static func chips(run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, first: PrChecks.First? = nil, now: Date) -> [Chip] {
         dc([]) {
             try ciRunChips(
                 run: run.dc, jobs: jobs.map(\.dc),
                 pullRequest: pullRequest.map { DcCiPullRequest(number: Int64($0.number), base: $0.base) },
-                author: author, nowMs: nowMs(now)
+                author: author, first: first.map { DcChecksFirst(by: $0.by) }, nowMs: nowMs(now)
             )
         }.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) }
     }
@@ -417,11 +420,12 @@ public enum CiRun {
     /// The run page's reads for `selected` (nil = the default job), whose
     /// `steps` and `log` (as read so far) the caller passes.
     public static func page(
-        run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, now: Date, selected: String?, steps: [Step], log: String?
+        run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, first: PrChecks.First? = nil,
+        mayFirst: Bool = false, now: Date, selected: String?, steps: [Step], log: String?
     ) -> Page {
         let key = PageKey(
-            run: run, jobs: jobs, pullRequest: pullRequest, author: author, nowMs: nowMs(now), selected: selected, steps: steps,
-            log: log
+            run: run, jobs: jobs, pullRequest: pullRequest, author: author, first: first, mayFirst: mayFirst, nowMs: nowMs(now),
+            selected: selected, steps: steps, log: log
         )
         return lastPage(key) { makePage(key) }
     }
@@ -434,6 +438,9 @@ public enum CiRun {
         let jobs: [Job]
         let pullRequest: PullRequest?
         let author: String?
+        /// #EXP-2994: its pull request goes first; an owner may change that.
+        let first: PrChecks.First?
+        let mayFirst: Bool
         let nowMs: Int64
         let selected: String?
         let steps: [Step]
@@ -446,7 +453,7 @@ public enum CiRun {
             try ciRunPage(
                 run: run.dc, jobs: jobs.map(\.dc),
                 pullRequest: pullRequest.map { DcCiPullRequest(number: Int64($0.number), base: $0.base) },
-                author: author, nowMs: key.nowMs, selected: selected, selectedSteps: steps.map(\.dc), log: log
+                author: author, first: key.first.map { DcChecksFirst(by: $0.by) }, mayFirst: key.mayFirst, nowMs: key.nowMs, selected: selected, selectedSteps: steps.map(\.dc), log: log
             )
         }
         guard let made else {
@@ -471,16 +478,19 @@ public enum CiRun {
     }
 
     /// Which actions the run offers (#EXP-2172; a GitHub run re-runs and
-    /// cancels only once its installation accepted Actions: write).
+    /// cancels only once its installation accepted Actions: write). #EXP-2994:
+    /// `first` = whether its pull request goes first, for a team owner; nil =
+    /// nobody may change that here.
     public static func actions(
-        state: String, error: String?, provider: String? = nil, externalAccess: String? = nil, externalUrl: String? = nil
+        state: String, error: String?, provider: String? = nil, externalAccess: String? = nil, externalUrl: String? = nil,
+        first: Bool? = nil
     ) -> Actions {
         let run = DcCiRun(
             id: "", number: 0, name: "", state: state, error: error, sha: "", startedAt: nil, completedAt: nil, refName: nil,
             provider: provider, externalUrl: externalUrl, externalAccess: externalAccess, title: nil, createdAt: nil,
             conclusion: nil
         )
-        let actions: DcCiRunActions? = dc(nil) { try ciRunActions(run: run) }
+        let actions: DcCiRunActions? = dc(nil) { try ciRunActions(run: run, first: first) }
         return Actions(
             primary: actions?.primary.map { Actions.Primary($0) },
             menu: actions?.menu.compactMap(Actions.MenuItem.init(rawValue:)) ?? []

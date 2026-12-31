@@ -206,6 +206,10 @@ object CiRunView {
         filter: String = "",
         /** #EXP-2997: the selected job's log line asked for ([CiRun.lineAnchor]). */
         anchor: String? = null,
+        /** #EXP-2994: its pull request goes first, and who chose it; an owner
+         *  [mayFirst] change that. */
+        first: PrChecks.First? = null,
+        mayFirst: Boolean = false,
     ): JsonObject {
         val ids = CiRun.TestIds
         val pick = selected ?: CiRun.defaultJob(jobs, null)
@@ -236,7 +240,7 @@ object CiRunView {
             ids.CHIPS, "Stack", { put("direction", "horizontal"); put("gap", "xs"); put("align", "center"); put("wrap", true) },
             listOfNotNull(
                 context?.let { node("${ids.CHIPS}.kind", "Badge", { put("text", it.badge); put("variant", "outline") }) },
-            ) + CiRun.chips(run, jobs, pullRequest, author, nowMs).map { chip ->
+            ) + CiRun.chips(run, jobs, pullRequest, author, nowMs, first).map { chip ->
                 node("${ids.CHIPS}.${chip.id}", "Chip", {
                     put("label", chip.label)
                     chip.icon?.let { put("icon", it) }
@@ -244,7 +248,7 @@ object CiRunView {
                 })
             },
         )
-        val actions = CiRun.actions(run)
+        val actions = CiRun.actions(run, if (mayFirst) first != null else null)
         fun button(id: String, label: String, event: String, which: Busy?, extra: JsonObjectBuilder.() -> Unit = {}) =
             node(id, "Button", {
                 put("label", label)
@@ -268,7 +272,15 @@ object CiRunView {
                     putJsonArray("items") {
                         for (item in actions.menu) {
                             add(buildJsonObject {
-                                put("label", if (item == "rerunAll") CiRun.Copy.RERUN_ALL else CiRun.Copy.OPEN_EXTERNAL)
+                                put(
+                                    "label",
+                                    when (item) {
+                                        "runFirst" -> CiRun.Copy.RUN_FIRST
+                                        "stopFirst" -> CiRun.Copy.STOP_FIRST
+                                        "rerunAll" -> CiRun.Copy.RERUN_ALL
+                                        else -> CiRun.Copy.OPEN_EXTERNAL
+                                    },
+                                )
                                 put("value", item)
                             })
                         }

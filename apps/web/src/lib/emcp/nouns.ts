@@ -257,7 +257,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `repositories`,
     label: `repositories`,
     group: `team`,
-    blurb: `A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name.`,
+    blurb: `A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name; run_first = a PR's waiting checks before all others (owners), cancel_run = stop a run: both only when a person says so, but for your own PR's run.`,
     ops: {
       list: `repositories_list`,
       create: `repositories_add`,
@@ -266,6 +266,8 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
       runs: `repositories_runs`,
       run_log: `repositories_run_log`,
       rerun: `repositories_rerun`,
+      cancel_run: `repositories_cancel_run`,
+      run_first: `repositories_run_first`,
       restore: `repositories_restore`,
       sync: `repositories_sync`,
       rename: `repositories_rename`,

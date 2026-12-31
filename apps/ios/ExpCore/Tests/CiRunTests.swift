@@ -263,7 +263,9 @@ final class CiRunViewTests: XCTestCase {
             pullRequest: try ciPullRequest(raw["pullRequest"]),
             author: ciString(raw["author"]),
             jobs: try XCTUnwrap(raw["jobs"] as? [[String: Any]]).map(ciJob),
-            context: try (raw["context"] as? [String: Any]).map(runContext)
+            context: try (raw["context"] as? [String: Any]).map(runContext),
+            first: (raw["first"] as? [String: Any]).map { PrChecks.First(by: ciString($0["by"])) },
+            mayFirst: raw["mayFirst"] as? Bool ?? false
         )
     }
 

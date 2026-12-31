@@ -2153,6 +2153,14 @@
           "type": "uuid",
           "nullable": true
         },
+        "checks_first_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "checks_first_by": {
+          "type": "text",
+          "nullable": true
+        },
         "created_at": {
           "type": "timestamp with time zone",
           "nullable": false

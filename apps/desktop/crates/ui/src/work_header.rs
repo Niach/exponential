@@ -272,8 +272,12 @@ pub(crate) fn merge_status_pill(
             .into_any_element(),
         Some(PillTap::Checks) => {
             let list = domain::pr_checks::checks_list(&checks, crate::session_data::now_ms());
+            let first = crate::pr_checks::checks_first_of(pull, cx);
             crate::controls::PointerMenu::for_button(status_pill_button(id, &view, false, size, cx), move |mut menu, _, _| {
                 menu = menu.min_w(px(theme::tokens::menu::pointer::MIN_WIDTH + 60.));
+                if let Some(first) = &first {
+                    menu = menu.item(crate::pr_checks::first_menu_item(first));
+                }
                 for (index, row) in list.iter().cloned().enumerate() {
                     menu = menu.item(crate::pr_checks::check_menu_item(index, row));
                 }

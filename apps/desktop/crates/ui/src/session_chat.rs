@@ -847,9 +847,11 @@ fn guide_menu(model: &ChatModel, link: ChatMenuTarget, on_details: OnPress, cx: 
             .team_id
             .as_deref()
             .is_some_and(|team_id| crate::settings::is_owner(cx, team_id));
+    let first = pull.and_then(|pull| crate::pr_checks::checks_first_of(pull, cx));
     let entries = pull
         .map(|pull| {
-            merge_menu_entries(pull.state.as_deref(), member, owner, checks.len(), Some(pr_merge_state(pull)))
+            let waiting = owner && crate::pr_checks::own_ci_waiting(&pull.id, cx);
+            merge_menu_entries(pull.state.as_deref(), member, owner, checks.len(), Some(pr_merge_state(pull)), first.is_some(), waiting)
         })
         .unwrap_or_default();
     // #EDE-129: Search in chat makes the menu (whatever else it lists).
@@ -881,7 +883,14 @@ fn guide_menu(model: &ChatModel, link: ChatMenuTarget, on_details: OnPress, cx: 
                 for entry in &entries {
                     let id = pull_request_id.clone();
                     menu = match entry {
-                        MergeMenuEntry::Checks => crate::pr_checks::checks_submenu(menu, &checks, window, cx),
+                        MergeMenuEntry::Checks => crate::pr_checks::checks_submenu(menu, &checks, first.as_ref(), window, cx),
+                        MergeMenuEntry::RunFirst | MergeMenuEntry::StopFirst => {
+                            let on = *entry == MergeMenuEntry::RunFirst;
+                            let label = if on { copy.run_first.clone() } else { copy.stop_first.clone() };
+                            menu.item(crate::controls::pointer_menu_item(Some(registry::UI_ARROW_UP), label, |_| None, move |_, cx| {
+                                crate::pr_merge::run_train_op(id.clone(), crate::pr_merge::TrainOp::First(on), cx)
+                            }))
+                        }
                         MergeMenuEntry::MergeNow => menu.item(crate::controls::pointer_menu_item(
                             Some(registry::PR_MERGED),
                             copy.merge_now.clone(),

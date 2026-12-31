@@ -16,9 +16,31 @@ pub const SUMMARY_FAILED: &str = "{name} failed";
 pub const SUMMARY_FAILING: &str = "{count} failing";
 pub const SUMMARY_RUNNING: &str = "{count} running";
 pub const SUMMARY_PASSED: &str = "{count} passed";
+/// `copy.first` / `copy.firstBy` (#EXP-2994): its checks go first, and who
+/// chose it.
+pub const FIRST: &str = "First";
+pub const FIRST_BY: &str = "First · {name}";
 /// `testIds`.
 pub const TEST_ID_CHECKS_MENU: &str = "pr-checks-menu";
 pub const TEST_ID_CHECK_ROW: &str = "pr-check-row";
+pub const TEST_ID_CHECKS_FIRST: &str = "pr-checks-first";
+
+/// #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+/// who chose it (a name for the texts, a user id on the CI page's input).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ChecksFirst {
+    #[serde(default)]
+    pub by: Option<String>,
+}
+
+/// `First · Ann`, the name when known: the Checks submenu's leading line, the
+/// run page's chip, a waiting run's list meta.
+pub fn checks_first_text(by: Option<&str>) -> String {
+    match by {
+        Some(name) => FIRST_BY.replace("{name}", name),
+        None => FIRST.to_string(),
+    }
+}
 
 /// One check row's glyph (icons.json concepts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -366,6 +388,9 @@ mod tests {
         assert_eq!(fixture["copy"]["summary"]["passed"], SUMMARY_PASSED);
         assert_eq!(fixture["testIds"]["checksMenu"], TEST_ID_CHECKS_MENU);
         assert_eq!(fixture["testIds"]["checkRow"], TEST_ID_CHECK_ROW);
+        assert_eq!(fixture["testIds"]["first"], TEST_ID_CHECKS_FIRST);
+        assert_eq!(fixture["copy"]["first"], FIRST);
+        assert_eq!(fixture["copy"]["firstBy"], FIRST_BY);
         assert_eq!(fixture["copy"]["held"]["runner"], HELD_RUNNER);
         assert_eq!(fixture["copy"]["held"]["anyRunner"], HELD_ANY_RUNNER);
         assert_eq!(fixture["copy"]["held"]["offline"], HELD_OFFLINE);

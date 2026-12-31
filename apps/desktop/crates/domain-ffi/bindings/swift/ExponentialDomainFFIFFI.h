@@ -365,6 +365,11 @@ RustBuffer uniffi_domain_ffi_fn_func_agent_wake_toggle(RustBuffer input, RustBuf
 RustBuffer uniffi_domain_ffi_fn_func_agent_with_check_in(RustBuffer triggers, RustBuffer id, RustBuffer tz, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CHECKS_FIRST_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CHECKS_FIRST_TEXT
+RustBuffer uniffi_domain_ffi_fn_func_checks_first_text(RustBuffer by, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_COPY
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_COPY
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_copy(RustBuffer path, RustCallStatus *_Nonnull out_status
@@ -438,12 +443,12 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_test_id(RustBuffer key, RustCallSta
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_ACTIONS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_ACTIONS
-RustBuffer uniffi_domain_ffi_fn_func_ci_run_actions(RustBuffer run, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_actions(RustBuffer run, RustBuffer first, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_CHIPS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_CHIPS
-RustBuffer uniffi_domain_ffi_fn_func_ci_run_chips(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, int64_t now_ms, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_chips(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, RustBuffer first, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_COPY
@@ -514,7 +519,7 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_run_log_view(RustBuffer text, RustCallSt
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
-RustBuffer uniffi_domain_ffi_fn_func_ci_run_page(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, int64_t now_ms, RustBuffer selected, RustBuffer selected_steps, RustBuffer log, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_page(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, RustBuffer first, int8_t may_first, int64_t now_ms, RustBuffer selected, RustBuffer selected_steps, RustBuffer log, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
@@ -1300,6 +1305,12 @@ uint16_t uniffi_domain_ffi_checksum_func_agent_wake_toggle(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WITH_CHECK_IN
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WITH_CHECK_IN
 uint16_t uniffi_domain_ffi_checksum_func_agent_with_check_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CHECKS_FIRST_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CHECKS_FIRST_TEXT
+uint16_t uniffi_domain_ffi_checksum_func_checks_first_text(void
     
 );
 #endif

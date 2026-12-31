@@ -170,12 +170,16 @@ public enum CiPage {
         public let mergeAttempts: Int
         public let mergePosition: Int?
         public let mergeTrainId: String?
+        /// #EXP-2994: its checks go first; `by` = the user who chose it.
+        public let first: PrChecks.First?
 
         public init(
             id: String, number: Int, title: String, repositoryId: String, rootSessionId: String?, base: String,
             state: String = "open", mergeState: String?, mergeWait: String? = nil, mergeHold: String? = nil,
-            mergeNow: Bool = false, mergeAttempts: Int = 0, mergePosition: Int?, mergeTrainId: String?
+            mergeNow: Bool = false, mergeAttempts: Int = 0, mergePosition: Int?, mergeTrainId: String?,
+            first: PrChecks.First? = nil
         ) {
+            self.first = first
             self.id = id
             self.number = number
             self.title = title
@@ -387,7 +391,7 @@ public enum CiPage {
         public let detail: String
         /// Phones: `repo · ref` (the age follows, drawn relative).
         public let phoneDetail: String
-        /// The duration, else copy.runs.queued.
+        /// The duration, else its status label.
         public let meta: String
     }
 
@@ -594,7 +598,7 @@ extension CiPage.Pr {
             id: p.id, number: Int(p.number), title: p.title, repositoryId: p.repositoryId, rootSessionId: p.rootSessionId,
             base: p.base, state: p.state, mergeState: p.mergeState, mergeWait: p.mergeWait, mergeHold: p.mergeHold,
             mergeNow: p.mergeNow, mergeAttempts: Int(p.mergeAttempts), mergePosition: p.mergePosition.map { Int($0) },
-            mergeTrainId: p.mergeTrainId
+            mergeTrainId: p.mergeTrainId, first: p.first.map { PrChecks.First(by: $0.by) }
         )
     }
 
@@ -602,7 +606,8 @@ extension CiPage.Pr {
         DcCiPagePr(
             id: id, number: Int64(number), title: title, repositoryId: repositoryId, rootSessionId: rootSessionId, base: base,
             state: state, mergeState: mergeState, mergeWait: mergeWait, mergeHold: mergeHold, mergeNow: mergeNow,
-            mergeAttempts: Int64(mergeAttempts), mergePosition: mergePosition.map { Int64($0) }, mergeTrainId: mergeTrainId
+            mergeAttempts: Int64(mergeAttempts), mergePosition: mergePosition.map { Int64($0) }, mergeTrainId: mergeTrainId,
+            first: first.map { DcChecksFirst(by: $0.by) }
         )
     }
 }

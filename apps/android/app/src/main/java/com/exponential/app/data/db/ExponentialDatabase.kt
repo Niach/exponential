@@ -200,6 +200,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v155 (#EXP-2873): devices.signed_out (a signed-out device says
     //      so), AutoMigration 154 -> 155; only the devices shape refetches
     //      ([RefetchDevices]).
+    // v156 (#EXP-2994): pull_requests.checks_first_at + checks_first_by (its
+    //      checks go first, who chose it), AutoMigration 155 -> 156; only the
+    //      pull_requests shape refetches ([RefetchPullRequests]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -215,6 +218,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 152, to = 153, spec = RefetchDevices::class),
         AutoMigration(from = 153, to = 154, spec = RefetchNotifications::class),
         AutoMigration(from = 154, to = 155, spec = RefetchDevices::class),
+        AutoMigration(from = 155, to = 156, spec = RefetchPullRequests::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -314,6 +318,16 @@ class RefetchDevices : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'devices'",
+        )
+    }
+}
+
+/** v156 (#EXP-2994): the pull_requests shape refetches so rows re-arrive with `checks_first_at` + `checks_first_by`. */
+class RefetchPullRequests : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'pull_requests'",
         )
     }
 }

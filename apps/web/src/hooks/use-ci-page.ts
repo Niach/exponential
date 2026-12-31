@@ -80,6 +80,7 @@ export const toCiPagePr = (pr: Synced<typeof selectPullRequestSchema>): CiPagePr
   mergeWait: pr.mergeWait ?? null,
   mergeHold: pr.mergeHold ?? null,
   mergeNow: pr.mergeNow ?? false,
+  first: pr.checksFirstAt ? { by: pr.checksFirstBy ?? null } : null,
   mergeAttempts: pr.mergeAttempts ?? 0,
   mergePosition: pr.mergePosition ?? null,
   mergeTrainId: pr.mergeTrainId ?? null,

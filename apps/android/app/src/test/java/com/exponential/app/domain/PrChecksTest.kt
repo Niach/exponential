@@ -56,6 +56,9 @@ class PrChecksTest {
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("checksMenu"), PrChecks.TEST_ID_CHECKS_MENU)
         assertEquals(ids.str("checkRow"), PrChecks.TEST_ID_CHECK_ROW)
+        assertEquals(ids.str("first"), PrChecks.TEST_ID_CHECKS_FIRST)
+        assertEquals(copy.str("first"), PrChecks.firstText(null))
+        assertEquals(copy.str("firstBy")!!.replace("{name}", "Ann"), PrChecks.firstText("Ann"))
         val held = copy.getValue("held").jsonObject
         assertEquals(held.str("runner"), PrChecks.HeldCopy.RUNNER)
         assertEquals(held.str("anyRunner"), PrChecks.HeldCopy.ANY_RUNNER)

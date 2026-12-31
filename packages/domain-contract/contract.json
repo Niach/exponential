@@ -1450,6 +1450,28 @@
         "result": "none"
       },
       {
+        "name": "repositories_cancel_run",
+        "title": "Cancel CI run",
+        "blurb": "Stops a CI run.",
+        "progressive": "Cancelling CI run",
+        "done": "Cancelled CI run",
+        "progressiveMany": "Cancelling {n} CI runs",
+        "doneMany": "Cancelled {n} CI runs",
+        "subjectKey": "runId",
+        "result": "none"
+      },
+      {
+        "name": "repositories_run_first",
+        "title": "Run checks first",
+        "blurb": "Puts a pull request's checks first in the CI queue.",
+        "progressive": "Putting checks first",
+        "done": "Put checks first",
+        "progressiveMany": "Putting checks first {n} times",
+        "doneMany": "Put checks first {n} times",
+        "subjectKey": "issueId",
+        "result": "none"
+      },
+      {
         "name": "devices_list",
         "title": "List devices",
         "blurb": "Lists the machines that can run coding sessions for you.",
@@ -2667,6 +2689,8 @@
       { "name": "repositories_runs", "refs": "" },
       { "name": "repositories_run_log", "refs": "" },
       { "name": "repositories_rerun", "refs": "" },
+      { "name": "repositories_cancel_run", "refs": "" },
+      { "name": "repositories_run_first", "refs": "issue@$issueId" },
       { "name": "repositories_restore", "refs": "" },
       { "name": "repositories_sync", "refs": "" },
       { "name": "repositories_rename", "refs": "" },

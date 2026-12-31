@@ -197,6 +197,8 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_repositories_runs: [],
   exponential_repositories_run_log: [],
   exponential_repositories_rerun: [],
+  exponential_repositories_cancel_run: [],
+  exponential_repositories_run_first: [`issue`],
   exponential_repositories_restore: [],
   exponential_repositories_sync: [],
   exponential_repositories_rename: [],
