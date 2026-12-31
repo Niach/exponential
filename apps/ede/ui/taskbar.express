@@ -149,7 +149,7 @@ button_icon_dim = Image(src=$icon, alt=$name, fit="contain", width=24, height=24
 button_concept = Icon(name=$concept, size="lg", visible=and(values=[cond(if=$builtin, then=true, else=false), not(value=cond(if=$minimized, then=true, else=false))]))
 button_concept_dim = Box(style={opacity: 0.5}, children=[button_concept_dim_icon], visible=and(values=[cond(if=$builtin, then=true, else=false), cond(if=$minimized, then=true, else=false)]))
 button_concept_dim_icon = Icon(name=$concept, size="lg")
-running_focused = Box(style={height: 2, width: 20, marginTop: 3, borderRadius: "$radius.full", backgroundColor: "$color.primary"}, visible=cond(if=$focused, then=true, else=false))
+running_focused = Box(style={height: 3, width: 26, marginTop: 3, borderRadius: "$radius.full", backgroundColor: "$color.strokeActive"}, visible=cond(if=$focused, then=true, else=false))
 running = Box(style={height: 2, width: 8, marginTop: 3, borderRadius: "$radius.full", backgroundColor: "$color.mutedForeground"}, visible=and(values=[cond(if=$running, then=true, else=false), not(value=cond(if=$focused, then=true, else=false))]))
 not_running = Box(style={height: 2, marginTop: 3}, visible=not(value=cond(if=$running, then=true, else=false)))
 window_count = Box(style={position: "absolute", top: 0, left: 0}, children=[window_count_badge], visible=lt(a=1, b=$count))
