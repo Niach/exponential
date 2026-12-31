@@ -642,6 +642,8 @@
         "merge_now": {"type": "boolean", "nullable": false},
         "merge_position": {"type": "integer", "nullable": true},
         "merge_train_id": {"type": "uuid", "nullable": true},
+        "checks_first_at": {"type": "timestamp with time zone", "nullable": true},
+        "checks_first_by": {"type": "text", "nullable": true},
         "created_at": {"type": "timestamp with time zone", "nullable": false},
         "updated_at": {"type": "timestamp with time zone", "nullable": false}
       }
