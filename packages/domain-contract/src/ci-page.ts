@@ -446,34 +446,37 @@ function jobsByRun(jobs: readonly CiPageJob[]): Map<string, CiPageJob[]> {
 const RUNS_LIVE_RANK: Record<CiRunStatus, number> = { running: 0, queued: 1, passed: 2, failed: 2, cancelled: 2 }
 
 /** The runs of the window (live always; finished within `recentDays`), each
- *  with its status, in list order: running, queued, then finished, newest
- *  first within each, ties by id. */
-function runsInWindow(input: Pick<CiPageInput, `runs` | `jobs` | `now`>): Array<{ run: CiPageRun; status: CiRunStatus }> {
+ *  with its status, in list order: running, queued (a pull request that goes
+ *  first leads, #EXP-2994), then finished, newest first within each, ties by
+ *  id. */
+function runsInWindow(input: Pick<CiPageInput, `runs` | `jobs` | `now`>, isFirst: (run: CiPageRun) => boolean = () => false): Array<{ run: CiPageRun; status: CiRunStatus }> {
   const now = msOf(input.now) ?? 0
   const since = now - CI_PAGE_LIMITS.recentDays * 86_400_000
   const byRun = jobsByRun(input.jobs)
-  const out: Array<{ run: CiPageRun; status: CiRunStatus; at: number }> = []
+  const out: Array<{ run: CiPageRun; status: CiRunStatus; at: number; first: boolean }> = []
   for (const run of input.runs) {
     const status = ciRunStatus(run.state, byRun.get(run.id) ?? [], run.conclusion).status
     const at = runAt(run)
     if (RUNS_LIVE_RANK[status] === 2 && at < since) continue
-    out.push({ run, status, at })
+    out.push({ run, status, at, first: status === `queued` && isFirst(run) })
   }
-  out.sort((a, b) => RUNS_LIVE_RANK[a.status] - RUNS_LIVE_RANK[b.status] || b.at - a.at || (a.run.id < b.run.id ? -1 : a.run.id > b.run.id ? 1 : 0))
+  out.sort((a, b) => RUNS_LIVE_RANK[a.status] - RUNS_LIVE_RANK[b.status] || Number(b.first) - Number(a.first) || b.at - a.at || (a.run.id < b.run.id ? -1 : a.run.id > b.run.id ? 1 : 0))
   return out
 }
 
 /** THE runs list (ci-page.json `runsCases`). */
 export function ciRuns(input: CiPageInput, filter: CiRunsFilter): CiRunsRow[] {
   const rows: CiRunsRow[] = []
-  for (const { run, status } of runsInWindow(input)) {
+  const firstOf = (run: CiPageRun) =>
+    run.pullRequestId && ciSource(run.provider) !== `github` ? (input.pullRequests.find((pr) => pr.id === run.pullRequestId)?.first ?? null) : null
+  for (const { run, status } of runsInWindow(input, (run) => firstOf(run) !== null)) {
     if (filter.status !== `all` && status !== filter.status) continue
     if (filter.repositoryId && run.repositoryId !== filter.repositoryId) continue
     if (filter.branch && run.ref !== filter.branch) continue
     if (filter.event !== `all` && ciRunKind(run, input.repos) !== filter.event) continue
     const row = ciRunRow(run, input, status)
     // #EXP-2994: a waiting run whose pull request goes first says so.
-    const first = status === `queued` && ciSource(run.provider) !== `github` && run.pullRequestId ? input.pullRequests.find((pr) => pr.id === run.pullRequestId)?.first : null
+    const first = status === `queued` ? firstOf(run) : null
     const meta = row.duration ?? (first ? checksFirstText(input.users.find((user) => user.id === first.by)?.name ?? null) : CI_PAGE_COPY.runs.queued)
     rows.push({
       ...row,
