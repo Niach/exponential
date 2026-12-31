@@ -41,6 +41,9 @@ data class DeviceLatestVersions(
 private data class DeviceIdInput(@SerialName("deviceId") val deviceId: String)
 
 @Serializable
+private data class RemoveSignsOut(@SerialName("devices") val devices: String? = null)
+
+@Serializable
 private data class RenameDeviceInput(
     @SerialName("deviceId") val deviceId: String,
     @SerialName("label") val label: String,
@@ -262,6 +265,17 @@ class DevicesApi @Inject constructor(private val trpc: TrpcClient) {
             inputSerializer = SetDefaultInput.serializer(),
         )
     }
+
+    /** `devices.removeSignsOut`: the other listed devices a Remove signs out,
+     *  in words; null = none. */
+    suspend fun removeSignsOut(accountId: String, deviceId: String): String? =
+        trpc.query(
+            accountId,
+            path = "devices.removeSignsOut",
+            input = DeviceIdInput(deviceId = deviceId),
+            inputSerializer = DeviceIdInput.serializer(),
+            outputSerializer = RemoveSignsOut.serializer(),
+        ).devices
 
     /**
      * `devices.remove` — drops the registry row only; a machine whose daemon

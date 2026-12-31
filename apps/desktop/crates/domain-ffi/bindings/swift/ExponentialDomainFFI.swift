@@ -12852,7 +12852,7 @@ public enum DcPromptRequest: Equatable, Hashable {
     case deleteTrigger
     case deleteAction(name: String
     )
-    case removeDevice(name: String
+    case removeDevice(name: String, devices: String?
     )
     case removeDeviceShare(name: String
     )
@@ -12944,7 +12944,7 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
         case 12: return .deleteAction(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 13: return .removeDevice(name: try FfiConverterString.read(from: &buf)
+        case 13: return .removeDevice(name: try FfiConverterString.read(from: &buf), devices: try FfiConverterOptionString.read(from: &buf)
         )
         
         case 14: return .removeDeviceShare(name: try FfiConverterString.read(from: &buf)
@@ -13069,9 +13069,10 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeDevice(name):
+        case let .removeDevice(name,devices):
             writeInt(&buf, Int32(13))
             FfiConverterString.write(name, into: &buf)
+            FfiConverterOptionString.write(devices, into: &buf)
             
         
         case let .removeDeviceShare(name):

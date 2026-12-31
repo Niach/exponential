@@ -108,6 +108,7 @@ class PromptsTest {
             Prompts.DeleteTrigger.prompt(),
             Prompts.DeleteAction.prompt("Triage"),
             Prompts.RemoveDevice.prompt("Mac"),
+            Prompts.RemoveDevice.prompt("Mac", "Laptop"),
             Prompts.RemoveDeviceShare.prompt("Acme build server"),
             Prompts.UnshareDevice.prompt("2 teams"),
             Prompts.DeleteTeam.prompt("Acme"),

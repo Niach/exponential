@@ -493,6 +493,9 @@ pub struct DeviceSettingsView {
     latest_requested: bool,
     /// A `devices.requestUpdate` in flight.
     update_busy: bool,
+    /// The Remove confirm's line about other devices, asked when the page
+    /// opens (`None` = none, or not known).
+    remove_signs_out: Option<String>,
     /// A `devices.remove` in flight.
     remove_busy: bool,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
@@ -678,6 +681,7 @@ impl DeviceSettingsView {
             latest_cli: None,
             latest_requested: false,
             update_busy: false,
+            remove_signs_out: None,
             remove_busy: false,
             runner,
             models,
@@ -702,7 +706,25 @@ impl DeviceSettingsView {
         let host: Rc<dyn eui_gpui::host::HostPlugin> = Rc::new(PageHost { page: cx.entity().downgrade(), inner: crate::exponential_ui_host::IdePlugin { media_origin: String::new(), uploads: None } });
         self.view = Some(crate::ci_run::mount_host(SURFACE_ID, host, window, cx));
         self.window = Some(window.window_handle());
+        self.load_remove_signs_out(cx);
         self.sync(cx);
+    }
+
+    /// `devices.removeSignsOut`; a failed read (or an older server) leaves
+    /// the confirm without its line.
+    fn load_remove_signs_out(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(trpc) = queries::trpc_client(cx) else {
+            return;
+        };
+        let device_id = self.device_id.clone();
+        cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_executor()
+                .spawn(async move { api::devices::remove_signs_out(&trpc, &device_id) })
+                .await;
+            let _ = this.update(cx, |this, _| this.remove_signs_out = answer.ok().flatten());
+        })
+        .detach();
     }
 
     // -- data ------------------------------------------------------------------
@@ -1656,7 +1678,7 @@ impl DeviceSettingsView {
     /// Remove behind a confirm (the prompts fixture's `remove-device`).
     fn prompt_remove(&mut self, label: String, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         let view = cx.entity().downgrade();
-        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label));
+        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label, self.remove_signs_out.as_deref()));
         native_dialog::confirm(window, cx, spec, move |cx| {
             let _ = view.update(cx, |this, cx| this.remove_device(cx));
         });

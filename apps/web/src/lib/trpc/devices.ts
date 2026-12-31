@@ -118,7 +118,7 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayDisconnect, relayPostNudge } from "@/lib/steer"
-import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
+import { admitDeviceInTx, alsoSignedOut, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx, signedOutText } from "@/lib/auth/device-sign-ins"
 import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
@@ -2945,6 +2945,22 @@ export const devicesRouter = router({
       if (result.status !== `merged`) return result
       await afterMerge(ctx.db, userId, input.into, { from: input.from, ...result })
       return result
+    }),
+
+  /** What the Remove confirm adds (prompts.json `remove-device`): the other
+   *  listed devices this Remove signs out, in words; null = none. */
+  removeSignsOut: authedProcedure
+    .input(z.object({ deviceId: deviceIdInput }))
+    .query(async ({ ctx, input }): Promise<{ devices: string | null }> => {
+      const userId = ctx.session.user.id
+      const [row] = await ctx.db
+        .select({ label: devices.label, spaceHostId: devices.spaceHostId, lastSeenAt: devices.lastSeenAt })
+        .from(devices)
+        .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId)))
+        .limit(1)
+      if (!row || row.spaceHostId) return { devices: null }
+      const labels = await alsoSignedOut(ctx.db, { userId, deviceId: input.deviceId, lastSeenAt: row.lastSeenAt }, ctx.session.session?.id ?? null)
+      return { devices: signedOutText(row.label, labels) }
     }),
 
   // Drops the registry row; worktrees + queued commands go with it (FK

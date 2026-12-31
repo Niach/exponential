@@ -309,8 +309,9 @@ pub const REMOVE_DEVICE: Spec = Spec {
     copy: &[
         ("title", "Remove \"{name}\"?"),
         ("body", "It comes back only after a new sign-in there. Sessions teammates started on it end."),
+        ("bodySignsOut", "It comes back only after a new sign-in there. Sessions teammates started on it end. This also signs out {devices}."),
     ],
-    params: &["name"],
+    params: &["name", "devices"],
     actions: confirm!(destructive "remove", "Remove"),
     focus: "cancel",
 };
@@ -663,8 +664,12 @@ pub fn delete_action(name: &str) -> Prompt {
     DELETE_ACTION.render("title", Some("body"), &[("name", name)])
 }
 
-pub fn remove_device(name: &str) -> Prompt {
-    REMOVE_DEVICE.render("title", Some("body"), &[("name", name)])
+/// `devices` = the server's words for the others it signs out.
+pub fn remove_device(name: &str, devices: Option<&str>) -> Prompt {
+    match devices {
+        Some(devices) => REMOVE_DEVICE.render("title", Some("bodySignsOut"), &[("name", name), ("devices", devices)]),
+        None => REMOVE_DEVICE.render("title", Some("body"), &[("name", name)]),
+    }
 }
 
 pub fn remove_device_share(name: &str) -> Prompt {
@@ -905,7 +910,8 @@ mod tests {
             resume_run(None),
             delete_trigger(),
             delete_action("Triage"),
-            remove_device("Mac"),
+            remove_device("Mac", None),
+            remove_device("Mac", Some("Laptop")),
             remove_device_share("Mac"),
             unshare_device("Feedback"),
             delete_team("Acme"),
