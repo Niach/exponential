@@ -85,7 +85,8 @@ fn every_selector_case_replays() {
                     let local: Vec<StartMenuLocalRow> = serde_json::from_value(arg("local")).unwrap();
                     let settings: Vec<StartMenuSetting> = serde_json::from_value(arg("settings")).unwrap();
                     let issues: Vec<StartMenuIssue> = serde_json::from_value(arg("issues")).unwrap();
-                    json!(start_menu_nav(&state, &tree, &local, &apps, &favourites, &settings, &issues))
+                    let files: Vec<StartMenuFile> = serde_json::from_value(arg("files")).unwrap();
+                    json!(start_menu_nav(&state, &tree, &local, &apps, &favourites, &settings, &files, &issues))
                 }
                 "sessionArea" => {
                     let sessions: Vec<session_area::SessionAreaInput> = serde_json::from_value(case["args"]["sessions"].clone()).unwrap_or_else(|e| panic!("{name}: sessions: {e}"));

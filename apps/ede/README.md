@@ -121,8 +121,8 @@ session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the c
 agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile says Starting… before the first frame; #EDE-369: the footer's All spaces and Open = the Agent spaces window (agent-spaces.express, Super+G, the start menu's Agent spaces: every space a live tile, one full screen); a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
-`start-menu.express` (the start button's popup: Mint's three columns and the
-search box; its own entries are Files (Nemo, else the default file manager),
+`start-menu.express` (the start button's popup, Cinnamon's: the search box, the
+categories, the apps, places and recent files; its own entries are Files (Nemo, else the default file manager),
 Version history and the Exponential app when installed, #EDE-53), `history.express` (Version history: the
 shell documents' commits with Undo and Reset to factory, on demand),
 `switcher.express`, `expo.express` and `scale.express` (`onDemand` overlays the shell

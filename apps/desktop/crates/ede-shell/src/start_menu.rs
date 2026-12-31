@@ -1,16 +1,15 @@
-//! #EDE-92, #EDE-258: the start menu's keyboard (`apps/ede/ui/start-menu.express`),
+//! #EDE-92, #AOS-50: the start menu's keyboard (`apps/ede/ui/start-menu.express`),
 //! Cinnamon's. The menu is `/shell/startMenu/nav` (uicore shell.json
-//! `startMenuNav`): the categories and the rows of the selected one, or the
-//! ranked results while the search has text.
+//! `startMenuNav`): the categories, the rows of the selected one (or the
+//! ranked results while the search has text) and the places at the right.
 //!
-//! - **No text:** one column has the keyboard, the categories (where the
-//!   menu opens) or the contents. Up and Down in the categories switch the
-//!   category at once (as hovering does); in the contents they move the
-//!   selected row, skipping rows that open nothing (a folder) and stopping
-//!   at the ends. Right enters the contents on their first row, Left goes
-//!   back. Enter on a category opens its page (Home, Chats, the
-//!   Assistant…) or, with none (a team, Devices), enters its contents;
-//!   Enter on a row opens it.
+//! - **No text:** one column has the keyboard: the categories (where the
+//!   menu opens), the contents or the places. Up and Down in the categories
+//!   switch the category at once (as hovering does); elsewhere they move the
+//!   selected row, skip rows that open nothing (a folder) and stop at the
+//!   ends. Left and Right go over the contents' cells, then to the next
+//!   column. Enter on a category goes into its contents; Enter on a row
+//!   opens it.
 //! - **Text:** one result row is selected, the first by default and again
 //!   after every change of the text; Up and Down move it and stop at the
 //!   ends; Enter opens it. Left and Right stay the box's (its caret).
@@ -25,6 +24,7 @@ pub enum Column {
     #[default]
     Categories,
     Contents,
+    Places,
 }
 
 /// The keyboard's place in the menu.
@@ -33,8 +33,10 @@ pub struct Selection {
     /// The text the place belongs to (a changed text = the first result).
     query: String,
     column: Column,
-    /// The selected row among the SELECTABLE rows (those with a target).
+    /// The selected one of the contents' rows that open something.
     index: usize,
+    /// The selected place.
+    place: usize,
 }
 
 /// A key the menu takes.
@@ -51,51 +53,64 @@ pub enum Key {
 pub enum Moved {
     /// Switch to this category (the shell dispatches it).
     Category(String),
-    /// The selected row moved (or the column changed): redraw, reveal it.
-    Row(Option<usize>),
+    /// The keyboard's place moved: redraw, reveal this line of the contents.
+    Line(Option<usize>),
 }
 
 /// What Enter opens.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Activation {
-    /// A row's `target` (`{page}`, `{app}`, `{settings}`, `{issue, …}`, `{local, board}`).
+    /// A row's `target` (`{page}`, `{app}`, `{settings}`, `{file}`, `{issue, …}`, `{local, board}`).
     Target(Value),
-    /// A category: its page, if it has one (the shell knows its key).
-    Category(String),
+    /// The selected category: the keyboard goes into its contents.
+    Contents,
 }
 
-fn query_of(nav: &Value, query: &str) -> bool {
-    let _ = nav;
-    !query.trim().is_empty()
-}
-
-fn rows(nav: &Value) -> &[Value] {
-    nav["rows"].as_array().map_or(&[], Vec::as_slice)
+fn list<'a>(nav: &'a Value, key: &str) -> &'a [Value] {
+    nav[key].as_array().map_or(&[], Vec::as_slice)
 }
 
 fn selectable(nav: &Value) -> Vec<usize> {
-    rows(nav).iter().enumerate().filter(|(_, r)| r["target"].is_object()).map(|(i, _)| i).collect()
+    list(nav, "rows").iter().enumerate().filter(|(_, r)| r["target"].is_object()).map(|(i, _)| i).collect()
 }
 
-fn categories(nav: &Value) -> Vec<String> {
-    nav["categories"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect()
+/// The contents' rows as they are drawn: `columns` to a line, a heading
+/// begins a new one.
+fn lines(nav: &Value) -> Vec<Vec<usize>> {
+    let columns = nav["columns"].as_u64().unwrap_or(1).max(1) as usize;
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for (i, row) in list(nav, "rows").iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if line.len() < columns && !row["heading"].is_string() => line.push(i),
+            _ => lines.push(vec![i]),
+        }
+    }
+    lines
+}
+
+/// The line and the cell of a row.
+fn cell(lines: &[Vec<usize>], row: usize) -> (usize, usize) {
+    lines.iter().enumerate().find_map(|(l, line)| line.iter().position(|r| *r == row).map(|c| (l, c))).unwrap_or_default()
 }
 
 impl Selection {
     /// The selected row of `nav` (an index into its rows) for the text
-    /// `query`: with text the first selectable by default; without, only in
-    /// the contents column.
+    /// `query`: with text the first that opens something by default;
+    /// without, only in the contents column.
     pub fn row(&self, nav: &Value, query: &str) -> Option<usize> {
         let picks = selectable(nav);
-        if picks.is_empty() {
-            return None;
-        }
-        let searching = query_of(nav, query);
-        if !searching && self.column == Column::Categories {
+        let searching = !query.trim().is_empty();
+        if picks.is_empty() || (!searching && self.column != Column::Contents) {
             return None;
         }
         let index = if searching && self.query != query { 0 } else { self.index.min(picks.len() - 1) };
         Some(picks[index])
+    }
+
+    /// The selected place, while that column has the keyboard.
+    fn place(&self, nav: &Value, query: &str) -> Option<usize> {
+        let last = list(nav, "places").len().checked_sub(1)?;
+        (query.trim().is_empty() && self.column == Column::Places).then(|| self.place.min(last))
     }
 
     #[cfg(test)]
@@ -103,75 +118,85 @@ impl Selection {
         self.column
     }
 
+    fn line(&self, nav: &Value, query: &str) -> Moved {
+        Moved::Line(self.row(nav, query).map(|row| cell(&lines(nav), row).0))
+    }
+
     /// A key pressed with `query` in the box over `nav`; `None` = not the
     /// menu's key (it goes on to the focused component).
     pub fn key(&mut self, nav: &Value, query: &str, key: Key) -> Option<Moved> {
-        let picks = selectable(nav).len();
-        if query_of(nav, query) {
+        let picks = selectable(nav);
+        let last = picks.len().saturating_sub(1);
+        if !query.trim().is_empty() {
             let step = match key {
                 Key::Up => -1,
                 Key::Down => 1,
                 Key::Left | Key::Right => return None,
             };
-            if picks == 0 {
+            if picks.is_empty() {
                 return None;
             }
-            let at = if self.query == query { self.index.min(picks - 1) } else { 0 } as i64;
-            *self = Selection { query: query.to_string(), column: Column::Contents, index: (at + step).clamp(0, picks as i64 - 1) as usize };
-            return Some(Moved::Row(self.row(nav, query)));
+            let at = if self.query == query { self.index.min(last) } else { 0 };
+            *self = Selection { query: query.to_string(), column: Column::Contents, index: at.saturating_add_signed(step).min(last), place: 0 };
+            return Some(self.line(nav, query));
         }
         self.query.clear();
+        let places = list(nav, "places").len();
         match (self.column, key) {
             (Column::Categories, Key::Up | Key::Down) => {
-                let ids = categories(nav);
-                let current = nav["category"].as_str().unwrap_or_default();
-                let at = ids.iter().position(|id| id == current)? as i64;
-                let next = (at + if key == Key::Up { -1 } else { 1 }).clamp(0, ids.len() as i64 - 1) as usize;
-                (next as i64 != at).then(|| Moved::Category(ids[next].clone())).or(Some(Moved::Row(None)))
-            }
-            (Column::Categories, Key::Right) => {
-                if picks == 0 {
-                    return Some(Moved::Row(None));
+                let ids: Vec<&str> = list(nav, "categories").iter().filter_map(|c| c["id"].as_str()).collect();
+                let at = ids.iter().position(|id| Some(*id) == nav["category"].as_str())?;
+                let next = at.saturating_add_signed(if key == Key::Up { -1 } else { 1 }).min(ids.len() - 1);
+                if next != at {
+                    return Some(Moved::Category(ids[next].to_string()));
                 }
-                self.column = Column::Contents;
-                self.index = 0;
-                Some(Moved::Row(self.row(nav, query)))
             }
-            (Column::Categories, Key::Left) => Some(Moved::Row(None)),
-            (Column::Contents, Key::Left) => {
-                self.column = Column::Categories;
-                Some(Moved::Row(None))
-            }
-            (Column::Contents, Key::Right) => Some(Moved::Row(self.row(nav, query))),
-            (Column::Contents, Key::Up | Key::Down) => {
-                if picks == 0 {
-                    return Some(Moved::Row(None));
+            (Column::Categories, Key::Right) if !picks.is_empty() => (self.column, self.index) = (Column::Contents, 0),
+            (Column::Categories, Key::Right) if places > 0 => (self.column, self.place) = (Column::Places, 0),
+            (Column::Contents, _) if !picks.is_empty() => {
+                let lines = lines(nav);
+                let (line, column) = cell(&lines, picks[self.index.min(last)]);
+                // The row of a line nearest the column the keyboard is in.
+                let nearest = |line: &Vec<usize>| line.iter().enumerate().filter(|(_, r)| picks.contains(r)).min_by_key(|(c, _)| c.abs_diff(column)).map(|(_, r)| *r);
+                let to = match key {
+                    Key::Up => lines[..line].iter().rev().find_map(nearest),
+                    Key::Down => lines[line + 1..].iter().find_map(nearest),
+                    Key::Left => lines[line][..column].iter().rev().copied().find(|r| picks.contains(r)),
+                    Key::Right => lines[line][column + 1..].iter().copied().find(|r| picks.contains(r)),
+                };
+                match (to, key) {
+                    (Some(row), _) => self.index = picks.iter().position(|r| *r == row).unwrap_or(0),
+                    (None, Key::Left) => self.column = Column::Categories,
+                    (None, Key::Right) if places > 0 => (self.column, self.place) = (Column::Places, 0),
+                    _ => {}
                 }
-                let at = self.index.min(picks - 1) as i64;
-                self.index = (at + if key == Key::Up { -1 } else { 1 }).clamp(0, picks as i64 - 1) as usize;
-                Some(Moved::Row(self.row(nav, query)))
             }
+            (Column::Contents, _) => self.column = Column::Categories,
+            (Column::Places, Key::Up | Key::Down) => self.place = self.place.saturating_add_signed(if key == Key::Up { -1 } else { 1 }).min(places.saturating_sub(1)),
+            (Column::Places, Key::Left) => self.column = if picks.is_empty() { Column::Categories } else { Column::Contents },
+            _ => {}
         }
+        Some(self.line(nav, query))
     }
 
     /// Enter in the box.
     pub fn activation(&self, nav: &Value, query: &str) -> Option<Activation> {
         if let Some(row) = self.row(nav, query) {
-            return Some(Activation::Target(rows(nav)[row]["target"].clone()));
+            return Some(Activation::Target(list(nav, "rows")[row]["target"].clone()));
         }
-        if query_of(nav, query) {
-            return None;
+        if let Some(place) = self.place(nav, query) {
+            return Some(Activation::Target(list(nav, "places")[place]["target"].clone()));
         }
-        nav["category"].as_str().filter(|c| !c.is_empty()).map(|c| Activation::Category(c.to_string()))
+        query.trim().is_empty().then_some(Activation::Contents)
     }
 
-    /// Enter on a category without a page: the keyboard goes into its
-    /// contents (their first row).
+    /// Enter on a category: the keyboard goes into its contents (their
+    /// first row).
     pub fn enter_contents(&mut self, nav: &Value) -> bool {
         if selectable(nav).is_empty() {
             return false;
         }
-        *self = Selection { query: String::new(), column: Column::Contents, index: 0 };
+        *self = Selection { column: Column::Contents, ..Default::default() };
         true
     }
 
@@ -191,18 +216,50 @@ impl Selection {
     }
 }
 
-/// Every row of `nav` says whether it is the selected one, every category
-/// whether it has the keyboard's focus (the document binds `selected`).
-pub fn mark(nav: &mut Value, selection: &Selection, query: &str) {
-    let at = selection.row(nav, query);
-    for (i, row) in nav["rows"].as_array_mut().into_iter().flatten().enumerate() {
-        row["selected"] = json!(at == Some(i));
+/// What the document draws of `nav`: `lines` of the rows, each with its
+/// `cells` (an odd last one gets an empty neighbour, so that it keeps half
+/// the width), and which row or place is selected. The rows keep only what
+/// the keyboard and a press need.
+pub fn draw(nav: &mut Value, selection: &Selection, query: &str) {
+    let (row, place) = (selection.row(nav, query), selection.place(nav, query));
+    let (lines, columns) = (lines(nav), nav["columns"].as_u64().unwrap_or(1) as usize);
+    for (i, p) in nav["places"].as_array_mut().into_iter().flatten().enumerate() {
+        p["selected"] = json!(place == Some(i));
     }
+    let mut rows: Vec<Value> = nav["rows"].as_array_mut().map(std::mem::take).unwrap_or_default();
+    let slim: Vec<Value> = rows.iter().map(|r| json!({"id": r["id"], "heading": r["heading"], "target": r["target"]})).collect();
+    for (i, r) in rows.iter_mut().enumerate() {
+        r["selected"] = json!(row == Some(i));
+        r["enter"] = json!(row == Some(i) && !query.trim().is_empty());
+        r["plain"] = json!(!r["app"].is_string());
+        // The muted words at a row's end: an issue's number, a file's folder.
+        let detail = [&r["identifier"], &r["subtitle"]].into_iter().find(|d| d.is_string()).cloned().unwrap_or(Value::Null);
+        r["detail"] = detail;
+    }
+    let mut after_favourites = false;
+    let drawn: Vec<Value> = lines
+        .iter()
+        .map(|line| {
+            let first = &rows[line[0]];
+            let (id, heading) = (first["id"].as_str().unwrap_or_default(), first["heading"].clone());
+            let favourite = id.starts_with("favourite:");
+            let separator = after_favourites && !favourite;
+            after_favourites = favourite;
+            let mut cells: Vec<Value> = line.iter().map(|i| rows[*i].clone()).collect();
+            while cells.len() < columns {
+                cells.push(json!({"id": format!("{id}:empty"), "plain": false}));
+            }
+            json!({"id": format!("line:{id}"), "heading": heading, "separator": separator, "cells": cells})
+        })
+        .collect();
+    nav["empty"] = json!(drawn.is_empty());
+    nav["lines"] = Value::Array(drawn);
+    nav["rows"] = Value::Array(slim);
 }
 
-/// The row with this id (a press on it).
+/// The row or the place with this id (a press on it).
 pub fn row_target(nav: &Value, id: &str) -> Option<Value> {
-    rows(nav).iter().find(|r| r["id"] == id).map(|r| r["target"].clone()).filter(Value::is_object)
+    list(nav, "rows").iter().chain(list(nav, "places")).find(|r| r["id"] == id).map(|r| r["target"].clone()).filter(Value::is_object)
 }
 
 /// The menu's key among a keystroke: arrows without a modifier.
@@ -234,85 +291,124 @@ pub fn settings_modules() -> &'static [uicore_model::StartMenuSetting] {
 mod tests {
     use super::*;
 
-    fn row(id: &str, target: bool) -> Value {
-        json!({"id": id, "title": id, "target": if target { json!({"page": id}) } else { Value::Null }})
+    fn row(id: &str, heading: Option<&str>, target: bool) -> Value {
+        json!({"id": id, "title": id, "heading": heading, "target": if target { json!({"page": id}) } else { Value::Null }})
     }
 
-    /// A team's contents: a folder (opens nothing), two boards, an agent.
-    fn team() -> Value {
-        json!({"category": "team:t1", "categories": [{"id": "home"}, {"id": "chats"}, {"id": "team:t1"}, {"id": "local"}], "rows": [row("folder:f1", false), row("board:b1", true), row("board:b2", true), row("agent:a1", true)]})
+    /// All apps: three favourites, then two groups of two and one.
+    fn all() -> Value {
+        json!({"category": "all", "columns": 2, "categories": [{"id": "all"}, {"id": "games"}, {"id": "internet"}],
+            "places": [row("place:home", None, true), row("place:music", None, true)],
+            "rows": [row("favourite:a", Some("Favourites"), true), row("favourite:b", None, true), row("favourite:c", None, true),
+                row("app:a", Some("Accessories"), true), row("app:b", None, true), row("app:c", Some("Games"), true)]})
     }
 
-    fn results() -> Value {
-        json!({"category": "team:t1", "categories": [{"id": "team:t1"}], "rows": [row("board:b1", true), row("app:firefox", true), row("issue:i1", true)]})
+    /// Exponential: a page, then a team's folder (opens nothing) and board.
+    fn tree() -> Value {
+        json!({"category": "exponential", "columns": 1, "categories": [{"id": "all"}, {"id": "exponential"}], "places": [],
+            "rows": [row("chats", Some("Exponential"), true), row("folder:f1", Some("Acme"), false), row("board:b1", None, true)]})
     }
 
     fn selected(nav: &Value, s: &Selection, q: &str) -> Option<String> {
         let mut nav = nav.clone();
-        mark(&mut nav, s, q);
-        nav["rows"].as_array().unwrap().iter().find(|r| r["selected"] == true).map(|r| r["id"].as_str().unwrap().to_string())
+        draw(&mut nav, s, q);
+        let cells = nav["lines"].as_array().unwrap().iter().flat_map(|l| l["cells"].as_array().unwrap());
+        cells.chain(nav["places"].as_array().unwrap()).find(|r| r["selected"] == true).map(|r| r["id"].as_str().unwrap().to_string())
     }
 
     #[test]
     fn the_menu_opens_in_the_categories_and_arrows_switch_them() {
-        let nav = team();
+        let nav = all();
         let mut s = Selection::default();
         assert_eq!(selected(&nav, &s, ""), None, "no row while the categories have the keyboard");
-        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Category("local".into())));
-        assert_eq!(s.key(&nav, "", Key::Up), Some(Moved::Category("chats".into())));
-        let first = json!({"category": "home", "categories": [{"id": "home"}, {"id": "chats"}], "rows": []});
-        assert_eq!(s.key(&first, "", Key::Up), Some(Moved::Row(None)), "the first stays");
-    }
-
-    #[test]
-    fn right_enters_the_contents_and_left_leaves_them() {
-        let nav = team();
-        let mut s = Selection::default();
-        assert_eq!(s.key(&nav, "", Key::Right), Some(Moved::Row(Some(1))), "the folder opens nothing: the first board");
-        assert_eq!(selected(&nav, &s, "").as_deref(), Some("board:b1"));
-        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Row(Some(2))));
-        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Row(Some(3))));
-        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Row(Some(3))), "the last stays");
-        assert_eq!(s.activation(&nav, ""), Some(Activation::Target(json!({"page": "agent:a1"}))));
-        assert_eq!(s.key(&nav, "", Key::Left), Some(Moved::Row(None)));
-        assert_eq!(s.column(), Column::Categories);
-        assert_eq!(s.activation(&nav, ""), Some(Activation::Category("team:t1".into())), "Enter on the category");
-    }
-
-    #[test]
-    fn enter_on_a_category_without_a_page_goes_into_it() {
-        let nav = team();
-        let mut s = Selection::default();
+        assert_eq!(s.key(&nav, "", Key::Up), Some(Moved::Line(None)), "the first stays");
+        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Category("games".into())));
+        assert_eq!(s.activation(&nav, ""), Some(Activation::Contents), "Enter on the category");
         assert!(s.enter_contents(&nav));
-        assert_eq!(selected(&nav, &s, "").as_deref(), Some("board:b1"));
-        let empty = json!({"category": "drafts", "categories": [], "rows": []});
-        assert!(!Selection::default().enter_contents(&empty));
+        assert_eq!(selected(&nav, &s, "").as_deref(), Some("favourite:a"));
+        assert!(!Selection::default().enter_contents(&json!({"rows": []})));
+    }
+
+    #[test]
+    fn the_arrows_go_over_the_cells_and_the_columns() {
+        let nav = all();
+        let mut s = Selection::default();
+        let mut go = |key, line: Option<usize>, to: Option<&str>| {
+            assert_eq!(s.key(&nav, "", key), Some(Moved::Line(line)), "{key:?}");
+            assert_eq!(selected(&nav, &s, "").as_deref(), to, "{key:?}");
+        };
+        go(Key::Right, Some(0), Some("favourite:a"));
+        go(Key::Right, Some(0), Some("favourite:b"));
+        go(Key::Down, Some(1), Some("favourite:c")); // the line is shorter
+        go(Key::Down, Some(2), Some("app:a"));
+        go(Key::Right, Some(2), Some("app:b"));
+        go(Key::Down, Some(3), Some("app:c"));
+        go(Key::Down, Some(3), Some("app:c")); // the last stays
+        go(Key::Right, None, Some("place:home"));
+        go(Key::Down, None, Some("place:music"));
+        go(Key::Down, None, Some("place:music"));
+        go(Key::Left, Some(3), Some("app:c"));
+        go(Key::Left, None, None);
+        assert_eq!(s.column(), Column::Categories);
+    }
+
+    #[test]
+    fn a_place_opens_and_a_folder_is_skipped() {
+        let mut s = Selection::default();
+        for _ in 0..3 {
+            s.key(&all(), "", Key::Right);
+        }
+        assert_eq!(s.activation(&all(), ""), Some(Activation::Target(json!({"page": "place:home"}))));
+        let nav = tree();
+        let mut s = Selection::default();
+        s.key(&nav, "", Key::Right);
+        assert_eq!(s.key(&nav, "", Key::Down), Some(Moved::Line(Some(2))));
+        assert_eq!(s.activation(&nav, ""), Some(Activation::Target(json!({"page": "board:b1"}))));
+        s.key(&nav, "", Key::Right);
+        assert_eq!(selected(&nav, &s, "").as_deref(), Some("board:b1"), "no places to go to");
     }
 
     #[test]
     fn typing_selects_the_first_result_and_enter_opens_it() {
-        let nav = results();
+        let nav = json!({"category": "all", "columns": 1, "categories": [{"id": "all"}], "places": [row("place:home", None, true)], "rows": [row("app:x", Some("Apps"), true), row("file:y", Some("Files"), true)]});
         let mut s = Selection::default();
-        assert_eq!(selected(&nav, &s, "desk").as_deref(), Some("board:b1"));
-        assert_eq!(s.activation(&nav, "desk"), Some(Activation::Target(json!({"page": "board:b1"}))));
-        assert_eq!(s.key(&nav, "desk", Key::Down), Some(Moved::Row(Some(1))));
-        assert_eq!(s.key(&nav, "desk", Key::Down), Some(Moved::Row(Some(2))));
-        assert_eq!(s.key(&nav, "desk", Key::Down), Some(Moved::Row(Some(2))), "the last stays");
+        assert_eq!(selected(&nav, &s, "desk").as_deref(), Some("app:x"));
+        assert_eq!(s.activation(&nav, "desk"), Some(Activation::Target(json!({"page": "app:x"}))));
+        assert_eq!(s.key(&nav, "desk", Key::Down), Some(Moved::Line(Some(1))));
+        assert_eq!(s.key(&nav, "desk", Key::Down), Some(Moved::Line(Some(1))), "the last stays");
         assert_eq!(s.key(&nav, "desk", Key::Left), None, "the caret's");
-        assert_eq!(selected(&nav, &s, "deskt").as_deref(), Some("board:b1"), "new text: the first again");
+        assert_eq!(selected(&nav, &s, "deskt").as_deref(), Some("app:x"), "new text: the first again");
     }
 
     #[test]
     fn no_result_no_enter() {
-        let nav = json!({"category": "team:t1", "categories": [], "rows": []});
+        let nav = json!({"category": "all", "columns": 1, "categories": [], "places": [], "rows": []});
         assert_eq!(Selection::default().activation(&nav, "zzz"), None);
         assert_eq!(Selection::default().key(&nav, "zzz", Key::Down), None);
     }
 
     #[test]
+    fn the_rows_are_drawn_in_lines_under_their_headings() {
+        let mut nav = all();
+        nav["rows"][3]["app"] = json!("a");
+        nav["rows"][3]["subtitle"] = json!("Tools");
+        draw(&mut nav, &Selection::default(), "");
+        let lines = nav["lines"].as_array().unwrap();
+        let of = |key: &str| lines.iter().map(|l| l[key].clone()).collect::<Vec<_>>();
+        assert_eq!(of("heading"), [json!("Favourites"), Value::Null, json!("Accessories"), json!("Games")]);
+        assert_eq!(of("separator"), [json!(false), json!(false), json!(true), json!(false)], "a hairline under the favourites");
+        assert!(lines.iter().all(|l| l["cells"].as_array().unwrap().len() == 2), "an odd line is filled up");
+        assert_eq!((&lines[2]["cells"][0]["plain"], &lines[2]["cells"][0]["detail"]), (&json!(false), &json!("Tools")));
+        assert_eq!(nav["empty"], false);
+    }
+
+    #[test]
     fn a_press_finds_its_row() {
-        assert_eq!(row_target(&team(), "board:b2"), Some(json!({"page": "board:b2"})));
-        assert_eq!(row_target(&team(), "folder:f1"), None);
+        let mut nav = tree();
+        draw(&mut nav, &Selection::default(), "");
+        assert_eq!(row_target(&nav, "board:b1"), Some(json!({"page": "board:b1"})));
+        assert_eq!(row_target(&nav, "folder:f1"), None);
+        assert_eq!(row_target(&all(), "place:music"), Some(json!({"page": "place:music"})));
     }
 
     #[test]

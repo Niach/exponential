@@ -2669,6 +2669,24 @@
         "sha256": "31ad66eb4928624168ceabec55e6f1ad3f397a2d7fb0fd54281204ba28dd35a1"
       }
     },
+    "ede-desktop-icons": {
+      "ede": {
+        "file": "shots/ede-desktop-icons/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 11836,
+        "sha256": "85feb108524f94bd22e1f230ef286f0ed8bfc06ff67e22f17a603e166a4f757e"
+      }
+    },
+    "ede-desktop-menu": {
+      "ede": {
+        "file": "shots/ede-desktop-menu/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 10034,
+        "sha256": "86974a8b30f4508e59436ed4add8dbc9dd2dea52b4c1b5744de4801d5e4583ad"
+      }
+    },
     "ede-expo": {
       "ede": {
         "file": "shots/ede-expo/ede.webp",
@@ -2809,8 +2827,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19386,
-        "sha256": "7551cea0040630e2db87c3eace8ab3806d5f1d419da34fd6d23f197eeeaa0d93"
+        "bytes": 24976,
+        "sha256": "4d6ca4acec96ef481dfd5655f01dd07246493df59ba35997e3ead7574755eff6"
       }
     },
     "ede-scale": {

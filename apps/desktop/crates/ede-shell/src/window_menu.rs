@@ -76,7 +76,7 @@ pub fn pick(value: &str, menu: &WindowMenu) -> Option<Pick> {
 /// (`{value}`) to an Event's context, never to a function's args, so a
 /// Menu's `on.select` is `Event("<host function>", {…})` and the shell runs
 /// that function with the picked value under the arg it reads.
-pub const MENU_PICKS: [(&str, &str); 12] = [("ede_clipboard", "value"), ("ede_designer", "value"), ("ede_widgets", "value"), ("ede_voice", "item"), ("ede_cu", "action"), ("ede_sessions", "menu"), ("ede_window_menu", "value"), ("ede_keyboard_layout", "value"), ("ede_panel_menu", "value"), ("ede_taskbar_menu", "value"), ("ede_tray_menu", "id"), ("ede_power", "action")];
+pub const MENU_PICKS: [(&str, &str); 14] = [("ede_app_menu", "value"), ("ede_desktop_menu", "value"), ("ede_clipboard", "value"), ("ede_designer", "value"), ("ede_widgets", "value"), ("ede_voice", "item"), ("ede_cu", "action"), ("ede_sessions", "menu"), ("ede_window_menu", "value"), ("ede_keyboard_layout", "value"), ("ede_panel_menu", "value"), ("ede_taskbar_menu", "value"), ("ede_tray_menu", "id"), ("ede_power", "action")];
 
 /// The host function's args for Menu pick `name` with event `context`
 /// (the Menu's own context plus the payload's `value`); `None` = not a
@@ -201,6 +201,10 @@ mod tests {
         let cases = [
             ("window-menu", "root", json!({}), "item", json!("maximize"), "ede_window_menu", json!({"value": "maximize"})),
             ("window-menu", "root", json!({}), "checkbox", json!("above"), "ede_window_menu", json!({"value": "above"})),
+            ("desktop-menu", "root", json!({}), "item", json!("template:Budget.ods"), "ede_desktop_menu", json!({"value": "template:Budget.ods"})),
+            ("start-menu", "row_app_menu", json!({"app": "firefox"}), "item", json!("desktop"), "ede_app_menu", json!({"app": "firefox", "value": "desktop"})),
+            ("taskbar", "applet_sound_menu", json!({}), "checkbox", json!("mute"), "ede_panel_menu", json!({"value": "mute"})),
+            ("taskbar", "applet_network_menu", json!({}), "item", json!("page:network"), "ede_panel_menu", json!({"value": "page:network"})),
             ("taskbar", "applet_keyboard", json!({}), "checkbox", json!("1"), "ede_keyboard_layout", json!({"value": "1"})),
             ("taskbar", "start_menu", json!({}), "item", json!("history"), "ede_panel_menu", json!({"value": "history"})),
             ("taskbar", "session", json!({}), "item", json!("datetime"), "ede_panel_menu", json!({"value": "datetime"})),
@@ -233,7 +237,7 @@ mod tests {
                 .iter()
                 .filter_map(|e| match e {
                     OutEvent::Action { name, context, .. } => menu_pick_args(name, context).map(|args| (name.clone(), args)),
-                    // The window menu's close (`change`) says `dismiss` on its own.
+                    // The window and desktop menus' close (`change`) says `dismiss` on its own.
                     OutEvent::FunctionCall { name, args, .. } if name == function && args["value"] != "dismiss" => Some((name.clone(), args.clone())),
                     _ => None,
                 })

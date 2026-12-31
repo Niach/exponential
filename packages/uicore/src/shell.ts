@@ -583,12 +583,12 @@ export interface StartMenuCategory {
 
 /** Mint's main groups in its order; `match` = the freedesktop categories that put an app there. */
 export const START_MENU_GROUPS: ReadonlyArray<{ id: string; label: string; match: ReadonlyArray<string> }> = [
-  { id: `all`, label: `All applications`, match: [] },
+  { id: `all`, label: `All apps`, match: [] },
   { id: `favourites`, label: `Favourites`, match: [] },
-  { id: `exponential`, label: `Exponential`, match: [] },
   { id: `accessories`, label: `Accessories`, match: [`Utility`] },
   { id: `administration`, label: `Administration`, match: [`System`, `Settings`] },
   { id: `education`, label: `Education`, match: [`Education`] },
+  { id: `exponential`, label: `Exponential`, match: [] },
   { id: `games`, label: `Games`, match: [`Game`] },
   { id: `graphics`, label: `Graphics`, match: [`Graphics`] },
   { id: `internet`, label: `Internet`, match: [`Network`] },
@@ -772,14 +772,18 @@ export interface StartMenuSetting {
   keywords: string
 }
 
+/** #AOS-50: one of the person's files the search can open (the shell indexes them). */
+export interface StartMenuFile {
+  uri: string
+  title: string
+  folder: string
+  icon: string
+}
+
 export interface StartMenuNavCategory {
   id: string
-  kind: string
   title: string
   icon: string
-  image: string | null
-  count: number
-  tone: string | null
   separator: boolean
   selected: boolean
 }
@@ -802,7 +806,7 @@ export interface StartMenuRow {
 export interface StartMenuNav {
   category: string
   categories: StartMenuNavCategory[]
-  assistant: boolean
+  columns: 1 | 2
   rows: StartMenuRow[]
 }
 
@@ -821,12 +825,14 @@ export const START_MENU_GROUP_ICONS: Readonly<Record<string, string>> = {
   programming: `code`,
   science: `flask-conical`,
   "sound-video": `music`,
+  settings: `settings`,
   other: `nav-apps`,
 }
 
 export const START_MENU_PLACES_LIMIT = 8
 export const START_MENU_SETTINGS_LIMIT = 4
 export const START_MENU_APPS_LIMIT = 8
+export const START_MENU_FILES_LIMIT = 6
 
 const row = (r: Partial<StartMenuRow> & Pick<StartMenuRow, `id` | `kind` | `title` | `icon`>): StartMenuRow => ({
   subtitle: null,
@@ -875,7 +881,7 @@ const itemRow = (item: StartMenuItem): StartMenuRow =>
   })
 
 const appRow = (app: StartMenuEntry): StartMenuRow =>
-  row({ id: `app:${app.id}`, kind: `app`, title: app.name, subtitle: app.comment, icon: `nav-apps`, target: { app: app.id } })
+  row({ id: `app:${app.id}`, kind: `app`, title: app.name, icon: `nav-apps`, target: { app: app.id } })
 
 const localRow = (r: StartMenuLocalRow, depth: number): StartMenuRow =>
   row({
@@ -887,10 +893,24 @@ const localRow = (r: StartMenuLocalRow, depth: number): StartMenuRow =>
     target: { local: r.desktopId, board: r.kind === `board` ? r.id : null },
   })
 
+const nodeRow = (node: StartMenuNode): StartMenuRow =>
+  row({ id: node.id, kind: node.kind, title: node.title, icon: node.icon, image: node.image ?? null, count: node.count ?? 0, tone: node.tone ?? null, target: { page: node.key } })
+
+const settingRow = (s: StartMenuSetting): StartMenuRow => row({ id: `settings:${s.id}`, kind: `settings`, title: s.title, icon: s.icon, target: { settings: s.id } })
+
 const headed = (rows: StartMenuRow[], heading: string): StartMenuRow[] =>
   rows.map((r, i) => (i === 0 ? { ...r, heading } : r))
 
 /** #EDE-258: the start menu as navigation: the sidebar tree's roots, Local, the app groups; a query = Places, Settings, Apps, Issues. */
+/** #AOS-50: Exponential's own category: its apps, the tree's pages, then what has no page (Devices, each team) and Local under their names. */
+function exponentialRows(tree: StartMenuNode[], local: StartMenuLocalRow[], apps: StartMenuEntry[]): StartMenuRow[] {
+  return [
+    ...headed([...apps.map(appRow), ...tree.filter((n) => n.key).map(nodeRow)], `Exponential`),
+    ...tree.filter((n) => !n.key).flatMap((n) => headed(n.items.map(itemRow), n.title)),
+    ...headed(local.filter((r) => r.kind !== `local`).map((r) => localRow(r, Math.max(0, r.depth - 1))), `Local`),
+  ]
+}
+
 export function startMenuNav(
   state: ShellState,
   tree: StartMenuNode[],
@@ -898,67 +918,60 @@ export function startMenuNav(
   apps: StartMenuApp[],
   favourites: string[],
   settings: StartMenuSetting[],
+  files: StartMenuFile[],
   issues: StartMenuIssue[]
 ): StartMenuNav {
-  const categories: StartMenuNavCategory[] = tree.map((node) => ({
-    id: node.id,
-    kind: node.kind,
-    title: node.title,
-    icon: node.icon,
-    image: node.image ?? null,
-    count: node.count ?? 0,
-    tone: node.tone ?? null,
-    separator: false,
-    selected: false,
-  }))
-  const localTitle = `Local`
-  if (local.length > 0) {
-    categories.push({ id: `local`, kind: `local`, title: localTitle, icon: `computer`, image: null, count: 0, tone: null, separator: false, selected: false })
+  const inGroup = (category: string) => startMenuApps({ ...state, startMenu: { ...state.startMenu, query: ``, category } }, apps, favourites)
+  const filled = new Set(startMenuCategories(apps, favourites).map((g) => g.id))
+  if (tree.length > 0 || local.length > 0) filled.add(`exponential`)
+  const groups = START_MENU_GROUPS.filter((g) => g.id !== `favourites` && filled.has(g.id)).map((g) => ({ id: g.id, label: g.label }))
+  if (settings.length > 0) {
+    const at = groups.findIndex((g) => g.id === `sound-video` || g.id === `other`)
+    groups.splice(at < 0 ? groups.length : at, 0, { id: `settings`, label: `Settings` })
   }
-  const firstApp = categories.length
-  for (const group of startMenuCategories(apps, favourites)) {
-    categories.push({ id: group.id, kind: `apps`, title: group.label, icon: START_MENU_GROUP_ICONS[group.id] ?? `nav-apps`, image: null, count: 0, tone: null, separator: false, selected: false })
-  }
-  const firstPlace = categories.findIndex((c) => c.kind === `team` || c.kind === `local`)
-  if (firstPlace >= 0) categories[firstPlace].separator = true
-  if (firstApp < categories.length) categories[firstApp].separator = true
-
-  const wanted = state.startMenu.category
-  const category = categories.some((c) => c.id === wanted)
-    ? wanted
-    : (categories.find((c) => c.kind === `team`)?.id ?? (local.length > 0 ? `local` : (tree[0]?.id ?? `all`)))
-  for (const c of categories) c.selected = c.id === category
-  const current = categories.find((c) => c.id === category)
-
   const query = state.startMenu.query.trim().toLowerCase()
+  const category = groups.some((g) => g.id === state.startMenu.category) ? state.startMenu.category : `all`
+  const categories = groups.map((g, i) => ({
+    id: g.id,
+    title: g.label,
+    icon: START_MENU_GROUP_ICONS[g.id] ?? `nav-apps`,
+    separator: i === 1,
+    selected: query.length === 0 && g.id === category,
+  }))
+
   if (query.length === 0) {
-    let rows: StartMenuRow[] = []
-    if (current?.kind === `local`) rows = local.filter((r) => r.kind !== `local`).map((r) => localRow(r, Math.max(0, r.depth - 1)))
-    else if (current?.kind === `apps`) rows = startMenuApps({ ...state, startMenu: { ...state.startMenu, category } }, apps, favourites).map(appRow)
-    else if (current && current.kind !== `assistant`) rows = (tree.find((n) => n.id === category)?.items ?? []).map(itemRow)
-    return { category, categories, assistant: current?.kind === `assistant`, rows }
+    if (category === `exponential`) return { category, categories, columns: 1, rows: exponentialRows(tree, local, inGroup(category)) }
+    if (category === `settings`) return { category, categories, columns: 1, rows: headed(settings.map(settingRow), `Settings`) }
+    if (category !== `all`) return { category, categories, columns: 1, rows: headed(inGroup(category).map(appRow), groups.find((g) => g.id === category)!.label) }
+    const all = inGroup(`all`)
+    const rows = headed(inGroup(`favourites`).map((a) => ({ ...appRow(a), id: `favourite:${a.id}` })), `Favourites`)
+    for (const g of groups) rows.push(...headed(all.filter((a) => a.category === g.id).map(appRow), g.label))
+    return { category, categories, columns: 2, rows }
   }
 
-  const places: StartMenuRow[] = []
+  const places: { row: StartMenuRow; extra: string }[] = []
   const seen = new Set<string>()
-  const add = (r: StartMenuRow) => {
+  const add = (r: StartMenuRow, extra = ``) => {
     if (seen.has(r.id)) return
     seen.add(r.id)
-    places.push({ ...r, depth: 0 })
+    places.push({ row: { ...r, depth: 0 }, extra })
   }
   for (const node of tree) {
-    if (node.key) {
-      add(row({ id: node.id, kind: node.kind, title: node.title, icon: node.icon, image: node.image ?? null, count: node.count ?? 0, tone: node.tone ?? null, target: { page: node.key } }))
-    }
-    for (const item of node.items) if (item.key) add({ ...itemRow(item), subtitle: node.title })
+    if (node.key) add(nodeRow(node))
+    for (const item of node.items) if (item.key) add({ ...itemRow(item), subtitle: node.title }, node.key ? `` : node.title)
   }
-  for (const r of local) if (r.kind !== `local`) add({ ...localRow(r, 0), subtitle: localTitle })
+  for (const r of local) if (r.kind !== `local`) add({ ...localRow(r, 0), subtitle: `Local` })
 
-  const placeRows = ranked(places, (r) => titleRank(r.title, query)).slice(0, START_MENU_PLACES_LIMIT)
+  const appRows = startMenuApps(state, apps, favourites).slice(0, START_MENU_APPS_LIMIT).map(appRow)
   const settingRows = ranked(settings, (s) => titleRank(s.title, query, s.keywords))
     .slice(0, START_MENU_SETTINGS_LIMIT)
-    .map((s) => row({ id: `settings:${s.id}`, kind: `settings`, title: s.title, icon: s.icon, target: { settings: s.id } }))
-  const appRows = startMenuApps(state, apps, favourites).slice(0, START_MENU_APPS_LIMIT).map(appRow)
+    .map(settingRow)
+  const fileRows = ranked(files, (f) => titleRank(f.title, query))
+    .slice(0, START_MENU_FILES_LIMIT)
+    .map((f) => row({ id: `file:${f.uri}`, kind: `file`, title: f.title, subtitle: f.folder, icon: f.icon, target: { file: f.uri } }))
+  const placeRows = ranked(places, (p) => titleRank(p.row.title, query, p.extra))
+    .slice(0, START_MENU_PLACES_LIMIT)
+    .map((p) => p.row)
   const issueRows = startMenuIssues(state, issues).map((i) =>
     row({
       id: `issue:${i.id}`,
@@ -973,8 +986,8 @@ export function startMenuNav(
   return {
     category,
     categories,
-    assistant: false,
-    rows: [...headed(placeRows, `Places`), ...headed(settingRows, `Settings`), ...headed(appRows, `Apps`), ...headed(issueRows, `Issues`)],
+    columns: 1,
+    rows: [...headed(appRows, `Apps`), ...headed(settingRows, `Settings`), ...headed(fileRows, `Files`), ...headed([...placeRows, ...issueRows], `Exponential`)],
   }
 }
 

@@ -227,3 +227,163 @@ fn keyboard_layouts_are_listed_and_set() {
     }
     assert!(shell.set_keyboard_layout(5).is_err(), "no such layout");
 }
+
+fn right_click(h: &Harness, (x, y): (i32, i32)) {
+    h.with(move |ede| {
+        ede.person_pointer_motion_to((x as f64, y as f64).into(), 0);
+        ede.person_pointer_button(BTN_RIGHT, ButtonState::Pressed, 1);
+        ede.person_pointer_button(BTN_RIGHT, ButtonState::Released, 2);
+    });
+}
+
+/// The events of `kind` the shell heard until none comes for a moment.
+fn heard(shell: &mut ede_protocol::Client, kind: &str) -> Vec<serde_json::Value> {
+    shell.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let mut data = Vec::new();
+    while let Ok(e) = shell.next_event() {
+        if e.kind == kind {
+            data.push(e.data);
+        }
+    }
+    data
+}
+
+/// #AOS-34: a right click on the bare desktop (the shell's background)
+/// asks for its menu at the pointer, and the background never hears the
+/// button; on a window or a desktop widget it is theirs.
+#[test]
+fn a_right_click_on_the_bare_desktop_asks_for_its_menu() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let h = harness(Config::default());
+    let mut ipc = shell(&h);
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    right_click(&h, (20, 20));
+    assert_eq!(heard(&mut ipc, events::DESKTOP_MENU), [serde_json::json!({"x": 20, "y": 20})], "a display without a background");
+
+    let mut desk = Session::connect(h.connect());
+    desk.pointer();
+    let ground = desk.keyboard_layer("exponential-shell:ground", Layer::Background, (800, 600), KeyboardInteractivity::None);
+    desk.draw_layer(&ground, BLUE);
+    right_click(&h, (40, 50));
+    assert_eq!(heard(&mut ipc, events::DESKTOP_MENU), [serde_json::json!({"x": 40, "y": 50})]);
+    desk.roundtrip();
+    assert!(desk.state.buttons.is_empty(), "the background heard no button");
+
+    // A desktop widget (a layer on the bottom, in the middle) keeps its own.
+    let widget = desk.keyboard_layer("exponential-shell:widget", Layer::Bottom, (200, 100), KeyboardInteractivity::None);
+    desk.draw_layer(&widget, RED);
+    right_click(&h, (400, 300));
+    assert!(heard(&mut ipc, events::DESKTOP_MENU).is_empty(), "a widget's right click is the widget's");
+    wait_for(&mut desk, |c| !c.state.buttons.is_empty());
+
+    let mut app = Session::connect(h.connect());
+    app.pointer();
+    let t = app.toplevel("notes");
+    app.draw(&t, 300, 200, RED);
+    wait_for(&mut app, |c| !c.state.toplevels.is_empty());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while h.with(|ede| ede.desk.space.elements().count()) < 1 {
+        assert!(Instant::now() < deadline, "the window maps");
+        app.roundtrip();
+    }
+    let at = h.with(|ede| {
+        let w = ede.desk.space.elements().last().unwrap().clone();
+        ede.desk.space.element_geometry(&w).unwrap().loc
+    });
+    right_click(&h, (at.x + 20, at.y + 20));
+    assert!(heard(&mut ipc, events::DESKTOP_MENU).is_empty(), "a window's right click is the window's");
+    wait_for(&mut app, |c| !c.state.buttons.is_empty());
+}
+
+/// #AOS-34: the menu's overlay opens on the display its point is on.
+#[test]
+fn the_desktop_menu_opens_on_the_display_of_the_click() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600), (800, 600)]);
+    let mut ipc = shell(&h);
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    for x in [900, 100] {
+        right_click(&h, (x, 100));
+        assert_eq!(heard(&mut ipc, events::DESKTOP_MENU).len(), 1);
+        let mut desk = Session::connect(h.connect());
+        let menu = desk.keyboard_layer("exponential-shell:desktop-menu", Layer::Overlay, (1, 1), KeyboardInteractivity::None);
+        desk.draw_layer(&menu, RED);
+        let on = h.with(|ede| {
+            let outputs: Vec<_> = ede.desk.space.outputs().cloned().collect();
+            outputs.iter().find(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| l.namespace() == "exponential-shell:desktop-menu")).map(|o| ede.desk.space.output_geometry(o).unwrap().loc.x)
+        });
+        assert_eq!(on, Some(if x > 800 { 800 } else { 0 }));
+    }
+}
+
+/// #AOS-64: a menu open in a window of the shell's (System Settings) is
+/// dismissed by a press on the bare desktop; a press in that window is its
+/// own, and another app's menu is not the shell's.
+#[test]
+fn a_press_on_the_desktop_dismisses_a_menu_of_the_shells_window() {
+    let h = harness(Config::default());
+    let mut ipc = shell(&h);
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    app.pointer();
+    let t = app.toplevel("settings");
+    app.draw(&t, 300, 200, BLUE);
+    wait_for(&mut app, |c| c.state.keyboard_focus.is_some());
+    let at = h.with(|ede| {
+        let w = ede.desk.space.elements().last().unwrap().clone();
+        ede.desk.space.element_geometry(&w).unwrap().loc
+    });
+    let _menu = app.window_popup(&t, (100, 100), (60, 40), false, RED);
+    let press = |x: i32, y: i32| {
+        h.with(move |ede| {
+            ede.person_pointer_motion_to((x as f64, y as f64).into(), 0);
+            ede.person_pointer_button(0x110, ButtonState::Pressed, 1);
+            ede.person_pointer_button(0x110, ButtonState::Released, 2);
+        });
+    };
+    press(5, 5);
+    assert!(heard(&mut ipc, events::HOTKEY).is_empty(), "another app's menu");
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    press(at.x + 10, at.y + 10);
+    assert!(heard(&mut ipc, events::HOTKEY).is_empty(), "a press in the window itself");
+    press(5, 5);
+    assert_eq!(heard(&mut ipc, events::HOTKEY).iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["popups.dismiss"]);
+}
+
+/// #AOS-26: a menu over the desktop's icons gives the keyboard back to the
+/// icons as it closes, and one over a window to the window.
+#[test]
+fn a_menu_over_the_desktops_icons_gives_the_keyboard_back_to_them() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let h = harness(Config::default());
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let t = app.toplevel("notes");
+    app.draw(&t, 300, 200, RED);
+    wait_for(&mut app, |c| c.state.keyboard_focus.is_some());
+
+    let mut desk = Session::connect(h.connect());
+    desk.pointer();
+    desk.keyboard();
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let icons = desk.keyboard_layer(ede_protocol::DESKTOP_ICONS_NAMESPACE, Layer::Bottom, (800, 600), KeyboardInteractivity::OnDemand);
+    desk.draw_layer(&icons, BLUE);
+    let spot = desk.keyboard_layer("exponential-shell:desktop-menu", Layer::Overlay, (1, 1), KeyboardInteractivity::None);
+    desk.draw_layer(&spot, RED);
+    let menu_closes = |desk: &mut Session| {
+        let menu = desk.layer_popup(&spot, (60, 40), true, RED);
+        wait_for(desk, |c| c.state.keyboard_focus.as_ref() == Some(&menu.surface));
+        menu.popup.destroy();
+        menu.xdg_surface.destroy();
+        menu.surface.destroy();
+    };
+
+    menu_closes(&mut desk);
+    wait_for(&mut app, |c| c.state.keyboard_focus.as_ref() == Some(&t.surface));
+
+    right_click(&h, (5, 5));
+    wait_for(&mut desk, |c| c.state.keyboard_focus.as_ref() == Some(&icons.surface));
+    menu_closes(&mut desk);
+    wait_for(&mut desk, |c| c.state.keyboard_focus.as_ref() == Some(&icons.surface));
+}

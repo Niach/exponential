@@ -115,6 +115,17 @@ impl Widgets {
     }
 
     /// The live view of a painted surface.
+    /// Where the desktop's widgets stand on a display `width` wide.
+    pub fn desktop_rects(&self, width: f32) -> Vec<(f32, f32, f32, f32)> {
+        let sizes: Vec<String> = self.desktop.iter().map(|(_, _, size)| size.clone()).collect();
+        (0..sizes.len())
+            .map(|n| {
+                let (size, top, right) = engine::widget_slot(n, &sizes);
+                (width - (right + size.width) as f32, top as f32, size.width as f32, size.height as f32)
+            })
+            .collect()
+    }
+
     fn view(&self, surface: &str, cx: &App) -> Option<Entity<SurfaceView>> {
         let ctx = self.painted.get(surface)?.ctx.upgrade()?;
         let live = ctx.surfaces.borrow().live(surface).to_string();

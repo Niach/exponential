@@ -3503,6 +3503,7 @@ dependencies = [
  "image",
  "libc",
  "libloading",
+ "md-5",
  "png 0.17.16",
  "reqwest",
  "resvg 0.45.1",

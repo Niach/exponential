@@ -856,12 +856,12 @@ pub struct StartMenuCategory {
 /// Mint's main groups in its order; the third field = the freedesktop
 /// categories that put an app there.
 pub const START_MENU_GROUPS: &[(&str, &str, &[&str])] = &[
-    ("all", "All applications", &[]),
+    ("all", "All apps", &[]),
     ("favourites", "Favourites", &[]),
-    ("exponential", "Exponential", &[]),
     ("accessories", "Accessories", &["Utility"]),
     ("administration", "Administration", &["System", "Settings"]),
     ("education", "Education", &["Education"]),
+    ("exponential", "Exponential", &[]),
     ("games", "Games", &["Game"]),
     ("graphics", "Graphics", &["Graphics"]),
     ("internet", "Internet", &["Network"]),
@@ -1079,16 +1079,21 @@ pub struct StartMenuSetting {
     pub keywords: String,
 }
 
+/// #AOS-50: one of the person's files the search can open (the shell
+/// indexes them, the recent ones first).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartMenuFile {
+    pub uri: String,
+    pub title: String,
+    pub folder: String,
+    pub icon: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct StartMenuNavCategory {
     pub id: String,
-    pub kind: String,
     pub title: String,
     pub icon: String,
-    pub image: Option<String>,
-    pub count: u32,
-    pub tone: Option<String>,
     pub separator: bool,
     pub selected: bool,
 }
@@ -1107,7 +1112,7 @@ pub struct StartMenuRow {
     pub tone: Option<String>,
     pub identifier: Option<String>,
     pub heading: Option<String>,
-    /// `{page}`, `{app}`, `{settings}`, `{issue, source, sourceId}`,
+    /// `{page}`, `{app}`, `{settings}`, `{file}`, `{issue, source, sourceId}`,
     /// `{local, board}`, or null (a folder).
     pub target: Value,
 }
@@ -1117,7 +1122,8 @@ pub struct StartMenuRow {
 pub struct StartMenuNav {
     pub category: String,
     pub categories: Vec<StartMenuNavCategory>,
-    pub assistant: bool,
+    /// 2 on All apps, else 1.
+    pub columns: u8,
     pub rows: Vec<StartMenuRow>,
 }
 
@@ -1137,6 +1143,7 @@ pub fn start_menu_group_icon(group: &str) -> &'static str {
         "programming" => "code",
         "science" => "flask-conical",
         "sound-video" => "music",
+        "settings" => "settings",
         _ => "nav-apps",
     }
 }
@@ -1144,6 +1151,7 @@ pub fn start_menu_group_icon(group: &str) -> &'static str {
 pub const START_MENU_PLACES_LIMIT: usize = 8;
 pub const START_MENU_SETTINGS_LIMIT: usize = 4;
 pub const START_MENU_APPS_LIMIT: usize = 8;
+pub const START_MENU_FILES_LIMIT: usize = 6;
 
 impl StartMenuRow {
     fn new(id: impl Into<String>, kind: impl Into<String>, title: impl Into<String>, icon: impl Into<String>) -> Self {
@@ -1201,7 +1209,6 @@ fn item_row(item: &StartMenuItem) -> StartMenuRow {
 
 fn app_row(app: &StartMenuEntry) -> StartMenuRow {
     StartMenuRow {
-        subtitle: Some(app.comment.clone()),
         target: serde_json::json!({ "app": app.id }),
         ..StartMenuRow::new(format!("app:{}", app.id), "app", &app.name, "nav-apps")
     }
@@ -1221,6 +1228,20 @@ fn local_row(r: &StartMenuLocalRow, depth: u8) -> StartMenuRow {
     }
 }
 
+fn node_row(node: &StartMenuNode, key: &str) -> StartMenuRow {
+    StartMenuRow {
+        image: node.image.clone(),
+        count: node.count,
+        tone: node.tone.clone(),
+        target: serde_json::json!({ "page": key }),
+        ..StartMenuRow::new(&node.id, &node.kind, &node.title, &node.icon)
+    }
+}
+
+fn setting_row(s: &StartMenuSetting) -> StartMenuRow {
+    StartMenuRow { target: serde_json::json!({ "settings": s.id }), ..StartMenuRow::new(format!("settings:{}", s.id), "settings", &s.title, &s.icon) }
+}
+
 fn headed(mut rows: Vec<StartMenuRow>, heading: &str) -> Vec<StartMenuRow> {
     if let Some(first) = rows.first_mut() {
         first.heading = Some(heading.to_string());
@@ -1228,8 +1249,21 @@ fn headed(mut rows: Vec<StartMenuRow>, heading: &str) -> Vec<StartMenuRow> {
     rows
 }
 
-/// #EDE-258: the start menu as navigation: the sidebar tree's roots, Local,
-/// the app groups; a query = Places, Settings, Apps, Issues.
+/// #AOS-50: Exponential's own category: its apps and the tree's pages, then
+/// what has no page (Devices, each team) and Local under their names.
+fn exponential_rows(tree: &[StartMenuNode], local: &[StartMenuLocalRow], apps: &[StartMenuEntry]) -> Vec<StartMenuRow> {
+    let pages = tree.iter().filter_map(|n| n.key.as_ref().map(|key| node_row(n, key)));
+    let mut rows = headed(apps.iter().map(app_row).chain(pages).collect(), "Exponential");
+    for node in tree.iter().filter(|n| n.key.is_none()) {
+        rows.extend(headed(node.items.iter().map(item_row).collect(), &node.title));
+    }
+    rows.extend(headed(local.iter().filter(|r| r.kind != "local").map(|r| local_row(r, r.depth.saturating_sub(1))).collect(), "Local"));
+    rows
+}
+
+/// #AOS-50, #EDE-258: the start menu: the computer's apps by group,
+/// Exponential one of them; a query = Apps, Settings, Files, Exponential.
+#[allow(clippy::too_many_arguments)]
 pub fn start_menu_nav(
     state: &ShellState,
     tree: &[StartMenuNode],
@@ -1237,123 +1271,103 @@ pub fn start_menu_nav(
     apps: &[StartMenuApp],
     favourites: &[String],
     settings: &[StartMenuSetting],
+    files: &[StartMenuFile],
     issues: &[StartMenuIssue],
 ) -> StartMenuNav {
-    let category_of = |id: &str, kind: &str, title: &str, icon: &str| StartMenuNavCategory {
-        id: id.into(),
-        kind: kind.into(),
-        title: title.into(),
-        icon: icon.into(),
-        image: None,
-        count: 0,
-        tone: None,
-        separator: false,
-        selected: false,
+    let in_group = |category: &str| {
+        let mut scoped = state.clone();
+        scoped.start_menu.query.clear();
+        scoped.start_menu.category = category.into();
+        start_menu_apps(&scoped, apps, favourites)
     };
-    let mut categories: Vec<StartMenuNavCategory> = tree
+    let filled = start_menu_categories(apps, favourites);
+    let mut groups: Vec<(&str, &str)> = START_MENU_GROUPS
         .iter()
-        .map(|node| StartMenuNavCategory {
-            image: node.image.clone(),
-            count: node.count,
-            tone: node.tone.clone(),
-            ..category_of(&node.id, &node.kind, &node.title, &node.icon)
+        .filter(|(id, ..)| *id != "favourites" && (filled.iter().any(|g| g.id == *id) || (*id == "exponential" && !(tree.is_empty() && local.is_empty()))))
+        .map(|(id, label, _)| (*id, *label))
+        .collect();
+    if !settings.is_empty() {
+        let at = groups.iter().position(|(id, _)| matches!(*id, "sound-video" | "other")).unwrap_or(groups.len());
+        groups.insert(at, ("settings", "Settings"));
+    }
+    let query = state.start_menu.query.trim().to_lowercase();
+    let (category, label) = groups.iter().find(|(id, _)| *id == state.start_menu.category).copied().unwrap_or(("all", ""));
+    let categories: Vec<StartMenuNavCategory> = groups
+        .iter()
+        .enumerate()
+        .map(|(i, (id, label))| StartMenuNavCategory {
+            id: id.to_string(),
+            title: label.to_string(),
+            icon: start_menu_group_icon(id).into(),
+            separator: i == 1,
+            selected: query.is_empty() && *id == category,
         })
         .collect();
-    let local_title = "Local";
-    if !local.is_empty() {
-        categories.push(category_of("local", "local", local_title, "computer"));
-    }
-    let first_app = categories.len();
-    for group in start_menu_categories(apps, favourites) {
-        categories.push(category_of(&group.id, "apps", &group.label, start_menu_group_icon(&group.id)));
-    }
-    if let Some(first) = categories.iter_mut().find(|c| c.kind == "team" || c.kind == "local") {
-        first.separator = true;
-    }
-    if let Some(first) = categories.get_mut(first_app) {
-        first.separator = true;
-    }
+    let nav = |columns: u8, rows: Vec<StartMenuRow>| StartMenuNav { category: category.into(), categories, columns, rows };
 
-    let wanted = &state.start_menu.category;
-    let category = if categories.iter().any(|c| &c.id == wanted) {
-        wanted.clone()
-    } else if let Some(team) = categories.iter().find(|c| c.kind == "team") {
-        team.id.clone()
-    } else if !local.is_empty() {
-        "local".into()
-    } else {
-        tree.first().map_or_else(|| "all".into(), |node| node.id.clone())
-    };
-    for c in &mut categories {
-        c.selected = c.id == category;
-    }
-    let kind = categories.iter().find(|c| c.id == category).map(|c| c.kind.clone());
-
-    let query = state.start_menu.query.trim().to_lowercase();
     if query.is_empty() {
-        let rows = match kind.as_deref() {
-            Some("local") => local.iter().filter(|r| r.kind != "local").map(|r| local_row(r, r.depth.saturating_sub(1))).collect(),
-            Some("apps") => {
-                let mut scoped = state.clone();
-                scoped.start_menu.category = category.clone();
-                start_menu_apps(&scoped, apps, favourites).iter().map(app_row).collect()
+        return match category {
+            "exponential" => nav(1, exponential_rows(tree, local, &in_group(category))),
+            "settings" => nav(1, headed(settings.iter().map(setting_row).collect(), "Settings")),
+            "all" => {
+                let all = in_group("all");
+                let favourite = |a: &StartMenuEntry| StartMenuRow { id: format!("favourite:{}", a.id), ..app_row(a) };
+                let mut rows = headed(in_group("favourites").iter().map(favourite).collect(), "Favourites");
+                for (id, label) in &groups {
+                    rows.extend(headed(all.iter().filter(|a| a.category == *id).map(app_row).collect(), label));
+                }
+                nav(2, rows)
             }
-            Some("assistant") | None => Vec::new(),
-            Some(_) => tree.iter().find(|n| n.id == category).map(|n| n.items.iter().map(item_row).collect()).unwrap_or_default(),
+            _ => nav(1, headed(in_group(category).iter().map(app_row).collect(), label)),
         };
-        return StartMenuNav { category, categories, assistant: kind.as_deref() == Some("assistant"), rows };
     }
 
-    let mut places: Vec<StartMenuRow> = Vec::new();
+    // Each place with the extra words it is found by.
+    let mut places: Vec<(StartMenuRow, &str)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut add = |mut row: StartMenuRow| {
+    let mut add = |mut row: StartMenuRow, extra| {
         if seen.insert(row.id.clone()) {
             row.depth = 0;
-            places.push(row);
+            places.push((row, extra));
         }
     };
     for node in tree {
         if let Some(key) = &node.key {
-            add(StartMenuRow {
-                image: node.image.clone(),
-                count: node.count,
-                tone: node.tone.clone(),
-                target: serde_json::json!({ "page": key }),
-                ..StartMenuRow::new(&node.id, &node.kind, &node.title, &node.icon)
-            });
+            add(node_row(node, key), "");
         }
+        // #AOS-57: what has no page of its own is found through its rows.
+        let extra = if node.key.is_some() { "" } else { node.title.as_str() };
         for item in node.items.iter().filter(|item| item.key.is_some()) {
-            add(StartMenuRow { subtitle: Some(node.title.clone()), ..item_row(item) });
+            add(StartMenuRow { subtitle: Some(node.title.clone()), ..item_row(item) }, extra);
         }
     }
     for r in local.iter().filter(|r| r.kind != "local") {
-        add(StartMenuRow { subtitle: Some(local_title.into()), ..local_row(r, 0) });
+        add(StartMenuRow { subtitle: Some("Local".into()), ..local_row(r, 0) }, "");
     }
 
-    let place_rows: Vec<StartMenuRow> = ranked(places, |r| title_rank(&r.title, &query, "")).into_iter().take(START_MENU_PLACES_LIMIT).collect();
-    let setting_rows: Vec<StartMenuRow> = ranked(settings.iter().collect(), |s| title_rank(&s.title, &query, &s.keywords))
-        .into_iter()
-        .take(START_MENU_SETTINGS_LIMIT)
-        .map(|s| StartMenuRow {
-            target: serde_json::json!({ "settings": s.id }),
-            ..StartMenuRow::new(format!("settings:{}", s.id), "settings", &s.title, &s.icon)
-        })
-        .collect();
     let app_rows: Vec<StartMenuRow> = start_menu_apps(state, apps, favourites).iter().take(START_MENU_APPS_LIMIT).map(app_row).collect();
-    let issue_rows: Vec<StartMenuRow> = start_menu_issues(state, issues)
+    let setting_rows: Vec<StartMenuRow> = ranked(settings.iter().collect(), |s| title_rank(&s.title, &query, &s.keywords)).into_iter().take(START_MENU_SETTINGS_LIMIT).map(setting_row).collect();
+    let file_rows: Vec<StartMenuRow> = ranked(files.iter().collect(), |f| title_rank(&f.title, &query, ""))
         .into_iter()
-        .map(|i| StartMenuRow {
-            subtitle: Some(i.context.clone()),
-            identifier: Some(i.identifier.clone()),
-            target: serde_json::json!({ "issue": i.identifier, "source": i.source, "sourceId": i.source_id }),
-            ..StartMenuRow::new(format!("issue:{}", i.id), "issue", &i.title, &i.icon)
+        .take(START_MENU_FILES_LIMIT)
+        .map(|f| StartMenuRow {
+            subtitle: Some(f.folder.clone()),
+            target: serde_json::json!({ "file": f.uri }),
+            ..StartMenuRow::new(format!("file:{}", f.uri), "file", &f.title, &f.icon)
         })
         .collect();
-    let mut rows = headed(place_rows, "Places");
+    let mut exponential: Vec<StartMenuRow> = ranked(places, |(r, extra)| title_rank(&r.title, &query, extra)).into_iter().take(START_MENU_PLACES_LIMIT).map(|(r, _)| r).collect();
+    exponential.extend(start_menu_issues(state, issues).into_iter().map(|i| StartMenuRow {
+        subtitle: Some(i.context.clone()),
+        identifier: Some(i.identifier.clone()),
+        target: serde_json::json!({ "issue": i.identifier, "source": i.source, "sourceId": i.source_id }),
+        ..StartMenuRow::new(format!("issue:{}", i.id), "issue", &i.title, &i.icon)
+    }));
+    let mut rows = headed(app_rows, "Apps");
     rows.extend(headed(setting_rows, "Settings"));
-    rows.extend(headed(app_rows, "Apps"));
-    rows.extend(headed(issue_rows, "Issues"));
-    StartMenuNav { category, categories, assistant: false, rows }
+    rows.extend(headed(file_rows, "Files"));
+    rows.extend(headed(exponential, "Exponential"));
+    nav(1, rows)
 }
 
 /// The fixture's case `state`: each top-level key given is complete, the
