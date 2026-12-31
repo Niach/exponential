@@ -2238,189 +2238,279 @@
           "children": [
             {
               "id": "model_job_interface",
-              "component": "Row",
+              "component": "Stack",
               "props": {
-                "title": "Interface",
-                "icon": "layout-grid"
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
               },
-              "slots": {
-                "trailing": {
-                  "id": "model_job_interface_pick",
-                  "component": "Select",
-                  "style": {
-                    "width": 280
-                  },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_interface_icon",
+                  "component": "Icon",
                   "props": {
-                    "name": "model_job_interface",
-                    "value": {
-                      "@path": "/jobs/interface"
-                    },
-                    "options": [
-                      {
-                        "label": "Off",
-                        "value": "off"
-                      },
-                      {
-                        "label": "Qwen3.5 4B",
-                        "value": "local:qwen3.5-4b",
-                        "description": "On this computer",
-                        "selectedLabel": "Qwen3.5 4B · On this computer"
-                      },
-                      {
-                        "label": "Qwen3.5 2B",
-                        "value": "local:qwen3.5-2b",
-                        "description": "Not downloaded",
-                        "selectedLabel": "Qwen3.5 2B · Not downloaded"
-                      },
-                      {
-                        "label": "Claude Fable",
-                        "value": "account:claude:fable:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Fable · alex@example.com"
-                      },
-                      {
-                        "label": "Claude Opus",
-                        "value": "account:claude:opus:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Opus · alex@example.com"
-                      },
-                      {
-                        "label": "Claude Haiku",
-                        "value": "account:claude:haiku:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Haiku · alex@example.com"
-                      }
-                    ]
+                    "name": "layout-grid",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_interface_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Interface"
                   },
-                  "on": {
-                    "change": {
-                      "event": {
-                        "name": "modelJob",
-                        "context": {
-                          "job": "interface"
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_interface_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280
+                      },
+                      "props": {
+                        "name": "model_job_interface",
+                        "value": {
+                          "@path": "/jobs/interface"
+                        },
+                        "options": [
+                          {
+                            "label": "Off",
+                            "value": "off"
+                          },
+                          {
+                            "label": "Qwen3.5 4B",
+                            "value": "local:qwen3.5-4b",
+                            "description": "On this computer",
+                            "selectedLabel": "Qwen3.5 4B · On this computer"
+                          },
+                          {
+                            "label": "Qwen3.5 2B",
+                            "value": "local:qwen3.5-2b",
+                            "description": "Not downloaded",
+                            "selectedLabel": "Qwen3.5 2B · Not downloaded"
+                          },
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Fable · alex@example.com"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Opus · alex@example.com"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Haiku · alex@example.com"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "interface"
+                            }
+                          }
                         }
                       }
                     }
-                  }
+                  ]
                 }
-              }
+              ]
             },
             {
               "id": "model_job_computerUse",
-              "component": "Row",
+              "component": "Stack",
               "props": {
-                "title": "Computer use",
-                "icon": "monitor"
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
               },
-              "slots": {
-                "trailing": {
-                  "id": "model_job_computerUse_pick",
-                  "component": "Select",
-                  "style": {
-                    "width": 280
-                  },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_computerUse_icon",
+                  "component": "Icon",
                   "props": {
-                    "name": "model_job_computerUse",
-                    "value": {
-                      "@path": "/jobs/computerUse"
-                    },
-                    "options": [
-                      {
-                        "label": "Claude Fable",
-                        "value": "account:claude:fable:"
-                      },
-                      {
-                        "label": "Claude Opus",
-                        "value": "account:claude:opus:"
-                      },
-                      {
-                        "label": "Claude Haiku",
-                        "value": "account:claude:haiku:"
-                      }
-                    ]
+                    "name": "monitor",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_computerUse_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Computer use"
                   },
-                  "on": {
-                    "change": {
-                      "event": {
-                        "name": "modelJob",
-                        "context": {
-                          "job": "computerUse"
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_computerUse_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280
+                      },
+                      "props": {
+                        "name": "model_job_computerUse",
+                        "value": {
+                          "@path": "/jobs/computerUse"
+                        },
+                        "options": [
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "computerUse"
+                            }
+                          }
                         }
                       }
                     }
-                  }
+                  ]
                 }
-              }
+              ]
             },
             {
               "id": "model_job_fallback",
-              "component": "Row",
+              "component": "Stack",
               "props": {
-                "title": "Emergency fallback",
-                "icon": "circle-dot",
-                "subtitle": "Draws interfaces when the usual model isn't available"
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
               },
-              "slots": {
-                "trailing": {
-                  "id": "model_job_fallback_pick",
-                  "component": "Select",
-                  "style": {
-                    "width": 280
-                  },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_fallback_icon",
+                  "component": "Icon",
                   "props": {
-                    "name": "model_job_fallback",
-                    "value": {
-                      "@path": "/jobs/fallback"
-                    },
-                    "options": [
-                      {
-                        "label": "Off",
-                        "value": "off"
-                      },
-                      {
-                        "label": "Qwen3.5 4B",
-                        "value": "local:qwen3.5-4b",
-                        "description": "On this computer",
-                        "selectedLabel": "Qwen3.5 4B · On this computer"
-                      },
-                      {
-                        "label": "Qwen3.5 2B",
-                        "value": "local:qwen3.5-2b",
-                        "description": "Not downloaded",
-                        "selectedLabel": "Qwen3.5 2B · Not downloaded"
-                      },
-                      {
-                        "label": "Claude Fable",
-                        "value": "account:claude:fable:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Fable · alex@example.com"
-                      },
-                      {
-                        "label": "Claude Opus",
-                        "value": "account:claude:opus:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Opus · alex@example.com"
-                      },
-                      {
-                        "label": "Claude Haiku",
-                        "value": "account:claude:haiku:alex@example.com",
-                        "description": "alex@example.com",
-                        "selectedLabel": "Claude Haiku · alex@example.com"
-                      }
-                    ]
+                    "name": "circle-dot",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_fallback_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Emergency fallback",
+                    "description": "Draws interfaces when the usual model isn't available"
                   },
-                  "on": {
-                    "change": {
-                      "event": {
-                        "name": "modelJob",
-                        "context": {
-                          "job": "fallback"
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_fallback_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280
+                      },
+                      "props": {
+                        "name": "model_job_fallback",
+                        "value": {
+                          "@path": "/jobs/fallback"
+                        },
+                        "options": [
+                          {
+                            "label": "Off",
+                            "value": "off"
+                          },
+                          {
+                            "label": "Qwen3.5 4B",
+                            "value": "local:qwen3.5-4b",
+                            "description": "On this computer",
+                            "selectedLabel": "Qwen3.5 4B · On this computer"
+                          },
+                          {
+                            "label": "Qwen3.5 2B",
+                            "value": "local:qwen3.5-2b",
+                            "description": "Not downloaded",
+                            "selectedLabel": "Qwen3.5 2B · Not downloaded"
+                          },
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Fable · alex@example.com"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Opus · alex@example.com"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:alex@example.com",
+                            "description": "alex@example.com",
+                            "selectedLabel": "Claude Haiku · alex@example.com"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "fallback"
+                            }
+                          }
                         }
                       }
                     }
-                  }
+                  ]
                 }
-              }
+              ]
             }
           ]
         },
