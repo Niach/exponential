@@ -343,6 +343,9 @@ question is never shortened, whoever asks it.
   200 B, none of them blank, and only the characters of `arc_core::whole::whole_long`;
   a line break only in `text`. The ARC shows all of it and scrolls. 996 and not
   1000, because an older endpoint cuts there.
+- What an agent says about an option goes to an ARC with the bit as
+  `label: description`, within the option's 200 B. To another ARC such a question
+  isn't sent.
 - The endpoint turns tabs and non-breaking spaces into plain spaces before it
   checks and sends.
 - A question outside the limits isn't sent. It is declined, never approved:

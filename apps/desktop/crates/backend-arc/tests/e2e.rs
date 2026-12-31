@@ -1697,6 +1697,7 @@ fn a_question_is_waited_for() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        about: vec![],
         partial: false,
     }));
     let got = r.tick(SILENCE * 2);
@@ -2037,6 +2038,7 @@ fn a_question_to_the_person_waits_for_the_phone() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        about: vec![],
         partial: false,
     }));
     r.tick(30 * MINUTE);
@@ -2072,6 +2074,7 @@ fn a_question_the_arc_would_cut_is_declined() {
                 ask: ask.into(),
                 text: text.into(),
                 options: options.iter().map(|o| o.to_string()).collect(),
+                about: vec![],
                 partial,
             })
         };
@@ -2091,6 +2094,7 @@ fn a_question_the_arc_would_cut_is_declined() {
         ask: "q1".into(),
         text: long.into(),
         options: vec!["Yes".into()],
+        about: vec![],
         partial: false,
     }));
     let got = r.tick(SILENCE);
@@ -2118,7 +2122,7 @@ fn asks(got: &Got) -> Vec<Event> {
 fn agent_asks(r: &mut Rig, ask: &str, text: &str, options: &[&str]) -> Vec<Event> {
     let options = options.iter().map(|o| o.to_string()).collect();
     let (ask, text) = (ask.into(), text.into());
-    asks(&r.run(Input::Agent(AgentEvent::Ask { ask, text, options, partial: false })))
+    asks(&r.run(Input::Agent(AgentEvent::Ask { ask, text, options, about: vec![], partial: false })))
 }
 
 const LONG: &str = "Delete the old branch, and with it everything that was never pushed?\nIt can't be undone.";
@@ -2160,6 +2164,45 @@ fn an_arc_that_shows_questions_in_full_gets_long_ones() {
     talk(&mut r, 5, 60);
     assert!(agent_asks(&mut r, "q1", LONG, &options).is_empty());
     assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)");
+}
+
+/// Most of Claude's questions say something about each option: an ARC that
+/// shows every question in full gets it with the option, to the last byte;
+/// for any other the question is declined. The answer names the option.
+#[test]
+fn what_is_said_about_an_option_goes_with_it() {
+    let ask = |ask: &str, about: &[&str]| {
+        Input::Agent(AgentEvent::Ask {
+            ask: ask.into(),
+            text: "Delete it?".into(),
+            options: vec!["Yes".into(), "No".into()],
+            about: about.iter().map(|a| a.to_string()).collect(),
+            partial: false,
+        })
+    };
+    let (_, mut r, prompts) = whole_rig();
+    // "Yes: " and 195 more are 200 bytes.
+    let (fits, over) = ("x".repeat(195), "x".repeat(196));
+    for (n, about) in [["Its commits go too", ""], [fits.as_str(), "It stays"]].into_iter().enumerate() {
+        let id = format!("q{n}");
+        let no = if about[1].is_empty() { "No".into() } else { format!("No: {}", about[1]) };
+        let sent = Event::Ask {
+            ask: id.clone(),
+            text: "Delete it?".into(),
+            options: vec![format!("Yes: {}", about[0]), no],
+        };
+        assert_eq!(asks(&r.run(ask(&id, &about))), [sent]);
+        r.seal(&Sealed::Command(Command::AskAnswer { ask: id.clone(), option: 1, turn: None }));
+        assert_eq!(*prompts.lock().unwrap().last().unwrap(), format!("(answered {id}: 1)"));
+    }
+    assert!(asks(&r.run(ask("q2", &[&over, ""]))).is_empty(), "never shortened");
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q2)");
+
+    let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    assert!(asks(&r.run(ask("q1", &["Go", ""]))).is_empty(), "short enough, but not the label alone");
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)");
+    assert_eq!(asks(&r.run(ask("q2", &["", " "]))).len(), 1);
 }
 
 /// Amendments 37, rules 7 and 8: a question that is over goes away on the ARC
@@ -2337,6 +2380,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        about: vec![],
         partial: false,
     }));
     for _ in 0..2 {
@@ -2449,6 +2493,7 @@ fn a_taps_question_survives_a_new_handshake() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        about: vec![],
         partial: false,
     }));
     assert!(got.events.contains(&ask), "{:?}", got.events);
@@ -2473,6 +2518,7 @@ fn a_new_handshake_never_stops_the_agent() {
             ask: "q1".into(),
             text: "Merge it?".into(),
             options: vec!["Yes".into(), "No".into()],
+            about: vec![],
             partial: false,
         }));
         for _ in 0..2 {

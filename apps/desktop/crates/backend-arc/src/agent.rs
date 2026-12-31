@@ -13,6 +13,8 @@ use eagent::accounts::AccountStore;
 use eagent::agent::CodingAgent;
 use eagent::local::{LocalRun, RunRequest};
 use eagent::mcp::{McpServerWire, McpWireTransport};
+use eagent::wire::activity::{ID_MAX, QUESTION_HEADER_MAX};
+use eagent::wire::frames::QuestionOption;
 use eagent::wire::{ActivityEvent, TurnState};
 
 use crate::accounts::{self, Choice, Moved};
@@ -48,6 +50,9 @@ pub enum AgentEvent {
         ask: String,
         text: String,
         options: Vec<String>,
+        /// What is said about each option, empty for nothing: only an ARC that
+        /// shows every question in full has a place for it.
+        about: Vec<String>,
         /// There is more to it than this, which the ARC has no place for.
         partial: bool,
     },
@@ -471,8 +476,9 @@ fn submits(event: &ActivityEvent) -> Option<(String, String)> {
     }
 }
 
-/// The question as the ARC gets it, and whether something is missing there.
-/// Its free-text row is no loss: words can be said.
+/// The question as the ARC gets it, and whether something is missing there
+/// beside what is said about its options. Its free-text row is no loss: words
+/// can be said.
 fn shown(event: &ActivityEvent) -> (String, bool) {
     let ActivityEvent::Question {
         text,
@@ -494,13 +500,20 @@ fn shown(event: &ActivityEvent) -> (String, bool) {
     } else {
         format!("{header}: {text}")
     };
-    let described = options
-        .iter()
-        .any(|o| o.description.as_ref().is_some_and(|d| !d.trim().is_empty() && d.trim() != o.label.trim()));
+    // Cut on the way here without a mark: a header, and a key, which is what the
+    // agent gets for an answer.
+    let cut = |s: &str, max: usize| s.len() + 3 >= max;
+    let cut = cut(header, QUESTION_HEADER_MAX) || options.iter().any(|o| cut(&o.key, ID_MAX));
     // A tool server's form: its fields are only in Exponential's card.
     let form = id.ends_with("#submit");
-    let partial = described || form || *multi_select == Some(true) || *plan_mode == Some(true);
+    let partial = cut || form || *multi_select == Some(true) || *plan_mode == Some(true);
     (text, partial)
+}
+
+/// What `option` says beside its label.
+fn about(option: &QuestionOption) -> String {
+    let words = option.description.as_deref().unwrap_or_default().trim();
+    if words == option.label.trim() { String::new() } else { words.into() }
 }
 
 fn on_event(
@@ -572,6 +585,7 @@ fn on_event(
                 ask: id.clone(),
                 text,
                 options: choices().map(|o| o.label.clone()).collect(),
+                about: choices().map(about).collect(),
                 partial,
             });
         }
@@ -743,15 +757,23 @@ mod tests {
         let plain = question("a#0", "Drink", "Tea or coffee?", &[("Tea", ""), ("Coffee", "Coffee")]);
         assert_eq!(shown(&plain), ("Drink: Tea or coffee?".into(), false));
         let asked = outcome(vec![plain], false).remove(0);
-        let AgentEvent::Ask { options, partial, .. } = asked else { panic!("{asked:?}") };
+        let AgentEvent::Ask { options, about, partial, .. } = asked else { panic!("{asked:?}") };
         assert_eq!((options, partial), (vec!["Tea".to_string(), "Coffee".into()], false), "words can be said");
+        assert_eq!(about, ["", ""]);
         let within = question("a#0", "drink", "Which drink?", &[("Tea", "")]);
         assert_eq!(shown(&within).0, "Which drink?");
         // Codex puts the question into the header.
         let codex = question("a#0", "Which drink?", "Drink of the day", &[("Tea", "")]);
         assert_eq!(shown(&codex).0, "Which drink? Drink of the day");
 
-        assert!(shown(&question("a#0", "", "Go on?", &[("Yes", "Deletes the branch"), ("No", "")])).1);
+        let described = question("a#0", "", "Go on?", &[("Yes", " Deletes the branch "), ("No", "")]);
+        let asked = outcome(vec![described], false).remove(0);
+        let AgentEvent::Ask { options, about, partial, .. } = asked else { panic!("{asked:?}") };
+        assert_eq!((options, partial), (vec!["Yes".to_string(), "No".into()], false));
+        assert_eq!(about, ["Deletes the branch", ""]);
+        let long = "x".repeat(ID_MAX);
+        assert!(shown(&question("a#0", "", "Go on?", &[(&long, "")])).1, "its key may be cut");
+        assert!(shown(&question("a#0", &"x".repeat(QUESTION_HEADER_MAX), "Go on?", &[("Yes", "")])).1);
         assert!(shown(&question("a#submit", "", "Go on?", &[("Submit", "")])).1, "a form");
         for (field, on) in [("multiSelect", true), ("planMode", true)] {
             let mut v = serde_json::to_value(question("a#0", "", "Go on?", &[("Yes", "")])).unwrap();
@@ -760,7 +782,6 @@ mod tests {
         }
     }
 
-    /// Only the end of a form goes in by itself, never a question.
     /// #ARC-135: it goes away on the ARC too, by itself or with its form.
     #[test]
     fn a_question_that_is_over_is_told() {
@@ -785,6 +806,7 @@ mod tests {
         assert!(over(Some("x"), None).is_empty() && over(None, None).is_empty());
     }
 
+    /// Only the end of a form goes in by itself, never a question.
     #[test]
     fn only_an_answered_form_is_handed_in() {
         let one = question("a#0", "", "Go on?", &[("Yes", "")]);

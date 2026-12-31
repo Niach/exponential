@@ -860,6 +860,7 @@ impl Runner {
                 ask: ask.clone(),
                 text: plain(&shown.text),
                 options: shown.options.clone(),
+                about: vec![],
                 partial: false,
             });
             w.asked = Some(Asked {

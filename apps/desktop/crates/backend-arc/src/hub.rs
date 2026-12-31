@@ -1965,12 +1965,26 @@ impl Hub {
                 ask,
                 text,
                 options,
+                about,
                 partial,
             } => {
                 // Whoever asks, nobody should agree to words they didn't see
                 // (#ARC-135): no other way leads to [`Self::ask`].
                 let text = arc_core::whole::plain_spaces(&text);
-                let options: Vec<String> = options.iter().map(|o| arc_core::whole::plain_spaces(o)).collect();
+                // `label: what is said about it`; the answer names the option
+                // by its place, so the agent gets its own key back.
+                let mut described = false;
+                let options: Vec<String> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| match about.get(i).map(|a| a.trim()).filter(|a| !a.is_empty()) {
+                        Some(about) => {
+                            described = true;
+                            arc_core::whole::plain_spaces(&format!("{label}: {about}"))
+                        }
+                        None => arc_core::whole::plain_spaces(label),
+                    })
+                    .collect();
                 let mut target = self
                     .turn
                     .as_ref()
@@ -1979,8 +1993,8 @@ impl Hub {
                     .map(|arc| vec![arc])
                     .unwrap_or_else(|| self.sealed_arcs());
                 let anyone = !target.is_empty();
-                target.retain(|arc| self.shows_whole(arc, &text, &options));
-                let shown = !target.is_empty() || !anyone && arc_core::whole::whole(&text, &options);
+                target.retain(|arc| self.shows_whole(arc, &text, &options, described));
+                let shown = !target.is_empty() || !anyone && !described && arc_core::whole::whole(&text, &options);
                 if partial || !shown {
                     return self.refuse(&ask, now);
                 }
@@ -1994,6 +2008,7 @@ impl Hub {
                         ask: ask.clone(),
                         text: text.clone(),
                         options: options.clone(),
+                        described,
                         sent: None,
                     });
                 }

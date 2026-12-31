@@ -73,6 +73,9 @@ pub(super) struct Question {
     pub ask: String,
     pub text: String,
     pub options: Vec<String>,
+    /// The options say more than their labels, which only an ARC that shows
+    /// every question in full gets.
+    pub described: bool,
     /// As [`Answer::sent`].
     pub sent: Option<Vec<u8>>,
 }
@@ -318,10 +321,10 @@ impl Hub {
 
     /// Whether `arc` shows this question in full. An ARC that isn't known (yet
     /// or any more) counts as an older one.
-    pub(super) fn shows_whole(&self, arc: &[u8; 32], text: &str, options: &[String]) -> bool {
+    pub(super) fn shows_whole(&self, arc: &[u8; 32], text: &str, options: &[String], described: bool) -> bool {
         match self.arcs.get(arc) {
             Some(c) if c.whole_asks => arc_core::whole::whole_long(text, options),
-            _ => arc_core::whole::whole(text, options),
+            _ => !described && arc_core::whole::whole(text, options),
         }
     }
 
@@ -471,7 +474,7 @@ impl Hub {
         // It may be another version of the ARC by now, that shows less.
         let (open, cut) = open
             .into_iter()
-            .partition::<Vec<_>, _>(|q| self.shows_whole(&arc, &q.text, &q.options));
+            .partition::<Vec<_>, _>(|q| self.shows_whole(&arc, &q.text, &q.options, q.described));
         self.questions.extend(open.iter().cloned());
         self.tell_open(arc);
         for q in open {
