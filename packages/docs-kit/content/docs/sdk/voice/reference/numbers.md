@@ -25,8 +25,8 @@ Qwen3-TTS 0.6B Base (F16) and its codec, on the GPU only.
 
 | | |
 |---|---|
-| VRAM, peak | 3.7 GB |
-| GPU needed | 4 GB or more |
+| VRAM, peak | 4.2 GB (RTX 4090) |
+| GPU needed | a graphics card with 6 GB or more, or a Mac with Apple silicon |
 | Real-time factor, RTX 4090 | 0.13–0.27 |
 | Real-time factor, CPU | ~2.0, so no speech on the CPU |
 
@@ -51,4 +51,4 @@ What we aim for; these are targets, the Today column is measured.
 | First words while you speak | < 300 ms | not measured |
 | Final text | < 500 ms | 10–41 ms GPU, 102–450 ms CPU |
 | First spoken audio | < 400 ms at p95 | not measured on this model |
-| Local models, VRAM | ≤ 4 GB | 3.7 GB speech out + 1,246 MiB speech in: over, together |
+| Local models, VRAM | ≤ 4 GB | 4.2 GB speech out; 4.7 GB with speech in: over, together |

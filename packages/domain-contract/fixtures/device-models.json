@@ -183,7 +183,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -290,7 +290,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -409,7 +409,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -502,7 +502,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -600,7 +600,7 @@
             "state": "downloading",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             },
             "received": 1299999999
           },
@@ -694,7 +694,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": null,
                 "button": null,
@@ -793,7 +793,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -890,7 +890,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -989,7 +989,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1082,7 +1082,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1181,7 +1181,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1278,7 +1278,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1376,7 +1376,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1473,7 +1473,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1570,7 +1570,7 @@
             "state": "unsupported",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1671,7 +1671,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Needs a GPU",

@@ -4183,6 +4183,7 @@ dependencies = [
 name = "etalk-engine"
 version = "0.2.4"
 dependencies = [
+ "base64 0.22.1",
  "cpal",
  "decibri-aec",
  "etalk",
@@ -4191,9 +4192,12 @@ dependencies = [
  "etalk-wakeword",
  "genui-local",
  "libc",
+ "libloading",
  "log",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
+ "uuid",
  "windows-sys 0.59.0",
 ]
 

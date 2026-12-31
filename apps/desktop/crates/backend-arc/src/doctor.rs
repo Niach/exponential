@@ -135,9 +135,10 @@ pub fn backend(entry: &Entry, data_dir: &Path, speech_built: bool, now: u64) -> 
             "speech",
             None,
             format!(
-                "etalk worker ({}), {}",
+                "etalk worker ({}), {}{}",
                 s.language,
-                speech_models(data_dir, s.store.dir(), now)
+                speech_models(data_dir, s.store.dir(), now),
+                unspoken(s.store.dir()).map(|why| format!("; the last answer wasn't spoken to its end: {why}")).unwrap_or_default()
             ),
         ),
     });
@@ -147,7 +148,16 @@ pub fn backend(entry: &Entry, data_dir: &Path, speech_built: bool, now: u64) -> 
 /// Why this computer can't hear, as the daemon found out; `None` = it can,
 /// or may soon.
 pub fn deaf(store: &Path) -> Option<String> {
-    let told = std::fs::read_to_string(store.join(crate::speech::DEAF_FILE)).ok()?;
+    why(store, crate::speech::DEAF_FILE)
+}
+
+/// Why the last answer was only text, or broke off.
+fn unspoken(store: &Path) -> Option<String> {
+    why(store, crate::speech::UNSPOKEN_FILE)
+}
+
+fn why(store: &Path, file: &str) -> Option<String> {
+    let told = std::fs::read_to_string(store.join(file)).ok()?;
     let why = serde_json::from_str::<serde_json::Value>(&told).ok()?;
     Some(why["why"].as_str().unwrap_or_default().to_string())
 }

@@ -59,6 +59,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -66,10 +67,12 @@ use etalk_crispasr::{artifact, models, AsrSession, Build, Device, Runtime, VadSt
 use etalk::{Event, ListenFailure};
 
 use crate::capture::{self, Capture};
+use crate::checked::Checked;
 use crate::echo::{Echo, FarEnd};
 use crate::listen::{Call, Transcriber, Utterance, Vad, RATE};
 use crate::meeting::Meeting;
 use crate::wake::{turn_ended, DetectorKind, Listener, SetDetector, WakeScanner, WINDOW_MIN_MS};
+use crate::engine_link::{encode, Answer, Ask, Link};
 use crate::{emit, retry_after, runtime};
 
 /// The CrispASR backend of the transcriber.
@@ -103,13 +106,14 @@ impl Default for Limits {
 }
 
 /// The listening models, in `{data_dir}/talk/models/`.
-const MODELS: [artifact::Artifact; 2] = [models::PARAKEET_TDT_0_6B_V3, models::SILERO_VAD_V6_2];
+pub(crate) const MODELS: [artifact::Artifact; 2] = [models::PARAKEET_TDT_0_6B_V3, models::SILERO_VAD_V6_2];
 
 fn models_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("talk").join(models::MODELS_DIR)
 }
 
-/// The loaded transcriber and where the VAD model is.
+/// The loaded transcriber and where the VAD model is (in the models process;
+/// a worker has [`SharedEngines`]).
 pub struct Engines {
     runtime: &'static Runtime,
     asr: AsrSession<'static>,
@@ -121,7 +125,12 @@ pub struct Engines {
 /// is not an integrated one. Measured on an Intel UHD 770 (2026-12-22): a
 /// 9.1 s clip cost 6.6 s of compute with its partials, on the CPU 1.1 s.
 fn transcribes_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
-    gpu.free_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
+    gpu.free_bytes >= MIN_GPU_BYTES && could_transcribe_on(gpu, linux)
+}
+
+/// The same with nothing else on the card.
+fn could_transcribe_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
+    gpu.total_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
 }
 
 impl Engines {
@@ -158,8 +167,11 @@ impl Engines {
         let build = Build::for_this_machine().ok_or("no speech runtime for this platform")?;
         let runtime = runtime::get(data_dir, build, |_, _| {})?;
         let dir = models_dir(data_dir);
-        for model in MODELS {
-            artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+        let checked = Checked::new(data_dir, "recognizer", &dir, &MODELS, "");
+        if !checked.take() {
+            for model in MODELS {
+                artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+            }
         }
         let model = dir.join(models::PARAKEET_TDT_0_6B_V3.keep[0].1);
         let gpu = !cpu
@@ -177,12 +189,19 @@ impl Engines {
         let mut engines = Engines { runtime, asr, device, vad_model: dir.join(models::SILERO_VAD_V6_2.keep[0].1) };
         // The first decode of a cold pipeline pays its setup; not the person.
         engines.asr.transcribe(&vec![0.0; RATE / 2], "en")?;
+        checked.keep();
         eprintln!("speech model loaded on the {device:?} in {} ms", started.elapsed().as_millis());
         Ok(engines)
     }
 
     pub fn device(&self) -> Device {
         self.device
+    }
+
+    /// Whether this computer has a card for the transcriber, however full.
+    pub(crate) fn has_card(&self) -> bool {
+        self.runtime.build() == Build::Gpu
+            && self.runtime.gpus().iter().any(|gpu| could_transcribe_on(gpu, cfg!(target_os = "linux")))
     }
 
     /// A fresh VAD stream (its recurrent state starts clean per Listen).
@@ -198,6 +217,84 @@ impl Transcriber for Engines {
 
     fn partials(&self) -> bool {
         self.device == Device::Gpu
+    }
+}
+
+/// Not known yet, or not loaded; loaded; loaded and fast enough for partials.
+const UNKNOWN: u8 = 0;
+const LOADED: u8 = 1;
+const PARTIALS: u8 = 2;
+
+/// #ARC-46: what a worker listens with: its own VAD, and the transcriber in
+/// the one process that has the models.
+pub struct SharedEngines {
+    runtime: &'static Runtime,
+    vad_model: PathBuf,
+    /// Held through a request, also by the thread that has the model loaded
+    /// while the person speaks ([`Self::warm`]).
+    link: Arc<Mutex<Link>>,
+    state: Arc<AtomicU8>,
+}
+
+impl SharedEngines {
+    /// What a worker loads itself (the files must be ready).
+    fn open(data_dir: &Path) -> Result<Self, String> {
+        let build = Build::for_this_machine().ok_or("no speech runtime for this platform")?;
+        let runtime = runtime::get(data_dir, build, |_, _| {})?;
+        let dir = models_dir(data_dir);
+        artifact::verify(&dir, &models::SILERO_VAD_V6_2).map_err(|err| err.to_string())?;
+        let vad_model = dir.join(models::SILERO_VAD_V6_2.keep[0].1);
+        Ok(SharedEngines { runtime, vad_model, link: Arc::new(Mutex::new(Link::new(data_dir.to_path_buf()))), state: Arc::default() })
+    }
+
+    /// A fresh VAD stream (its recurrent state starts clean per Listen).
+    fn vad(&self) -> Result<SileroVad, String> {
+        Ok(SileroVad(self.runtime.open_vad(&self.vad_model)?))
+    }
+
+    /// Have the transcriber loaded, and wait for it.
+    fn load(&self) -> Result<(), String> {
+        load(&self.link, &self.state)
+    }
+
+    /// Have it loaded while the person already speaks.
+    fn warm(&self) {
+        self.state.store(UNKNOWN, Ordering::SeqCst);
+        let (link, state) = (self.link.clone(), self.state.clone());
+        let _ = std::thread::Builder::new().name("voice-listen-load".into()).spawn(move || {
+            if let Err(err) = load(&link, &state) {
+                eprintln!("speech model not loaded: {err}");
+            }
+        });
+    }
+}
+
+fn load(link: &Mutex<Link>, state: &AtomicU8) -> Result<(), String> {
+    let mut link = link.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.store(UNKNOWN, Ordering::SeqCst);
+    match link.ask(&Ask::Hear, &mut |_| {})? {
+        Answer::Hears { partials } => {
+            state.store(if partials { PARTIALS } else { LOADED }, Ordering::SeqCst);
+            Ok(())
+        }
+        Answer::Failed { error } => Err(error),
+        other => Err(format!("an unexpected answer: {other:?}")),
+    }
+}
+
+impl Transcriber for SharedEngines {
+    /// Waits for a transcriber that still loads.
+    fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<String, String> {
+        let ask = Ask::Transcribe { pcm: encode(pcm), language: language.into(), again: false };
+        match self.link.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).ask(&ask, &mut |_| {})? {
+            Answer::Text { text } => Ok(text),
+            Answer::Failed { error } => Err(error),
+            other => Err(format!("an unexpected answer: {other:?}")),
+        }
+    }
+
+    fn partials(&self) -> bool {
+        self.state.load(Ordering::SeqCst) == PARTIALS
     }
 }
 
@@ -479,6 +576,14 @@ pub trait Hearing {
     /// the Listen. Runs BEFORE the microphone opens; `microphone` = it will
     /// open (NEW-55: a remote call never does, so needs no permission).
     fn prepare(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)>;
+    /// #ARC-46: enough to open the microphone: like `prepare`, but the
+    /// transcriber may still have to load. The sound waits for it.
+    fn ready(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
+        self.prepare(microphone)
+    }
+    /// #ARC-46: the person speaks (after `ready`): load the transcriber
+    /// meanwhile.
+    fn warm(&mut self) {}
     /// EXP-1857: the microphone may be opened (no engines needed): a
     /// dialled call asks only this.
     fn microphone(&mut self) -> Result<(), (ListenFailure, String)> {
@@ -542,7 +647,7 @@ fn epoch_ms() -> i64 {
 /// NEW-57: the engines, then the microphone and the desktop audio (a
 /// capture that fails to open leaves the microphone alone, logged).
 fn open_meeting<H: Hearing>(hearing: &mut H, wanted: &MeetingWanted) -> Result<MeetingRun<H>, (ListenFailure, String)> {
-    hearing.prepare(true)?;
+    hearing.ready(true)?;
     let mic = open_mic(hearing)?;
     let apps = wanted.selection.clone().and_then(|selection| match hearing.apps(selection) {
         Ok(apps) => Some(apps),
@@ -1108,7 +1213,7 @@ enum Fetch {
 /// The worker's [`Hearing`]: CrispASR's engines, the real microphone.
 pub struct Ears {
     data_dir: PathBuf,
-    engines: Option<Engines>,
+    engines: Option<SharedEngines>,
     fetch: Fetch,
     /// EXP-1424: the wake word's models.
     wake: crate::wake_model::WakeModels,
@@ -1130,13 +1235,20 @@ impl Ears {
             .name("voice-listen-download".into())
             .spawn(move || {
                 let mut last = Instant::now() - Duration::from_secs(1);
-                let downloaded = Engines::download(&data_dir, |received, total| {
+                // #ARC-46: in the one process: several workers' downloads of
+                // the same files wait for each other there.
+                let downloaded = Link::new(data_dir).ask(&Ask::Fetch, &mut |answer| {
+                    let Answer::Progress { received, total } = answer else { return };
                     if last.elapsed() >= Duration::from_millis(250) || received == total {
                         last = Instant::now();
                         emit(&Event::Downloading { received, total });
                     }
                 });
-                let _ = done.send(downloaded);
+                let _ = done.send(downloaded.and_then(|answer| match answer {
+                    Answer::Done => Ok(()),
+                    Answer::Failed { error } => Err(error),
+                    other => Err(format!("an unexpected answer: {other:?}")),
+                }));
             })
             .map_err(|err| err.to_string())?;
         self.running(result);
@@ -1179,13 +1291,12 @@ impl Ears {
     /// failed load is remembered like a failed download: until its retry
     /// time (`retry_after`) the answer is `unavailable` without touching
     /// the disk.
-    fn load(&mut self, load: impl FnOnce(&Path) -> Result<Engines, String>) -> Result<(), (ListenFailure, String)> {
+    fn load(&mut self, load: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), (ListenFailure, String)> {
         if self.load_failed.is_some_and(|(_, at)| crate::backoff_now() < at) {
             return Err((ListenFailure::Unavailable, "the speech model failed to load; retrying later".into()));
         }
-        match load(&self.data_dir) {
-            Ok(loaded) => {
-                self.engines = Some(loaded);
+        match load(self) {
+            Ok(()) => {
                 self.load_failed = None;
                 Ok(())
             }
@@ -1201,11 +1312,20 @@ impl Ears {
 }
 
 impl Hearing for Ears {
-    type Engines = Engines;
+    type Engines = SharedEngines;
     type Vad = SileroVad;
     type Mic = Capture;
 
     fn prepare(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
+        self.ready(microphone)?;
+        self.load(|ears| ears.engines().load())
+    }
+
+    fn warm(&mut self) {
+        self.engines().warm();
+    }
+
+    fn ready(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
         let refused = || if microphone { microphone_refused() } else { None };
         if self.engines.is_some() {
             return refused().map_or(Ok(()), |reason| Err((reason, "the microphone is not allowed".into())));
@@ -1226,8 +1346,11 @@ impl Hearing for Ears {
             return Err((reason, "the microphone is not allowed".into()));
         }
         // Loaded before the microphone opens: the first Listen never holds
-        // it through the re-hash and the model load.
-        self.load(|data_dir| Engines::load(data_dir, false))
+        // it through the re-hash.
+        self.load(|ears| {
+            ears.engines = Some(SharedEngines::open(&ears.data_dir)?);
+            Ok(())
+        })
     }
 
     fn microphone(&mut self) -> Result<(), (ListenFailure, String)> {
@@ -1255,7 +1378,7 @@ impl Hearing for Ears {
         capture::open()
     }
 
-    fn engines(&mut self) -> &mut Engines {
+    fn engines(&mut self) -> &mut SharedEngines {
         self.engines.as_mut().expect("prepared")
     }
 
@@ -1701,7 +1824,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
 
 /// #NEW-56: the engines, then the wake word's own VAD and microphone.
 fn open_scan<H: Hearing>(hearing: &mut H, listeners: &[Listener]) -> Result<Scan<H>, (ListenFailure, String)> {
-    hearing.prepare(true)?;
+    hearing.ready(true)?;
     let vad = hearing.vad()?;
     let mic = open_mic(hearing)?;
     let mut scan = Scan { mic, vad, scanner: WakeScanner::new(WINDOW_MIN_MS), detector: SetDetector::default(), upgrade_at: None };
@@ -1898,9 +2021,10 @@ fn start<H: Hearing>(
         (links.emit)(&Event::ListenFailed { id: id.clone(), reason, detail });
         None
     };
-    if let Err((reason, detail)) = hearing.prepare(true) {
+    if let Err((reason, detail)) = hearing.ready(true) {
         return fail(reason, detail);
     }
+    hearing.warm();
     backlog.extend(rx.try_iter());
     let ends = |job: &Job| matches!(job, Job::End { id: other } | Job::Cancel { id: other } if *other == id);
     if let Some(index) = backlog.iter().position(ends) {

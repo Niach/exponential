@@ -34,7 +34,7 @@ The microphone runs at 16 kHz. Silero VAD finds speech, Parakeet turns it into t
 
 ## Speech out
 
-Qwen3-TTS reads the agent's replies in English or German, in your voice: give it an 8–15 s clip and what it says, or leave it empty for a built-in voice. Cloning needs no training and runs on your machine; the clip itself is stored on your Exponential server. It needs a GPU with at least 4 GB; without one, replies are shown and stay silent. See [Your voice](/docs/sdk/voice/guides/your-voice/).
+Qwen3-TTS reads the agent's replies in English or German, in your voice: give it an 8–15 s clip and what it says, or leave it empty for a built-in voice. Cloning needs no training and runs on your machine; the clip itself is stored on your Exponential server. It needs a Mac with Apple silicon or a graphics card with at least 6 GB; without one, replies are shown and stay silent. See [Your voice](/docs/sdk/voice/guides/your-voice/).
 
 ## Push to talk
 

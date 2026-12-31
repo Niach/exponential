@@ -51,6 +51,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("emcp/src/codemode/worker.rs", 1, "this binary as the code-mode worker (the app's own identity; its shells go through emcp::spawn_policy)"),
     ("epilot/src/notice.rs", 1, "/usr/bin/osascript: computer use's notice in the app's name (keeps the app's identity)"),
     ("etalk-engine/src/capture.rs", 2, "Linux audio tools by absolute system path"),
+    ("etalk-engine/src/engine_link.rs", 1, "this binary as the speech engine (the app's own identity)"),
     ("etalk-engine/src/sink.rs", 1, "Linux audio tools by absolute system path"),
     ("etalk/src/apps/linux/pulse.rs", 1, "Linux only"),
     ("etalk/src/lib.rs", 1, "this binary as the speech worker (keeps the app's identity: the microphone)"),

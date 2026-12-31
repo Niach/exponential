@@ -386,7 +386,8 @@ impl Hub {
             | SpeechEvent::Open { turn }
             | SpeechEvent::Flushed { turn }
             | SpeechEvent::Listening { turn }
-            | SpeechEvent::Spoken { turn } => *turn,
+            | SpeechEvent::Spoken { turn }
+            | SpeechEvent::Unspoken { turn, .. } => *turn,
         };
         if matches!(e, SpeechEvent::Listening { .. }) {
             let warmed = self.listen.warming.take_if(|w| w.turn == of);
