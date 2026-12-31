@@ -476,6 +476,7 @@
     "sessions.noKeyHolder",
     "sessions.reply",
     "sessions.report",
+    "sessions.forwardedIssues",
     "sessions.reseal",
     "sessions.resealTarget",
     "sessions.resolveCard",

@@ -1820,6 +1820,10 @@
           "type": "text",
           "nullable": true
         },
+        "forwarded_issue_count": {
+          "type": "integer",
+          "nullable": true
+        },
         "via": {
           "type": "text",
           "nullable": true

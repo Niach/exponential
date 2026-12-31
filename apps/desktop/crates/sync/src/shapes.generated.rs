@@ -362,6 +362,7 @@ pub const MESSAGES: &[&str] = &[
     "card",
     "attachment_ids",
     "issue_brief",
+    "forwarded_issue_count",
     "via",
     "answered_at",
     "consumed_at",

@@ -8,6 +8,7 @@ import { ASSISTANT } from "@exp/domain-contract/agent-settings"
 import { voiceAgentIsPrivate } from "@/lib/sessions/meeting-access"
 import { deriveSessionTitle } from "@/lib/sessions/title"
 import type { Db } from "@/lib/sessions/tx"
+import { composeForwardedIssues } from "@/lib/sessions/forwarded-issues"
 import { inSession, pendingInput } from "@/lib/sessions/messages"
 import { isSealedBody } from "@/lib/sessions/sealed"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
@@ -30,15 +31,28 @@ export { deriveSessionTitle }
 /** The session's first input: a person's message, or (#EXP-1452) the
  *  message of the agent session that started it. */
 async function firstPersonMessage(
-  sessionId: string
+  sessionId: string,
+  rootId: string
 ): Promise<{ body: string | null; attachmentIds: string[]; issueBrief: string | null }> {
   const [row] = await db
-    .select({ body: messages.body, attachmentIds: messages.attachmentIds, issueBrief: messages.issueBrief })
+    .select({
+      id: messages.id,
+      body: messages.body,
+      attachmentIds: messages.attachmentIds,
+      issueBrief: messages.issueBrief,
+      forwardedIssueIds: messages.forwardedIssueIds,
+    })
     .from(messages)
     .where(and(inSession(sessionId), isNull(messages.card), pendingInput()))
     .orderBy(asc(messages.createdAt))
     .limit(1)
-  return { body: row?.body ?? null, attachmentIds: row?.attachmentIds ?? [], issueBrief: row?.issueBrief ?? null }
+  // The issues as they are now; a message older than the ids has its text.
+  const [forwarded] = row ? await composeForwardedIssues(db, rootId, [row]) : []
+  return {
+    body: row?.body ?? null,
+    attachmentIds: row?.attachmentIds ?? [],
+    issueBrief: forwarded?.issueBrief ?? row?.issueBrief ?? null,
+  }
 }
 
 /** FEED-180: the attachment lines of a sealed first message, in its order
@@ -127,7 +141,7 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   const groupChat = await isGroupChat(db, session)
   const first = groupChat
     ? { body: null, attachmentIds: [], issueBrief: null }
-    : await firstPersonMessage(session.id)
+    : await firstPersonMessage(session.id, session.rootId)
   const sealedText = isSealedBody(first.body) ? first.body : null
   const sealedAttachments = sealedText ? await sealedAttachmentLines(first.attachmentIds) : []
   const input: BriefInput = { text: sealedText ? null : first.body }

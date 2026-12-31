@@ -39,6 +39,7 @@ describe.skipIf(!ready.ok)(`attachments.sweepUnreferencedImages on real rows`, (
       const plainIssue = await issue()
       const sealedIssue = await issue()
       const refIssue = await issue()
+      const forwardedIssue = await issue()
       const session = async (sealed: boolean) => {
         const id = crypto.randomUUID()
         await tx.execute(sql`
@@ -48,13 +49,13 @@ describe.skipIf(!ready.ok)(`attachments.sweepUnreferencedImages on real rows`, (
       }
       const clear = await session(false)
       const sealed = await session(true)
-      const message = async (rootId: string, values: { body?: string; card?: unknown; attachmentIds?: string[]; refs?: string[] }) => {
+      const message = async (rootId: string, values: { body?: string; card?: unknown; attachmentIds?: string[]; refs?: string[]; forwarded?: string[] }) => {
         const conv = await tx.execute<{ id: string }>(sql`SELECT id FROM conversations WHERE session_id = ${rootId}`)
         const list = (ids?: string[]) => (ids ? `{${ids.join(`,`)}}` : null)
         const row = await tx.execute<{ id: string }>(sql`
-          INSERT INTO messages (root_id, team_id, conversation_id, author_kind, author_session_id, body, card, attachment_ids, ref_issue_ids)
+          INSERT INTO messages (root_id, team_id, conversation_id, author_kind, author_session_id, body, card, attachment_ids, ref_issue_ids, forwarded_issue_ids)
           VALUES (${rootId}, ${teamId}, ${conv.rows[0]!.id}, 'agent', ${rootId}, ${values.body ?? ``},
-            ${values.card ? JSON.stringify(values.card) : null}::jsonb, ${list(values.attachmentIds)}::uuid[], ${list(values.refs)}::uuid[])
+            ${values.card ? JSON.stringify(values.card) : null}::jsonb, ${list(values.attachmentIds)}::uuid[], ${list(values.refs)}::uuid[], ${list(values.forwarded)}::uuid[])
           RETURNING id`)
         return row.rows[0]!.id
       }
@@ -93,6 +94,8 @@ describe.skipIf(!ready.ok)(`attachments.sweepUnreferencedImages on real rows`, (
       await image(`sealed-linked`, { issueId: sealedIssue })
       await message(sealed, { body: `exp-sealed:v1:1:yyyy`, refs: [refIssue] })
       await image(`sealed-ref`, { issueId: refIssue })
+      await message(sealed, { body: `exp-sealed:v1:1:zzzz`, forwarded: [forwardedIssue] })
+      await image(`sealed-forwarded`, { issueId: forwardedIssue })
 
       const caller = attachmentsRouter.createCaller({
         session: { user: { id: userId } },

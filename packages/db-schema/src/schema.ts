@@ -3996,7 +3996,18 @@ export const messages = pgTable(
     // issues this message FORWARDED into a session already under way
     // (fixtures/session-brief.json `issueBriefCases`): clear even when the
     // body is sealed; the device appends it to what the agent reads. SYNCED.
+    // Kept only until the message is consumed (the `clear_issue_brief`
+    // trigger) when `forwarded_issue_ids` names the issues.
     issueBrief: text(`issue_brief`),
+    // The forwarded issues themselves, in order (session-brief.json
+    // FORWARDED ISSUES): their section is composed when it is read
+    // (lib/sessions/forwarded-issues.ts). No FK: an issue that is gone reads
+    // as unavailable. NULL = none, or a message older than this column.
+    // SERVER-ONLY.
+    forwardedIssueIds: uuid(`forwarded_issue_ids`).array(),
+    // How many there are: a device that sees a count fetches them
+    // (`sessions.forwardedIssues`) and never delivers without. SYNCED.
+    forwardedIssueCount: integer(`forwarded_issue_count`),
     // #ARC-66: where the person's message was spoken (`sessions.send {via}`,
     // `messageVia`: `arc` = said on an ARC): clear even when the body is
     // sealed; the device hands the agent that surface's skill with this one

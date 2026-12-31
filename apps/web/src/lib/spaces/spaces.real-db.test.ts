@@ -612,11 +612,15 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
     const later = new Date(Date.now() + 3_600_000).toISOString()
     await asAgent(r, { sessionId: r.root.id, text: `later, as the member`, wakeOn: [`at:${later}`] })
     expect((await db.select().from(sessionWatches).where(eq(sessionWatches.sessionId, r.root.id))).length).toBeGreaterThan(0)
+    // Both forward an issue: the stored text goes with the one that is spent.
+    await db.update(messages).set({ issueBrief: `## Issues`, forwardedIssueIds: [crypto.randomUUID()], forwardedIssueCount: 1 }).where(eq(messages.rootId, r.root.id))
     await as(r.member).agents.update({ id: r.agentId, deviceId: r.laptop.deviceId })
     expect(await db.select().from(sessionWatches).where(eq(sessionWatches.sessionId, r.root.id))).toEqual([])
     const rows = await db.select().from(messages).where(eq(messages.rootId, r.root.id))
     expect(rows.find((m) => m.body === `mine`)!.consumedAt).toBeNull()
     expect(rows.find((m) => m.body.startsWith(`later`))!.consumedAt).not.toBeNull()
+    expect(rows.find((m) => m.body === `mine`)!.issueBrief).toBe(`## Issues`)
+    expect(rows.find((m) => m.body.startsWith(`later`))!).toMatchObject({ issueBrief: null, forwardedIssueCount: 1 })
   })
 
   it(`agents.update races request: never an Assistant off a space that lives on`, async () => {

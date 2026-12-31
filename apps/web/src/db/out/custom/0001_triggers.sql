@@ -547,6 +547,25 @@ CREATE OR REPLACE TRIGGER populate_message_session_mirrors
   BEFORE INSERT ON messages
   FOR EACH ROW EXECUTE FUNCTION populate_message_session_mirrors();
 
+-- session-brief.json FORWARDED ISSUES: `issue_brief` is kept only until the
+-- message is consumed, on whatever path that happens: the same row version
+-- that carries `consumed_at` no longer carries the text. Only where
+-- `forwarded_issue_ids` names the issues (it is composed from them again); a
+-- message older than that column keeps its text.
+CREATE OR REPLACE FUNCTION clear_issue_brief()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.issue_brief := NULL;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER clear_issue_brief
+  BEFORE INSERT OR UPDATE ON messages
+  FOR EACH ROW
+  WHEN (NEW.consumed_at IS NOT NULL AND NEW.forwarded_issue_ids IS NOT NULL AND NEW.issue_brief IS NOT NULL)
+  EXECUTE FUNCTION clear_issue_brief();
+
 -- NEW-3: every session owns ONE conversation of kind `session`
 -- (`conversations.session_id`), created with the row; its visibility
 -- mirrors (`shared`, `owner_id`, `team_id`) are the session's, stamped at

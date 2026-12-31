@@ -102,14 +102,22 @@ function folderBefore(): string {
 }
 
 /** Today's triggers as that schema can take them: without #EXP-2161's, on
- *  columns a later migration adds, and #EXP-2967's, on its table. */
+ *  columns a later migration adds, `clear_issue_brief`, on another one's,
+ *  and #EXP-2967's, on its table. */
 function triggersBefore(): string {
+  const without = (text: string, start: string, end: string) => {
+    const from = text.indexOf(start)
+    const to = text.indexOf(end)
+    expect(from).toBeGreaterThan(0)
+    expect(to).toBeGreaterThan(from)
+    return text.slice(0, from) + text.slice(to)
+  }
   const text = readFileSync(join(OUT, `custom`, `0001_triggers.sql`), `utf8`).replace(/^.* ON mcp_sign_ins .*\n/m, ``)
-  const from = text.indexOf(`-- 16b. (#EXP-2161)`)
-  const to = text.indexOf(`-- Heal pass (idempotent, every boot): shares left`)
-  expect(from).toBeGreaterThan(0)
-  expect(to).toBeGreaterThan(from)
-  return text.slice(0, from) + text.slice(to)
+  return without(
+    without(text, `-- 16b. (#EXP-2161)`, `-- Heal pass (idempotent, every boot): shares left`),
+    `-- session-brief.json FORWARDED ISSUES:`,
+    `-- NEW-3: every session owns ONE conversation of kind`
+  )
 }
 
 const indexDef = async (pool: Pool) =>
