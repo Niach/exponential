@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { teamMembers, teams, users } from "@/db/schema"
+import { goneUploads, teamMembers, teams, users } from "@/db/schema"
 import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
 import { guardAndCleanupTeamsForUserDeletion } from "./account-deletion"
 import { claimPlaceholder } from "./placeholder-members"
@@ -63,6 +63,18 @@ describe.skipIf(!ready.ok)(`deleting an account that owns a team (real db)`, () 
       })
     })
   }
+
+  it(`the notes about the person's deleted uploads go with the account`, async () => {
+    await inRollback(async (tx) => {
+      const [me, other] = [await person(tx, `real`), await person(tx, `real`)]
+      const [mine, theirs] = [crypto.randomUUID(), crypto.randomUUID()]
+      await tx.insert(goneUploads).values([{ attachmentId: mine, uploaderId: me }, { attachmentId: theirs, uploaderId: other }])
+      await remove(tx, me)
+      await tx.delete(users).where(eq(users.id, me))
+      const notes = await tx.select({ id: goneUploads.attachmentId }).from(goneUploads).where(inArray(goneUploads.attachmentId, [mine, theirs]))
+      expect(notes).toEqual([{ id: theirs }])
+    })
+  })
 
   it(`a placeholder invited as an owner keeps the team`, async () => {
     await inRollback(async (tx) => {

@@ -4716,6 +4716,22 @@ export const issueDrafts = pgTable(
   ]
 )
 
+// An unsent upload the session-attachment sweep deleted: its id and whose it
+// was, nothing else. A composer still open then sends without it, and only its
+// uploader ever learns that it is gone (lib/sessions/gone-files.ts). Server
+// only; the same sweep drops a row after 90 days.
+export const goneUploads = pgTable(
+  `gone_uploads`,
+  {
+    attachmentId: uuid(`attachment_id`).primaryKey(),
+    uploaderId: text(`uploader_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    goneAt: timestamp(`gone_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index(`idx_gone_uploads_uploader`).on(table.uploaderId), index(`idx_gone_uploads_gone_at`).on(table.goneAt)]
+)
+
 // #FEED-219: every composer's DRAFT (composer-draft.json) — the text a
 // comment, reply, session, agent, app or New chat composer holds, kept per
 // USER and per TARGET key (`<kind>:<id>`) so a tab switch, a reload or

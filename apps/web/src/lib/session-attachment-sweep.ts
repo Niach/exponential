@@ -30,6 +30,9 @@ type Tx = Parameters<Parameters<(typeof db)[`transaction`]>[0]>[0]
 // Guide is about to reference, is never reclaimed under its writer.
 export const ORPHAN_SESSION_ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
+/** How long a deleted upload's id is remembered for its uploader. */
+export const GONE_UPLOAD_MEMORY_MS = 90 * 24 * 60 * 60 * 1000
+
 const INITIAL_DELAY_MS = 4 * 60 * 1000
 const SWEEP_INTERVAL_MS = 30 * 60 * 1000
 
@@ -90,16 +93,30 @@ export async function reclaimOrphanSessionAttachmentsInTx(
   cutoff: Date
 ): Promise<{ storageKeys: string[] }> {
   const deleted = await tx.execute(sql`
-    DELETE FROM attachments
-    WHERE id IN (
-      SELECT a.id FROM attachments a WHERE ${orphanCondition(cutoff)} LIMIT ${MAX_BATCH}
+    WITH deleted AS (
+      DELETE FROM attachments
+      WHERE id IN (
+        SELECT a.id FROM attachments a WHERE ${orphanCondition(cutoff)} LIMIT ${MAX_BATCH}
+      )
+      RETURNING id, uploader_id, storage_key, poster_storage_key
+    ),
+    -- Whose it was: a composer still open sends without it (lib/sessions/gone-files.ts).
+    remembered AS (
+      INSERT INTO gone_uploads (attachment_id, uploader_id)
+      SELECT id, uploader_id FROM deleted WHERE uploader_id IS NOT NULL
+      ON CONFLICT DO NOTHING
     )
-    RETURNING storage_key, poster_storage_key
+    SELECT storage_key, poster_storage_key FROM deleted
   `)
   const rows = (deleted.rows as Array<{ storage_key: string; poster_storage_key: string | null }>).map(
     (row) => ({ storageKey: row.storage_key, posterStorageKey: row.poster_storage_key })
   )
   return { storageKeys: collectAttachmentStorageKeys(rows) }
+}
+
+/** After this the id is unknown again, to its uploader too. */
+export async function forgetGoneUploadsInTx(tx: Tx, cutoff: Date): Promise<void> {
+  await tx.execute(sql`DELETE FROM gone_uploads WHERE gone_at <= ${cutoff}`)
 }
 
 /** VAPP-221 (eApps R7, lib/apps/app-files.ts): the app-file reclaim
@@ -155,6 +172,7 @@ export async function runSessionAttachmentSweep(
   const { storageKeys } = await db.transaction(async (tx) => {
     const orphans = await reclaimOrphanSessionAttachmentsInTx(tx, cutoff)
     const appFiles = await reclaimUnreferencedAppFilesInTx(tx, cutoff)
+    await forgetGoneUploadsInTx(tx, new Date(now.getTime() - GONE_UPLOAD_MEMORY_MS))
     return { storageKeys: [...orphans.storageKeys, ...appFiles.storageKeys] }
   })
   storageKeys.push(

@@ -50,6 +50,7 @@ import { setupCloseHooks } from "#nitro/runtime/shutdown"
 import { bootstrapBeforeListen } from "@/lib/bootstrap-cloud"
 import { bootstrapSelfHosted } from "@/lib/bootstrap-self-hosted"
 import { startFcmTokenSweepScheduler } from "@/lib/fcm-token-sweep"
+import { startComposerDraftSweepScheduler } from "@/lib/composer-draft-sweep"
 import { startDeviceCodeSweepScheduler } from "@/lib/device-code-sweep"
 import { startEndAccessRetry } from "@/lib/auth/end-access-retry"
 import { startDeviceCommandSweepScheduler } from "@/lib/device-command-sweep"
@@ -150,6 +151,7 @@ startFcmTokenSweepScheduler()
 // the plugin only deletes rows whose grant resolves, and /device/code is
 // unauthenticated, so unpolled leftovers would accumulate unboundedly.
 startDeviceCodeSweepScheduler()
+startComposerDraftSweepScheduler()
 
 // Access that a password reset could not end at once: every minute.
 startEndAccessRetry()

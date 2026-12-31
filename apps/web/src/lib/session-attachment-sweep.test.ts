@@ -80,7 +80,8 @@ describe(`runSessionAttachmentSweep`, () => {
     mocks.statements.length = 0
     const result = await runSessionAttachmentSweep(now)
     expect(result).toEqual({ attachmentsDeleted: 2, objectsDeleted: 2 })
-    expect(mocks.statements).toHaveLength(2)
+    expect(mocks.statements).toHaveLength(3)
+    expect(mocks.statements[2]).toContain(`DELETE FROM gone_uploads`)
     expect(mocks.statements[0]).toContain(`DELETE FROM attachments`)
     expect(mocks.statements[0]).toContain(`a.app_id IS NULL`)
     expect(mocks.statements[1]).toContain(`regexp_matches(r.data::text`)

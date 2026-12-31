@@ -12,8 +12,14 @@ import { generateTreeKey, sealBody, wrapTreeKey } from "@exp/domain-contract/sea
 // row + blob copy on the new message, no re-upload; a sealed body is never
 // touched; another member's private file is refused.
 
+vi.mock(`@/lib/auth`, () => ({ auth: {} }))
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
 vi.mock(`@/lib/pull-requests`, () => ({ syncPullRequestBodies: async () => {} }))
 vi.mock(`@/lib/integrations/notifications`, () => ({
+  fireAndForgetAssignmentNotify: () => {},
+  fireAndForgetIssueMentionNotify: () => {},
   notifySessionAsk: async () => {},
   fireAndForgetSessionMessageNotify: () => {},
   fireAndForgetPrNotify: () => {},
@@ -46,6 +52,8 @@ const ready = await probeRealDb(`
 if (!ready.ok) console.info(`[forward-attachments.real-db] skipped: ${ready.reason}`)
 
 const { sendSession } = await import(`@/lib/sessions/send`)
+const { forgetGoneUploadsInTx, GONE_UPLOAD_MEMORY_MS, reclaimOrphanSessionAttachmentsInTx } = await import(`@/lib/session-attachment-sweep`)
+const { issuesRouter } = await import(`@/lib/trpc/issues`)
 const { answeredMessageFiles, forwardMessageFiles, retargetBody } = await import(`@/lib/sessions/forward-attachments`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -77,13 +85,28 @@ async function world() {
         .values({ teamId, uploaderId, filename, contentType: `image/png`, sizeBytes: 3, storageKey: `k-${id8()}`, url: `x` })
         .returning({ id: attachments.id })
     )[0]!.id
+  /** Deleted `days` ago; then the sweep drops its old notes. */
+  const sweptAgo = async (days: number) => {
+    const id = await swept()
+    await db.execute(sql`UPDATE gone_uploads SET gone_at = now() - make_interval(days => ${days}) WHERE attachment_id = ${id}`)
+    await db.transaction((tx) => forgetGoneUploadsInTx(tx, new Date(Date.now() - GONE_UPLOAD_MEMORY_MS)))
+    return id
+  }
+  /** An upload of `uploaderId` that the sweep has deleted since. */
+  const swept = async (uploaderId = owner) => {
+    const id = await upload(uploaderId)
+    await db.update(attachments).set({ createdAt: new Date(0) }).where(eq(attachments.id, id))
+    await db.transaction((tx) => reclaimOrphanSessionAttachmentsInTx(tx, new Date(1)))
+    expect(await file(id)).toBeUndefined()
+    return id
+  }
   /** A chat whose person message carries one pasted image. */
   const pasted = async (userId = owner, extra: Record<string, unknown> = {}) => {
     const file = await upload(userId)
     const sent = await sendSession({ userId, input: { teamId, deviceId, text: `look [Image #1]`, attachmentIds: [file], ...extra } })
     return { rootId: sent.sessionId, file }
   }
-  return { owner, teamId, deviceId, boardId: board!.id, upload, pasted }
+  return { owner, teamId, deviceId, boardId: board!.id, upload, swept, sweptAgo, pasted }
 }
 
 afterAll(async () => {
@@ -133,6 +156,91 @@ describe.skipIf(!ready.ok)(`forwarding a message's files (sessions.send attachme
     expect(new Set(copies).size).toBe(3)
     // The source stays where it was.
     expect((await file(source)).messageId).not.toBeNull()
+  })
+
+  it(`a person's send goes out when its file is gone, and says so; another's file is still refused`, async () => {
+    const w = await world()
+    const gone = await w.swept()
+    const there = await w.upload()
+    const target = { teamId: w.teamId, deviceId: w.deviceId }
+    // The note about it is kept for 90 days.
+    const day89 = await w.sweptAgo(89)
+    expect((await message((await sendSession({ userId: w.owner, input: { ...target, text: `x`, attachmentIds: [day89] } })).messageId!)).body).toContain(`no longer available`)
+    const both = await message(
+      (await sendSession({ userId: w.owner, input: { ...target, text: `look`, attachmentIds: [gone, there] } })).messageId!
+    )
+    expect(both.attachmentIds).toEqual([there])
+    expect(both.body).toBe(`look\n\n![shot.png](/api/attachments/${there})\n\n(1 attached file is no longer available.)`)
+    const only = await message((await sendSession({ userId: w.owner, input: { ...target, attachmentIds: [gone] } })).messageId!)
+    expect(only.attachmentIds).toBeNull()
+    expect(only.body).toBe(`(1 attached file is no longer available.)`)
+    // Someone else's file, their deleted one, an own one forgotten since and
+    // an id that never was: one and the same refusal.
+    const mate = await user()
+    const refusals: unknown[][] = []
+    for (const id of [await w.upload(mate), await w.swept(mate), await w.sweptAgo(91), crypto.randomUUID()]) {
+      refusals.push(
+        await sendSession({ userId: w.owner, input: { ...target, text: `x`, attachmentIds: [id] } }).then(
+          () => [`sent`],
+          (error: Error & { code?: string }) => [error.code, error.message]
+        )
+      )
+    }
+    expect(refusals[0]![1]).toMatch(/uploaded to this team/)
+    expect(refusals).toEqual(refusals.map(() => refusals[0]))
+    // A session naming a deleted file is told so.
+    await expect(
+      sendSession({ userId: w.owner, callerSessionId: both.sessionId!, viaMcp: true, input: { ...target, text: `x`, attachmentIds: [gone] } })
+    ).rejects.toThrow(/uploaded to this team/)
+  })
+
+  it(`an encrypted send with a gone file is refused with the reason, stores nothing and goes out once it is removed`, async () => {
+    const w = await world()
+    const installKey = generateTreeKey()
+    const [install] = await db
+      .insert(installs)
+      .values({ userId: w.owner, kind: `desktop`, endpointId: `ep-${crypto.randomUUID()}`, x25519Public: installKey.publicKey })
+      .returning({ id: installs.id })
+    const tree = generateTreeKey()
+    const seal = {
+      installId: install!.id,
+      publicKey: tree.publicKey,
+      epoch: 1 as const,
+      wraps: [{ installId: install!.id, wrapped: wrapTreeKey(installKey.publicKey, tree.secret) }],
+    }
+    const text = sealBody(tree.publicKey, 1, `look`)
+    const [gone, goneToo, there] = [await w.swept(), await w.swept(), await w.upload()]
+    const send = (attachmentIds: string[]) =>
+      sendSession({ userId: w.owner, input: { teamId: w.teamId, deviceId: w.deviceId, text, attachmentIds, seal } })
+    await expect(send([gone, there])).rejects.toThrow(/^An attached file is no longer available\. Remove it and send again\.$/)
+    await expect(send([gone, goneToo, there])).rejects.toThrow(/^2 attached files are no longer available\. Remove them and send again\.$/)
+    // Not theirs: the refusal every unknown file gets, not this one.
+    await expect(send([await w.swept(await user())])).rejects.toThrow(/uploaded to this team/)
+    expect(await db.select({ id: messages.id }).from(messages).where(eq(messages.teamId, w.teamId))).toEqual([])
+    expect((await file(there)).messageId).toBeNull()
+    const sent = await message((await send([there])).messageId!)
+    expect(sent.body).toBe(text)
+    expect(sent.attachmentIds).toEqual([there])
+  })
+
+  it(`a new issue is filed when a file of its composer is gone, and says so`, async () => {
+    const w = await world()
+    const gone = await w.swept()
+    const there = await w.upload()
+    const caller = issuesRouter.createCaller({
+      db,
+      session: { user: { id: w.owner } },
+      request: new Request(`http://localhost/api/trpc`),
+    } as never)
+    const { issue } = await caller.create({ boardId: w.boardId, title: `Broken`, description: `It hangs.`, attachmentIds: [gone, there] })
+    expect(issue.description).toBe(`It hangs.\n\n(1 attached file is no longer available.)`)
+    expect(await file(there)).toMatchObject({ issueId: issue.id, asFile: true })
+    const mate = await user()
+    for (const id of [await w.upload(mate), await w.swept(mate), await w.sweptAgo(91), crypto.randomUUID()]) {
+      await expect(caller.create({ boardId: w.boardId, title: `x`, attachmentIds: [id] })).rejects.toThrow(
+        /^Attach files you uploaded to this team and have not sent yet$/
+      )
+    }
   })
 
   it(`a sealed message's file forwards into a sealed tree; the sealed body is never touched`, async () => {

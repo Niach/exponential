@@ -74,6 +74,7 @@ import { recordIssueEvent } from "@/lib/integrations/activity"
 import { emitIssueUpdatedInTx } from "@/lib/events"
 import { assertAgentInTeam, onIssueAssignedInTx } from "@/lib/agents/assignment"
 import { loadSessionForUser } from "@/lib/sessions/access"
+import { goneFileIds, withGoneFilesLine } from "@/lib/sessions/gone-files"
 import { linkIssues } from "@/lib/sessions/issues"
 import {
   eventOrigin,
@@ -610,9 +611,13 @@ export const issuesRouter = router({
       // Anchor-keyed, so a custom completed/cancelled statusId counts too.
       const completedAt =
         status === `done` || status === `cancelled` ? new Date() : null
+      const description = draftDescription ?? input.description ?? null
 
       const result = await ctx.db.transaction(async (tx) => {
         const txId = await generateTxId(tx)
+        // A composer left open past its files' time still files the issue.
+        const goneUploads = await goneFileIds(tx, input.attachmentIds ?? [], ctx.session.user.id)
+        const uploadIds = (input.attachmentIds ?? []).filter((id) => !goneUploads.has(id))
         const [issue] = await tx
           .insert(issues)
           .values({
@@ -628,7 +633,7 @@ export const issuesRouter = router({
             priority: input.priority ?? `none`,
             assigneeId,
             assigneeAgentId,
-            description: draftDescription ?? input.description ?? null,
+            description: goneUploads.size > 0 ? withGoneFilesLine(description, goneUploads.size) : description,
             dueDate: input.dueDate ?? null,
             estimate: input.estimate ?? null,
             completedAt,
@@ -670,9 +675,9 @@ export const issuesRouter = router({
         }
 
         // #EXP-2696: the composer's early uploads become the issue's Files.
-        if (input.attachmentIds && input.attachmentIds.length > 0) {
+        if (uploadIds.length > 0) {
           await claimUploadsAsIssueFilesInTx(tx, {
-            ids: input.attachmentIds,
+            ids: uploadIds,
             issueId: issue.id,
             boardId: issue.boardId,
             teamId: board.teamId,

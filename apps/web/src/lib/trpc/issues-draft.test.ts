@@ -39,6 +39,8 @@ vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/lib/sessions/access`, () => ({
   loadSessionForUser: h.loadSessionForUser,
 }))
+// Every upload is still there; forward-attachments.real-db.test.ts covers a gone one.
+vi.mock(`@/lib/sessions/gone-files`, () => ({ goneFileIds: async () => new Set(), withGoneFilesLine: (text: string) => text }))
 vi.mock(`@/lib/sessions/issues`, () => ({
   linkIssues: h.linkIssues,
 }))

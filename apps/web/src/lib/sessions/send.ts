@@ -124,6 +124,7 @@ import { parseBodyEnvelope } from "@exp/domain-contract/sealed-content"
 import { composeIssueBrief } from "@exp/domain-contract/session-brief"
 import { isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
 import { claimFilesOnto, retargetBody } from "@/lib/sessions/forward-attachments"
+import { goneFileIds, goneFilesRefusal, withGoneFilesLine } from "@/lib/sessions/gone-files"
 import { parseVersionTuple } from "@/lib/client-version"
 import { createTreeKeyInTx, dropNonReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import { hidePrivateLinesInTx } from "@/lib/sessions/private-lines"
@@ -449,11 +450,18 @@ async function claimAttachments(
     teamId: string
     uploaderIds: string[]
     body: string
+    /** A person's own send goes out without their file the sweep deleted
+     *  (theirs = the caller's, `uploaderIds[0]`); a session is told so. */
+    fromPerson: boolean
   }
 ): Promise<void> {
   if (args.ids.length === 0) return
-  const { ids, forwarded } = await claimFilesOnto(tx, args)
-  await tx.update(messages).set({ attachmentIds: ids }).where(eq(messages.id, args.messageId))
+  const gone = args.fromPerson ? await goneFileIds(tx, args.ids, args.uploaderIds[0]!) : new Set<string>()
+  if (gone.size > 0 && isSealedBody(args.body)) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: goneFilesRefusal(gone.size) })
+  }
+  const { ids, forwarded } = await claimFilesOnto(tx, { ...args, ids: args.ids.filter((id) => !gone.has(id)) })
+  if (ids.length > 0) await tx.update(messages).set({ attachmentIds: ids }).where(eq(messages.id, args.messageId))
   if (isSealedBody(args.body)) return
   const rows = await tx
     .select({ id: attachments.id, filename: attachments.filename, contentType: attachments.contentType })
@@ -464,8 +472,9 @@ async function claimAttachments(
   const lines = ids
     .filter((id) => !retargeted.includes(buildAttachmentUrl(id)))
     .map((id) => attachmentLine(byId.get(id)!))
-  if (lines.length === 0 && retargeted === args.body) return
-  const body = [retargeted.trimEnd(), ...lines].filter(Boolean).join(`\n\n`)
+  if (lines.length === 0 && gone.size === 0 && retargeted === args.body) return
+  const named = [retargeted.trimEnd(), ...lines].filter(Boolean).join(`\n\n`)
+  const body = gone.size > 0 ? withGoneFilesLine(named, gone.size) : named
   await tx.execute(sql`UPDATE messages SET body = ${body} WHERE id = ${args.messageId}`)
 }
 
@@ -709,6 +718,7 @@ async function postSendMessage(
     teamId: session.teamId,
     uploaderIds,
     body: text,
+    fromPerson: !from,
   })
   // #EXP-1584: the forwarded issues ride in the clear beside the body.
   // The ids and their count stay; the text only until it is consumed.
