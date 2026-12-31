@@ -345,6 +345,8 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const names = async (pullRequestId: string) =>
       (await db.select({ name: pullRequestChecks.name }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pullRequestId))).map((row) => row.name).sort()
     expect([await names(oldPr), await names(newPr)]).toEqual([[], [`build`, `mac`, `test`]])
+    const stateOf = async (id: string) => (await db.select({ state: pullRequests.checksState }).from(pullRequests).where(eq(pullRequests.id, id)))[0]!.state
+    expect([await stateOf(oldPr), await stateOf(newPr)]).toEqual([`none`, `pending`])
     const commit = await db.select({ name: commitChecks.name, status: commitChecks.status }).from(commitChecks).where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.sha, sha)))
     expect(commit.map((row) => `${row.name} ${row.status}`).sort()).toEqual([`build queued`, `mac queued`, `test queued`])
 
@@ -732,7 +734,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(third.map((row) => row.runId)).toEqual([train.runId])
   })
 
-  it(`#EXP-2824: a finished train's unfinished jobs stop; a merged or closed PR's optional ones do, its required ones not`, async () => {
+  it(`#EXP-2824: a finished train's unfinished jobs stop; a merged PR's optional ones do, its required ones not`, async () => {
     const f = await fixture()
     await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))
     const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} } }

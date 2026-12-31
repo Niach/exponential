@@ -391,7 +391,7 @@ public enum CiPage {
         public let detail: String
         /// Phones: `repo · ref` (the age follows, drawn relative).
         public let phoneDetail: String
-        /// The duration, else copy.runs.queued.
+        /// The duration, else its status label.
         public let meta: String
     }
 

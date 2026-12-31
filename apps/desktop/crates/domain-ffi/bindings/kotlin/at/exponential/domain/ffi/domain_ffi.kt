@@ -6203,7 +6203,7 @@ data class DcCiRunsRow (
     var `phoneDetail`: kotlin.String
     , 
     /**
-     * The duration, else copy.runs.queued.
+     * The duration, else its status label.
      */
     var `meta`: kotlin.String
     

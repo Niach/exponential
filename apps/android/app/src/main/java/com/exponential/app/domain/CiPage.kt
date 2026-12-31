@@ -240,7 +240,7 @@ object CiPage {
         val detail: String,
         /** Phones: `repo · ref` (the age follows, drawn relative). */
         val phoneDetail: String,
-        /** The duration, else copy.runs.queued. */
+        /** The duration, else its status label. */
         val meta: String,
     )
 

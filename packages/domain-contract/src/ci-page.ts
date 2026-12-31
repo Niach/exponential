@@ -319,7 +319,7 @@ export function ciRunRow(run: CiPageRun, input: CiPageInput, known: CiRunStatus 
     kind,
     identifier,
     subtitle: [identifier, repo, kindWord, workflow].filter((part) => part !== null).join(` · `),
-    phoneSubtitle: [identifier, repo, duration ?? CI_PAGE_COPY.waitingForRunner].filter((part) => part !== null).join(` · `),
+    phoneSubtitle: [identifier, repo, duration ?? (live ? CI_PAGE_COPY.waitingForRunner : REPO_CI_COPY.status[status])].filter((part) => part !== null).join(` · `),
   }
 }
 
@@ -427,7 +427,7 @@ export interface CiRunsRow extends CiRunListRow {
   detail: string
   /** Phones: `repo · ref` (the age follows, drawn relative). */
   phoneDetail: string
-  /** The duration, else copy.runs.queued. */
+  /** The duration, else its status label. */
   meta: string
 }
 
@@ -477,7 +477,7 @@ export function ciRuns(input: CiPageInput, filter: CiRunsFilter): CiRunsRow[] {
     const row = ciRunRow(run, input, status)
     // #EXP-2994: a waiting run whose pull request goes first says so.
     const first = status === `queued` ? firstOf(run) : null
-    const meta = row.duration ?? (first ? checksFirstText(input.users.find((user) => user.id === first.by)?.name ?? null) : CI_PAGE_COPY.runs.queued)
+    const meta = row.duration ?? (first ? checksFirstText(input.users.find((user) => user.id === first.by)?.name ?? null) : row.statusLabel)
     rows.push({
       ...row,
       detail: [row.repo, row.ref, row.trigger, row.workflow].join(` · `),

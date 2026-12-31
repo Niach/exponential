@@ -1156,7 +1156,7 @@ pub struct DcCiRunsRow {
     pub detail: String,
     /// Phones: `repo · ref` (the age follows, drawn relative).
     pub phone_detail: String,
-    /// The duration, else copy.runs.queued.
+    /// The duration, else its status label.
     pub meta: String,
 }
 

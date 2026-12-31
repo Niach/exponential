@@ -513,16 +513,17 @@ fn run_row_of(run: &CiPageRun, input: &CiPageInput, status: CiRunStatus) -> CiRu
         .or_else(|| pr.map(|pr| pr.title.clone()))
         .unwrap_or_else(|| run.name.clone());
     let subtitle = identifier.iter().cloned().chain([repo.clone(), kind_word, workflow.clone()]).collect::<Vec<_>>().join(" · ");
+    let status_label = crate::repo_ci::copy(&format!("status.{}", status.id())).to_string();
     let phone_subtitle = identifier
         .iter()
         .cloned()
-        .chain([repo.clone(), duration.clone().unwrap_or_else(|| copy("waitingForRunner").to_string())])
+        .chain([repo.clone(), duration.clone().unwrap_or_else(|| if live { copy("waitingForRunner").to_string() } else { status_label.clone() })])
         .collect::<Vec<_>>()
         .join(" · ");
     CiRunListRow {
         id: run.id.clone(),
         status: status.id(),
-        status_label: crate::repo_ci::copy(&format!("status.{}", status.id())).to_string(),
+        status_label,
         glyph,
         tone,
         title,
@@ -767,7 +768,7 @@ pub struct CiRunsRow {
     pub detail: String,
     /// Phones: `repo · ref` (the age follows, drawn relative).
     pub phone_detail: String,
-    /// The duration, else copy.runs.queued.
+    /// The duration, else its status label.
     pub meta: String,
 }
 
@@ -837,7 +838,7 @@ pub fn ci_runs(input: &CiPageInput, filter: &CiRunsFilter) -> Vec<CiRunsRow> {
                 let by = first.by.as_deref().and_then(|id| input.users.iter().find(|user| user.id == id));
                 checks_first_text(by.map(|user| user.name.as_str()))
             }
-            None => copy("runs.queued").to_string(),
+            None => row.status_label.clone(),
         });
         rows.push(CiRunsRow { row, detail, phone_detail, meta });
         if rows.len() >= max {

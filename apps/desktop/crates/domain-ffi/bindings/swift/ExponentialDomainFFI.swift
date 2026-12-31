@@ -5878,7 +5878,7 @@ public struct DcCiRunsRow: Equatable, Hashable {
      */
     public var phoneDetail: String
     /**
-     * The duration, else copy.runs.queued.
+     * The duration, else its status label.
      */
     public var meta: String
 
@@ -5892,7 +5892,7 @@ public struct DcCiRunsRow: Equatable, Hashable {
          * Phones: `repo · ref` (the age follows, drawn relative).
          */phoneDetail: String, 
         /**
-         * The duration, else copy.runs.queued.
+         * The duration, else its status label.
          */meta: String) {
         self.row = row
         self.detail = detail

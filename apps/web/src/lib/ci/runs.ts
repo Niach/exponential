@@ -1052,6 +1052,14 @@ export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: 
     const live = run.prState !== `merged` && run.prState !== `closed` && !run.outdated
     await stop(run, run.pullRequestId, (check) => run.prState !== `closed` && !again.has(check) && (live || required.has(check)))
   }
+  // Nothing of a closed one runs any more: what was pending is unknown.
+  const closed = [...new Set(prRuns.flatMap((run) => (run.prState === `closed` && run.pullRequestId ? [run.pullRequestId] : [])))]
+  if (closed.length > 0) {
+    await db
+      .update(pullRequests)
+      .set({ checksState: `none`, updatedAt: now })
+      .where(and(inArray(pullRequests.id, closed), eq(pullRequests.state, `closed`), eq(pullRequests.checksState, `pending`)))
+  }
   return cancelled
 }
 
