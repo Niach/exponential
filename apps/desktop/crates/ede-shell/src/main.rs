@@ -734,11 +734,13 @@ fn shortcuts_step(shell: &SharedShell, step: impl FnOnce(&mut shortcuts_page::Pa
     let done = match done {
         Ok(None) => config_written(shell, before),
         Ok(Some(Step::Record(key))) => {
-            // The demo's compositor is the goldens': nobody presses a key there.
-            if let Some(id) = with_ede(shell, |ede| ede.record_shortcut(true)) {
-                shell.borrow_mut().shortcuts.records(key, id);
+            match with_ede(shell, |ede| ede.record_shortcut(true)) {
+                Some(id) => {
+                    shell.borrow_mut().shortcuts.records(key, id);
+                    Ok(())
+                }
+                None => Err("The keys can't be recorded".into()),
             }
-            Ok(())
         }
         Ok(Some(Step::StopRecording)) => {
             with_ede(shell, |ede| ede.record_shortcut(false));
@@ -1555,7 +1557,12 @@ impl HostPlugin for Host {
             }
             "ede_shortcut" => {
                 let args = args.clone();
-                cx.defer(move |cx| shortcuts_step(&shell, |page, table| page.press(&args, table), cx));
+                cx.defer(move |cx| {
+                    shortcuts_step(&shell, |page, table| page.press(&args, table), cx);
+                    if matches!(args["action"].as_str(), Some("add" | "edit")) {
+                        field_focus(&shell, system_settings::DOCUMENT, "sc_dialog_name", cx);
+                    }
+                });
             }
             // #EDE-57: Share a Local desktop as a team.
             "ede_share" => {
