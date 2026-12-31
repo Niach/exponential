@@ -561,9 +561,11 @@ describe.skipIf(!ready.ok)(`disk keys on the real database`, () => {
     const [row] = await db.insert(devices).values({ userId: owner, deviceId: steerId, label: `Cloud S`, kind: `cloud` }).returning({ id: devices.id })
     const id = await device(owner, { hostId: host.id, vmState: `running`, deviceRowId: row!.id })
     host.fake.vms.set(id, vm(OLD, `running`, 0))
-    // Noon: no nightly backup is due.
+    // The NEXT noon: no nightly backup is due, and the clock never runs
+    // backwards for the host that is already connected (the hub refuses that).
     const noon = new Date()
     noon.setUTCHours(12, 0, 0, 0)
+    if (noon.getTime() < Date.now()) noon.setUTCDate(noon.getUTCDate() + 1)
     const at = (minutes: number) => new Date(noon.getTime() + minutes * MIN)
     await db.update(cloudDevices).set({ createdAt: at(-61), lastActiveAt: at(0), periodStart: at(-61), hostPeriodStart: at(-61) }).where(eq(cloudDevices.id, id))
     const backups = () => host.fake.received.filter((c) => c.type === `backup`).length
