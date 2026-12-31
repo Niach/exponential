@@ -291,10 +291,10 @@ struct IssueListView: View {
     // sees "we're catching up" rather than silently-disabled controls.
     private var syncingBanner: some View {
         HStack(spacing: 8) {
-            InlineSpinner(size: InlineSpinner.compact, color: .white)
+            InlineSpinner(size: InlineSpinner.compact, color: .ink)
             Text("Syncing team…")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -316,7 +316,7 @@ struct IssueListView: View {
             GlassSectionBand(group.name, count: count) {
                 AppIcon(vm.collapsedStatuses.contains(group.id) ? AppIcons.uiChevronRight : AppIcons.uiChevronDown,
                         size: 11, weight: .medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(width: 12)
                 AppIcon(group.iconName, size: AppIcon.Size.small)
                     .foregroundStyle(group.color)
@@ -408,7 +408,7 @@ struct IssueListView: View {
                 // digit numbers grow instead of ellipsizing into ambiguity.
                 Text(issue.identifier ?? "")
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: identifierMinWidth, alignment: .leading)
@@ -430,7 +430,7 @@ struct IssueListView: View {
                 // words early with a visible gap to their right.
                 issueTitleText(issue.title, viaApp: issue.viaAppId.flatMap { vm.appNames[$0] })
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
@@ -503,7 +503,7 @@ struct IssueListView: View {
                     // trading one for the other (a row that loses its chevron
                     // on long-press reads as a different row).
                     AppIcon(AppIcons.uiChevronRight, size: 16)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
@@ -605,7 +605,7 @@ struct IssueListView: View {
             // else a neutral checklist mark.
             barIconButton(
                 iconName: sharedStatus(vm)?.iconName ?? AppIcons.uiChecklist,
-                color: sharedStatus(vm)?.color ?? .white.opacity(TextOpacity.secondary),
+                color: sharedStatus(vm)?.color ?? .ink(TextOpacity.secondary),
                 accessibility: "Set status"
             ) {
                 bulkSheet = .status
@@ -615,7 +615,7 @@ struct IssueListView: View {
             // (web + desktop `priority-high`, #EXP-1676).
             barIconButton(
                 iconName: AppIcons.priorityHigh,
-                color: .white.opacity(TextOpacity.secondary),
+                color: .ink(TextOpacity.secondary),
                 accessibility: "Set priority"
             ) {
                 bulkSheet = .priority
@@ -626,7 +626,7 @@ struct IssueListView: View {
             if !vm.hidesAssignee {
                 barIconButton(
                     iconName: AppIcons.uiAssignee,
-                    color: .white.opacity(TextOpacity.secondary),
+                    color: .ink(TextOpacity.secondary),
                     accessibility: "Set assignee"
                 ) {
                     bulkSheet = .assignee
@@ -636,7 +636,7 @@ struct IssueListView: View {
             // Labels — tri-state toggle sheet that stays open.
             barIconButton(
                 iconName: AppIcons.settingsLabels,
-                color: .white.opacity(TextOpacity.secondary),
+                color: .ink(TextOpacity.secondary),
                 accessibility: "Edit labels"
             ) {
                 bulkSheet = .labels
@@ -923,11 +923,11 @@ struct IssueListView: View {
     }
 
     private func dueDateColor(_ dateString: String) -> Color {
-        guard let date = AppDateFormatters.yyyyMMdd.date(from: dateString) else { return .white.opacity(TextOpacity.tertiary) }
+        guard let date = AppDateFormatters.yyyyMMdd.date(from: dateString) else { return .ink(TextOpacity.tertiary) }
         // Due-today must win over overdue: the date parses to local midnight, which is already past.
         if Calendar.current.isDateInToday(date) { return DesignTokens.Semantic.orange }
         if date < Date() { return DesignTokens.Semantic.red }
-        return .white.opacity(TextOpacity.tertiary)
+        return .ink(TextOpacity.tertiary)
     }
 }
 
@@ -959,6 +959,6 @@ private struct InlineEdit: Identifiable {
 /// caption first and never squeezes the title for it.
 func issueTitleText(_ title: String, viaApp: String?) -> Text {
     var tail = AttributedString(withViaApp("", viaApp))
-    tail.swiftUI.foregroundColor = Color.white.opacity(TextOpacity.tertiary)
+    tail.swiftUI.foregroundColor = Color.ink(TextOpacity.tertiary)
     return Text(AttributedString(title) + tail)
 }

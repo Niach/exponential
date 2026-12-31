@@ -259,18 +259,18 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                     .lineLimit(1)
                 subtitle(row)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(row.trailing)
                 .font(.expSubheadline)
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -302,7 +302,7 @@ struct SearchView: View {
             dismiss()
         } label: {
             AppIcon(AppIcons.uiBack, size: 16)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 24, height: 24)
                 // A thumb-sized target around the 24pt glyph box.
                 .contentShape(Rectangle().inset(by: -10))

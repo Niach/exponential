@@ -4,57 +4,57 @@
 import SwiftUI
 
 public enum DesignTokens {
-    // Forced-dark surface palette, derived from the web OKLCH theme.
+    // The surface palette of both looks, derived from the web OKLCH theme.
     public enum Palette {
-        public static let background: Color = Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000)
-        public static let foreground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let card: Color = Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000)
-        public static let cardForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let popover: Color = Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000)
-        public static let popoverForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let primary: Color = Color(red: 0.8980, green: 0.8980, blue: 0.8980, opacity: 1.0000)
-        public static let primaryForeground: Color = Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000)
-        public static let secondary: Color = Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000)
-        public static let secondaryForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let muted: Color = Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000)
-        public static let mutedForeground: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 1.0000)
-        public static let accent: Color = Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000)
-        public static let accentForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let destructive: Color = Color(red: 1.0000, green: 0.3922, blue: 0.4039, opacity: 1.0000)
-        public static let border: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020)
-        public static let input: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1490)
-        public static let ring: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6667, opacity: 1.0000)
-        public static let sidebar: Color = Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000)
-        public static let sidebarForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
-        public static let sidebarAccent: Color = Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000)
-        public static let sidebarBorder: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020)
+        public static let background: Color = Color(dark: Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000), light: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 1.0000))
+        public static let foreground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000))
+        public static let card: Color = Color(dark: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000), light: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 1.0000))
+        public static let cardForeground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000))
+        public static let popover: Color = Color(dark: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000), light: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 1.0000))
+        public static let popoverForeground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000))
+        public static let primary: Color = Color(dark: Color(red: 0.8980, green: 0.8980, blue: 0.8980, opacity: 1.0000), light: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000))
+        public static let primaryForeground: Color = Color(dark: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000), light: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000))
+        public static let secondary: Color = Color(dark: Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000), light: Color(red: 0.9412, green: 0.9412, blue: 0.9412, opacity: 1.0000))
+        public static let secondaryForeground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000))
+        public static let muted: Color = Color(dark: Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000), light: Color(red: 0.9608, green: 0.9608, blue: 0.9608, opacity: 1.0000))
+        public static let mutedForeground: Color = Color(dark: Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 1.0000), light: Color(red: 0.3882, green: 0.3882, blue: 0.3882, opacity: 1.0000))
+        public static let accent: Color = Color(dark: Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000), light: Color(red: 0.9216, green: 0.9216, blue: 0.9216, opacity: 1.0000))
+        public static let accentForeground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000))
+        public static let destructive: Color = Color(dark: Color(red: 1.0000, green: 0.3922, blue: 0.4039, opacity: 1.0000), light: Color(red: 0.7961, green: 0.0118, blue: 0.0784, opacity: 1.0000))
+        public static let border: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020), light: Color(red: 0.8824, green: 0.8824, blue: 0.8824, opacity: 1.0000))
+        public static let input: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1490), light: Color(red: 0.8314, green: 0.8314, blue: 0.8314, opacity: 1.0000))
+        public static let ring: Color = Color(dark: Color(red: 0.6314, green: 0.6314, blue: 0.6667, opacity: 1.0000), light: Color(red: 0.4431, green: 0.4431, blue: 0.4784, opacity: 1.0000))
+        public static let sidebar: Color = Color(dark: Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000), light: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000))
+        public static let sidebarForeground: Color = Color(dark: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.0392, green: 0.0392, blue: 0.0392, opacity: 1.0000))
+        public static let sidebarAccent: Color = Color(dark: Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000), light: Color(red: 0.9216, green: 0.9216, blue: 0.9216, opacity: 1.0000))
+        public static let sidebarBorder: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020), light: Color(red: 0.8824, green: 0.8824, blue: 0.8824, opacity: 1.0000))
     }
 
     // Fixed brand accents (status / priority / due-date).
     public enum Semantic {
-        public static let neutral: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6667, opacity: 1.0000)
-        public static let yellow: Color = Color(red: 0.9804, green: 0.8000, blue: 0.0824, opacity: 1.0000)
-        public static let green: Color = Color(red: 0.1333, green: 0.7725, blue: 0.3686, opacity: 1.0000)
-        public static let red: Color = Color(red: 0.9373, green: 0.2667, blue: 0.2667, opacity: 1.0000)
-        public static let orange: Color = Color(red: 0.9765, green: 0.4510, blue: 0.0863, opacity: 1.0000)
-        public static let blue: Color = Color(red: 0.2314, green: 0.5098, blue: 0.9647, opacity: 1.0000)
-        public static let codeText: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 1.0000)
-        public static let codeFill: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.1216)
-        public static let codeStroke: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.2000)
-        public static let live: Color = Color(red: 0.2039, green: 0.8275, blue: 0.6000, opacity: 1.0000)
+        public static let neutral: Color = Color(dark: Color(red: 0.6314, green: 0.6314, blue: 0.6667, opacity: 1.0000), light: Color(red: 0.4431, green: 0.4431, blue: 0.4784, opacity: 1.0000))
+        public static let yellow: Color = Color(dark: Color(red: 0.9804, green: 0.8000, blue: 0.0824, opacity: 1.0000), light: Color(red: 0.6314, green: 0.3843, blue: 0.0275, opacity: 1.0000))
+        public static let green: Color = Color(dark: Color(red: 0.1333, green: 0.7725, blue: 0.3686, opacity: 1.0000), light: Color(red: 0.0824, green: 0.5020, blue: 0.2392, opacity: 1.0000))
+        public static let red: Color = Color(dark: Color(red: 0.9373, green: 0.2667, blue: 0.2667, opacity: 1.0000), light: Color(red: 0.8627, green: 0.1490, blue: 0.1490, opacity: 1.0000))
+        public static let orange: Color = Color(dark: Color(red: 0.9765, green: 0.4510, blue: 0.0863, opacity: 1.0000), light: Color(red: 0.7608, green: 0.2549, blue: 0.0471, opacity: 1.0000))
+        public static let blue: Color = Color(dark: Color(red: 0.2314, green: 0.5098, blue: 0.9647, opacity: 1.0000), light: Color(red: 0.1451, green: 0.3882, blue: 0.9216, opacity: 1.0000))
+        public static let codeText: Color = Color(dark: Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 1.0000), light: Color(red: 0.1137, green: 0.3059, blue: 0.8471, opacity: 1.0000))
+        public static let codeFill: Color = Color(dark: Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.1216), light: Color(red: 0.1137, green: 0.3059, blue: 0.8471, opacity: 0.0784))
+        public static let codeStroke: Color = Color(dark: Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.2000), light: Color(red: 0.1137, green: 0.3059, blue: 0.8471, opacity: 0.1804))
+        public static let live: Color = Color(dark: Color(red: 0.2039, green: 0.8275, blue: 0.6000, opacity: 1.0000), light: Color(red: 0.0157, green: 0.4706, blue: 0.3412, opacity: 1.0000))
     }
 
     // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(userId) % hues.count,
     // see ExpCore AvatarColor.swift. Order is the contract; never reorder.
     public enum Avatar {
-        public static let red: Color = Color(red: 0.9725, green: 0.4431, blue: 0.4431, opacity: 1.0000)
-        public static let orange: Color = Color(red: 0.9843, green: 0.5725, blue: 0.2353, opacity: 1.0000)
-        public static let yellow: Color = Color(red: 0.9804, green: 0.8000, blue: 0.0824, opacity: 1.0000)
-        public static let green: Color = Color(red: 0.2902, green: 0.8706, blue: 0.5020, opacity: 1.0000)
-        public static let teal: Color = Color(red: 0.1765, green: 0.8314, blue: 0.7490, opacity: 1.0000)
-        public static let blue: Color = Color(red: 0.3765, green: 0.6471, blue: 0.9804, opacity: 1.0000)
-        public static let violet: Color = Color(red: 0.6549, green: 0.5451, blue: 0.9804, opacity: 1.0000)
-        public static let pink: Color = Color(red: 0.9569, green: 0.4471, blue: 0.7137, opacity: 1.0000)
+        public static let red: Color = Color(dark: Color(red: 0.9725, green: 0.4431, blue: 0.4431, opacity: 1.0000), light: Color(red: 0.7255, green: 0.1098, blue: 0.1098, opacity: 1.0000))
+        public static let orange: Color = Color(dark: Color(red: 0.9843, green: 0.5725, blue: 0.2353, opacity: 1.0000), light: Color(red: 0.6039, green: 0.2039, blue: 0.0706, opacity: 1.0000))
+        public static let yellow: Color = Color(dark: Color(red: 0.9804, green: 0.8000, blue: 0.0824, opacity: 1.0000), light: Color(red: 0.5216, green: 0.3020, blue: 0.0549, opacity: 1.0000))
+        public static let green: Color = Color(dark: Color(red: 0.2902, green: 0.8706, blue: 0.5020, opacity: 1.0000), light: Color(red: 0.0863, green: 0.3961, blue: 0.2039, opacity: 1.0000))
+        public static let teal: Color = Color(dark: Color(red: 0.1765, green: 0.8314, blue: 0.7490, opacity: 1.0000), light: Color(red: 0.0667, green: 0.3686, blue: 0.3490, opacity: 1.0000))
+        public static let blue: Color = Color(dark: Color(red: 0.3765, green: 0.6471, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.1137, green: 0.3059, blue: 0.8471, opacity: 1.0000))
+        public static let violet: Color = Color(dark: Color(red: 0.6549, green: 0.5451, blue: 0.9804, opacity: 1.0000), light: Color(red: 0.4275, green: 0.1569, blue: 0.8510, opacity: 1.0000))
+        public static let pink: Color = Color(dark: Color(red: 0.9569, green: 0.4471, blue: 0.7137, opacity: 1.0000), light: Color(red: 0.6157, green: 0.0902, blue: 0.3020, opacity: 1.0000))
         public static let hues: [Color] = [red, orange, yellow, green, teal, blue, violet, pink]
     }
 
@@ -71,32 +71,32 @@ public enum DesignTokens {
     // Glass surfaces (EXP-269) — read through ExpUI GlassTokens.swift; the
     // styleguide Components group renders the same values (EXP-698).
     public enum Glass {
-        public static let backgroundTop: Color = Color(red: 0.0196, green: 0.0196, blue: 0.0275, opacity: 1.0000)
-        public static let backgroundBottom: Color = Color(red: 0.0667, green: 0.0667, blue: 0.0784, opacity: 1.0000)
-        public static let fillSection: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392)
-        public static let fillRow: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588)
-        public static let fillCard: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588)
-        public static let fillPanel: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392)
-        public static let fillActive: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1098)
-        public static let strokeRow: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588)
-        public static let strokeSection: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0784)
-        public static let strokeCard: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020)
-        public static let strokeStrong: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1216)
-        public static let strokeActive: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1608)
-        public static let fillOwn: Color = Color(red: 0.0745, green: 0.1255, blue: 0.2039, opacity: 1.0000)
+        public static let backgroundTop: Color = Color(dark: Color(red: 0.0196, green: 0.0196, blue: 0.0275, opacity: 1.0000), light: Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000))
+        public static let backgroundBottom: Color = Color(dark: Color(red: 0.0667, green: 0.0667, blue: 0.0784, opacity: 1.0000), light: Color(red: 0.9569, green: 0.9569, blue: 0.9608, opacity: 1.0000))
+        public static let fillSection: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0314))
+        public static let fillRow: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0392))
+        public static let fillCard: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588), light: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 1.0000))
+        public static let fillPanel: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392), light: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 1.0000))
+        public static let fillActive: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1098), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0784))
+        public static let strokeRow: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0588), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0784))
+        public static let strokeSection: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0784), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1020))
+        public static let strokeCard: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1216))
+        public static let strokeStrong: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1216), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1804))
+        public static let strokeActive: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1608), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.4510))
+        public static let fillOwn: Color = Color(dark: Color(red: 0.0745, green: 0.1255, blue: 0.2039, opacity: 1.0000), light: Color(red: 0.9059, green: 0.9412, blue: 0.9961, opacity: 1.0000))
     }
 
     // The unified-diff palette (EXP-895) — one look on all four clients:
     // add/delFg are the line foregrounds, add/delBg the row wash, hunk* the
     // `@@` separator band, gutterFg the line-number column.
     public enum Diff {
-        public static let addFg: Color = Color(red: 0.2039, green: 0.8275, blue: 0.6000, opacity: 1.0000)
-        public static let addBg: Color = Color(red: 0.0627, green: 0.7255, blue: 0.5059, opacity: 0.1020)
-        public static let delFg: Color = Color(red: 0.9843, green: 0.4431, blue: 0.5216, opacity: 1.0000)
-        public static let delBg: Color = Color(red: 0.9569, green: 0.2471, blue: 0.3686, opacity: 0.1020)
-        public static let hunkFg: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 1.0000)
-        public static let hunkBg: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392)
-        public static let gutterFg: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 0.5020)
+        public static let addFg: Color = Color(dark: Color(red: 0.2039, green: 0.8275, blue: 0.6000, opacity: 1.0000), light: Color(red: 0.0157, green: 0.4706, blue: 0.3412, opacity: 1.0000))
+        public static let addBg: Color = Color(dark: Color(red: 0.0627, green: 0.7255, blue: 0.5059, opacity: 0.1020), light: Color(red: 0.0627, green: 0.7255, blue: 0.5059, opacity: 0.1412))
+        public static let delFg: Color = Color(dark: Color(red: 0.9843, green: 0.4431, blue: 0.5216, opacity: 1.0000), light: Color(red: 0.7451, green: 0.0706, blue: 0.2353, opacity: 1.0000))
+        public static let delBg: Color = Color(dark: Color(red: 0.9569, green: 0.2471, blue: 0.3686, opacity: 0.1020), light: Color(red: 0.9569, green: 0.2471, blue: 0.3686, opacity: 0.1020))
+        public static let hunkFg: Color = Color(dark: Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 1.0000), light: Color(red: 0.3882, green: 0.3882, blue: 0.3882, opacity: 1.0000))
+        public static let hunkBg: Color = Color(dark: Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.0392), light: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0392))
+        public static let gutterFg: Color = Color(dark: Color(red: 0.6314, green: 0.6314, blue: 0.6314, opacity: 0.5020), light: Color(red: 0.3882, green: 0.3882, blue: 0.3882, opacity: 0.8510))
     }
 
     // Corner radii (px ≡ pt), matching the web rounded-* scale.

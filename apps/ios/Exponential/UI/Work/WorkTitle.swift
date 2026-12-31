@@ -46,7 +46,7 @@ struct WorkTitle: View {
     private var expandedTitle: some View {
         Text(text)
             .font(.expHeadline)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -55,11 +55,11 @@ struct WorkTitle: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(text)
                 .font(.expMono(.caption2, weight: .medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
             Text(issueTitle)
                 .font(.expSubheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

@@ -38,7 +38,7 @@ struct WorkingIndicatorRow: View {
                 mark
                 Text(caption(context.date))
                     .transcriptToolText()
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
@@ -296,7 +296,7 @@ struct CommentCallRow: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 14, height: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         } body: {
             if let bodyText {

@@ -148,7 +148,6 @@ struct DecisionCardSpecimens: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear {
             // web `initialDraft`: the plan on its second page with the first
             // answer picked; Review with both answered.
@@ -173,7 +172,7 @@ struct DecisionCardSpecimens: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("#APP-5 Reduce cold start")
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             HStack(spacing: 6) {
                 DecisionStatusDot()
                 Text("needs you · Alex's MacBook")
@@ -199,7 +198,7 @@ struct DecisionCardSpecimens: View {
     private func bubble(_ text: String, own: Bool) -> some View {
         Text(text)
             .font(.expSubheadline)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(own ? DesignTokens.Palette.secondary : GlassTokens.opaqueCardFill, in: RoundedRectangle(cornerRadius: 14))

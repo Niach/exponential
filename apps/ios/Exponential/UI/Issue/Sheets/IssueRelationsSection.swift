@@ -28,7 +28,7 @@ struct IssueRelationsSection: View {
             HStack(spacing: 6) {
                 Text(IssueRelationsView.Copy.relations)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Spacer(minLength: 0)
                 GlassPill(
                     IssueRelationsView.Copy.add,
@@ -113,15 +113,15 @@ struct IssueRelationBand<Rows: View>: View {
                             size: 12,
                             weight: .medium
                         )
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .frame(width: 14)
                         AppIcon(icon, size: 14)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                 } trailing: {
                     Text("\(count)")
                         .font(.expMono(.caption))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .contentShape(Rectangle())
             }
@@ -139,7 +139,7 @@ struct IssueRelationBand<Rows: View>: View {
                     } label: {
                         Text(moreLabel)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .padding(.horizontal, 12)
                             .frame(
                                 maxWidth: .infinity,

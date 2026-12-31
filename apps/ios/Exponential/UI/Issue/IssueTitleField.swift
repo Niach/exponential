@@ -21,11 +21,11 @@ struct IssueTitleField: View {
         // system placeholder grey.
         TextField(
             text: $text,
-            prompt: Text(placeholder).foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            prompt: Text(placeholder).foregroundStyle(.ink(TextOpacity.tertiary))
         ) { Text(placeholder) }
             .font(.expTitle2.weight(.semibold))
             .textFieldStyle(.plain)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .focused(focused)
             .onSubmit(onSubmit)
             .onChange(of: focused.wrappedValue) { _, isFocused in

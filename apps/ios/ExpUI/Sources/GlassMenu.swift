@@ -83,13 +83,13 @@ public struct GlassMenuSurface<Content: View>: View {
 
     public var body: some View {
         content()
-            .background(Color.white.opacity(GlassMenuTokens.tintOpacity))
+            .background(Color.ink(GlassMenuTokens.tintOpacity))
             .background(DesignTokens.Palette.card)
             .clipShape(RoundedRectangle(cornerRadius: GlassMenuTokens.radius))
             .overlay(
                 RoundedRectangle(cornerRadius: GlassMenuTokens.radius)
                     .stroke(
-                        Color.white.opacity(GlassMenuTokens.strokeOpacity),
+                        Color.ink(GlassMenuTokens.strokeOpacity),
                         lineWidth: GlassMenuTokens.hairline
                     )
             )
@@ -145,15 +145,15 @@ public struct GlassMenuItemLabel: View {
     /// #EXP-2425: a disabled row (a check without logs) reads at the muted
     /// text level (`TextOpacity.tertiary`, AA on the sheet), never quaternary.
     private var titleColor: Color {
-        guard enabled else { return .white.opacity(TextOpacity.tertiary) }
-        return destructive ? DesignTokens.Palette.destructive : .white.opacity(GlassMenuTokens.textOpacity)
+        guard enabled else { return .ink(TextOpacity.tertiary) }
+        return destructive ? DesignTokens.Palette.destructive : .ink(GlassMenuTokens.textOpacity)
     }
 
     private var iconColor: Color {
         // A disabled row keeps its tone, dimmed (a red check without logs).
         if let iconTint { return enabled ? iconTint : iconTint.opacity(0.5) }
-        guard enabled else { return .white.opacity(TextOpacity.tertiary) }
-        return destructive ? DesignTokens.Palette.destructive : .white.opacity(TextOpacity.secondary)
+        guard enabled else { return .ink(TextOpacity.tertiary) }
+        return destructive ? DesignTokens.Palette.destructive : .ink(TextOpacity.secondary)
     }
 
     public var body: some View {
@@ -182,12 +182,12 @@ public struct GlassMenuItemLabel: View {
                 Text(value)
                     .font(.exp(size: DesignTokens.Typography.Size.sm))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
             }
             if chevron {
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .padding(.horizontal, GlassMenuTokens.itemHPadding)
@@ -311,7 +311,7 @@ public struct AgentPickerTriggerLabel: View {
                     .frame(width: 14, height: 14)
             }
             AppIcon(AppIcons.uiChevronDown, size: 10)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
@@ -479,7 +479,7 @@ public struct GlassMenuBarButton: View {
             withTransaction(transaction) { isPresented.toggle() }
         } label: {
             AppIcon(icon, size: AppIcon.Size.medium, weight: .medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: GlassTokens.controlSize, height: GlassTokens.controlSize)
                 // 32pt of ink, a 44pt target: the `…` used to drop taps that
                 // landed beside the glyph (EXP-687), and a bare glyph is

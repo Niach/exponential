@@ -99,11 +99,11 @@ struct IssueLabelsPicker: View {
         } label: {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiAdd, size: AppIcon.Size.small, weight: .semibold)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: GlassPickerTokens.markWidth)
                 Text("Create new label \u{201C}\(trimmedQuery)\u{201D}")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }

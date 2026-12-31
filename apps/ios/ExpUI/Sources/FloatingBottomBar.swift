@@ -164,7 +164,7 @@ public struct FloatingBarCapsule<Content: View>: View {
                 content
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .padding(.horizontal, FloatingBarTokens.capsuleHorizontalPadding)
             .frame(height: FloatingBarTokens.capsuleContentHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,10 +207,10 @@ public struct FloatingBarSolidPill<Content: View>: View {
             HStack(spacing: FloatingBarTokens.capsuleGap) {
                 content
             }
-            .foregroundStyle(.black.opacity(0.9))
+            .foregroundStyle(.onInk.opacity(0.9))
             .padding(.horizontal, FloatingBarTokens.solidPillHorizontalPadding)
             .frame(height: FloatingBarTokens.slot)
-            .background(Capsule().fill(.white))
+            .background(Capsule().fill(.ink))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

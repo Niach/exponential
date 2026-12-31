@@ -45,7 +45,7 @@ struct TeamLabelsSection: View {
 
                             Text(label.name)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
 
                             Spacer(minLength: 0)

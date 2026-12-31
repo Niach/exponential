@@ -646,7 +646,7 @@ struct DeviceSettingsSheet: View {
                 if section == .noTeams {
                     Text(DeviceSharing.Copy.noTeams)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 } else {
                     let optIn = MemberSpace.optInRow(checked: false, kind: device.kind, doctor: device.doctor)
                     let rows = DeviceSharing.rows(
@@ -678,11 +678,11 @@ struct DeviceSettingsSheet: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.id.label)
-                    .foregroundStyle(.white.opacity(row.disabled ? TextOpacity.tertiary : TextOpacity.primary))
+                    .foregroundStyle(.ink(row.disabled ? TextOpacity.tertiary : TextOpacity.primary))
                     .lineLimit(1)
                 Text(description)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             PropertySelectControl(
@@ -1100,7 +1100,7 @@ struct DeviceSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.version.map { "v\($0)" } ?? "Version unknown")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                     if outdated, let latest {
                         Text("Update available: v\(latest)")
                             .font(.expCaption)
@@ -1131,7 +1131,7 @@ struct DeviceSettingsSheet: View {
                 InlineSpinner(size: InlineSpinner.compact, color: InlineSpinner.systemColor)
                 Text("Updating…")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         } else if device.isOnline, outdated {
             GlassPill("Update", icon: AppIcons.uiUpdate, mode: .action {
@@ -1180,7 +1180,7 @@ struct DeviceSettingsSheet: View {
             HStack(spacing: 12) {
                 Text(DevicesList.DangerZone.text)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DestructiveButton(DevicesList.DangerZone.button) {
                     confirmingRemove = true

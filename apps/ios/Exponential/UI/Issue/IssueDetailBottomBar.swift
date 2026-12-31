@@ -183,7 +183,7 @@ struct IssueDetailBottomBar: View {
             if isModerator {
                 FloatingBarCircle(accessibilityLabel: "Properties", action: onOpenProperties) {
                     AppIcon(AppIcons.uiProperties, size: FloatingBarTokens.glyph, weight: .medium)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                 }
                 // The sheet it opens carries the SAME "Properties" title, so
                 // the styleguide capture addresses the trigger by identifier
@@ -263,14 +263,14 @@ struct IssueDetailBottomBar: View {
                 HStack(spacing: 8) {
                     Text("Replying to \(target.authorName)")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Button {
                         replyTarget = nil
                     } label: {
                         AppIcon(AppIcons.uiClose, size: 14)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
@@ -624,7 +624,7 @@ struct StartCodingCircle: View {
             action: { if !readiness.loading { onStart() } }
         ) {
             AppIcon(AppIcons.actionRun, size: FloatingBarTokens.glyph, weight: .medium)
-                .foregroundStyle(.white.opacity(readiness.ready ? TextOpacity.primary : TextOpacity.tertiary))
+                .foregroundStyle(.ink(readiness.ready ? TextOpacity.primary : TextOpacity.tertiary))
         } badge: {
             if notReady {
                 CodingReadinessBadgeDot()

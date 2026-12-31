@@ -70,6 +70,8 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
     /// #EXP-2231: THE tag after the label on the row's line (web
     /// `PickerItem.hint`: a shared device's sandbox badge).
     public let tag: PickerTag?
+    /// The row's accessibility identifier (a fixture's option test id).
+    public let testId: String?
 
     public init(
         value: Value,
@@ -86,8 +88,10 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
         group: PickerGroup? = nil,
         parent: Value? = nil,
         section: String? = nil,
-        tag: PickerTag? = nil
+        tag: PickerTag? = nil,
+        testId: String? = nil
     ) {
+        self.testId = testId
         self.section = section
         self.tag = tag
         self.depth = depth
@@ -251,9 +255,9 @@ public struct FolderRowTrailing: View {
             Text("\(count)")
                 .font(.expSubheadline)
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
     }
 }
@@ -759,7 +763,6 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
             )
             // Sheets present outside the host's environment, and the app is
             // dark-forced everywhere else (EXP-687).
-            .preferredColorScheme(.dark)
             .modifier(PickerSheetIdentifier(identifier: sheetIdentifier))
         }
     }
@@ -826,6 +829,15 @@ public struct GlassPickerContent<Value: Hashable & Sendable>: View {
             renderMark: renderMark,
             renderItem: renderItem
         )
+    }
+}
+
+/// A row's own identifier, and nothing at all without one.
+private struct PickerRowIdentifier: ViewModifier {
+    let identifier: String?
+
+    func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
     }
 }
 
@@ -1090,6 +1102,7 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
         // A disabled row RENDERS — it is information, not absence — but never
         // picks.
         .disabled(item.disabled)
+        .modifier(PickerRowIdentifier(identifier: item.testId))
     }
 
     /// The caller's body when there is one — it takes the whole row, so the
@@ -1105,14 +1118,14 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
                     if let split = item.identifierSplit {
                         Text(split.identifier)
                             .font(.expMono(.caption))
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .fixedSize()
                     }
                     Text(item.identifierSplit?.title ?? item.label)
                         .font(.expSubheadline)
                         .foregroundStyle(
-                            .white.opacity(item.disabled ? TextOpacity.quaternary : TextOpacity.primary)
+                            .ink(item.disabled ? TextOpacity.quaternary : TextOpacity.primary)
                         )
                         .lineLimit(1)
                     if let tag = item.tag {
@@ -1122,7 +1135,7 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
                 if let description = item.description, !description.isEmpty {
                     Text(description)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -1134,7 +1147,7 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
     private var trailingCheck: some View {
         if GlassPickerTokens.drawsCheck(checked, style: style) {
             AppIcon(AppIcons.uiCheck, size: GlassPickerTokens.checkSize)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
     }
 
@@ -1151,7 +1164,7 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
             switch item.mark {
             case let .glyph(name, color):
                 AppIcon(name, size: AppIcon.Size.medium)
-                    .foregroundStyle(color ?? .white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(color ?? .ink(TextOpacity.secondary))
                     .frame(width: GlassPickerTokens.markWidth)
             case let .brand(slug):
                 AppIcon(brand: slug, size: AppIcon.Size.medium)

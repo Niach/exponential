@@ -74,12 +74,12 @@ public struct GlassToggleRow<Leading: View>: View {
                         leading
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title)
-                                .foregroundStyle(.white.opacity(isEnabled ? TextOpacity.primary : TextOpacity.tertiary))
+                                .foregroundStyle(.ink(isEnabled ? TextOpacity.primary : TextOpacity.tertiary))
                                 .lineLimit(1)
                             if let description, !description.isEmpty {
                                 Text(description)
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                    .foregroundStyle(.ink(TextOpacity.tertiary))
                             }
                         }
                     }
@@ -103,7 +103,7 @@ public struct GlassToggleRow<Leading: View>: View {
             Toggle(isOn: $isOn) {
                 Text(title ?? "")
                     .font(.expCaption.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
             .toggleStyle(GlassPillToggleStyle())

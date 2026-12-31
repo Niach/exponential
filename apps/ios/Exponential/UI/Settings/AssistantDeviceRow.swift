@@ -185,7 +185,7 @@ struct AssistantDeviceRow: View {
         if space.waiting(boundId: draft.deviceId) {
             Text(MemberSpace.Copy.waiting)
                 .font(.exp(size: DesignTokens.Typography.Size.sm))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("assistant-space-waiting")
                 // #EXP-2549: a note, no row: gone in a settings search.

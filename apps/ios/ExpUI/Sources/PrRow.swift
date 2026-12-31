@@ -20,7 +20,7 @@ public struct PrNode: View {
 
     public var body: some View {
         let ink: Color = state.ring == .muted
-            ? .white.opacity(TextOpacity.tertiary)
+            ? .ink(TextOpacity.tertiary)
             : DesignTokens.Semantic.green
         ZStack {
             Circle()
@@ -100,7 +100,7 @@ public struct PrRow<Trailing: View>: View {
             if let identifier, !identifier.isEmpty {
                 Text(identifier)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .frame(minWidth: hasSubtitle ? 32 : 72, alignment: .leading)
                     .fixedSize()
@@ -109,7 +109,7 @@ public struct PrRow<Trailing: View>: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(subtitle)
@@ -121,7 +121,7 @@ public struct PrRow<Trailing: View>: View {
             } else {
                 Text(title)
                     .font(base ? .expMono(.caption) : .expSubheadline)
-                    .foregroundStyle(base ? .white.opacity(TextOpacity.tertiary) : .white)
+                    .foregroundStyle(base ? .ink(TextOpacity.tertiary) : .ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -129,7 +129,7 @@ public struct PrRow<Trailing: View>: View {
             if let word, !word.isEmpty {
                 Text(word)
                     .font(.exp(size: 11.5))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize()
             }

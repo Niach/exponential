@@ -747,6 +747,8 @@ struct AnnotatePictureHost: View {
             }
         }
         .preferredColorScheme(.dark)
+        .darkStatusBarGround()
+        .environment(\.colorScheme, .dark)
         .task(id: item.id) { await load() }
     }
 

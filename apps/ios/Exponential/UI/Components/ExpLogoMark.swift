@@ -13,7 +13,7 @@ import SwiftUI
 /// transcript glyph.
 struct ExpLogoMark: View {
     var size: CGFloat = 12
-    var color: Color = .white
+    var color: Color = .ink
 
     var body: some View {
         MarkCanvas(color: color)

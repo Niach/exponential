@@ -71,7 +71,7 @@ struct AppEventsTab: View {
                 if runs.isEmpty {
                     Text(Apps.EventsTab.Copy.noRuns)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 } else {
                     ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
                         runRow(run)
@@ -94,19 +94,19 @@ struct AppEventsTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let detail = row.detail {
                         Text(detail)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(RelativeTime.compact(wire: run.at))
                     .font(.expCaption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 GlassPill(row.badge.label)
                     .fixedSize()
             }
@@ -212,11 +212,11 @@ struct AppWebhooksSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hook.name)
                         .font(.expMono(.subheadline))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     Text(hook.url)
                         .font(.expMono(.caption))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -257,11 +257,11 @@ struct AppWebhooksSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Apps.Copy.Webhooks.secret)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                 Text(secret)
                     .font(.expMono(.subheadline))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

@@ -450,7 +450,7 @@ struct AppEditorScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(Apps.Copy.starterTitle)
                         .font(.expTitle2.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .accessibilityAddTraits(.isHeader)
                     firstComposer(app, isDraftApp: true)
                     FlowLayout(spacing: 8, lineSpacing: 8) {
@@ -526,16 +526,16 @@ struct AppEditorScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             AppIcon(AppIcons.uiHistory, size: AppIcon.Size.small)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                             Text(Apps.Copy.viewing(viewing))
                                 .font(.expSubheadline.weight(.medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button { self.viewing = nil } label: {
                                 Text(Apps.Copy.exitPreview)
                                     .font(.expSubheadline.weight(.medium))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.ink)
                                     .padding(.horizontal, GlassPillTokens.horizontalPaddingMd)
                                     .frame(height: GlassPillTokens.heightMd)
                                     .contentShape(Rectangle())
@@ -744,12 +744,12 @@ struct AppVersionsList: View {
                         .monospacedDigit()
                     Text(note.isEmpty ? Apps.Copy.noNote : note)
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(note.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
+                        .foregroundStyle(note.isEmpty ? Color.ink(TextOpacity.secondary) : Color.ink)
                         .lineLimit(1)
                 }
                 Text([when.isEmpty ? who : "\(who)\(UserMessageCaption.separator)\(when)", migration].compactMap { $0 }.joined(separator: UserMessageCaption.separator))
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     // The sweep's progress is the line's point: it wraps, never ellipsizes.
                     .lineLimit(migration == nil ? 1 : 2)
             }
@@ -763,7 +763,7 @@ struct AppVersionsList: View {
                     Button { onPreview(version.number) } label: {
                         Text(Apps.Copy.preview)
                             .font(.expCaption.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .padding(.horizontal, GlassPillTokens.horizontalPaddingSm)
                             .frame(height: GlassPillTokens.heightSm)
                             .contentShape(Capsule())
@@ -892,7 +892,7 @@ struct AppSettingsPage: View {
             }
             Text(AppRecords.recordsCountLabel(count: model.recordsCount, max: nil))
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .padding(.horizontal, 4)
                 .accessibilityIdentifier("app-settings-records")
             policiesGroup(app)
@@ -950,11 +950,11 @@ struct AppSettingsPage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.kind)
                                 .font(.expMono(.subheadline))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                             Text(row.caption)
                                 .font(.expCaption)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -982,14 +982,14 @@ struct AppSettingsPage: View {
             // #EXP-1849: the hint = a muted line under the band.
             Text(AppActions.Copy.hint)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
             VStack(spacing: 0) {
                 if declared.isEmpty {
                     Text(AppActions.Copy.none)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
@@ -1011,11 +1011,11 @@ struct AppSettingsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(tool)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -1031,7 +1031,7 @@ struct AppSettingsPage: View {
                 // The ruling: a destructive or owner-only action always asks.
                 Text(AppActions.Copy.always)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
         .padding(.horizontal, 16)
@@ -1071,12 +1071,12 @@ struct AppSettingsPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(account.name)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let caption {
                         Text(caption)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                     }
                 }
@@ -1096,7 +1096,7 @@ struct AppSettingsPage: View {
                 } else if let label = row.label, row.status != "notSetUp" || servers.isEmpty {
                     Text(label)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .fixedSize()
                 }
             }
@@ -1164,11 +1164,11 @@ struct AppSettingsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tool.title)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(tool.name)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -1233,11 +1233,11 @@ struct AppSettingsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(share.name)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(AppShare.shareRowSubtitle(share.mode, share.state, expiresAt: share.expiresAt))
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

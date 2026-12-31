@@ -135,7 +135,7 @@ struct BoardSettingsPage: View {
     private func nameRow(_ board: BoardEntity) -> some View {
         HStack(spacing: 8) {
             Text("Name")
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             GlassTextField("Name", text: Binding(
                 get: { name },
@@ -148,7 +148,7 @@ struct BoardSettingsPage: View {
                     )
                     slugError = nil
                 }
-            ), bordered: false, accessibilityIdentifier: "board-name", foreground: .white.opacity(TextOpacity.secondary)) {
+            ), bordered: false, accessibilityIdentifier: "board-name", foreground: .ink(TextOpacity.secondary)) {
                 EmptyView()
             } trailing: {
                 if saving { InlineStatus(FeedbackStates.Inline.saving) }

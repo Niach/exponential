@@ -134,16 +134,16 @@ struct BlockMediaView: View {
         HStack(spacing: 8) {
             Image(systemName: "waveform")
                 .font(.exp(size: 13))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text(pending.filename)
                 .font(.expCaption)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let durationMs = pending.durationMs {
                 Text(MediaDuration.format(ms: durationMs))
                     .font(.expCaption2.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             Spacer(minLength: 0)
         }

@@ -171,7 +171,7 @@ struct AppRunScreen: View {
             AgentRowIcon(icon: app.glyph, color: app.color ?? AppGlyph.neutralColor)
             Text(app.name)
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)

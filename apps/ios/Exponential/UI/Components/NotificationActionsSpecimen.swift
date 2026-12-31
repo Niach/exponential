@@ -58,6 +58,8 @@ struct NotificationActionsSpecimen: View {
         }
         .background(Color(white: 0.16).ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .darkStatusBarGround()
+        .environment(\.colorScheme, .dark)
     }
 
     private func notification(_ sample: Sample) -> some View {

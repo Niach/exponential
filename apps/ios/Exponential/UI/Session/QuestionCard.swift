@@ -219,13 +219,13 @@ struct QuestionCard: View {
                         if let stepLabel {
                             Text(stepLabel)
                                 .font(.expCaption2)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .fixedSize()
                         }
                         if let caption, !caption.isEmpty {
                             Text(caption)
                                 .font(.expCaption)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -301,7 +301,7 @@ struct QuestionCard: View {
                         ? "Waiting for approval. You're viewing read-only."
                         : "Waiting for an answer. You're viewing read-only.")
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -369,7 +369,7 @@ struct QuestionCard: View {
             AppIcon(step.dismissed ? AppIcons.uiClose : AppIcons.uiCheck, size: 11)
                 .foregroundStyle(
                     step.dismissed
-                        ? Color.white.opacity(TextOpacity.tertiary)
+                        ? Color.ink(TextOpacity.tertiary)
                         : DesignTokens.Semantic.green
                 )
                 .padding(.top, 2)
@@ -377,19 +377,19 @@ struct QuestionCard: View {
                 .font(.expCaption)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(answer ?? (step.dismissed ? "Dismissed" : PlanCard.Copy.answered))
                 .font(.expCaption.weight(.medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.trailing)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(maxWidth: 180, alignment: .trailing)
                 .fixedSize(horizontal: false, vertical: true)
             if editable {
                 // EXP-820: the "go back" cue — the row re-opens this step.
                 AppIcon(AppIcons.uiEdit, size: 11)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .padding(.top, 2)
             }
         }
@@ -405,13 +405,13 @@ struct QuestionCard: View {
             } label: {
                 HStack(alignment: .top, spacing: 6) {
                     AppIcon(AppIcons.uiChevronRight, size: 11)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .padding(.top, 2)
                     Text(stepTitle(foldedCurrent))
                         .font(.expCaption)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
@@ -423,7 +423,7 @@ struct QuestionCard: View {
             onExitEditing?()
         }
         .font(.expCaption2.weight(.medium))
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
         .buttonStyle(.plain)
         .accessibilityIdentifier("agent-question-back-to-current")
     }
@@ -471,7 +471,7 @@ struct QuestionCard: View {
                 expanded.toggle()
             }
             .font(.expCaption2.weight(.medium))
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .buttonStyle(.plain)
         }
     }
@@ -482,7 +482,7 @@ struct QuestionCard: View {
             AppIcon(question.dismissed ? AppIcons.uiClose : AppIcons.uiCheck, size: 11)
                 .foregroundStyle(
                     question.dismissed
-                        ? Color.white.opacity(TextOpacity.tertiary)
+                        ? Color.ink(TextOpacity.tertiary)
                         : DesignTokens.Semantic.green
                 )
                 .padding(.top, 2)
@@ -492,13 +492,13 @@ struct QuestionCard: View {
                     ?? (question.dismissed ? "Dismissed" : PlanCard.Copy.answered)
             )
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .textSelection(.enabled)
         }
         if let resolutionNote, !resolutionNote.isEmpty {
             Text(PlanCard.Copy.feedbackLine(resolutionNote))
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .textSelection(.enabled)
                 .accessibilityIdentifier(PlanCard.TestIds.feedback)
         }
@@ -619,7 +619,7 @@ struct QuestionCard: View {
                 InlineSpinner()
                 Text(PlanCard.Copy.answering)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         } else if failed, !question.resolved, answerable {
             // The optimistic lock expired with no `answer_ack` — say WHY the
@@ -703,10 +703,10 @@ struct QuestionCard: View {
         expandable: Bool,
         inlineOpen: Bool
     ) -> some View {
-        let labelColor: Color = primary ? DesignTokens.Palette.primaryForeground : .white
+        let labelColor: Color = primary ? DesignTokens.Palette.primaryForeground : .ink
         let quietColor: Color = primary
             ? DesignTokens.Palette.primaryForeground.opacity(TextOpacity.secondary)
-            : .white.opacity(TextOpacity.tertiary)
+            : .ink(TextOpacity.tertiary)
         // Web parity: the Button's row centers its checkbox, text and keycap.
         let row = HStack(alignment: .center, spacing: 8) {
             if let checked {
@@ -774,7 +774,7 @@ struct QuestionCard: View {
             .foregroundStyle(
                 primary
                     ? DesignTokens.Palette.primaryForeground.opacity(0.8)
-                    : .white.opacity(TextOpacity.tertiary)
+                    : .ink(TextOpacity.tertiary)
             )
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16, maxHeight: 16)

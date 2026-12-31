@@ -96,7 +96,7 @@ public struct AccountPicker<Trigger: View>: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 16, height: 16)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             )
         }
     }

@@ -183,7 +183,7 @@ struct TeamTreeList: View {
                 } else {
                     Text(title(row))
                         .font(compact ? .exp(size: 15) : .expBody)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -230,7 +230,7 @@ struct TeamTreeList: View {
     private func glyph(_ row: SidebarTree.PhoneRow) -> some View {
         if row.kind == .team {
             TeamAvatar(iconUrl: teamState.team(row.id)?.iconUrl, size: glyphSize)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
         } else {
             TeamTreeGlyph(row: row, size: glyphSize)
         }
@@ -244,7 +244,7 @@ struct TeamTreeList: View {
                 Text("\(row.count)")
                     .font(.expSubheadline)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             chevron(row)
         case .item(.repository):
@@ -254,7 +254,7 @@ struct TeamTreeList: View {
             case let .checks(state)?: RepoChecksPill(state: state, dotOnly: !compact)
             case .github?:
                 AppIcon(AppIcons.conceptOrName(SidebarTree.repositoryGithubIcon) ?? AppIcons.uiGithub, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityHidden(true)
             case nil: EmptyView()
             }
@@ -283,7 +283,7 @@ struct TeamTreeList: View {
 
     private func chevron(_ row: SidebarTree.PhoneRow) -> some View {
         AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .rotationEffect(.degrees(row.open ? 90 : 0))
             .accessibilityHidden(true)
     }
@@ -292,7 +292,7 @@ struct TeamTreeList: View {
     private func rowButton(_ icon: String, label: String, testId: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             AppIcon(icon, size: 16)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 32, height: 36)
                 .contentShape(Rectangle().inset(by: -4))
         }
@@ -305,7 +305,7 @@ struct TeamTreeList: View {
     private func nameField(_ row: SidebarTree.PhoneRow) -> some View {
         TextField("", text: $draftName)
             .font(compact ? .exp(size: 15) : .expBody)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .focused($naming)
             .submitLabel(.done)
             .onSubmit { naming = false }
@@ -622,10 +622,10 @@ struct TeamTreeGlyph: View {
     var body: some View {
         switch row.kind {
         case .team:
-            TeamAvatar(iconUrl: teamState.team(row.id)?.iconUrl, size: size).foregroundStyle(.white)
+            TeamAvatar(iconUrl: teamState.team(row.id)?.iconUrl, size: size).foregroundStyle(.ink)
         case .folder:
             AppIcon(AppIcons.uiFolder, size: size)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         case .item(.board):
             if let board = teamState.boards.first(where: { $0.id == row.id }) {
                 AppIcon(BoardTypeDisplay.iconName(for: board), size: size)
@@ -633,20 +633,20 @@ struct TeamTreeGlyph: View {
             }
         case .item(.repository):
             AppIcon(AppIcons.conceptOrName(SidebarTree.repositoryGlyph) ?? AppIcons.settingsRepositories, size: size)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         case .item(.agent):
             let agent = tree.agent(row.id)
             AppIcon(
                 agent.flatMap { BoardTypeDisplay.iconName(for: $0.icon) } ?? SessionTree.ListCopy.agentDefaultIcon, size: size
             )
-            .foregroundStyle(agent.flatMap { Color(hex: $0.color) } ?? .white)
+            .foregroundStyle(agent.flatMap { Color(hex: $0.color) } ?? .ink)
         case .item(.app):
             let app = tree.app(row.id)
             AppIcon(app?.icon ?? AppIcons.navApps, size: size)
-                .foregroundStyle(app.flatMap { Color(hex: $0.color) } ?? .white)
+                .foregroundStyle(app.flatMap { Color(hex: $0.color) } ?? .ink)
         case .item(.designSystem):
             AppIcon(AppIcons.conceptOrName(SidebarTree.designSystemGlyph) ?? AppIcons.settingsDesignSystems, size: size)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         case .item(.session):
             let chat = lists.chatRow(row.id)
             ChatLeadMark(

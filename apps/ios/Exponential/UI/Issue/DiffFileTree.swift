@@ -63,10 +63,10 @@ struct DiffFileTree: View {
         } label: {
             HStack(spacing: 8) {
                 AppIcon(open ? AppIcons.uiFolderOpen : AppIcons.uiFolder, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(row.node.name)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
@@ -74,7 +74,7 @@ struct DiffFileTree: View {
                     additions: row.node.additions, deletions: row.node.deletions
                 )
                 AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: 11)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .padding(.leading, indent(row.depth))
             .padding(.trailing, 12)
@@ -99,7 +99,7 @@ struct DiffFileTree: View {
                 }
                 Text(row.node.name)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)

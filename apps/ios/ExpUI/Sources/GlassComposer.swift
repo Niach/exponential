@@ -70,7 +70,7 @@ public struct GlassComposerToolButton: View {
         Button(action: action) {
             AppIcon(icon, size: GlassComposerTokens.toolGlyphSize)
                 .foregroundStyle(
-                    .white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
+                    .ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
                 )
                 .frame(
                     width: GlassComposerTokens.toolHitSize,
@@ -91,7 +91,7 @@ public struct GlassComposerSubmitButton: View {
     let icon: String
     let accessibilityLabel: String
     var enabled: Bool = true
-    var tint: Color = .white
+    var tint: Color = .ink
     /// EXP-1275 (D8 PENDING): what the send started is running — after
     /// 150 ms the glyph becomes the spinner; the button stays put and inert.
     var pending: Bool = false
@@ -103,7 +103,7 @@ public struct GlassComposerSubmitButton: View {
         _ icon: String,
         accessibilityLabel: String,
         enabled: Bool = true,
-        tint: Color = .white,
+        tint: Color = .ink,
         pending: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -118,11 +118,11 @@ public struct GlassComposerSubmitButton: View {
     public var body: some View {
         Button(action: action) {
             AppIcon(icon, size: GlassComposerTokens.submitSize)
-                .foregroundStyle(enabled ? tint : .white.opacity(TextOpacity.quaternary))
+                .foregroundStyle(enabled ? tint : .ink(TextOpacity.quaternary))
                 .opacity(showsSpinner ? 0 : 1)
                 .overlay {
                     if showsSpinner {
-                        InlineSpinner(size: GlassComposerTokens.submitSize * 0.5, color: .white.opacity(TextOpacity.secondary))
+                        InlineSpinner(size: GlassComposerTokens.submitSize * 0.5, color: .ink(TextOpacity.secondary))
                             .accessibilityIdentifier(FeedbackStates.TestId.pending)
                     }
                 }

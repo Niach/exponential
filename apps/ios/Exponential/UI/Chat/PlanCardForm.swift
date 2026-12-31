@@ -142,13 +142,13 @@ struct PlanCardQuestionBlock: View {
                     if let prompt, !prompt.isEmpty {
                         Text(prompt)
                             .font(.expCaption.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let caption {
                         Text(caption)
                             .font(.expCaption2)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                 }
             }
@@ -453,19 +453,19 @@ struct PlanCardOptionRow: View {
             VStack(alignment: .leading, spacing: PlanCard.Card.blockInnerGap) {
                 Text(option.label)
                     .font(.expCaption.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .multilineTextAlignment(.leading)
                 if let description = option.description, !description.isEmpty {
                     Text(description)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .multilineTextAlignment(.leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if picked, !multi {
                 AppIcon(AppIcons.uiCheck, size: Self.glyph)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
             }
         }
         .padding(.horizontal, PlanCard.Card.blockGap)
@@ -491,7 +491,7 @@ struct PlanCardOptionRow: View {
             .frame(width: Self.glyph, height: Self.glyph)
             Text(option.label)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(picked ? TextOpacity.primary : PlanCard.Card.inertOpacity))
+                .foregroundStyle(.ink(picked ? TextOpacity.primary : PlanCard.Card.inertOpacity))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -615,7 +615,7 @@ struct PlanCardSurfaceView: View {
             if caption {
                 Text(PlanCard.surfaceCaption(designSystem))
                     .font(.expCaption2.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             // #EXP-2440 (one card level): the surface sits IN its card,
             // no frame of its own (web `PlanCardSurface`).
@@ -641,7 +641,7 @@ struct PlanCardSurfaceView: View {
         if bare {
             Text(PlanCard.Copy.surface)
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
         #endif
@@ -697,7 +697,7 @@ private struct PlanCardLiveSurface: View {
                         CardDesignSystemThemes.shared.load(designSystem, accountId: accountId, api: deps.designSystemsApi)
                     }
             } else if let model {
-                ExponentialSurface(model: model)
+                AppSurface(model: model)
                     .overlay(alignment: .topLeading) {
                         if staggerChildren, !motion.reduceMotion { childVeils(model) }
                     }
@@ -758,12 +758,12 @@ private struct PlanCardLiveSurface: View {
                 options: themed.map {
                     SurfaceOptions(
                         theme: DesignSystemSurface.handle($0.theme) ?? ThemeHandle.builtin("exponential"),
-                        mode: .dark,
+                        mode: .app,
                         settings: SurfaceSettings(
-                            mode: .dark, density: SurfaceSettings.Density(rawValue: $0.density) ?? .default
+                            mode: AppearanceStore.shared.isLight ? .light : .dark, density: SurfaceSettings.Density(rawValue: $0.density) ?? .default
                         )
                     )
-                } ?? SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark),
+                } ?? SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .app),
                 host: host
             )
             try next.setNested(json: surface.rootJSON)

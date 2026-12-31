@@ -64,7 +64,8 @@ struct ExponentialApp: App {
                         userId: active?.userId
                     )
                 }
-                .preferredColorScheme(.dark)
+                // #EXP-2976: Light, Dark or System, from the first frame on.
+                .appearanceWindow()
                 // EXP-643: every Toggle in the tree (sheets included) renders
                 // the black-on-white glass switch instead of the system one.
                 .toggleStyle(.glass)

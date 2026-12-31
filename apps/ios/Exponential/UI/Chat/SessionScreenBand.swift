@@ -345,16 +345,16 @@ struct SessionDetailsBody: View {
     private func line(_ row: SessionScreen.DetailsRow, chevron: Bool) -> some View {
         HStack(spacing: 8) {
             Text(row.label)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             Text(row.value)
                 .font(row.id == .branch ? Font.expMono(.footnote) : Font.expBody)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if chevron {
                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .contentShape(Rectangle())
@@ -431,7 +431,7 @@ struct SessionScreenItemPage<Content: View>: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(title)
                                     .font(.exp(size: CGFloat(Chats.Shell.ChatHeader.title), weight: .semibold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.ink)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                     .accessibilityAddTraits(.isHeader)

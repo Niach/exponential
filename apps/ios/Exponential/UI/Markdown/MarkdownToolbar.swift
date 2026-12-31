@@ -100,7 +100,7 @@ final class MarkdownToolbar: UIInputView {
     private var updateScheduled = false
 
     private let iconPointSize: CGFloat = 18
-    private let inactiveTint = UIColor.white.withAlphaComponent(0.65)
+    private let inactiveTint = UIColor.ink(0.65)
 
     init(dismissOnly: Bool = false) {
         isDismissOnly = dismissOnly
@@ -127,7 +127,7 @@ final class MarkdownToolbar: UIInputView {
     private func setupBar() {
         // Glass, not a flat fill: the rail sits on the keyboard's own material
         // and an opaque pill read as a foreign slab against it (EXP-568).
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
         blur.layer.cornerRadius = 10
         blur.clipsToBounds = true
         blur.translatesAutoresizingMaskIntoConstraints = false
@@ -276,17 +276,16 @@ final class MarkdownToolbar: UIInputView {
 
         let field = UITextField()
         field.borderStyle = .none
-        field.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        field.backgroundColor = UIColor.ink(0.08)
         field.layer.cornerRadius = 8
-        field.textColor = .white
+        field.textColor = .ink
         field.tintColor = MarkdownStyle.linkColor
         field.font = .inter(size: 15)
         field.attributedPlaceholder = NSAttributedString(
             string: "https://",
-            attributes: [.foregroundColor: UIColor.white.withAlphaComponent(0.35)]
+            attributes: [.foregroundColor: UIColor.ink(0.35)]
         )
         field.keyboardType = .URL
-        field.keyboardAppearance = .dark
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
         field.spellCheckingType = .no
@@ -332,7 +331,7 @@ final class MarkdownToolbar: UIInputView {
 
     private func makeSep() -> UIView {
         let sep = UIView()
-        sep.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        sep.backgroundColor = UIColor.ink(0.12)
         sep.translatesAutoresizingMaskIntoConstraints = false
         sep.widthAnchor.constraint(equalToConstant: 1).isActive = true
         sep.heightAnchor.constraint(equalToConstant: 18).isActive = true

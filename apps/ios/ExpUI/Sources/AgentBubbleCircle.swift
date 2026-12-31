@@ -80,11 +80,11 @@ struct AgentBubbleGlyph: View {
         case .brand:
             // The static logo (FeedbackMark's still frame) without the
             // feedback mark's test id.
-            MarkCanvas(color: .white, spans: FeedbackStates.Mark.staticSpans)
+            MarkCanvas(color: .ink, spans: FeedbackStates.Mark.staticSpans)
                 .frame(width: size, height: size)
         case let .temporary(name):
             AppIcon(name, size: size, weight: .medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
     }
 }

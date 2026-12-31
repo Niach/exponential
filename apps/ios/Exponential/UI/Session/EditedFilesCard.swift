@@ -74,10 +74,10 @@ struct EditedFilesCard: View {
     private func title(_ view: EditCard.View) -> some View {
         HStack(spacing: 8) {
             AppIcon(AppIcons.codingDiff, size: 11)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             Text(view.title)
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
@@ -103,7 +103,7 @@ struct EditedFilesCard: View {
     private func truncationNote(_ lines: Int) -> some View {
         Text(AgentFeed.diffTruncationNote(lines))
             .font(.expCaption2)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,7 +117,7 @@ struct EditedFilesCard: View {
             HStack(spacing: 6) {
                 Text(label)
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)

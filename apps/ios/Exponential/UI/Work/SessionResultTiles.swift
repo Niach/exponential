@@ -67,7 +67,7 @@ struct SessionResultPictureTile: View {
             }
             Text(caption)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: width, alignment: .leading)
@@ -113,7 +113,7 @@ private struct SessionResultTile: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Color.white.opacity(0.06)
+                Color.ink(0.06)
             }
             // EXP-1128: a tall picture shows its top under a fade and a
             // `Tall` pill (same copy ×4); the tap opens the scroll viewer.

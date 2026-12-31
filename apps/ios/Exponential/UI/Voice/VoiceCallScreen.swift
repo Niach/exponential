@@ -41,6 +41,8 @@ struct VoiceCallScreen: View {
             }
         )
         .preferredColorScheme(.dark)
+        .darkStatusBarGround()
+        .environment(\.colorScheme, .dark)
         .onAppear { shown = client.view }
         .onChange(of: client.view) { _, view in
             if let view { shown = view }

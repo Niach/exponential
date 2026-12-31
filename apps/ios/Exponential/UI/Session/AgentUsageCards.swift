@@ -41,7 +41,7 @@ struct UsageWindows: View {
             if let age {
                 Text(age)
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +59,7 @@ struct UsageWindows: View {
                 // gives way first.
                 Text(card.title)
                     .font(.exp(size: DesignTokens.Typography.Size.xs))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)
@@ -67,7 +67,7 @@ struct UsageWindows: View {
                 if !card.caption.isEmpty {
                     Text(card.caption)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -76,7 +76,7 @@ struct UsageWindows: View {
                 AgentUsageTrack(percent: card.percent, severity: card.severity)
                 Text(percentText(card.percent))
                     .font(.expCaption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
         .accessibilityElement(children: .combine)
@@ -119,7 +119,7 @@ struct AgentUsageMini: View {
                         HStack(spacing: 4) {
                             Text(window.label)
                                 .font(.exp(size: 10))
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .lineLimit(1)
                             AgentUsageTrack(
                                 percent: window.percent,
@@ -129,14 +129,14 @@ struct AgentUsageMini: View {
                             .frame(width: 24)
                             Text(window.percent.map { "\(Int($0.rounded()))%" } ?? "—")
                                 .font(.exp(size: 10).monospacedDigit())
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                         }
                         // Centred under its own bar, and only where there is a
                         // reset to name (`miniWindowReset`).
                         if let reset = resetCaption(window) {
                             Text(reset)
                                 .font(.exp(size: 10))
-                                .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                                .foregroundStyle(.ink(TextOpacity.quaternary))
                                 .lineLimit(1)
                         }
                     }
@@ -244,7 +244,7 @@ struct AgentUsageSheet: View {
             }
             Text(headerCaption)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
@@ -256,7 +256,7 @@ struct AgentUsageSheet: View {
             } else if let plan = headerPlan {
                 Text(plan)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
         }
@@ -293,7 +293,7 @@ struct AgentUsageSheet: View {
         } else {
             Text("Checking…")
                 .font(.expCaption2)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
     }
 }
@@ -325,19 +325,19 @@ struct ContextWindowBlock: View {
                 HStack(spacing: 8) {
                     Text(ContextLayoutPresentation.title.uppercased())
                         .font(.expCaption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     Spacer(minLength: 0)
                     if let cost {
                         Text(cost)
                             .font(.expCaption.monospacedDigit())
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                     Text(view.headline)
                         .font(.expCaption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                     AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: 11)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .contentShape(Rectangle())
             }
@@ -368,24 +368,24 @@ struct ContextWindowBlock: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.label)
                     .font(.expCaption)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 // Today only `project` names what it loaded (`CLAUDE.md,
                 // ~/.claude/CLAUDE.md`), but any layer that does gets to say
                 // so.
                 if let detail = row.detail {
                     Text(detail)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
             Text("\(row.estimated ? "≈" : "")\(row.tokens)")
                 .font(.expCaption.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text(row.percent)
                 .font(.expCaption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(width: 44, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
@@ -406,11 +406,11 @@ struct WeeklyUsageBlock: View {
             HStack(spacing: 8) {
                 Text(view.title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Spacer(minLength: 0)
                 Text(view.headline)
                     .font(.expCaption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -426,7 +426,7 @@ struct WeeklyUsageBlock: View {
             }
             Text(view.resets)
                 .font(.expCaption2)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -465,12 +465,12 @@ struct WeeklyUsageBlock: View {
                 .frame(width: 10, height: 10)
             Text(row.label)
                 .font(.expCaption)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             Spacer(minLength: 0)
             Text(row.share)
                 .font(.expCaption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

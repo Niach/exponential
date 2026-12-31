@@ -39,10 +39,10 @@ struct SyncDebugView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sync stopped")
                         .font(.expCaption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Text(fatal)
                         .font(.expMono(.caption2))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 Spacer()
             }
@@ -56,7 +56,7 @@ struct SyncDebugView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Shapes")
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .padding(.horizontal, 4)
 
             let sorted = debug.shapes.sorted { $0.key < $1.key }
@@ -82,7 +82,7 @@ struct SyncDebugView: View {
 
                 Text(name)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
 
                 Spacer()
@@ -101,7 +101,7 @@ struct SyncDebugView: View {
 
                 Text("\(status.requestCount) req")
                     .font(.expMono(.caption2))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
 
                 Text(status.isLive ? "live" : "init")
                     .font(.expCaption2.weight(.medium))
@@ -147,10 +147,10 @@ struct SyncDebugView: View {
             } label: {
                 HStack(spacing: 10) {
                     AppIcon(AppIcons.settingsSync, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(resyncing ? "Resyncing…" : "Resync now")
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Spacer()
                 }
                 .padding(.horizontal, 12)
@@ -166,7 +166,7 @@ struct SyncDebugView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Log")
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .padding(.horizontal, 4)
 
             if debug.lastMessages.isEmpty {
@@ -176,7 +176,7 @@ struct SyncDebugView: View {
                     ForEach(Array(debug.lastMessages.enumerated()), id: \.offset) { _, message in
                         Text(message)
                             .font(.expMono(.caption2))
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                     }
                 }

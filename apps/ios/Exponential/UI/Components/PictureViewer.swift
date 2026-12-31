@@ -156,6 +156,8 @@ struct PictureViewer: View {
             }
         }
         .preferredColorScheme(.dark)
+        .darkStatusBarGround()
+        .environment(\.colorScheme, .dark)
         .onAppear {
             index = pictures.start
             if pictures.annotate?.start != nil { annotating = true }

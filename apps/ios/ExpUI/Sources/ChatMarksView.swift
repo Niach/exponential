@@ -18,7 +18,7 @@ public struct ChatMarksView: View {
             HStack(spacing: CGFloat(Chats.Shell.markGap)) {
                 ForEach(marks, id: \.self) { mark in
                     AppIcon(Self.icon(mark), size: CGFloat(Chats.Shell.markGlyph))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .accessibilityLabel(mark.label)
                         .accessibilityIdentifier(mark.testId)
                 }

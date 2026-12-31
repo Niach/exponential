@@ -261,7 +261,7 @@ struct ChatResultsPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand(ResultsTab.Tab.Copy.stack) {
                     AppIcon(AppIcons.prStack, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 } trailing: {
                     EmptyView()
                 }
@@ -445,7 +445,7 @@ struct ChatResultsPage: View {
                     Text(backLabel)
                         .font(.expSubheadline.weight(.medium))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -455,7 +455,7 @@ struct ChatResultsPage: View {
                 .frame(width: GlassTokens.hairline, height: 14)
             Text(ResultsTab.Tab.Copy.changes)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
             Spacer(minLength: 4)
             DiffCountsLabel(
@@ -468,7 +468,7 @@ struct ChatResultsPage: View {
                     Text(marks.label)
                         .font(.expCaption)
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 .fixedSize()
                 .accessibilityElement(children: .combine)
@@ -506,17 +506,17 @@ struct ResultsChangesRow: View {
             Button(action: onOpen) {
                 HStack(spacing: 10) {
                     AppIcon(AppIcons.guideChanges, size: 15, weight: .medium)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(ResultsTab.Tab.Copy.changes)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Spacer(minLength: 8)
                     Text(guideFileCountLabel(files.count))
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     DiffCountsLabel(additions: additions, deletions: deletions)
                     AppIcon(AppIcons.uiChevronRight, size: 12)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .padding(.horizontal, 4)
                 .frame(minHeight: 40)

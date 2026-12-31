@@ -147,7 +147,7 @@ struct ServerSectionHeader: View {
         let account = deps.auth.accounts.first { $0.id == accountId }
         Text(account?.displayName ?? "")
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 20)

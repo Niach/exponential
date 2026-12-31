@@ -21,13 +21,11 @@ struct ChatCardsScreen: View {
             // NEW-57: Settings → Voice with Meeting mode on (and THE consent
             // prompt open).
             VoiceMeetingSpecimens(consentOpen: kind == "voice-meeting-consent")
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "settings-voice" {
             // NEW-71: THE Voice settings page over the seed's rows.
             VoiceSettingsSpecimen()
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "device-sandbox" {
@@ -38,7 +36,6 @@ struct ChatCardsScreen: View {
         } else if kind == "device-genui" {
             // #EXP-2524: the genUI block of Device settings (genui-model.json).
             DeviceGenuiSpecimens()
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "cloud-device" || kind == "cloud-device-page" {
@@ -49,7 +46,6 @@ struct ChatCardsScreen: View {
         } else if kind == "settings-mcp" {
             // #VAPP-185: THE MCP settings page over sample rows.
             McpSettingsSpecimen()
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if ["ci", "ci-run", "ci-run-github", "ci-run-queue", "ci-run-log", "repo-runs"].contains(kind) {
@@ -73,20 +69,17 @@ struct ChatCardsScreen: View {
             // #EXP-1388 `chat-selection` = the same list selecting two rows
             // over THE BAR.
             ChatListSpecimens(selection: kind == "chat-selection" ? ["b", "c"] : nil)
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "needs-you" {
             // #FEED-191: THE entry row + THE list (needs-you.json `cases[1]`).
             NeedsYouSpecimens()
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "install-approval" || kind == "install-waiting" {
             // #EXP-1950: THE Needs you page with the fixture's New install +
             // Reset rows on top, or this install waiting with its code.
             InstallTrustSpecimens(waiting: kind == "install-waiting")
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "annotate" {
@@ -103,7 +96,6 @@ struct ChatCardsScreen: View {
         } else if kind == "results-tab" || kind == "results-tab-lightbox" {
             // #FEED-191: THE tab body (results-tab.json `tab.specimen`).
             ResultsTabSpecimens(lightbox: kind == "results-tab-lightbox")
-                .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else {
@@ -169,7 +161,6 @@ struct ChatCardsScreen: View {
                 .padding(16)
             }
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-cards-screen")
     }
@@ -412,7 +403,7 @@ struct ChatCardsScreen: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 14, height: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         } body: {
             AgentMarkdownText(
@@ -456,7 +447,7 @@ private struct PrRowSpecimens: View {
                 GlassSectionBand("Not linked to an issue")
                 PrRow(identifier: "#1013", title: "Dockerfiles: stub the exponential-ui workspace packages") {
                     AppIcon(AppIcons.uiExternalLink, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         }
@@ -604,7 +595,7 @@ private struct SessionTabsSpecimens: View {
         )
         return GlassComposer(isOpaque: true, isFlat: true) {
             Text("Type / for commands")
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(minHeight: GlassComposerTokens.toolHitSize)
         } strip: {
             EmptyView()
@@ -625,7 +616,7 @@ private struct SessionTabsSpecimens: View {
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 }
 
@@ -740,7 +731,7 @@ private struct AskDockSpecimens: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             content()
         }
     }
@@ -813,10 +804,10 @@ private struct DockCardSpecimens: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ship both fixes in one PR, or split them?")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Text(PlanCard.Copy.chooseOne)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             } footer: {
                 GlassPill(PlanCard.Copy.answer, mode: .action {}, primary: true)
@@ -828,7 +819,7 @@ private struct DockCardSpecimens: View {
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 }
 
@@ -944,7 +935,7 @@ private struct PlanCardSpecimens: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(PlanCard.Copy.Specimen.dismissed)
                     .font(.expCaption.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach([
                         Self.row(
@@ -1026,7 +1017,7 @@ private struct PlanCardSpecimens: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             if let row {
                 ChatAskCard(row: row)
             }
@@ -1047,10 +1038,10 @@ private struct VoiceCallSpecimens: View {
     var body: some View {
         VStack(spacing: 16) {
             ForEach(Array(VoiceCall.surfaceSpecimens.enumerated()), id: \.offset) { _, specimen in
-                frame(specimen.name) { surface(specimen) }
+                frame(specimen.name, dark: true) { surface(specimen) }
             }
             if let specimen = VoiceCall.surfaceSpecimens.first(where: { $0.name == "in call, speaking" }) {
-                frame("Voice tab") { surface(specimen) }
+                frame("Voice tab", dark: true) { surface(specimen) }
                 frame("Chat tab") {
                     VStack(spacing: 0) {
                         CallChatBarContent(
@@ -1087,12 +1078,14 @@ private struct VoiceCallSpecimens: View {
         )
     }
 
-    private func frame(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
+    /// `dark`: a running call is dark in both looks, as the live screen.
+    private func frame(_ caption: String, dark: Bool = false, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 8) {
             content()
                 .frame(maxWidth: .infinity)
                 .frame(height: Self.height)
                 .background(DesignTokens.Palette.background)
+                .transformEnvironment(\.colorScheme) { if dark { $0 = .dark } }
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(DesignTokens.Palette.border, lineWidth: 1))
             Text(caption)
@@ -1255,7 +1248,7 @@ private struct DeviceReadinessSpecimens: View {
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 }
 

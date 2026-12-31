@@ -33,7 +33,6 @@ struct ShareRootView: View {
                 ShareMessageView(message: "Nothing to share here.", onCancel: onCancel)
             }
         }
-        .preferredColorScheme(.dark)
         // #EXP-1845: the composer's attachment toasts, the app's stack.
         .toastHost(Toaster.shared)
         .task {

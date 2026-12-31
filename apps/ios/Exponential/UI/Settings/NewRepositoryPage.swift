@@ -163,11 +163,11 @@ struct NewRepositoryPage: View {
     ) -> some View {
         HStack(spacing: 12) {
             Text(label)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .fixedSize()
             GlassTextField(
                 placeholder, text: text, isSecure: secure, bordered: false, accessibilityIdentifier: id,
-                foreground: invalid ? DesignTokens.Semantic.red : .white.opacity(TextOpacity.secondary)
+                foreground: invalid ? DesignTokens.Semantic.red : .ink(TextOpacity.secondary)
             )
             .multilineTextAlignment(.trailing)
             .textInputAutocapitalization(.never)

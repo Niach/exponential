@@ -251,7 +251,7 @@ public struct GlassPill<Leading: View, Trailing: View>: View {
     private var contentColor: Color {
         if isPrimary { return DesignTokens.Palette.primaryForeground }
         if let tint, enabled { return tint }
-        return Color.white.opacity(labelOpacity)
+        return Color.ink(labelOpacity)
     }
 }
 

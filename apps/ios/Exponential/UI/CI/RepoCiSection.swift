@@ -132,9 +132,9 @@ struct AddSecretSheet: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         Text(RepoCi.Copy.Secrets.name)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .fixedSize()
-                        GlassTextField("NPM_TOKEN", text: $name, bordered: false, accessibilityIdentifier: "repo-ci-secret-name", foreground: .white.opacity(TextOpacity.secondary))
+                        GlassTextField("NPM_TOKEN", text: $name, bordered: false, accessibilityIdentifier: "repo-ci-secret-name", foreground: .ink(TextOpacity.secondary))
                             .font(.expMono(.body))
                             .multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.characters)
@@ -147,9 +147,9 @@ struct AddSecretSheet: View {
                     .formRowPadding()
                     HStack(spacing: 12) {
                         Text(RepoCi.Copy.Secrets.value)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .fixedSize()
-                        GlassTextField("", text: $value, isSecure: true, bordered: false, accessibilityIdentifier: "repo-ci-secret-value", foreground: .white.opacity(TextOpacity.secondary))
+                        GlassTextField("", text: $value, isSecure: true, bordered: false, accessibilityIdentifier: "repo-ci-secret-value", foreground: .ink(TextOpacity.secondary))
                             .multilineTextAlignment(.trailing)
                             .onSubmit { save() }
                     }

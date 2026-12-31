@@ -84,7 +84,7 @@ struct TeamSetupFlow: View {
                 if let progress = model.progress {
                     Text(progress)
                         .font(.expCaption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .accessibilityIdentifier(TeamSetup.TestId.stepper)
                 }
                 Spacer(minLength: 0)
@@ -199,7 +199,7 @@ struct TeamSetupNavRow: View {
         func body(content: Content) -> some View {
             content
                 .font(.expBody.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 12)
                 .frame(minHeight: TeamSetupNavRow.minTarget)
                 .contentShape(Rectangle())
@@ -218,7 +218,7 @@ struct TeamSetupCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.exp(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .accessibilityAddTraits(.isHeader)
             content()
         }
@@ -238,7 +238,7 @@ private struct FieldLabel: View {
     var body: some View {
         Text(text)
             .font(.expSubheadline.weight(.medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
     }
 }
 
@@ -258,7 +258,7 @@ private struct TeamSetupRow<Trailing: View>: View {
                 leading
             } else if let icon {
                 AppIcon(icon, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: 20)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -267,13 +267,13 @@ private struct TeamSetupRow<Trailing: View>: View {
                 } else {
                     Text(title)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                 }
                 if let subtitle {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -318,7 +318,7 @@ struct TeamSetupWelcomeStep: View {
         Button { withAnimation(motion.standard) { action() } } label: {
             TeamSetupRow(icon: icon, title: title, subtitle: hint) {
                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .buttonStyle(.plain)
@@ -345,7 +345,7 @@ struct TeamSetupTeamStep: View {
                 }
                 Text(model.slugPreview)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -364,11 +364,11 @@ struct TeamSetupTeamStep: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(TeamSetup.Copy.fill(TeamSetup.Copy.Team.copyFrom, team: source))
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(TeamSetup.Copy.Team.copyFromHint)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -407,11 +407,11 @@ struct TeamSetupBoardStep: View {
                 HStack(spacing: 8) {
                     Text("Prefix")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                     Spacer(minLength: 8)
                     GlassTextField("API", text: Binding(
                         get: { model.board.prefix }, set: { model.board.onPrefixChange($0) }
-                    ), bordered: false, foreground: .white.opacity(TextOpacity.secondary))
+                    ), bordered: false, foreground: .ink(TextOpacity.secondary))
                     .font(.expMono(.subheadline))
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
@@ -526,10 +526,10 @@ struct TeamSetupPeopleStep: View {
                 HStack(spacing: 4) {
                     Text(email)
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(model.emailError(email) == nil ? Color.white : DesignTokens.Semantic.red)
+                        .foregroundStyle(model.emailError(email) == nil ? Color.ink : DesignTokens.Semantic.red)
                     Button { model.removeEmail(email) } label: {
                         AppIcon(AppIcons.uiClose, size: 12)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(email)")
@@ -542,10 +542,10 @@ struct TeamSetupPeopleStep: View {
                 "",
                 text: $model.emailText,
                 prompt: Text(model.emails.isEmpty ? TeamSetup.Copy.People.emailsPlaceholder : "")
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             )
             .font(.expSubheadline)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .keyboardType(.emailAddress)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -630,7 +630,7 @@ struct TeamSetupDevicesStep: View {
                     if model.deviceRows.isEmpty {
                         Text(TeamSetup.Copy.Devices.none)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                     VStack(spacing: 0) {
                         ForEach(model.deviceRows, id: \.deviceId) { row in
@@ -685,10 +685,10 @@ struct TeamSetupDevicesStep: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(TeamSetup.Copy.Devices.sandboxTitle)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text(TeamSetup.Copy.Devices.sandboxBody)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -721,7 +721,7 @@ private struct SetupDeviceNameLine: View {
         NameBadgeLayout(badgeWidth: badgeWidth, stacked: sizeClass != .regular) {
             Text(name)
                 .font(.expSubheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             CiSurface(surfaceId: "team-setup-badge-\(deviceId)", tree: tree, handle: handle) { _, _, _ in }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
@@ -809,10 +809,10 @@ struct TeamSetupDoneStep: View {
         VStack(spacing: 16) {
             VStack(spacing: 12) {
                 TeamAvatar(iconUrl: model.teamIconUrl, size: CGFloat(TeamSetup.markSize))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text(TeamSetup.Copy.fill(TeamSetup.Copy.Done.title, team: model.result.team))
                     .font(.exp(size: 24, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -835,7 +835,7 @@ struct TeamSetupDoneStep: View {
                         Button(action: onOpen) {
                             TeamSetupRow(icon: GettingStartedRow.icon(entry.key), title: GettingStarted.title(entry.key)) {
                                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                    .foregroundStyle(.ink(TextOpacity.tertiary))
                             }
                         }
                         .buttonStyle(.plain)
@@ -886,27 +886,27 @@ struct TeamSetupJoinStep: View {
         VStack(spacing: 10) {
             if let invite = model.invite {
                 TeamAvatar(iconUrl: invite.teamIconUrl, size: CGFloat(TeamSetup.markSize))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text(TeamSetup.Copy.fill(TeamSetup.Copy.Join.title, team: invite.teamName))
                     .font(.exp(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .multilineTextAlignment(.center)
                 if let inviter = invite.inviterName {
                     Text(Prompts.fill(TeamSetup.Copy.Join.invitedBy, ["inviter": inviter]))
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 if let members = invite.members, !members.isEmpty {
                     HStack(spacing: -6) {
                         ForEach(Array(members.prefix(5).enumerated()), id: \.offset) { _, member in
                             UserAvatar(image: member.image, initials: initials(member.name), hueKey: member.name, size: 24)
-                                .overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1.5))
+                                .overlay(Circle().strokeBorder(Color(dark: .black.opacity(0.6), light: .white), lineWidth: 1.5))
                         }
                         let more = (invite.memberCount ?? members.count) - min(members.count, 5)
                         if more > 0 {
                             Text("+\(more)")
                                 .font(.expCaption.weight(.medium))
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .padding(.leading, 10)
                         }
                     }
@@ -918,10 +918,10 @@ struct TeamSetupJoinStep: View {
                 }
             } else if let error = model.inviteError {
                 AppIcon(AppIcons.uiWarning, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(error)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .multilineTextAlignment(.center)
             } else {
                 SkeletonRows(dot: false)
@@ -939,7 +939,7 @@ struct TeamSetupJoinStep: View {
             AppIcon(AppIcons.uiWarning, size: AppIcon.Size.small)
             Text(text).font(.expSubheadline)
         }
-        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        .foregroundStyle(.ink(TextOpacity.secondary))
         .padding(.top, 4)
     }
 }

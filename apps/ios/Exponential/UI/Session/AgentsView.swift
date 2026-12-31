@@ -561,7 +561,7 @@ struct AgentsView: View {
             if !offline.isEmpty {
                 Text(DevicesList.Copy.offline)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .padding(.horizontal, 4)
                 LazyVGrid(columns: columns, alignment: .leading, spacing: DevicesList.Card.gap) {
                     ForEach(offline) { deviceCard(vm, $0) }
@@ -765,7 +765,7 @@ struct AgentsView: View {
             if isUpdateQueued(device) {
                 Text("Update queued")
             } else if isUpdating(device) {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
                 Text("Updating…")
             } else if let badge = cloudSource.presence(device).badge {
                 // #EXP-2369: a cloud device that is not running.
@@ -777,7 +777,7 @@ struct AgentsView: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 
     private func deviceName(_ device: SteerDevice) -> String {

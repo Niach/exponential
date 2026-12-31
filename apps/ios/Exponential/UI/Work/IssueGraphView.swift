@@ -34,7 +34,7 @@ struct IssueGraphView: View {
         if graph.nodes.isEmpty {
             Text("Nothing blocks this work.")
                 .font(.expCaption2)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -99,7 +99,7 @@ struct BlocksBadge: View {
                 side(
                     icon: AppIcons.relationBlocks,
                     count: counts.blocking,
-                    color: .white.opacity(TextOpacity.secondary)
+                    color: .ink(TextOpacity.secondary)
                 )
             }
         }

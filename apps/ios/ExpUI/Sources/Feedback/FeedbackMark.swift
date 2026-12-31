@@ -34,7 +34,7 @@ public struct FeedbackMark: View {
 
     public init(
         size: CGFloat = CGFloat(FeedbackStates.Mark.inlineSize),
-        color: Color = .white,
+        color: Color = .ink,
         animated: Bool = true,
         phase: Double? = nil
     ) {
@@ -141,7 +141,7 @@ public struct BlockingOverlay: View {
                 FeedbackMark(size: CGFloat(FeedbackStates.Blocking.markSize), animated: animated)
                 Text(line)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
         // It blocks: nothing under it takes a tap while it is up.

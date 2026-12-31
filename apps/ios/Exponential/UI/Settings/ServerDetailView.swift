@@ -130,6 +130,13 @@ struct ServerDetailView: View {
             timezoneSection
                 .settingsBand(spacing: 20)
         }
+        // #EXP-2976: hidden until every client can show it
+        // (appearance.json `available`).
+        if Appearance.available {
+            appearanceSection
+                .settingsRow(filter.rowLabel([Appearance.label]))
+                .settingsBand(spacing: 20)
+        }
         // S-3: Voice left Personal: its block is the Assistant
         // page's Voice section (Team → Agents → Assistant).
         // EXP-1126: how another server's account signs in (the
@@ -234,11 +241,11 @@ struct ServerDetailView: View {
                     // Web's 16 / 14.
                     Text(name)
                         .font(.exp(size: 16, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     if let email = account?.userEmail, !email.isEmpty, email != name {
                         Text(email)
                             .font(.exp(size: 14))
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                 }
                 Spacer()
@@ -253,19 +260,19 @@ struct ServerDetailView: View {
         sectionStack(title: nil) {
             HStack(spacing: 12) {
                     AppIcon(AppIcons.settingsServers, size: AppIcon.Size.large)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account?.displayName ?? "")
                             .font(.expBody)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         if let email = account?.userEmail, !email.isEmpty {
                             Text(email)
                                 .font(.expCaption)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                         }
                         Text(account?.token == nil ? "Signed out" : "Signed in")
                             .font(.expCaption2)
-                            .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                            .foregroundStyle(.ink(TextOpacity.quaternary))
                     }
                 Spacer()
             }
@@ -298,6 +305,27 @@ struct ServerDetailView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
         }
+        .glassSection()
+    }
+
+    private var appearanceSection: some View {
+        let store = AppearanceStore.shared
+        return GlassPicker(
+            items: Appearance.allCases.map {
+                PickerItem(value: $0, label: $0.label, testId: $0.optionTestId)
+            },
+            mode: .single,
+            value: [store.choice],
+            onChange: { picked in
+                if let next = picked.first { store.choose(next) }
+            },
+            title: Appearance.label
+        ) {
+            GlassPickerRowLabel(Appearance.label, value: store.choice.label)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+        }
+        .accessibilityIdentifier(Appearance.rowTestId)
         .glassSection()
     }
 
@@ -380,7 +408,7 @@ struct ServerDetailView: View {
                         actionRow(
                             icon: AppIcons.navSignOut,
                             title: "Sign out",
-                            tint: .white
+                            tint: .ink
                         )
                     }
                     .buttonStyle(.plain)
@@ -393,7 +421,7 @@ struct ServerDetailView: View {
                         actionRow(
                             icon: AppIcons.uiRefresh,
                             title: "Reauthenticate",
-                            tint: .white
+                            tint: .ink
                         )
                     }
                     .buttonStyle(.plain)
@@ -440,7 +468,7 @@ struct ServerDetailView: View {
             HStack(spacing: 12) {
                 Text("Permanently delete your account and every team where nobody else has joined.")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DestructiveButton(
                     "Delete account",
@@ -482,7 +510,7 @@ struct ServerDetailView: View {
                 .frame(width: 22)
             Text(title)
                 .font(.expBody)
-                .foregroundStyle(tint == .red ? .red.opacity(0.9) : .white)
+                .foregroundStyle(tint == .red ? .red.opacity(0.9) : .ink)
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

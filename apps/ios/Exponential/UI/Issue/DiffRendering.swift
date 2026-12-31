@@ -137,7 +137,7 @@ struct DiffPatchBlock: View {
             if file.hunks.isEmpty {
                 Text(DiffPresentation.noHunksNote(file))
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
             } else {
@@ -159,7 +159,7 @@ struct DiffPatchBlock: View {
                 if all.count > shown.count {
                     Text("Diff truncated. Showing the first \(shown.count) lines.")
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                 }
@@ -242,7 +242,7 @@ struct DiffPatchBlock: View {
         switch kind {
         case .add: DesignTokens.Diff.addFg
         case .del: DesignTokens.Diff.delFg
-        case .context, .meta: .white.opacity(TextOpacity.secondary)
+        case .context, .meta: .ink(TextOpacity.secondary)
         }
     }
 
