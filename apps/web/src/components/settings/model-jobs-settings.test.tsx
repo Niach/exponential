@@ -6,7 +6,7 @@ const update = vi.hoisted(() => vi.fn())
 const failed = vi.hoisted(() => vi.fn())
 const devices = vi.hoisted(() => ({ rows: [] as unknown[] }))
 vi.mock(`@/lib/trpc-client`, () => ({ trpc: { modelJobs: { update: { mutate: update } } } }))
-vi.mock(`@/lib/action-error`, () => ({ failedAction: failed }))
+vi.mock(`@/lib/action-error`, () => ({ failedAction: failed, SKIP_ERROR_TOAST: { context: { skipErrorToast: true } } }))
 vi.mock(`@/lib/collections`, () => ({ deviceCollection: {} }))
 vi.mock(`@/hooks/use-session`, () => ({ useSession: () => ({ data: { user: { id: `u1` } } }) }))
 vi.mock(`@tanstack/react-db`, () => ({ eq: () => true, useLiveQuery: () => ({ data: devices.rows }) }))
@@ -39,7 +39,7 @@ test(`no local model: two jobs, a pick is saved at once and shown`, async () => 
   await pick(/^Off$/, /Claude Opus/)
   expect(update).toHaveBeenCalledWith({
     jobs: { interface: { kind: `account`, agent: `claude`, email: `sam@example.com`, model: `opus` } },
-  })
+  }, { context: { skipErrorToast: true } })
   await waitFor(() => expect(screen.getByText(`Claude Opus · sam@example.com`)).toBeTruthy())
 })
 

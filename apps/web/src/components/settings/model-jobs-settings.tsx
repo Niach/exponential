@@ -15,7 +15,7 @@ import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, useSurface, type HostPlugin } from "@exponential_app/eui-react"
 import type { Device } from "@/db/schema"
 import { useSession } from "@/hooks/use-session"
-import { failedAction } from "@/lib/action-error"
+import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { deviceCollection } from "@/lib/collections"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 import type { loadModelJobs } from "@/lib/personal-settings-loaders"
@@ -48,7 +48,7 @@ export function ModelJobsSettingsBody({ data }: { data: Awaited<ReturnType<typeo
   const save = (job: ModelJob, pick: ModelPick) => {
     const before = jobs[job]
     setJobs((now) => ({ ...now, [job]: pick }))
-    trpc.modelJobs.update.mutate({ jobs: { [job]: pick } }).catch((error: unknown) => {
+    trpc.modelJobs.update.mutate({ jobs: { [job]: pick } }, SKIP_ERROR_TOAST).catch((error: unknown) => {
       // Only this pick goes back, and only while no newer one replaced it.
       setJobs((now) => (now[job] === pick ? { ...now, [job]: before } : now))
       failedAction(`update`, `the model`, error, { retry: () => save(job, pick) })
