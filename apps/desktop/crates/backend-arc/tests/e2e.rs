@@ -920,6 +920,24 @@ fn past_the_end_of_a_picture_is_nothing() {
     assert_eq!(picture_of(&got), (None, vec!["A cat".into()]), "the description by itself");
 }
 
+/// The ARC asks for the next parts while another screen is on its way: the
+/// picture isn't there now, but nothing is wrong with it.
+#[test]
+fn a_late_request_doesnt_spoil_a_picture() {
+    let (_, mut r) = picture_rig(json!({}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    show(&mut r, words());
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 960, n: 1 }));
+    assert_eq!(got.events, vec![Event::PicNone { id }]);
+    assert!(got.display.is_empty(), "the new screen stays");
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)).0, Some(id));
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    assert!(matches!(&got.events[..], [Event::PicPart { off: 0, .. }]));
+}
+
 #[test]
 fn an_older_arc_gets_the_description() {
     let chain = fixture("fixtures/registry/chain.json");

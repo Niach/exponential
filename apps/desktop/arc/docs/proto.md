@@ -288,7 +288,8 @@ finished file, checks it and paints it.
 - COMMAND `pic.bad {id}`: the picture didn't work there: a wrong hash or size, a
   file it can't decode, no memory for it, or no answer after the two repeats. The
   endpoint puts the description in its place and doesn't send this picture again in
-  this session. After a `pic.none` it does the same by itself.
+  this session. After a `pic.none` it does the same by itself if the ARC's current
+  screen has that picture; a late request for an earlier screen spoils nothing.
 - The file: a baseline JPEG, 8 bit, 3 components, YCbCr 4:2:0 or 4:4:4, exactly
   `w` x `h`, without metadata, at most 48 KB (25 KB is the aim).
 - A screen has at most 4 pictures, together at most as many pixels as the round

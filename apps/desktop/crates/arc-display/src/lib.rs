@@ -420,15 +420,27 @@ impl Display {
     }
 
     /// `pic.get`: the file of picture `id`, only while `arc`'s screen shows
-    /// it. `None` = answer `pic.none`, then [`Self::picture_bad`].
+    /// it. `None` = answer `pic.none`, and [`Self::picture_none`].
     pub fn picture(&self, arc: &[u8; 32], id: u32) -> Option<&[u8]> {
         let screen = self.screens.get(arc).filter(|s| s.shown)?;
         self.pictures.file(arc, screen.micro.wanted(), id)
     }
 
-    /// `pic.bad`, and after every `pic.none`: picture `id` doesn't work on
-    /// `arc`, and it doesn't get it again in this session. What changes on its
-    /// screen: the description in the picture's place.
+    /// After a `pic.none`: what changes on `arc`'s screen. It paints the
+    /// description by itself if that picture is on it, so it doesn't get it
+    /// again ([`Self::picture_bad`]). A request that crossed another screen
+    /// says nothing about the picture.
+    pub fn picture_none(&mut self, arc: [u8; 32], id: u32) -> Vec<Vec<u8>> {
+        if self.screens.get(&arc).is_some_and(|s| s.shown && s.micro.sent_picture(id)) {
+            self.picture_bad(arc, id)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `pic.bad`: picture `id` doesn't work on `arc`, and it doesn't get it
+    /// again in this session. What changes on its screen: the description in
+    /// the picture's place.
     pub fn picture_bad(&mut self, arc: [u8; 32], id: u32) -> Vec<Vec<u8>> {
         self.pictures.bad(arc, id);
         if self.screens.get(&arc).is_some_and(|s| s.shown) {

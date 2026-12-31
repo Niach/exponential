@@ -32,7 +32,7 @@ A2UI 1.0 messages, as a list: `[{"version": "1.0", "updateComponents": {"surface
 
 **Pictures.** An `Image` is a photo or a drawing, cropped to fill its place. Use one only when the picture is the point: a face, a dish, a place, a map, a chart. Simple ones with strong contrast work best; fine lines and small letters in a picture can't be read.
 
-- `alt` is needed every time: a few words that say what is in it. They take its place where the picture can't be shown.
+- `alt` is needed every time: a few words that say what is in it. They take its place where the picture can't be shown or loaded. You aren't told when that happens, so they have to make sense by themselves.
 - `src` is an `https` address of a PNG, JPEG or WebP file that everyone can open without signing in. It has at most 10 MB.
 - With the `show` tool of the `arc` MCP server, `src` can also be the full path of such a file on this computer.
 - Two shapes work well. A square with room for nothing else: `"style": {"width": 164, "height": 164, "borderRadius": 12}`. Or the whole round screen: the `Image` is the `root` itself, with `"aspectRatio": 1` and no `style`.

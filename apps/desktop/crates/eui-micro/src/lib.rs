@@ -239,6 +239,11 @@ impl MicroSurface {
         &self.wanted
     }
 
+    /// Whether the last frame sent paints the picture `pic`.
+    pub fn sent_picture(&self, pic: u32) -> bool {
+        self.sent.as_ref().is_some_and(|list| list.items.iter().any(|item| matches!(item.op, display::Op::Image { pic: p, .. } if p == pic)))
+    }
+
     /// What became of the picture `src` at `w` × `h` device px; the next
     /// [`Self::frame`] shows it.
     pub fn set_picture(&mut self, src: &str, w: i32, h: i32, picture: Picture) {

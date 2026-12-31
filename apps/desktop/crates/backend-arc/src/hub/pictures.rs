@@ -119,8 +119,7 @@ impl Hub {
             None if rest.begun => {}
             None => {
                 self.event(arc, Event::PicNone { id });
-                // It won't ask for this one again: the description instead.
-                let messages = self.display.picture_bad(arc, id);
+                let messages = self.display.picture_none(arc, id);
                 self.send_display(arc, messages);
             }
         }
