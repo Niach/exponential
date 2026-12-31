@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,6 +49,7 @@ import com.exponential.app.domain.NewComposer
 import com.exponential.app.ui.components.GenUiSelect
 import com.exponential.app.ui.components.GenUiTab
 import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.tabDensity
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.parseColor
 import com.exponential.app.ui.theme.DesignTokens
@@ -111,7 +113,7 @@ internal fun NewComposerTargetsRow(
     modifier: Modifier = Modifier,
     openMenu: NewComposer.TabKind? = null,
 ) {
-    val density = LocalDensity.current
+    val density = tabDensity()
     val measurer = rememberTextMeasurer()
     // The painted tabs' own widths, kept for when the row is grouped; a tab
     // never painted yet is measured from its label.
@@ -122,7 +124,7 @@ internal fun NewComposerTargetsRow(
         val room = maxWidth.value
         val natural = remember(tabs.tabs, density.density, density.fontScale, textStyle) {
             tabs.tabs.associate { tab ->
-                tab.value to TAB_CHROME + with(density) { measurer.measure(tab.label, textStyle, maxLines = 1).size.width.toDp().value }
+                tab.value to TAB_CHROME + with(density) { measurer.measure(tab.label, textStyle, maxLines = 1, density = density).size.width.toDp().value }
             }
         }
         val fits = tabsFit(tabs.tabs, room, metrics) { tab -> painted[tab.label] ?: natural.getValue(tab.value) }
@@ -312,14 +314,16 @@ private fun PlaceTab(
                 val tint = remember(color, ink) { color?.let { runCatching { parseColor(it) }.getOrNull() } ?: ink }
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
             }
-            Text(
-                place.label,
-                style = textStyle,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+            CompositionLocalProvider(LocalDensity provides tabDensity()) {
+                Text(
+                    place.label,
+                    style = textStyle,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             if (chevron) Icon(ExpIcons.uiChevronDown, contentDescription = null, tint = ink.copy(alpha = 0.8f), modifier = Modifier.size(12.dp))
         }
     }

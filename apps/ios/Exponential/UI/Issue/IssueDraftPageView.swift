@@ -51,6 +51,10 @@ struct IssueDraftPageView: View {
     /// EXP-1162: the header title's collapse, flipped only on the edge.
     @State private var titleScrolledAway = false
     @State private var titleEdges = TitleCollapseTracker()
+    /// The page and the submit's text, as wide as they are: the header's
+    /// title takes what they leave, else the bar hides Back (#EXP-3004).
+    @State private var pageWidth: CGFloat?
+    @State private var submitWidth: CGFloat?
     /// EXP-1212: the navigation the leave dialog holds, and the dialog.
     @State private var heldLeave: IssueDraftLeaveGuard.Held?
     @State private var leavePresented = false
@@ -77,6 +81,7 @@ struct IssueDraftPageView: View {
                     titleEdgesChanged()
                 }
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         // The page owns its Back: leaving runs the draft's final write.
@@ -86,11 +91,13 @@ struct IssueDraftPageView: View {
         .ownChromeToolbarItem(placement: .topBarLeading) {
             HStack(spacing: CGFloat(HeaderActions.gap)) {
                 backButton
-                WorkTitle(
-                    text: IssueDraftPage.header,
-                    issueTitle: vm.trimmedTitle.isEmpty ? IssueDraftPage.untitled : vm.trimmedTitle,
-                    collapsed: titleScrolledAway
-                )
+                WidthCap(width: PageHeaderDetailTitle.customWidth(page: pageWidth, trailing: 0, button: submitWidth)) {
+                    WorkTitle(
+                        text: IssueDraftPage.header,
+                        issueTitle: vm.trimmedTitle.isEmpty ? IssueDraftPage.untitled : vm.trimmedTitle,
+                        collapsed: titleScrolledAway
+                    )
+                }
             }
         }
         .toolbar { toolbarContent }
@@ -221,11 +228,14 @@ struct IssueDraftPageView: View {
         ToolbarItem(placement: .topBarTrailing) {
             // #EXP-2263: the submit names the board ("Create FEED issue");
             // #EXP-2267: no board yet = "Choose board", disabled (the share page's).
-            Button(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard) {
+            Button {
                 Task {
                     UIApplication.endEditing()
                     if let id = await vm.create() { onCreated(id) }
                 }
+            } label: {
+                Text(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { submitWidth = $0 }
             }
             .fontWeight(.semibold)
             .disabled(!vm.canCreate)

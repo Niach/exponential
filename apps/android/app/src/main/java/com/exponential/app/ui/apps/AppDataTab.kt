@@ -107,6 +107,8 @@ fun AppDataTab(
     var deleting by remember { mutableStateOf<String?>(null) }
     // VAPP-228: the kind the CSV import sheet is open for (null = closed).
     var importing by remember { mutableStateOf<String?>(null) }
+    // The text a closed import sheet held, per kind (`csvImport` CLOSING KEEPS THE TEXT).
+    val csvTexts = remember { mutableMapOf<String, String>() }
     val busyDeleting by viewModel.recordDeleting.collectAsStateWithLifecycle()
     // VAPP-187: a row I may not change keeps its `…`, disabled.
     val me by viewModel.me.collectAsStateWithLifecycle()
@@ -228,6 +230,7 @@ fun AppDataTab(
             kind = target,
             schema = AppRecords.dataSchema(manifest, target),
             viewModel = viewModel,
+            texts = csvTexts,
             onDismiss = { importing = null },
         )
     }

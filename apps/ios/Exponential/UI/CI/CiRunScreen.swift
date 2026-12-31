@@ -305,7 +305,7 @@ struct CiRunHeader: ViewModifier {
     func body(content: Content) -> some View {
         if let model {
             let header = CiRunView.ciRunHeader(model)
-            content.detailHeaderTitle("\(header.title)|\(header.subtitle ?? "")") {
+            content.detailHeaderTitle("\(header.title)|\(header.subtitle ?? "")", trailing: 0) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(header.title)
                         .font(.expHeadline)

@@ -82,6 +82,8 @@ public struct GlassPickerRow<SelectionValue: Hashable>: View {
 /// `GlassPicker`, for the picks the typed pickers do not model.
 public struct GlassPickerRowLabel: View {
     let title: String
+    /// A muted word after the title (`optional`).
+    var titleHint: String?
     let value: String
     var icon: String?
     var enabled: Bool = true
@@ -92,10 +94,11 @@ public struct GlassPickerRowLabel: View {
     var subtitle: String?
 
     public init(
-        _ title: String, value: String, icon: String? = nil, enabled: Bool = true, chevron: Bool = true,
-        subtitle: String? = nil
+        _ title: String, titleHint: String? = nil, value: String, icon: String? = nil, enabled: Bool = true,
+        chevron: Bool = true, subtitle: String? = nil
     ) {
         self.title = title
+        self.titleHint = titleHint
         self.value = value
         self.icon = icon
         self.enabled = enabled
@@ -122,6 +125,12 @@ public struct GlassPickerRowLabel: View {
                 }
             } else {
                 titleText
+            }
+            if let titleHint {
+                Text(titleHint)
+                    .font(.expCaption)
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .fixedSize()
             }
             Spacer(minLength: 8)
             if let icon {

@@ -100,6 +100,8 @@ fun AppCsvImportSheet(
     kind: String,
     schema: JsonValue?,
     viewModel: AppEditorViewModel,
+    /** The text each kind's sheet held when it closed; an import drops its own. */
+    texts: MutableMap<String, String>,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -117,7 +119,11 @@ fun AppCsvImportSheet(
     }
 
     // Plain remember: a pasted CSV may be far past the Binder limit for saved state.
-    var field by remember { mutableStateOf(TextFieldValue("")) }
+    var field by remember { mutableStateOf(TextFieldValue(texts[kind].orEmpty())) }
+    fun type(next: TextFieldValue) {
+        field = next
+        texts[kind] = next.text
+    }
     val text = field.text
     val focus = remember { FocusRequester() }
     val scroll = rememberScrollState()
@@ -152,7 +158,7 @@ fun AppCsvImportSheet(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                field = TextFieldValue(withContext(Dispatchers.IO) { readImportFile(context, uri) })
+                type(TextFieldValue(withContext(Dispatchers.IO) { readImportFile(context, uri) }))
                 viewModel.clearCsvError()
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -170,7 +176,14 @@ fun AppCsvImportSheet(
         modifier = Modifier.testTag(CsvTestIds.DIALOG),
         primaryAction = SheetPrimaryAction(
             label = counts.action,
-            onClick = { if (!tooMany && ready.isNotEmpty()) viewModel.importRecords(kind, ready, onDismiss) },
+            onClick = {
+                if (!tooMany && ready.isNotEmpty()) {
+                    viewModel.importRecords(kind, ready) {
+                        texts.remove(kind)
+                        onDismiss()
+                    }
+                }
+            },
             enabled = !tooMany && ready.isNotEmpty() && !busy,
             loading = busy,
             testTag = CsvTestIds.CONFIRM,
@@ -195,7 +208,7 @@ fun AppCsvImportSheet(
                     value = field,
                     onValueChange = {
                         if (it.text != field.text) viewModel.clearCsvError()
-                        field = it
+                        type(it)
                     },
                     placeholder = CsvCopy.PLACEHOLDER,
                     minLines = 6,

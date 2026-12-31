@@ -41,6 +41,7 @@ struct AppDataTab: View {
     @State private var deleting: AppDataRowTarget?
     /// VAPP-228: the CSV import's kind (nil = closed).
     @State private var importing: AppCsvImportTarget?
+    @State private var csvDrafts = AppCsvDrafts()
 
     /// The head package (its manifest carries `records`; eApps V1: the
     /// draft, else the published one); nil = a draft. #VAPP-324: the head
@@ -75,6 +76,7 @@ struct AppDataTab: View {
         }
         .onChange(of: app.id) { _, next in
             picked = nil
+            csvDrafts.texts = [:]
             model.bind(accountId: accountId, appId: next, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: next, trpc: deps.trpc)
         }
@@ -92,7 +94,8 @@ struct AppDataTab: View {
                 .sheet(item: $importing) { target in
                     AppCsvImportSheet(
                         appId: app.id, target: target, me: model.viewer,
-                        members: model.role == "owner" ? model.csvMembers : nil
+                        members: model.role == "owner" ? model.csvMembers : nil,
+                        drafts: csvDrafts
                     )
                 }
         }

@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +58,7 @@ import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.tabDensity
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PageHeader
@@ -347,7 +347,7 @@ fun DesignSystemPageScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 // A surface fills its width: compact at the right (#EXP-3001).
-                ModeSegmented(mode, viewModel::pickMode, Modifier.width((144 * LocalDensity.current.fontScale).dp))
+                ModeSegmented(mode, viewModel::pickMode, Modifier.width((144 * tabDensity().fontScale).dp))
             }
             val shown = document
             when {

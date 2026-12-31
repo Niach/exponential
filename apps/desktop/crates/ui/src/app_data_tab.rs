@@ -177,6 +177,8 @@ pub(crate) struct AppDataTab {
     table_scroll: ScrollHandle,
     /// eApps R3: the viewer's app access (`appAccess.mine`; `None` until known = write).
     access: Option<String>,
+    /// What a closed import dialog held, per kind.
+    csv_texts: crate::app_csv_import_dialog::CsvTexts,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -208,7 +210,7 @@ impl AppDataTab {
             })
             .detach();
         }
-        Self { app_id, kind: None, scroll: ScrollHandle::new(), table_scroll: ScrollHandle::new(), access: None, _subscriptions: subscriptions }
+        Self { app_id, kind: None, scroll: ScrollHandle::new(), table_scroll: ScrollHandle::new(), access: None, csv_texts: Default::default(), _subscriptions: subscriptions }
     }
 
     /// eApps R3: the viewer's app access (`None` until known = write).
@@ -260,6 +262,7 @@ impl AppDataTab {
         let import = may_add.then(|| {
             let (app_id, kind, schema) = (self.app_id.clone(), picked.to_string(), schema.clone());
             let (me, members) = (viewer.user_id.clone(), csv_members(viewer, cx));
+            let texts = self.csv_texts.clone();
             Button::new(SharedString::from(APP_CSV_IMPORT.test_ids.button.clone()))
                 .outline()
                 .web_sm()
@@ -274,6 +277,7 @@ impl AppDataTab {
                         raw_schema: raw_schema.clone(),
                         me: me.clone(),
                         members: members.clone(),
+                        texts: texts.clone(),
                     };
                     crate::app_csv_import_dialog::open(window, cx, target)
                 })
