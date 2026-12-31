@@ -118,6 +118,14 @@ class AuthWireTest {
     }
 
     @Test
+    fun theLimitRefusalsKeepTheServerMessage() {
+        val message = "Too many codes. Try again in 12 minutes."
+        assertEquals(message, AuthWire.otpErrorMessage("TOO_MANY_CODES", message))
+        assertEquals(message, AuthWire.otpErrorMessage("TOO_MANY_TRIES", message))
+        assertEquals(message, AuthWire.sendCodeErrorMessage(429, message))
+    }
+
+    @Test
     fun sendCodeErrorMessagePrefersTheServerThenTheStatus() {
         assertEquals("Invalid email", AuthWire.sendCodeErrorMessage(400, "Invalid email"))
         assertEquals(

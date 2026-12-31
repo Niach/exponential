@@ -1,6 +1,7 @@
 package com.exponential.app.ui.onboarding
 
 import androidx.browser.customtabs.CustomTabsIntent
+import com.exponential.app.ui.settings.StepUpHost
 import com.exponential.app.ui.theme.ExpMono
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -251,6 +252,7 @@ fun GithubRepoPickerList(
             }
         }
     }
+    StepUpHost(viewModel.stepUp)
 }
 
 /** The picker's boxed state container: solid ([dashed] = false) or dashed hairline. */

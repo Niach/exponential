@@ -20,7 +20,7 @@
 //!   says "Sign in" any more, and there is no "or" divider: the email step is
 //!   revealed IN PLACE by "Continue with email", never shown up front.
 //! - the revealed email step is either the one-time-code flow (email → "Send
-//!   code" → "We sent a 6-digit code to …" + code + "Continue", with "Resend
+//!   code" → "We sent a code to …" + code + "Continue", with "Resend
 //!   code" / "Use a different email") when the instance mails codes, or the
 //!   email/password form (the password `Input` keeps the web `PasswordInput`
 //!   show/hide **eye toggle**) with the web footer **"Don't have an account?
@@ -141,7 +141,7 @@ enum EmailStep {
     Hidden,
     /// One-time-code flow, step 1: the address + "Send code".
     Address,
-    /// One-time-code flow, step 2: the 6-digit code for `sent_to`.
+    /// One-time-code flow, step 2: the code for `sent_to`.
     Code { sent_to: SharedString },
     /// EXP-1026 step 3, only for a NEW address: the server answered
     /// `NAME_REQUIRED` (code left intact) — ask the name, then resubmit the
@@ -158,7 +158,7 @@ pub struct LoginView {
     server: Entity<InputState>,
     email: Entity<InputState>,
     password: Entity<InputState>,
-    /// The mailed 6-digit one-time code (EXP-857).
+    /// The mailed one-time code (EXP-857).
     code: Entity<InputState>,
     /// EXP-1026: the new account's name (the name step).
     name: Entity<InputState>,
@@ -510,7 +510,7 @@ impl LoginView {
         cx.notify();
     }
 
-    /// "Send code" / "Resend code": mail a 6-digit one-time code and move to
+    /// "Send code" / "Resend code": mail a one-time code and move to
     /// the code step. The server answers 200 even for an unknown address, so
     /// success here never reveals whether the account exists.
     fn send_code(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
@@ -547,13 +547,21 @@ impl LoginView {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.sending_code = false;
                 match result {
-                    Ok(()) => {
+                    Ok(api::login::CodeSend::Sent) => {
                         // A fresh code invalidates whatever is in the field.
                         this.code
                             .update(cx, |state, cx| state.set_value("", window, cx));
                         this.email_step = EmailStep::Code {
                             sent_to: email.clone().into(),
                         };
+                    }
+                    // No new code went out, but the last one still works:
+                    // say so and go on to the code field.
+                    Ok(api::login::CodeSend::TooMany(message)) => {
+                        this.email_step = EmailStep::Code {
+                            sent_to: email.clone().into(),
+                        };
+                        this.error = Some(message.into());
                     }
                     // FEED-79: a request that never reached the server is a
                     // toast; the server's refusal (the address) stays under
@@ -948,7 +956,7 @@ impl LoginView {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("We sent a 6-digit code to {sent_to}.")),
+                            .child(domain::step_up::SIGN_IN_SENT.replace("{email}", sent_to)),
                     )
                     .child(labeled(
                         cx,

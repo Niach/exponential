@@ -364,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     authRepository.finishLink(null, OauthReturn.linkErrorMessage(result.reason))
                 } else {
                     authRepository.consumeOauthVerifier() // this attempt is over
-                    authRepository.reportLoginError(oauthErrorMessage(result.reason))
+                    authRepository.reportLoginError(OauthReturn.signInErrorMessage(result.reason))
                 }
                 return
             }
@@ -427,18 +427,6 @@ class MainActivity : ComponentActivity() {
         if (!ok) {
             authRepository.reportLoginError("Couldn't verify your account. Please try again.")
         }
-    }
-
-    // Human copy for the server's error reason (REV2-53). Mirrors the web's
-    // `oauthErrorMessage` and iOS `LoginViewModel.oauthErrorMessage`; unknown
-    // reasons get the generic line so a new server slug is never shown raw.
-    private fun oauthErrorMessage(reason: String): String = when (reason) {
-        "access_denied" -> "Sign-in was cancelled."
-        "state_missing", "state_invalid", "state_mismatch", "state_not_found",
-        "please_restart_the_process" -> "That sign-in link expired. Please try again."
-        "no_session", "session_cookie_missing" ->
-            "Sign-in didn't complete on the server. Please try again."
-        else -> "Couldn't complete sign-in. Please try again."
     }
 
     private fun maybeRequestNotificationPermission() {

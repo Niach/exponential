@@ -1011,6 +1011,7 @@ private fun RepositoriesSection(
             },
             onDisconnect = { onConfirm(SettingsConfirm.DisconnectGithub) },
         )
+        StepUpHost(viewModel.stepUp)
 
         // EXP-721: one self-bordered glass row per repository. EXP-1275: the
         // first load = skeleton rows in the repository row's geometry.

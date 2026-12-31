@@ -655,7 +655,7 @@ export const auth = betterAuth({
   },
   plugins: [
     bearer(),
-    // EXP-857 passwordless "Continue with email": a 6-digit code mailed by the
+    // EXP-857 passwordless "Continue with email": a code mailed by the
     // ONE transactional sender, valid 10 minutes, burned after a few wrong tries
     // (lib/auth/code-limits.ts).
     // Sign-up through the code follows the same public-signup switch as the

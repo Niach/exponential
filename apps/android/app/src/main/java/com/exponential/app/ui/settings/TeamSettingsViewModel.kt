@@ -12,6 +12,7 @@ import com.exponential.app.domain.TeamLeave
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.PlaceholderStatus
 import com.exponential.app.domain.GithubCopy
+import com.exponential.app.domain.StepUp
 import com.exponential.app.domain.SettingsNav
 import com.exponential.app.domain.TeamImage
 import com.exponential.app.domain.canonicalContentType
@@ -29,6 +30,7 @@ import com.exponential.app.data.api.IssuesApi
 import com.exponential.app.data.api.PutAwayBoard
 import com.exponential.app.data.api.CreateLabelInput
 import com.exponential.app.data.api.GithubStatusResult
+import com.exponential.app.data.api.AuthApi
 import com.exponential.app.data.api.IntegrationsApi
 import com.exponential.app.data.api.LabelsApi
 import com.exponential.app.data.api.RepositoriesApi
@@ -156,6 +158,7 @@ class TeamSettingsViewModel @Inject constructor(
     private val integrationsApi: IntegrationsApi,
     private val deepLinkBus: DeepLinkBus,
     private val connectStarter: GithubConnectStarter,
+    authApi: AuthApi,
     private val syncManager: SyncManager,
     @ApplicationContext private val appContext: Context,
     savedStateHandle: SavedStateHandle,
@@ -310,23 +313,37 @@ class TeamSettingsViewModel @Inject constructor(
     fun connectGithub(open: (String) -> Unit) {
         val accountId = screenAccountId.value ?: return
         if (_githubConnecting.value) return
-        _githubConnecting.value = true
         viewModelScope.launch {
-            try {
-                val hop = connectStarter.start(accountId, _githubStatus.value?.connectUrl)
-                if (hop == null) {
-                    _transient.value = FailedAction("connect", "GitHub", GithubCopy.LINK_FAILED) { connectGithub(open) }
-                } else {
-                    open(hop.url)
-                }
-            } catch (e: Exception) {
-                _transient.value = FailedAction("connect", "GitHub", trpcErrorMessage(e, GithubCopy.LINK_FAILED)) {
-                    connectGithub(open)
-                }
-            } finally {
-                _githubConnecting.value = false
+            stepUp.run(accountId, onFailed = { _transient.value = FailedAction("connect", "GitHub", it) }) {
+                connectGithubOnce(accountId, open)
             }
         }
+    }
+
+    /** "Confirm it's you" when the link ticket needs a recent sign-in. */
+    val stepUp = StepUpController(auth, authApi, viewModelScope)
+
+    /** One connect hop; `true` = the fresh-session gate refused the ticket. */
+    private suspend fun connectGithubOnce(accountId: String, open: (String) -> Unit): Boolean {
+        _githubConnecting.value = true
+        try {
+            val hop = connectStarter.start(accountId, _githubStatus.value?.connectUrl)
+            if (hop == null) {
+                _transient.value = FailedAction("connect", "GitHub", GithubCopy.LINK_FAILED) { connectGithub(open) }
+            } else {
+                open(hop.url)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (StepUp.isNotFresh((e as? TrpcException)?.code, e.message)) return true
+            _transient.value = FailedAction("connect", "GitHub", trpcErrorMessage(e, GithubCopy.LINK_FAILED)) {
+                connectGithub(open)
+            }
+        } finally {
+            _githubConnecting.value = false
+        }
+        return false
     }
 
     // Re-fetch the registry + grant state (bypassing the server's repo cache)

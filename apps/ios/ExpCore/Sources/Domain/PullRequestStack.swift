@@ -17,6 +17,19 @@ public enum PullRequestStack {
         public let title: String
         public let body: String
         public let throughId: String
+        /// The PRs it lands, bottom first.
+        public let landing: [Landed]
+    }
+
+    /// A PR a merge lands.
+    public struct Landed: Equatable, Sendable {
+        public let id: String
+        public let number: Int
+
+        public init(id: String, number: Int) {
+            self.id = id
+            self.number = number
+        }
     }
 
     /// The confirm's dismiss (`stack-merge-choice.json` `confirm.labels.cancel`).
@@ -81,7 +94,8 @@ public enum PullRequestStack {
         return Confirm(
             title: through == nil ? DomainContract.diffUiMergeStack : DomainContract.diffUiMergeThrough,
             body: lands + open,
-            throughId: chain[index].id
+            throughId: chain[index].id,
+            landing: chain[...index].map { Landed(id: $0.id, number: $0.number) }
         )
     }
 

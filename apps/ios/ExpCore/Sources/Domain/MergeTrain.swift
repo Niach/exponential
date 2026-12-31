@@ -5,6 +5,104 @@ import Foundation
 /// spec; TS reference `src/merge-train.ts` `ordinal`, `statusPill`,
 /// `mergeMenuEntries`, `stuckRow`). Pure, replayed by `MergeTrainTests`.
 public enum MergeTrain {
+    // MARK: - What an approval names (`approvalChanges`, `approvalSeen`, `approvalCall`)
+
+    /// What this app showed of a PR: the commit of its changes, and whether
+    /// its last approval was refused as out of date.
+    public struct ApprovalChanges: Equatable, Sendable {
+        public var changes: String?
+        public var refused: Bool
+
+        public init(changes: String? = nil, refused: Bool = false) {
+            self.changes = changes
+            self.refused = refused
+        }
+    }
+
+    public enum ApprovalEvent: Equatable, Sendable {
+        case loaded(headSha: String?, files: Int)
+        /// The changes themselves are on screen.
+        case shown(headSha: String?)
+        case refused
+    }
+
+    /// The first load counts; later only changes on screen do, and after a
+    /// refusal nothing else.
+    public static func approvalChanges(_ state: ApprovalChanges, _ event: ApprovalEvent) -> ApprovalChanges {
+        let named: String?
+        let counts: Bool
+        switch event {
+        case .refused:
+            return ApprovalChanges(changes: nil, refused: true)
+        case let .loaded(sha, files):
+            named = sha
+            counts = files == 0 || (state.changes == nil && !state.refused)
+        case let .shown(sha):
+            named = sha
+            counts = true
+        }
+        guard let headSha = named, !headSha.isEmpty, counts else { return state }
+        return ApprovalChanges(changes: headSha, refused: false)
+    }
+
+    /// One PR an approval lands.
+    public struct ApprovalInput: Equatable, Sendable {
+        public let id: String
+        public let seen: ApprovalChanges
+        /// The commits its check rows are about.
+        public let checks: [String]
+
+        public init(id: String, seen: ApprovalChanges, checks: [String]) {
+            self.id = id
+            self.seen = seen
+            self.checks = checks
+        }
+    }
+
+    /// The commit an approval names for one PR: the one its changes showed,
+    /// else the one commit the check rows are about. `look` = the person
+    /// opens the changes first.
+    public static func approvalSeen(_ seen: ApprovalChanges, checks: [String]) -> (headSha: String?, look: Bool) {
+        if let changes = seen.changes { return (changes, false) }
+        if seen.refused { return (nil, true) }
+        let heads = Set(checks)
+        return (heads.count == 1 ? heads.first : nil, false)
+    }
+
+    public struct ApprovalCall: Equatable, Sendable {
+        /// The PR whose changes the person opens first.
+        public var look: String?
+        /// One PR: its commit.
+        public var headSha: String?
+        /// A stack: the commit per PR id.
+        public var heads: [String: String]?
+
+        public init(look: String? = nil, headSha: String? = nil, heads: [String: String]? = nil) {
+            self.look = look
+            self.headSha = headSha
+            self.heads = heads
+        }
+    }
+
+    /// The approve call over the PRs that land, bottom first.
+    public static func approvalCall(_ prs: [ApprovalInput], stack: Bool) -> ApprovalCall {
+        var named: [String: String] = [:]
+        for pr in prs {
+            let seen = approvalSeen(pr.seen, checks: pr.checks)
+            if seen.look { return ApprovalCall(look: pr.id) }
+            named[pr.id] = seen.headSha
+        }
+        guard stack else { return ApprovalCall(headSha: prs.first.flatMap { named[$0.id] }) }
+        return ApprovalCall(heads: named.isEmpty ? nil : named)
+    }
+
+    /// The PRs a refused approval is about: the one the server's message
+    /// names, else all of them.
+    public static func approvalRefused(_ message: String, landing: [PullRequestStack.Landed]) -> [String] {
+        let named = landing.filter { message.hasPrefix("#\($0.number) ") }
+        return (named.isEmpty ? landing : named).map(\.id)
+    }
+
     // MARK: - Copy, limits, test ids (fixture `copy` / `limits` / `testIds`)
 
     public enum Copy {

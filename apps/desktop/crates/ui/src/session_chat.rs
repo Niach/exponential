@@ -3510,6 +3510,10 @@ pub(crate) const CONVERSATION_OVERDRAW: gpui::Pixels = px(1024.);
 struct ResultsState {
     review: bool,
     diff: Option<(String, Entity<crate::pr_diff::PrDiffView>)>,
+    /// The changes an approval waits for when they are not this chat's own
+    /// pull request's (one beneath it in its stack): THE review pane over
+    /// whatever tab is up.
+    looked: Option<Entity<crate::pr_diff::PrDiffView>>,
     stack_hovered: Option<String>,
 }
 
@@ -3637,6 +3641,11 @@ pub(crate) struct SessionChatScreenView {
     /// (no header, no tabs, no beside pane).
     widget: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Moves with the pull request: its files are read again.
+fn pull_revision(pull: &PullRequestRow) -> String {
+    format!("{:?} {:?} {:?}", pull.base, pull.state, pull.checks_state)
 }
 
 impl SessionChatScreenView {
@@ -3918,6 +3927,7 @@ impl SessionChatScreenView {
             view.update(cx, |detail, cx| detail.set_issue(issue_id, window, cx));
         }
         self.results.review = false;
+        self.results.looked = None;
         self.opened = Some(item);
         cx.notify();
     }
@@ -3956,11 +3966,12 @@ impl SessionChatScreenView {
     pub(crate) fn set_tab(&mut self, tab: SessionScreenTab, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.opened.is_some() || self.focus.is_some() {
             self.close_item(window, cx);
-        } else if self.tab == tab {
+        } else if self.tab == tab && self.results.looked.is_none() {
             return;
         }
         self.tab = tab;
         self.results.review = false;
+        self.results.looked = None;
         cx.notify();
     }
 
@@ -3973,6 +3984,7 @@ impl SessionChatScreenView {
         }
         self.flush_issue(cx);
         self.opened = None;
+        self.results.looked = None;
         if crate::screens::in_place_root(&session_id, cx).as_deref() == Some(self.root_id.as_str()) {
             window.defer(cx, move |window, cx| open_session_in_place(session_id, window, cx));
             cx.notify();
@@ -4149,12 +4161,14 @@ impl SessionChatScreenView {
         // (any viewer; a closed PR has none), its tap the Checks list.
         let merge_span = tracing::trace_span!("header.merge").entered();
         let member = chat_member(model, cx);
+        let on_look = self.on_look(cx);
         let merge = model.pull().cloned().and_then(|pull| {
             crate::work_header::merge_status_pill(
                 SharedString::from(domain::merge_train::MERGE_TRAIN.test_ids.status_pill.clone()),
                 &pull,
                 member,
                 crate::surface::PillSize::Md,
+                on_look,
                 cx,
             )
         });
@@ -4415,39 +4429,104 @@ impl SessionChatScreenView {
         cx.notify();
     }
 
+    fn on_look(&self, cx: &mut gpui::Context<Self>) -> crate::pr_merge::OnLook {
+        let this = cx.entity().downgrade();
+        Rc::new(move |pull_request_id, window, cx| {
+            let _ = this.update(cx, |this, cx| this.look_at(pull_request_id, window, cx));
+        })
+    }
+
+    /// An approval waits for the changes of `pull_request_id`: THE review
+    /// pane opens on them: on Results, or over the tab that is up (Results is
+    /// disabled without results, and an agent's conversation has none).
+    fn look_at(&mut self, pull_request_id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let own = self.model.clone().and_then(|model| {
+            let results = self.screen_of(&model, cx).tabs.iter().any(|tab| tab.id == SessionScreenTab::Results && !tab.disabled);
+            model.pull().filter(|pull| results && pull.id == pull_request_id).map(pull_revision)
+        });
+        self.set_tab(if own.is_some() { SessionScreenTab::Results } else { self.tab }, window, cx);
+        if let Some(revision) = own {
+            self.pull_diff(pull_request_id, revision, window, cx);
+            self.open_review(true, cx);
+            return;
+        }
+        let view = cx.new(|cx| crate::pr_diff::PrDiffView::new(window, cx));
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        view.update(cx, |view, cx| {
+            view.set_open(true, cx);
+            view.set_pull_request(pull_request_id.to_string(), String::new(), cx);
+        });
+        self.results.looked = Some(view);
+        cx.notify();
+    }
+
+    /// THE review pane over [`ResultsState::looked`]; `None` = nothing is
+    /// looked at, or its changes could not be loaded (the toast said so).
+    fn render_looked(&mut self, tab: SessionScreenTab, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        let view = self.results.looked.clone()?;
+        if view.read(cx).has_failed() {
+            self.results.looked = None;
+            return None;
+        }
+        if view.read(cx).is_loading() {
+            let skeleton = crate::feedback::skeleton_rows("chat-changes-loading", 3, 36., cx);
+            return Some(v_flex().flex_1().min_h_0().w_full().px(px(HEADER_INSET)).pt_6().child(skeleton).into_any_element());
+        }
+        let this = cx.entity().downgrade();
+        let on_back: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.results.looked = None;
+                cx.notify();
+            });
+        });
+        Some(self.review_pane(&view, tab, on_back, window, cx))
+    }
+
+    /// `‹ Results` over the pull request's complete diff.
+    fn review_pane(
+        &self,
+        view: &Entity<crate::pr_diff::PrDiffView>,
+        // The tab it goes back to.
+        tab: SessionScreenTab,
+        on_back: Rc<dyn Fn(&mut Window, &mut App)>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        let files = view.read(cx).pane_files(cx);
+        let (additions, deletions) =
+            files.iter().fold((0u32, 0u32), |(a, d), file| (a + file.additions, d + file.deletions));
+        let (progress, tree) = {
+            let view = view.read(cx);
+            (view.progress(), view.shows_tree(window))
+        };
+        let totals = (!tree).then_some((files.len(), additions, deletions));
+        let back = crate::results_tab::review_header(tab.label(), totals, progress, on_back, cx);
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(crate::issue_detail::centered_column(div().w_full().child(back)))
+            .child(div().flex_1().min_h_0().w_full().child(view.clone()))
+            .into_any_element()
+    }
+
     /// results-tab.json: the PR block (the Stack band + THE StackRail, ONE
     /// Changes row opening THE review pane), then the results INLINE; a picture
     /// opens THE lightbox over its result's pictures.
     fn render_results_child(&mut self, model: &ChatModel, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let pull = model.pull().cloned();
         let diff_view = pull.as_ref().map(|pull| {
-            let revision = format!("{:?} {:?} {:?}", pull.base, pull.state, pull.checks_state);
-            self.pull_diff(&pull.id, revision, window, cx)
+            self.pull_diff(&pull.id, pull_revision(pull), window, cx)
         });
         let files = diff_view.as_ref().map(|view| view.read(cx).pane_files(cx)).unwrap_or_default();
         let (additions, deletions) =
             files.iter().fold((0u32, 0u32), |(a, d), file| (a + file.additions, d + file.deletions));
         if let (true, Some(view)) = (self.results.review && !files.is_empty(), diff_view.as_ref()) {
             let this = cx.entity().downgrade();
-            let (progress, tree) = {
-                let view = view.read(cx);
-                (view.progress(), view.shows_tree(window))
-            };
-            let back = crate::results_tab::review_header(
-                (!tree).then_some((files.len(), additions, deletions)),
-                progress,
-                std::rc::Rc::new(move |_window, cx| {
-                    let _ = this.update(cx, |this, cx| this.open_review(false, cx));
-                }),
-                cx,
-            );
-            return v_flex()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(crate::issue_detail::centered_column(div().w_full().child(back)))
-                .child(div().flex_1().min_h_0().w_full().child(view.clone()))
-                .into_any_element();
+            let on_back: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
+                let _ = this.update(cx, |this, cx| this.open_review(false, cx));
+            });
+            return self.review_pane(view, SessionScreenTab::Results, on_back, window, cx);
         }
         let lead = pull.as_ref().map(|pull| {
             let this = cx.entity().downgrade();
@@ -4510,10 +4589,12 @@ impl SessionChatScreenView {
             }
         });
         // Merge through the hovered member = the stack's ONE confirm.
+        let on_look = self.on_look(cx);
         let on_merge: crate::session_results::OnPickStackRow = std::rc::Rc::new(move |pull_request_id, window, cx| {
             crate::pr_merge::ask_stack_merge_mode(
                 pull_request_id,
                 domain::pr_stack::StackConfirmMode::Through,
+                &on_look,
                 window,
                 cx,
             );
@@ -5033,8 +5114,11 @@ impl Render for SessionChatScreenView {
         };
         // #EXP-2295 (session-screen.json LAYOUT): no right sidebar: the
         // chat, a tab's body or the opened item's pushed page, whole.
+        let looked = if self.widget || screen.layout == SessionScreenLayout::Item { None } else { self.render_looked(screen.active, window, cx) };
         let (header, body) = match screen.layout {
             _ if self.widget => (header, chat),
+            // The changes an approval waits for, over the tab.
+            _ if looked.is_some() => (header, screen_page(looked.unwrap_or_else(|| div().into_any_element()))),
             SessionScreenLayout::Chat => (header, chat),
             SessionScreenLayout::Item => {
                 let pane = self.render_pane(&model, &screen, window, cx);

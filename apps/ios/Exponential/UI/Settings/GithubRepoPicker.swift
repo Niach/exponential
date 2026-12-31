@@ -41,6 +41,8 @@ struct GithubRepoPicker: View {
     @State private var query = ""
     @State private var connectSession = GithubConnectSession()
     @State private var connecting = false
+    @State private var stepUp = StepUpModel()
+    private var connectBusy: Bool { connecting || stepUp.checking }
     // FEED-30: the footer's "Add by name" escape hatch.
     @State private var lookupName = ""
     @State private var lookupBusy = false
@@ -81,6 +83,7 @@ struct GithubRepoPicker: View {
             }
         }
         .onDisappear { connectSession.cancel() }
+        .stepUpSheet(stepUp)
     }
 
     @ViewBuilder private var content: some View {
@@ -135,13 +138,13 @@ struct GithubRepoPicker: View {
             githubNotice(text)
             // EXP-687: the app's ONE primary button, never a system tint.
             Button(action: action) {
-                GlassSubmitLabel(fix, enabled: enabled && !connecting, loading: connecting) {
+                GlassSubmitLabel(fix, enabled: enabled && !connectBusy, loading: connectBusy) {
                     AppIcon(AppIcons.uiGithub, size: AppIcon.Size.medium)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!enabled || connecting)
+            .disabled(!enabled || connectBusy)
             .accessibilityIdentifier("github-picker-fix")
             GlassPill(GithubCopy.pickerConnectedCheck, icon: AppIcons.uiRefresh, mode: .action {
                 Task { await load(refresh: true, tapped: true) }
@@ -222,7 +225,7 @@ struct GithubRepoPicker: View {
                 Text(GithubCopy.addForbidden)
                     .font(.expCaption)
                     .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                GlassPill(GithubCopy.reconnectGithub, icon: AppIcons.uiRefresh, mode: .action { connect(data) }, enabled: !connecting)
+                GlassPill(GithubCopy.reconnectGithub, icon: AppIcons.uiRefresh, mode: .action { connect(data) }, enabled: !connectBusy)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
@@ -365,9 +368,24 @@ struct GithubRepoPicker: View {
     // Connect (or reconnect) the viewer's GitHub account: the link-ticket hop,
     // the guided page as the fallback. Every outcome but a failure re-lists.
     private func connect(_ data: GithubReposResult) {
-        guard !connecting else { return }
+        guard !connectBusy else { return }
+        Task {
+            await stepUp.run(
+                deps: deps,
+                accountId: accountId,
+                onFailed: { message in
+                    toaster.error(FeedbackStates.Errors.title(verb: "connect", thing: "GitHub"), description: message)
+                },
+                action: { await connectOnce(data) }
+            )
+        }
+    }
+
+    private func connectOnce(_ data: GithubReposResult) async -> StepUpModel.Gated {
         connecting = true
-        connectSession.start(deps: deps, accountId: accountId, connectUrl: data.connectUrl) { outcome in
+        let answer = await connectSession.start(
+            deps: deps, accountId: accountId, connectUrl: data.connectUrl
+        ) { outcome in
             connecting = false
             switch outcome {
             case .connected, .cancelled:
@@ -376,6 +394,8 @@ struct GithubRepoPicker: View {
                 toaster.error(FeedbackStates.Errors.title(verb: "connect", thing: "GitHub"), description: message)
             }
         }
+        if answer == .notFresh { connecting = false }
+        return answer
     }
 
     // GitHub's install page in the system browser: the App's setup URL lands

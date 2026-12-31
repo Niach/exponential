@@ -24,6 +24,75 @@ final class MergeTrainTests: XCTestCase {
         return list
     }
 
+    /// A fixture's `{changes, refused}`.
+    private func changes(_ row: [String: Any]) throws -> MergeTrain.ApprovalChanges {
+        MergeTrain.ApprovalChanges(
+            changes: row["changes"] as? String, refused: try XCTUnwrap(row["refused"] as? Bool)
+        )
+    }
+
+    func testApprovalChanges() throws {
+        for row in try cases("approvalChanges") {
+            var state = MergeTrain.ApprovalChanges()
+            for event in try XCTUnwrap(row["events"] as? [[String: Any]]) {
+                let headSha = event["headSha"] as? String
+                switch try XCTUnwrap(event["type"] as? String) {
+                case "loaded":
+                    let files = try XCTUnwrap(event["files"] as? Int)
+                    state = MergeTrain.approvalChanges(state, .loaded(headSha: headSha, files: files))
+                case "shown": state = MergeTrain.approvalChanges(state, .shown(headSha: headSha))
+                case "refused": state = MergeTrain.approvalChanges(state, .refused)
+                case let other: XCTFail(other)
+                }
+            }
+            XCTAssertEqual(state, try changes(XCTUnwrap(row["expected"] as? [String: Any])), row["name"] as? String ?? "")
+        }
+    }
+
+    func testApprovalSeen() throws {
+        for row in try cases("approvalSeen") {
+            let input = try XCTUnwrap(row["input"] as? [String: Any])
+            let expected = try XCTUnwrap(row["expected"] as? [String: Any])
+            let seen = MergeTrain.approvalSeen(try changes(input), checks: try XCTUnwrap(input["checks"] as? [String]))
+            XCTAssertEqual(seen.headSha, expected["headSha"] as? String, row["name"] as? String ?? "")
+            XCTAssertEqual(seen.look, expected["look"] as? Bool, row["name"] as? String ?? "")
+        }
+    }
+
+    func testApprovalCall() throws {
+        for row in try cases("approvalCall") {
+            let input = try XCTUnwrap(row["input"] as? [String: Any])
+            let expected = try XCTUnwrap(row["expected"] as? [String: Any])
+            let prs = try XCTUnwrap(input["prs"] as? [[String: Any]]).map { pr in
+                MergeTrain.ApprovalInput(
+                    id: try XCTUnwrap(pr["id"] as? String), seen: try changes(pr),
+                    checks: try XCTUnwrap(pr["checks"] as? [String])
+                )
+            }
+            XCTAssertEqual(
+                MergeTrain.approvalCall(prs, stack: try XCTUnwrap(input["stack"] as? Bool)),
+                MergeTrain.ApprovalCall(
+                    look: expected["look"] as? String, headSha: expected["headSha"] as? String,
+                    heads: expected["heads"] as? [String: String]
+                ),
+                row["name"] as? String ?? ""
+            )
+        }
+    }
+
+    func testApprovalRefused() throws {
+        for row in try cases("approvalRefused") {
+            let input = try XCTUnwrap(row["input"] as? [String: Any])
+            let landing = try XCTUnwrap(input["prs"] as? [[String: Any]]).map {
+                PullRequestStack.Landed(id: try XCTUnwrap($0["id"] as? String), number: try XCTUnwrap($0["number"] as? Int))
+            }
+            XCTAssertEqual(
+                MergeTrain.approvalRefused(try XCTUnwrap(input["message"] as? String), landing: landing),
+                row["expected"] as? [String], row["name"] as? String ?? ""
+            )
+        }
+    }
+
     func testCopyLimitsAndTestIds() throws {
         let f = try fixture()
         let copy = try XCTUnwrap(f["copy"] as? [String: [String: String]])

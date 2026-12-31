@@ -33,7 +33,7 @@ export type StepUpInstance = {
 export type StepUpOptions = {
   /** What the instance offers, read per request (env-derived in production). */
   instance: () => StepUpInstance
-  /** Mails the 6-digit code to the account's own address. */
+  /** Mails the code to the account's own address. */
   sendCode: (args: { email: string; code: string; userId: string }) => Promise<void>
   /** The passkey plugin's relying party: rpID and the accepted origins. */
   passkey?: () => { rpID: string; origin: string | string[] }

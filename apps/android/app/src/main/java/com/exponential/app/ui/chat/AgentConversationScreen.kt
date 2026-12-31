@@ -596,6 +596,9 @@ fun AgentConversationScreen(
                         issues = emptyList(),
                         padding = padding,
                         onOpenChat = {},
+                        review = null,
+                        backLabel = "",
+                        onReview = {},
                     )
                     else -> SessionSessionsBody(sessions = emptyList(), onOpen = {}, contentPadding = listPadding)
                 }

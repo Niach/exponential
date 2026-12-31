@@ -1,32 +1,28 @@
 import type { ActionEvent } from "@exp/domain-contract/chat-express"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { additionsLabel, deletionsLabel, type DiffFile } from "@exp/domain-contract/diff"
 import { RESULTS_TAB, type Result } from "@exp/domain-contract/results-tab"
 import { cardSurface } from "@exp/domain-contract/session-tree"
 import {
-  Button,
   conceptIcon,
-  DiffCounts,
-  FileDiffList,
-  FileDiffTree,
   GlassSectionHeader,
   GuideChangesRow,
-  guideFileCountLabel,
   SkeletonRows,
   ResultsTab,
   StackRail,
   useIsMobile,
 } from "@exp/ui"
 import { StackMergeConfirmDialog } from "@/components/stack-merge-choice-dialog"
-import { usePullRequestFiles, type ReviewViewed } from "@/hooks/use-review-files"
+import { changeCounts, ChangesReview, PullRequestReview } from "@/components/pull-request-review"
+import { usePullRequestFiles } from "@/hooks/use-review-files"
 import { usePullRequestStackConfirm, usePullRequestStackView } from "@/hooks/use-stack-merge-choice"
 import type { ResultsTabState } from "@/hooks/use-results-tab"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { pullRequestCollection } from "@/lib/collections"
-import { emptyStateCopy } from "@/lib/empty-states"
 import { mergeFailure } from "@/lib/merge-failure"
 import type { PullRequestRow } from "@/lib/session-tree"
+import { approvalHeads } from "@/lib/approval-head"
+import { approvalRefusedAsOld, askForChanges } from "@/lib/seen-head"
 import { trpc } from "@/lib/trpc-client"
 
 // #FEED-191 RESULTS TAB ×web (results-tab.json): the session screen's last
@@ -37,24 +33,48 @@ import { trpc } from "@/lib/trpc-client"
 // `‹ Results`). Then the results (`resultsTab()`) inline.
 
 const PrStackIcon = conceptIcon(`pr-stack`)
-const UiBackIcon = conceptIcon(`ui-back`)
-const AllViewedIcon = conceptIcon(`ui-success`)
 
 /** The base row's label when the bottom PR's base is unknown: never an
  *  assumed `main` (default branches resolve live). */
 const STACK_BASE_FALLBACK = `default branch`
 
-/** The md+ tree column, the IDE's `FILE_LIST_WIDTH`. */
-const REVIEW_TREE_WIDTH = 216
-
 /** Merge through a stack member: the ONE stack confirm in `through` mode. */
-function MergeThroughConfirm({ pr, onDone }: { pr: PullRequestRow | null; onDone: () => void }) {
+function MergeThroughConfirm({
+  pr,
+  onLook,
+  onDone,
+}: {
+  pr: PullRequestRow | null
+  onLook: (pullRequestId: string) => void
+  onDone: () => void
+}) {
   const stack = usePullRequestStackConfirm(pr, `through`)
   const [merging, setMerging] = useState(false)
+  const asked = pr && stack.confirm ? pr.id : null
+  // The commits seen when the confirm opened.
+  const [call, setCall] = useState<({ asked: string; lands: string } & ReturnType<typeof approvalHeads>) | null>(null)
+  const lands = stack.landing.map(({ id }) => id).join()
+  if (asked === null ? call !== null : call?.asked !== asked) {
+    setCall(asked === null ? null : { asked, lands, ...approvalHeads(stack.landing, true) })
+  }
+  const look = call?.look ?? null
+  const moved = call !== null && !merging && call.lands !== lands
+  const gone = pr !== null && stack.ready && !stack.confirm && !merging
+  // A PR joined or left the stack, or it came apart: the next press asks anew.
+  useEffect(() => {
+    if (moved || gone) onDone()
+  }, [moved, gone])
+  useEffect(() => {
+    if (!look) return
+    askForChanges(look)
+    onDone()
+    onLook(look)
+    // Once per press: the callbacks are the caller's, new every render.
+  }, [look])
   const merge = async (pullRequestId: string) => {
     setMerging(true)
     try {
-      const result = await trpc.pullRequests.merge.mutate({ pullRequestId, stack: true }, SKIP_ERROR_TOAST)
+      const result = await trpc.pullRequests.merge.mutate({ pullRequestId, stack: true, ...call?.seen }, SKIP_ERROR_TOAST)
       if (result.error) {
         failedAction(`merge`, `the stack`, result.error)
       } else if (result.txid !== undefined) {
@@ -62,9 +82,10 @@ function MergeThroughConfirm({ pr, onDone }: { pr: PullRequestRow | null; onDone
       }
     } catch (error) {
       // EXP-1391: every refusal offers Retry.
-      failedAction(`merge`, `the stack`, mergeFailure(error, `The pull request could not be merged`).message, {
-        retry: () => void merge(pullRequestId),
-      })
+      // EXP-3000: but not over a commit nobody looked at yet.
+      const message = mergeFailure(error, `The pull request could not be merged`).message
+      if (approvalRefusedAsOld(stack.landing, error)) failedAction(`merge`, `the stack`, message)
+      else failedAction(`merge`, `the stack`, message, { retry: () => void merge(pullRequestId) })
     } finally {
       setMerging(false)
       onDone()
@@ -72,7 +93,7 @@ function MergeThroughConfirm({ pr, onDone }: { pr: PullRequestRow | null; onDone
   }
   return (
     <StackMergeConfirmDialog
-      confirm={pr ? stack.confirm : null}
+      confirm={call && !look && !moved ? stack.confirm : null}
       busy={merging}
       onCancel={onDone}
       onConfirm={(input) => void merge(input.issueId)}
@@ -82,7 +103,17 @@ function MergeThroughConfirm({ pr, onDone }: { pr: PullRequestRow | null; onDone
 
 /** The Stack band + THE StackRail (the Guide's): a row opens that PR's
  *  chat on its Results tab, a hovered row merges through it. */
-function ResultsStackCard({ pr, teamSlug, canMerge }: { pr: PullRequestRow; teamSlug: string; canMerge: boolean }) {
+function ResultsStackCard({
+  pr,
+  teamSlug,
+  canMerge,
+  onLook,
+}: {
+  pr: PullRequestRow
+  teamSlug: string
+  canMerge: boolean
+  onLook: (pullRequestId: string) => void
+}) {
   const navigate = useNavigate()
   const view = usePullRequestStackView(pr)
   const [through, setThrough] = useState<PullRequestRow | null>(null)
@@ -114,100 +145,7 @@ function ResultsStackCard({ pr, teamSlug, canMerge }: { pr: PullRequestRow; team
         }}
         onMergeThrough={canMerge ? (member) => setThrough(pullRequestCollection.get(member.key) ?? null) : undefined}
       />
-      <MergeThroughConfirm pr={through} onDone={() => setThrough(null)} />
-    </div>
-  )
-}
-
-const sum = (files: DiffFile[]) => ({
-  files,
-  fileCount: files.length,
-  additions: files.reduce((total, file) => total + file.additions, 0),
-  deletions: files.reduce((total, file) => total + file.deletions, 0),
-})
-
-/** THE review pane: the PR's complete diff as a page under the tab. md+ the
- *  file tree beside the file cards, phones the cards alone. */
-function ResultsReview({
-  files,
-  viewed,
-  onOpen,
-  selected,
-  onSelect,
-  onBack,
-}: {
-  files: DiffFile[]
-  viewed: ReviewViewed | null
-  /** The page opened, or the reader came back to it: read the files again. */
-  onOpen: () => void
-  selected: string | null
-  onSelect: (path: string) => void
-  onBack: () => void
-}) {
-  const isMobile = useIsMobile()
-  const counts = sum(files)
-  const showTree = !isMobile && files.length > 1
-  const openRef = useRef(onOpen)
-  openRef.current = onOpen
-  useEffect(() => {
-    openRef.current()
-    const back = () => {
-      if (document.visibilityState === `visible`) openRef.current()
-    }
-    document.addEventListener(`visibilitychange`, back)
-    return () => document.removeEventListener(`visibilitychange`, back)
-  }, [])
-  return (
-    <div className="flex flex-col" data-testid="chat-results-review">
-      <div className="flex min-w-0 items-center gap-2 px-4 pt-4 pb-2 md:px-5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="shrink-0 gap-1.5 px-2 font-normal"
-          onClick={onBack}
-          data-testid="chat-results-review-back"
-        >
-          <UiBackIcon className="size-4" />
-          {RESULTS_TAB.copy.label}
-        </Button>
-        <span aria-hidden className="h-4 w-px shrink-0 bg-glass-stroke" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{RESULTS_TAB.copy.changes}</span>
-        {/* The tree column says the totals itself. */}
-        {!showTree && (
-          <span
-            className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums"
-            title={`${additionsLabel(counts.additions)} ${deletionsLabel(counts.deletions)} · ${guideFileCountLabel(counts.fileCount)}`}
-          >
-            <DiffCounts additions={counts.additions} deletions={counts.deletions} className="text-xs" />
-            {!viewed && <span>{`· ${guideFileCountLabel(counts.fileCount)}`}</span>}
-          </span>
-        )}
-        {viewed && (
-          <span
-            className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-            data-testid="review-viewed-progress"
-          >
-            {viewed.all && <AllViewedIcon className="size-3.5 text-diff-add-fg" />}
-            {viewed.label}
-          </span>
-        )}
-      </div>
-      <div className="flex min-w-0 gap-3 md:px-5">
-        {showTree && (
-          <aside className="sticky top-0 hidden shrink-0 self-start md:block" style={{ width: REVIEW_TREE_WIDTH }}>
-            <FileDiffTree files={files} viewed={viewed?.viewed} selected={selected} onSelect={onSelect} />
-          </aside>
-        )}
-        <FileDiffList
-          files={files}
-          nav="none"
-          focusPath={selected}
-          onSelect={onSelect}
-          review={viewed ?? undefined}
-          emptyLabel={emptyStateCopy(`changed-files`).title}
-          className="min-w-0 flex-1 md:px-0"
-        />
-      </div>
+      <MergeThroughConfirm pr={through} onLook={onLook} onDone={() => setThrough(null)} />
     </div>
   )
 }
@@ -218,8 +156,10 @@ export function ChatResults({
   pullRequest,
   canMerge,
   review,
+  reviewPr,
   file,
   onReview,
+  onLook,
   onSurfaceAction,
 }: {
   /** `useResultsTab` of the root. */
@@ -230,8 +170,12 @@ export function ChatResults({
   canMerge: boolean
   /** The review pane is open (`?section=all`). */
   review: boolean
+  /** The pane's pull request when it is not the chat's own. */
+  reviewPr: string | null
   file: string | null
   onReview: (open: boolean, file?: string | null) => void
+  /** Opens a PR's changes in the pane, before it can be approved. */
+  onLook: (pullRequestId: string) => void
   /** #EXP-2067: an inline surface's action event (THE chat's), posted to the result's session. */
   onSurfaceAction?: (result: Result, event: ActionEvent) => void
 }) {
@@ -241,24 +185,38 @@ export function ChatResults({
     pullRequest ? `${pullRequest.base} ${pullRequest.state} ${pullRequest.checksState}` : ``
   )
   const diff = files.state.kind === `files` ? files.state.files : null
-  const counts = useMemo(() => (diff ? sum(diff) : null), [diff])
+  const counts = useMemo(() => (diff ? changeCounts(diff) : null), [diff])
 
-  if (review && diff) {
+  const otherId = review && reviewPr !== pullRequest?.id ? reviewPr : null
+  const failed = review && !otherId && files.state.kind === `error` ? files.state : null
+  // The person opened the pane: a load that failed says so.
+  useEffect(() => {
+    if (failed) failedAction(`load`, `the changes`, failed.message, { retry: files.reload })
+  }, [failed])
+
+  const paneProps = {
+    backLabel: RESULTS_TAB.copy.label,
+    selected: file,
+    onSelect: (path: string) => onReview(true, path),
+    onBack: () => onReview(false),
+  }
+  if (otherId) return <PullRequestReview key={otherId} pullRequestId={otherId} {...paneProps} />
+  if (review && pullRequest && files.state.kind === `files`) {
     return (
-      <ResultsReview
-        files={diff}
+      <ChangesReview
+        pullRequestId={pullRequest.id}
+        headSha={files.state.headSha}
+        files={files.state.files}
         viewed={files.viewed}
         onOpen={files.reload}
-        selected={file}
-        onSelect={(path) => onReview(true, path)}
-        onBack={() => onReview(false)}
+        {...paneProps}
       />
     )
   }
 
   const lead = pullRequest ? (
     <div className="flex flex-col gap-3">
-      <ResultsStackCard pr={pullRequest} teamSlug={teamSlug} canMerge={canMerge} />
+      <ResultsStackCard pr={pullRequest} teamSlug={teamSlug} canMerge={canMerge} onLook={onLook} />
       {counts && counts.fileCount > 0 && (
         <div data-testid={RESULTS_TAB.testIds.changes}>
           <GuideChangesRow changes={counts} label={RESULTS_TAB.copy.changes} onOpen={() => onReview(true)} />

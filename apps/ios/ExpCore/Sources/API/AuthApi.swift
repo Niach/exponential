@@ -108,9 +108,12 @@ public enum PasskeyRegistrationFailure: Equatable, Sendable {
 /// `HTTP_<status>` when there is none) — `StepUp.errorCopy` reads it.
 public struct StepUpRefused: Error, Equatable, Sendable {
     public let code: String
+    /// The server's own sentence (`StepUp.serverMessage` codes show it).
+    public let message: String?
 
-    public init(code: String) {
+    public init(code: String, message: String? = nil) {
         self.code = code
+        self.message = message
     }
 }
 
@@ -182,7 +185,7 @@ public final class AuthApi: Sendable {
         }
     }
 
-    /// Ask the instance to mail a 6-digit sign-in code (EXP-857). The server
+    /// Ask the instance to mail a sign-in code (EXP-857). The server
     /// answers 200 whether or not the address is known — never surface an
     /// existence hint here.
     public func sendSignInCode(instanceUrl: String, email: String) async -> SendCodeResult {
@@ -194,7 +197,8 @@ public final class AuthApi: Sendable {
             let (data, response) = try await httpClient.postUnauthenticated(url, body: body)
             guard (200...299).contains(response.statusCode) else {
                 if let message = Self.authErrorMessage(from: data) {
-                    return .failure(message: message)
+                    return Self.authErrorCode(from: data) == SignInCopy.tooManyCodes
+                        ? .tooManyCodes(message: message) : .failure(message: message)
                 }
                 if response.statusCode == 429 {
                     return .failure(message: "Too many requests. Wait a minute and try again.")
@@ -442,7 +446,7 @@ public final class AuthApi: Sendable {
         }
     }
 
-    /// Mails a 6-digit code to the account's own address.
+    /// Mails a code to the account's own address.
     public func stepUpSendCode(instanceUrl: String, token: String) async -> Result<Void, StepUpRefused> {
         await stepUpPost(instanceUrl: instanceUrl, token: token, path: "email/send", body: [:])
     }
@@ -522,7 +526,9 @@ public final class AuthApi: Sendable {
     }
 
     private static func stepUpRefusal(_ data: Data, _ response: HTTPURLResponse) -> StepUpRefused {
-        StepUpRefused(code: authErrorCode(from: data) ?? "HTTP_\(response.statusCode)")
+        StepUpRefused(
+            code: authErrorCode(from: data) ?? "HTTP_\(response.statusCode)", message: authErrorMessage(from: data)
+        )
     }
 
     /// Best-effort push of the user's name to Better Auth's core update-user
@@ -544,10 +550,10 @@ public final class AuthApi: Sendable {
     // MARK: - Email change (EXP-1126)
 
     /// Step 1 of changing the primary email: Better Auth's email-otp plugin
-    /// mails a 6-digit code to the NEW address. The signed-in session is the
+    /// mails a code to the NEW address. The signed-in session is the
     /// ownership proof of the old one. Takes the SCREEN's account credentials
     /// explicitly (settings can show a non-active account).
-    public func requestEmailChange(instanceUrl: String, token: String, newEmail: String) async -> SendCodeResult {
+    public func requestEmailChange(instanceUrl: String, token: String, newEmail: String) async -> EmailChangeResult {
         guard let url = URL(string: "\(instanceUrl)/api/auth/email-otp/request-email-change") else {
             return .failure(message: "Invalid instance URL")
         }
@@ -556,7 +562,7 @@ public final class AuthApi: Sendable {
 
     /// Step 2: the mailed code swaps the address (and marks it verified).
     /// The caller re-reads the session afterwards and persists the new email.
-    public func changeEmail(instanceUrl: String, token: String, newEmail: String, otp: String) async -> SendCodeResult {
+    public func changeEmail(instanceUrl: String, token: String, newEmail: String, otp: String) async -> EmailChangeResult {
         guard let url = URL(string: "\(instanceUrl)/api/auth/email-otp/change-email") else {
             return .failure(message: "Invalid instance URL")
         }
@@ -566,12 +572,13 @@ public final class AuthApi: Sendable {
     /// Bearer + Origin POST (the `post(_:body:bearerToken:)` variant — Better
     /// Auth's CSRF check 403s an Origin-less POST); errors share the login
     /// code copy (`EmailCodeCopy`), else the server's own message.
-    private func emailChangePost(url: URL, token: String, body: [String: String]) async -> SendCodeResult {
+    private func emailChangePost(url: URL, token: String, body: [String: String]) async -> EmailChangeResult {
         do {
             let data = try JSONEncoder().encode(body)
             let (responseData, response) = try await httpClient.post(url, body: data, bearerToken: token)
             guard (200...299).contains(response.statusCode) else {
-                if response.statusCode == 429 {
+                if Self.authErrorCode(from: responseData) == StepUp.notFresh { return .notFresh }
+                if response.statusCode == 429, Self.authErrorMessage(from: responseData) == nil {
                     return .failure(message: "Too many requests. Wait a minute and try again.")
                 }
                 return .failure(message: EmailCodeCopy.message(

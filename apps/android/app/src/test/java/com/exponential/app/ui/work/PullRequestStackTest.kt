@@ -30,6 +30,7 @@ class PullRequestStackTest {
         assertEquals(DomainContract.diffUiMergeStack, confirm.title)
         assertEquals("Lands 3 pull requests, bottom-up: #1, #2, #3.", confirm.body)
         assertEquals("t", confirm.throughId)
+        assertEquals(listOf("b" to 1, "m" to 2, "t" to 3), confirm.landing.map { it.id to it.number })
     }
 
     @Test
@@ -53,6 +54,7 @@ class PullRequestStackTest {
         assertEquals(DomainContract.diffUiMergeThrough, confirm.title)
         assertEquals("Lands 2 pull requests, bottom-up: #1, #2. #3 stays open.", confirm.body)
         assertEquals("m", confirm.throughId)
+        assertEquals(listOf("b", "m"), confirm.landing.map { it.id })
     }
 
     @Test

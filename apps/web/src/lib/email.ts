@@ -334,7 +334,7 @@ function actionEmailHtml(args: {
 </html>`
 }
 
-// EXP-857 passwordless login: the 6-digit one-time code the email-otp plugin
+// EXP-857 passwordless login: the one-time code the email-otp plugin
 // minted. No link on purpose (the code is typed where the login started, on
 // any client), and the code is a short-lived credential — never log it.
 function codeEmailHtml(args: { heading: string; body: string; code: string }): string {

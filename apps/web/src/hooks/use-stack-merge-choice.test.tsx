@@ -7,7 +7,7 @@ vi.mock(`@/lib/collections`, () => ({
   pullRequestIssueCollection: {},
 }))
 
-import { pullRequestStackConfirm, pullRequestStackView } from "@/hooks/use-stack-merge-choice"
+import { landingPullRequests, pullRequestStackConfirm, pullRequestStackView } from "@/hooks/use-stack-merge-choice"
 
 const pr = (id: string, number: number, head: string, base: string, state: PrState = `open`) => ({
   id,
@@ -32,6 +32,13 @@ describe(`pullRequestStackConfirm`, () => {
     const confirm = pullRequestStackConfirm(lower, [lower, upper])
     expect(confirm?.landing).toEqual([`#11`, `#12`])
     expect(confirm?.input).toEqual({ issueId: `p2`, mergeStack: true })
+  })
+
+  it(`names the pull requests it lands, bottom first`, () => {
+    const top = pr(`p3`, 112, `exp/APP-3`, `exp/APP-2`)
+    const all = [top, upper, lower]
+    expect(landingPullRequests(pullRequestStackConfirm(lower, all)!, all).map((row) => row.id)).toEqual([`p1`, `p2`, `p3`])
+    expect(landingPullRequests(pullRequestStackConfirm(upper, all, `through`)!, all).map((row) => row.id)).toEqual([`p1`, `p2`])
   })
 
   it(`a merged lower PR leaves the upper one alone`, () => {

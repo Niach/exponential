@@ -2,11 +2,8 @@
 //! `pull_requests` + `pull_request_issues`, synced). A person acts on a PR by
 //! its row id; the old issue-keyed `issues.mergePr`/`closePr`/`prFiles` and
 //! `repositories.mergePull` are gone. Shapes verified against
-//! `apps/web/src/lib/trpc/pull-requests.ts`:
+//! `apps/web/src/lib/trpc/pull-requests.ts` (`merge` = `sessions::pr_merge`):
 //!
-//! - `merge({pullRequestId, stack?})` → `{merged, queued?, txid?}`; `stack`
-//!   merges THROUGH this member of a native stack. Refusals throw (the code is
-//!   the signal: `CONFLICT` = a diagnosed content conflict).
 //! - `close({pullRequestId})` → `{txid?}`.
 //! - `files({pullRequestId})` → `{files: [{path, additions, deletions, patch}]}`.
 
@@ -19,42 +16,6 @@ use crate::trpc::TrpcClient;
 #[serde(rename_all = "camelCase")]
 struct PullRequestInput<'a> {
     pull_request_id: &'a str,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct MergeInput<'a> {
-    pull_request_id: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stack: Option<bool>,
-}
-
-/// `pullRequests.merge` output. A merge GitHub's merge queue only ENQUEUED
-/// answers `merged: false, queued: true` (EXP-1165).
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub struct MergeResult {
-    pub merged: bool,
-    #[serde(default)]
-    pub queued: bool,
-}
-
-impl MergeResult {
-    /// The pull request is in: merged and not merely queued.
-    pub fn landed(&self) -> bool {
-        self.merged && !self.queued
-    }
-}
-
-/// `pullRequests.merge` — squash-merge through the GitHub App. `stack` is
-/// sent only when set.
-pub fn merge(trpc: &TrpcClient, pull_request_id: &str, stack: bool) -> Result<MergeResult, ApiError> {
-    trpc.mutation(
-        "pullRequests.merge",
-        &MergeInput {
-            pull_request_id,
-            stack: stack.then_some(true),
-        },
-    )
 }
 
 /// `pullRequests.close` — close without merging.
@@ -99,37 +60,6 @@ mod tests {
 
     fn client(base: &str) -> TrpcClient {
         TrpcClient::new(base, Arc::new(StaticToken("tok".to_string())))
-    }
-
-    #[test]
-    fn merge_sends_the_stack_flag_only_when_set() {
-        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"merged":true,"txid":4}}}"#);
-        assert!(merge(&client(&base), "pr-1", false).unwrap().landed());
-        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(request.starts_with("POST /api/trpc/pullRequests.merge HTTP/1.1"));
-        assert!(request.ends_with(r#"{"pullRequestId":"pr-1"}"#), "{request}");
-
-        let (base, captured) =
-            one_shot_server(200, r#"{"result":{"data":{"merged":false,"queued":true}}}"#);
-        let queued = merge(&client(&base), "pr-1", true).unwrap();
-        assert!(!queued.landed());
-        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(request.ends_with(r#"{"pullRequestId":"pr-1","stack":true}"#), "{request}");
-    }
-
-    #[test]
-    fn a_refused_merge_surfaces_the_server_message() {
-        let (base, _captured) = one_shot_server(
-            409,
-            r#"{"error":{"message":"The pull request has conflicts","code":-32009,"data":{"code":"CONFLICT","httpStatus":409}}}"#,
-        );
-        match merge(&client(&base), "pr-1", false) {
-            Err(ApiError::Http { status, message }) => {
-                assert_eq!(status, 409);
-                assert!(message.contains("conflicts"));
-            }
-            other => panic!("expected a 409, got {other:?}"),
-        }
     }
 
     #[test]

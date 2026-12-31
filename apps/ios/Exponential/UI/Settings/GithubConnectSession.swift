@@ -32,62 +32,67 @@ final class GithubConnectSession {
     private let pageSession = InstallWebAuthSession()
     private(set) var isActive = false
 
+    /// `.notFresh` = the fresh-session gate refused the ticket: the caller's
+    /// `StepUpModel` runs it again after the proof.
     func start(
         deps: AppDependencies,
         accountId: String,
         connectUrl: String?,
         onFinished: @escaping @MainActor (Outcome) -> Void
-    ) {
-        guard !isActive else { return }
+    ) async -> StepUpModel.Gated {
+        guard !isActive else { return .handled }
         isActive = true
         let finish: @MainActor (Outcome) -> Void = { [weak self] outcome in
             self?.isActive = false
             onFinished(outcome)
         }
-        Task { @MainActor in
-            guard let instanceUrl = deps.auth.accounts.first(where: { $0.id == accountId })?.instanceUrl else {
-                finish(.failed(OAuthReturn.linkErrorMessage("")))
+        guard let instanceUrl = deps.auth.accounts.first(where: { $0.id == accountId })?.instanceUrl else {
+            finish(.failed(OAuthReturn.linkErrorMessage("")))
+            return .handled
+        }
+        let ticket: SignInLinkTicket
+        do {
+            ticket = try await deps.usersApi.mintSignInLinkTicket(accountId: accountId, provider: "github")
+        } catch {
+            if error.isStepUpRefusal {
+                isActive = false
+                return .notFresh
+            }
+            if GithubConnect.linkNotOffered(code: error.trpcErrorCode),
+               let connectUrl, let url = URL(string: connectUrl) {
+                // The guided page: its done state deep-links back; a
+                // manual close re-lists too (the install may have landed).
+                pageSession.start(url: url) { errorSlug in
+                    finish(errorSlug == nil ? .connected : .failed(GithubCopy.linkFailed))
+                }
+            } else {
+                finish(.failed(error.trpcUserMessage))
+            }
+            return .handled
+        }
+        let pkce = Pkce.generate()
+        guard let url = AuthApi.linkStartUrl(
+            instanceUrl: instanceUrl, ticket: ticket.ticket, provider: "github", codeChallenge: pkce.challenge
+        ) else {
+            finish(.failed(OAuthReturn.linkErrorMessage("")))
+            return .handled
+        }
+        linkSession.start(url: url, pkce: pkce) { result in
+            guard let result else {
+                finish(.cancelled)
                 return
             }
-            let ticket: SignInLinkTicket
-            do {
-                ticket = try await deps.usersApi.mintSignInLinkTicket(accountId: accountId, provider: "github")
-            } catch {
-                if GithubConnect.linkNotOffered(code: error.trpcErrorCode),
-                   let connectUrl, let url = URL(string: connectUrl) {
-                    // The guided page: its done state deep-links back; a
-                    // manual close re-lists too (the install may have landed).
-                    pageSession.start(url: url) { errorSlug in
-                        finish(errorSlug == nil ? .connected : .failed(GithubCopy.linkFailed))
-                    }
-                } else {
-                    finish(.failed(error.trpcUserMessage))
-                }
-                return
-            }
-            let pkce = Pkce.generate()
-            guard let url = AuthApi.linkStartUrl(
-                instanceUrl: instanceUrl, ticket: ticket.ticket, provider: "github", codeChallenge: pkce.challenge
-            ) else {
-                finish(.failed(OAuthReturn.linkErrorMessage("")))
-                return
-            }
-            linkSession.start(url: url, pkce: pkce) { result in
-                guard let result else {
-                    finish(.cancelled)
-                    return
-                }
-                switch result {
-                case .linked:
-                    finish(.connected)
-                case let .error(reason):
-                    finish(.failed(OAuthReturn.linkErrorMessage(reason)))
-                case .code, .none:
-                    // A link hop never returns a code; re-list in case it landed.
-                    finish(.connected)
-                }
+            switch result {
+            case .linked:
+                finish(.connected)
+            case let .error(reason):
+                finish(.failed(OAuthReturn.linkErrorMessage(reason)))
+            case .code, .none:
+                // A link hop never returns a code; re-list in case it landed.
+                finish(.connected)
             }
         }
+        return .handled
     }
 
     func cancel() {

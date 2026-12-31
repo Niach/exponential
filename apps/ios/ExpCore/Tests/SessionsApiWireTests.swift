@@ -383,6 +383,14 @@ final class SessionsApiWireTests: XCTestCase {
         XCTAssertEqual(single.keys.sorted(), ["pullRequestId"])
         let stack = try json(MergePullRequestInput(pullRequestId: "pr-1", stack: true))
         XCTAssertEqual(stack["stack"] as? Bool, true)
+        let seen = try json(MergePullRequestInput(pullRequestId: "pr-1", stack: nil, headSha: "a1"))
+        XCTAssertEqual(seen["headSha"] as? String, "a1")
+        let heads = try json(MergePullRequestInput(pullRequestId: "pr-2", stack: true, heads: ["pr-1": "a1", "pr-2": "b2"]))
+        XCTAssertEqual(heads["heads"] as? [String: String], ["pr-1": "a1", "pr-2": "b2"])
+        XCTAssertNil(heads["headSha"])
+        let files = try JSONDecoder().decode(PullRequestFiles.self, from: Data(#"{"files":[],"headSha":"a1"}"#.utf8))
+        XCTAssertEqual(files.headSha, "a1")
+        XCTAssertNil(try JSONDecoder().decode(PullRequestFiles.self, from: Data(#"{"files":[]}"#.utf8)).headSha)
 
         let result = try JSONDecoder().decode(
             PullRequestMergeResult.self,

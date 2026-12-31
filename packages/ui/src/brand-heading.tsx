@@ -4,7 +4,7 @@ import { cn } from "./cn"
 // EXP-1176: the signed-out / first-run heading. The ONE place the mark is
 // drawn big: a 56px logo over the title, nothing beside it (the wordmark is
 // gone, the title names the product). `description` is for a line that
-// carries STATE ("We sent a 6-digit code to …"), never for a hint that
+// carries STATE ("We sent a code to …"), never for a hint that
 // restates what the controls below already say.
 export function BrandHeading({
   title,

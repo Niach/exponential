@@ -385,8 +385,8 @@ export function registerPullRequestTools(scope: ToolScope) {
     async (selector) => {
       try {
         const { pr } = await selectPr(selector)
-        const result = await pullRequestFiles({ userId: user.id, pullRequestId: pr.id })
-        return ok({ ...prRef(pr), ...result, checks: await prChecks(pr.id) })
+        const { files } = await pullRequestFiles({ userId: user.id, pullRequestId: pr.id })
+        return ok({ ...prRef(pr), files, checks: await prChecks(pr.id) })
       } catch (e) {
         return err(e)
       }

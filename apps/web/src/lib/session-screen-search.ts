@@ -19,6 +19,9 @@ export type ChatSearch = {
   session?: string
   /** The Results tab's review pane (`tab=results`, the complete diff). */
   section?: `all`
+  /** The review pane's pull request when it is not the chat's own (one
+   *  beneath it in its stack). */
+  pr?: string
   /** The file in focus on the review pane. */
   file?: string
   /** #FEED-191 (needs-you.json): the chat scrolls to this card, THE
@@ -63,6 +66,7 @@ export function validateChatSearch(search: Record<string, unknown>): ChatSearch 
     ...(validTab ? { tab: validTab } : {}),
     ...(open ? { open } : {}),
     ...(section ? { section } : {}),
+    ...(section && pick(search.pr) ? { pr: pick(search.pr) } : {}),
     ...(section && pick(search.file) ? { file: pick(search.file) } : {}),
     ...(open === `issue` && pick(search.issue) ? { issue: pick(search.issue) } : {}),
     ...(open === `plan` && pick(search.plan) ? { plan: pick(search.plan) } : {}),

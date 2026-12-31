@@ -365,7 +365,26 @@ pub(crate) fn github_disconnect(trpc: &api::TrpcClient) -> Result<(), api::ApiEr
 /// ticket, a broken opener) surface as a toast on the active window; a broken
 /// opener also copies the start URL so the hop still completes by paste
 /// (never a dead end).
+///
+/// A ticket the server wants a proof for opens "Confirm it's you" over the
+/// surface that asked and is asked for again.
+///
+/// One at a time: a second press before the browser or the sheet opened is
+/// the same press.
 pub(crate) fn connect_github(cx: &mut App) {
+    if cx.try_global::<Connecting>().is_some_and(|connecting| connecting.0) {
+        return;
+    }
+    connect_github_as(false, cx);
+}
+
+/// A connect is on its way to the browser or to "Confirm it's you".
+struct Connecting(bool);
+
+impl Global for Connecting {}
+
+/// `proved` = the run after "Confirm it's you".
+fn connect_github_as(proved: bool, cx: &mut App) {
     let (Some(trpc), Some(account)) = (
         crate::queries::trpc_client(cx),
         crate::queries::active_account(cx),
@@ -373,6 +392,7 @@ pub(crate) fn connect_github(cx: &mut App) {
         crate::action_error::failed_action("connect", "GitHub", Some(copy::CONNECT_NOT_SIGNED_IN.into()), cx);
         return;
     };
+    cx.set_global(Connecting(true));
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
@@ -381,8 +401,22 @@ pub(crate) fn connect_github(cx: &mut App) {
             })
             .await;
         let _ = cx.update(|cx| {
+            // Refused, it goes on until the sheet answered.
+            cx.set_global(Connecting(matches!(&result, Err(err) if api::login::is_not_fresh(err))));
             let ticket = match result {
                 Ok(ticket) => ticket,
+                Err(err) if api::login::is_not_fresh(&err) => {
+                    use crate::settings::step_up_dialog::{ask, Outcome, Place};
+                    ask(Place::Window(None), proved, cx, |outcome, cx| {
+                        cx.set_global(Connecting(false));
+                        match outcome {
+                            Outcome::Asked | Outcome::Dropped => {}
+                            Outcome::Proved => connect_github_as(true, cx),
+                            Outcome::Failed(message) => crate::action_error::failed_action("connect", "GitHub", Some(message), cx),
+                        }
+                    });
+                    return;
+                }
                 Err(err) => {
                     log::warn!("[ui] users.mintSignInLinkTicket(github) failed: {err}");
                     crate::action_error::failed_action(

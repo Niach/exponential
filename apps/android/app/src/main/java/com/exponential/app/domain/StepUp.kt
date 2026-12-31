@@ -19,6 +19,32 @@ object StepUp {
     const val RESEND = "Send a new code"
     const val NOT_FRESH_COPY = "Sign in again to do this (your current session is older than a day)."
 
+    /** The codes whose sentence is the server's own (it names the minutes). */
+    val SERVER_MESSAGE = setOf("TOO_MANY_TRIES", "TOO_MANY_CODES")
+
+    /** The code step of the Change email sheet (`changeEmail`). */
+    object ChangeEmail {
+        fun sent(email: String): String = "Enter the code we sent to $email. It expires in 10 minutes."
+
+        /** What the new address ends, said before it is confirmed. */
+        const val ENDS = "All other devices, API keys and connected apps will be signed out. " +
+            "Computers that run agents have to be signed in again."
+    }
+
+    /** The sign-in screen's (`signIn`). */
+    object SignIn {
+        fun sent(email: String): String = "We sent a code to $email."
+
+        /** The send is refused, the latest mailed code still signs in. */
+        const val TOO_MANY_CODES = "TOO_MANY_CODES"
+        const val ACCOUNT_NOT_LINKED = "An account with this email already exists but couldn't be linked to that " +
+            "sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin."
+    }
+
+    /** `users.mintSignInLinkTicket` behind the gate: FORBIDDEN with this very sentence. */
+    fun isNotFresh(trpcCode: String?, message: String?): Boolean =
+        trpcCode == "FORBIDDEN" && message == NOT_FRESH_COPY
+
     enum class Method(val wire: String, val switchLabel: String, val field: String?) {
         Passkey("passkey", "Use a passkey", null),
         Email("email", "Email me a code", "Code"),
@@ -54,20 +80,23 @@ object StepUp {
         data class Choose(val method: Method) : Event
         data object Submit : Event
         data object Proved : Event
-        data class Rejected(val code: String) : Event
+        data class Rejected(val code: String, val message: String? = null) : Event
         data object Cancel : Event
         data object Done : Event
     }
 
+    private const val DEFAULT_ERROR = "Couldn't confirm it's you. Try again."
+
     /** The sentence for a refused proof (`CANCELLED` = none). */
-    fun errorCopy(code: String): String? = when (code) {
+    fun errorCopy(code: String, message: String? = null): String? = when (code) {
         CANCELLED -> null
+        in SERVER_MESSAGE -> message?.takeIf { it.isNotBlank() } ?: DEFAULT_ERROR
         "INVALID_OTP" -> "That code is not right. Check the email and try again."
         "OTP_EXPIRED" -> "That code expired. Request a new one."
         "TOO_MANY_ATTEMPTS" -> "Too many attempts. Request a new code."
         "INVALID_PASSWORD" -> "That password is not right."
         "PASSKEY_FAILED" -> "Couldn't confirm it with that passkey."
-        else -> "Couldn't confirm it's you. Try again."
+        else -> DEFAULT_ERROR
     }
 
     fun reduce(state: State, event: Event): State = when (event) {
@@ -96,7 +125,7 @@ object StepUp {
             if (state.sheet != Sheet.Busy) state
             else state.copy(sheet = Sheet.Closed, error = null, action = Action.Resume, retried = true)
         is Event.Rejected ->
-            if (state.sheet != Sheet.Busy) state else state.copy(sheet = Sheet.Open, error = errorCopy(event.code))
+            if (state.sheet != Sheet.Busy) state else state.copy(sheet = Sheet.Open, error = errorCopy(event.code, event.message))
         Event.Cancel ->
             if (state.sheet == Sheet.Closed) state
             else state.copy(sheet = Sheet.Closed, error = null, action = Action.Dropped)

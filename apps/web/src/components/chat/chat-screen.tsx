@@ -2,6 +2,7 @@ import { chatSessionNames } from "@exp/domain-contract/ask-dock"
 import { waitingTarget } from "@exp/domain-contract/waiting-cards"
 import { chatMarks, type ChatLead } from "@exp/domain-contract/chats"
 import {
+  SESSION_SCREEN_COPY,
   SESSION_SCREEN_DETAILS_COPY,
   sessionDetailsRows,
   sessionScreen,
@@ -37,6 +38,7 @@ import { IssueRefOutlet, useIssueRefs } from "@/components/issue-ref-provider"
 import { useSuggestionActions } from "@/hooks/use-suggestion-actions"
 import { IssueDetailView } from "@/components/issue-detail-view"
 import { statusColorClass } from "@/components/issue-properties/status-dropdown"
+import { PullRequestReview } from "@/components/pull-request-review"
 import { ChatGuideMerge, chatGuidePullRequest } from "@/components/chat/chat-guide"
 import { useResultsTab } from "@/hooks/use-results-tab"
 import { useAnswerMessage } from "@/hooks/use-answer-message"
@@ -540,8 +542,34 @@ function ChatScreenBody({
     </FindInChatContext.Provider>
   )
 
+  /** An approval waits for this PR's changes to be seen: the review pane. */
+  const lookAt = (id: string) =>
+    onNavigate({ tab: `results`, section: `all`, ...(id === guidePr?.id ? {} : { pr: id }), ...keepBack }, { replace: true })
+
+  // Results is disabled without results, and an agent has none: the review
+  // pane then stands over the tab that is up.
+  const looked =
+    search.tab === `results` && search.section === `all` && screen.active !== `results` && screen.open === null
+      ? (search.pr ?? guidePr?.id ?? null)
+      : null
+
   let pane: ReactNode = null
-  if (screen.active === `issues`) {
+  if (looked) {
+    pane = (
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-review-scroll">
+        <div className={`mx-auto w-full max-w-3xl px-4 pt-6 pb-10 md:px-5 ${FAB_CLEARANCE_CLASS}`}>
+          <PullRequestReview
+            key={looked}
+            pullRequestId={looked}
+            backLabel={SESSION_SCREEN_COPY.tabs[screen.active]}
+            selected={search.file ?? null}
+            onSelect={(file) => onNavigate({ tab: `results`, section: `all`, pr: looked, file, ...keepBack }, { replace: true })}
+            onBack={() => pickTab(screen.active)}
+          />
+        </div>
+      </div>
+    )
+  } else if (screen.active === `issues`) {
     pane = (
       <SessionIssuesTab issues={issueEntries} activeId={openIssueId} onOpen={openIssue} />
     )
@@ -556,13 +584,20 @@ function ChatScreenBody({
         pullRequest={guidePr}
         canMerge={permissions.isMember}
         review={search.section === `all`}
+        reviewPr={search.pr ?? null}
         file={search.file ?? null}
         onReview={(open, file) =>
           onNavigate(
-            { tab: `results`, ...(open ? { section: `all` as const } : {}), ...(open && file ? { file } : {}), ...keepBack },
+            {
+              tab: `results`,
+              ...(open ? { section: `all` as const, ...(search.pr ? { pr: search.pr } : {}) } : {}),
+              ...(open && file ? { file } : {}),
+              ...keepBack,
+            },
             { replace: true }
           )
         }
+        onLook={lookAt}
       />
     )
   }
@@ -771,7 +806,7 @@ function ChatScreenBody({
           <DeepLinkContext.Provider value={deepLinkHost}>
           <CardHighlightContext.Provider value={deepLinkHost.highlight}>
           <SessionScreenFrame
-            screen={screen}
+            screen={looked ? { ...screen, layout: `tab` } : screen}
             testId="chat-page"
             avatar={avatar}
             title={agent?.name ?? view.title}
@@ -788,7 +823,7 @@ function ChatScreenBody({
             trailing={
               <>
                 {/* S-3: the Merge pill sits in the header on every width. */}
-                <ChatGuideMerge pr={guidePr} canMerge={permissions.isMember} />
+                <ChatGuideMerge pr={guidePr} canMerge={permissions.isMember} onLook={lookAt} />
                 {agent?.trailing}
               </>
             }

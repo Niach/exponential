@@ -157,8 +157,10 @@ export function SessionResultsTab({
   pullRequest,
   canMerge,
   review,
+  reviewPr,
   file,
   onReview,
+  onLook,
 }: {
   teamId: string
   teamSlug: string
@@ -166,8 +168,10 @@ export function SessionResultsTab({
   pullRequest: PullRequestRow | null
   canMerge: boolean
   review: boolean
+  reviewPr: string | null
   file: string | null
   onReview: (open: boolean, file?: string | null) => void
+  onLook: (pullRequestId: string) => void
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-results-scroll">
@@ -178,8 +182,10 @@ export function SessionResultsTab({
           pullRequest={pullRequest}
           canMerge={canMerge}
           review={review}
+          reviewPr={reviewPr}
           file={file}
           onReview={onReview}
+          onLook={onLook}
           onSurfaceAction={
             canMerge
               ? (result, event) => postSurfaceAction({ teamId, sessionId: result.sessionId }, event, showActionOrigin(result.id))

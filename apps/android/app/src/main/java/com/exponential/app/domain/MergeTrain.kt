@@ -246,4 +246,67 @@ object MergeTrain {
     /** `Testing with N`'s batch: the synced PRs sharing [trainId] (null = none). */
     fun batchSize(trainId: String?, trainIds: List<String?>): Int? =
         trainId?.let { id -> trainIds.count { it == id } }
+
+    /** What this app showed of a PR (`approvalChanges`): the commit of its
+     *  changes, and whether its last approval was refused as out of date. */
+    data class ApprovalChanges(val changes: String? = null, val refused: Boolean = false)
+
+    sealed interface ApprovalEvent {
+        data class Loaded(val headSha: String?, val files: Int) : ApprovalEvent
+        data class Shown(val headSha: String?) : ApprovalEvent
+        data object Refused : ApprovalEvent
+    }
+
+    /** The first load counts; later only changes on screen do, and after a
+     *  refusal nothing else. */
+    fun approvalChanges(state: ApprovalChanges, event: ApprovalEvent): ApprovalChanges {
+        val (headSha, counts) = when (event) {
+            ApprovalEvent.Refused -> return ApprovalChanges(changes = null, refused = true)
+            is ApprovalEvent.Shown -> event.headSha to true
+            is ApprovalEvent.Loaded ->
+                event.headSha to (event.files == 0 || (state.changes == null && !state.refused))
+        }
+        if (headSha.isNullOrEmpty() || !counts) return state
+        return ApprovalChanges(changes = headSha, refused = false)
+    }
+
+    /** One PR that lands: its [seen] state and the commits its check rows are about. */
+    data class ApprovalPr(val id: String, val seen: ApprovalChanges, val checks: List<String>)
+
+    data class ApprovalSeen(val headSha: String?, val look: Boolean)
+
+    /** The commit an approval names for one PR (`approvalSeen`): the one its
+     *  changes showed, else the one commit the [checks] rows are about.
+     *  `look` = the person opens the changes first. */
+    fun approvalSeen(seen: ApprovalChanges, checks: List<String>): ApprovalSeen = when {
+        seen.changes != null -> ApprovalSeen(seen.changes, look = false)
+        seen.refused -> ApprovalSeen(null, look = true)
+        else -> ApprovalSeen(checks.distinct().singleOrNull(), look = false)
+    }
+
+    /** [look] = the PR to look at first, else the commits the call names. */
+    data class ApprovalCall(
+        val look: String? = null,
+        val headSha: String? = null,
+        val heads: Map<String, String>? = null,
+    )
+
+    /** The approve call over the PRs that land, bottom first (`approvalCall`). */
+    fun approvalCall(prs: List<ApprovalPr>, stack: Boolean): ApprovalCall {
+        val seen = prs.map { it.id to approvalSeen(it.seen, it.checks) }
+        seen.firstOrNull { it.second.look }?.let { return ApprovalCall(look = it.first) }
+        if (!stack) return ApprovalCall(headSha = seen.firstOrNull()?.second?.headSha)
+        val named = seen.mapNotNull { (id, pr) -> pr.headSha?.let { id to it } }.toMap()
+        return ApprovalCall(heads = named.takeIf { it.isNotEmpty() })
+    }
+
+    /** A PR that lands with an approval. */
+    data class LandingPr(val id: String, val number: Int?)
+
+    /** The PRs a refused approval is about (`approvalRefused`): the one the
+     *  server's [message] names, else all of them. */
+    fun approvalRefused(message: String, prs: List<LandingPr>): List<String> {
+        val named = prs.filter { it.number != null && message.startsWith("#${it.number} ") }
+        return named.ifEmpty { prs }.map { it.id }
+    }
 }

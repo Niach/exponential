@@ -95,17 +95,19 @@ export function ChatGuideMenu({
 export function ChatGuideMerge({
   pr,
   canMerge,
+  onLook,
   className,
 }: {
   pr: PullRequestRow | null
   /** A member (approves in `approval` mode). */
   canMerge: boolean
+  onLook: (pullRequestId: string) => void
   className?: string
 }) {
   if (!pr || pr.state === `closed`) return null
   return (
     <div className={className ?? `flex shrink-0 items-center`} data-testid={CHAT_TEST_IDS.guideMerge}>
-      <PullRequestStatusPill pr={pr} member={canMerge} />
+      <PullRequestStatusPill pr={pr} member={canMerge} onLook={onLook} />
     </div>
   )
 }

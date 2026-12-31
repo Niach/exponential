@@ -24,6 +24,8 @@ import { mergeFailure } from "@/lib/merge-failure"
 import { MERGE_STACK_LABEL } from "@/lib/pr-stack"
 import { mergeIssuePrPrompt, mergeNowPrPrompt, mergeRunPrPrompt, promptActions } from "@/lib/prompts"
 import { prMergeState, type PullRequestRow } from "@/lib/session-tree"
+import { approvalHeads, type SeenHeads } from "@/lib/approval-head"
+import { approvalRefusedAsOld, askForChanges } from "@/lib/seen-head"
 import { trpc } from "@/lib/trpc-client"
 
 // #EXP-1710 (merge-train.json STATUS PILL, replaces EXP-1293's Merge pill):
@@ -88,9 +90,12 @@ function useTrainSize(trainId: string | null): number | null {
  *  confirm (prompts.json merge-issue-pr / merge-run-pr) or the stack confirm
  *  when the PR has an open stack, and Merge calls `pullRequests.merge`, which
  *  QUEUES it (the train on: never a direct merge). Cancel closes it. Render
- *  `dialog` once; `onSettled` runs when the confirm closes either way. */
+ *  `dialog` once; `onSettled` runs when the confirm closes either way. It
+ *  names the commits seen when the confirm opened (`approvalCall`); a PR with
+ *  new commits since opens its changes instead (`onLook`). */
 export function usePullRequestApproval(
   pr: Pick<PullRequestRow, `id` | `number` | `head` | `base` | `state` | `url` | `repositoryId`> | null,
+  onLook: (pullRequestId: string) => void,
   onSettled?: () => void
 ): { ready: boolean; busy: boolean; stack: boolean; request: () => void; dialog: ReactNode } {
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -98,6 +103,10 @@ export function usePullRequestApproval(
   const [busy, setBusy] = useState(false)
   const active = pr !== null && pr.state === `open`
   const stack = usePullRequestStackConfirm(active ? pr : null)
+  // Keeps the check rows loaded: `approvalHeads` reads them.
+  usePullRequestChecks(active ? pr.id : null)
+  // What the open confirm is about: the PRs it lands and their commits.
+  const [asked, setAsked] = useState<{ lands: string; seen: SeenHeads }>({ lands: ``, seen: {} })
   const linked = useLinkedIssueCount(pr?.id ?? ``, active)
   const copy =
     linked > 0
@@ -117,7 +126,15 @@ export function usePullRequestApproval(
     onSettled?.()
   }
 
-  const approve = async (input: { pullRequestId: string; stack?: boolean }) => {
+  const landing = stack.confirm ? stack.landing : pr ? [pr] : []
+  const lands = landing.map(({ id }) => id).join()
+  const moved = (confirmOpen || stackOpen) && !busy && asked.lands !== lands
+  // A PR joined or left the stack: the next press asks anew.
+  useEffect(() => {
+    if (moved) settle()
+  }, [moved])
+
+  const approve = async (input: { pullRequestId: string; stack?: boolean } & SeenHeads) => {
     setBusy(true)
     const what = input.stack ? `the stack` : `the PR`
     try {
@@ -126,9 +143,9 @@ export function usePullRequestApproval(
       if (result.error) failedAction(`merge`, what, result.error)
     } catch (error) {
       settle()
-      failedAction(`merge`, what, mergeFailure(error, `The pull request could not be merged`).message, {
-        retry: () => void approve(input),
-      })
+      const message = mergeFailure(error, `The pull request could not be merged`).message
+      if (approvalRefusedAsOld(landing, error)) failedAction(`merge`, what, message)
+      else failedAction(`merge`, what, message, { retry: () => void approve(input) })
     } finally {
       // The echo moves the row off `approval` (queued); until then the
       // spinner shows only while the call is in flight.
@@ -138,6 +155,13 @@ export function usePullRequestApproval(
 
   const request = () => {
     if (!active || !stack.ready) return
+    const { look, seen: heads } = approvalHeads(landing, Boolean(stack.confirm))
+    if (look) {
+      askForChanges(look)
+      onLook(look)
+      return
+    }
+    setAsked({ lands, seen: heads })
     if (stack.confirm) setStackOpen(true)
     else setConfirmOpen(true)
   }
@@ -145,14 +169,14 @@ export function usePullRequestApproval(
   const dialog = active ? (
     <>
       <StackMergeConfirmDialog
-        confirm={stackOpen ? stack.confirm : null}
+        confirm={stackOpen && !moved ? stack.confirm : null}
         busy={busy}
         onCancel={settle}
-        onConfirm={(input) => void approve({ pullRequestId: input.issueId, stack: true })}
+        onConfirm={(input) => void approve({ pullRequestId: input.issueId, stack: true, ...asked.seen })}
       />
       <span className="contents" onClick={(event) => event.stopPropagation()}>
         <Prompt
-          open={confirmOpen}
+          open={confirmOpen && !moved}
           onOpenChange={(next) => {
             if (next) setConfirmOpen(true)
             else settle()
@@ -165,7 +189,7 @@ export function usePullRequestApproval(
               busy,
               leading: <PrMergedIcon />,
               onSelect: () => {
-                if (pr) void approve({ pullRequestId: pr.id })
+                if (pr) void approve({ pullRequestId: pr.id, ...asked.seen })
               },
             },
           })}
@@ -180,11 +204,14 @@ export function usePullRequestApproval(
 export function PullRequestStatusPill({
   pr,
   member = true,
+  onLook,
   className,
 }: {
   pr: StatusPr
   /** A member may approve (the server re-checks); a viewer reads only. */
   member?: boolean
+  /** Opens a PR's changes: this one's, or one's beneath it in its stack. */
+  onLook: (pullRequestId: string) => void
   className?: string
 }) {
   const [checksOpen, setChecksOpen] = useState(false)
@@ -193,7 +220,7 @@ export function PullRequestStatusPill({
   const open = pr.state === `open`
   const state = prMergeState(pr)
   const approval = open && member && state === `checks` && pr.mergeWait === `approval`
-  const approve = usePullRequestApproval(approval ? pr : null)
+  const approve = usePullRequestApproval(approval ? pr : null, onLook)
   const checks = usePullRequestChecks(pr.id)
   const batchSize = useTrainSize(state === `testing` ? (pr.mergeTrainId ?? null) : null)
   const held = usePrHeld(pr, open ? state : `closed`)

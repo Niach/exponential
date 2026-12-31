@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TRPCError } from "@trpc/server"
 
 // EXP-1291: the pull-request API over the PR model. GitHub, the pr-sync state
@@ -638,9 +638,59 @@ describe(`closePullRequest / pullRequestFiles`, () => {
     expect(sync.applyPullRequestClosed).toHaveBeenCalledWith({ pullRequestId: `pr-1` })
   })
 
-  it(`maps GitHub's files onto the Changes rows`, async () => {
-    await expect(pullRequestFiles({ userId: `u-1`, pullRequestId: `pr-1` })).resolves.toEqual({
-      files: [{ path: `a.ts`, additions: 2, deletions: 1, patch: `@@` }],
+  describe(`pullRequestFiles`, () => {
+    afterEach(() => setForgeForTests(null))
+    const file = { path: `a.ts`, additions: 2, deletions: 1, patch: `@@` }
+    /** One forge whose reads of the PR answer `lives` in order (the last one
+     *  from then on). */
+    const forge = (lives: Array<{ headSha: string | null; baseRef?: string } | null>) => {
+      const files = vi.fn(async () => [file])
+      const readPullRequest = vi.fn(async () => {
+        const live = lives.length > 1 ? lives.shift()! : lives[0]
+        return live ? { baseRef: `master`, ...live } : null
+      })
+      setForgeForTests(() => partialForgeForTests({ files, readPullRequest } as never))
+      return { files, readPullRequest }
+    }
+    const read = (id: string) => {
+      vi.mocked(sync.loadPullRequest).mockResolvedValue(pr({ id }) as never)
+      return pullRequestFiles({ userId: `u-1`, pullRequestId: id })
+    }
+
+    it(`maps the forge's files onto the Changes rows, with their commit`, async () => {
+      forge([{ headSha: `a1` }])
+      await expect(read(`f-1`)).resolves.toEqual({ headSha: `a1`, files: [file] })
+    })
+
+    it(`fails when the newest commit can't be read, also with the files at hand`, async () => {
+      forge([{ headSha: `a1` }])
+      await read(`f-2`)
+      forge([null])
+      await expect(read(`f-2`)).rejects.toMatchObject({ code: `BAD_GATEWAY` })
+      forge([{ headSha: null }])
+      await expect(read(`f-2`)).rejects.toMatchObject({ code: `BAD_GATEWAY` })
+    })
+
+    it(`a push while the files are read: reads them again at the new commit`, async () => {
+      const { files } = forge([{ headSha: `a1` }, { headSha: `b2` }])
+      await expect(read(`f-3`)).resolves.toMatchObject({ headSha: `b2` })
+      expect(files).toHaveBeenCalledTimes(2)
+    })
+
+    it(`a new base reads them anew, the same one doesn't`, async () => {
+      const first = forge([{ headSha: `a1` }])
+      await read(`f-4`)
+      await read(`f-4`)
+      expect(first.files).toHaveBeenCalledTimes(1)
+      const second = forge([{ headSha: `a1`, baseRef: `dev` }])
+      await read(`f-4`)
+      expect(second.files).toHaveBeenCalledTimes(1)
+    })
+
+    it(`a merged PR still shows its files, without a commit to approve`, async () => {
+      forge([null])
+      vi.mocked(sync.loadPullRequest).mockResolvedValue(pr({ state: `merged` }) as never)
+      await expect(pullRequestFiles({ userId: `u-1`, pullRequestId: `pr-1` })).resolves.toEqual({ headSha: null, files: [file] })
     })
   })
 })

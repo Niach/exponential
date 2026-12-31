@@ -585,6 +585,7 @@ fn oauth_error_message(reason: &str) -> &'static str {
         "no_session" | "session_cookie_missing" => {
             "Sign-in didn't complete on the server. Please try again."
         }
+        "account_not_linked" => domain::step_up::ACCOUNT_NOT_LINKED,
         _ => "Couldn't complete sign-in. Please try again.",
     }
 }
@@ -840,6 +841,7 @@ mod tests {
                 "{reason}"
             );
         }
+        assert_eq!(oauth_error_message("account_not_linked"), domain::step_up::ACCOUNT_NOT_LINKED);
         for reason in ["no_session", "session_cookie_missing"] {
             assert_eq!(
                 oauth_error_message(reason),

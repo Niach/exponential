@@ -45,6 +45,7 @@ import { trpc } from "@/lib/trpc-client"
 import { renamedRepoSlug } from "@/lib/ecode/repo-names"
 import { promptActions, removeRepositoryPrompt } from "@/lib/prompts"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { PullRequestReview } from "@/components/pull-request-review"
 import { PullRequestStatusPill } from "@/components/session-merge-button"
 import { checksDotColor, checksLabel } from "@/components/repo/checks-dot"
 import { RepoCiSection, RepoRunsTab } from "@/components/repo/repo-ci"
@@ -282,6 +283,8 @@ export function RepoPage({
 type PrRow = (typeof pullRequestCollection)[`toArray`][number]
 
 function PullsTab({ prs, member, focus }: { prs: PrRow[]; member: boolean; focus: number | null }) {
+  // The PR whose changes are looked at before it can be approved.
+  const [review, setReview] = useState<{ id: string; file: string | null } | null>(null)
   const byId = useMemo(() => new Map(prs.map((pr) => [pr.id, pr])), [prs])
   // #EXP-2742 (repo-page.json `repoPrFocus`): a PR link's row, merged or
   // closed ones included, wears the active wash and scrolls into view once.
@@ -295,6 +298,18 @@ function PullsTab({ prs, member, focus }: { prs: PrRow[]; member: boolean; focus
     scrolledTo.current = focus
     row.scrollIntoView({ block: `center` })
   }, [focus, focused])
+  if (review) {
+    return (
+      <PullRequestReview
+        key={review.id}
+        pullRequestId={review.id}
+        backLabel={REPO_TABS.find((t) => t.id === `pulls`)!.label}
+        selected={review.file}
+        onSelect={(file) => setReview({ id: review.id, file })}
+        onBack={() => setReview(null)}
+      />
+    )
+  }
   if (rows.length === 0) return <EmptyState size="list" title={COPY.pulls.empty} />
   return (
     // Section{tree}: the rows nest with tree guides by depth, on the
@@ -318,7 +333,7 @@ function PullsTab({ prs, member, focus }: { prs: PrRow[]; member: boolean; focus
                   <span className="max-md:sr-only">{checksLabel(row.checks)}</span>
                 </Pill>
               )}
-              <PullRequestStatusPill pr={pr} member={member} />
+              <PullRequestStatusPill pr={pr} member={member} onLook={(id) => setReview({ id, file: null })} />
             </span>
           ),
         }

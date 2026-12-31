@@ -140,7 +140,7 @@ impl AccountPane {
 
     fn build(nav: Entity<Navigation>, handle: Option<gpui::AnyWindowHandle>, go: Option<super::ede::Go>, cx: &mut gpui::Context<Self>) -> Self {
         let users = sync::Store::global(cx).collections().users.clone();
-        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), cx));
+        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), go.clone(), cx));
         let subscriptions = vec![
             // The identity rides the users shape (profile image URL).
             cx.observe(&users, |_, _, cx| cx.notify()),

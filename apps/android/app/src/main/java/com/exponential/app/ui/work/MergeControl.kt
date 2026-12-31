@@ -10,7 +10,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.db.PullRequestEntity
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.MergeTrain
 import com.exponential.app.domain.Prompts
+import com.exponential.app.domain.SeenHeads
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassPillDefaults
 import com.exponential.app.ui.components.PillSize
@@ -141,6 +144,41 @@ internal fun MergeConfirmDialog(merge: ChangesMergeControl, onDismiss: () -> Uni
 
 
 /**
+ * #EXP-3000 (merge-train.json `approvalCall`): what stands between a press and
+ * its confirm. [open] = the person asked to approve [landing] through [vm]:
+ * `true` once the commits it names are read; a PR that got new commits since
+ * its changes were shown closes the request and opens its changes ([onLook]).
+ */
+@Composable
+internal fun approvalReady(
+    open: Boolean,
+    vm: ChangesViewModel?,
+    landing: List<MergeTrain.LandingPr>,
+    stack: Boolean,
+    onDismiss: () -> Unit,
+    onLook: (pullRequestId: String) -> Unit,
+): Boolean {
+    // The PRs the open confirm is about.
+    val asked = remember(open) { landing }
+    var ready by remember(open, vm) { mutableStateOf(false) }
+    val moved = open && landing != asked
+    // A PR joined or left the stack: the next press asks anew.
+    LaunchedEffect(moved) { if (moved) onDismiss() }
+    LaunchedEffect(open, vm) {
+        if (!open || vm == null || moved) return@LaunchedEffect
+        val look = vm.openApproval(landing, stack).look
+        if (look == null) {
+            ready = true
+        } else {
+            onDismiss()
+            SeenHeads.look(look)
+            onLook(look)
+        }
+    }
+    return open && vm != null && ready && !moved
+}
+
+/**
  * #EXP-1710 (merge-train.json STATUS PILL `Needs approval`, needs-you.json
  * #EXP-1710): THE pill's approve, shared by the chat header pill and a
  * Needs you `approval` ready row. [newest] = the PR; while it sits in an
@@ -148,7 +186,8 @@ internal fun MergeConfirmDialog(merge: ChangesMergeControl, onDismiss: () -> Uni
  * through the stack's top, else the plain confirm (`merge-issue-pr` /
  * `merge-run-pr`). Merge = `pullRequests.merge`, which queues it under the
  * train. [confirmOpen] shows the confirm; Cancel = [onDismiss]. A refused
- * merge toasts with Retry. Returns whether a merge is in flight (the pill's
+ * merge toasts with Retry. [onLook] = open that PR's changes: it has new
+ * commits nobody looked at ([approvalReady]). Returns whether a merge is in flight (the pill's
  * loading).
  */
 @Composable
@@ -157,6 +196,7 @@ internal fun NeedsApprovalConfirm(
     stackPool: List<PullRequestEntity>,
     confirmOpen: Boolean,
     onDismiss: () -> Unit,
+    onLook: (pullRequestId: String) -> Unit,
 ): Boolean {
     val stack = remember(newest, stackPool) {
         if (newest.state == DomainContract.prStateOpen) PullRequestStack.stackConfirm(newest, stackPool) else null
@@ -169,9 +209,17 @@ internal fun NeedsApprovalConfirm(
     val toaster = LocalToaster.current
     LaunchedEffect(actionError) {
         val message = actionError ?: return@LaunchedEffect
-        toaster.failedAction("merge", "the PR", message, retry = changesVm::retryMerge)
+        toaster.failedAction("merge", "the PR", message, retry = if (changesVm.actionRetryable) changesVm::retryMerge else null)
     }
-    if (confirmOpen) {
+    val ready = approvalReady(
+        open = confirmOpen,
+        vm = changesVm,
+        landing = stack?.landing ?: listOf(MergeTrain.LandingPr(pr.id, pr.number)),
+        stack = stack != null,
+        onDismiss = onDismiss,
+        onLook = onLook,
+    )
+    if (ready) {
         MergeConfirmDialog(
             merge = ChangesMergeControl(
                 label = if (stack != null) DomainContract.diffUiMergeStack else DomainContract.diffUiMergePr,

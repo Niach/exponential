@@ -239,6 +239,7 @@ mod inbox_popover;
 mod pr_diff;
 mod pr_graph;
 mod pr_merge;
+mod seen_head;
 // #EXP-1611: CI on the chat's PR (Checks submenu, failing-merge confirm).
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).

@@ -769,7 +769,12 @@ private data class PullRequestIdInput(val pullRequestId: String)
 private data class HoldPullRequestInput(val pullRequestId: String, val hold: Boolean)
 
 @Serializable
-private data class MergePullRequestInput(val pullRequestId: String, val stack: Boolean? = null)
+private data class MergePullRequestInput(
+    val pullRequestId: String,
+    val stack: Boolean? = null,
+    val headSha: String? = null,
+    val heads: Map<String, String>? = null,
+)
 
 /** `pullRequests.merge`'s answer: [queued] = a merge queue took it; [error]
  *  = GitHub's refusal (render via `MergeFailure`). */
@@ -796,7 +801,12 @@ data class PullRequestFile(
 
 /** [complete] false = the forge may have left files out. */
 @Serializable
-data class PullRequestFilesResult(val files: List<PullRequestFile> = emptyList(), val complete: Boolean = false)
+data class PullRequestFilesResult(
+    val files: List<PullRequestFile> = emptyList(),
+    val complete: Boolean = false,
+    /** The commit they are of (#EXP-3000: what an approval names). */
+    val headSha: String? = null,
+)
 
 @Serializable
 data class SetFileViewedInput(val pullRequestId: String, val viewKey: String, val viewed: Boolean)
@@ -804,12 +814,20 @@ data class SetFileViewedInput(val pullRequestId: String, val viewKey: String, va
 @Singleton
 class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
 
-    /** Squash-merge; [stack] = merge THROUGH this member of a native stack. */
-    suspend fun merge(accountId: String, pullRequestId: String, stack: Boolean? = null): PullRequestMergeResult =
+    /** Squash-merge; [stack] = merge THROUGH this member of a native stack;
+     *  [headSha] = the commit the person saw (CONFLICT when another is newest),
+     *  [heads] = the same per PR of the stack, by id. */
+    suspend fun merge(
+        accountId: String,
+        pullRequestId: String,
+        stack: Boolean? = null,
+        headSha: String? = null,
+        heads: Map<String, String>? = null,
+    ): PullRequestMergeResult =
         trpc.mutation(
             accountId,
             path = "pullRequests.merge",
-            input = MergePullRequestInput(pullRequestId, stack),
+            input = MergePullRequestInput(pullRequestId, stack, headSha, heads),
             inputSerializer = MergePullRequestInput.serializer(),
             outputSerializer = PullRequestMergeResult.serializer(),
         )
@@ -846,7 +864,8 @@ class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
         )
     }
 
-    /** The PR's changed files, with this account's viewed marks. */
+    /** The PR's changed files, with this account's viewed marks, and their
+     *  commit. */
     suspend fun files(accountId: String, pullRequestId: String): PullRequestFilesResult =
         trpc.query(
             accountId,

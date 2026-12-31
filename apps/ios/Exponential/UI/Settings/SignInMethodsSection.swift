@@ -98,12 +98,7 @@ struct SignInMethodsSection: View {
                 Task { await load() }
             }
         }
-        .sheet(
-            isPresented: Binding(get: { stepUp.isPresented }, set: { if !$0 { stepUp.cancel() } }),
-            onDismiss: { Task { await stepUp.dismissed() } }
-        ) {
-            StepUpSheet(model: stepUp)
-        }
+        .stepUpSheet(stepUp)
         // EXP-1215: the app's own alert card (`GlassAlert`), ×4.
         .glassAlert(item: $confirm) { target in
             let copy = prompt(target)
@@ -144,7 +139,7 @@ struct SignInMethodsSection: View {
                     GlassPill(
                         "Add passkey",
                         mode: .action { Task { await addPasskey() } },
-                        enabled: !addingPasskey
+                        enabled: !addingPasskey && !stepUp.checking
                     ) {
                         if addingPasskey {
                             InlineSpinner(size: InlineSpinner.compact, color: .white)
@@ -218,7 +213,7 @@ struct SignInMethodsSection: View {
                     size: .md,
                     mode: .action { Task { await link(provider) } }
                 )
-                .disabled(pendingLink != nil)
+                .disabled(pendingLink != nil || stepUp.checking)
                 .opacity(pendingLink != nil && pendingLink != provider.id ? 0.5 : 1)
             }
         }
@@ -448,21 +443,35 @@ struct SignInMethodsSection: View {
     }
 
     /// Mint a ticket, then run the link-mode handoff in the in-app browser.
+    /// The fresh-session gate refuses the ticket: "Confirm it's you", then
+    /// the link goes on by itself.
     private func link(_ provider: SignInProvider) async {
-        guard pendingLink == nil,
-              let instanceUrl = deps.auth.accounts.first(where: { $0.id == accountId })?.instanceUrl
-        else { return }
+        guard pendingLink == nil else { return }
+        await stepUp.run(
+            deps: deps,
+            accountId: accountId,
+            onFailed: { message in
+                toaster.error(FeedbackStates.Errors.title(verb: "link", thing: provider.name), description: message)
+            },
+            action: { await linkOnce(provider) }
+        )
+    }
+
+    private func linkOnce(_ provider: SignInProvider) async -> StepUpModel.Gated {
+        guard let instanceUrl = deps.auth.accounts.first(where: { $0.id == accountId })?.instanceUrl
+        else { return .handled }
         pendingLink = provider.id
         let ticket: SignInLinkTicket
         do {
             ticket = try await deps.usersApi.mintSignInLinkTicket(accountId: accountId, provider: provider.id)
         } catch {
             pendingLink = nil
+            if error.isStepUpRefusal { return .notFresh }
             toaster.error(
                 FeedbackStates.Errors.title(verb: "link", thing: provider.name),
                 description: error.trpcUserMessage
             )
-            return
+            return .handled
         }
         let pkce = Pkce.generate()
         guard let url = AuthApi.linkStartUrl(
@@ -473,7 +482,7 @@ struct SignInMethodsSection: View {
                 FeedbackStates.Errors.title(verb: "link", thing: provider.name),
                 description: OAuthReturn.linkErrorMessage("")
             )
-            return
+            return .handled
         }
         linkSession.start(url: url, pkce: pkce) { result in
             pendingLink = nil
@@ -493,5 +502,6 @@ struct SignInMethodsSection: View {
                 Task { await load() }
             }
         }
+        return .handled
     }
 }

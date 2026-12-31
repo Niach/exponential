@@ -40,6 +40,7 @@ describe(`validateChatSearch`, () => {
       section: `all`,
       file: `a.ts`,
     })
-    expect(validateChatSearch({ tab: `chat`, section: `all`, file: `a.ts` })).toEqual({ tab: `chat` })
+    expect(validateChatSearch({ tab: `results`, section: `all`, pr: `pr-1` })).toEqual({ tab: `results`, section: `all`, pr: `pr-1` })
+    expect(validateChatSearch({ tab: `chat`, section: `all`, pr: `pr-1`, file: `a.ts` })).toEqual({ tab: `chat` })
   })
 })

@@ -75,14 +75,24 @@ public enum StepUp {
         case choose(Method)
         case submit
         case proved
-        case rejected(code: String)
+        case rejected(code: String, message: String? = nil)
         case cancel
         case done
     }
 
+    /// The codes whose sentence is the server's own (it names the minutes).
+    public static let serverMessage: Set<String> = ["TOO_MANY_TRIES", "TOO_MANY_CODES"]
+
+    /// Whether a refused tRPC call is the gate's
+    /// (`users.mintSignInLinkTicket`: FORBIDDEN and `notFreshCopy`).
+    public static func isNotFresh(trpcCode: String?, message: String) -> Bool {
+        trpcCode == "FORBIDDEN" && message == notFreshCopy
+    }
+
     /// The sentence for a refused proof (`CANCELLED` = none).
-    public static func errorCopy(_ code: String) -> String? {
-        switch code {
+    public static func errorCopy(_ code: String, message: String? = nil) -> String? {
+        if let message, !message.isEmpty, serverMessage.contains(code) { return message }
+        return switch code {
         case cancelled: nil
         case "INVALID_OTP": "That code is not right. Check the email and try again."
         case "OTP_EXPIRED": "That code expired. Request a new one."
@@ -128,10 +138,10 @@ public enum StepUp {
             next.error = nil
             next.action = .resume
             next.retried = true
-        case let .rejected(code):
+        case let .rejected(code, message):
             guard state.sheet == .busy else { return state }
             next.sheet = .open
-            next.error = errorCopy(code)
+            next.error = errorCopy(code, message: message)
         case .cancel:
             guard state.sheet != .closed else { return state }
             next.sheet = .closed
@@ -142,5 +152,12 @@ public enum StepUp {
             next.retried = false
         }
         return next
+    }
+}
+
+public extension Error {
+    /// The fresh-session gate refused the call: "Confirm it's you" answers it.
+    var isStepUpRefusal: Bool {
+        StepUp.isNotFresh(trpcCode: trpcErrorCode, message: userFacingMessage)
     }
 }

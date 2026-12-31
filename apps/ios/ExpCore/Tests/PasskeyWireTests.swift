@@ -451,6 +451,30 @@ final class StepUpWireTests: XCTestCase {
         XCTAssertEqual(failure, .notFresh)
     }
 
+    func testTheEmailChangeSurfacesTheStaleSessionDistinctly() async {
+        for path in ["request-email-change", "change-email"] {
+            answer("/api/auth/email-otp/\(path)", 403, #"{"code":"SESSION_NOT_FRESH","message":"x"}"#)
+        }
+        let asked = await api().requestEmailChange(instanceUrl: instance, token: "tok", newEmail: "n@example.com")
+        XCTAssertEqual(asked, .notFresh)
+        let changed = await api().changeEmail(instanceUrl: instance, token: "tok", newEmail: "n@example.com", otp: "12345678")
+        XCTAssertEqual(changed, .notFresh)
+    }
+
+    func testTooManyCodesAndTriesKeepTheServersMessage() async {
+        let codes = #"{"code":"TOO_MANY_CODES","message":"Use the latest one."}"#
+        answer("/api/auth/email-otp/send-verification-otp", 429, codes)
+        answer("/api/auth/email-otp/request-email-change", 429, codes)
+        answer("/api/auth/step-up/password", 429, #"{"code":"TOO_MANY_TRIES","message":"Try again in 12 minutes."}"#)
+        let sent = await api().sendSignInCode(instanceUrl: instance, email: "a@example.com")
+        XCTAssertEqual(sent, .tooManyCodes(message: "Use the latest one."))
+        let asked = await api().requestEmailChange(instanceUrl: instance, token: "tok", newEmail: "n@example.com")
+        XCTAssertEqual(asked, .failure(message: "Use the latest one."))
+        let tried = await api().stepUpPassword(instanceUrl: instance, token: "tok", password: "x")
+        guard case let .failure(refused) = tried else { return XCTFail("a 429 is a refusal") }
+        XCTAssertEqual(refused, StepUpRefused(code: "TOO_MANY_TRIES", message: "Try again in 12 minutes."))
+    }
+
     func testMethodsReadTheAccountsWaysInWithTheBearer() async throws {
         answer("/api/auth/step-up/methods", 200, #"{"methods":["passkey","email","fax"],"email":"dev@example.com"}"#)
         let result = try await api().stepUpMethods(instanceUrl: instance, token: "tok").get()

@@ -35,6 +35,8 @@ pub(crate) enum GoTo {
     Agent(String),
     /// Account › Change email's steps.
     ChangeEmail,
+    /// "Confirm it's you" ([`super::step_up_dialog`]).
+    StepUp,
     /// The page this one was opened from.
     Back,
 }
@@ -46,6 +48,7 @@ impl GoTo {
             GoTo::NewAgent => "new-agent".into(),
             GoTo::Agent(id) => format!("agent:{id}"),
             GoTo::ChangeEmail => "change-email".into(),
+            GoTo::StepUp => "step-up".into(),
             GoTo::Back => BACK.into(),
         }
     }
@@ -105,9 +108,12 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
         "change-email" => {
             let current = crate::queries::active_account(cx)?.email;
             let section = cx.try_global::<EdeAccount>().and_then(|account| account.0.upgrade()).map(|pane| pane.read(cx).sign_in()).unwrap_or_else(gpui::WeakEntity::new_invalid);
-            let close: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
-            let pane = cx.new(|cx| super::change_email_dialog::ChangeEmailDialogView::headless(current, section, close, cx));
+            let pane = cx.new(|cx| super::change_email_dialog::ChangeEmailDialogView::headless(current, section, go, cx));
             Some(Box::new(change_email_page(&pane, changed, cx)))
+        }
+        "step-up" => {
+            let pane = super::step_up_dialog::headless(Rc::new(move |cx| go(GoTo::Back, cx)), cx)?;
+            Some(Box::new(step_up_page(&pane, changed, cx)))
         }
         "voice" => {
             let pane = at_ede_rem(cx, |cx| cx.new(super::voice_prefs::VoicePrefsPane::headless));
@@ -171,6 +177,16 @@ pub(crate) fn change_email_page(pane: &Entity<super::change_email_dialog::Change
     let root = at_ede_rem(cx, |cx| super::change_email_dialog::ChangeEmailDialogView::document(cx));
     let root: Root = Rc::new(move |_| root.clone());
     PaneDoc::new(super::change_email_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// "Confirm it's you" over its headless view.
+pub(crate) fn step_up_page(pane: &Entity<super::step_up_dialog::StepUpView>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root = at_ede_rem(cx, |cx| super::step_up_dialog::StepUpView::document(cx));
+    let root: Root = Rc::new(move |_| root.clone());
+    PaneDoc::new(super::step_up_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
 
 #[cfg(target_os = "linux")]

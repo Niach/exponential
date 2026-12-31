@@ -29,6 +29,12 @@ import {
   mergeNowRefusal,
   mergeMenuEntries,
   mergeStep,
+  approvalCall,
+  approvalChanges,
+  approvalRefused,
+  approvalSeen,
+  NO_CHANGES_SEEN,
+  type ApprovalEvent,
   approvalStands,
   noChecksVerdict,
   mergeWait,
@@ -72,6 +78,19 @@ describe(`merge-train fixture`, () => {
   it.each(fixture.steps)(`step: $name`, ({ pr, event, expected }) => {
     expect(mergeStep(pr as never, event as never)).toEqual(expected as never)
   })
+  it.each(fixture.approvalSeen)(`approvalSeen: $name`, ({ input, expected }) => {
+    expect(approvalSeen(input)).toEqual(expected)
+  })
+  it.each(fixture.approvalChanges)(`approvalChanges: $name`, ({ events, expected }) => {
+    expect((events as ApprovalEvent[]).reduce(approvalChanges, NO_CHANGES_SEEN)).toEqual(expected)
+  })
+  it.each(fixture.approvalCall)(`approvalCall: $name`, ({ input, expected }) => {
+    expect(approvalCall(input.prs, input.stack)).toEqual(expected)
+  })
+  it.each(fixture.approvalRefused)(`approvalRefused: $name`, ({ input, expected }) => {
+    expect(approvalRefused(input.message, input.prs)).toEqual(expected)
+  })
+
   it.each(fixture.approval)(`approval: $name`, ({ input, expected }) => {
     expect(approvalStands(input)).toBe(expected)
   })

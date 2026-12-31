@@ -61,5 +61,7 @@ final class PullRequestStackTests: XCTestCase {
         XCTAssertEqual(confirm.title, DomainContract.diffUiMergeThrough)
         XCTAssertEqual(confirm.body, "Lands 2 pull requests, bottom-up: #1, #2. #3 stays open.")
         XCTAssertEqual(confirm.throughId, "m")
+        XCTAssertEqual(confirm.landing.map(\.id), ["b", "m"])
+        XCTAssertEqual(confirm.landing.map(\.number), [1, 2])
     }
 }

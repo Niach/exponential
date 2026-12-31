@@ -67,6 +67,62 @@ export function approvalStands(input: { approvedHead: string | null; head: strin
   return input.approvedHead !== null && input.approvedHead === input.head
 }
 
+/** What this app showed of a PR (`approvalChanges`): the commit of its
+ *  changes, and whether its last approval was refused as out of date. */
+export interface ApprovalChanges {
+  changes: string | null
+  refused: boolean
+}
+
+export type ApprovalEvent =
+  | { type: `loaded`; headSha: string | null; files: number }
+  | { type: `shown`; headSha: string | null }
+  | { type: `refused` }
+
+export const NO_CHANGES_SEEN: ApprovalChanges = { changes: null, refused: false }
+
+/** The first load counts; later only changes on screen do, and after a
+ *  refusal nothing else. */
+export function approvalChanges(state: ApprovalChanges, event: ApprovalEvent): ApprovalChanges {
+  if (event.type === `refused`) return { changes: null, refused: true }
+  if (!event.headSha) return state
+  const counts = event.type === `shown` || event.files === 0 || (state.changes === null && !state.refused)
+  return counts ? { changes: event.headSha, refused: false } : state
+}
+
+export type ApprovalInput = ApprovalChanges & { checks: readonly string[] }
+
+/** The commit an approval names for one PR (`approvalSeen`): the one its
+ *  changes showed, else the one commit the check rows are about. `look` =
+ *  the person opens the changes first. */
+export function approvalSeen(input: ApprovalInput): { headSha: string | null; look: boolean } {
+  if (input.changes) return { headSha: input.changes, look: false }
+  if (input.refused) return { headSha: null, look: true }
+  const [head = null, ...others] = new Set(input.checks)
+  return { headSha: others.length === 0 ? head : null, look: false }
+}
+
+/** The approve call over the PRs that land, bottom first (`approvalCall`):
+ *  the PR to look at first, else the commits it names. */
+export function approvalCall(
+  prs: readonly (ApprovalInput & { id: string })[],
+  stack: boolean
+): { look: string | null; headSha: string | null; heads: Record<string, string> | null } {
+  const seen = prs.map((pr) => ({ id: pr.id, ...approvalSeen(pr) }))
+  const look = seen.find((pr) => pr.look)?.id ?? null
+  if (look) return { look, headSha: null, heads: null }
+  if (!stack) return { look, headSha: seen[0]?.headSha ?? null, heads: null }
+  const named = seen.flatMap((pr) => (pr.headSha ? [[pr.id, pr.headSha] as const] : []))
+  return { look, headSha: null, heads: named.length > 0 ? Object.fromEntries(named) : null }
+}
+
+/** The PRs a refused approval is about (`approvalRefused`): the one the
+ *  server's message names, else all of them. */
+export function approvalRefused(message: string, prs: readonly { id: string; number: number }[]): string[] {
+  const named = prs.filter((pr) => message.startsWith(`#${pr.number} `))
+  return (named.length > 0 ? named : prs).map((pr) => pr.id)
+}
+
 /** The approve call named a commit that is no longer the PR's newest. */
 export const approvalMovedText = (number: number): string => `#${number} has new commits. Look at them, then approve again.`
 export const approvalUnreadText = (number: number): string => `#${number}'s newest commit could not be read. Try again.`

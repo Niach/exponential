@@ -101,8 +101,8 @@ export function noteWrongTry(email: string, now = Date.now()): void {
   }
 }
 
-/** A sign-in code, or undefined = the usual one. The apps' sign-in fields take
- *  any length; the other fields hold six digits. */
+/** A sign-in code, or undefined = the usual one. Every code field takes any
+ *  length; only sign-in codes get longer. */
 export function longerCode(email: string, type: string, now = Date.now()): string | undefined {
   if (type !== `sign-in`) return undefined
   const long = within(wrongTries.get(email), now) >= WRONG_TRIES.mailbox || serverIsLong(now)

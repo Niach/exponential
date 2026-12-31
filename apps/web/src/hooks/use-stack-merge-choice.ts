@@ -44,10 +44,16 @@ export function pullRequestStackConfirm(
   return stackMergeConfirm(node(pr), repositoryPrs.map(node), mode)
 }
 
+/** The pull requests a stack confirm lands, bottom first (its `landing`
+ *  labels are `#<number>`). */
+export function landingPullRequests<T extends { number: number }>(confirm: StackMergeConfirm, repositoryPrs: readonly T[]): T[] {
+  return confirm.landing.flatMap((label) => repositoryPrs.filter((pr) => `#${pr.number}` === label))
+}
+
 export function usePullRequestStackConfirm(
   pr: Pick<PullRequestRow, `id` | `number` | `head` | `base` | `state` | `url` | `repositoryId`> | null,
   mode: StackConfirmMode = `stack`
-): { ready: boolean; confirm: StackMergeConfirm | null } {
+): { ready: boolean; confirm: StackMergeConfirm | null; landing: { id: string; number: number }[] } {
   const active = pr !== null && pr.state === `open`
   const repositoryId = pr?.repositoryId
   const { data, isReady } = useLiveQuery(
@@ -59,12 +65,11 @@ export function usePullRequestStackConfirm(
         : undefined
   )
   return useMemo(() => {
-    if (!pr || !active) return { ready: true, confirm: null }
-    if (!isReady) return { ready: false, confirm: null }
-    return {
-      ready: true,
-      confirm: pullRequestStackConfirm(pr, (data ?? []) as PullRequestRow[], mode),
-    }
+    if (!pr || !active) return { ready: true, confirm: null, landing: [] }
+    if (!isReady) return { ready: false, confirm: null, landing: [] }
+    const rows = (data ?? []) as PullRequestRow[]
+    const confirm = pullRequestStackConfirm(pr, rows, mode)
+    return { ready: true, confirm, landing: confirm ? landingPullRequests(confirm, rows) : [] }
   }, [pr, active, isReady, data, mode])
 }
 

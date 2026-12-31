@@ -51,6 +51,7 @@ import com.exponential.app.domain.Diff
 import com.exponential.app.domain.DiffViewed
 import com.exponential.app.domain.EmptyStateCopy
 import com.exponential.app.domain.GuideChangeSet
+import com.exponential.app.domain.SeenHeads
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.ResultsTab
 import com.exponential.app.domain.WireTimestamps
@@ -58,6 +59,7 @@ import com.exponential.app.domain.guideFileCountLabel
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.SectionHeader
+import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.StackRail
 import com.exponential.app.ui.components.StackRailMember
 import com.exponential.app.ui.components.detailHazeSource
@@ -79,6 +81,7 @@ import com.exponential.app.ui.work.PictureViewer
 import com.exponential.app.ui.work.PictureViewerSet
 import com.exponential.app.ui.work.PullRequestStack
 import com.exponential.app.ui.work.StackMergeDialog
+import com.exponential.app.ui.work.approvalReady
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -110,6 +113,12 @@ fun ChatResultsPage(
     issues: List<IssueEntity>,
     padding: PaddingValues,
     onOpenChat: (rootSessionId: String) -> Unit,
+    /** The PR whose changes the review page shows (the chat's own, or one of
+     *  its stack); null = the tab. */
+    review: String?,
+    /** The tab the review page goes back to. */
+    backLabel: String,
+    onReview: (pullRequestId: String?) -> Unit,
 ) {
     val pr = SessionTree.guidePullRequest(pullRequests)
     val stackPool = remember(pullRequests, teamPullRequests) { (teamPullRequests + pullRequests).distinctBy { it.id } }
@@ -120,16 +129,26 @@ fun ChatResultsPage(
         hiltViewModel<ChangesViewModel, ChangesViewModel.Factory>(key = "changes:${row.id}") { it.create(row.id) }
     }
     val load by (filesVm?.load ?: remember { MutableStateFlow<ChangesLoadState?>(null) }).collectAsStateWithLifecycle()
+    NoteLoadedChanges(load)
     val files = remember(load) { (load as? ChangesLoadState.Loaded)?.files?.map { it.toDiffFile() } }
     val changes = remember(files) {
         files?.let { list -> GuideChangeSet(list, list.sumOf { it.additions }, list.sumOf { it.deletions }) }
     }
-    var review by rememberSaveable { mutableStateOf(false) }
     val cardsById = remember(cards) { cards.associateBy { it.id } }
     var opened by remember { mutableStateOf<PictureViewerSet?>(null) }
 
-    if (review && files != null && filesVm != null) {
-        ResultsReview(files = files, vm = filesVm, padding = padding, onBack = { review = false })
+    if (review != null && review != pr?.id) {
+        OtherChangesReview(review, backLabel, padding = padding, onBack = { onReview(null) })
+        return
+    }
+    if (review != null && filesVm != null) CloseOnFailure(filesVm, load, onClose = { onReview(null) })
+    val loaded = load as? ChangesLoadState.Loaded
+    if (review != null && filesVm != null && loaded != null && files != null) {
+        ResultsReview(loaded.pullRequestId, loaded.headSha, backLabel, files = files, vm = filesVm, padding = padding, onBack = { onReview(null) })
+        return
+    }
+    if (review != null) {
+        ReviewSkeleton(padding, onBack = { onReview(null) })
         return
     }
 
@@ -153,10 +172,10 @@ fun ChatResultsPage(
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         stackView?.let { view ->
-                            ResultsStackCard(view, pr, stackPool, onOpenChat)
+                            ResultsStackCard(view, pr, stackPool, onOpenChat, onLook = { onReview(it) })
                         }
                         if (changes != null && changes.fileCount > 0) {
-                            ResultsChangesRow(changes, onOpen = { review = true })
+                            ResultsChangesRow(changes, onOpen = { onReview(pr.id) })
                         }
                     }
                 }
@@ -197,6 +216,8 @@ private fun ResultsStackCard(
     pr: PullRequestEntity,
     pool: List<PullRequestEntity>,
     onOpenChat: (String) -> Unit,
+    /** Opens a PR's changes, before it can be approved. */
+    onLook: (pullRequestId: String) -> Unit,
 ) {
     class Member(val row: PullRequestStack.StackViewRow) :
         StackRailMember(key = row.pullRequestId, identifier = row.identifier, title = row.title, current = row.isCurrent)
@@ -214,8 +235,23 @@ private fun ResultsStackCard(
     LaunchedEffect(throughError) {
         val message = throughError ?: return@LaunchedEffect
         val vm = throughVm ?: return@LaunchedEffect
-        toaster.failedAction("merge", "the stack", message, retry = vm::retryMerge)
+        toaster.failedAction("merge", "the stack", message, retry = if (vm.actionRetryable) vm::retryMerge else null)
     }
+    val throughConfirm = remember(pr, pool, throughPr) {
+        throughPr?.let { PullRequestStack.stackConfirm(pr, pool, through = it) }
+    }
+    // The stack is gone: a new one never brings the confirm back by itself.
+    LaunchedEffect(confirmOpen, throughConfirm == null) {
+        if (confirmOpen && throughConfirm == null) confirmOpen = false
+    }
+    val ready = approvalReady(
+        open = confirmOpen && throughConfirm != null,
+        vm = throughVm,
+        landing = throughConfirm?.landing.orEmpty(),
+        stack = true,
+        onDismiss = { confirmOpen = false },
+        onLook = onLook,
+    )
     Column(Modifier.testTag(ResultsTab.Tab.TestIds.STACK)) {
         SectionHeader(
             title = ResultsTab.Tab.Copy.STACK,
@@ -238,14 +274,12 @@ private fun ResultsStackCard(
             },
         )
     }
-    if (confirmOpen && throughPr != null && throughVm != null) {
-        PullRequestStack.stackConfirm(pr, pool, through = throughPr)?.let { confirm ->
-            StackMergeDialog(
-                confirm = confirm,
-                onConfirm = { throughVm.mergePr(stack = true) },
-                onDismiss = { confirmOpen = false },
-            )
-        }
+    if (ready && throughConfirm != null) {
+        StackMergeDialog(
+            confirm = throughConfirm,
+            onConfirm = { throughVm?.mergePr(stack = true) },
+            onDismiss = { confirmOpen = false },
+        )
     }
 }
 
@@ -285,12 +319,80 @@ private fun ResultsChangesRow(changes: GuideChangeSet, onOpen: () -> Unit) {
     }
 }
 
-/** THE review page: `‹ Results │ Changes  +a −d  [files]` over one
+/** #EXP-3000 (`approvalChanges`): the commit of the changes that loaded. */
+@Composable
+private fun NoteLoadedChanges(load: ChangesLoadState?) {
+    LaunchedEffect(load) {
+        val loaded = load as? ChangesLoadState.Loaded ?: return@LaunchedEffect
+        SeenHeads.loaded(loaded.pullRequestId, loaded.headSha, loaded.files.size)
+    }
+}
+
+/** THE review page over a PR that is not the chat's own (one of its stack):
+ *  it loads the changes itself. */
+@Composable
+private fun OtherChangesReview(pullRequestId: String, backLabel: String, padding: PaddingValues, onBack: () -> Unit) {
+    val vm = hiltViewModel<ChangesViewModel, ChangesViewModel.Factory>(key = "changes:$pullRequestId") {
+        it.create(pullRequestId)
+    }
+    val load by vm.load.collectAsStateWithLifecycle()
+    val files = remember(load) { (load as? ChangesLoadState.Loaded)?.files?.map { it.toDiffFile() } }
+    NoteLoadedChanges(load)
+    CloseOnFailure(vm, load, onClose = onBack)
+    val loaded = load as? ChangesLoadState.Loaded
+    if (loaded != null && files != null) {
+        ResultsReview(loaded.pullRequestId, loaded.headSha, backLabel, files = files, vm = vm, padding = padding, onBack = onBack)
+        return
+    }
+    ReviewSkeleton(padding, onBack)
+}
+
+/** The review page while its changes load. */
+@Composable
+private fun ReviewSkeleton(padding: PaddingValues, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) { SkeletonRows() }
+}
+
+/** The open review page of [vm]: changes that failed before it opened load
+ *  again; a load that fails while it is open says so and closes it. */
+@Composable
+private fun CloseOnFailure(vm: ChangesViewModel, load: ChangesLoadState?, onClose: () -> Unit) {
+    val toaster = LocalToaster.current
+    var opening by remember(vm) { mutableStateOf(true) }
+    LaunchedEffect(vm, load) {
+        val failed = load as? ChangesLoadState.Failed
+        when {
+            failed == null -> opening = false
+            opening -> {
+                opening = false
+                vm.refresh()
+            }
+            else -> {
+                onClose()
+                toaster.failedAction("load", "the changes", failed.message)
+            }
+        }
+    }
+}
+
+/** THE review page: `‹ <tab> │ Changes  +a −d  [files]` over one
  *  [DiffFileCard] per file; the files button opens THE files sheet. System
  *  Back returns to the tab. */
 @Composable
-private fun ResultsReview(files: List<Diff.File>, vm: ChangesViewModel, padding: PaddingValues, onBack: () -> Unit) {
+private fun ResultsReview(
+    pullRequestId: String,
+    /** The commit [files] are of. */
+    headSha: String?,
+    backLabel: String,
+    files: List<Diff.File>,
+    vm: ChangesViewModel,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+) {
     BackHandler(onBack = onBack)
+    // #EXP-3000: these changes are what an approval names.
+    LaunchedEffect(pullRequestId, headSha) { SeenHeads.shown(pullRequestId, headSha) }
     // The reader's own folds, by path; a refresh keeps them.
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val listState = rememberLazyListState()
@@ -362,7 +464,7 @@ private fun ResultsReview(files: List<Diff.File>, vm: ChangesViewModel, padding:
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(ExpIcons.uiChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Text(ResultsTab.Tab.Copy.LABEL, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(backLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Box(Modifier.size(width = GlassTokens.Hairline, height = 16.dp).background(GlassTokens.StrokeCard))
                 Text(

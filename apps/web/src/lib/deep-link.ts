@@ -1,3 +1,5 @@
+import { SIGN_IN_COPY } from "@exp/domain-contract/step-up"
+
 // The custom URL scheme the native clients (iOS, Android, desktop) register
 // for server → app handoffs. EXP-41 flipped this from `exp://` to
 // `exponential://` as a HARD cutover — no `exp://` alias remains registered,
@@ -91,7 +93,7 @@ export function oauthErrorMessage(reason: unknown): string {
     // linked" — an unverified local row or a provider that doesn't confirm
     // the address, lib/auth/oidc-email.ts). EXP-630: the address may be an invited placeholder.
     case `account_not_linked`:
-      return `An account with this email already exists but couldn't be linked to that sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin.`
+      return SIGN_IN_COPY.accountNotLinked
     default:
       return `Couldn't complete sign-in. Please try again.`
   }

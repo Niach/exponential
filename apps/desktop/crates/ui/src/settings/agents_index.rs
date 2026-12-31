@@ -151,7 +151,7 @@ impl AgentsIndexPane {
                 super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
                 super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
                 // Not this pane's.
-                super::ede::GoTo::ChangeEmail | super::ede::GoTo::Back => return,
+                super::ede::GoTo::ChangeEmail | super::ede::GoTo::StepUp | super::ede::GoTo::Back => return,
             };
             let _ = handle.update(cx, |_, window, cx| {
                 select_settings_section(window, cx, section);
