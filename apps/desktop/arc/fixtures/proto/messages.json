@@ -167,6 +167,18 @@
     },
     {
       "fields": {
+        "el": 2,
+        "frame": 258,
+        "n": 70000,
+        "surface": 4000000001,
+        "t": "display.tap"
+      },
+      "link_kind": 3,
+      "name": "display.tap_n",
+      "plaintext": "10a561746b646973706c61792e74617067737572666163651aee6b2801656672616d6519010262656c02616e1a00011170"
+    },
+    {
+      "fields": {
         "surface": 4000000001,
         "t": "display.close"
       },
@@ -396,6 +408,19 @@
       "link_kind": 3,
       "name": "display.ack",
       "plaintext": "11a561746b646973706c61792e61636b67737572666163651aee6b2801656672616d6519010262656c02626f6bf5"
+    },
+    {
+      "fields": {
+        "el": 2,
+        "frame": 258,
+        "n": 70000,
+        "ok": true,
+        "surface": 4000000001,
+        "t": "display.ack"
+      },
+      "link_kind": 3,
+      "name": "display.ack_n",
+      "plaintext": "11a661746b646973706c61792e61636b67737572666163651aee6b2801656672616d6519010262656c02626f6bf5616e1a00011170"
     },
     {
       "fields": {

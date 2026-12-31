@@ -288,7 +288,7 @@ fn the_decoder_leaves_room_to_grow() {
     let element = V::Array([3, 10, 20, 30, 40, 0xff, 5].map(V::Int).to_vec());
     let grown = V::Array(vec![int(7), element.clone(), V::Text("later".into()), int(1)]);
     let t = message(2 | 64, 1, vec![grown.clone()]).unwrap().input.unwrap();
-    assert_eq!(t.elements, [wire::Element { el: 3, rect: Rect::new(10, 20, 30, 40), primary: true }]);
+    assert_eq!(t.elements, [wire::Element { el: 3, rect: Rect::new(10, 20, 30, 40), primary: true, repeat: true }]);
     assert!(message(2, 0, vec![grown]).is_err(), "before the last part");
     assert!(message(2, 1, vec![]).is_err(), "no table");
     assert!(message(2, 1, vec![V::Array(vec![int(0)])]).is_err(), "surface 0");
@@ -318,4 +318,20 @@ fn another_screen_makes_the_old_frames_taps_stale() {
     // The same screen again makes nothing stale.
     s.set_screen(b);
     assert_eq!(name(s.tap(ID, new[0].frame, 0)), Some(("go".into(), json!({}))));
+}
+
+#[test]
+fn only_a_named_action_counts_every_press() {
+    let call = |id: &str, function: &str| json!({"id": id, "component": "Button", "props": {"label": id, "variant": "secondary"}, "on": {"press": {"functionCall": {"@call": function, "args": {}}}}});
+    let node = stack(json!([call("plus", "actions_add"), call("save", "actions_save"), button("ok", "secondary", json!({}))]));
+    let mut s = screen(&node);
+    let marks = |m: &[Message]| table(m).unwrap().elements.iter().map(|e| e.repeat).collect::<Vec<_>>();
+    assert_eq!(marks(&frame(&mut s, 0.0)), [false; 3], "none unless the host says so");
+    s.set_repeat(vec!["actions_add".into()]);
+    let m = frame(&mut s, 0.0);
+    assert_eq!(marks(&m), [true, false, false], "a table of its own");
+    // Pressed twice on the same frame: both run.
+    for _ in 0..2 {
+        assert!(matches!(s.tap(ID, m[0].frame, 0), Tap::Fired(_)));
+    }
 }
