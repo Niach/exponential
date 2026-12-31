@@ -49,7 +49,7 @@ pub enum AgentEvent {
     /// next answer.
     Moved(Moved),
     /// #ARC-66: a screen the answer drew, already checked for the round ARC
-    /// (`arc_display::Display::check_drawing`): shown as the `show` tool does,
+    /// (`arc_display::Display::check_drawing_from`): shown as the `show` tool does,
     /// before the turn's [`AgentEvent::Reply`].
     Show(arc_core::bridge::Surface),
     /// `turn`'s answer, whole.

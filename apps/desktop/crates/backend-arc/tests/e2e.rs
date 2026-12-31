@@ -965,6 +965,32 @@ fn a_file_only_from_the_tool_never_from_a_chat() {
     assert_eq!(picture_of(&r.tick(TICK)), (None, vec!["A cat".into()]));
 }
 
+/// An app's screen shows descriptions: at once, with new data, and also when
+/// it goes on with what a chat drew.
+#[test]
+fn an_apps_screen_shows_descriptions() {
+    use backend_arc::apps::Told;
+    use eui_core::catalog::{A2UI_VERSION, CORE_MICRO_CATALOG_ID};
+
+    let (chain, mut r) = picture_rig(json!({}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let screen = |alt: &str, fresh: bool| {
+        let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID,
+            "components": [{"id": "root", "component": "Image", "src": "https://example.com/cat.png", "alt": {"@path": "/alt"},
+                "style": {"width": 150, "height": 150}}],
+            "dataModel": {"alt": alt}}})];
+        Input::Apps(Told::Screen { arc, messages, fresh })
+    };
+    for _ in 0..2 {
+        assert_eq!(picture_of(&r.run(screen("A cat", true))), (None, vec!["A cat".into()]));
+        assert_eq!(picture_of(&r.run(screen("A dog", false))), (None, vec!["A dog".into()]));
+        assert!(r.tick(TICK).display.is_empty());
+        show(&mut r, cat("https://example.com/cat.png"));
+        assert!(picture_of(&r.tick(TICK)).0.is_some(), "a chat's has its picture");
+    }
+}
+
 /// The parts among the events: `(off, length)`, and the picture's size.
 fn parts(got: &Got) -> (Vec<(u32, usize)>, u32) {
     let mut whole = 0;

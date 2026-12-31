@@ -21,13 +21,16 @@ const MAX_KEPT: usize = 16;
 
 /// Who drew a surface, and with that what its pictures may name. It comes
 /// with the surface ([`crate::Display::show_from`]) and is never guessed
-/// later: whatever isn't known to be from this computer is from elsewhere,
-/// also a surface read back from the disk.
+/// later: whatever isn't known is taken for an app's. A surface read back from
+/// the disk is never from this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Origin {
-    /// A chat (its agent may run on another computer), an app, the phone, or
-    /// unknown: `https` addresses only.
+    /// An app, or unknown: nothing is loaded, every picture is its
+    /// description.
     #[default]
+    App,
+    /// A chat (its agent may run on another computer) or the phone: `https`
+    /// addresses only.
     Elsewhere,
     /// The drawing tool of an agent that runs on this computer: it can read
     /// files here anyway, so it may name one.
@@ -352,7 +355,7 @@ mod tests {
     #[test]
     fn a_screen_never_waits_and_the_picture_comes_as_a_diff() {
         let (mut d, asked) = display();
-        let first = d.show(surface(CAT), &[ARC]).unwrap();
+        let first = d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         assert_eq!(seen(&first[0].1), (None, vec![]), "a plain area");
         assert!(d.loading());
         assert!(tick(&mut d).is_empty());
@@ -385,15 +388,15 @@ mod tests {
     #[test]
     fn what_doesnt_come_is_its_description() {
         let (mut d, asked) = display();
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         asked.one().done(Err(NoPicture));
         assert_eq!(seen(&tick(&mut d)), (None, vec!["A cat".to_string()]));
 
         // Bytes that are no picture, and a loader that forgets to answer.
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         asked.one().done(Ok(b"root:x:0:0".to_vec()));
         assert_eq!(seen(&tick(&mut d)).1, ["A cat"]);
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         drop(asked.one());
         assert_eq!(seen(&tick(&mut d)).1, ["A cat"]);
     }
@@ -418,9 +421,9 @@ mod tests {
     #[test]
     fn a_new_show_forgets_and_an_old_answer_is_nothing() {
         let (mut d, asked) = display();
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         let old = asked.one();
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         assert!(old.expired());
         old.done(Ok(png(10)));
         assert!(tick(&mut d).is_empty());
@@ -429,7 +432,7 @@ mod tests {
         d.clear();
         assert!(d.picture(&ARC, pic).is_none());
         // Gone with the session of the last ARC that had it.
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         asked.one().done(Ok(png(20)));
         assert_eq!(seen(&tick(&mut d)).0, Some(pic));
         d.away(&ARC);
@@ -450,7 +453,7 @@ mod tests {
     fn one_that_didnt_work_there_stays_text_for_the_session() {
         let (mut d, asked) = display();
         d.established_with(OTHER, true);
-        d.show(surface(CAT), &[ARC, OTHER]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC, OTHER]).unwrap();
         asked.one().done(Ok(png(30)));
         let both = d.tick();
         assert_eq!(both.len(), 2);
@@ -459,7 +462,7 @@ mod tests {
         assert!(d.picture(&ARC, pic).is_none());
         assert!(d.picture(&OTHER, pic).is_some(), "only there");
         // The next show of the same picture too, until a new session.
-        d.show(surface(CAT), &[ARC]).unwrap();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
         asked.one().done(Ok(png(30)));
         let next: HashMap<_, _> = d.tick().into_iter().collect();
         assert_eq!(seen(&next[&ARC]), (None, vec!["A cat".to_string()]));
@@ -471,46 +474,80 @@ mod tests {
     fn an_arc_without_pictures_gets_words_and_loads_nothing() {
         let (mut d, asked) = display();
         d.established(ARC);
-        assert_eq!(seen(&d.show(surface(CAT), &[ARC]).unwrap()[0].1).1, ["A cat"]);
+        assert_eq!(seen(&d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap()[0].1).1, ["A cat"]);
         assert!(asked.take().is_empty());
         // Nor does a host that can't load any.
         let mut d = Display::new(None);
         d.established_with(ARC, true);
-        assert_eq!(seen(&d.show(surface(CAT), &[ARC]).unwrap()[0].1).1, ["A cat"]);
+        assert_eq!(seen(&d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap()[0].1).1, ["A cat"]);
         assert!(!d.loading());
     }
 
-    /// Where a surface is from comes with it; whatever else happens to it, it
-    /// is from elsewhere.
-    #[test]
-    fn only_a_show_from_here_is_from_here() {
-        let dir = std::env::temp_dir().join(format!("arc-display-origin-{}", std::process::id()));
+    /// A file for the tests that open a display more than once.
+    fn kept(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("arc-display-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("surface.json");
+        (dir, file)
+    }
+
+    fn open(file: &std::path::Path, asked: &Asked) -> Display {
+        let mut d = Display::new(Some(file.to_path_buf()));
+        d.set_loader(Box::new(asked.clone()));
+        d.established_with(ARC, true);
+        d
+    }
+
+    /// Where a surface is from comes with it. Read back, it is from elsewhere.
+    #[test]
+    fn only_a_show_from_here_is_from_here() {
+        let (dir, file) = kept("origin");
         let asked = Asked::default();
-        let open = || {
-            let mut d = Display::new(Some(file.clone()));
-            d.set_loader(Box::new(asked.clone()));
-            d.established_with(ARC, true);
-            d
-        };
-        let mut d = open();
+        let mut d = open(&file, &asked);
         d.show_from(surface("/a.png"), Origin::ThisComputer, &[ARC]).unwrap();
         assert_eq!(asked.one().origin(), Origin::ThisComputer);
-        // An app changes only the data of the same screen.
-        d.update(&surface("/b.png")).unwrap().expect("the same components");
+        d.show_from(surface("/a.png"), Origin::Elsewhere, &[ARC]).unwrap();
         assert_eq!(asked.one().origin(), Origin::Elsewhere);
-        // A plain show, also after one from here.
         d.show_from(surface("/a.png"), Origin::ThisComputer, &[ARC]).unwrap();
         asked.take();
-        d.show(surface("/a.png"), &[ARC]).unwrap();
-        assert_eq!(asked.one().origin(), Origin::Elsewhere);
-        // Read back from the disk.
-        d.show_from(surface("/a.png"), Origin::ThisComputer, &[ARC]).unwrap();
-        asked.take();
-        let mut again = open();
+        let mut again = open(&file, &asked);
         assert!(!again.keyframe(ARC).is_empty());
         assert_eq!(asked.one().origin(), Origin::Elsewhere);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Shown, with new data, and read back: an app's picture is its
+    /// description, and nobody is asked for it.
+    #[test]
+    fn an_apps_screen_loads_nothing() {
+        const DOG: &str = "https://example.com/dog.png";
+        let words = || (None, vec!["A cat".to_string()]);
+        let (dir, file) = kept("app");
+        let asked = Asked::default();
+        let mut d = open(&file, &asked);
+        assert_eq!(seen(&d.show(surface(CAT), &[ARC]).unwrap()[0].1), words());
+        d.update(&surface(DOG)).unwrap().expect("the same components");
+        assert_eq!(seen(&d.keyframe(ARC)), words());
+        assert!(tick(&mut d).is_empty() && !d.loading());
+        let mut again = open(&file, &asked);
+        assert_eq!(seen(&again.keyframe(ARC)), words());
+        assert!(asked.take().is_empty());
+
+        // A file from before this was kept.
+        std::fs::write(&file, serde_json::to_vec(&surface(CAT)).unwrap()).unwrap();
+        assert_eq!(seen(&open(&file, &asked).keyframe(ARC)), words());
+        assert!(asked.take().is_empty());
+
+        // An app goes on with a chat's screen, with the same data or other.
+        for next in [CAT, DOG] {
+            d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
+            asked.one().done(Ok(png(40)));
+            let pic = seen(&tick(&mut d)).0.expect("the chat's picture");
+            let sent = d.update(&surface(next)).unwrap().expect("the same components");
+            assert_eq!(seen(&sent[0].1), words());
+            assert!(d.picture(&ARC, pic).is_none());
+            assert!(asked.take().is_empty());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

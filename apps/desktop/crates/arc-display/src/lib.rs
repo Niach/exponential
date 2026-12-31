@@ -110,13 +110,23 @@ impl Kept {
     }
 }
 
+/// The latest surface as `surface.json` keeps it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Stored<S> {
+    #[serde(flatten)]
+    surface: S,
+    /// Its pictures may be loaded, from the web only. Missing = they aren't.
+    #[serde(default)]
+    pictures: bool,
+}
+
 /// The most ids kept per ARC.
 const MAX_IDS: usize = 8;
 
 /// The latest surface and every connected ARC's screen.
 pub struct Display {
     latest: Option<Surface>,
-    /// Who drew it. Not kept on disk: read back, a surface is from elsewhere.
+    /// Who drew it ([`Stored`] says what is kept of it).
     origin: Origin,
     pictures: Pictures,
     /// The pictures were dropped under screens that show them.
@@ -143,16 +153,20 @@ impl Display {
         let latest = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
-            .and_then(|b| serde_json::from_slice::<Surface>(&b).ok())
-            .filter(|s| s.check().is_ok());
+            .and_then(|b| serde_json::from_slice::<Stored<Surface>>(&b).ok())
+            .filter(|s| s.surface.check().is_ok());
+        let origin = match &latest {
+            Some(Stored { pictures: true, .. }) => Origin::Elsewhere,
+            _ => Origin::App,
+        };
         let kept = file
             .as_ref()
             .and_then(|f| std::fs::read(kept_file(f)).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Display {
-            latest,
-            origin: Origin::default(),
+            latest: latest.map(|s| s.surface),
+            origin,
             pictures: Pictures::new(),
             repaint: false,
             file,
@@ -185,7 +199,8 @@ impl Display {
     fn persist(&self) {
         self.persist_kept();
         let Some(file) = &self.file else { return };
-        write_or_remove(file, self.latest.as_ref());
+        let pictures = self.origin != Origin::App;
+        write_or_remove(file, self.latest.as_ref().map(|surface| Stored { surface, pictures }).as_ref());
     }
 
     fn persist_kept(&self) {
@@ -230,13 +245,13 @@ impl Display {
         Self::screen_for(surface).map(|_| ())
     }
 
-    /// [`Self::check`] for what an agent draws: also whether it looks as meant
-    /// on the round ARC ([`review::problems`]).
+    /// [`Self::check`] for an app's screen: also whether it looks as meant on
+    /// the round ARC ([`review::problems`]).
     pub fn check_drawing(surface: &Surface) -> Result<(), String> {
         Self::check_drawing_from(surface, Origin::default())
     }
 
-    /// [`Self::check_drawing`] of a surface from `origin`, which decides what
+    /// [`Self::check_drawing`] of what an agent draws. `origin` decides what
     /// its pictures may name.
     pub fn check_drawing_from(surface: &Surface, origin: Origin) -> Result<(), String> {
         surface.check()?;
@@ -266,7 +281,7 @@ impl Display {
     }
 
     /// Keep `surface`; returns each connected ARC's keyframe. Its pictures
-    /// may name no files ([`Origin::Elsewhere`]).
+    /// are their descriptions ([`Origin::App`]).
     #[allow(clippy::type_complexity)]
     pub fn show(&mut self, surface: Surface, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
         self.show_from(surface, Origin::default(), arcs)
@@ -386,9 +401,7 @@ impl Display {
         let input = id.filter(|_| self.input.contains(&arc)).and_then(NonZeroU32::new);
         let spec = self.kept.get(&key).map_or(ScreenSpec::DEFAULT, Kept::spec);
         let icons = self.kept.get(&key).and_then(|k| k.icons).unwrap_or(FIRST_ICONS);
-        let pictures = self.pictures.paints(&arc);
         let screen = self.screens.get_mut(&arc).expect("just set");
-        screen.micro.set_pictures(pictures);
         screen.micro.set_screen(spec);
         screen.micro.set_icons(icons);
         screen.micro.set_input(input);
@@ -404,6 +417,7 @@ impl Display {
         let Some(screen) = self.screens.get_mut(arc) else {
             return Vec::new();
         };
+        screen.micro.set_pictures(self.origin != Origin::App && self.pictures.paints(arc));
         if screen.micro.pictures() {
             self.pictures.tell(arc, &mut screen.micro);
         }
@@ -586,12 +600,13 @@ impl Display {
             .map(|(k, v)| (format!("/{}", escape(k)), v.clone()))
             .collect();
         writes.extend(old.keys().filter(|k| !new.contains_key(*k)).map(|k| (format!("/{}", escape(k)), serde_json::Value::Null)));
-        if writes.is_empty() {
+        if writes.is_empty() && self.origin == Origin::App {
             return Ok(Some(Vec::new()));
         }
         latest.data = surface.data.clone();
-        // The new values are the app's, whoever drew the screen.
-        self.origin = Origin::default();
+        // It is the app's now, whoever drew the screen.
+        self.origin = Origin::App;
+        self.pictures.forget();
         self.persist();
         for screen in self.screens.values_mut() {
             screen.micro.surface_mut().set_data_all(writes.clone())?;

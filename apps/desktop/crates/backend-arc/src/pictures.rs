@@ -1,15 +1,18 @@
 //! Loads the ARC's pictures (amendments 34, #ARC-134). What a screen names is
-//! not trusted: it may come from a chat or an app, and an agent may have been
+//! not trusted: it may come from a chat, and an agent may have been
 //! talked into it. The rules, all of them in this file:
 //!
 //! - **A file** only on a screen drawn by the tool of an agent on this very
 //!   computer ([`Origin::ThisComputer`]): a full local path, no network share.
 //!   Only a regular file, checked on the opened handle, at most 10 MB.
-//! - **`https`** for everybody: port 443, no user name in the address, no
-//!   cookies, no sign-in, no proxy. Every address the name resolves to must be
-//!   public ([`is_public`]), and the connection goes to exactly those: the name
-//!   is not looked up again. At most 3 redirects, each checked the same way. At
-//!   most 10 MB, counted while reading, and 10 s for everything.
+//! - **`https`** for every screen but an app's: port 443, no user name in the
+//!   address, no cookies, no sign-in, no proxy. Every address the name resolves
+//!   to must be public ([`is_public`]), and the connection goes to exactly
+//!   those: the name is not looked up again. At most 3 redirects, each checked
+//!   the same way. At most 10 MB, counted while reading, and 10 s for
+//!   everything.
+//! - **Nothing** for an app's screen ([`Origin::App`]): it shows the
+//!   descriptions, and nobody is asked here.
 //! - Nothing else: no `http`, `file`, `data` or anything relative.
 //!
 //! Whatever goes wrong is one and the same [`NoPicture`]: "missing", "not
@@ -84,13 +87,16 @@ impl Rules {
 
 /// The bytes `src` names for a screen from `origin`.
 fn fetch(src: &str, origin: Origin, until: Instant, rules: &Rules) -> Result<Vec<u8>, NoPicture> {
+    if origin == Origin::App {
+        return Err(NoPicture);
+    }
     if let Some(url) = web(src, rules) {
         let host = url.host_str().unwrap_or_default().to_string();
         return download(url, until, rules).inspect_err(|_| log::info!("arc: a picture from {host} was not loaded"));
     }
     match origin {
         Origin::ThisComputer => read_file(src),
-        Origin::Elsewhere => Err(NoPicture),
+        Origin::Elsewhere | Origin::App => Err(NoPicture),
     }
     .inspect_err(|_| log::info!("arc: a picture was not loaded"))
 }
@@ -458,6 +464,7 @@ mod tests {
         });
         let url = |path: &str| format!("http://pictures.test:{}{path}", rules.port);
         assert_eq!(fetch(&url("/a.png"), Origin::Elsewhere, soon(), &rules).unwrap(), b"the picture");
+        assert_eq!(fetch(&url("/a.png"), Origin::App, soon(), &rules), Err(NoPicture));
         let heads = got.lock().unwrap().join("\n").to_lowercase();
         assert_eq!(heads.matches("get /").count(), 3);
         for header in ["cookie:", "referer:", "authorization:"] {
@@ -561,6 +568,7 @@ mod tests {
         let get = |src: &str, origin| fetch(src, origin, soon(), &Rules::REAL);
         assert_eq!(get(src, Origin::ThisComputer).unwrap(), b"bytes");
         assert_eq!(get(src, Origin::Elsewhere), Err(NoPicture));
+        assert_eq!(get(src, Origin::App), Err(NoPicture));
         // Missing, no regular file, too large: all the same.
         assert_eq!(get(dir.join("b.png").to_str().unwrap(), Origin::ThisComputer), Err(NoPicture));
         assert_eq!(get(dir.to_str().unwrap(), Origin::ThisComputer), Err(NoPicture));

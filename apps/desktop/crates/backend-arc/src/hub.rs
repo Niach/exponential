@@ -2190,7 +2190,7 @@ impl Hub {
                         Err(e) => log::warn!("arc: an app's screen: {e}"),
                     }
                 }
-                match self.display.show(surface, &self.sealed_arcs()) {
+                match self.display.show_from(surface, Origin::App, &self.sealed_arcs()) {
                     Ok(frames) => {
                         for (to, messages) in frames {
                             self.send_display(to, messages);

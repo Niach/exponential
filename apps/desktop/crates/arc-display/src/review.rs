@@ -200,7 +200,11 @@ pub fn problems_from(surface: &Surface, origin: Origin) -> Result<Vec<String>, S
         .filter(|n| n.component == "Image")
         .filter_map(|n| Some((n, device(layout.frames.iter().find(|f| f.index == n.index)?))))
         .collect();
-    out.extend(pictures(&images, origin));
+    // An app's pictures are never loaded, so they are nothing to refuse.
+    let loads = origin != Origin::App;
+    if loads {
+        out.extend(pictures(&images, origin));
+    }
 
     // What lies wholly outside the screen paints nothing at all.
     let (mut top, mut bottom) = (f32::MAX, f32::MIN);
@@ -219,10 +223,14 @@ pub fn problems_from(surface: &Surface, origin: Origin) -> Result<Vec<String>, S
         }
     }
     // The rest by what it paints, pictures as if they were there already.
-    micro.set_pictures(true);
+    micro.set_pictures(loads);
     let list = micro.display_list(0.0);
     for item in &list.items {
         let whole = render::op_bounds(assets, &item.op);
+        // A description takes what room there is.
+        if !loads && matches!(item.op, Op::Text { .. }) && images.iter().any(|(_, rect)| rect.intersects(&whole)) {
+            continue;
+        }
         let inner = Rect::new(
             whole.x + TOLERANCE,
             whole.y + TOLERANCE,
@@ -276,7 +284,7 @@ fn pictures(images: &[(&PlacedNode, Rect)], origin: Origin) -> Vec<String> {
         let https = |s: &str| s.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"));
         let from = match origin {
             Origin::ThisComputer => "an https address or the full path of a file on this computer",
-            Origin::Elsewhere => "an https address",
+            Origin::Elsewhere | Origin::App => "an https address",
         };
         if !prop("src").is_some_and(|s| https(s) || (origin == Origin::ThisComputer && std::path::Path::new(s).is_absolute())) {
             out.push(format!("The picture {} needs `src`: {from}.", n.id));
@@ -315,7 +323,7 @@ mod tests {
     use serde_json::json;
 
     fn review(root: Value) -> Vec<String> {
-        problems(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap()).unwrap()
+        problems_from(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap(), Origin::Elsewhere).unwrap()
     }
 
     fn text(id: &str, text: &str) -> Value {
@@ -328,7 +336,7 @@ mod tests {
             let value: Value = serde_json::from_str(example).unwrap_or_else(|e| panic!("{e}: {example}"));
             let surface = arc_core::a2ui::surface_arg(&value).unwrap().unwrap();
             surface.check().unwrap();
-            assert_eq!(problems(&surface).unwrap(), Vec::<String>::new(), "{example}");
+            assert_eq!(problems_from(&surface, Origin::Elsewhere).unwrap(), Vec::<String>::new(), "{example}");
         }
     }
 
@@ -414,6 +422,22 @@ mod tests {
             .collect();
         let found = review(json!({ "id": "s", "component": "Stack", "children": many }));
         assert_eq!(found[0], "A screen has at most 4 pictures, together no larger than the whole screen.");
+    }
+
+    /// Whatever an app's picture names and however long its description is,
+    /// the screen is fine; the rest of it is still looked at.
+    #[test]
+    fn an_apps_picture_is_no_reason_to_refuse() {
+        let app = |children: Value| {
+            let root = json!({ "id": "s", "component": "Stack", "children": children });
+            problems(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap()).unwrap()
+        };
+        let image = |props: Value| json!({ "id": "p", "component": "Image", "props": props, "style": { "width": 200, "height": 40 } });
+        for props in [json!({ "src": "app-file:1", "alt": "A cat on a chair ".repeat(20) }), json!({ "src": "https://example.com/a.png" })] {
+            assert_eq!(app(json!([image(props)])), Vec::<String>::new());
+        }
+        let long = text("t", &"a long line that goes on and on ".repeat(20));
+        assert!(app(json!([image(json!({ "alt": "A cat" })), long]))[0].contains("doesn't fit"));
     }
 
     #[test]

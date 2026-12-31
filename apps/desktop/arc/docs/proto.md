@@ -305,15 +305,18 @@ finished file, checks it and paints it.
 Where a picture may come from:
 
 - **A file** only for the drawing tool of an agent that runs on this very
-  computer. Where a screen comes from travels with it; a screen of unknown origin,
-  one from a chat, an app or the phone, and one that was stored and read back, names
-  no files. Only a regular file (checked on the opened file), no network path, at
+  computer. Where a screen comes from travels with it; one from a
+  chat or the phone, and one that was stored and read back, names no files. Only a regular file (checked on the opened file), no network path, at
   most 10 MB.
-- **`https`** for every other screen as well: port 443, no user name in the
+- **`https`** for these screens as well: port 443, no user name in the
   address, no cookies, no sign-in, no proxy, at most 3 redirects. Every address the
   name resolves to must be a public one, and the connection goes to exactly the one
   that was checked; each redirect is checked the same way. At most 10 MB, counted
   while reading, and 10 s for everything.
+- **Nothing** for the screen of an app, or one of unknown origin: the computer loads
+  no picture for it, also after new data and when it was stored and read back. The ARC
+  gets the description (`alt`) in its place and the rest of the screen as usual, and a
+  picture is no reason to refuse such a screen.
 - PNG, JPEG and WebP, told by the content and not by the name. The dimensions are
   checked before memory is taken for them, and the picture is always encoded anew.
 - "Missing", "not allowed" and "not a picture" are one and the same error, and a
