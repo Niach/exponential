@@ -710,7 +710,7 @@ mod tests {
             .collect();
         options.push(json!({ "label": "Type something.", "key": "text", "freeText": true }));
         serde_json::from_value(json!({
-            "t": "question", "id": id, "askId": "a", "index": 1, "total": 1,
+            "kind": "question", "id": id, "askId": "a", "index": 1, "total": 1,
             "header": header, "text": text, "options": options,
         }))
         .unwrap()
@@ -746,7 +746,7 @@ mod tests {
         let one = question("a#0", "", "Go on?", &[("Yes", "")]);
         assert_eq!(submits(&one), None);
         let end = |ask: Option<&str>| {
-            let mut v = json!({ "t": "question", "id": "a#submit", "text": "Go on?",
+            let mut v = json!({ "kind": "question", "id": "a#submit", "text": "Go on?",
                 "options": [{ "label": "Submit", "key": "submit", "freeText": false }] });
             if let Some(ask) = ask {
                 v["askId"] = json!(ask);
