@@ -221,10 +221,22 @@ pub fn file_uri(path: &Path) -> String {
     out
 }
 
-/// The file manager's Properties window of `path`.
-pub fn show_properties(path: &Path) -> Result<(), String> {
+/// `files` as a file manager puts them on the clipboard ([`transfer`]'s other half).
+pub fn clipboard_items(files: &[PathBuf], cut: bool) -> Vec<ClipboardItem> {
+    let uris: Vec<String> = files.iter().map(|f| file_uri(f)).collect();
+    let item = |mime: &str, data: String| ClipboardItem { mime: mime.into(), data: data.into_bytes() };
+    let names: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
+    vec![
+        item("x-special/gnome-copied-files", format!("{}\n{}", if cut { "cut" } else { "copy" }, uris.join("\n"))),
+        item("text/uri-list", uris.iter().map(|u| format!("{u}\r\n")).collect()),
+        item("text/plain;charset=utf-8", names.join("\n")),
+    ]
+}
+
+/// The file manager's Properties window of `paths`.
+pub fn show_properties(paths: &[PathBuf]) -> Result<(), String> {
     let bus = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
-    let uris = [file_uri(path)];
+    let uris: Vec<String> = paths.iter().map(|p| file_uri(p)).collect();
     bus.call_method(Some("org.freedesktop.FileManager1"), "/org/freedesktop/FileManager1", Some("org.freedesktop.FileManager1"), "ShowItemProperties", &(&uris[..], ""))
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -330,6 +342,10 @@ mod tests {
         assert_eq!(transfer(&[item("text/plain", "file:///a/b.txt")]), None);
         assert_eq!(uri_path("file://nas/share/x"), None, "another host's file");
         assert_eq!(uri_path("file:///a%00b"), None);
+        for cut in [true, false] {
+            let files: Vec<PathBuf> = vec!["/a/b c.txt".into(), "/a/d".into()];
+            assert_eq!(transfer(&clipboard_items(&files, cut)), Some(Transfer { cut, files }));
+        }
         let odd = Path::new("/a/Büro 50%#.txt");
         assert_eq!(file_uri(odd), "file:///a/B%C3%BCro%2050%25%23.txt");
         assert_eq!(uri_path(&file_uri(odd)), Some(odd.into()));

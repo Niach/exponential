@@ -79,6 +79,15 @@ impl Ede {
         })
     }
 
+    /// #AOS-26: is `surface` the shell's desktop icons?
+    pub fn is_desktop_icons(&self, surface: &WlSurface) -> bool {
+        self.desk.space.outputs().any(|o| {
+            let map = layer_map_for_output(o);
+            let icons = map.layer_for_surface(surface, WindowSurfaceType::ALL).is_some_and(|l| l.namespace() == ede_protocol::DESKTOP_ICONS_NAMESPACE && crate::sealed::layer_origin(l).shell);
+            icons
+        })
+    }
+
     /// #AOS-34: `desktop.menu` at `at` (global logical coordinates).
     pub fn desktop_menu(&mut self, at: Point<i32, Logical>) {
         self.menu_point = Some(at);

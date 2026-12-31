@@ -131,6 +131,8 @@ mod session_account;
 mod control;
 mod dbus;
 mod desktop_files;
+mod desktop_icons;
+mod mime;
 mod device_applet;
 mod computer_rows;
 mod display_confirm;
@@ -481,6 +483,11 @@ struct Shell {
     /// last copy is files (its Paste).
     desktop_menu: Option<ede_protocol::DesktopMenu>,
     files_copied: bool,
+    /// #AOS-26: the desktop's icons, what Desktop settings shows of them, and
+    /// how the folder's watch wakes the main loop.
+    desktop_icons: desktop_icons::Icons,
+    desktop_shown: desktop_icons::Shown,
+    desktop_changed: mpsc::Sender<()>,
     /// #AOS-34: the start menu's favourites; `None` = never changed, so
     /// they are the panel's pins.
     favourites: Option<Vec<String>>,
@@ -1380,6 +1387,26 @@ impl HostPlugin for Host {
                         dispatch(&shell, ShellEvent::TaskbarGrouped { grouped }, cx);
                         settings::persist_shell(json!({"grouped": grouped}));
                         urgent_flash(&shell, cx);
+                    });
+                }
+            }
+            // #AOS-26: Desktop › Icons, kept in the shell's own file.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("desktop") => {
+                if let (Some(key), Some(on)) = (args.get("key").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_bool)) {
+                    cx.defer(move |cx| {
+                        let shown = {
+                            let mut s = shell.borrow_mut();
+                            if !s.desktop_shown.set(&key, on) {
+                                return tracing::warn!(key, "no such desktop icon setting");
+                            }
+                            s.desktop_shown
+                        };
+                        if !shell.borrow().demo {
+                            settings::persist_shell(json!({"desktopIcons": shown.json()}));
+                        }
+                        desktop_icons::feed(&shell);
+                        desktop_icons::follow(&shell, cx);
+                        refresh(&shell, cx);
                     });
                 }
             }
@@ -6129,30 +6156,9 @@ fn desktop_menu_pick(shell: &SharedShell, value: &str, cx: &mut App) {
             Some(terminal) => person_launch(shell, &format!("cd {} && exec {terminal}", desktop_files::quoted(&dir.to_string_lossy()))),
             None => failed_action(shell, "open", "the terminal", "No terminal is installed.", cx),
         },
-        "folder" => file_work(shell, "create", "the folder", cx, move || desktop_files::new_folder(&dir).map(|_| ()).map_err(|e| e.to_string())),
-        "paste" => {
-            let shell = shell.clone();
-            cx.spawn(async move |cx| {
-                let pasted = blocking::unblock(move || -> Result<bool, String> {
-                    let mut ede = control::connect().map_err(|e| e.to_string())?;
-                    let copied = ede.clipboard_history(None).map_err(|e| e.to_string())?;
-                    let what = desktop_files::transfer(&copied.items).ok_or("There are no copied files.")?;
-                    desktop_files::paste(&dir, &what)?;
-                    // Cut files have moved: they paste only once.
-                    if what.cut {
-                        let _ = ede.clipboard_clear(None);
-                    }
-                    Ok(what.cut)
-                })
-                .await;
-                match pasted {
-                    Ok(true) => shell.borrow_mut().files_copied = false,
-                    Ok(false) => {}
-                    Err(e) => cx.update(|cx| failed_action(&shell, "paste", "the files", &e, cx)),
-                }
-            })
-            .detach();
-        }
+        "folder" => desktop_make(shell, "the folder", cx, move || desktop_files::new_folder(&dir)),
+        icon if icon.starts_with("file:") => desktop_icons::act(shell, &icon["file:".len()..], cx),
+        "paste" => paste_files(shell, dir, cx),
         other => {
             let template = match (other, other.strip_prefix("template:")) {
                 ("document", _) => None,
@@ -6162,9 +6168,60 @@ fn desktop_menu_pick(shell: &SharedShell, value: &str, cx: &mut App) {
                 },
                 _ => return tracing::warn!(value, "unknown desktop menu entry"),
             };
-            file_work(shell, "create", "the document", cx, move || desktop_files::new_document(&dir, template.as_deref()).map(|_| ()).map_err(|e| e.to_string()));
+            desktop_make(shell, "the document", cx, move || desktop_files::new_document(&dir, template.as_deref()));
         }
     }
+}
+
+/// Pastes the clipboard's files into `dir` (the desktop, a folder on it).
+fn paste_files(shell: &SharedShell, dir: std::path::PathBuf, cx: &mut App) {
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let pasted = blocking::unblock(move || -> Result<bool, String> {
+            let mut ede = control::connect().map_err(|e| e.to_string())?;
+            let copied = ede.clipboard_history(None).map_err(|e| e.to_string())?;
+            let what = desktop_files::transfer(&copied.items).ok_or("There are no copied files.")?;
+            desktop_files::paste(&dir, &what)?;
+            // Cut files have moved: they paste only once.
+            if what.cut {
+                let _ = ede.clipboard_clear(None);
+            }
+            Ok(what.cut)
+        })
+        .await;
+        match pasted {
+            Ok(true) => shell.borrow_mut().files_copied = false,
+            Ok(false) => {}
+            Err(e) => cx.update(|cx| failed_action(&shell, "paste", "the files", &e, cx)),
+        }
+    })
+    .detach();
+}
+
+/// The desktop's menu, open at `point` with `items` (its own, or an icon's).
+fn desktop_menu_open(shell: &SharedShell, items: Value, point: ede_protocol::DesktopMenu, cx: &mut App) {
+    close(shell, desktop_files::MENU, cx);
+    {
+        let mut s = shell.borrow_mut();
+        s.feed.set("/desktopMenu", json!({"open": true, "items": items}));
+        s.desktop_menu = Some(point);
+    }
+    open_on_demand(shell, desktop_files::MENU, cx);
+    refresh(shell, cx);
+}
+
+/// Makes something in the desktop folder off the main loop; it stands where
+/// the menu was opened, its name ready to type.
+fn desktop_make(shell: &SharedShell, thing: &'static str, cx: &mut App, make: impl FnOnce() -> std::io::Result<std::path::PathBuf> + Send + 'static) {
+    let (shell, at) = (shell.clone(), shell.borrow().desktop_menu);
+    cx.spawn(async move |cx| {
+        let made = blocking::unblock(make).await;
+        cx.update(|cx| match made {
+            Ok(path) => desktop_icons::made(&shell, &path, at, cx),
+            Err(e) => failed_action(&shell, "create", thing, &e.to_string(), cx),
+        });
+    })
+    .detach();
 }
 
 /// `work` off the main loop; its failure as the action's toast.
@@ -6208,7 +6265,7 @@ fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
             close(shell, "start-menu", cx);
             dispatch(shell, ShellEvent::StartMenuClose, cx);
             if value == "properties" {
-                file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&entry));
+                file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&[entry]));
             } else if let Some(tool) = remove_tool() {
                 person_launch(shell, &format!("{tool} {}", desktop_files::quoted(&entry.to_string_lossy())));
             }
@@ -6249,16 +6306,8 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
     // #AOS-34: a right click on the bare desktop.
     if kind == ede_protocol::events::DESKTOP_MENU {
         let Ok(point) = serde_json::from_value::<ede_protocol::DesktopMenu>(data) else { return };
-        close(shell, desktop_files::MENU, cx);
-        {
-            let mut s = shell.borrow_mut();
-            let items = desktop_files::menu(&desktop_files::templates(), s.files_copied);
-            s.feed.set("/desktopMenu", json!({"open": true, "items": items}));
-            s.desktop_menu = Some(point);
-        }
-        open_on_demand(shell, desktop_files::MENU, cx);
-        refresh(shell, cx);
-        return;
+        let items = desktop_files::menu(&desktop_files::templates(), shell.borrow().files_copied);
+        return desktop_menu_open(shell, items, point, cx);
     }
     let Ok(menu) = serde_json::from_value::<ede_protocol::WindowMenu>(data) else { return };
     close(shell, window_menu::DOCUMENT, cx);
@@ -6700,6 +6749,8 @@ fn main() {
     readings::sample(asked_rx, samples_tx);
     let (picked_tx, picked_rx) = mpsc::channel::<widgets::Picked>();
     let (weather_tx, weather_rx) = mpsc::channel::<readings::Fetched>();
+    // #AOS-26: a change in the desktop folder.
+    let (desktop_tx, desktop_rx) = mpsc::channel::<()>();
     // #EDE-227: while eDE's component runs as the session's helper, the
     // person's own app entries (the AppImage's, exp-desktop's) stay out of
     // the start menu, its search, the favourites and the pins: one Exponential.
@@ -7025,6 +7076,9 @@ fn main() {
             window_menu: demo.then(window_menu::demo_menu),
             desktop_menu: demo.then_some(ede_protocol::DesktopMenu { x: 240, y: 160 }),
             files_copied: false,
+            desktop_icons: Default::default(),
+            desktop_shown: desktop_icons::Shown::of(&saved),
+            desktop_changed: desktop_tx,
             favourites,
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
@@ -7207,6 +7261,7 @@ fn main() {
         // #VAPP-273: the apps on the Engine: booted, the placed widgets with them.
         shell.borrow_mut().engine_apps = engine_apps;
         widgets::computer_follow(&shell, true, cx);
+        desktop_icons::feed(&shell);
         system_follow(&shell, cx);
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
@@ -7248,6 +7303,7 @@ fn main() {
         let samples_rx = woken(samples_rx, &wake_tx);
         let picked_rx = woken(picked_rx, &wake_tx);
         let weather_rx = woken(weather_rx, &wake_tx);
+        let desktop_rx = woken(desktop_rx, &wake_tx);
         let _ = LOOP_WAKE.set(wake_tx);
         let s = shell.clone();
         cx.spawn(async move |cx| {
@@ -7512,6 +7568,11 @@ fn main() {
                     system.borrow_mut().weather_done(fetched, now_ms().max(0) as u64);
                 }
                 widgets::tick(&s);
+                // #AOS-26: the desktop's icons follow the display, the widgets, the drives and the folder.
+                cx.update(|cx| desktop_icons::follow(&s, cx));
+                if desktop_rx.try_iter().count() > 0 {
+                    cx.update(|cx| desktop_icons::rescan(&s, cx));
+                }
                 // #EXP-2024: the capture targets follow what is open (a hosted
                 // list, a layer, the lock); the loop wakes only when they moved.
                 thumbnails_retarget(&s);

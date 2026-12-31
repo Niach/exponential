@@ -1509,6 +1509,10 @@ pub struct DesktopMenu {
 /// named ([`events::WINDOW_MENU`], [`events::DESKTOP_MENU`]).
 pub const AT_POINT_NAMESPACES: [&str; 2] = ["exponential-shell:window-menu", "exponential-shell:desktop-menu"];
 
+/// The surface of the desktop's icons (#AOS-26). The shell opens their menu
+/// itself; the compositor keeps the point a right click on them had.
+pub const DESKTOP_ICONS_NAMESPACE: &str = "exponential-shell:desktop-icons";
+
 fn yes() -> bool {
     true
 }

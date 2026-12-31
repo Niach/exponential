@@ -10883,6 +10883,26 @@
       }
     },
     {
+      "id": "ede-desktop-icons",
+      "group": "ede",
+      "title": "Exponential Desktop · desktop icons",
+      "blurb": "#AOS-26: the desktop's icons (crates/ede-shell/src/desktop_icons.rs): Home, Trash, a mounted drive, then the desktop folder's folders and files on a grid down the columns, the last one selected; the widgets at the top right keep their cells free, and their own clicks.",
+      "order": 128,
+      "ede": {
+        "size": "1280x720",
+        "env": {"EDE_SHELL_DEMO_ICONS": "1", "EDE_SHELL_DEMO_WIDGETS": "1"},
+        "open": [],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-applet-keyboard",
       "group": "ede",
       "title": "Exponential Desktop · keyboard applet",
