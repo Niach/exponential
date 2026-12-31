@@ -322,8 +322,8 @@ pub struct Motion {
     /// shell tells ([`ede_protocol::Request::SetWindowButtons`]).
     pub buttons: HashMap<WindowId, Rectangle<i32, Logical>>,
     outputs: HashMap<String, Seen>,
-    /// Per output scale, the shadow of the active window.
-    pub(crate) shadows: std::cell::RefCell<HashMap<u64, crate::shadow::Shadow>>,
+    /// Per output scale, the edge of the active window (`true`) and the others.
+    pub(crate) shadows: std::cell::RefCell<HashMap<(u64, bool), crate::shadow::Shadow>>,
 }
 
 impl Motion {

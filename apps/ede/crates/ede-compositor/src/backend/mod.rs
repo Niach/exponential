@@ -117,9 +117,7 @@ where
                 .into_iter()
                 .map(OutputElements::Surface),
         );
-        if focused.as_ref() == Some(w) {
-            elements.extend(state.shadow_elements(renderer, w, window_loc, scale).into_iter().map(OutputElements::Texture));
-        }
+        elements.extend(state.shadow_elements(renderer, w, window_loc, scale, focused.as_ref() == Some(w)).into_iter().map(OutputElements::Texture));
         marks.push(Mark { key: Key::Window(crate::ipc::window_id(w)), range: start..elements.len(), moves: !crate::ipc::x11_override_redirect(w) });
     };
     let layers = layer_map_for_output(output);

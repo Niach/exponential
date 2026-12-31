@@ -376,11 +376,16 @@ type HostedReport = (String, Vec<Layer>);
 /// one shows no thumbnails): a `previews.<key>` Popover of a windowless
 /// button is never put up (after a holder restart, a hover before its
 /// windows were back showed an empty box). Its windows arriving while the
-/// pointer stays lay it out again, and the next report opens it.
+/// pointer stays lay it out again, and the next report opens it. The same
+/// for one whose windows are not the ones listed (before its data is in, or
+/// after a press on the button ended it).
 fn without_windowless_previews(model: &uicore_model::ShellState, layers: Vec<Layer>) -> Vec<Layer> {
     layers
         .into_iter()
-        .filter(|l| !(l.hosted && l.kind == "Popover" && l.owner.strip_prefix("previews.").is_some_and(|key| uicore_model::button_windows(model, &instance_key(key)).1.is_empty())))
+        .filter(|l| !(l.hosted && l.kind == "Popover" && l.owner.strip_prefix("previews.").is_some_and(|key| {
+            let key = instance_key(key);
+            model.taskbar.previews.as_deref() != Some(key.as_str()) || uicore_model::button_windows(model, &key).1.is_empty()
+        })))
         .collect()
 }
 
@@ -417,6 +422,8 @@ struct Shell {
     surfaces: Surfaces,
     /// What every document binds.
     feed: Feed,
+    /// The panel button last pressed, and when: its previews stay away.
+    previews_pressed: Option<(String, Instant)>,
     /// The shell model (#EDE-50): the taskbar, the start menu, Alt-Tab.
     model: ShellState,
     ede: Option<ede_protocol::Client>,
@@ -3881,6 +3888,12 @@ fn taskbar_press(shell: &SharedShell, key: &str, cx: &mut App) {
         let s = shell.borrow();
         (uicore_model::taskbar_press(&s.model, key), uicore_model::button_windows(&s.model, key).0)
     };
+    // #AOS-28: a press ends the button's previews, shown or still waiting,
+    // until the pointer comes back.
+    shell.borrow_mut().previews_pressed = Some((key.to_string(), Instant::now()));
+    if shell.borrow().model.taskbar.previews.is_some() {
+        previews_set(shell, None, cx);
+    }
     match press {
         TaskbarPress::Launch => launch_or_own(shell, &app, cx),
         TaskbarPress::Focus { id } => {
@@ -4007,10 +4020,16 @@ fn previews_set(shell: &SharedShell, app: Option<String>, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// Longer than a hover waits for its previews.
+const PREVIEWS_PRESSED: Duration = Duration::from_secs(1);
+
 /// A previews Popover opened or closed: open shows its app's, closed hides
 /// them unless another app's already show.
 fn previews_changed(shell: &SharedShell, app: Option<String>, open: bool, cx: &mut App) {
     let current = shell.borrow().model.taskbar.previews.clone();
+    if open && shell.borrow().previews_pressed.as_ref().is_some_and(|(key, at)| Some(key) == app.as_ref() && at.elapsed() < PREVIEWS_PRESSED) {
+        return;
+    }
     if let Some(next) = previews_after(&current, app, open) {
         previews_set(shell, next, cx);
     }
@@ -4053,7 +4072,7 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own
         .map(|w| {
             let page = holder.page(&w.app, &w.title);
             // #EDE-363: the shell's own page windows wear their page's icon too.
-            let own = (w.app == pages::APP_ID).then(|| own_page(&w.title)).flatten();
+            let own = (w.app == pages::APP_ID).then(|| own_page(&w.title)).flatten().or_else(|| shell_window_concept(&w.app));
             json!({
                 "id": w.id,
                 "title": w.title,
@@ -5230,6 +5249,12 @@ fn overlay_toggle(shell: &SharedShell, name: &str, cx: &mut App) {
         tracing::info!(document = name, "no overlay document");
         return;
     }
+    // One overview at a time.
+    for other in ["expo", "scale"] {
+        if other != name && shell.borrow().surfaces.is_open(other) {
+            overlay_close(shell, other, cx);
+        }
+    }
     overlays_refresh(shell);
     open_on_demand(shell, name, cx);
     thumbnails_retarget(shell);
@@ -5316,7 +5341,9 @@ fn switcher_feed(model: &ShellState, fits: usize, icon: impl Fn(&str) -> String,
             if i == selected {
                 title = w.title.clone();
             }
-            Some(json!({"id": id, "title": w.title, "app": w.app, "icon": icon(&w.app), "minimized": w.minimized, "selected": i == selected, "thumbnail": thumbnail(id)}))
+            // The shell's own windows wear the panel's icon for them.
+            let concept = shell_window_concept(&w.app);
+            Some(json!({"id": id, "title": w.title, "app": w.app, "icon": icon(&w.app), "builtin": concept.is_some(), "concept": concept.unwrap_or("nav-apps"), "minimized": w.minimized, "selected": i == selected, "thumbnail": thumbnail(id)}))
         })
         .collect();
     json!({"windows": windows, "title": title})
@@ -7113,7 +7140,8 @@ fn main() {
             feed.set("/outputs", Value::Array(settings::demo_outputs(None)));
         } else {
             feed.set("/tray", json!([]));
-            feed.set("/services", json!({}));
+            // Before the daemon answers (or without one): each applet says so.
+            feed.set("/services", json!({"network": {"available": false, "reason": ""}, "bluetooth": {"available": false, "reason": ""}}));
             feed.set("/outputs", json!([]));
         }
         // The model: the pins from the shell's own file (the demo: fixed pins).
@@ -7231,6 +7259,7 @@ fn main() {
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
             window_buttons: Vec::new(),
+            previews_pressed: None,
             buttons_due: false,
             switcher_generation: 0,
             notifications: Notifications {
@@ -7560,13 +7589,17 @@ fn main() {
                 // reports itself empty, then again once its data is in; the
                 // window opens at the second size instead of the first.
                 for (document, layers) in latest_reports(hosted_rx.try_iter()) {
-                    let layers = without_windowless_previews(&s.borrow().model, layers);
-                    cx.update(|cx| s.borrow_mut().surfaces.sync_hosted(&document, &layers, cx));
                     // #EDE-252: a menu opening closes the hover previews (Cinnamon's
                     // right click hides the thumbnails); with the shell free (#EDE-75).
+                    // They never get a window beside it: a second popup of
+                    // the panel would end the menu.
                     let covered = previews_under_a_menu(&layers);
+                    let mut layers = without_windowless_previews(&s.borrow().model, layers);
+                    layers.retain(|l| !covered.contains(&l.owner));
+                    cx.update(|cx| s.borrow_mut().surfaces.sync_hosted(&document, &layers, cx));
                     if !covered.is_empty() {
-                        let hosted: Vec<_> = s.borrow().surfaces.hosted_layers().into_iter().filter(|(r, owner)| r.name == document && covered.contains(owner)).collect();
+                        let region = s.borrow().surfaces.region(&document).cloned();
+                        let hosted: Vec<_> = region.into_iter().flat_map(|r| covered.iter().map(move |owner| (r.clone(), owner.clone()))).collect();
                         cx.update(|cx| uicore_gpui::dismiss_hosted(hosted, cx));
                     }
                 }
@@ -8240,7 +8273,7 @@ mod switcher {
         assert_eq!(feed["title"], "Files");
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 2);
-        assert_eq!(windows[1], json!({"id": "w2", "title": "Files", "app": "nemo", "icon": "icon:nemo", "minimized": true, "selected": true, "thumbnail": "thumb:w2"}));
+        assert_eq!(windows[1], json!({"id": "w2", "title": "Files", "app": "nemo", "icon": "icon:nemo", "builtin": false, "concept": "nav-apps", "minimized": true, "selected": true, "thumbnail": "thumb:w2"}));
         assert_eq!(windows[0]["selected"], false);
     }
 
@@ -8666,6 +8699,8 @@ mod previews {
         let report = || vec![layer("Popover", "previews.at~1exponential"), layer("Menu", "group.nemo")];
         assert_eq!(owners(super::without_windowless_previews(&model, report())), ["group.nemo"], "the holder restarting: no windows yet");
         model = reduce(&model, &ShellEvent::WindowOpened { id: "w1".into(), app: "at.exponential".into(), title: "Home".into(), workspace: 0 });
+        assert_eq!(owners(super::without_windowless_previews(&model, report())), ["group.nemo"], "its windows are not listed yet");
+        model = reduce(&model, &ShellEvent::TaskbarPreviews { key: Some("at.exponential".into()) });
         assert_eq!(owners(super::without_windowless_previews(&model, report())), ["previews.at~1exponential", "group.nemo"]);
     }
 

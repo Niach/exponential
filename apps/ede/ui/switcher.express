@@ -4,6 +4,7 @@
 # the previous window without it), releasing Alt focuses the selected window (a minimized one is
 # restored), Escape cancels, a click picks a tile, the pointer entering one selects it (Box `on.hover`
 # → `altTab.select`, Mint's hover). The shell feeds /switcher: windows [{id, title, app, icon,
+# builtin and concept (the shell's own windows wear the icon the panel gives them),
 # minimized, selected, thumbnail}] (live thumbnails at about 5 fps captured over ede-protocol into
 # Image; protected windows show no picture) and title. One label per tile; the shell
 # sizes the surface's width to the tiles (the host width must follow the tile size).
@@ -14,7 +15,9 @@ root = Box(style={display: "flex", flexDirection: "column", alignItems: "center"
 tiles = Stack(direction="horizontal", gap="sm", align="center", justify="center", children=_template($/switcher/windows, tile, key="id"))
 tile = Box(style={position: "relative", display: "flex", alignItems: "center", justifyContent: "center", padding: "$spacing.sm", flexDirection: "column", gap: 4, width: 168, height: 136, borderRadius: "$radius.md"}, pressable=true, children=[tile_selected, thumb_frame, window_label], on={press: ede_select(window=$id), hover: ede_alt_tab_select(window=$id)})
 tile_selected = Box(style={position: "absolute", inset: 0, borderRadius: "$radius.md", borderWidth: 2, borderColor: "$color.strokeActive", backgroundColor: "$color.accent"}, visible=cond(if=$selected, then=true, else=false))
-thumb_frame = Box(style={position: "relative", width: 148, height: 88}, children=[thumb, app_icon])
+thumb_frame = Box(style={position: "relative", width: 148, height: 88}, children=[thumb, app_icon, app_own])
 thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=148, height=88, fallback="ede-window")
-app_icon = Image(src=$icon, alt=$app, fit="contain", width=32, height=32, fallback="nav-apps", style={position: "absolute", left: 58, bottom: 0})
+app_icon = Image(src=$icon, alt=$app, fit="contain", width=32, height=32, fallback="nav-apps", style={position: "absolute", left: 58, bottom: 0}, visible=not(value=cond(if=$builtin, then=true, else=false)))
+app_own = Box(style={position: "absolute", left: 58, bottom: 0, width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "$radius.md", backgroundColor: "$color.muted"}, children=[app_own_icon], visible=cond(if=$builtin, then=true, else=false))
+app_own_icon = Icon(name=$concept, size="lg")
 window_label = Text(text=$title, variant="caption", align="center", lines=1, style={width: "100%"})

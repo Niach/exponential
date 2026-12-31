@@ -1,8 +1,12 @@
-//! The active window's shadow and thin edge (#AOS-32): one small picture
+//! The active window's shadow and thin edge (#AOS-32), and the quieter edge
+//! of the others (dark windows over each other stay apart): one small picture
 //! drawn once per scale and stretched to the window in eight pieces. Only a
 //! floating window with the compositor's own frame has one; an app that
 //! draws its title bar draws its shadow too.
 
+use std::collections::HashMap;
+
+use ede_protocol::WindowId;
 use smithay::{
     backend::renderer::{element::Id, ImportMem, Renderer},
     desktop::Window,
@@ -28,11 +32,14 @@ const INSIDE: i32 = 40;
 const MIDDLE: i32 = 8;
 /// `borderStrong` of the desktop's theme (`apps/ede/ui/theme.json`).
 const EDGE: [u8; 4] = [0x4b, 0x4b, 0x53, 255];
+/// `border`: a window without the focus.
+const QUIET: [u8; 4] = [0x34, 0x34, 0x39, 255];
 
 #[derive(Default)]
 pub(crate) struct Shadow {
     cache: TextureCache,
-    ids: Vec<Id>,
+    /// Each window's eight.
+    ids: HashMap<WindowId, Vec<Id>>,
     drawn: u64,
 }
 
@@ -44,7 +51,7 @@ fn blurred(x: f32, length: f32, sigma: f32) -> f32 {
 }
 
 /// The picture for a window of `INSIDE * 2 + MIDDLE` a side.
-fn draw(scale: f64, soft: bool) -> Canvas {
+fn draw(scale: f64, edge: [u8; 4], soft: bool) -> Canvas {
     let s = scale.max(0.5) as f32;
     let side = (INSIDE * 2 + MIDDLE) as f32;
     let whole = ((side + 2.0 * REACH as f32) * s).round() as u32;
@@ -70,7 +77,7 @@ fn draw(scale: f64, soft: bool) -> Canvas {
             }
             // One logical px round the window, no thinner than a pixel.
             let line = ((1.0 - d) * s + 0.5).clamp(0.0, 1.0) * (d * s + 0.5).clamp(0.0, 1.0);
-            c.blend(px, py, EDGE, (line * 255.0) as u8);
+            c.blend(px, py, edge, (line * 255.0) as u8);
         }
     }
     c
@@ -100,9 +107,9 @@ fn pieces(size: Size<i32, Logical>) -> Vec<(Rectangle<i32, Logical>, Rectangle<i
 }
 
 impl Ede {
-    /// The shadow and edge of the active `window` at `loc` (output-local),
-    /// right under it.
-    pub(crate) fn shadow_elements<R>(&self, renderer: &mut R, window: &Window, loc: Point<i32, Logical>, scale: f64) -> Vec<Piece<R::TextureId>>
+    /// The shadow and edge of `window` at `loc` (output-local), right under
+    /// it; one without the focus has its edge alone.
+    pub(crate) fn shadow_elements<R>(&self, renderer: &mut R, window: &Window, loc: Point<i32, Logical>, scale: f64, active: bool) -> Vec<Piece<R::TextureId>>
     where
         R: Renderer + ImportMem,
         R::TextureId: Clone + 'static,
@@ -116,22 +123,24 @@ impl Ede {
         if size.w <= 0 {
             return vec![];
         }
-        let soft = self.config.effects.window_shadows;
+        let (edge, soft) = if active { (EDGE, self.config.effects.window_shadows) } else { (QUIET, false) };
         let mut shadows = self.motion.shadows.borrow_mut();
-        let shadow = shadows.entry(scale.to_bits()).or_default();
+        let shadow = shadows.entry((scale.to_bits(), active)).or_default();
         let key = text::key_of(&(scale.to_bits(), soft));
         let whole = INSIDE * 2 + MIDDLE + 2 * REACH;
-        let Some(picture) = shadow.cache.element(renderer, key, (whole, whole).into(), Point::default(), scale, || draw(scale, soft)) else { return vec![] };
-        if shadow.drawn != key || shadow.ids.len() != 8 {
+        let Some(picture) = shadow.cache.element(renderer, key, (whole, whole).into(), Point::default(), scale, || draw(scale, edge, soft)) else { return vec![] };
+        // Another picture, or the ids of many windows long gone: new ones.
+        if shadow.drawn != key || shadow.ids.len() > 256 {
             shadow.drawn = key;
-            shadow.ids = (0..8).map(|_| Id::new()).collect();
+            shadow.ids.clear();
         }
+        let ids = shadow.ids.entry(crate::ipc::window_id(window)).or_insert_with(|| (0..8).map(|_| Id::new()).collect());
         let origin = Point::<i32, Logical>::from((loc.x, loc.y - frames::HEIGHT));
         let per_px = picture.src.size.w / whole as f64;
         let place = |p: Point<i32, Logical>| (origin + p).to_f64().to_physical(scale).to_i32_round::<i32>();
         pieces(size)
             .into_iter()
-            .zip(&shadow.ids)
+            .zip(ids.iter())
             .map(|((from, to), id)| {
                 let src = Rectangle::new((from.loc.x as f64 * per_px, from.loc.y as f64 * per_px).into(), (from.size.w as f64 * per_px, from.size.h as f64 * per_px).into());
                 let dst: Rectangle<i32, Physical> = Rectangle::from_extremities(place(to.loc), place(to.loc + to.size.to_point()));
@@ -147,7 +156,7 @@ mod tests {
 
     #[test]
     fn dark_below_clear_far_off_and_one_line_round_it() {
-        let c = draw(1.0, true);
+        let c = draw(1.0, EDGE, true);
         let at = |x: i32, y: i32| {
             let i = (((y + REACH) as u32 * c.width + (x + REACH) as u32) * 4) as usize;
             [c.data[i], c.data[i + 1], c.data[i + 2], c.data[i + 3]]
@@ -160,7 +169,7 @@ mod tests {
         let (below, above) = (at(middle, side + 4)[3], at(middle, -5)[3]);
         assert!(below > 2 * above, "it falls: {below} below, {above} above");
         assert!(at(middle, -REACH)[3] <= 2 && at(-REACH, middle)[3] <= 2, "it ends within its reach");
-        assert_eq!(draw(1.0, false).data[((side + REACH + 4) as usize * c.width as usize + middle as usize) * 4 + 3], 0, "off: the edge alone");
+        assert_eq!(draw(1.0, EDGE, false).data[((side + REACH + 4) as usize * c.width as usize + middle as usize) * 4 + 3], 0, "off: the edge alone");
     }
 
     #[test]
