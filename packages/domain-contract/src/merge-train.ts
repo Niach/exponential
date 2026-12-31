@@ -1096,11 +1096,14 @@ export function mergedNowText(number: number, base: string, by: string, red: rea
 }
 
 /** #FEED-293: what `pr merge {force}` says it does (the reply's `note`);
- *  `tested` (#EXP-2860) = a session's in a protected repository. */
-export function mergeNowQueuedText(number: number, red: readonly string[], behind: readonly number[], tested = false): string {
+ *  `tested` (#EXP-2860) = a session's in a protected repository; `wait`
+ *  (#FEED-430) = its `merge_wait`: a CI runner it needs is not there. */
+export function mergeNowQueuedText(number: number, red: readonly string[], behind: readonly number[], tested = false, wait: string | null = null): string {
   const past = red.length > 0 ? `, past red checks: ${list(red)}` : ``
   const after = behind.length > 0 ? `, once the live run of ${prs(behind)} finishes` : ``
-  return `Merge now: #${number} ${tested ? `is tested next and alone and lands when green` : `lands next, untested`}${past}${after}.`
+  const none = wait === `runner` ? `none of the team's is online or switched on` : wait === `owner` ? `only a team owner's may do that here and none is online or switched on` : null
+  const runner = none ? ` It is not merged yet: a CI runner has to put it on the base branch${tested ? `` : `, also untested`}, and ${none}. It goes on by itself once one is back.` : ``
+  return `Merge now: #${number} ${tested ? `is tested next and alone and lands when green` : `lands next, untested`}${past}${after}.${runner}`
 }
 
 /** #FEED-293 (merge-train.json `mergeNowRules.refusals`): a force the train

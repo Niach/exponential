@@ -49,7 +49,7 @@ describe(`pr-checks fixture`, () => {
     expect(checksWakeText(number, state as `success` | `failure`, failing)).toBe(expected)
   })
   it.each(fixture.queuedText)(`queued text`, (c) => {
-    expect(checksQueuedText(c.number, c.names, (`held` in c ? c.held : null) as CiHeld | null)).toBe(c.expected)
+    expect(checksQueuedText(c.number, c.names, (`held` in c ? c.held : null) as CiHeld | null, `busy` in c ? c.busy : null)).toBe(c.expected)
   })
   it.each(fixture.brief)(`brief`, (c) => {
     const required = `required` in c ? (c.required as string[]) : []

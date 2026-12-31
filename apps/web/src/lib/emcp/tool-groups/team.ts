@@ -190,7 +190,7 @@ export function registerTeamTools(scope: ToolScope) {
     `exponential_repositories_runs`,
     {
       annotations: READ_ONLY,
-      description: `CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs. flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).`,
+      description: `CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs (conclusion cancelled = stopped, not failed). flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).`,
       inputSchema: strictInput({
         repositoryId: uuidString.optional(),
         teamId: uuidString.optional(),
@@ -225,6 +225,7 @@ export function registerTeamTools(scope: ToolScope) {
             sha: ciRuns.sha,
             trigger: ciRuns.trigger,
             state: ciRuns.state,
+            conclusion: ciRuns.conclusion,
             error: ciRuns.error,
             url: ciRuns.externalUrl,
             startedAt: ciRuns.startedAt,

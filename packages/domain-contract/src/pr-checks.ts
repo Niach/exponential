@@ -150,14 +150,21 @@ export function checksWakeText(
 
 /** The once-only line for a check queued too long (no runner took it).
  *  #EXP-2512: a runner that declined it (`held`, HELD) = expected, the
- *  line says so and asks for no escalation. */
-export function checksQueuedText(prNumber: number, names: readonly string[], held?: CiHeld | null): string {
+ *  line says so and asks for no escalation. #EXP-2994: `busy` = the runners
+ *  that could take it are online and run other jobs; `optional` = none of the
+ *  named checks is required while the base names required ones. */
+export function checksQueuedText(prNumber: number, names: readonly string[], held?: CiHeld | null, busy?: { optional: boolean } | null): string {
   const head = `CI on #${prNumber}: ${list(names)} queued for ${COPY.queuedFlagMinutes}+ minutes`
   if (held) {
     const why = ciHeldText(held)
     const expected = held.reason === `offline` ? ` None is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : held.reason === `owner` ? ` This repository's jobs run only on a team owner's CI runner, and none is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : null
     if (expected) return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}.${expected}`
     return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}. That is expected: it starts when the runner frees up, no need to escalate.`
+  }
+  if (busy) {
+    const it = names.length === 1 ? `It is` : `They are`
+    const optional = busy.optional ? ` ${it} not required: required checks go first, and the merge does not wait for ${names.length === 1 ? `it` : `them`}.` : ``
+    return `${head}; the CI runners are busy with other jobs.${optional} That is expected: ${names.length === 1 ? `it starts` : `they start`} when a runner frees up, no need to escalate.`
   }
   return `${head}; no runner picked ${names.length === 1 ? `it` : `them`} up. Tell a person if it stays queued.`
 }

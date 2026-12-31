@@ -188,6 +188,27 @@
       "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
     },
     {
+      "number": 814,
+      "names": [
+        "ecode desktop-touched"
+      ],
+      "busy": {
+        "optional": true
+      },
+      "expected": "CI on #814: ecode desktop-touched queued for 30+ minutes; the CI runners are busy with other jobs. It is not required: required checks go first, and the merge does not wait for it. That is expected: it starts when a runner frees up, no need to escalate."
+    },
+    {
+      "number": 7,
+      "names": [
+        "ecode-test",
+        "ecode-build"
+      ],
+      "busy": {
+        "optional": false
+      },
+      "expected": "CI on #7: ecode-test, ecode-build queued for 30+ minutes; the CI runners are busy with other jobs. That is expected: they start when a runner frees up, no need to escalate."
+    },
+    {
       "number": 7,
       "names": [
         "ecode-test",
