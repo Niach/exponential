@@ -867,10 +867,14 @@ impl Runner {
                 n => format!("{}.{n}", m.id),
             };
             w.asks += 1;
+            if let Some(old) = w.asked.take() {
+                self.emit(AgentEvent::AskDone { ask: old.ask });
+            }
             self.emit(AgentEvent::Ask {
                 ask: ask.clone(),
                 text: plain(&shown.text),
                 options: shown.options.clone(),
+                about: vec![],
                 partial: false,
             });
             w.asked = Some(Asked {
@@ -881,7 +885,8 @@ impl Runner {
             return Ok(false);
         }
         // Answered in one of the apps: the Assistant's time starts now.
-        if w.asked.take().is_some() {
+        if let Some(asked) = w.asked.take() {
+            self.emit(AgentEvent::AskDone { ask: asked.ask });
             w.taken = w.taken.map(|_| now);
         }
         if consumed.is_none() {
@@ -1169,7 +1174,9 @@ fn question(card: &Value) -> Result<Question, String> {
         })
         .collect();
     let options = options.ok_or("the ARC can't show the card's options")?;
-    if hides || !arc_core::whole::whole(&plain(&text), &options) {
+    // What an older ARC can't show, the hub declines ([`Agent::refuse`]).
+    let labels: Vec<String> = options.iter().map(|o| arc_core::whole::plain_spaces(o)).collect();
+    if hides || !arc_core::whole::whole_long(&arc_core::whole::plain_spaces(&plain(&text)), &labels) {
         return Err("the ARC can't show the whole question".into());
     }
     Ok(Question { text, options })
@@ -1649,10 +1656,9 @@ mod tests {
         let hidden = [
             json!({ "text": "It deletes the board." }),
             json!({ "elicitation": { "server": "x", "mode": "form", "required": ["title"], "url": null } }),
-            json!({ "question": "Delete the note about lunch, and with it the whole board?" }),
             json!({ "question": "x".repeat(1001) }),
-            json!({ "options": ["Yes", "No, and never ask me about it again"] }),
-            json!({ "options": ["Yes", "No", "Later", "Never"] }),
+            json!({ "options": ["Yes", "No, and never ask me about it again".repeat(6)] }),
+            json!({ "options": ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }),
             json!({ "options": [{ "label": "Yes", "description": "And delete it" }] }),
             json!({ "options": [] }),
             json!({ "optionDescriptions": ["And delete it", null] }),
@@ -1686,6 +1692,41 @@ mod tests {
             };
             assert_eq!(trouble, Trouble::AssistantAsks);
         }
+    }
+
+    /// #ARC-135: the ARC hears that the question is over.
+    #[test]
+    fn a_card_answered_in_an_app_is_over() {
+        let (fake, _agent, rx, ask) = asked(Card::Works);
+        fake.0.lock().unwrap().messages[1]["answeredAt"] = json!("now");
+        assert_eq!(next(&rx), AgentEvent::AskDone { ask });
+    }
+
+    /// #ARC-135: a longer card is asked, since some ARCs show it in full. Declined
+    /// by the hub for the others, it stays open for the apps.
+    #[test]
+    fn a_long_card_can_be_declined() {
+        let text = "Delete the note about lunch, and with it the whole board?";
+        let options = ["Yes", "No, and never ask me about it again", "Later", "Never"];
+        let (fake, mut agent, rx) = start(Send_::Works);
+        agent.prompt(1, "Go");
+        wait("sent", || sends(&fake) == 1);
+        {
+            let mut w = fake.0.lock().unwrap();
+            w.take();
+            w.agent("", json!({ "kind": "question", "question": text, "options": options }));
+        }
+        let AgentEvent::Ask { ask, text: asked, options: rows, .. } = next(&rx) else {
+            panic!("asked")
+        };
+        assert_eq!((asked.as_str(), rows), (text, options.map(String::from).to_vec()));
+        agent.refuse(&ask);
+        let AgentEvent::Failed { trouble, .. } = next(&rx) else {
+            panic!("declined")
+        };
+        assert_eq!(trouble, Trouble::AssistantAsks);
+        let w = fake.0.lock().unwrap();
+        assert!(w.answers.is_empty() && w.sends.len() == 1, "nothing was sent for the person");
     }
 
     /// The read returns the whole tree; a child's card isn't the Assistant's.

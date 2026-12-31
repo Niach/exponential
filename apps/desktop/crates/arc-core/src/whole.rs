@@ -59,6 +59,39 @@ const MORE: [(char, u8, u8); 19] = [
     ('→', 29, 19),
 ];
 
+/// The larger limits (amendments 37), for an ARC that says it shows every
+/// question in full (`HandshakePayload::whole_asks`).
+const LONG_OPTIONS: usize = 8;
+const LONG_OPTION_BYTES: usize = 200;
+/// Not 1000: older computers cut a text there, so a longer one may be a part.
+const LONG_TEXT_BYTES: usize = 996;
+
+/// Whether an ARC that shows every question in full can draw `c`.
+fn drawn(c: char) -> bool {
+    matches!(c,
+        ' '..='~' | '\u{a1}'..='\u{ac}' | '\u{ae}'..='\u{17f}' | '\u{2013}' | '\u{2014}' | '\u{2018}'..='\u{201a}'
+        | '\u{201c}'..='\u{201e}' | '\u{2020}' | '\u{2022}' | '\u{2026}' | '\u{2030}' | '\u{2032}' | '\u{2033}'
+        | '\u{2039}' | '\u{203a}' | '\u{20ac}' | '\u{2122}' | '\u{2190}'..='\u{2193}' | '\u{2212}' | '\u{2248}'
+        | '\u{2260}' | '\u{2264}' | '\u{2265}' | '\u{2713}')
+}
+
+/// [`whole`] for an ARC that says it shows every question in full.
+pub fn whole_long(text: &str, options: &[String]) -> bool {
+    (1..=LONG_OPTIONS).contains(&options.len())
+        && options
+            .iter()
+            .all(|o| !o.trim().is_empty() && o.len() <= LONG_OPTION_BYTES && o.chars().all(drawn))
+        && !text.trim().is_empty()
+        && text.len() <= LONG_TEXT_BYTES
+        && text.chars().all(|c| c == '\n' || drawn(c))
+}
+
+/// A question's words with plain spaces for tabs and non-breaking spaces: how
+/// they are checked and sent.
+pub fn plain_spaces(words: &str) -> String {
+    words.replace(['\t', '\u{a0}', '\u{202f}'], " ")
+}
+
 /// The advances of `c`; `None` = the ARC can't draw it.
 fn advance(c: char) -> Option<(u32, u32)> {
     if let ' '..='~' = c {
@@ -139,5 +172,25 @@ mod tests {
         assert!(!shows("Go?", &[&w(14)]));
         assert!(!shows("Go?", &["Yes", ""]));
         assert!(!shows("Go?", &["Yes\nand more"]));
+    }
+
+    #[test]
+    fn an_arc_that_scrolls_takes_more() {
+        let shows = |text: &str, options: &[&str]| {
+            whole_long(text, &options.iter().map(|o| o.to_string()).collect::<Vec<_>>())
+        };
+        let (i, text) = (|n: usize| "i".repeat(n), "Delete the branch?\nIt can't be undone.");
+        assert!(shows(text, &["Yes", "No"]) && shows(&i(996), &["Yes"]) && !shows(&i(997), &["Yes"]));
+        assert!(shows("Go?", &[&i(200)]) && !shows("Go?", &[&i(201)]));
+        assert!(shows("Go?", &["A"; 8]) && !shows("Go?", &["A"; 9]) && !shows("Go?", &[]));
+        assert!(!shows("Go?", &["Yes", " "]) && !shows("\n ", &["Yes"]));
+        assert!(!shows("Go?", &["Yes\nand more"]), "a line break only in the question");
+        for c in "¡¬®ſ–—‘‚“„†•…‰′″‹›€™←↑→↓−≈≠≤≥✓ßé".chars() {
+            assert!(shows(&format!("{c}"), &[&format!("{c}")]), "{c}");
+        }
+        for c in "\u{7f}\u{a0}\u{ad}\u{180}\t\r🗑\u{200b}\u{202e}漢я".chars() {
+            assert!(!shows(&format!("a{c}"), &["Yes"]) && !shows("Go?", &[&format!("a{c}")]), "{c:?}");
+        }
+        assert_eq!(plain_spaces("a\tb\u{a0}c\u{202f}d\ne"), "a b c d\ne");
     }
 }

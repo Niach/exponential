@@ -69,11 +69,15 @@ pub(super) struct Answer {
 }
 
 /// An open question of the agent, never answered by itself.
+#[derive(Clone)]
 pub(super) struct Question {
     pub arc: [u8; 32],
     pub ask: String,
     pub text: String,
     pub options: Vec<String>,
+    /// The options say more than their labels, which only an ARC that shows
+    /// every question in full gets.
+    pub described: bool,
     /// As [`Answer::sent`].
     pub sent: Option<Vec<u8>>,
 }
@@ -361,6 +365,60 @@ impl Hub {
         });
     }
 
+    /// Whether `arc` shows this question in full. An ARC that isn't known (yet
+    /// or any more) counts as an older one.
+    pub(super) fn shows_whole(&self, arc: &[u8; 32], text: &str, options: &[String], described: bool) -> bool {
+        match self.arcs.get(arc) {
+            Some(c) if c.whole_asks => arc_core::whole::whole_long(text, options),
+            _ => !described && arc_core::whole::whole(text, options),
+        }
+    }
+
+    /// No ARC can show `ask` in full: the agent hears that nobody saw it.
+    pub(super) fn refuse(&mut self, ask: &str, now: Instant) {
+        log::info!("arc: the ARC can't show all of a question; it is declined there");
+        if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+            (w.sign, w.seen) = (now, true);
+            w.ask.take_if(|a| *a == *ask);
+        }
+        self.agent.refuse(ask);
+    }
+
+    /// `ask` needs no answer any more: every ARC that still shows it takes it
+    /// away, and the agent's own time starts now.
+    pub(super) fn ask_over(&mut self, ask: &str, now: Instant) {
+        self.close_questions(|q| q.ask == ask);
+        if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+            if w.ask.take_if(|a| *a == *ask).is_some() {
+                w.sign = now;
+            }
+        }
+    }
+
+    /// The questions `over` names are no longer open, and their ARC didn't
+    /// answer them: it hears `ask.done` (amendments 37). One that is away gets
+    /// [`Self::tell_open`] when it is back.
+    pub(super) fn close_questions(&mut self, over: impl Fn(&Question) -> bool) {
+        let (closed, open) = std::mem::take(&mut self.questions)
+            .into_iter()
+            .partition::<Vec<_>, _>(over);
+        self.questions = open;
+        for q in closed {
+            if self.arcs.get(&q.arc).is_some_and(|c| c.whole_asks) {
+                self.event(q.arc, Event::AskDone { ask: q.ask });
+            }
+        }
+    }
+
+    /// `asks.open` (amendments 37): the questions still open for `arc`, so one
+    /// that was closed meanwhile goes away there. Also when there are none.
+    fn tell_open(&mut self, arc: [u8; 32]) {
+        if self.arcs.get(&arc).is_some_and(|c| c.whole_asks) {
+            let asks = self.questions.iter().filter(|q| q.arc == arc).map(|q| q.ask.clone()).collect();
+            self.event(arc, Event::AsksOpen { asks });
+        }
+    }
+
     /// The agent's question, as [`Self::answer`].
     pub(super) fn ask(&mut self, mut q: Question) {
         q.sent = self.event_sent(
@@ -405,6 +463,9 @@ impl Hub {
             // A new turn begins: nothing of the old one gets in its way.
             let quiet = matches!(msg, Sealed::Command(Command::TalkStart { .. }));
             self.catch_up(arc, now, quiet);
+        } else if missed.modules {
+            // An `ask.done` may be among what got lost.
+            self.tell_open(arc);
         }
         if missed.modules {
             self.send_glance(arc, "tasks");
@@ -457,8 +518,19 @@ impl Hub {
             .into_iter()
             .partition::<Vec<_>, _>(|q| q.arc == arc && q.sent.is_none());
         self.questions = rest;
+        // It may be another version of the ARC by now, that shows less.
+        let (open, cut) = open
+            .into_iter()
+            .partition::<Vec<_>, _>(|q| self.shows_whole(&arc, &q.text, &q.options, q.described));
+        self.questions.extend(open.iter().cloned());
+        self.tell_open(arc);
         for q in open {
             self.ask(q);
+        }
+        for q in cut {
+            if !self.questions.iter().any(|other| other.ask == q.ask) {
+                self.refuse(&q.ask, now);
+            }
         }
     }
 

@@ -366,6 +366,9 @@ struct Connected {
     /// `away`, but the phone has said something since: only the ARC hasn't.
     phone_back: bool,
     missed: Missed,
+    /// It shows every question in full (amendments 37), as it said in its
+    /// last handshake.
+    whole_asks: bool,
 }
 
 /// What speech knows of one ARC (#ARC-19): its `lang` and `voice` settings
@@ -846,6 +849,7 @@ impl Hub {
             away: None,
             phone_back: false,
             missed: Missed::default(),
+            whole_asks: false,
         });
         if env.kind != Kind::Handshake {
             if c.via != from {
@@ -884,6 +888,7 @@ impl Hub {
         log::info!("arc: ARC {} sealed", &hex(&arc)[..8]);
         if let Some(c) = self.arcs.get_mut(&arc) {
             (c.away, c.missed) = (None, Missed::default());
+            c.whole_asks = c.session.whole_asks();
         }
         self.idle_waits.take_if(|(of, ..)| *of == arc);
         let lost = self.new_session(arc, waits_for, now);
@@ -1470,13 +1475,13 @@ impl Hub {
                 // be lost, and an idle now could end its next question.
             }
             Sealed::Command(Command::AskAnswer { ask, option, .. }) => {
-                self.publish("answer", json!({ "ask": ask, "option": option }));
-                self.questions.retain(|q| q.ask != ask);
-                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
-                    if w.ask.as_ref() == Some(&ask) {
-                        (w.ask, w.sign) = (None, now);
-                    }
+                // A tap can cross the word that the question is over.
+                if !self.questions.iter().any(|q| q.arc == arc && q.ask == ask) {
+                    return log::info!("arc: an answer to a question that isn't open there; ignored");
                 }
+                self.publish("answer", json!({ "ask": ask, "option": option }));
+                self.questions.retain(|q| q.arc != arc || q.ask != ask);
+                self.ask_over(&ask, now);
                 self.agent.answer(&ask, option);
             }
             Sealed::Command(Command::AppsOpen { id }) => {
@@ -1520,7 +1525,7 @@ impl Hub {
         }
         self.hush(&t.arc);
         self.speech.end(t.turn);
-        self.questions.retain(|q| q.arc != t.arc);
+        self.close_questions(|q| q.arc == t.arc);
         let waited = self.voice_waiting.take().is_some();
         if interrupt && !waited && matches!(t.phase, Phase::Thinking) && t.work.is_some() {
             self.agent.interrupt();
@@ -1629,7 +1634,7 @@ impl Hub {
     /// What the agent made of a tap's event: text (a new screen is a `show`).
     fn on_tap_answer(&mut self, text: &str, now: Instant) {
         let Some(arc) = self.tap_running.take() else { return };
-        self.questions.retain(|q| q.arc != arc);
+        self.close_questions(|q| q.arc == arc);
         let text = clip(text.trim(), MAX_TEXT);
         if text.is_empty() {
             return;
@@ -1978,39 +1983,55 @@ impl Hub {
                 ask,
                 text,
                 options,
+                about,
                 partial,
             } => {
                 // Whoever asks, nobody should agree to words they didn't see
                 // (#ARC-135): no other way leads to [`Self::ask`].
-                if partial || !arc_core::whole::whole(&text, &options) {
-                    log::info!("arc: the ARC can't show all of a question; it is declined there");
-                    if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
-                        (w.sign, w.seen) = (now, true);
-                    }
-                    self.agent.refuse(&ask);
-                    return;
-                }
-                self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
-                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
-                    (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));
-                }
-                let target = self
+                let text = arc_core::whole::plain_spaces(&text);
+                // `label: what is said about it`; the answer names the option
+                // by its place, so the agent gets its own key back.
+                let mut described = false;
+                let options: Vec<String> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| match about.get(i).map(|a| a.trim()).filter(|a| !a.is_empty()) {
+                        Some(about) => {
+                            described = true;
+                            arc_core::whole::plain_spaces(&format!("{label}: {about}"))
+                        }
+                        None => arc_core::whole::plain_spaces(label),
+                    })
+                    .collect();
+                let mut target = self
                     .turn
                     .as_ref()
                     .map(|t| t.arc)
                     .or(self.tap_running)
                     .map(|arc| vec![arc])
                     .unwrap_or_else(|| self.sealed_arcs());
+                let anyone = !target.is_empty();
+                target.retain(|arc| self.shows_whole(arc, &text, &options, described));
+                let shown = !target.is_empty() || !anyone && !described && arc_core::whole::whole(&text, &options);
+                if partial || !shown {
+                    return self.refuse(&ask, now);
+                }
+                self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));
+                }
                 for arc in target {
                     self.ask(Question {
                         arc,
                         ask: ask.clone(),
                         text: text.clone(),
                         options: options.clone(),
+                        described,
                         sent: None,
                     });
                 }
             }
+            AgentEvent::AskDone { ask } => self.ask_over(&ask, now),
             AgentEvent::Show(surface) => {
                 if let Err(e) = self.on_show(Some(surface)) {
                     log::warn!("arc: the answer's screen was not shown: {e}");
@@ -2129,7 +2150,7 @@ impl Hub {
         let text = if text.is_empty() { "Done.".to_string() } else { text };
         t.phase = Phase::Speaking;
         let (arc, lang, unawaited) = (t.arc, t.lang, t.unawaited);
-        self.questions.retain(|q| q.arc != arc);
+        self.close_questions(|q| q.arc == arc);
         // Always the text: an ARC with its sound off shows only this.
         self.answer(arc, turn, text.clone(), Some(lang).filter(|_| !unawaited), now);
         self.publish("reply", json!({ "turn": turn, "text": text }));

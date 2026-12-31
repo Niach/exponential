@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, CreateElicitationRequest, ElicitationAction, ElicitationContentValue,
-    ElicitationFormMode, ElicitationSchema, ElicitationSessionScope, StringPropertySchema, AvailableCommand, AvailableCommandsUpdate, CancelNotification,
+    ElicitationFormMode, ElicitationSchema, EnumOption, ElicitationSessionScope, StringPropertySchema, AvailableCommand, AvailableCommandsUpdate, CancelNotification,
     CompactionId, CompactionStatus, CompactionUpdate, ContentBlock, ContentChunk, CurrentModeUpdate, Diff,
     InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
     LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
@@ -2791,6 +2791,20 @@ fn approval_card(request: &ServerRequest) -> ToolCallUpdate {
     )
 }
 
+/// The options of one question, with what codex says about each.
+fn question_options(entry: &Value) -> Vec<EnumOption> {
+    let options = entry.get("options").and_then(Value::as_array);
+    options
+        .into_iter()
+        .flatten()
+        .filter_map(|option| {
+            let label = option.get("label")?.as_str()?;
+            let description = option.get("description").and_then(Value::as_str).map(str::to_string);
+            Some(EnumOption::new(label, label).description(description))
+        })
+        .collect()
+}
+
 /// `item/tool/requestUserInput` as ONE ACP elicitation: a form with one
 /// property per question, which is what the engine mapper turns into the
 /// `<ask>#<n>` … `<ask>#submit` stepper the four clients render. One
@@ -2838,25 +2852,15 @@ async fn question(
         let mut property = StringPropertySchema::new()
             .title(header)
             .description(text);
-        let labels: Vec<String> = entry
-            .get("options")
-            .and_then(Value::as_array)
-            .map(|options| {
-                options
-                    .iter()
-                    .filter_map(|option| option.get("label").and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let options = question_options(entry);
         // `isOther` means the person may write their own answer, so the
         // options stay a hint rather than the only choices.
         let free_text = entry
             .get("isOther")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        if !labels.is_empty() && !free_text {
-            property = property.enum_values(labels);
+        if !options.is_empty() && !free_text {
+            property = property.one_of(options);
         }
         schema = schema.property(id, property, true);
     }
