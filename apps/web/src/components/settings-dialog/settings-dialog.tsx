@@ -29,6 +29,7 @@ import { sidebarTeams } from "@exp/domain-contract/sidebar-tree"
 import type { Team } from "@/db/schema"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 import { getRuntimeConfig } from "@/lib/runtime-config"
+import { PERSONAL_SETTINGS_PAGES } from "@/lib/app-paths"
 import { isAdminUser } from "@/lib/auth/app-user"
 import {
   closeSettings,
@@ -418,7 +419,7 @@ function OpenSettingsDialog({ state, routeTeamSlug, userId }: { state: SettingsD
   const pageKnown = page === null || visible.has(page) || page === `agents` || page === `boards` || devicePageDevice(page) !== null
   const membersResolved = team === null || permissions.isMember || permissions.isOwner
   if (!pageKnown && membersResolved && page !== null) {
-    const group = groups.find((row) => row.id === ([`account`, `assistant`, `notifications`, `security`].includes(page!) ? `personal` : `team`))
+    const group = groups.find((row) => row.id === ((PERSONAL_SETTINGS_PAGES as readonly string[]).includes(page!) ? `personal` : `team`))
     page = group?.items[0] ?? groups[0]?.items[0] ?? `account`
   }
 

@@ -110,7 +110,7 @@ describe(`SETTINGS_NAV follows settings-nav.json nav (S-3)`, () => {
       boards: [`@boards`, `@new-board`, `all-boards`],
       agents: [`@agents`, `@new-agent`, `mcp`, `skills`],
       apps: [`@apps`, `@new-app`],
-      personal: [`account`, `assistant`, `notifications`, `security`],
+      personal: [`account`, `assistant`, `model-jobs`, `notifications`, `security`],
     })
   })
 
@@ -269,6 +269,7 @@ describe(`desktopSettingsNav (#EXP-2027)`, () => {
     expect(nav.personal.items.map((item) => item.to)).toEqual([
       `/settings/account`,
       `/settings/assistant`,
+      `/settings/model-jobs`,
       `/settings/notifications`,
       `/settings/security`,
     ])

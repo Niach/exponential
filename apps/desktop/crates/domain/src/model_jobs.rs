@@ -246,7 +246,7 @@ pub fn pick_key(pick: &ModelPick) -> String {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLogin {
     pub agent: String,
@@ -257,7 +257,7 @@ pub struct AgentLogin {
 
 /// A model of `locals` whose adapter is on a computer (without it the model
 /// isn't listed); `installed` = the model is there too.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalHere {
     pub id: String,
     pub installed: bool,
@@ -366,9 +366,19 @@ pub fn view(ctx: &Context) -> Vec<ModelJobRow> {
 /// The event a row's Select fires: `{job}`, the option's key as its value.
 pub const EVENT_PICK: &str = "modelJob";
 
-/// A row as genUI: the job, its picker at the end. Its value is bound at
-/// `/jobs/<job>`.
-pub fn row_node(row: &ModelJobRow) -> Value {
+/// The rows as the ONE genUI document every client and arcOS draw; each
+/// Select is bound at `/jobs/<job>` ([`data`]).
+pub fn tree(rows: &[ModelJobRow]) -> Value {
+    serde_json::json!({ "id": "model_jobs", "component": "Section", "children": rows.iter().map(row_node).collect::<Vec<_>>() })
+}
+
+/// The document's data.
+pub fn data(rows: &[ModelJobRow]) -> Value {
+    let picks: serde_json::Map<String, Value> = rows.iter().map(|row| (row.job.id().to_string(), row.value.clone().into())).collect();
+    serde_json::json!({ "jobs": picks })
+}
+
+fn row_node(row: &ModelJobRow) -> Value {
     let id = row.job.id();
     let options: Vec<Value> = row
         .options
@@ -396,12 +406,49 @@ pub fn row_node(row: &ModelJobRow) -> Value {
             { "id": format!("model_job_{id}_row"), "component": "SettingsRow", "props": props,
                 "style": { "flexGrow": 1, "flexShrink": 1, "minWidth": 0, "paddingLeft": 0, "paddingRight": "$spacing.md", "paddingTop": "$spacing.sm", "paddingBottom": "$spacing.sm" },
                 "children": [{
-                    "id": format!("model_job_{id}_pick"), "component": "Select", "style": { "width": 280 },
+                    "id": format!("model_job_{id}_pick"), "component": "Select",
+                    "style": { "width": 280, "@media (max-width: $breakpoint.sm)": { "width": "100%" } },
                     "props": { "name": format!("model_job_{id}"), "value": { "@path": format!("/jobs/{id}") }, "options": options },
                     "on": { "change": { "event": { "name": EVENT_PICK, "context": { "job": id } } } },
                 }] },
         ],
     })
+}
+
+// ---- a person's computers --------------------------------------------------
+
+/// The logins and local models of the person's own computers, for a client
+/// that is none of them: each device's (`agent_accounts`, `models`) as synced.
+pub fn fleet<'a>(devices: impl IntoIterator<Item = (Option<&'a Value>, Option<&'a Value>)>) -> (Vec<AgentLogin>, Vec<LocalHere>) {
+    let devices: Vec<_> = devices.into_iter().collect();
+    let mut accounts: Vec<AgentLogin> = Vec::new();
+    for known in &SPEC.models {
+        if accounts.iter().any(|login| login.agent == known.agent) {
+            continue;
+        }
+        let mut emails = std::collections::BTreeSet::new();
+        for account in devices.iter().filter_map(|(accounts, _)| accounts.as_ref()?.get(&known.agent)) {
+            let profiles = account["profiles"].as_array().filter(|profiles| !profiles.is_empty());
+            let logins = profiles.map_or(std::slice::from_ref(account), Vec::as_slice);
+            for login in logins {
+                if login["signedIn"] == true && !matches!(login["health"].as_str(), Some("signed_out" | "needs_relogin")) {
+                    emails.insert(email_key(login["email"].as_str()));
+                }
+            }
+        }
+        accounts.extend(emails.into_iter().map(|email| AgentLogin {
+            agent: known.agent.clone(),
+            email: (!email.is_empty()).then_some(email),
+            signed_in: true,
+        }));
+    }
+    let items: Vec<&Value> = devices.iter().filter_map(|(_, models)| models.as_ref()?["items"].as_array()).flatten().filter(|item| item["kind"] == "ui").collect();
+    let locals = SPEC.locals.iter().filter_map(|LocalModel { id, .. }| {
+        let mut reports = items.iter().filter(|item| item["id"] == id.as_str()).peekable();
+        reports.peek()?;
+        Some(LocalHere { id: id.clone(), installed: reports.any(|item| item["state"] == "installed") })
+    });
+    (accounts, locals.collect())
 }
 
 // ---- what a job runs on ---------------------------------------------------
@@ -627,6 +674,23 @@ mod tests {
     #[test]
     fn replays_the_view_cases() {
         replay("viewCases", |case| json(view(&read(&case["ctx"]))));
+    }
+
+    #[test]
+    fn replays_the_tree_cases() {
+        replay("treeCases", |case| {
+            let rows = view(&read(&case["ctx"]));
+            serde_json::json!({ "tree": tree(&rows), "data": data(&rows) })
+        });
+    }
+
+    #[test]
+    fn replays_the_fleet_cases() {
+        replay("fleetCases", |case| {
+            let devices = case["devices"].as_array().unwrap().iter();
+            let (accounts, locals) = fleet(devices.map(|device| (device.get("agentAccounts"), device.get("models"))));
+            serde_json::json!({ "accounts": accounts, "locals": locals })
+        });
     }
 
     #[test]
