@@ -322,7 +322,10 @@ struct DeviceSettingsSheet: View {
         .task(id: deviceId) {
             removeSignsOut = nil
             guard device.isMine else { return }
-            if let devices = try? await deps.devicesApi.removeSignsOut(accountId: accountId, deviceId: deviceId) { removeSignsOut = devices }
+            let devices = try? await deps.devicesApi.removeSignsOut(accountId: accountId, deviceId: deviceId)
+            // A late answer for another device is never shown.
+            guard !Task.isCancelled else { return }
+            removeSignsOut = devices
         }
         // EXP-909: only a daemon server has an Update section to gate.
         .task {
