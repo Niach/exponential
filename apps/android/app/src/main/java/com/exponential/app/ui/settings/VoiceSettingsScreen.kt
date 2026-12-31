@@ -218,7 +218,7 @@ class VoiceSettingsViewModel @Inject constructor(
             agentNames = agents.associate { it.id to it.name },
             desktopAudio = own.associate { it.deviceId to (parseDeviceDoctor(it.doctor)?.desktopAudio ?: DesktopAudioDoctor()) },
             doctors = own.associate { it.deviceId to parseDeviceDoctor(it.doctor) },
-            online = own.filter { DeviceLiveness.isOnline(it.lastSeenAt, now) }.map { it.deviceId }.toSet(),
+            online = own.filter { DeviceLiveness.isOnline(it, now) }.map { it.deviceId }.toSet(),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Vocabulary())
 

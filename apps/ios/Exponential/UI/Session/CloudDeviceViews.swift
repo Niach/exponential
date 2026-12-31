@@ -432,11 +432,15 @@ struct CloudPlanStep: View {
 /// kind's `cloud` icon and the version): the tier and the state badge.
 struct CloudDeviceBadges: View {
     let view: CloudDevice.View
+    /// #EXP-2873: the device is signed out, said in place of its state.
+    var signedOut = false
 
     var body: some View {
         HStack(spacing: 6) {
             DeviceTag(CloudDevice.tiers[view.tier]?.label ?? view.tier.uppercased())
-            if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
+            if let line = DevicesList.signedOutLine(signedOut: signedOut, mine: true) {
+                DeviceSignedOutLine(line)
+            } else if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
                 CloudStateBadge(badge: badge)
             }
         }
@@ -472,7 +476,8 @@ extension CloudDeviceSource {
     }
 
     func presence(_ device: SteerDevice) -> CloudDevice.Presence {
-        presence(rowId: device.rowId, online: device.isOnline)
+        // #EXP-2873: signed out = offline, whatever its cloud state.
+        presence(rowId: device.signedOut ? nil : device.rowId, online: device.isOnline)
     }
 }
 

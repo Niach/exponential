@@ -56,7 +56,7 @@ import type { StatusRowOption } from "@/lib/team-statuses"
 import { relativeTime } from "@/components/comment-rows/format"
 import { displayUserName } from "@/lib/user-display"
 import { formatAttachmentSize } from "@/lib/attachment-files"
-import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { deviceIsReachable } from "@/lib/steer-devices"
 import { isIssueSearchOpen } from "@/lib/issue-search"
 import { useEntityRefRow } from "./use-entity-ref-row"
 import { useEntityRefTargets } from "./use-entity-ref-target"
@@ -353,7 +353,7 @@ function StatusCard({ status }: { status: StatusRowOption }) {
 
 function DeviceCard({ device }: { device: Device }) {
   const now = useNow(30_000)
-  const online = deviceRowIsOnline(device.lastSeenAt, now)
+  const online = deviceIsReachable(device, now)
   const Icon = getDeviceIcon(device)
   return (
     <EntityPreviewCard

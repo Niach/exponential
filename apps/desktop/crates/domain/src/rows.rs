@@ -571,6 +571,11 @@ impl DeviceRow {
         self.kind.as_deref() == Some("phone")
     }
 
+    /// #EXP-2873 (devices-list.json `signedOut`): its sign-in was ended.
+    pub fn is_signed_out(&self) -> bool {
+        self.signed_out == Some(true)
+    }
+
     /// FEED-33: shared with at least one team.
     pub fn is_shared(&self) -> bool {
         !self.shared_team_ids.is_empty()

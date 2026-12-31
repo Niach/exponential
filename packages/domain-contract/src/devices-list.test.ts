@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from "bun:test"
 
 import fixture from "../fixtures/devices-list.json" with { type: "json" }
-import { openDeviceAccount, deviceCardAccountIcons, deviceCardColumns, deviceLaneRows, deviceListRow, deviceSaturatedBadge, type DeviceLaneEntry, type DeviceListInput } from "./devices-list"
+import { openDeviceAccount, deviceCardAccountIcons, deviceCardColumns, deviceLaneRows, deviceListRow, deviceSaturatedBadge, deviceSignedOutAlert, deviceSignedOutLine, type DeviceLaneEntry, type DeviceListInput } from "./devices-list"
 
 describe(`deviceListRow`, () => {
   for (const testCase of fixture.cases) {
@@ -43,6 +43,19 @@ describe(`#EXP-2582 deviceLaneRows`, () => {
   for (const testCase of fixture.lanes.cases) {
     test(testCase.name, () => {
       expect(deviceLaneRows(testCase.input.lanes as DeviceLaneEntry[] | null, Date.parse(testCase.input.now))).toEqual(testCase.expect)
+    })
+  }
+})
+
+describe(`#EXP-2873 a device whose sign-in was ended`, () => {
+  for (const testCase of fixture.signedOut.lineCases) {
+    test(`line: ${testCase.name}`, () => {
+      expect(deviceSignedOutLine(testCase.signedOut, testCase.mine)).toBe(testCase.expect)
+    })
+  }
+  for (const testCase of fixture.signedOut.alertCases) {
+    test(`alert: ${testCase.name}`, () => {
+      expect(deviceSignedOutAlert(testCase.kind, testCase.origin ?? ``)).toEqual(testCase.expect)
     })
   }
 })

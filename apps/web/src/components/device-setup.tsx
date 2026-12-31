@@ -26,6 +26,7 @@ import {
   type FormEvent,
 } from "react"
 import { useLiveQuery } from "@tanstack/react-db"
+import { deviceSignedOutLine } from "@exp/domain-contract/devices-list"
 import type { Device } from "@/db/schema"
 import {
   Button,
@@ -139,14 +140,21 @@ export function DeviceStatusLine({
   online,
   lastSeenAt,
   deviceId,
+  signedOut = false,
+  mine = true,
 }: {
   online: boolean
+  /** #EXP-2873 (devices-list.json `signedOut`): wins over every other state. */
+  signedOut?: boolean
+  mine?: boolean
   lastSeenAt: string | null | undefined
   /** #EXP-2369 (cloud-device.json `devicePresence`): the device's logical
    *  id; a cloud device that is not running says its state instead. */
   deviceId?: string
 }) {
   const presence = useDevicePresence()(deviceId ?? ``, online)
+  const ended = deviceSignedOutLine(signedOut, mine)
+  if (ended) return <div data-testid="device-signed-out" className="truncate text-xs text-yellow-400">{ended}</div>
   if (deviceId && presence.badge) return <CloudPresenceBadge badge={presence.badge} className="min-w-0" />
   if (!online) {
     return (
@@ -454,6 +462,7 @@ export function OwnDevicesList({
                       online={online}
                       lastSeenAt={device.lastSeenAt}
                       deviceId={device.deviceId}
+                      signedOut={device.signedOut}
                     />
                   </div>
                   {!hasDoctor && signInAgent && (

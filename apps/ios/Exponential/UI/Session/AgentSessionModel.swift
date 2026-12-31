@@ -2372,8 +2372,8 @@ final class AgentSessionModel {
         let nextHost = SessionHostDevice(
             label: hostRow.flatMap { $0.label.isEmpty ? nil : $0.label },
             online: hostRow.map { row in
-                DeviceLiveness.isOnline(lastSeenAt: row.lastSeenAt, now: now)
-                    ? true : (devicesFresh ? false : nil)
+                DeviceLiveness.isOnline(row, now: now)
+                    ? true : (devicesFresh || row.signedOut ? false : nil)
             } ?? nil
         )
         let hostMoved = nextHost != hostDevice || hostRow != hostSteerRow

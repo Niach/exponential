@@ -155,6 +155,7 @@ public final class AccountStore: @unchecked Sendable {
         let priorCompleted = cached[idx].onboardingCompletedAt
         let priorKnown = cached[idx].onboardingKnown
         cached[idx].token = token
+        cached[idx].sessionEnded = nil
         cached[idx].userEmail = email
         cached[idx].userName = name
         cached[idx].userId = userId
@@ -194,11 +195,13 @@ public final class AccountStore: @unchecked Sendable {
     /// server has already invalidated the credential: the row is what lets
     /// LoginView name the server the user must re-authenticate against, and
     /// keeping the per-user id keeps the local cache addressable.
-    public func clearToken(id: String) {
+    /// `ended` = the server did it (#EXP-2873: the sign-in page says so).
+    public func clearToken(id: String, ended: Bool = false) {
         lock.lock()
         defer { lock.unlock() }
         guard let idx = cached.firstIndex(where: { $0.id == id }) else { return }
         cached[idx].token = nil
+        cached[idx].sessionEnded = ended ? true : nil
         persistLocked()
     }
 

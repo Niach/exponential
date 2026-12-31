@@ -227,5 +227,12 @@ describe.skipIf(!ready.ok)(`forwarded issues are read at pick-up`, () => {
     await db.insert(teamMembers).values({ teamId: w.teamId, userId: mate, role: `member` })
     await expect(caller(mate).forwardedIssues({ sessionId, deviceId: w.deviceId, messageIds: [id] })).rejects.toThrow()
     expect(await caller(w.owner).forwardedIssues({ sessionId: crypto.randomUUID(), deviceId: w.deviceId, messageIds: [id] })).toEqual([])
+    // Moved to a teammate's computer: the old device hears that too, not that it may not ask.
+    const theirs = `dev-${id8()}`
+    await db.insert(devices).values({ userId: mate, deviceId: theirs, label: `their box`, kind: `server`, sharedTeamIds: [w.teamId] })
+    await db.update(sessions).set({ deviceId: theirs }).where(eq(sessions.id, sessionId))
+    await expect(caller(w.owner).brief({ sessionId, deviceId: w.deviceId })).rejects.toMatchObject({ code: `CONFLICT` })
+    await expect(caller(w.owner).brief({ sessionId, deviceId: theirs })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    await expect(caller(w.owner).brief({ sessionId })).rejects.toMatchObject({ code: `FORBIDDEN` })
   })
 })

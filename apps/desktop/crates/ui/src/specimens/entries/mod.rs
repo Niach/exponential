@@ -20,6 +20,7 @@ pub(crate) mod composer_phone;
 pub(crate) mod device_models;
 pub(crate) mod device_readiness;
 pub(crate) mod device_sandbox;
+pub(crate) mod device_signed_out;
 pub(crate) mod dock_card;
 pub(crate) mod elicitation_card;
 pub(crate) mod feedback_states;
@@ -82,6 +83,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry { id: device_models::ID, owner: device_models::OWNER, render: device_models::render },
     Entry { id: device_readiness::ID, owner: device_readiness::OWNER, render: device_readiness::render },
     Entry { id: device_sandbox::ID, owner: device_sandbox::OWNER, render: device_sandbox::render },
+    Entry { id: device_signed_out::ID, owner: device_signed_out::OWNER, render: device_signed_out::render },
     Entry { id: dock_card::ID, owner: dock_card::OWNER, render: dock_card::render },
     Entry { id: elicitation_card::ID, owner: elicitation_card::OWNER, render: elicitation_card::render },
     Entry { id: feedback_states::ID, owner: feedback_states::OWNER, render: feedback_states::render },

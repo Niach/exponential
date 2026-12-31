@@ -1041,7 +1041,7 @@ pub(crate) fn add_account_devices(
         }
         // #EXP-2372 (`loginCases`): online, or a suspended cloud device (the
         // `agent_login` queue wakes it).
-        let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms);
+        let online = crate::device_settings::device_is_online(row, now_ms);
         if !online && !domain::cloud_device::login_reachable(false, crate::cloud_device::CloudDeviceSource::state_of(row, cx).as_deref()) {
             continue;
         }

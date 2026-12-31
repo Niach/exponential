@@ -36,6 +36,7 @@ const { db } = await import(`@/db/connection`)
 const { sql } = await import(`drizzle-orm`)
 const { auth } = await import(`@/lib/auth`)
 const { assertAskerStands, assertWayStands, passkeyWay, providerWay, wayOfRequest } = await import(`./signed-in-with`)
+const { endSignInsInTx } = await import(`./device-sign-ins`)
 const { lockRemovals } = await import(`./access-ends`)
 const { remainingWaysIn, sendRemainingWaysIn } = await import(`./remaining-ways-in`)
 const { redeemInstallTokenRequest } = await import(`@/lib/auth/cli-install-token-redeem`)
@@ -106,6 +107,17 @@ afterAll(async () => {
 })
 
 describe.skipIf(!ready.ok)(`what a passkey or linked login let in`, () => {
+  it(`a computer on a sign-in and on a key it made is signed out with the sign-in`, async () => {
+    const p = await person()
+    const by = await p.signIn(passkeyWay(await p.passkey(`Laptop`)))
+    await mutate(`users.mintPersonalApiKey`, { name: `made` }, by.headers)
+    const [made] = (await db.execute<{ id: string }>(sql`SELECT id FROM apikeys WHERE reference_id = ${p.userId} AND name = 'made'`)).rows
+    await db.execute(sql`INSERT INTO devices (user_id, device_id, label, kind) VALUES (${p.userId}, 'pc', 'pc', 'server')`)
+    await db.execute(sql`INSERT INTO device_sign_ins (user_id, device_id, sign_in_id) VALUES (${p.userId}, 'pc', ${by.id}), (${p.userId}, 'pc', ${made!.id})`)
+    await db.transaction((tx) => endSignInsInTx(tx, p.userId, [by.id]))
+    expect(await count(sql`SELECT count(*) AS n FROM devices WHERE user_id = ${p.userId} AND signed_out`)).toBe(1)
+  })
+
   it(`is carried on by install links, device codes and keys, and ends with the passkey`, async () => {
     const p = await person()
     const [key, other] = [await p.passkey(`iPhone`), await p.passkey(`Old`)]
@@ -127,9 +139,23 @@ describe.skipIf(!ready.ok)(`what a passkey or linked login let in`, () => {
       VALUES (${key}, 'Client', ${key}, ARRAY['http://localhost/cb'], 'none', false, now(), now())`)
     await db.execute(sql`INSERT INTO mcp_sign_ins (user_id, client_id, authorization_code_id, all_teams, signed_in_with) VALUES (${p.userId}, ${key}, ${key}, true, ${passkeyWay(key)}), (${p.userId}, ${key}, ${other}, true, ${passkeyWay(other)})`)
 
+    // Computers on it: one that has nothing else, one that has another sign-in, one on a token.
+    await db.execute(sql`INSERT INTO devices (user_id, device_id, label, kind) SELECT ${p.userId}, d, d, 'server' FROM unnest(ARRAY['alone', 'both', 'token', 'elsewhere']) d`)
+    const [token] = (await db.execute<{ id: string }>(sql`SELECT id FROM apikeys WHERE reference_id = ${p.userId} AND name = 'left behind'`)).rows
+    await db.execute(sql`INSERT INTO device_sign_ins (user_id, device_id, sign_in_id) VALUES (${p.userId}, 'alone', ${cli}), (${p.userId}, 'alone', 'long-gone'),
+      (${p.userId}, 'both', ${cli}), (${p.userId}, 'both', ${byOther.id}), (${p.userId}, 'token', ${token!.id}), (${p.userId}, 'elsewhere', ${byOther.id})`)
+    // What registered on the token, and on the other passkey's sign-in.
+    const endpoints = [token!.id, byOther.id].map((signInId) => ({ signInId, endpoint: randomBytes(32).toString(`hex`) }))
+    for (const { signInId, endpoint } of endpoints)
+      await db.execute(sql`INSERT INTO installs (user_id, kind, sign_in_id, endpoint_id, x25519_public) VALUES (${p.userId}, 'desktop', ${signInId}, ${endpoint}, ${randomBytes(32).toString(`base64url`)})`)
+
     expect((await mutate(`users.deletePasskey`, { id: key }, p.here)).status).toBe(200)
     const standing = await p.standing()
     expect(standing).toHaveLength(2)
+    const out = await db.execute<{ id: string }>(sql`SELECT device_id AS id FROM devices WHERE user_id = ${p.userId} AND signed_out ORDER BY 1`)
+    expect(out.rows.map((row) => row.id)).toEqual([`alone`, `token`])
+    const revoked = await db.execute<{ id: string }>(sql`SELECT sign_in_id AS id FROM installs WHERE user_id = ${p.userId} AND revoked_at IS NOT NULL`)
+    expect(revoked.rows.map((row) => row.id)).toEqual([token!.id])
     expect(standing).toContain(byOther.id)
     expect(await p.keys()).toEqual([`mine`])
     expect(await count(sql`SELECT count(*) AS n FROM mcp_sign_ins WHERE user_id = ${p.userId}`)).toBe(1)

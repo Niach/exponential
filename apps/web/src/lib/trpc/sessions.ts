@@ -669,8 +669,9 @@ export const sessionsRouter = router({
     )
     .query(async ({ ctx, input }) => {
       const session = await loadSessionForUser(ctx.session.user.id, input.sessionId)
-      await assertDeviceHost(ctx.session.user.id, session)
+      // First: a move to a teammate's computer is a CONFLICT for the old device too.
       if (input.deviceId !== undefined) assertExecutingDevice(session, input.deviceId)
+      await assertDeviceHost(ctx.session.user.id, session)
       const brief = await composeSessionBrief(session.id)
       // #EXP-1383 (chats.json `agentHint`): the instructions this launch
       // runs on are the ones of THIS moment (stamped after the compose read

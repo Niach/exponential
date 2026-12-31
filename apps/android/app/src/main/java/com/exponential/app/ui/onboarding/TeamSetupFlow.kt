@@ -81,6 +81,7 @@ import at.exponential.ui.primitives.ChoiceTiles
 import at.exponential.ui.primitives.ChoiceTilesStyle
 import at.exponential.ui.primitives.LocalPrimitiveTokens
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.gettingstarted.GettingStarted
 import com.exponential.app.domain.TeamImage
@@ -385,6 +386,8 @@ private fun SetupRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     subtitle: String? = null,
+    /** #EXP-2873: [subtitle] is a signed-out device's line. */
+    signedOut: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     /** Drawn right after the title on its line (a device's sandbox badge);
@@ -454,7 +457,7 @@ private fun SetupRow(
                     }
                 }
             }
-            subtitle?.let { Muted(it) }
+            subtitle?.let { if (signedOut) com.exponential.app.ui.components.DeviceSignedOutLine(it) else Muted(it) }
         }
         trailing()
     }
@@ -821,7 +824,9 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
     SetupRow(
         device.deviceLabel,
         icon = deviceIcon(device, isCloudDevice(device)),
-        subtitle = deviceSubtitle(device, com.exponential.app.ui.components.devicePresence(device).badge?.label),
+        subtitle = DevicesList.signedOutLine(device.signedOut, device.isMine)
+            ?: deviceSubtitle(device, com.exponential.app.ui.components.devicePresence(device).badge?.label),
+        signedOut = device.signedOut,
         afterTitle = badge?.let { kind -> { onWidth -> SetupBadge(row.deviceId, kind, onWidth) } },
     ) {
         GlassSwitch(

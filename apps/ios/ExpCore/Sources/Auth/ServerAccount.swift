@@ -21,6 +21,9 @@ public struct ServerAccount: Codable, Identifiable, Equatable, Hashable, Sendabl
     // should start the wizard.
     public var onboardingKnown: Bool?
     public var lastUsedAt: Date
+    // #EXP-2873: the server ended this account's session (never a sign-out by
+    // hand); true until somebody signs in. Optional so older records decode.
+    public var sessionEnded: Bool?
 
     public init(
         id: String,

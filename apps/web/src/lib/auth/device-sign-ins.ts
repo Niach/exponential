@@ -18,10 +18,11 @@
 //   its installs too, when it next registers or beats.
 // - A CLOUD DEVICE is deleted, never removed: its machine would run on unseen.
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm"
+import { and, desc, eq, gt, gte, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { apikeys, authSessions } from "@/db/auth-schema"
 import { cloudDevices, deviceRemovals, devices, deviceSignIns, fcmTokens, installs, sessions } from "@/db/schema"
+import { lockRemovals } from "@/lib/auth/access-ends"
 import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
 import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
@@ -121,8 +122,57 @@ export async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly
   const ids = await withKeysUnderInTx(tx, userId, signInIds)
   await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), oneOf(authSessions.id, ids)))
   await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), oneOf(apikeys.id, ids)))
+  await noteComputersSignedOutInTx(tx, userId, ids)
   await revokeInstallsInTx(tx, and(eq(installs.userId, userId), oneOf(installs.signInId, ids)))
   await tx.delete(fcmTokens).where(and(eq(fcmTokens.userId, userId), oneOf(fcmTokens.signInId, ids)))
+}
+
+/** The devices left without a sign-in now that `ids` ended say so in every
+ *  list (`devices.signed_out`). After the deletes: a beat holds its sign-in's
+ *  row, then the device's (`noteSignedInAgain`). The caller holds
+ *  `lockRemovals`: two that end at once would each count the other's. */
+export async function noteComputersSignedOutInTx(tx: Tx, userId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return
+  const links = await tx
+    .select({ deviceId: deviceSignIns.deviceId, signInId: deviceSignIns.signInId })
+    .from(deviceSignIns)
+    .where(eq(deviceSignIns.userId, userId))
+  const ending = new Set(ids)
+  const hit = [...new Set(links.filter((link) => ending.has(link.signInId)).map((link) => link.deviceId))]
+  if (hit.length === 0) return
+  const others = links.filter((link) => hit.includes(link.deviceId) && !ending.has(link.signInId))
+  const otherIds = [...new Set(others.map((link) => link.signInId))]
+  const now = new Date()
+  const standing = new Set(
+    otherIds.length === 0
+      ? []
+      : [
+          ...(await tx.select({ id: authSessions.id }).from(authSessions).where(and(inArray(authSessions.id, otherIds), gt(authSessions.expiresAt, now)))),
+          ...(await tx.select({ id: apikeys.id }).from(apikeys).where(and(inArray(apikeys.id, otherIds), or(isNull(apikeys.expiresAt), gt(apikeys.expiresAt, now))))),
+        ].map((row) => row.id)
+  )
+  const stays = new Set(others.filter((link) => standing.has(link.signInId)).map((link) => link.deviceId))
+  const out = hit.filter((deviceId) => !stays.has(deviceId))
+  if (out.length === 0) return
+  await tx
+    .update(devices)
+    .set({ signedOut: true })
+    .where(and(eq(devices.userId, userId), isNull(devices.spaceHostId), inArray(devices.deviceId, out)))
+}
+
+/** A device marked as signed out registered or beat: it is back only if the
+ *  sign-in it used still stands. One that ends meanwhile waits for this, and
+ *  marks it again. */
+export async function noteSignedInAgain(db: Db, machine: Machine, signInId: string | null | undefined): Promise<void> {
+  if (!signInId) return
+  await db.transaction(async (tx) => {
+    // Before both rows: `devices.remove` takes them the other way round.
+    await lockRemovals(tx, machine.userId)
+    if (!(await holdSignInInTx(tx, machine.userId, signInId))) return
+    // Its end finds the device by this.
+    await noteInTx(tx, machine, signInId)
+    await tx.update(devices).set({ signedOut: false }).where(and(eq(devices.userId, machine.userId), eq(devices.deviceId, machine.deviceId)))
+  })
 }
 
 /** Peers reach a computer, and wrap tree keys for it, through its installs.
@@ -171,7 +221,7 @@ async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
 
 // `devices.remove` takes this first: two devices on one sign-in removed at
 // the same moment would each see the other and keep it.
-export { lockRemovals } from "@/lib/auth/access-ends"
+export { lockRemovals }
 
 export const REMOVE_CLOUD_DEVICE_MESSAGE = `A cloud device is deleted, not removed`
 
@@ -272,7 +322,7 @@ export type Admission = {
  * its heartbeat found no row (`launch` null: asks, never brings it back).
  * While its removal stands it is refused, and a sign-in older than the
  * removal ends now: the computer was away, or its sign-in wasn't known, when
- * it was removed. The caller holds `lockDeviceShares`, so a Remove running
+ * it was removed. The caller holds `lockRemovals`, then `lockDeviceShares`, so a Remove running
  * meanwhile sees the sign-in noted here.
  */
 export async function admitDeviceInTx(
