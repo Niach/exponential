@@ -53,6 +53,8 @@ function row(state: CloudState): CloudDeviceRow {
     restorePending: false,
     lastBackupAt: null,
     backupDeferred: false,
+    firstUseAt: null,
+    backupRetryAt: null,
     retryAt: null,
     restoreFailures: 0,
     busySent: null,

@@ -35,6 +35,10 @@
 //!   skipped that way is swept again as soon as its locks free
 //!   ([`retry_skipped`], the same sweep with a fresh probe), instead of at
 //!   the next [`INTERVAL`].
+//! - **Lane jobs:** cargo's locks are free between two steps of one job. A
+//!   lane job (scripts/lanes/target-guard.sh) holds `<target>.lane-guard.lock`
+//!   for its whole run; a sweep takes it too, and one that can't leaves the
+//!   whole target ([`lane_guard`], #EXP-2995).
 //! - **Report:** one log line per sweep (what it freed, and the bytes it
 //!   kept by reason), and the low-disk episode in
 //!   `<data_dir>/cargo-sweep.json` for the doctor's `Build cache` row.
@@ -389,7 +393,7 @@ fn spawn_retry(target: PathBuf, data_dir: PathBuf, skipped: Vec<PathBuf>) {
 }
 
 /// Every `poll` until `deadline`: the `skipped` profiles whose cargo locks
-/// are free right now go to `sweep` (the SAME sweep as any other: its own
+/// (and the target's lane guard) are free right now go to `sweep` (the SAME sweep as any other: its own
 /// open-file probe and walk, deletion only under the locks it takes
 /// itself); a profile it swept is done, one a build took again first stays
 /// for the next poll. `sweep` returning `None` (disk no longer low, sweep
@@ -404,6 +408,8 @@ fn retry_skipped(
         std::thread::sleep(poll);
         let free: Vec<PathBuf> = skipped
             .iter()
+            // <target>/<profile> or <target>/<triple>/<profile>.
+            .filter(|profile| profile.ancestors().skip(1).take(2).all(|dir| lane_guard(dir).is_some()))
             .filter(|profile| try_lock_profile(profile).is_some())
             .cloned()
             .collect();
@@ -440,6 +446,11 @@ fn sweep_inner(
     if !is_cargo_target(target) {
         return report;
     }
+    let Some(_guard) = lane_guard(target) else {
+        let wanted = |profile: &PathBuf| only.is_none_or(|only| only.contains(profile));
+        report.skipped_locked = profile_dirs(target).into_iter().filter(wanted).collect();
+        return report;
+    };
     let cutoff = options.now.checked_sub(options.min_age).unwrap_or(SystemTime::UNIX_EPOCH);
     for profile in profile_dirs(target) {
         if only.is_some_and(|only| !only.contains(&profile)) {
@@ -726,6 +737,24 @@ pub(crate) fn try_lock_profile(profile: &Path) -> Option<Vec<HeldLock>> {
         held.push(HeldLock::try_take(file)?);
     }
     Some(held)
+}
+
+/// #EXP-2995: the lock a lane job on `target` holds for its whole run, ours
+/// until dropped. `Some(None)` = there is nobody to keep out (no lane ever ran
+/// here, or this sweep is a lane job's own, before its command); `None` = a
+/// lane job works in it.
+pub(crate) fn lane_guard(target: &Path) -> Option<Option<HeldLock>> {
+    let same = |held: &Path| fs::canonicalize(held).ok().is_some_and(|held| fs::canonicalize(target).is_ok_and(|target| target == held));
+    if std::env::var_os("EXP_TARGET_GUARD_HELD").is_some_and(|held| same(Path::new(&held))) {
+        return Some(None);
+    }
+    // The lock sits beside the target's real path.
+    let mut path = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf()).into_os_string();
+    path.push(".lane-guard.lock");
+    match OpenOptions::new().read(true).open(PathBuf::from(path)) {
+        Ok(file) => HeldLock::try_take(file).map(Some),
+        Err(_) => Some(None),
+    }
 }
 
 /// Every file under `root` a running process has open (`None` = the probe
@@ -1094,6 +1123,38 @@ mod tests {
         // freed (foo 4+5, bar 9+10, baz 14, qux ccc).
         assert_eq!(report.kept.locked, 2 * 112 + 2 * 40 + 15 + 40);
         assert!(report.summary().contains(", skipped building ["), "{}", report.summary());
+    }
+
+    /// #EXP-2995: a lane job holds its target's guard between two cargo
+    /// commands, when none of cargo's own locks is held.
+    #[test]
+    fn a_target_a_lane_job_works_in_is_left_whole() {
+        let tmp = temp_dir("lane");
+        let target = seed(&tmp.0);
+        let debug = target.join("debug");
+        let guard = tmp.0.join(format!("{}.lane-guard.lock", target.file_name().unwrap().to_str().unwrap()));
+        let job = File::create(&guard).unwrap();
+        job.lock().unwrap();
+        let report = sweep(&target, &[]);
+        assert_eq!(report.bytes_freed, 0);
+        assert!(report.skipped_locked.contains(&debug), "{report:?}");
+        assert!(rlib(&debug, "foo", 5).exists());
+        #[cfg(unix)]
+        {
+            let link = tmp.0.join("link-target");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            assert!(lane_guard(&link).is_none(), "the same target through a link");
+        }
+        let mut asked = 0;
+        let poll = Duration::from_millis(5);
+        retry_skipped(vec![debug.clone()], poll, Instant::now() + 10 * poll, &mut |_| {
+            asked += 1;
+            None
+        });
+        assert_eq!(asked, 0, "no sweep while the job runs");
+        job.unlock().unwrap();
+        assert!(sweep(&target, &[]).bytes_freed > 0);
+        assert!(!rlib(&debug, "foo", 5).exists());
     }
 
     /// #EXP-1996: under half the threshold the age floor drops to
