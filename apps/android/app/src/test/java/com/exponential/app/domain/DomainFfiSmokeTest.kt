@@ -432,7 +432,8 @@ class DomainFfiSmokeTest {
         "ci_run_jobs_caption" to { assertEquals("1 failed · 1 passed", ciRunJobsCaption(listOf(job, passed))) },
         "ci_run_job_summary" to { assertEquals("Failed after 8m 25s on mint", ciRunJobSummary(job, jobNowMs)) },
         "ci_run_chips" to {
-            val chips = ciRunChips(ciRun, listOf(job), DcCiPullRequest(number = 213, base = "main"), "Mara Lind", jobNowMs)
+            val chips = ciRunChips(ciRun, listOf(job), DcCiPullRequest(number = 213, base = "main"), "Mara Lind", DcChecksFirst(null), jobNowMs)
+            assertEquals("First", chips.first { it.id == "first" }.label)
             assertEquals("exp/APP-33 → main", chips.first { it.id == "ref" }.label)
             assertEquals("mint", chips.first { it.id == "runner" }.label)
         },
@@ -462,14 +463,14 @@ class DomainFfiSmokeTest {
         "ci_run_log_view" to { assertEquals(listOf(2L), ciRunLogView("ok\n##[error]boom\n").highlight) },
         // #EXP-2453: the run page's reads in one call (iOS's run page).
         "ci_run_page" to {
-            val page = ciRunPage(ciRun, listOf(passed, job), null, "Mara Lind", jobNowMs, null, emptyList(), "ok\n##[error]Error: boom\n")
+            val page = ciRunPage(ciRun, listOf(passed, job), null, "Mara Lind", null, false, jobNowMs, null, emptyList(), "ok\n##[error]Error: boom\n")
             assertEquals("j1", page.selected)
             assertEquals(listOf(DcCiRunStatus.PASSED, DcCiRunStatus.FAILED), page.jobStatuses)
             assertEquals("Failed after 8m 25s on mint", page.selectedSummary)
             assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom", file = null, test = null, line = null, exitCode = null), page.failureSummary)
         },
         "ci_run_actions" to {
-            assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, menu = listOf("rerunAll")), ciRunActions(ciRun))
+            assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, menu = listOf("stopFirst", "rerunAll")), ciRunActions(ciRun, true))
         },
         "ci_run_link" to {
             assertEquals(DcCiRunLink(teamSlug = "acme", runId = "r1", jobId = "j2"), ciRunLink("/t/acme/ci/r1?job=j2"))

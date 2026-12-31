@@ -24,6 +24,9 @@ struct ChatMenuSheet: View {
         /// #EXP-1611: the Guide PR's Checks submenu (pr-checks.json CHECKS
         /// LIST), a page pushed in this sheet.
         case checks
+        /// #EXP-2994: an owner's Run checks first / Stop running first.
+        case runFirst
+        case stopFirst
         /// #EXP-1710 (merge-train.json MENU): an owner's Merge now.
         case mergeNow
         /// #EXP-1710: a member's Hold auto-merge / Resume auto-merge.
@@ -39,7 +42,7 @@ struct ChatMenuSheet: View {
         var isPullRequest: Bool {
             switch self {
             case .chat, .agent, .screen, .publishDraft, .search: false
-            case .checks, .mergeNow, .hold, .resume, .closePr: true
+            case .checks, .runFirst, .stopFirst, .mergeNow, .hold, .resume, .closePr: true
             }
         }
     }
@@ -49,6 +52,8 @@ struct ChatMenuSheet: View {
     /// #EXP-1611: the `checks` entry's summary and its page's rows.
     var checksSummary: PrChecks.Summary?
     var checkRows: [PrChecks.ListRow] = []
+    /// #EXP-2994: who put the checks first, the page's leading line.
+    var checksFirst: PrChecks.First?
     let onPick: (Entry) -> Void
 
     /// The pushed Checks page.
@@ -65,6 +70,7 @@ struct ChatMenuSheet: View {
         entries: [Entry],
         checksSummary: PrChecks.Summary? = nil,
         checkRows: [PrChecks.ListRow] = [],
+        checksFirst: PrChecks.First? = nil,
         startOnChecks: Bool = false,
         onPick: @escaping (Entry) -> Void
     ) {
@@ -72,6 +78,7 @@ struct ChatMenuSheet: View {
         self.entries = entries
         self.checksSummary = checksSummary
         self.checkRows = checkRows
+        self.checksFirst = checksFirst
         self.onPick = onPick
         _checksOpen = State(initialValue: startOnChecks)
         checksOnly = startOnChecks
@@ -85,7 +92,7 @@ struct ChatMenuSheet: View {
                         if !checksOnly {
                             PrChecksMenuBackRow { checksOpen = false }
                         }
-                        PrChecksMenuRows(rows: checkRows)
+                        PrChecksMenuRows(rows: checkRows, first: checksFirst)
                     }
                     .padding(.horizontal, GlassSheetTokens.headerHPadding - GlassMenuTokens.itemHPadding)
                     .padding(.top, GlassSheetTokens.headerTopPadding)
@@ -184,6 +191,8 @@ struct ChatMenuSheet: View {
         case let .screen(e, kind): SessionScreen.menuLabel(kind: kind, entry: e)
         case let .publishDraft(number): Apps.publishDraftLabel(head: number)
         case .checks: PrChecks.Copy.checks
+        case .runFirst: MergeTrain.Copy.Menu.runFirst
+        case .stopFirst: MergeTrain.Copy.Menu.stopFirst
         case .mergeNow: MergeTrain.Copy.Menu.mergeNow
         case .hold: MergeTrain.Copy.Menu.hold
         case .resume: MergeTrain.Copy.Menu.resume
@@ -199,6 +208,7 @@ struct ChatMenuSheet: View {
         case let .screen(e, _): e.iconConcept.flatMap { AppIcons.conceptOrName($0) } ?? AppIcons.uiMore
         case .publishDraft: icon(.screen(.publish, kind: SessionScreen.Kind.app.rawValue))
         case .checks: AppIcons.ciPassed
+        case .runFirst, .stopFirst: AppIcons.uiArrowUp
         case .mergeNow: AppIcons.prMerged
         case .hold: AppIcons.prHold
         case .resume: AppIcons.prResume
@@ -211,7 +221,7 @@ struct ChatMenuSheet: View {
         switch entry {
         case let .chat(e): e.destructive
         case let .screen(e, _): e.destructive
-        case .agent, .publishDraft, .checks, .mergeNow, .hold, .resume, .search: false
+        case .agent, .publishDraft, .checks, .runFirst, .stopFirst, .mergeNow, .hold, .resume, .search: false
         case .closePr: true
         }
     }
@@ -223,6 +233,8 @@ struct ChatMenuSheet: View {
         case let .screen(e, _): e.rawValue
         case .publishDraft: SessionScreen.MenuEntry.publish.rawValue
         case .checks: "checks"
+        case .runFirst: "run-first"
+        case .stopFirst: "stop-first"
         case .mergeNow: "merge-now"
         case .hold: "hold"
         case .resume: "resume"
@@ -236,6 +248,7 @@ struct ChatMenuSheet: View {
     static func accessibilityId(_ entry: Entry) -> String {
         switch entry {
         case .checks: PrChecks.TestIds.checksMenu
+        case .runFirst, .stopFirst: MergeTrain.TestIds.runFirst
         case .mergeNow: MergeTrain.TestIds.mergeNow
         case .hold: MergeTrain.TestIds.hold
         case .resume: MergeTrain.TestIds.resume

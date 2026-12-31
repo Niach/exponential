@@ -101,7 +101,7 @@ extension PullRequestEntity {
             id: id, number: number, title: title ?? "", repositoryId: repositoryId, rootSessionId: rootSessionId,
             base: base, state: state, mergeState: mergeState.isEmpty ? nil : mergeState, mergeWait: mergeWait,
             mergeHold: mergeHold, mergeNow: mergeNow, mergeAttempts: mergeAttempts, mergePosition: mergePosition,
-            mergeTrainId: mergeTrainId
+            mergeTrainId: mergeTrainId, first: checksFirstAt.map { _ in PrChecks.First(by: checksFirstBy) }
         )
     }
 }

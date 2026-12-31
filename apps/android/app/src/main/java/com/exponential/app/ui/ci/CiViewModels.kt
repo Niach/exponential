@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.api.CiApi
+import com.exponential.app.data.api.PullRequestsApi
 import com.exponential.app.data.api.RepositoriesApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
@@ -16,6 +17,7 @@ import com.exponential.app.data.db.MergeTrainEntity
 import com.exponential.app.data.db.MergeTrainEventEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.RepositoryEntity
+import com.exponential.app.data.db.TeamMemberEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
@@ -28,6 +30,7 @@ import com.exponential.app.data.ci.toPageTrainEvent
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.CiRunView
+import com.exponential.app.domain.PrChecks
 import com.exponential.app.domain.RunnerSettings
 import com.exponential.app.ui.components.FailedAction
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -128,6 +131,7 @@ class CiRunViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val api: CiApi,
     private val repositoriesApi: RepositoriesApi,
+    private val pullRequestsApi: PullRequestsApi,
 ) : ViewModel() {
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
@@ -188,6 +192,37 @@ class CiRunViewModel @Inject constructor(
                 .map { pr -> pr?.number?.let { CiRun.PullRequest(it, pr.base) } }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** #EXP-2994: the live pull request of a run of our own (only our own
+     *  runners' order can be changed). */
+    private val livePr = run.map { row -> row?.pullRequestId?.takeIf { row.provider == "exponential" } }.distinctUntilChanged().flatMapLatest { id ->
+        if (id == null) {
+            flowOf(null)
+        } else {
+            dbFlow.scopedQuery(null as PullRequestEntity?) { it.pullRequestDao().observeById(id) }
+                .map { pr -> pr?.takeIf { it.state == "open" || it.state == "draft" } }
+        }
+    }
+
+    /** #EXP-2994: its pull request goes first, and who chose it. */
+    val first: StateFlow<PrChecks.First?> = combine(
+        livePr,
+        dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
+    ) { pr, users ->
+        if (pr?.checksFirstAt == null) null else PrChecks.First(users.firstOrNull { it.id == pr.checksFirstBy }?.name?.takeIf(String::isNotBlank))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** #EXP-2994: the viewer owns the team and the checks are not done. */
+    val mayFirst: StateFlow<Boolean> = combine(
+        livePr,
+        run.map { it?.teamId }.distinctUntilChanged().flatMapLatest { team ->
+            if (team == null) flowOf(emptyList()) else dbFlow.scopedQuery(emptyList<TeamMemberEntity>()) { it.teamMemberDao().observeByTeam(team) }
+        },
+        com.exponential.app.data.auth.screenUserId(auth, savedStateHandle),
+        run.map { it?.state == "pending" }.distinctUntilChanged(),
+    ) { pr, members, user, pending ->
+        pr != null && (pr.checksFirstAt != null || pending) && members.any { it.userId == user && it.role == "owner" }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** #EXP-2172: the author's name (the users row of createdByUserId), when synced. */
     val author: StateFlow<String?> = combine(
@@ -360,6 +395,20 @@ class CiRunViewModel @Inject constructor(
                     _failure.value = FailedAction("re-run", "the run", trpcErrorMessage(t, ""), retry = ::rerunAll)
                 }
             _busy.value = null
+        }
+    }
+
+    /** #EXP-2994: Run checks first | Stop running first. */
+    fun runFirst(first: Boolean) {
+        val accountId = screenAccountId.value ?: return
+        val pullRequestId = run.value?.pullRequestId ?: return
+        viewModelScope.launch {
+            runCatching { pullRequestsApi.runFirst(accountId, pullRequestId, first) }
+                .onSuccess { refused -> if (refused != null) _failure.value = FailedAction("update", "the order of the checks", refused) }
+                .onFailure { t ->
+                    if (t is CancellationException) throw t
+                    _failure.value = FailedAction("update", "the order of the checks", trpcErrorMessage(t, ""), retry = { runFirst(first) })
+                }
         }
     }
 

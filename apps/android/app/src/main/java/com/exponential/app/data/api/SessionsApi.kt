@@ -768,6 +768,13 @@ private data class PullRequestIdInput(val pullRequestId: String)
 @Serializable
 private data class HoldPullRequestInput(val pullRequestId: String, val hold: Boolean)
 
+/** #EXP-2994: `pullRequests.runFirst`. */
+@Serializable
+private data class RunFirstInput(val pullRequestId: String, val first: Boolean)
+
+@Serializable
+private data class RunFirstResult(val refused: String? = null)
+
 @Serializable
 private data class MergePullRequestInput(
     val pullRequestId: String,
@@ -853,6 +860,17 @@ class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
             inputSerializer = HoldPullRequestInput.serializer(),
         )
     }
+
+    /** #EXP-2994 (pr-checks.json FIRST): an owner's Run checks first ([first]
+     *  true) / Stop running first; the server's words when it refuses. */
+    suspend fun runFirst(accountId: String, pullRequestId: String, first: Boolean): String? =
+        trpc.mutation(
+            accountId,
+            path = "pullRequests.runFirst",
+            input = RunFirstInput(pullRequestId, first),
+            inputSerializer = RunFirstInput.serializer(),
+            outputSerializer = RunFirstResult.serializer(),
+        ).refused
 
     /** Close without merging. */
     suspend fun close(accountId: String, pullRequestId: String) {

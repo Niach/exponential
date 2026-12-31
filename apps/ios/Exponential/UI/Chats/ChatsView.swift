@@ -628,7 +628,7 @@ struct ChatsView: View {
             case .linkIssue, .publish, .export, .separator:
                 break
             }
-        case .publishDraft, .checks, .mergeNow, .hold, .resume, .closePr, .search:
+        case .publishDraft, .checks, .runFirst, .stopFirst, .mergeNow, .hold, .resume, .closePr, .search:
             break
         }
     }

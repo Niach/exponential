@@ -184,7 +184,8 @@ final class DomainFfiSmokeTests: XCTestCase {
             "ci_run_jobs_caption": { XCTAssertEqual(try ciRunJobsCaption(jobs: [self.job, self.passed]), "1 failed · 1 passed") },
             "ci_run_job_summary": { XCTAssertEqual(try ciRunJobSummary(job: self.job, nowMs: self.jobNowMs), "Failed after 8m 25s on mint") },
             "ci_run_chips": {
-                let chips = try ciRunChips(run: self.ciRun, jobs: [self.job], pullRequest: DcCiPullRequest(number: 213, base: "main"), author: "Mara Lind", nowMs: self.jobNowMs)
+                let chips = try ciRunChips(run: self.ciRun, jobs: [self.job], pullRequest: DcCiPullRequest(number: 213, base: "main"), author: "Mara Lind", first: DcChecksFirst(by: nil), nowMs: self.jobNowMs)
+                XCTAssertEqual(chips.first { $0.id == "first" }?.label, "First")
                 XCTAssertEqual(chips.first { $0.id == "ref" }?.label, "exp/APP-33 → main")
                 XCTAssertEqual(chips.first { $0.id == "runner" }?.label, "mint")
             },
@@ -221,7 +222,7 @@ final class DomainFfiSmokeTests: XCTestCase {
             // #EXP-2453: the run page's reads in one call.
             "ci_run_page": {
                 let page = try ciRunPage(
-                    run: self.ciRun, jobs: [self.passed, self.job], pullRequest: nil, author: "Mara Lind", nowMs: self.jobNowMs,
+                    run: self.ciRun, jobs: [self.passed, self.job], pullRequest: nil, author: "Mara Lind", first: nil, mayFirst: false, nowMs: self.jobNowMs,
                     selected: nil, selectedSteps: [], log: "ok\n##[error]Error: boom\n"
                 )
                 XCTAssertEqual(page.selected, "j1")
@@ -229,7 +230,7 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(page.selectedSummary, "Failed after 8m 25s on mint")
                 XCTAssertEqual(page.failureSummary, DcCiFailureSummary(title: "Failed in test (linux)", message: "Error: boom", file: nil, test: nil, line: nil, exitCode: nil))
             },
-            "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, menu: ["rerunAll"])) },
+            "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun, first: true), DcCiRunActions(primary: .rerunFailed, menu: ["stopFirst", "rerunAll"])) },
             "ci_run_link": {
                 XCTAssertEqual(try ciRunLink(path: "/t/acme/ci/r1?job=j2"), DcCiRunLink(teamSlug: "acme", runId: "r1", jobId: "j2"))
                 XCTAssertNil(try ciRunLink(path: "/t/acme/issues"))

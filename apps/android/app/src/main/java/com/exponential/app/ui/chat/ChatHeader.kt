@@ -325,11 +325,21 @@ fun prCheckTint(tone: PrChecks.Tone): Color = when (tone) {
  * submenu entry — the summary glyph tinted by its tone, `Checks`, the
  * summary value — over [PrChecks.checksList]'s rows (glyph tinted, a running
  * check = THE Spinner, the name, the duration; a pick opens the logs via
- * [onOpen], a row without a url is disabled). Null = no rows (no entry).
+ * [onOpen], a row without a url is disabled), led by who put them first
+ * ([first], #EXP-2994). Null = no rows (no entry).
  */
-fun prChecksMenuItem(checks: List<PrChecks.Check>, nowMs: Long, onOpen: (String) -> Unit): ChatMenuItem? {
+fun prChecksMenuItem(checks: List<PrChecks.Check>, nowMs: Long, first: PrChecks.First? = null, onOpen: (String) -> Unit): ChatMenuItem? {
     val summary = PrChecks.checksSummary(checks) ?: return null
-    val rows = PrChecks.checksList(checks, nowMs).map { row ->
+    val lead = first?.let {
+        ChatMenuItem(
+            label = PrChecks.firstText(it.by),
+            icon = ExpIcons.uiArrowUp,
+            enabled = false,
+            onClick = {},
+            testTag = PrChecks.TEST_ID_CHECKS_FIRST,
+        )
+    }
+    val rows = listOfNotNull(lead) + PrChecks.checksList(checks, nowMs).map { row ->
         ChatMenuItem(
             label = row.name,
             icon = prCheckIcon(row.glyph),

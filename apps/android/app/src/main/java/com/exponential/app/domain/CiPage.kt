@@ -131,6 +131,8 @@ object CiPage {
         val mergeAttempts: Int,
         val mergePosition: Int?,
         val mergeTrainId: String?,
+        /** #EXP-2994: its checks go first; `by` = the user who chose it. */
+        val first: PrChecks.First? = null,
     )
 
     /** #EXP-2214: one merge queue run (`merge_trains`, the synced columns). */
@@ -460,6 +462,7 @@ object CiPage {
         id = id, number = number.toLong(), title = title, repositoryId = repositoryId, rootSessionId = rootSessionId, base = base,
         state = state, mergeState = mergeState, mergeWait = mergeWait, mergeHold = mergeHold, mergeNow = mergeNow,
         mergeAttempts = mergeAttempts.toLong(), mergePosition = mergePosition?.toLong(), mergeTrainId = mergeTrainId,
+        first = first?.let { DcChecksFirst(it.by) },
     )
 
     private fun Train.toDc() = DcCiPageTrain(

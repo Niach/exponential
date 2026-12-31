@@ -3076,6 +3076,60 @@ public func FfiConverterTypeDcCheckInEdit_lower(_ value: DcCheckInEdit) -> RustB
 }
 
 
+/**
+ * #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+ * a user id on the CI page's input, a name on the run page.
+ */
+public struct DcChecksFirst: Equatable, Hashable {
+    public var by: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(by: String?) {
+        self.by = by
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChecksFirst: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChecksFirst: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChecksFirst {
+        return
+            try DcChecksFirst(
+                by: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChecksFirst, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.by, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChecksFirst_lift(_ buf: RustBuffer) throws -> DcChecksFirst {
+    return try FfiConverterTypeDcChecksFirst.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChecksFirst_lower(_ value: DcChecksFirst) -> RustBuffer {
+    return FfiConverterTypeDcChecksFirst.lower(value)
+}
+
+
 public struct DcChildStream: Equatable, Hashable {
     public var phase: DcChildStreamPhase
     public var replayed: Bool
@@ -3980,10 +4034,17 @@ public struct DcCiPagePr: Equatable, Hashable {
     public var mergeAttempts: Int64
     public var mergePosition: Int64?
     public var mergeTrainId: String?
+    /**
+     * #EXP-2994: its checks go first; `by` = the user who chose it.
+     */
+    public var first: DcChecksFirst?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, number: Int64, title: String, repositoryId: String, rootSessionId: String?, base: String, state: String, mergeState: String?, mergeWait: String?, mergeHold: String?, mergeNow: Bool, mergeAttempts: Int64, mergePosition: Int64?, mergeTrainId: String?) {
+    public init(id: String, number: Int64, title: String, repositoryId: String, rootSessionId: String?, base: String, state: String, mergeState: String?, mergeWait: String?, mergeHold: String?, mergeNow: Bool, mergeAttempts: Int64, mergePosition: Int64?, mergeTrainId: String?, 
+        /**
+         * #EXP-2994: its checks go first; `by` = the user who chose it.
+         */first: DcChecksFirst? = nil) {
         self.id = id
         self.number = number
         self.title = title
@@ -3998,6 +4059,7 @@ public struct DcCiPagePr: Equatable, Hashable {
         self.mergeAttempts = mergeAttempts
         self.mergePosition = mergePosition
         self.mergeTrainId = mergeTrainId
+        self.first = first
     }
 
     
@@ -4029,7 +4091,8 @@ public struct FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer {
                 mergeNow: FfiConverterBool.read(from: &buf), 
                 mergeAttempts: FfiConverterInt64.read(from: &buf), 
                 mergePosition: FfiConverterOptionInt64.read(from: &buf), 
-                mergeTrainId: FfiConverterOptionString.read(from: &buf)
+                mergeTrainId: FfiConverterOptionString.read(from: &buf), 
+                first: FfiConverterOptionTypeDcChecksFirst.read(from: &buf)
         )
     }
 
@@ -4048,6 +4111,7 @@ public struct FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.mergeAttempts, into: &buf)
         FfiConverterOptionInt64.write(value.mergePosition, into: &buf)
         FfiConverterOptionString.write(value.mergeTrainId, into: &buf)
+        FfiConverterOptionTypeDcChecksFirst.write(value.first, into: &buf)
     }
 }
 
@@ -5429,7 +5493,9 @@ public func FfiConverterTypeDcCiRunOutcome_lower(_ value: DcCiRunOutcome) -> Rus
  * #EXP-2453: everything ONE draw of the run page reads, from one crossing
  * of the run and its jobs (the page asked ten functions before, each taking
  * the jobs across again). `selected` = the job the page shows (`None` = the
- * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ * default job); `selected_steps` = its steps, `log` = its log as read so far;
+ * `first` / `may_first` (#EXP-2994) = its pull request goes first (`by` = a
+ * name) / the viewer may change that.
  */
 public struct DcCiRunPage: Equatable, Hashable {
     /**
@@ -13766,6 +13832,30 @@ fileprivate struct FfiConverterOptionTypeDcChatSessionsPatch: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDcChecksFirst: FfiConverterRustBuffer {
+    typealias SwiftType = DcChecksFirst?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChecksFirst.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChecksFirst.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDcChildStream: FfiConverterRustBuffer {
     typealias SwiftType = DcChildStream?
 
@@ -16276,6 +16366,17 @@ public func agentWithCheckIn(triggers: [DcAgentTrigger], id: String, tz: String?
 })
 }
 /**
+ * `First · Ann`, the name when known.
+ */
+public func checksFirstText(by: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_checks_first_text(
+        FfiConverterOptionString.lower(by),uniffiCallStatus
+    )
+})
+}
+/**
  * ci-page.json `copy.<path>` (dotted), `""` when absent.
  */
 public func ciPageCopy(path: String)throws  -> String  {
@@ -16444,20 +16545,22 @@ public func ciPageTestId(key: String)throws  -> String  {
 })
 }
 /**
- * `actions`: the primary button, the ⋯ menu.
+ * `actions`: the primary button, the ⋯ menu; `first` (#EXP-2994) = whether
+ * its pull request goes first, for a team owner.
  */
-public func ciRunActions(run: DcCiRun)throws  -> DcCiRunActions  {
+public func ciRunActions(run: DcCiRun, first: Bool?)throws  -> DcCiRunActions  {
     return try  FfiConverterTypeDcCiRunActions_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_actions(
-        FfiConverterTypeDcCiRun_lower(run),uniffiCallStatus
+        FfiConverterTypeDcCiRun_lower(run),
+        FfiConverterOptionBool.lower(first),uniffiCallStatus
     )
 })
 }
 /**
- * `chips`: status · ref → base · sha · #PR · author · duration · runners.
+ * `chips`: status · First · ref → base · sha · #PR · author · duration · runners.
  */
-public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64)throws  -> [DcCiRunChip]  {
+public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, first: DcChecksFirst?, nowMs: Int64)throws  -> [DcCiRunChip]  {
     return try  FfiConverterSequenceTypeDcCiRunChip.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_chips(
@@ -16465,6 +16568,7 @@ public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullReque
         FfiConverterSequenceTypeDcCiJob.lower(jobs),
         FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
         FfiConverterOptionString.lower(author),
+        FfiConverterOptionTypeDcChecksFirst.lower(first),
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 })
@@ -16625,7 +16729,7 @@ public func ciRunLogView(text: String)throws  -> DcCiLogView  {
 /**
  * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
  */
-public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
+public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, first: DcChecksFirst?, mayFirst: Bool, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
     return try  FfiConverterTypeDcCiRunPage_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_page(
@@ -16633,6 +16737,8 @@ public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullReques
         FfiConverterSequenceTypeDcCiJob.lower(jobs),
         FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
         FfiConverterOptionString.lower(author),
+        FfiConverterOptionTypeDcChecksFirst.lower(first),
+        FfiConverterBool.lower(mayFirst),
         FfiConverterInt64.lower(nowMs),
         FfiConverterOptionString.lower(selected),
         FfiConverterSequenceTypeDcCiStep.lower(selectedSteps),
@@ -17636,6 +17742,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_agent_with_check_in() != 46596) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_domain_ffi_checksum_func_checks_first_text() != 53131) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_domain_ffi_checksum_func_ci_page_copy() != 61651) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17678,10 +17787,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_page_test_id() != 25325) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_actions() != 59104) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_actions() != 51099) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_chips() != 11425) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_chips() != 55921) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_copy() != 810) {
@@ -17723,7 +17832,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_log_view() != 46990) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 15747) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 18418) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_status() != 65163) {

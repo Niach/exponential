@@ -324,6 +324,7 @@ struct ChatScreen: View {
                         entries: chatMenuEntries,
                         checksSummary: rows.flatMap { PrChecks.checksSummary($0.guideChecks) },
                         checkRows: rows.map { PrChecks.checksList($0.guideChecks, now: Date()) } ?? [],
+                        checksFirst: rows?.guideFirst,
                         startOnChecks: chatMenuChecks
                     ) { entry in
                         pendingChatPick = entry
@@ -1074,6 +1075,8 @@ struct ChatScreen: View {
         return own + prMenuEntries.map { entry -> ChatMenuSheet.Entry in
             switch entry {
             case .checks: .checks
+            case .runFirst: .runFirst
+            case .stopFirst: .stopFirst
             case .mergeNow: .mergeNow
             case .hold: .hold
             case .resume: .resume
@@ -1127,6 +1130,10 @@ struct ChatScreen: View {
         case .checks:
             // The sheet pushes its own Checks page.
             break
+        case .runFirst, .stopFirst:
+            if let guide = rows.guidePullRequest {
+                mergeTrainActions.runFirst(pullRequestId: guide.id, first: pick == .runFirst)
+            }
         case .mergeNow: askMergeNow()
         case .hold: holdGuide(true)
         case .resume: holdGuide(false)
@@ -1181,7 +1188,9 @@ struct ChatScreen: View {
             member: canEdit,
             owner: isOwner,
             checks: rows?.guideChecks.count ?? 0,
-            mergeState: pullRequest?.mergeState
+            mergeState: pullRequest?.mergeState,
+            first: rows?.guideFirst != nil,
+            waiting: rows?.guideWaiting ?? false
         )
     }
 

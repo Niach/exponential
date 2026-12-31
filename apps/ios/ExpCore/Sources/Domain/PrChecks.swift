@@ -15,11 +15,29 @@ public enum PrChecks {
         public static let summaryFailing = "{count} failing"
         public static let summaryRunning = "{count} running"
         public static let summaryPassed = "{count} passed"
+        public static let first = "First"
+        public static let firstBy = "First · {name}"
     }
 
     public enum TestIds {
         public static let checksMenu = "pr-checks-menu"
         public static let checkRow = "pr-check-row"
+        public static let first = "pr-checks-first"
+    }
+
+    /// #EXP-2994 (FIRST): the PR's checks go first; `by` = the name (on the
+    /// CI page's rows the user id) of who chose it.
+    public struct First: Equatable, Sendable {
+        public let by: String?
+
+        public init(by: String?) { self.by = by }
+    }
+
+    /// `First · Ann`, the name when known: the Checks submenu's leading line,
+    /// the run page's chip, a waiting run's list meta.
+    public static func firstText(_ by: String?) -> String {
+        guard let by, !by.isEmpty else { return Copy.first }
+        return Copy.firstBy.replacingOccurrences(of: "{name}", with: by)
     }
 
     // MARK: - Rows

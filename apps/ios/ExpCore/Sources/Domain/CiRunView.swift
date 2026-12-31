@@ -43,11 +43,17 @@ public enum CiRunView {
         /// kind (a Badge first in the strip), a merge queue run's batch title
         /// and What happened to each of its PRs. nil = none drawn.
         public let context: CiPage.RunContext?
+        /// #EXP-2994: its pull request goes first, and who chose it.
+        public let first: PrChecks.First?
+        /// The viewer owns the team and the pull request's checks are not done.
+        public let mayFirst: Bool
 
         public init(
             run: CiRun.Run, repository: String?, pullRequest: CiRun.PullRequest?, author: String?, jobs: [CiRun.Job],
-            context: CiPage.RunContext? = nil
+            context: CiPage.RunContext? = nil, first: PrChecks.First? = nil, mayFirst: Bool = false
         ) {
+            self.first = first
+            self.mayFirst = mayFirst
             self.context = context
             self.run = run
             self.repository = repository
@@ -245,8 +251,8 @@ public enum CiRunView {
         // and log ride along).
         func steps(of id: String?) -> [CiRun.Step] { id.flatMap { id in model.jobs.first { $0.id == id }?.steps } ?? [] }
         let page = CiRun.page(
-            run: run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, now: now,
-            selected: requested, steps: steps(of: requested), log: log
+            run: run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, first: model.first,
+            mayFirst: model.mayFirst, now: now, selected: requested, steps: steps(of: requested), log: log
         )
         let selected = page.selected
         if phone, jobOpen, let selected {
@@ -303,10 +309,13 @@ public enum CiRunView {
         // #EXP-2665 (Danny: "Remove it"): no Fix; nothing on CI asks the viewer to act.
         if !actions.menu.isEmpty {
             let items: [CardJSON] = actions.menu.map { item in
-                .object([
-                    "label": .string(item == .rerunAll ? CiRun.Copy.rerunAll : CiRun.Copy.openExternal),
-                    "value": .string(item.rawValue),
-                ])
+                let label = switch item {
+                case .runFirst: CiRun.Copy.runFirst
+                case .stopFirst: CiRun.Copy.stopFirst
+                case .rerunAll: CiRun.Copy.rerunAll
+                case .openExternal: CiRun.Copy.openExternal
+                }
+                return .object(["label": .string(label), "value": .string(item.rawValue)])
             }
             buttons.append(node(
                 ids.more, "Menu",

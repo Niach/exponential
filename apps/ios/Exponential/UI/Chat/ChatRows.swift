@@ -157,6 +157,11 @@ struct ChatRows: Sendable {
     /// #EXP-2512 (pr-checks.json `prHeld`): the Guide PR's wait on a runner
     /// that declined its job, off the synced CI runs + jobs (nil = none).
     var guideHeld: PrChecks.Held?
+    /// #EXP-2994 (pr-checks.json FIRST): who put the live Guide PR's checks
+    /// first (nil = they go in turn), and whether a run of our own CI of it
+    /// is still pending.
+    var guideFirst: PrChecks.First?
+    var guideWaiting = false
     /// results-tab.json: the tree's session-authored card rows
     /// (`SessionQueries.resultCardMessages`), however old: the Results tab
     /// and its count fold THESE, never the loaded window (#EXP-1380).
@@ -637,6 +642,13 @@ struct ChatRows: Sendable {
         let guideHeld = try SessionTree.guidePullRequest(pullRequests).flatMap { guide in
             try held(db: db, pullRequest: guide)
         }
+        let live = SessionTree.guidePullRequest(pullRequests).flatMap { $0.isOpen || $0.state == "draft" ? $0 : nil }
+        let guideFirst = try live.flatMap { try checksFirst(db: db, pullRequest: $0) }
+        let guideWaiting = try live.map { guide in
+            try !CiRunEntity
+                .filter(Column("pull_request_id") == guide.id && Column("state") == "pending" && Column("provider") == "exponential")
+                .isEmpty(db)
+        } ?? false
         return ChatRows(
             root: root,
             sessions: sessions,
@@ -663,6 +675,8 @@ struct ChatRows: Sendable {
             namedCards: namedCards,
             guideChecks: guideChecks,
             guideHeld: guideHeld,
+            guideFirst: guideFirst,
+            guideWaiting: guideWaiting,
             resultCards: try SessionQueries.resultCardMessages(db: db, rootId: root.id),
             messagesMore: page.more,
             messageLimit: messageLimit,
@@ -670,6 +684,13 @@ struct ChatRows: Sendable {
             stackIssues: stackIssues,
             xrefAgents: xrefAgents
         ).indexed()
+    }
+
+    /// #EXP-2994: who put the PR's checks first, by name (nil = in turn).
+    static func checksFirst(db: Database, pullRequest: PullRequestEntity) throws -> PrChecks.First? {
+        guard pullRequest.checksFirstAt != nil else { return nil }
+        let name = try pullRequest.checksFirstBy.flatMap { try UserEntity.fetchOne(db, key: $0) }?.name
+        return PrChecks.First(by: name)
     }
 
     /// #EXP-2512: the PR's runner hold (`PrChecks.prHeld`) over its own runs
@@ -747,6 +768,12 @@ struct ChatRows: Sendable {
                 WHERE "j"."status" = 'queued' AND "j"."held_reason" IS NOT NULL
                     AND ("r"."pull_request_id" IN (SELECT "id" FROM "pull_requests" WHERE "root_session_id" = ?1)
                         OR "r"."merge_train_id" IN (SELECT "merge_train_id" FROM "pull_requests" WHERE "root_session_id" = ?1))
+                """, arguments: [id]) ?? "",
+            // #EXP-2994: the chat PRs' own CI runs still pending.
+            try String.fetchOne(db, sql: """
+                SELECT ifnull(group_concat("id", ','), '') FROM "ci_runs"
+                WHERE "state" = 'pending' AND "provider" = 'exponential'
+                    AND "pull_request_id" IN (SELECT "id" FROM "pull_requests" WHERE "root_session_id" = ?1)
                 """, arguments: [id]) ?? "",
             try digest(db, table: "devices", where: "\"device_id\" = ?1", root.deviceId),
         ]

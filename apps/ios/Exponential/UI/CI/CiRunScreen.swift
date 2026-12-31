@@ -40,6 +40,10 @@ struct CiRunScreen: View {
         /// #EXP-2214 (ci-page.json `runContext`): its kind, a merge queue
         /// run's batch and What happened.
         var context: CiPage.RunContext?
+        /// #EXP-2994: its pull request goes first, and who chose it; an owner
+        /// may change that while the checks are not done.
+        var first: PrChecks.First?
+        var mayFirst = false
     }
 
     @State private var rows = Rows()
@@ -67,7 +71,7 @@ struct CiRunScreen: View {
         rows.run.map {
             CiRunView.Model(
                 run: $0.run, repository: repository, pullRequest: rows.pullRequest, author: rows.author, jobs: jobs,
-                context: rows.context
+                context: rows.context, first: rows.first, mayFirst: rows.mayFirst
             )
         }
     }
@@ -157,6 +161,7 @@ struct CiRunScreen: View {
             onRerun: { rerun(failedOnly: true) },
             onRerunAll: { rerun(failedOnly: false) },
             onCancel: cancel,
+            onFirst: runFirst,
             onOpenExternal: {
                 if let url = rows.run?.externalUrl.flatMap(URL.init(string:)) { openURL(url) }
             },
@@ -176,6 +181,7 @@ struct CiRunScreen: View {
             return
         }
         let id = runId
+        let userId = deps.auth.userId(forAccountId: accountId)
         let values = ValueObservation.tracking { db -> Rows in
             let run = try CiRunEntity.fetchOne(db, key: id)
             let jobs = try CiJobEntity.filter(Column("run_id") == id).order(Column("position")).fetchAll(db)
@@ -186,8 +192,15 @@ struct CiRunScreen: View {
                     labels[device.id] = device.label.isEmpty ? device.deviceId : device.label
                 }
             }
-            let pullRequest = try run?.pullRequestId.flatMap { try PullRequestEntity.fetchOne(db, key: $0) }
-                .map { CiRun.PullRequest(number: $0.number, base: $0.base) }
+            let pull = try run?.pullRequestId.flatMap { try PullRequestEntity.fetchOne(db, key: $0) }
+            let pullRequest = pull.map { CiRun.PullRequest(number: $0.number, base: $0.base) }
+            // #EXP-2994: only our own runners' order can be changed.
+            let live = pull.flatMap { run?.provider == "exponential" && ($0.isOpen || $0.state == "draft") ? $0 : nil }
+            let first = try live.flatMap { try ChatRows.checksFirst(db: db, pullRequest: $0) }
+            let owner = try run.flatMap { run in
+                try TeamMemberEntity.filter(Column("team_id") == run.teamId && Column("user_id") == userId).fetchOne(db)
+            }?.role == "owner"
+            let mayFirst = owner && live != nil && (first != nil || run?.state == "pending")
             let author = try run?.createdByUserId.flatMap { try UserEntity.fetchOne(db, key: $0) }?.name
             // A merge queue run reads its train, the train's history and the
             // repository's PRs; any run its kind (the repository's branch).
@@ -205,7 +218,7 @@ struct CiRunScreen: View {
                 )
                 return CiPage.runContext(run.pageRun, input)
             }
-            return Rows(run: run, jobs: jobs, labels: labels, pullRequest: pullRequest, author: author, context: context)
+            return Rows(run: run, jobs: jobs, labels: labels, pullRequest: pullRequest, author: author, context: context, first: first, mayFirst: mayFirst)
         }
         do {
             for try await next in values.values(in: pool) {
@@ -284,6 +297,12 @@ struct CiRunScreen: View {
         }
     }
 
+    /// #EXP-2994: Run checks first | Stop running first.
+    private func runFirst(_ first: Bool) {
+        guard let pullRequestId = rows.run?.pullRequestId else { return }
+        MergeTrainActions(deps: deps, accountId: accountId, toaster: toaster).runFirst(pullRequestId: pullRequestId, first: first)
+    }
+
     private func cancel() {
         guard busy == nil else { return }
         busy = .cancel
@@ -342,6 +361,8 @@ struct CiRunPage: View {
     var onRerun: () -> Void = {}
     var onRerunAll: () -> Void = {}
     var onCancel: () -> Void = {}
+    /// #EXP-2994: its pull request goes first, or stops that.
+    var onFirst: (Bool) -> Void = { _ in }
     var onOpenExternal: () -> Void = {}
     /// #EXP-2214: a What happened row opens its pull request.
     var onOpenPr: (String) -> Void = { _ in }
@@ -374,6 +395,8 @@ struct CiRunPage: View {
                 case CiRunView.Events.menu:
                     guard case let .string(value)? = payload?["value"] else { return }
                     switch CiRun.Actions.MenuItem(rawValue: value) {
+                    case .runFirst?: onFirst(true)
+                    case .stopFirst?: onFirst(false)
                     case .rerunAll?: onRerunAll()
                     case .openExternal?: onOpenExternal()
                     case nil: break

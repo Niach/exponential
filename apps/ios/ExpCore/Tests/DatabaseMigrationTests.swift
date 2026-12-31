@@ -156,7 +156,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app", "v135_device_signed_out"]
+             "v134_notification_app", "v135_device_signed_out",
+             "v136_pull_request_checks_first"]
         )
     }
 
@@ -234,7 +235,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app", "v135_device_signed_out"]
+             "v134_notification_app", "v135_device_signed_out",
+             "v136_pull_request_checks_first"]
         )
     }
 
@@ -784,7 +786,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app", "v135_device_signed_out"]
+             "v134_notification_app", "v135_device_signed_out",
+             "v136_pull_request_checks_first"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -910,7 +913,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app", "v135_device_signed_out"]
+             "v134_notification_app", "v135_device_signed_out",
+             "v136_pull_request_checks_first"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4471,6 +4475,32 @@ final class DatabaseMigrationTests: XCTestCase {
         try pool.write { db in try wire.insert(db) }
         let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
         XCTAssertEqual(stored.runnerTeamIds, ["t1", "t2"])
+    }
+
+    // #EXP-2994: v136 adds `pull_requests.checks_first_at` / `checks_first_by`,
+    // resetting ONLY the pull_requests cursor.
+    func testPullRequestChecksFirstAdded() throws {
+        let pool = try makePool("exp2994-checks-first")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v135_device_signed_out")
+        try pool.write { db in
+            for shape in ["devices", "pull_requests"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "pull_requests").contains("checks_first_at"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v136_pull_request_checks_first"))
+        XCTAssertTrue(try columnNames(pool, "pull_requests").isSuperset(of: ["checks_first_at", "checks_first_by"]))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["pull_requests"])
+        }
     }
 
     // #EXP-2873: v135 adds `devices.signed_out`, resetting ONLY the
