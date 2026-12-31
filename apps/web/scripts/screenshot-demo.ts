@@ -96,14 +96,10 @@ function demoUiModel(id: string, name: string, version: string, bytes: number, r
 }
 
 /** #EXP-2302 (device-models.json PRIVATE UI MODELS): the demo desktop's own
- *  imported model (`models_private`), its genUI pick. */
+ *  imported model (`models_private`), so Settings › Models offers it. */
 export const DEMO_DEVICE_MODELS_PRIVATE = {
-  items: [demoUiModel(`r6-4b`, `Express 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`, true)],
+  items: [demoUiModel(`qwen3.5-4b`, `Qwen3.5 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`, true)],
 }
-
-/** #EXP-2302: the demo desktop's genUI pick (genui-model.json), the stub
- *  re-stamps it with the rest of its launch defaults. */
-export const DEMO_DEVICE_GENUI_MODEL = `local:r6-4b`
 
 /** #EXP-2746 (phone-runner.json): the demo user's phone running sessions
  *  on its on-device model: one model downloaded and active, the other not
@@ -151,8 +147,8 @@ export const DEMO_PEER_DEVICES = [
     },
     modelsPrivate: {
       items: [
-        demoUiModel(`r6-2b`, `Express 2B`, `r6`, 1_310_000_000, 3072, `9f2c${`0`.repeat(60)}`, true),
-        demoUiModel(`r6-4b`, `Express 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`),
+        demoUiModel(`qwen3.5-2b`, `Qwen3.5 2B`, `r6`, 1_310_000_000, 3072, `9f2c${`0`.repeat(60)}`, true),
+        demoUiModel(`qwen3.5-4b`, `Qwen3.5 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`),
       ],
     },
   },

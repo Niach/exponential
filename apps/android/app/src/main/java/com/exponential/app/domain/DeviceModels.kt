@@ -260,11 +260,13 @@ object DeviceModels {
         var progress: Progress? = null
         var alert: RowAlert? = null
         val menu = mutableListOf<MenuItem>()
-        val active = item.active == true
+        // #AOS-4: what a `ui` model is used for is picked in Settings › Models.
+        val ui = kind.kind == "ui"
+        val active = item.active == true && !ui
         when (item.state) {
             "installed" -> {
                 badge = if (active) Badge(Copy.BADGES.getValue("active"), "default") else Badge(Copy.BADGES.getValue("installed"), "secondary")
-                if (act && !kind.managed && !active) menu += action("activate")
+                if (act && !kind.managed && !ui && !active) menu += action("activate")
                 if (ctx.local) menu += action("reveal")
                 if (act && !kind.managed) menu += action("remove")
             }
