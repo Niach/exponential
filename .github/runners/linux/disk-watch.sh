@@ -9,12 +9,12 @@
 #     DISK_WATCH_CARE_GB (150) is left, or
 #   - goes below DISK_WATCH_FLOOR_GB (40), and again for every 5 GB it loses below it,
 # at most once in DISK_WATCH_AGAIN_S (60). A reaction
-#   1. logs who wrote the most since the start of the window: the session, CI job,
+#   1. runs `disk-keeper.sh --urgent` (what ended CI jobs left, then whole idle build
+#      targets, oldest first), then starts the keeper's normal run;
+#   2. meanwhile logs who wrote the most since the start of the window: the session, CI job,
 #      container or service (its cgroup's written bytes, so ended processes and root's
 #      containers count too), its busiest process and the folders it writes to.
-#      Names and folders only, never a command line: those can hold secrets;
-#   2. runs `disk-keeper.sh --urgent` (what ended CI jobs left, then whole idle build
-#      targets, oldest first), then starts the keeper's normal run.
+#      Names and folders only, never a command line: those can hold secrets.
 # It never stops anything: a CI job that fills the disk is stopped by its runner
 # (apps/desktop/crates/ci-runner/src/disk.rs); a session is never stopped.
 #
@@ -55,38 +55,77 @@ free_kb() {
   if [ -n "${DISK_WATCH_FREE_CMD:-}" ]; then $DISK_WATCH_FREE_CMD; else df -Pk "$HOME" | awk 'NR == 2 { print $4 }'; fi
 }
 
-# "<cgroup dir>\t<written KB>" for every cgroup with an io.stat. A write shows once
-# per device it passes (LVM, then the disk): the largest line is the amount.
+# "<cgroup dir>\t<written KB>\t<S|P>" for every cgroup. S, with an io.stat: a write shows once
+# per device it passes (LVM, then the disk), the largest line is the amount. P, a
+# session's or CI step's scope mostly has none (systemd turns the io controller on
+# only where a unit asks for it): there its processes' own counts, each with its
+# ended children's. (A scope a session starts itself with systemd-run and waits
+# for counts in both.) Time limits: a read in /proc can wait for a stuck process.
+# A read that ran into its limit = no sample (1): half of one would blame whoever it
+# left out before.
 written() {
-  find "$CGROUPS" -name io.stat -type f -print0 2>/dev/null | xargs -0 -r grep -sH wbytes= 2>/dev/null | awk '
+  local io procs stat
+  io="$(timeout 3 grep -sH '^write_bytes' "$PROC"/[0-9]*/io 2>/dev/null)"
+  [ $? -ne 124 ] || return 1
+  procs="$(find "$CGROUPS" -name cgroup.procs -type f 2>/dev/null | while IFS= read -r f; do
+    [ -e "${f%/*}/io.stat" ] || printf '%s\0' "$f"
+  done | timeout 3 xargs -0 -r grep -sH . 2>/dev/null)"
+  [ $? -ne 124 ] || return 1
+  stat="$(find "$CGROUPS" -name io.stat -type f -print0 2>/dev/null | timeout 3 xargs -0 -r grep -sH wbytes= 2>/dev/null)"
+  [ $? -ne 124 ] || return 1
+  printf '%s\n' "$io" "$procs" | awk '
+    match($0, /\/[0-9]+\/io:write_bytes: /) { pid = substr($0, RSTART + 1); sub(/\/.*/, "", pid); kb[pid] = $NF / 1024; next }
+    { i = index($0, "/cgroup.procs:"); if (i) { d = substr($0, 1, i - 1); w[d] += kb[substr($0, i + 14)] } }
+    END { for (d in w) printf "%s\t%d\tP\n", d, w[d] }'
+  printf '%s\n' "$stat" | awk '
     { i = index($0, "/io.stat:"); dir = substr($0, 1, i - 1)
-      if (match($0, /wbytes=[0-9]+/)) { v = substr($0, RSTART + 7, RLENGTH - 7) / 1024; if (v > w[dir]) w[dir] = v } }
-    END { for (d in w) printf "%s\t%d\n", d, w[d] }'
+      if (i && match($0, /wbytes=[0-9]+/)) { v = substr($0, RSTART + 7, RLENGTH - 7) / 1024; if (v > w[dir]) w[dir] = v } }
+    END { for (d in w) printf "%s\t%d\tS\n", d, w[d] }'
 }
-# The three cgroups that wrote the most between two samples, "<KB>\t<dir>"; a
-# parent holds its children's sum, so only the innermost ones count. A cgroup
-# newer than the first sample counts from 0.
+# The three cgroups that wrote the most from the first sample to the later ones,
+# "<KB>\t<dir>\t<rest?>". A cgroup newer than the first sample counts from 0, one
+# that ended since by the last sample that saw it. The kernel's count of a parent
+# holds its children's: it is named only for what they don't explain ("rest": a
+# process that ended took its P count along).
 top_writers() {
+  local first="$1"
+  shift
+  [ -n "$first" ] || return 0
   awk -F'\t' '
     NR == FNR { old[$1] = $2; next }
-    { new[$1] = $2 }
+    $1 != "" { if ($2 >= new[$1]) new[$1] = $2; kind[$1] = $3; len[$1] = length($1); if (len[$1] > longest) longest = len[$1] }
     END {
-      for (d in new) { p = d; while (match(p, /\/[^\/]*$/)) { p = substr(p, 1, RSTART - 1); if (p == "") break; inner[p] = 1 } }
-      for (d in new) if (!(d in inner)) { v = new[d] - old[d]; if (v >= 102400) printf "%d\t%s\n", v, d }
-    }' <(printf '%s\n' "$1") <(printf '%s\n' "$2") | sort -rn | head -n 3
+      # The longest paths first: a child before its parent.
+      for (l = longest; l > 0; l--) for (d in new) if (len[d] == l) {
+        v = new[d] - old[d]; if (v < 0) v = 0
+        if (kind[d] == "S") { own = v - below[d]; all = v > below[d] ? v : below[d] } else { own = v; all = v + below[d] }
+        if (own >= 102400) printf "%d\t%s\t%s\n", own, d, (kind[d] == "S" && below[d] > 0) ? "rest" : "-"
+        p = d
+        while (match(p, /\/[^\/]*$/)) { p = substr(p, 1, RSTART - 1); if (p in new) { below[p] += all; break } }
+      }
+    }' <(printf '%s\n' "$first") <(printf '%s\n' "$@") | sort -rn | head -n 3
+}
+# The CI job of each step's scope, asked while it runs.
+declare -A JOB_OF=()
+job_of() {
+  local pid job
+  for pid in $(head -n 5 "$1/cgroup.procs" 2>/dev/null); do
+    job="$(timeout 1 cat "$PROC/$pid/environ" 2>/dev/null | tr '\0' '\n' | grep -aoE '^EXP_CI_JOB=[0-9a-f-]{36}$' | head -n 1)"
+    [ -n "$job" ] && { printf '%s' "${job#*=}"; return; }
+  done
+}
+remember_jobs() {
+  local dir
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && [ -z "${JOB_OF[$dir]:-}" ] && JOB_OF[$dir]="$(job_of "$dir")"
+  done < <(printf '%s\n' "$1" | sed -n 's#^\(.*/run-ci-[^/\t]*\)\t.*#\1#p')
 }
 # Who a cgroup is, in words.
 who() {
-  local dir="$1" n="${1##*/}" pid job
+  local dir="$1" n="${1##*/}"
   case "$n" in
     run-exp-*) n="${n#run-exp-}"; printf 'session %s' "${n:0:36}" ;;
-    run-ci-*)
-      job=""
-      for pid in $(head -n 5 "$dir/cgroup.procs" 2>/dev/null); do
-        job="$(tr '\0' '\n' 2>/dev/null < "$PROC/$pid/environ" | sed -n 's/^EXP_CI_JOB=//p' | head -n 1)"
-        [ -n "$job" ] && break
-      done
-      printf 'CI job %s' "${job:-($n)}" ;;
+    run-ci-*) printf 'CI job %s' "${JOB_OF[$dir]:-($n)}" ;;
     docker-*.scope)
       n="${n#docker-}"; n="${n%.scope}"
       printf 'container %s' "$(timeout 3 docker inspect -f '{{.Name}}' "$n" 2>/dev/null | sed 's#^/##' | grep . || echo "${n:0:12}")" ;;
@@ -112,40 +151,50 @@ where() {
   dirs="$(printf '%s' "$dirs" | sort | uniq -c | sort -rn | head -n 3 | sed 's/^ *[0-9]* //' | paste -sd ' ')"
   [ -n "$dirs" ] && printf ', writing in %s' "$dirs"
 }
-# One line per top writer between two samples.
+# One line per top writer, from the first sample to the later ones.
 report() {
-  local kb dir any=""
-  while IFS=$'\t' read -r kb dir; do
+  local kb dir rest any=""
+  while IFS=$'\t' read -r kb dir rest; do
     [ -n "$dir" ] || continue
     any=1
+    if [ "$rest" = rest ]; then
+      printf '%s by something in %s that ended or hides\n' "$(human "$kb")" "${dir##*/}"
+      continue
+    fi
     printf '%s by %s: %s\n' "$(human "$kb")" "$(who "$dir")" "$(where "$dir")"
-  done < <(top_writers "$1" "$2")
+  done < <(top_writers "$@")
   # The kernel writes a file's bytes out up to half a minute after the program did.
   [ -n "$any" ] || echo "no single writer yet (nobody wrote 100 MB out to the disk)"
 }
 
 if [ "${1:-}" = --who ]; then
-  a="$(written)"; sleep 10; report "$a" "$(written)"
+  a="$(written)"; sleep 10; b="$(written)"; remember_jobs "$b"; report "$a" "$b"
   exit 0
 fi
 
 mkdir -p "$LOG_DIR"
 stamps=(); frees=(); writes=()
 last=-1; last_free=0; below=""; looks=0
+seen="" # the last whole sample
 react() {
   local why="$1" lines line
   log "$why"
-  lines="$(report "${writes[0]}" "${writes[-1]}")"
+  # At once: finding the writer must not hold up the clean-up.
+  bash "$KEEPER" --urgent </dev/null >/dev/null 2>&1 &
+  local keeper=$!
+  lines="$(report "${writes[@]}")"
   while IFS= read -r line; do log "written in the last $((stamps[-1] - stamps[0])) s: $line"; done <<<"$lines"
   timeout 3 notify-send -u critical "Disk space is running out" "$why. $(head -n 1 <<<"$lines")" >/dev/null 2>&1 || true
-  bash "$KEEPER" --urgent </dev/null >/dev/null 2>&1
+  wait "$keeper"
   $START_CMD >/dev/null 2>&1
   log "$(human "$(free_kb)") free after the quick clean-up"
 }
 while :; do
   now=$SECONDS; free="$(free_kb)"
   if [ -n "$free" ]; then
-    stamps+=("$now"); frees+=("$free"); writes+=("$(written)")
+    stamps+=("$now"); frees+=("$free"); w="$(written)" && seen="$w"
+    writes+=("$seen")
+    remember_jobs "${writes[-1]}"
     while [ "${#stamps[@]}" -gt 2 ] && [ $((now - stamps[0])) -gt "$WINDOW" ]; do
       stamps=("${stamps[@]:1}"); frees=("${frees[@]:1}"); writes=("${writes[@]:1}")
     done
