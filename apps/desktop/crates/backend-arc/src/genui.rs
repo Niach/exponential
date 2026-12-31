@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(result["isError"], true);
         assert_eq!(
             result["content"][0]["text"],
-            "genUI model unavailable: Qwen3.5 4B: not downloaded; Claude Haiku: no signed-in Claude login on this device"
+            "genUI model unavailable: Qwen3.5 4B: no adapter for it on this device; Claude Haiku: no signed-in Claude login on this device"
         );
     }
 
