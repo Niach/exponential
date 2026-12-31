@@ -248,6 +248,7 @@ fn handshake() -> Handshake {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                pictures: false,
             }
             .encode(),
             &mut buf,
@@ -262,6 +263,7 @@ fn handshake() -> Handshake {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                pictures: false,
             }
             .encode(),
             &mut buf,
@@ -299,6 +301,7 @@ fn handshake() -> Handshake {
         cert: None,
         waits_for: WaitsFor::Turn(7),
         sealed_screens: false,
+        pictures: false,
     }
     .encode();
     let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
@@ -310,6 +313,7 @@ fn handshake() -> Handshake {
         cert: None,
         waits_for: WaitsFor::Nothing,
         sealed_screens: false,
+        pictures: false,
     }
     .encode();
     // One more key than a decoder knows: `5: "a"`.
@@ -335,6 +339,7 @@ fn handshake() -> Handshake {
             cert: None,
             waits_for: WaitsFor::Unsaid,
             sealed_screens: true,
+            pictures: false,
         }
         .encode())
     };
@@ -343,6 +348,20 @@ fn handshake() -> Handshake {
         "msg2_payload": ability(ep_pk), "msg2": h(&msg2_31),
         "msg3_payload": ability(arc_pk), "msg3": h(&msg3_31),
         "handshake_hash": h(b31.handshake_hash),
+    });
+
+    // Amendments 34: the ARC paints pictures, said in msg3 only.
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (r, _) = Responder::respond_sealing_screens_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+    let (msg3_34, _) = i.pictures().read_msg2(&msg2_31, |_| true).unwrap();
+    let b34 = r.read_msg3(&msg3_34, |_| true).unwrap();
+    assert!(b34.peer.sealed_screens && b34.peer.pictures);
+    assert_eq!(b34.transport.recv.key(), k1);
+    let pictures = json!({
+        "description": "Amendments 34 (#ARC-134): the handshake of `sealed_screens` with an ARC that paints pictures: key 4 of msg3 also has bit 1. Bit 1 implies bit 0. msg2 is that of `sealed_screens`.",
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: true, pictures: true }.encode()),
+        "msg3": h(&msg3_34),
+        "handshake_hash": h(b34.handshake_hash),
     });
 
     let json = json!({
@@ -360,9 +379,9 @@ fn handshake() -> Handshake {
             "ephemeral_sk": h(ep_e),
         },
         "msg1": h(&msg1),
-        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
+        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, pictures: false }.encode()),
         "msg2": h(&msg2),
-        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, pictures: false }.encode()),
         "msg3": h(&msg3),
         "msg3_variants": {
             "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 5) is ignored. k1 and k2 stay the same.",
@@ -371,6 +390,7 @@ fn handshake() -> Handshake {
             "waits_for_and_unknown_key": msg3_with(&later, WaitsFor::Turn(7)),
         },
         "sealed_screens": sealed_screens,
+        "pictures": pictures,
         "handshake_hash": h(a.handshake_hash),
         "k1": h(k1),
         "k2": h(k2),
@@ -598,6 +618,17 @@ fn cbor() -> Value {
             json!({"t": "display.close", "surface": 4_000_000_001u32}),
             Sealed::Command(Command::DisplayClose { surface: 4_000_000_001 }),
         ),
+        // Amendments 34 (#ARC-134): pictures.
+        sealed(
+            "pic.get",
+            json!({"t": "pic.get", "id": 4_022_250_974u32, "off": 960, "n": 8}),
+            Sealed::Command(Command::PicGet { id: 0xefbe_adde, off: 960, n: 8 }),
+        ),
+        sealed(
+            "pic.bad",
+            json!({"t": "pic.bad", "id": 4_022_250_974u32}),
+            Sealed::Command(Command::PicBad { id: 0xefbe_adde }),
+        ),
     ];
     let events = vec![
         sealed(
@@ -784,6 +815,22 @@ fn cbor() -> Value {
                 el: 0,
                 ok: false,
             }),
+        ),
+        // Amendments 34.
+        sealed(
+            "pic.part",
+            json!({"t": "pic.part", "id": 4_022_250_974u32, "size": 964, "off": 960, "d": "01020304"}),
+            Sealed::Event(Event::PicPart {
+                id: 0xefbe_adde,
+                size: 964,
+                off: 960,
+                d: vec![1, 2, 3, 4],
+            }),
+        ),
+        sealed(
+            "pic.none",
+            json!({"t": "pic.none", "id": 4_022_250_974u32}),
+            Sealed::Event(Event::PicNone { id: 0xefbe_adde }),
         ),
     ];
     let audio = vec![
@@ -1312,10 +1359,15 @@ fn cbor() -> Value {
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
         assert_eq!(HandshakePayload::decode(&b).unwrap(), p);
-        with_key_3(
+        let mut v = with_key_3(
             json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "sealed_screens": p.sealed_screens, "payload": h(b) }),
             p.waits_for,
-        )
+        );
+        // Amendments 34: there exactly when bit 1 is.
+        if p.pictures {
+            v["pictures"] = json!(true);
+        }
+        v
     };
     let payloads = vec![
         payload(
@@ -1325,6 +1377,7 @@ fn cbor() -> Value {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                pictures: false,
             },
         ),
         payload(
@@ -1334,6 +1387,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                pictures: false,
             },
         ),
         payload(
@@ -1343,6 +1397,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Turn(300),
                 sealed_screens: false,
+                pictures: false,
             },
         ),
         payload(
@@ -1352,6 +1407,17 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: true,
+                pictures: false,
+            },
+        ),
+        payload(
+            "pictures",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                pictures: true,
             },
         ),
         payload(
@@ -1361,6 +1427,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Nothing,
                 sealed_screens: false,
+                pictures: false,
             },
         ),
     ];

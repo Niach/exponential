@@ -44,6 +44,12 @@
     }
   },
   "pattern": "Noise_XX_25519_ChaChaPoly_BLAKE2b",
+  "pictures": {
+    "description": "Amendments 34 (#ARC-134): the handshake of `sealed_screens` with an ARC that paints pictures: key 4 of msg3 also has bit 1. Bit 1 implies bit 0. msg2 is that of `sealed_screens`.",
+    "handshake_hash": "26daa6c26ddc2e57463269488c00397f9314ab5b42d9b208684062a4e5a132e89e3e9a205ed9969a955378d755f2c7f75dcd58240c2a0b8a5bc6a181e6652239",
+    "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a92233554466efbe8b003541326582a8c0645eb213a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d54c153df4457b277efbcb6c54f1aef26c2a",
+    "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80403"
+  },
   "prologue": "6172632f6e6f6973652f7631",
   "sealed_screens": {
     "description": "Amendments 31 (#ARC-115): the same handshake when both sides know key 4 (uint, a bit field). Bit 0 in msg3 = the ARC takes screens as sealed SCREEN; in msg2 = the endpoint sends them only so to such an ARC, which then refuses plain DISPLAY. Other bits, and a value that is no uint, are ignored. k1 and k2 stay the same.",
