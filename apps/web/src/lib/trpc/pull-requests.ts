@@ -9,6 +9,7 @@ import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
 import { closePullRequestTx, reviewPullRequestFiles, setPullRequestFileViewed } from "@/lib/pull-requests"
 
 const uuid = z.string().uuid()
+const fullSha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
 
 // EXP-1291: the PR model (`pull_requests` + `pull_request_issues`, synced).
 // PR state is written by `pr_open`, the merge train (EXP-1709, the only
@@ -18,10 +19,11 @@ export const pullRequestsRouter = router({
   /** EXP-1709: a person's Merge (approval mode's Needs approval) queues the
    *  PR; it never merges directly. `stack` = the stack confirm: the PR and
    *  every PR beneath it (#FEED-307: never one above it). `headSha` = the
-   *  commit the person looked at: the full sha; another newest one is refused (#EXP-3000).
+   *  commit the person looked at: the full sha; another newest one is refused
+   *  (#EXP-3000). `heads` = the same per PR of the stack, by id.
    *  Where a person approves, an API key (an agent's too) never does. */
   merge: authedProcedure
-    .input(z.object({ pullRequestId: uuid, stack: z.boolean().optional(), headSha: z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/).optional() }))
+    .input(z.object({ pullRequestId: uuid, stack: z.boolean().optional(), headSha: fullSha.optional(), heads: z.record(uuid, fullSha).optional() }))
     .mutation(
       async ({
         ctx,
@@ -31,7 +33,16 @@ export const pullRequestsRouter = router({
         await assertTeamMember(ctx.session.user.id, pr.teamId)
         if (pr.mergeMode === `approval`) await assertSignedIn(ctx.db, ctx.session, `pullRequests.merge`)
         const { approvePullRequest } = await import(`@/lib/merge-train/worker`)
-        await approvePullRequest(input.pullRequestId, { stack: input.stack === true, headSha: input.headSha })
+        await approvePullRequest(input.pullRequestId, {
+          stack: input.stack === true,
+          headSha: input.headSha,
+          heads: input.heads,
+          // Check rows of the older commit go, so the next look is at this one.
+          onMoved: async (id, headSha) => {
+            const { repairPullRequestChecks } = await import(`@/lib/integrations/pr-checks`)
+            await repairPullRequestChecks(id, Date.now(), { headSha })
+          },
+        })
         return { merged: false, queued: true }
       }
     ),
@@ -67,7 +78,8 @@ export const pullRequestsRouter = router({
     ),
 
   /** The PR's changed files (the Guide's Changes rows), with the caller's
-   *  own viewed marks. */
+   *  own viewed marks; `headSha` = the commit they are of, what an approval
+   *  names (#EXP-3000). */
   files: authedProcedure
     .input(z.object({ pullRequestId: uuid }))
     .query(({ ctx, input }) =>

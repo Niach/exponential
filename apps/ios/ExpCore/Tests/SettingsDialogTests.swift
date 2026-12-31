@@ -114,7 +114,13 @@ final class SettingsDialogTests: XCTestCase {
                 device: c["device"] as? String,
                 deviceName: c["deviceName"] as? String
             )
-            XCTAssertEqual(got, SettingsDialog.Head(title: e["title"] as? String ?? "", description: e["description"] as? String ?? ""), name)
+            XCTAssertEqual(got, SettingsDialog.Head(
+                title: e["title"] as? String ?? "",
+                description: e["description"] as? String ?? "",
+                scope: e["scope"] as? String,
+                icon: e["icon"] as? String,
+                heading: e["heading"] as? String
+            ), name)
         }
     }
 

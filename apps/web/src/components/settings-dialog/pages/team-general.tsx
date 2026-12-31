@@ -61,7 +61,7 @@ export function SettingsGeneral({ teamSlug }: SettingsPageProps) {
               />
               <GlassRow className="justify-between gap-3">
                 <span className="min-w-0 text-sm text-muted-foreground">
-                  Permanently delete this team and all its data.
+                  Permanently delete {team.name} and all its data.
                 </span>
                 <Button
                   variant="destructive"

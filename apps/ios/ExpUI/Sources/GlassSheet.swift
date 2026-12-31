@@ -48,6 +48,9 @@ public enum GlassSheetTokens {
 /// away), the caller's content, and an optional bottom-pinned primary action.
 public struct GlassSheetChrome<Header: View, Pinned: View, Content: View, Action: View>: View {
     let title: String?
+    /// #EXP-2998: the glyph before a title that is a thing's own name (a
+    /// device's); such a title stays one line.
+    let titleIcon: String?
     var height: GlassSheetHeight = .fitted
     @ViewBuilder let headerTrailing: () -> Header
     @ViewBuilder let pinnedHeader: () -> Pinned
@@ -78,6 +81,7 @@ public struct GlassSheetChrome<Header: View, Pinned: View, Content: View, Action
 
     public init(
         title: String? = nil,
+        titleIcon: String? = nil,
         height: GlassSheetHeight = .fitted,
         @ViewBuilder headerTrailing: @escaping () -> Header,
         @ViewBuilder pinnedHeader: @escaping () -> Pinned,
@@ -90,6 +94,7 @@ public struct GlassSheetChrome<Header: View, Pinned: View, Content: View, Action
         self.background = background
         self.actionVisible = actionVisible
         self.title = title
+        self.titleIcon = titleIcon
         self.height = height
         self.headerTrailing = headerTrailing
         self.pinnedHeader = pinnedHeader
@@ -112,9 +117,17 @@ public struct GlassSheetChrome<Header: View, Pinned: View, Content: View, Action
         VStack(spacing: 0) {
             if let title {
                 HStack(spacing: 12) {
-                    Text(title)
-                        .font(.expHeadline)
-                        .foregroundStyle(.white)
+                    HStack(spacing: 10) {
+                        if let titleIcon {
+                            AppIcon(titleIcon, size: 20)
+                                .foregroundStyle(.white)
+                                .accessibilityHidden(true)
+                        }
+                        Text(title)
+                            .font(.expHeadline)
+                            .foregroundStyle(.white)
+                            .lineLimit(titleIcon == nil ? nil : 1)
+                    }
                     Spacer(minLength: 0)
                     headerTrailing()
                 }
@@ -195,11 +208,13 @@ extension View {
 extension GlassSheetChrome where Header == EmptyView, Pinned == EmptyView, Action == EmptyView {
     public init(
         title: String? = nil,
+        titleIcon: String? = nil,
         height: GlassSheetHeight = .fitted,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
             title: title,
+            titleIcon: titleIcon,
             height: height,
             headerTrailing: { EmptyView() },
             pinnedHeader: { EmptyView() },

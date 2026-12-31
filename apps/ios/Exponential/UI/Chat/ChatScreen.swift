@@ -92,6 +92,10 @@ struct ChatScreen: View {
     @State private var answeringId: String?
     // The chat PR (`guidePullRequest`)
     @State private var mergeState = WorkMergeState()
+    /// The PR whose changes are open (the Results tab's review page): on
+    /// Results, or over the tab that is up (Results is disabled without
+    /// results, and an agent has none).
+    @State private var reviewId: String?
     /// #EXP-2183 COLLAPSE: the header chips folded to their glyph.
     @State private var headerFolded: [HeaderActions.Action] = []
     /// EXP-1307: the chat PR awaiting the Close PR confirm.
@@ -246,7 +250,7 @@ struct ChatScreen: View {
                 let shown = screen(rows, view)
                 // FEED-272: the call's Chat tab = this chat under the call's bar.
                 let docked = VoiceCallClient.shared.docked(agentId: callAgentId)
-                let active: SessionScreen.Tab = docked ? .chat : shown.active
+                let active: SessionScreen.Tab = docked ? .chat : reviewId != nil ? .results : shown.active
                 ZStack {
                     // The Chat stays mounted under every other tab (its draft
                     // and scroll survive a tab switch).
@@ -717,7 +721,9 @@ struct ChatScreen: View {
                 rootId: rows.root.id,
                 rows: rows,
                 canEdit: canEdit,
-                mergeState: $mergeState
+                mergeState: $mergeState,
+                reviewId: $reviewId,
+                backLabel: screen(rows, view).active.label
             )
         case .preview, .data, .events, .versions:
             if let pane = editor?.pane(tab) {
@@ -899,6 +905,10 @@ struct ChatScreen: View {
                 batchSize: rows.guideBatchSize,
                 held: rows.guideHeld,
                 canApprove: canEdit,
+                onLook: { id in
+                    selectTab(.results)
+                    reviewId = id
+                },
                 onChecks: { openChecks() },
                 state: $mergeState,
                 identifier: MergeTrain.TestIds.statusPill,
@@ -1393,6 +1403,7 @@ struct ChatScreen: View {
         UIApplication.endEditing()
         withAnimation(motion.standard) {
             opened = nil
+            reviewId = nil
             setTab(next)
         }
     }

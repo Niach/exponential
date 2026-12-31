@@ -20,6 +20,7 @@ import { PR_BODY_MAX, prBodyFromPictures } from "@/lib/pr-body"
 import { expandTeamLinksInMarkdown } from "@/lib/app-link"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { compareCommitMessages, linkedIssuesOfPullRequest, loadPrPictures, chatUrlFor } from "@/lib/pr-pictures"
+import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 import { logicalSessionIds } from "@/lib/sessions/guide-entries"
 import { PULL_FILES_PAGE } from "@/lib/integrations/pull-files-page"
 import { viewedFileKey, viewedFileKeys, writeViewedFile } from "@/lib/pr-viewed-files"
@@ -59,6 +60,7 @@ import {
 } from "@/lib/pr-merge-guard"
 import { prLinks } from "@exp/domain-contract/issue-lifecycle"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
+import { approvalUnreadText } from "@exp/domain-contract/merge-train"
 import { trainEdgeFor } from "@/lib/merge-train/edge"
 import {
   effectiveDefaultBranch,
@@ -814,27 +816,62 @@ export async function closePullRequestTx(args: {
   return txid != null ? { txid } : {}
 }
 
+interface HeadFiles {
+  files: Awaited<ReturnType<Forge[`files`]>>
+  /** The commit they are of; null = a push came in between. */
+  headSha: string | null
+}
+
+/** The changes per PR, base and head: a push or a new base asks the forge
+ *  anew. */
+const filesAtHead = new TtlPromiseCache<HeadFiles>({ ttlMs: 60_000, maxEntries: 200, retain: (read) => read.headSha !== null })
+
+/** The changes of a PR and the commit they are of (#EXP-3000): kept only when
+ *  that commit is the newest before and after reading them. */
+async function readHeadFiles(forge: Forge, at: ForgeRepo, pr: { id: string; number: number }): Promise<{ files: HeadFiles[`files`]; headSha: string }> {
+  const live = async () => {
+    const read = await forge.readPullRequest(at, pr.number)
+    if (!read?.headSha) throw new Error(approvalUnreadText(pr.number))
+    return { headSha: read.headSha, baseRef: read.baseRef }
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = await live()
+    const { files, headSha } = await filesAtHead.get(`${pr.id}@${before.baseRef}@${before.headSha}`, async () => {
+      const read = await forge.files(at, pr.number, { fresh: true })
+      const after = await live()
+      return { files: read, headSha: after.headSha === before.headSha && after.baseRef === before.baseRef ? before.headSha : null }
+    })
+    if (headSha) return { files, headSha }
+  }
+  throw new Error(approvalUnreadText(pr.number))
+}
+
 type PullRequestFile = { path: string; additions: number; deletions: number; patch: string | null }
 
-/** What the forge lists for the PR. `complete: false` = it may have left
+/** What the forge lists for the PR, and the commit it is of (`headSha: null`
+ *  = merged, closed, or without a URL). `complete: false` = it may have left
  *  files out. */
 async function forgeFilesOf(args: { userId: string; pullRequestId: string }) {
   const pr = await resolvePullRequest({ userId: args.userId, pullRequestId: args.pullRequestId })
   // The repo comes from the PR's URL (no PR row without one); the diff
   // view's read is cached per PR, so no token is resolved here.
   const fullName = repoFromPrUrl(pr.url)
-  if (!fullName) return { pr, files: [], complete: false }
+  if (!fullName) return { pr, files: [], headSha: null, complete: false }
   // #EXP-2170: a hosted repo's PR reads its files from eCode's forge.
   const { provider } = await loadRepository(pr.repositoryId)
   const at: ForgeRepo = { id: pr.repositoryId, fullName, ...(provider ? { provider } : {}) }
-  let files: Awaited<ReturnType<Forge[`files`]>>
+  let files: HeadFiles[`files`]
+  let headSha: string | null = null
   try {
-    files = await (await forgeFor(at)).files(at, pr.number)
+    const forge = await forgeFor(at)
+    // Nobody approves one that is merged or closed.
+    if (pr.state === `merged` || pr.state === `closed`) files = await forge.files(at, pr.number)
+    else ({ files, headSha } = await readHeadFiles(forge, at, pr))
   } catch (err) {
     if (err instanceof TRPCError) throw err
     return fail(`BAD_GATEWAY`, err instanceof Error ? err.message : `Failed to load the changes`)
   }
-  return { pr, files, complete: provider === `ecode` || files.length < PULL_FILES_PAGE }
+  return { pr, files, headSha, complete: provider === `ecode` || files.length < PULL_FILES_PAGE }
 }
 
 const pullRequestFileOf = (file: ForgeFile): PullRequestFile => ({
@@ -848,21 +885,23 @@ const pullRequestFileOf = (file: ForgeFile): PullRequestFile => ({
 export async function pullRequestFiles(args: {
   userId: string
   pullRequestId: string
-}): Promise<{ files: PullRequestFile[] }> {
-  const { files } = await forgeFilesOf(args)
-  return { files: files.map(pullRequestFileOf) }
+}): Promise<{ files: PullRequestFile[]; headSha: string | null }> {
+  const { files, headSha } = await forgeFilesOf(args)
+  return { headSha, files: files.map(pullRequestFileOf) }
 }
 
 /** #EXP-2975: the same for the review page, with the CALLER's own viewed
  *  marks. `viewKey` names the file's patch (null = it can't be marked). */
 export async function reviewPullRequestFiles(args: { userId: string; pullRequestId: string }): Promise<{
   files: (PullRequestFile & { viewKey: string | null; viewed: boolean })[]
+  headSha: string | null
   complete: boolean
 }> {
-  const { pr, files, complete } = await forgeFilesOf(args)
+  const { pr, files, headSha, complete } = await forgeFilesOf(args)
   const keys = files.map((file) => viewedFileKey(file, pr.base))
   const viewed = await viewedFileKeys({ userId: args.userId, pullRequestId: pr.id }, keys)
   return {
+    headSha,
     files: files.map((file, index) => {
       const viewKey = keys[index] ?? null
       return { ...pullRequestFileOf(file), viewKey, viewed: viewKey !== null && viewed.has(viewKey) }

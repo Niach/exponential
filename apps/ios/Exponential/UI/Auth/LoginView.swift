@@ -200,7 +200,7 @@ struct LoginView: View {
             if vm.emailStep == .name {
                 nameStep(vm)
             } else if vm.emailStep == .code {
-                Text("We sent a 6-digit code to \(vm.codeSentTo ?? vm.email).")
+                Text(SignInCopy.sent(to: vm.codeSentTo ?? vm.email))
                     .font(.expFootnote)
                     .foregroundStyle(.white.opacity(TextOpacity.secondary))
                     .frame(maxWidth: .infinity, alignment: .leading)

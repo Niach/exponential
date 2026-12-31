@@ -66,6 +66,7 @@ export const pushTokensRouter = router({
             relayCapability: input.capability,
             pushPublicKey: input.pushPublicKey,
             liveActivities: Boolean(input.liveActivities),
+            signInId: signInId ?? null,
           })
           .onConflictDoUpdate({
             target: [fcmTokens.token, fcmTokens.userId],
@@ -76,6 +77,7 @@ export const pushTokensRouter = router({
               relayCapability: input.capability,
               pushPublicKey: input.pushPublicKey,
               liveActivities: Boolean(input.liveActivities),
+              signInId: signInId ?? null,
               updatedAt: new Date(),
             },
           })

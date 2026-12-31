@@ -145,6 +145,9 @@ pub struct Settings {
     /// `changelog-seen.ts` per-device key). Per-DEVICE like every other key
     /// here, never synced. `None` = never seen anything.
     pub changelog_seen_id: Option<String>,
+    /// #EXP-2976 (appearance.json): `light`, `dark` or `system`; `None` = the
+    /// default (dark). Per-DEVICE, never synced; `domain::appearance` reads it.
+    pub appearance: Option<String>,
     /// EXP-551: recently picked BASE emoji unicodes, most recent first (the
     /// picker's "Recent" section). Capped at 24 by the ui writer. Per-DEVICE
     /// like the rail state, never synced. (The EXP-551 `emojiSkinTone` key is
@@ -199,6 +202,7 @@ impl Default for Settings {
             computer_use_display_seen: None,
             terminal_shell: None,
             changelog_seen_id: None,
+            appearance: None,
             tools_setup_seen: false,
             emoji_recents: Vec::new(),
             os_notifications: true,
@@ -892,6 +896,7 @@ mod tests {
             computer_use_display_seen: Some("37D8832A-2D66-02CA-B9F7-8F30A301B230@1".to_string()),
             terminal_shell: Some("/opt/homebrew/bin/fish".to_string()),
             changelog_seen_id: Some("2026-09-relations-and-design-refresh".to_string()),
+            appearance: Some("light".to_string()),
             tools_setup_seen: true,
             emoji_recents: vec!["🎉".to_string()],
             os_notifications: true,

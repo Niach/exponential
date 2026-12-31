@@ -96,10 +96,12 @@ import com.exponential.app.ui.components.OverlayToastHost
 import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.imageBytesForSrc
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
+import com.exponential.app.ui.theme.Stage
 import com.exponential.app.ui.theme.TextEmphasis
 import at.exponential.ui.primitives.ZoomMotion
 import kotlinx.coroutines.CancellationException
@@ -374,6 +376,7 @@ fun Annotator(
         }
     }
     androidx.activity.compose.BackHandler(onBack = cancel)
+    Stage.SystemBars()
     Column(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f)).testTag("annotator")) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
@@ -384,11 +387,11 @@ fun Annotator(
                 item.label,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
-                color = DesignTokens.Palette.MutedForeground,
+                color = Stage.MutedInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            GhostText(Annotation.Copy.CANCEL, Modifier.testTag(Annotation.TestIds.CANCEL), onClick = cancel)
+            GhostText(Annotation.Copy.CANCEL, Modifier.testTag(Annotation.TestIds.CANCEL), color = Stage.Ink, onClick = cancel)
             GlassPill(
                 label = Annotation.Copy.ADD_TO_ANSWER,
                 onClick = done,
@@ -396,7 +399,10 @@ fun Annotator(
                 primary = true,
                 enabled = !busy && picture?.isSuccess == true && Annotation.finalMarks(state.marks).isNotEmpty(),
                 loading = busy,
-                modifier = Modifier.testTag(Annotation.TestIds.DONE),
+                // The light look's near-black button needs an edge on the black stage.
+                modifier = Modifier
+                    .then(if (AppMode.light) Modifier.border(GlassTokens.Hairline, Stage.Ink.copy(alpha = 0.3f), CircleShape) else Modifier)
+                    .testTag(Annotation.TestIds.DONE),
             )
         }
         OverlayToastHost()
@@ -453,14 +459,14 @@ fun Annotator(
                         Text(
                             Annotation.Copy.NOTES,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            color = DesignTokens.Palette.MutedForeground,
+                            color = Stage.MutedInk,
                         )
                         state.notes.forEach { note ->
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(DesignTokens.Palette.Muted.copy(alpha = 0.6f))
+                                    .background(if (AppMode.light) GlassTokens.OpaqueCardFill else DesignTokens.Palette.Muted.copy(alpha = 0.6f))
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -489,14 +495,19 @@ fun Annotator(
 }
 
 @Composable
-private fun GhostText(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun GhostText(
+    label: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = color)
     }
 }
 
@@ -593,7 +604,8 @@ private fun AnnotateToolbar(state: AnnotateState, modifier: Modifier = Modifier)
                         .then(if (picked) Modifier.border(ring, DesignTokens.Palette.Foreground, CircleShape) else Modifier)
                         .padding(ring * 2)
                         .clip(CircleShape)
-                        .background(Color(s.argb)),
+                        .background(Color(s.argb))
+                        .then(if (AppMode.light) Modifier.border(GlassTokens.Hairline, GlassTokens.StrokeStrong, CircleShape) else Modifier),
                 )
             }
         }

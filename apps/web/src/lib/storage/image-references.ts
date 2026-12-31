@@ -59,6 +59,10 @@ export async function findStoredImageReferencesInTx(
       SELECT unnest(m.ref_issue_ids) FROM messages m
         JOIN sessions root ON root.id = m.root_id
         WHERE m.team_id = ${teamId} AND m.ref_issue_ids IS NOT NULL AND root.seal_public_key IS NOT NULL
+      UNION
+      SELECT unnest(m.forwarded_issue_ids) FROM messages m
+        JOIN sessions root ON root.id = m.root_id
+        WHERE m.team_id = ${teamId} AND m.forwarded_issue_ids IS NOT NULL AND root.seal_public_key IS NOT NULL
     )
     SELECT c.id FROM candidates c WHERE c.id IN (SELECT id FROM named)
     UNION

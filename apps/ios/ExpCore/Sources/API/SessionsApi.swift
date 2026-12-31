@@ -581,10 +581,14 @@ public struct PullRequestFile: Decodable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// `pullRequests.files`.
 public struct PullRequestFiles: Decodable, Sendable, Equatable {
     public let files: [PullRequestFile]
     /// Not true = the forge may have left files out.
     public let complete: Bool?
+    /// The commit they are of (nil = a merged or closed PR, or an older
+    /// server).
+    public let headSha: String?
 }
 
 private struct SetFileViewedInput: Encodable {
@@ -598,6 +602,10 @@ struct MergePullRequestInput: Encodable {
     let pullRequestId: String
     /// Merge THROUGH this member of a native stack; nil = the single merge.
     let stack: Bool?
+    /// #EXP-3000: the commit the person saw; nil = none known, omitted.
+    var headSha: String?
+    /// The same per PR a stack lands, by id; nil = none known, omitted.
+    var heads: [String: String]?
 }
 
 private struct PullRequestIdInput: Encodable {
@@ -621,12 +629,13 @@ public final class PullRequestsApi: Sendable {
     /// it bottom-up, then this one. The state flips land over the shapes.
     @discardableResult
     public func merge(
-        accountId: String, pullRequestId: String, stack: Bool? = nil
+        accountId: String, pullRequestId: String, stack: Bool? = nil, headSha: String? = nil,
+        heads: [String: String]? = nil
     ) async throws -> PullRequestMergeResult {
         try await trpc.mutation(
             accountId: accountId,
             path: "pullRequests.merge",
-            input: MergePullRequestInput(pullRequestId: pullRequestId, stack: stack)
+            input: MergePullRequestInput(pullRequestId: pullRequestId, stack: stack, headSha: headSha, heads: heads)
         )
     }
 

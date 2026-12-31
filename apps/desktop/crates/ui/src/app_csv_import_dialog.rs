@@ -41,6 +41,10 @@ use crate::native_dialog::{self, DialogContent, DialogSpec};
 const CSV_WIDTH: f32 = 512.;
 const CSV_HEIGHT: f32 = 640.;
 
+/// The text each kind's dialog held when it closed (`csvImport` CLOSING KEEPS
+/// THE TEXT): the Data tab's; Cancel and a finished import drop their kind's.
+pub(crate) type CsvTexts = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>;
+
 /// What the dialog imports into.
 pub(crate) struct CsvImportTarget {
     pub(crate) app_id: String,
@@ -52,6 +56,7 @@ pub(crate) struct CsvImportTarget {
     pub(crate) me: Option<String>,
     /// An OWNER's team members for the Author column (`None` = no pick).
     pub(crate) members: Option<Vec<CsvMember>>,
+    pub(crate) texts: CsvTexts,
 }
 
 /// Open the import dialog (the Data tab's `Import…`).
@@ -105,7 +110,8 @@ impl AppCsvImportView {
         })];
         let fields = data_columns(&target.schema);
         let mapping = csv_auto_map(&fields, &[]);
-        Self {
+        let held = target.texts.borrow().get(&target.kind).cloned().unwrap_or_default();
+        let mut this = Self {
             target,
             fields,
             text,
@@ -120,12 +126,23 @@ impl AppCsvImportView {
             focused: false,
             body_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
+        };
+        if !held.is_empty() {
+            this.text.update(cx, |state, cx| state.set_value(held, window, cx));
+            this.refresh_text(cx);
         }
+        this
+    }
+
+    fn forget_text(&self) {
+        self.target.texts.borrow_mut().remove(&self.target.kind);
     }
 
     /// Re-read the text; a new header = a new first pick.
     fn refresh_text(&mut self, cx: &mut gpui::Context<Self>) {
-        let table = csv_parse(&self.text.read(cx).value().to_string());
+        let text = self.text.read(cx).value().to_string();
+        let table = csv_parse(&text);
+        self.target.texts.borrow_mut().insert(self.target.kind.clone(), text);
         if table.header != self.table.header {
             self.mapping = csv_auto_map(&self.fields, &table.header);
             self.author_column = self.target.members.as_ref().and_then(|_| csv_author_column(&table.header));
@@ -242,6 +259,7 @@ impl AppCsvImportView {
                 this.pending.finish();
                 match result {
                     Ok(out) => {
+                        this.forget_text();
                         native_dialog::close_dialog_window(window, cx);
                         let title = APP_CSV_IMPORT.copy.imported.replace("{n}", &out.ids.len().to_string());
                         crate::app_data_tab::toast_record_undo_titled(&app_id, title, out.event_ids, "editor", cx);
@@ -505,6 +523,7 @@ impl AppCsvImportView {
                     .disabled(self.pending.active())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if !this.pending.active() {
+                            this.forget_text();
                             native_dialog::close_dialog_window(window, cx);
                         }
                     })),

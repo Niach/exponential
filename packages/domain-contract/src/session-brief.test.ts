@@ -25,6 +25,12 @@ describe(`session brief fixture (EXP-1291)`, () => {
     })
   }
 
+  for (const entry of fixture.forwardedIssuesCases) {
+    test(`forwarded: ${entry.name}`, () => {
+      expect(composeIssueBrief(entry.input as never, entry.unavailable)).toBe(entry.expected)
+    })
+  }
+
   for (const entry of fixture.issueBriefCases) {
     test(`issue brief: ${entry.name}`, () => {
       expect(composeIssueBrief(entry.input as never)).toBe(entry.expected)

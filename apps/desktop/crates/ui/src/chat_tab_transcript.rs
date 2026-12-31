@@ -422,7 +422,7 @@ impl ChatTranscript {
         let host = Rc::new(TranscriptHost { state: self.state.clone(), md: md.clone() });
         let doc = document();
         let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
-        let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, Mode::Dark, window, cx);
+        let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, theme::mode(), window, cx);
         // The FOLLOW and the reader's place (paging, rows measured above
         // them) are the document's, settled in the frame it lays out; the
         // paging sentinel is never the reader's row.

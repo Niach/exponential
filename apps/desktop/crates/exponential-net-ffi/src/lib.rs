@@ -16,6 +16,9 @@
 //!   `pushOpen` for notification extensions (no node, no runtime needed);
 //!   sealed session content (EXP-1458): `generateTreeKey`, `wrapTreeKey`,
 //!   `unwrapTreeKey`, `sealBody`, `openBody`, `sealCard`, `openCard`.
+//! - Sealed files (EXP-2969, src/sealed_file.rs): `sealFile`, `openSealedFile`
+//!   (path to path), the messages and cards with files `sealMessage`,
+//!   `openMessage`, `sealFileCard`, `openFileCard`, and what shows them.
 //! - The call seal (#EXP-1941, src/call_seal.rs, `node` only): the objects
 //!   `EnetCallHandshake` and `EnetCallSeal`, and `callSealSelftest`.
 //! - Signed tree key wraps (#EXP-1950, src/wrap_sig.rs): `wrapSignatureMessage`,
@@ -42,7 +45,9 @@ mod node;
 pub use call_seal::*;
 #[cfg(feature = "node")]
 pub use node::*;
+mod sealed_file;
 mod wrap_sig;
+pub use sealed_file::*;
 pub use wrap_sig::*;
 
 // --- errors ------------------------------------------------------------
@@ -157,17 +162,29 @@ pub fn push_open(recipient_secret: Vec<u8>, sealed: Vec<u8>) -> Result<Vec<u8>, 
 // base64url strings the server stores, secrets as raw bytes.
 
 /// A session tree's keypair: `public_key` = `sessions.seal_public_key`.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Clone, uniffi::Record)]
 pub struct EnetTreeKey {
     pub secret: Vec<u8>,
     pub public_key: String,
 }
 
+impl std::fmt::Debug for EnetTreeKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EnetTreeKey(public={})", self.public_key)
+    }
+}
+
 /// One tree secret this install holds.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Clone, uniffi::Record)]
 pub struct EnetEpochKey {
     pub epoch: u32,
     pub secret: Vec<u8>,
+}
+
+impl std::fmt::Debug for EnetEpochKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EnetEpochKey(epoch={})", self.epoch)
+    }
 }
 
 /// What opening sealed content gave (fixture spelling: plain, opened,

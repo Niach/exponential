@@ -513,7 +513,7 @@ impl NotificationsPrefsPane {
             });
             binding
         });
-        let view = mount("settings-notifications", document(&Ink::of(cx)), &binding, window, cx);
+        let view = mount("settings-notifications", super::doc::live(|cx| document(&Ink::of(cx))), &binding, window, cx);
         let collections = sync::Store::global(cx).collections();
         let (team_rows, agent_rows) = (collections.teams.clone(), collections.agents.clone());
         let subscriptions = vec![

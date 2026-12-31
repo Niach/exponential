@@ -41,7 +41,7 @@ import com.exponential.app.ui.components.UserAvatar
 import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.formatDueDate
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.dueDateColor
 import com.exponential.app.ui.theme.glassCard
 
@@ -291,7 +291,7 @@ private fun LabelsChip(labels: List<LabelEntity>, isModerator: Boolean, onClick:
                     // web `-space-x-0.5`: each dot overlaps the previous by 2dp.
                     Row(horizontalArrangement = Arrangement.spacedBy(-LabelDotOverlap)) {
                         labels.take(3).forEach { label ->
-                            LabelChipDot(parseColor(label.color))
+                            LabelChipDot(inkColor(label.color))
                         }
                     }
                 }

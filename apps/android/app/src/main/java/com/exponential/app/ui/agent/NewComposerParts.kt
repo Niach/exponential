@@ -32,6 +32,8 @@ import com.exponential.app.ui.components.GlassSheetDefaults
 import com.exponential.app.ui.components.ScrimColor
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
+import com.exponential.app.ui.theme.SystemBars
+import com.exponential.app.ui.theme.AppMode
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -461,6 +463,8 @@ internal fun NewComposerPage(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val maxPx = constraints.maxHeight
         val p = grow.value
+        // The full page's own clock ink; over the dimmed page it is white.
+        SystemBars(light = AppMode.light && p > 0.5f)
         // The page behind, dimmed (a tap = Back). Gone under the full page.
         Box(
             modifier = Modifier

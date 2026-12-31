@@ -92,12 +92,17 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
 
     private var pushed: Bool { requestedPushed && !asRoot }
 
+    /// The pushed page's circles on the right.
+    private var trailing: Int {
+        [page != nil, Action.self != EmptyView.self, More.self != EmptyView.self].filter { $0 }.count
+    }
+
     func body(content: Content) -> some View {
         let titled = content
             .navigationTitle(title)
             .toolbarTitleDisplayMode(pushed ? .inline : .inlineLarge)
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .modifier(PushedTitle(title: PushedTitleKey.Title(text: title, glyph: glyph, maxWidth: titleWidth), enabled: pushed))
+            .modifier(PushedTitle(title: PushedTitleKey.Title(text: title, glyph: glyph, maxWidth: titleWidth, trailing: trailing), enabled: pushed))
         if #available(iOS 26.0, *) {
             // Circles, not one shared capsule: a fixed spacer between them.
             titled.toolbar {
@@ -216,28 +221,34 @@ extension View {
     /// #EXP-2168: a pushed page's OWN title view (an issue's collapsing
     /// title, an app's glyph and name), LEFT after THE round back (it rides
     /// the back's item like `pageHeader(pushed: true)`); `key` names what it
-    /// shows (the item redraws when it changes). An iPad detail column's root
-    /// (no back) wears it as its own leading item.
-    func detailHeaderTitle<Title: View>(_ key: String, @ViewBuilder title: () -> Title) -> some View {
-        modifier(DetailHeaderTitle(key: key, title: title()))
+    /// shows (the item redraws when it changes); `trailing` = the circles the
+    /// page shows on the right, which the title leaves room for. An iPad
+    /// detail column's root (no back) wears it as its own leading item.
+    func detailHeaderTitle<Title: View>(_ key: String, trailing: Int, @ViewBuilder title: () -> Title) -> some View {
+        modifier(DetailHeaderTitle(key: key, trailing: trailing, title: title()))
     }
 }
 
 private struct DetailHeaderTitle<Title: View>: ViewModifier {
     let key: String
+    let trailing: Int
     let title: Title
     @Environment(\.detailColumnRoot) private var columnRoot
+    @State private var pageWidth: CGFloat?
 
     func body(content: Content) -> some View {
         if columnRoot {
-            content.ownChromeToolbarItem(placement: .topBarLeading) {
-                title
-                    .frame(minWidth: 0, idealWidth: PageHeaderDetailTitle.customWidth, maxWidth: PageHeaderDetailTitle.customWidth, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
+            let width = PageHeaderDetailTitle.customWidth(page: pageWidth, trailing: trailing, back: false)
+            content
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
+                .ownChromeToolbarItem(placement: .topBarLeading) {
+                    title
+                        .frame(minWidth: 0, idealWidth: width, maxWidth: width, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
         } else {
             content.modifier(PushedTitle(
-                title: PushedTitleKey.Title(text: key, custom: .init(key: key, view: AnyView(title))),
+                title: PushedTitleKey.Title(text: key, trailing: trailing, custom: .init(key: key, view: AnyView(title))),
                 enabled: true
             ))
         }
@@ -268,20 +279,48 @@ private struct PushedTitle: ViewModifier {
 /// The detail header's leading part after the back arrow.
 struct PageHeaderDetailTitle: View {
     let title: PushedTitleKey.Title
-    /// A custom title's width (the phone's bar between THE round back and
-    /// one trailing circle).
-    static let customWidth: CGFloat = 240
+    /// The page's width; nil = not measured yet (a plain title: no cap).
+    var page: CGFloat?
+    /// A custom title's width where the page has the room.
+    private static let fullWidth: CGFloat = 240
+    /// What the bar draws around a text button's text, both sides together
+    /// (measured, iOS 27).
+    private static let buttonPadding: CGFloat = 20
+
+    /// #EXP-2998: what a page of `page` points leaves a title beside THE round
+    /// back and `trailing` circles: the bar's margins (16 pt, 20 on the widest
+    /// phones), the 12 pt it keeps free after a leading item (measured, iOS
+    /// 27), each circle and its gap. An item the bar can't place whole goes
+    /// into the system's overflow menu, the back button with it.
+    /// `button` = the text of a wide text button on the right, as measured.
+    static func maxWidth(page: CGFloat?, trailing: Int, back: Bool = true, button: CGFloat? = nil) -> CGFloat? {
+        let circles = trailing + (back ? 1 : 0)
+        let beside = button.map { $0 + buttonPadding + CGFloat(HeaderActions.gap) } ?? 0
+        return page.map { max(0, $0 - 2 * 20 - 12 - beside - CGFloat(circles * (HeaderActions.circle + HeaderActions.gap))) }
+    }
+
+    /// #EXP-3004: a custom title's width, less on a page too narrow for it.
+    static func customWidth(page: CGFloat?, trailing: Int, back: Bool = true, button: CGFloat? = nil) -> CGFloat {
+        min(fullWidth, maxWidth(page: page, trailing: trailing, back: back, button: button) ?? fullWidth)
+    }
 
     var body: some View {
         if let custom = title.custom {
             // A bar item proposes no width to a flexible title: it takes
             // its own, capped so a long one truncates.
+            let width = Self.customWidth(page: page, trailing: title.trailing)
             custom.view
-                .frame(minWidth: 0, idealWidth: Self.customWidth, maxWidth: Self.customWidth, alignment: .leading)
+                .frame(minWidth: 0, idealWidth: width, maxWidth: width, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
         } else {
-            plain
+            WidthCap(width: cap) { plain }
         }
+    }
+
+    /// The page's room, or less when the page caps its title (beside an
+    /// action; the cap is the text's, the glyph and its gap come on top).
+    private var cap: CGFloat? {
+        [Self.maxWidth(page: page, trailing: title.trailing), title.maxWidth.map { $0 + (title.glyph == nil ? 0 : 34) }].compactMap { $0 }.min()
     }
 
     private var plain: some View {
@@ -305,9 +344,24 @@ struct PageHeaderDetailTitle: View {
                 .font(.exp(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .frame(idealWidth: title.maxWidth, maxWidth: title.maxWidth, alignment: .leading)
-                .fixedSize()
                 .accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// Its own width, at most `width`: a bar item proposes none, so a long title
+/// would run off the screen instead of truncating.
+struct WidthCap: Layout {
+    let width: CGFloat?
+
+    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(.unspecified)
+        guard let width, ideal.width > width else { return ideal }
+        return CGSize(width: width, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

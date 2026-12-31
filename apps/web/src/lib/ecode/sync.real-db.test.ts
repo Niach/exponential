@@ -11,13 +11,20 @@ import { probeRealDb, retryingConflict } from "@/test/real-db"
 // event, a change made while the job ran queues the next one, the watchdog
 // re-queues what no device took, and import only goes into an empty repo.
 
+// Whether anybody can read a remote is public-remote.test.ts's.
+vi.mock(`@/lib/ecode/public-remote`, () => ({ remoteReach: async () => `public` }))
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
   relayPostNudge: async () => ({ delivered: false }),
 }))
+/** Every GitHub repository an App token was asked for. */
+const issued: string[] = []
 vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-app")>()),
-  resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName === `acme/covered` ? { token: `ghs_installation`, installationId: 7 } : null),
+  resolveRepoInstallationTokenInfo: async (fullName: string) => {
+    issued.push(fullName)
+    return fullName.toLowerCase() === `acme/covered` ? { token: `ghs_installation`, installationId: 7 } : null
+  },
 }))
 
 const ready = await probeRealDb(`
@@ -28,6 +35,8 @@ if (!ready.ok) console.info(`[ecode sync.real-db] skipped: ${ready.reason}`)
 
 const sync = await import(`@/lib/ecode/sync`)
 const { compareAndSwapRefs } = await import(`@/lib/ecode/git-store`)
+const bridge = await import(`@/lib/ci/train-bridge`)
+const { repositoriesRouter } = await import(`@/lib/trpc/repositories`)
 
 const SHA_A = `38a7a3cc6f355b432c849d83a60cde1554aef526`
 const SHA_B = `f1df2ddfe3955ebcfd2cbdc49ed3a6591c48fa42`
@@ -71,8 +80,13 @@ async function world() {
 }
 
 /** The team connected a GitHub repository (`connectRepositoryInTx`'s row). */
-const connect = (teamId: string) =>
-  db.insert(repositories).values({ teamId, provider: `github`, fullName: `acme/covered`, defaultBranch: `main`, private: true, providerConfig: { installationId: 7 } })
+const connect = async (teamId: string, fullName = `acme/covered`, over: Partial<typeof repositories.$inferInsert> = {}) => {
+  const [row] = await db
+    .insert(repositories)
+    .values({ teamId, provider: `github`, fullName, defaultBranch: `main`, private: true, providerConfig: { installationId: 7 }, ...over })
+    .returning({ id: repositories.id })
+  return row!.id
+}
 
 const pendingJobs = (repoId: string, op: string) =>
   db
@@ -220,6 +234,131 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
     // An import's ref changes queue no mirror.
     await sync.noteRefChange(w.repoId, [`refs/heads/master`])
     expect(await pendingJobs(w.repoId, `mirror`)).toHaveLength(0)
+  })
+})
+
+describe.skipIf(!ready.ok)(`#EXP-2863: a sync uses the App's token only for a GitHub repository its own team connected`, () => {
+  const URL_ = `https://github.com/acme/covered`
+  const notConnected = sync.SYNC_NOT_CONNECTED_MESSAGE
+  const credentials = (w: { repoId: string; teamId: string }, url = URL_, sealed: string | null = null) =>
+    sync.syncCredentials({ id: w.repoId, teamId: w.teamId, syncTokenCiphertext: sealed }, url, `push`)
+  const granted = { url: `${URL_}.git`, username: `x-access-token`, token: `ghs_installation` }
+
+  it(`a connected repository: the installation's token, whatever the name's case`, async () => {
+    const w = await world()
+    await connect(w.teamId)
+    expect(await credentials(w)).toEqual(granted)
+    expect((await credentials(w, `https://github.com/Acme/Covered.git`)).token).toBe(`ghs_installation`)
+  })
+
+  it(`no live connection of this team: no token is even asked for`, async () => {
+    const cases: Array<[string, (teamId: string) => Promise<unknown>]> = [
+      [`never connected`, async () => {}],
+      [`another team's connection`, async () => connect((await world()).teamId)],
+      [`another repository`, (id) => connect(id, `acme/covered2`)],
+      [`archived`, (id) => connect(id, undefined, { archivedAt: new Date() })],
+      [`out of the App's reach`, (id) => connect(id, undefined, { inaccessibleAt: new Date() })],
+      [`no installation`, (id) => connect(id, undefined, { providerConfig: {} })],
+      [`a hosted repository of that name`, (id) => connect(id, undefined, { provider: `ecode`, remoteUrl: `exp://acme/covered` })],
+    ]
+    for (const [name, arrange] of cases) {
+      const w = await world()
+      await arrange(w.teamId)
+      issued.length = 0
+      expect(await credentials(w), name).toEqual({ url: URL_ })
+      expect(issued, name).toEqual([])
+      await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: URL_ }), name).rejects.toThrow(notConnected)
+      expect((await syncOf(w.repoId)).mode, name).toBe(`none`)
+    }
+  })
+
+  it(`connected twice under two spellings: any row naming GitHub's installation counts`, async () => {
+    for (const order of [[8, 7], [7, 8]]) {
+      const w = await world()
+      await connect(w.teamId, `Acme/Covered`, { providerConfig: { installationId: order[0]! } })
+      await connect(w.teamId, `acme/covered`, { providerConfig: { installationId: order[1]! } })
+      expect(await credentials(w)).toEqual(granted)
+    }
+  })
+
+  it(`a connection GitHub places under another installation: the mirror queues nothing and says so`, async () => {
+    const w = await world()
+    await connect(w.teamId, undefined, { providerConfig: { installationId: 8 } })
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: URL_ })
+    expect(await pendingJobs(w.repoId, `mirror`)).toHaveLength(0)
+    expect((await syncOf(w.repoId)).lastError).toBe(sync.SYNC_NO_ACCESS_MESSAGE)
+  })
+
+  it(`a deploy token of its own is used instead`, async () => {
+    const w = await world()
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: URL_, token: `deploy` })
+    const [job] = await pendingJobs(w.repoId, `mirror`)
+    expect(JSON.parse(String(job!.payload.args))).toEqual({ op: `mirror`, url: URL_, username: `x-access-token`, token: `deploy` })
+  })
+
+  it(`checked at every push: a mirror stops when the connection goes, says why once, and runs again when it is back`, async () => {
+    const w = await world()
+    const row = await connect(w.teamId)
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: URL_ })
+    const [job] = await pendingJobs(w.repoId, `mirror`)
+    await answer(job!.id, true, { ok: true, result: { pushed: 1 } })
+    await db.delete(repositories).where(eq(repositories.id, row))
+
+    await sync.noteRefChange(w.repoId, [`refs/heads/main`])
+    await sync.noteRefChange(w.repoId, [`refs/heads/main`])
+    expect(await pendingJobs(w.repoId, `mirror`)).toHaveLength(0)
+    expect(await syncOf(w.repoId)).toMatchObject({ mode: `mirror`, lastError: notConnected })
+    expect(await eventsNamed(w.teamId, sync.SYNC_FAILED_EVENT)).toHaveLength(1)
+
+    // Another team's mirror of the same repository changes nothing here.
+    await connect(w.teamId)
+    const other = await world()
+    await expect(sync.setRepositorySync(other.owner, { repositoryId: other.repoId, mode: `mirror`, url: URL_ })).rejects.toThrow(notConnected)
+    await db.update(repositories).set({ sync: sql`jsonb_set(${repositories.sync}, '{failedAt}', '"2026-01-01T00:00:00.000Z"')` }).where(eq(repositories.id, w.repoId))
+    await sync.sweepSync()
+    const [again] = await pendingJobs(w.repoId, `mirror`)
+    expect(JSON.parse(String(again!.payload.args))).toMatchObject({ token: `ghs_installation` })
+    await answer(again!.id, true, { ok: true, result: { pushed: 1 } })
+    expect((await syncOf(w.repoId)).lastError).toBeNull()
+  })
+
+  it(`a new repository with such a mirror is not created`, async () => {
+    const w = await world()
+    // `viaMcp`: a caller whose credential its request already resolved.
+    const caller = repositoriesRouter.createCaller({ viaMcp: true, session: { user: { id: w.owner }, session: { id: `s` } }, db, request: new Request(`http://localhost/`) } as never)
+    const count = async () => (await db.select({ id: repositories.id }).from(repositories).where(eq(repositories.teamId, w.teamId))).length
+    const before = await count()
+    await expect(caller.create({ teamId: w.teamId, name: `one`, mirrorUrl: URL_ })).rejects.toThrow(notConnected)
+    await expect(caller.create({ teamId: w.teamId, name: `one`, sync: { mode: `mirror`, url: URL_ } })).rejects.toThrow(notConnected)
+    expect(await count()).toBe(before)
+    await connect(w.teamId)
+    await caller.create({ teamId: w.teamId, name: `one`, sync: { mode: `mirror`, url: URL_ } })
+    expect(await count()).toBe(before + 2)
+  })
+
+  it(`the merge train's GitHub side: the same rule, and no other token in its place`, async () => {
+    const w = await world()
+    issued.length = 0
+    await db.update(repositories).set({ sync: { mode: `mirror`, url: URL_ } }).where(eq(repositories.id, w.repoId))
+    const repo = { id: w.repoId, fullName: `x/app`, provider: `ecode` as const }
+    const run = { trainId: `t1`, head: SHA_A, baseSha: SHA_B, dispatch: [`test.yml`] }
+    const job = vi.fn(async () => ({ ok: false as const, reason: `unknown` as never, message: `stop here` }))
+    expect((await bridge.bridgeTarget(w.repoId, `acme/covered`)).token).toBeNull()
+    await expect(bridge.startBridge({ job } as never, repo, run)).rejects.toThrow(notConnected)
+    expect(job).not.toHaveBeenCalled()
+    await bridge.releaseBridge(repo, `t1`)
+    expect(issued).toEqual([])
+
+    // Connected, but GitHub gives no token: it says that instead.
+    const stale = await connect(w.teamId, undefined, { providerConfig: { installationId: 8 } })
+    await expect(bridge.startBridge({ job } as never, repo, run)).rejects.toThrow(sync.SYNC_NO_ACCESS_MESSAGE)
+    expect(job).not.toHaveBeenCalled()
+    await db.delete(repositories).where(eq(repositories.id, stale))
+
+    await connect(w.teamId)
+    expect((await bridge.bridgeTarget(w.repoId, `acme/covered`)).token).toBe(`ghs_installation`)
+    await expect(bridge.startBridge({ job } as never, repo, run)).rejects.toThrow(/stop here/)
+    expect(job).toHaveBeenCalledWith(repo, expect.objectContaining({ op: `push_train`, token: `ghs_installation` }))
   })
 })
 

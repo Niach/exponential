@@ -390,6 +390,16 @@ public enum TranscriptGrouping {
         "Message from \(name) (member \(userId)): \(body)"
     }
 
+    /// Fixture `spoken.lead`: where the ARC skill starts in the agent's input.
+    public static let spokenLead = "\n\n[arc] The user spoke this on their ARC."
+
+    /// #EXP-3020 (`spokenInputCases`): a message spoken on an ARC without the
+    /// skill the device adds for the agent; any other text as it is.
+    public static func spokenWords(_ text: String) -> String {
+        guard let lead = text.range(of: spokenLead) else { return text }
+        return String(text[..<lead.lowerBound])
+    }
+
     private static let tagPattern = try? NSRegularExpression(pattern: #"^\[([a-z_]+)\] "#)
     private static let schedulePattern = try? NSRegularExpression(pattern: #"^Schedule `[^`\n]+`[^\n]* fired"#)
     private static let eventPattern = try? NSRegularExpression(pattern: #"^Event `[^`\n]+` \(from "#)

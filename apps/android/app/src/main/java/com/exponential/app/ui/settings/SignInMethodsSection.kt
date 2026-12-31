@@ -105,7 +105,7 @@ fun SignInMethodsSection(accountId: String, viewModel: ServerDetailViewModel) {
                         methods = methods,
                         provider = provider,
                         linking = viewModel.linkingProvider == provider.id,
-                        linkEnabled = viewModel.linkingProvider == null,
+                        linkEnabled = viewModel.linkingProvider == null && !viewModel.stepUp.busy,
                         onLink = {
                             viewModel.startLink(accountId, provider.id) { url ->
                                 CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
@@ -188,28 +188,20 @@ fun SignInMethodsSection(accountId: String, viewModel: ServerDetailViewModel) {
         )
     }
 
-    // #EXP-2143 follow-up: "Confirm it's you" over the band; the refused
-    // Add passkey runs again by itself once it is proved.
-    if (viewModel.stepUp.sheet != StepUp.Sheet.Closed) {
-        StepUpSheet(
-            state = viewModel.stepUp,
-            email = viewModel.stepUpEmail,
-            onChoose = { viewModel.stepUpChoose(it) },
-            onSubmit = { viewModel.stepUpSubmit(it, context.findActivity()) },
-            onResend = { viewModel.stepUpSendCode() },
-            onDismiss = { viewModel.stepUpCancel() },
-        )
-    }
-
     viewModel.changeEmail?.let { state ->
         ChangeEmailSheet(
             state = state,
+            waiting = viewModel.stepUp.busy,
             onSendCode = { viewModel.sendEmailChangeCode(accountId, it) },
             onConfirm = { viewModel.confirmEmailChange(accountId, it) },
             onBack = { viewModel.backToEmailAddress() },
             onDismiss = { viewModel.dismissChangeEmail() },
         )
     }
+
+    // #EXP-2143 follow-up: "Confirm it's you" over the band or the Change
+    // email sheet; the refused action runs again by itself once it is proved.
+    StepUpHost(viewModel.stepUp)
 }
 
 @Composable
@@ -420,6 +412,8 @@ private fun ConfirmRemoveDialog(
 @Composable
 private fun ChangeEmailSheet(
     state: ChangeEmailState,
+    /** The action is still on its way ("Confirm it's you" is being asked for). */
+    waiting: Boolean,
     onSendCode: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onBack: () -> Unit,
@@ -427,7 +421,7 @@ private fun ChangeEmailSheet(
 ) {
     var email by rememberSaveable { mutableStateOf(state.newEmail) }
     var code by rememberSaveable { mutableStateOf("") }
-    val busy = state.sending || state.verifying
+    val busy = state.sending || state.verifying || waiting
     val onCodeStep = state.step == ChangeEmailStep.Code
     GlassSheet(
         title = "Change email",
@@ -437,14 +431,14 @@ private fun ChangeEmailSheet(
                 label = if (state.verifying) "Checking…" else "Confirm",
                 onClick = { onConfirm(code) },
                 enabled = code.trim().length >= 6,
-                loading = state.verifying,
+                loading = state.verifying || waiting,
             )
         } else {
             SheetPrimaryAction(
                 label = if (state.sending) "Sending…" else "Send code",
                 onClick = { onSendCode(email) },
                 enabled = email.isNotBlank(),
-                loading = state.sending,
+                loading = state.sending || waiting,
             )
         },
     ) {
@@ -454,7 +448,7 @@ private fun ChangeEmailSheet(
         ) {
             Text(
                 if (onCodeStep) {
-                    "Enter the 6-digit code we sent to ${state.newEmail}. It expires in 10 minutes."
+                    StepUp.ChangeEmail.sent(state.newEmail)
                 } else {
                     "We'll send a code to the new address. Sign-in codes, notifications and @mentions use it " +
                         "once confirmed; your old address stops working for sign-in."
@@ -463,6 +457,11 @@ private fun ChangeEmailSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (onCodeStep) {
+                Text(
+                    StepUp.ChangeEmail.ENDS,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 GlassTextField(
                     value = code,
                     onValueChange = { value -> code = value.filter { it.isDigit() } },

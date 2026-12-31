@@ -1085,6 +1085,8 @@ export const fcmTokens = pgTable(
     // #EXP-1639 (live-activity.json): the build draws Live Activities / Live
     // Updates (iOS: it set its push-to-start token on the relay install).
     liveActivities: boolean(`live_activities`).notNull().default(false),
+    // The sign-in that registered it: it ends with that one.
+    signInId: text(`sign_in_id`),
     ...timestamps,
   },
   (table) => [
@@ -2148,6 +2150,8 @@ export const cliInstallTokens = pgTable(
     cloudDeviceId: uuid(`cloud_device_id`).references((): AnyPgColumn => cloudDevices.id, {
       onDelete: `cascade`,
     }),
+    // The minting sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
     expiresAt: timestamp(`expires_at`, { withTimezone: true }).notNull(),
     usedAt: timestamp(`used_at`, { withTimezone: true }),
     createdAt: timestamp(`created_at`, { withTimezone: true })
@@ -3298,6 +3302,8 @@ export const eventWebhookSubscriptions = pgTable(
     /** The `mcp_sign_ins` row that subscribed (null = the member's own
      *  credential); no FK, a revoked sign-in's subscription is terminated. */
     signInId: uuid(`sign_in_id`),
+    /** The subscribing key's or session's (lib/auth/signed-in-with.ts). */
+    signedInWith: text(`signed_in_with`),
     name: varchar({ length: 128 }).notNull(),
     arguments: jsonb().$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     argumentsKey: text(`arguments_key`).notNull(),
@@ -3990,7 +3996,18 @@ export const messages = pgTable(
     // issues this message FORWARDED into a session already under way
     // (fixtures/session-brief.json `issueBriefCases`): clear even when the
     // body is sealed; the device appends it to what the agent reads. SYNCED.
+    // Kept only until the message is consumed (the `clear_issue_brief`
+    // trigger) when `forwarded_issue_ids` names the issues.
     issueBrief: text(`issue_brief`),
+    // The forwarded issues themselves, in order (session-brief.json
+    // FORWARDED ISSUES): their section is composed when it is read
+    // (lib/sessions/forwarded-issues.ts). No FK: an issue that is gone reads
+    // as unavailable. NULL = none, or a message older than this column.
+    // SERVER-ONLY.
+    forwardedIssueIds: uuid(`forwarded_issue_ids`).array(),
+    // How many there are: a device that sees a count fetches them
+    // (`sessions.forwardedIssues`) and never delivers without. SYNCED.
+    forwardedIssueCount: integer(`forwarded_issue_count`),
     // #ARC-66: where the person's message was spoken (`sessions.send {via}`,
     // `messageVia`: `arc` = said on an ARC): clear even when the body is
     // sealed; the device hands the agent that surface's skill with this one
@@ -5464,7 +5481,8 @@ export const emailDeliveries = pgTable(
       onDelete: `set null`,
     }),
     // digest|reporter_reply|reporter_confirmation|widget_resolution
-    // |team_invite|password_reset|email_verification|contact — documented
+    // |team_invite|password_reset|password_changed|email_verification
+    // |contact — documented
     // varchar (legacy rows: notification, support_reply,
     // support_confirmation).
     kind: varchar({ length: 32 }).notNull(),
@@ -5846,6 +5864,8 @@ export const mcpSignIns = pgTable(
       .notNull()
       .references(() => oauthClients.clientId, { onDelete: `cascade` }),
     authorizationCodeId: text(`authorization_code_id`).notNull().unique(),
+    // The consenting browser's sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
     allTeams: boolean(`all_teams`).notNull().default(false),
     teamIds: jsonb(`team_ids`)
       .$type<string[]>()

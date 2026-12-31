@@ -23,7 +23,7 @@ export type StepUpEvent =
   | { on: `choose`; method: StepUpMethod }
   | { on: `submit` }
   | { on: `proved` }
-  | { on: `rejected`; code: string }
+  | { on: `rejected`; code: string; message?: string | null }
   | { on: `cancel` }
   | { on: `done` }
 
@@ -32,6 +32,10 @@ export const STEP_UP_NOT_FRESH = `SESSION_NOT_FRESH`
 export const STEP_UP_CANCELLED = `CANCELLED`
 export const STEP_UP_COPY = fixture.copy
 export const STEP_UP_ERRORS: Record<string, string> = fixture.errors
+/** The codes whose sentence is the server's own (it names the minutes). */
+export const STEP_UP_SERVER_MESSAGE: readonly string[] = fixture.serverMessage
+export const CHANGE_EMAIL_COPY = fixture.changeEmail
+export const SIGN_IN_COPY = fixture.signIn
 
 export const STEP_UP_INITIAL: StepUpState = {
   sheet: `closed`,
@@ -43,8 +47,9 @@ export const STEP_UP_INITIAL: StepUpState = {
 }
 
 /** The sentence for a refused proof (`CANCELLED` = none). */
-export function stepUpError(code: string): string | null {
+export function stepUpError(code: string, message?: string | null): string | null {
   if (code === STEP_UP_CANCELLED) return null
+  if (message && STEP_UP_SERVER_MESSAGE.includes(code)) return message
   return STEP_UP_ERRORS[code] ?? STEP_UP_ERRORS.default!
 }
 
@@ -83,7 +88,7 @@ export function stepUpReduce(state: StepUpState, event: StepUpEvent): StepUpStat
       return { ...state, sheet: `closed`, error: null, action: `resume`, retried: true }
     case `rejected`:
       if (state.sheet !== `busy`) return state
-      return { ...state, sheet: `open`, error: stepUpError(event.code) }
+      return { ...state, sheet: `open`, error: stepUpError(event.code, event.message) }
     case `cancel`:
       if (state.sheet === `closed`) return state
       return { ...state, sheet: `closed`, error: null, action: `dropped` }

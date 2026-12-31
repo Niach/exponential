@@ -4,6 +4,7 @@ import { authErrorMessage } from "@/lib/auth/error-messages"
 import { useSession } from "@/hooks/use-session"
 import { failedAction } from "@/lib/action-error"
 import { STEP_UP_NOT_FRESH, useStepUp } from "@/lib/step-up"
+import { CHANGE_EMAIL_COPY } from "@exp/domain-contract/step-up"
 import { StepUpDialog } from "@/components/account/step-up-dialog"
 import {
   Button,
@@ -22,13 +23,13 @@ import {
 } from "@exp/ui"
 
 // EXP-1126: change the primary email. Two steps against Better Auth's
-// email-otp plugin: the new address gets a 6-digit code
+// email-otp plugin: the new address gets a code
 // (`/email-otp/request-email-change`), the code swaps the address and marks
 // it verified (`/email-otp/change-email`). Both need a fresh sign-in: an older
 // one confirms it in place first (lib/step-up.ts). Mirrors the login
 // page's code step so the two feel like one product.
 /** What the change ends (lib/auth/end-access.ts), said before it is confirmed. */
-export const CHANGE_ENDS = `All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again.`
+export const CHANGE_ENDS = CHANGE_EMAIL_COPY.ends
 
 export function ChangeEmailDialog({
   open,
@@ -143,7 +144,7 @@ export function ChangeEmailDialog({
           <DialogDescription>
             {step === `address`
               ? `We'll send a code to the new address. Sign-in codes, notifications and @mentions use it once confirmed; your old address stops working for sign-in.`
-              : `Enter the 6-digit code we sent to ${newEmail}. It expires in 10 minutes.`}
+              : CHANGE_EMAIL_COPY.sent.replace(`{email}`, newEmail)}
           </DialogDescription>
         </DialogHeader>
         {step === `address` ? (
@@ -203,7 +204,7 @@ export function ChangeEmailDialog({
                   autoComplete="one-time-code"
                   autoFocus
                   required
-                  maxLength={6}
+                  maxLength={12}
                   value={code}
                   onChange={(e) => {
                     setCode(e.target.value.replace(/\D/g, ``))

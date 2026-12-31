@@ -83,6 +83,9 @@ use serde::{Deserialize, Serialize};
 
 /// The argv marker a host checks FIRST in `main` (before its logger).
 pub const ARGV_MARKER: &str = "__speech-worker";
+/// #ARC-46: the marker of the one process per computer that has the speech
+/// models, started by a worker (`etalk-engine`'s `engine_link`).
+pub const ENGINE_MARKER: &str = "__speech-engine";
 /// The flag carrying the data dir the worker keeps its models under.
 pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// The wire's version, announced in [`Event::Ready`]. The worker is the
@@ -626,7 +629,7 @@ fn binary_in(dirs: &[&std::path::Path], name: &str) -> Option<PathBuf> {
 
 /// Whether THIS process was started as the speech worker.
 pub fn requested() -> bool {
-    std::env::args_os().nth(1).is_some_and(|arg| arg == ARGV_MARKER)
+    std::env::args_os().nth(1).is_some_and(|arg| arg == ARGV_MARKER || arg == ENGINE_MARKER)
 }
 
 /// The worker's `--data-dir` (its own argv), if given.

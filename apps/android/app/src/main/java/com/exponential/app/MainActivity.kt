@@ -7,14 +7,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -36,6 +35,7 @@ import com.exponential.app.domain.WidgetLinks
 import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.navigation.AppNavHost
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.ExponentialTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -73,10 +73,8 @@ class MainActivity : ComponentActivity() {
         // activity leaves Theme.Exponential.Splash once the content view is set.
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        AppMode.follow(resources.configuration)
+        AppMode.applySystemBars(this)
         // Intents are only consumed on a FRESH delivery: a recreation (config
         // change or process-death restore) redelivers the same launcher intent,
         // and EVERY branch of handleIntent publishes a one-shot navigation
@@ -94,6 +92,7 @@ class MainActivity : ComponentActivity() {
         )
         maybeRequestNotificationPermission()
         setContent {
+            LaunchedEffect(AppMode.light) { AppMode.applySystemBars(this@MainActivity) }
             ExponentialTheme {
                 // EXP-1521/1522: the test tags double as resource ids, so the
                 // Macrobenchmarks (UiAutomator, another process) find the
@@ -365,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     authRepository.finishLink(null, OauthReturn.linkErrorMessage(result.reason))
                 } else {
                     authRepository.consumeOauthVerifier() // this attempt is over
-                    authRepository.reportLoginError(oauthErrorMessage(result.reason))
+                    authRepository.reportLoginError(OauthReturn.signInErrorMessage(result.reason))
                 }
                 return
             }
@@ -428,18 +427,6 @@ class MainActivity : ComponentActivity() {
         if (!ok) {
             authRepository.reportLoginError("Couldn't verify your account. Please try again.")
         }
-    }
-
-    // Human copy for the server's error reason (REV2-53). Mirrors the web's
-    // `oauthErrorMessage` and iOS `LoginViewModel.oauthErrorMessage`; unknown
-    // reasons get the generic line so a new server slug is never shown raw.
-    private fun oauthErrorMessage(reason: String): String = when (reason) {
-        "access_denied" -> "Sign-in was cancelled."
-        "state_missing", "state_invalid", "state_mismatch", "state_not_found",
-        "please_restart_the_process" -> "That sign-in link expired. Please try again."
-        "no_session", "session_cookie_missing" ->
-            "Sign-in didn't complete on the server. Please try again."
-        else -> "Couldn't complete sign-in. Please try again."
     }
 
     private fun maybeRequestNotificationPermission() {

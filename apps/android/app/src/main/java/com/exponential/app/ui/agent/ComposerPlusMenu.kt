@@ -40,6 +40,7 @@ import com.exponential.app.ui.components.GlassSheet
 import com.exponential.app.ui.components.GlassSheetRow
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /**
@@ -174,7 +175,7 @@ internal fun ComposerPlusMenuSheet(
                                     GlassSheetRow(
                                         label = label,
                                         enabled = enabled,
-                                        labelColor = androidx.compose.ui.graphics.Color.White.copy(alpha = if (enabled && refusal == null) 0.9f else TextEmphasis.Quaternary),
+                                        labelColor = Ink.copy(alpha = if (enabled && refusal == null) 0.9f else TextEmphasis.Quaternary),
                                         onClick = {
                                             if (refusal != null) {
                                                 refusalToaster.info(refusal)

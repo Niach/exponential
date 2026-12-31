@@ -14,6 +14,7 @@ const gh = vi.hoisted(() => ({
   installationId: 7,
   n: 0,
 }))
+vi.mock(`@/lib/ecode/public-remote`, () => ({ remoteReach: async () => `public` }))
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
   relayPostNudge: async () => ({ delivered: false }),

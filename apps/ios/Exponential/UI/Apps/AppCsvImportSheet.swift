@@ -15,6 +15,13 @@ struct AppCsvImportTarget: Identifiable {
     var id: String { kind }
 }
 
+/// #EXP-3004 (`csvImport` CLOSING KEEPS THE TEXT): the text per kind of a
+/// sheet closed any way but Cancel, as long as the Data tab stays open. A
+/// plain class: typing redraws nothing behind the sheet.
+final class AppCsvDrafts {
+    var texts: [String: String] = [:]
+}
+
 /// VAPP-228 (fixtures/app-records.json `csvImport`, PHONES): the Data tab's
 /// spreadsheet import, the app import sheet's pattern (`AppImportStep`):
 /// paste a CSV or choose a file (.csv/.tsv/.txt), then map the columns onto
@@ -34,6 +41,7 @@ struct AppCsvImportSheet: View {
     let me: String?
     /// A team OWNER's members (nil = no Author picker, every row is mine).
     let members: [AppRecords.CsvMember]?
+    let drafts: AppCsvDrafts
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -76,7 +84,10 @@ struct AppCsvImportSheet: View {
         let counts = AppRecords.csvCounts(records)
         return ScrollViewReader { scroller in
             GlassSheetChrome(title: csvFill(AppRecords.CsvImport.Copy.title, "{kind}", target.kind), headerTrailing: {
-                GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action { dismiss() })
+                GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action {
+                    drafts.texts[target.kind] = nil
+                    dismiss()
+                })
                     .disabled(submitting)
                     .accessibilityIdentifier("app-csv-cancel")
             }) {
@@ -148,7 +159,11 @@ struct AppCsvImportSheet: View {
         .interactiveDismissDisabled(submitting)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppRecords.CsvImport.TestIds.dialog)
+        .onAppear {
+            if text.isEmpty, let held = drafts.texts[target.kind] { text = held }
+        }
         .onChange(of: text) { _, next in
+            drafts.texts[target.kind] = next
             error = nil
             let parsed = AppRecords.csvParse(next)
             // A new header = a new first pick.
@@ -196,17 +211,15 @@ struct AppCsvImportSheet: View {
                 .accessibilityIdentifier("app-csv-mapping")
                 if open {
                     ForEach(fields, id: \.self) { name in
-                        VStack(alignment: .leading, spacing: 6) {
-                            label(name, required: required.contains(name))
-                            columnPicker(
-                                title: name,
-                                value: mapping[name],
-                                none: AppRecords.CsvImport.Copy.skip,
-                                noneFirst: false,
-                                identifier: "app-csv-field-\(name)"
-                            ) { next in
-                                mapping[name] = next
-                            }
+                        columnPicker(
+                            title: name,
+                            hint: required.contains(name) ? nil : AppRecords.DataTab.Copy.optional,
+                            value: mapping[name],
+                            none: AppRecords.CsvImport.Copy.skip,
+                            noneFirst: false,
+                            identifier: "app-csv-field-\(name)"
+                        ) { next in
+                            mapping[name] = next
                         }
                     }
                 }
@@ -228,25 +241,11 @@ struct AppCsvImportSheet: View {
         .accessibilityIdentifier(AppRecords.CsvImport.TestIds.map)
     }
 
-    private func label(_ name: String, required: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(name)
-                .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-            if !required {
-                Text(AppRecords.DataTab.Copy.optional)
-                    .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
-            }
-        }
-        .padding(.horizontal, 4)
-    }
-
     /// THE select control (the record form's): the header's columns, `none`
     /// (= nil) last, or first for the Author picker.
     private func columnPicker(
         title: String,
+        hint: String? = nil,
         value: Int?,
         none: String,
         noneFirst: Bool,
@@ -268,7 +267,7 @@ struct AppCsvImportSheet: View {
             },
             title: title
         ) {
-            GlassPickerRowLabel(title, value: shown)
+            GlassPickerRowLabel(title, titleHint: hint, value: shown)
                 .font(.expSubheadline)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -521,6 +520,7 @@ struct AppCsvImportSheet: View {
             defer { submitting = false }
             do {
                 let result = try await api.recordsBatch(accountId: account, appId: appId, writes: writes, via: "import")
+                drafts.texts[kind] = nil
                 dismiss()
                 AppRecordUndo.toast(
                     .batch, appId: appId, eventIds: result.eventIds ?? [], via: "editor",

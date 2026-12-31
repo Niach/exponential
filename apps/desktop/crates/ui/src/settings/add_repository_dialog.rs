@@ -202,9 +202,11 @@ impl AddRepositoryDialogView {
             }
             binding
         });
-        let chrome = Chrome::of(cx);
         let plugin = Rc::new(super::doc::ide_plugin());
-        let view = mount_with("add-repository", document(&Ink::of(cx), &chrome, page), &binding, plugin, true, window, cx);
+        let view = mount_with("add-repository", super::doc::live(move |cx| {
+            let chrome = Chrome::of(cx);
+            document(&Ink::of(cx), &chrome, page)
+        }), &binding, plugin, true, window, cx);
         // The content owns the window's height: the rows scroll, the rest
         // stays (`DialogContent::self_scrolling`). The page scrolls whole.
         if !page {
@@ -294,7 +296,7 @@ impl AddRepositoryDialogView {
             focus_tries: FOCUS_TRIES,
             binding,
             view,
-            chrome,
+            chrome: Chrome::of(cx),
             _subscriptions: subscriptions,
         };
         this.fetch(false, true, cx);
@@ -1003,7 +1005,7 @@ fn repo_row(ink: &Ink, chrome: &Chrome) -> Value {
     let mut lock = glyph("row_lock", json!("ui-private"), glyph_size, &ink.muted);
     lock["visible"] = path("private");
     json!({"id": "row", "component": "Box", "props": {"pressable": true}, "@accessibility": {"label": path("name")}, "on": {"press": {"event": {"name": "pick", "context": {"key": path("key")}}}},
-        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "minWidth": 0, "flexShrink": 0, "gap": ink.r(0.5), "paddingHorizontal": ink.r(0.5), "paddingVertical": ink.r(0.375), "borderRadius": chrome.radius, "cursor": "pointer", ":hover": {"backgroundColor": ink.fill_row}},
+        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "minWidth": 0, "flexShrink": 0, "gap": ink.r(0.5), "paddingHorizontal": ink.r(0.5), "paddingVertical": ink.r(0.375), "borderRadius": chrome.radius, "cursor": "pointer", ":hover": {"backgroundColor": hex(crate::controls::ide_chrome().fill_row)}},
         "children": [glyph("row_icon", json!("ui-github"), glyph_size, &ink.muted), name, lock]})
 }
 

@@ -319,6 +319,8 @@ pub(crate) fn changes_row(
 /// THE review pane's back row: `‹ Results` · `Changes` · the totals (`None` =
 /// the file tree beside the diff says them) · `1 of 3 viewed`.
 pub(crate) fn review_header(
+    // The tab it goes back to.
+    back_label: String,
     totals: Option<(usize, u32, u32)>,
     progress: Option<crate::pr_diff::ViewedProgress>,
     on_back: Rc<dyn Fn(&mut Window, &mut App)>,
@@ -328,7 +330,7 @@ pub(crate) fn review_header(
     let back = h_flex()
         .id("chat-results-review-back")
         .role(gpui::Role::Button)
-        .aria_label(SharedString::from(RESULTS_TAB.tab.copy.label.clone()))
+        .aria_label(SharedString::from(back_label.clone()))
         .flex_shrink_0()
         .gap_1p5()
         .px_2()
@@ -339,7 +341,7 @@ pub(crate) fn review_header(
         .hover(|style| style.bg(theme::tokens::glass::FILL_ROW.to_hsla()))
         .on_click(move |_, window, cx| on_back(window, cx))
         .child(Icon::from(registry::UI_BACK).with_size(px(16.)))
-        .child(div().text_sm().child(SharedString::from(RESULTS_TAB.tab.copy.label.clone())));
+        .child(div().text_sm().child(SharedString::from(back_label)));
     h_flex()
         .w_full()
         .min_w_0()

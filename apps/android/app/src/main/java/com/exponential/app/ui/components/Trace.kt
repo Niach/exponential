@@ -110,7 +110,7 @@ val currentTraceSize: TraceSize
     @Composable get() = LocalTraceSize.current
 
 /** muted-foreground: every line's resting ink. */
-val TraceMuted: Color = DesignTokens.Palette.MutedForeground
+val TraceMuted: Color get() = DesignTokens.Palette.MutedForeground
 
 /** A trace concept (packages/icons/icons.json) as its glyph. */
 fun traceIcon(concept: String): ImageVector = when (concept) {

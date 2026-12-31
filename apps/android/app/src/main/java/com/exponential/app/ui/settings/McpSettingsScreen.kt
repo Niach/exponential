@@ -1,5 +1,6 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.components.SettingsBand
 import com.exponential.app.ui.components.SettingsChrome
 import com.exponential.app.ui.components.SettingsFilterRow
@@ -86,7 +87,7 @@ import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.compactRelativeTime
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassGroup
 
@@ -104,7 +105,8 @@ private fun McpPageScaffold(title: String, onBack: () -> Unit, testTag: String, 
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = title,
+                title = com.exponential.app.ui.components.settingsPageTitle(title),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(title),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -684,7 +686,7 @@ private fun ServerAction(server: McpServerListRow, pending: Boolean, onConnect: 
                 Icon(
                     ExpIcons.uiWarning,
                     contentDescription = null,
-                    tint = Color(0xFFFACC15),
+                    tint = DesignTokens.Semantic.Yellow,
                     modifier = Modifier.size(16.dp),
                 )
             },
@@ -835,7 +837,7 @@ private fun ClientsSection(
 @Composable
 private fun AppGlyph(app: AppAccessApp) {
     val icon = app.icon?.let { ExpIcons.byName(it) } ?: ExpIcons.navApps
-    val tint = app.color?.let { remember(it) { parseColor(it) } }
+    val tint = app.color?.let { inkColor(it) }
     RowGlyph(icon, tint)
 }
 

@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import com.exponential.app.ui.theme.Ink
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -371,7 +372,7 @@ object PickerDefaults {
         if (mark == PickerMark.WashAndStroke) GlassTokens.StrokeActive else Color.Transparent
 
     fun labelColor(enabled: Boolean): Color =
-        Color.White.copy(alpha = if (enabled) 0.9f else TextEmphasis.Quaternary)
+        Ink.copy(alpha = if (enabled) 0.9f else TextEmphasis.Quaternary)
 }
 
 /**
@@ -734,7 +735,7 @@ internal fun <T> PickerRow(
                 ExpIcons.uiCheck,
                 contentDescription = "Selected",
                 modifier = Modifier.size(PickerDefaults.CheckSize),
-                tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                tint = Ink.copy(alpha = TextEmphasis.Secondary),
             )
         }
     }
@@ -769,7 +770,7 @@ fun PickerActionRow(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(PickerDefaults.IconSize),
-                tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                tint = Ink.copy(alpha = TextEmphasis.Secondary),
             )
             Spacer(Modifier.width(PickerDefaults.LeadingGap))
         }
@@ -777,7 +778,7 @@ fun PickerActionRow(
             label,
             style = MaterialTheme.typography.bodyMedium,
             // An action reads muted beside the options it sits under.
-            color = Color.White.copy(alpha = TextEmphasis.Secondary),
+            color = Ink.copy(alpha = TextEmphasis.Secondary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -797,7 +798,7 @@ fun <T> RowScope.PickerItemBody(item: PickerItem<T>) {
             glyph,
             contentDescription = null,
             modifier = Modifier.size(PickerDefaults.IconSize),
-            tint = item.color ?: Color.White.copy(alpha = TextEmphasis.Secondary),
+            tint = item.color ?: Ink.copy(alpha = TextEmphasis.Secondary),
         )
         Spacer(Modifier.width(PickerDefaults.LeadingGap))
     } else if (item.color != null) {

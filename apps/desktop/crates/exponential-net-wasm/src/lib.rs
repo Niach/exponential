@@ -19,6 +19,10 @@
 //! {call}`, `callFrame {call, seq, data}`, `callEnded {call, reason}`,
 //! `peerRefused {peer, alpn}`. Byte fields are `Uint8Array`, call ids
 //! numbers. Use `onEvent` OR `nextEvent`, not both.
+//!
+//! Sealed chat files (EXP-2969): src/sealed_file.rs.
+
+mod sealed_file;
 
 use std::{rc::Rc, str::FromStr};
 

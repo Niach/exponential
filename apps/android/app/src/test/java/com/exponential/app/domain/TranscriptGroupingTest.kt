@@ -223,6 +223,16 @@ class TranscriptGroupingTest {
     }
 
     @Test
+    fun `every spoken input case matches the fixture (EXP-3020)`() {
+        assertEquals(fixture.getValue("spoken").jsonObject.str("lead"), TranscriptGrouping.SPOKEN_LEAD)
+        val cases = fixture.getValue("spokenInputCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            assertEquals(case.str("name"), case.str("expected"), TranscriptGrouping.spokenWords(case.str("text")!!))
+        }
+    }
+
+    @Test
     fun `every marker case matches the fixture`() {
         val cases = fixture.getValue("markerCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())

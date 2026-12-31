@@ -67,7 +67,7 @@ export const IMMEDIATE_SELF_REFERENCES: Readonly<Record<string, readonly string[
 
 /** Array columns of ids (no FK in the schema) that follow a remap. */
 export const ARRAY_REFERENCES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  messages: { attachment_ids: `attachments`, ref_issue_ids: `issues`, mention_user_ids: `users` },
+  messages: { attachment_ids: `attachments`, ref_issue_ids: `issues`, forwarded_issue_ids: `issues`, mention_user_ids: `users` },
 }
 
 export interface ColumnMeta {

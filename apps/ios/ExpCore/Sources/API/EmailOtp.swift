@@ -6,7 +6,34 @@ import Foundation
 /// and rate limits.
 public enum SendCodeResult: Sendable, Equatable {
     case success
+    /// The mailbox already got several codes: the latest one still signs in.
+    case tooManyCodes(message: String)
     case failure(message: String)
+}
+
+/// Either step of the email change (EXP-1126).
+public enum EmailChangeResult: Sendable, Equatable {
+    case success
+    /// The fresh-session gate refused: the caller opens "Confirm it's you".
+    case notFresh
+    case failure(message: String)
+}
+
+/// The code steps' texts, locked ×4 by `fixtures/step-up.json`
+/// (`changeEmail`, `signIn`).
+public enum ChangeEmailCopy {
+    public static func sent(to email: String) -> String {
+        "Enter the code we sent to \(email). It expires in 10 minutes."
+    }
+
+    /// What the new address ends, said before it is confirmed.
+    public static let ends = "All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again."
+}
+
+public enum SignInCopy {
+    public static func sent(to email: String) -> String { "We sent a code to \(email)." }
+    public static let tooManyCodes = "TOO_MANY_CODES"
+    public static let accountNotLinked = "An account with this email already exists but couldn't be linked to that sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin."
 }
 
 /// Login copy for the one-time code errors (and the EXP-1126 email change).

@@ -1441,7 +1441,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/devices",
         "anchor": {
-          "text": "Device settings",
+          "text": "Default device",
           "timeoutMs": 30000
         },
         "recipe": "openMachineSettings",
@@ -1456,7 +1456,7 @@
         "lane": "styleguide"
       },
       "notes": {
-        "web": "#EXP-2027: the device settings PAGE (sidebar-tree.json: a device row's hover gear), the old dialog's body; web-mobile keeps the dialog over the Devices page."
+        "web": "#EXP-2027: the device settings PAGE (sidebar-tree.json: a device row's hover gear), the old dialog's body; web-mobile keeps the dialog over the Devices page, titled with the device's icon and name (#EXP-2998)."
       }
     },
     {

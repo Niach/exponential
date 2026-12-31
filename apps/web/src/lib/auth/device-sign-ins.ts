@@ -21,7 +21,8 @@ import { TRPCError } from "@trpc/server"
 import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { apikeys, authSessions } from "@/db/auth-schema"
-import { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions } from "@/db/schema"
+import { cloudDevices, deviceRemovals, devices, deviceSignIns, fcmTokens, installs, sessions } from "@/db/schema"
+import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
 import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import type { Tx } from "@/lib/sessions/tx"
@@ -121,6 +122,7 @@ export async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly
   await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), oneOf(authSessions.id, ids)))
   await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), oneOf(apikeys.id, ids)))
   await revokeInstallsInTx(tx, and(eq(installs.userId, userId), oneOf(installs.signInId, ids)))
+  await tx.delete(fcmTokens).where(and(eq(fcmTokens.userId, userId), oneOf(fcmTokens.signInId, ids)))
 }
 
 /** Peers reach a computer, and wrap tree keys for it, through its installs.
@@ -286,7 +288,7 @@ export async function holdSignInInTx(tx: Tx, userId: string, signInId: string): 
 export async function tieKeyToSignIn(db: Db, userId: string, keyId: string, signInId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     if (!(await holdSignInInTx(tx, userId, signInId))) return false
-    await tx.update(apikeys).set({ mintedBySignInId: signInId }).where(eq(apikeys.id, keyId))
+    await tx.update(apikeys).set({ mintedBySignInId: signInId, signedInWith: await wayOfSignIn(tx, signInId) }).where(eq(apikeys.id, keyId))
     return true
   })
 }

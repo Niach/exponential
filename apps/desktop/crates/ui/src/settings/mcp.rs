@@ -423,11 +423,9 @@ impl McpPane {
         };
         let top = new_binding(&[], cx);
         let body = new_binding(&["scope", "revoke", "level", "activity"], cx);
-        let ink = Ink::of(cx);
-        let chrome = Chrome::of(cx);
         let plugin = || -> Rc<dyn HostPlugin> { Rc::new(PanePlugin { inner: super::doc::ide_plugin() }) };
-        let top_view = super::doc::mount_with("settings-mcp", top_document(&ink, &chrome), &top, plugin(), true, window, cx);
-        let body_view = super::doc::mount_with("settings-mcp-body", body_document(&ink, &chrome), &body, plugin(), true, window, cx);
+        let top_view = super::doc::mount_with("settings-mcp", super::doc::live(|cx| top_document(&Ink::of(cx), &Chrome::of(cx))), &top, plugin(), true, window, cx);
+        let body_view = super::doc::mount_with("settings-mcp-body", super::doc::live(|cx| body_document(&Ink::of(cx), &Chrome::of(cx))), &body, plugin(), true, window, cx);
         let subscriptions = vec![
             cx.observe(&nav, |_, _, cx| cx.notify()),
             cx.observe(&servers, |_, _, cx| cx.notify()),
@@ -1217,7 +1215,7 @@ impl McpActivityPane {
             binding.set_toasts(Rc::new(IdeToasts));
             binding
         });
-        let view = super::doc::mount("settings-mcp-activity", activity_document(&Ink::of(cx), &Chrome::of(cx)), &binding, window, cx);
+        let view = super::doc::mount("settings-mcp-activity", super::doc::live(|cx| activity_document(&Ink::of(cx), &Chrome::of(cx))), &binding, window, cx);
         Self {
             nav,
             team_id: None,

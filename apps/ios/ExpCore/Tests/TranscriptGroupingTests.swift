@@ -173,6 +173,18 @@ final class TranscriptGroupingTests: XCTestCase {
         }
     }
 
+    /// #EXP-3020 `spokenInputCases`: a spoken message is its words alone.
+    func testReplaysEverySpokenInputCase() throws {
+        let spoken = try XCTUnwrap(try fixture()["spoken"] as? [String: Any])
+        XCTAssertEqual(string(spoken["lead"]), TranscriptGrouping.spokenLead)
+        let cases = try XCTUnwrap(try fixture()["spokenInputCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let text = try XCTUnwrap(string(testCase["text"]))
+            XCTAssertEqual(TranscriptGrouping.spokenWords(text), string(testCase["expected"]), string(testCase["name"]) ?? "")
+        }
+    }
+
     /// #EXP-1990 `memberInputCases`: the device's wording, read back whole.
     func testReplaysEveryMemberInputCase() throws {
         let cases = try XCTUnwrap(try fixture()["memberInputCases"] as? [[String: Any]])

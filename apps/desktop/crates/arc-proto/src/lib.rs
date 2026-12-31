@@ -18,6 +18,7 @@
 //! - [`pairing`]: scan to connect, the QR link, its advert tag and the
 //!   PAIR proof (#ARC-18).
 
+pub mod app;
 pub mod cbor;
 pub mod frame;
 pub mod identity;

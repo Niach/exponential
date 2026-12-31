@@ -72,4 +72,34 @@ describe(`AppCsvImportDialog`, () => {
     paste(`title,phase\nA,lead`)
     expect(document.getElementById(`app-csv-field-name`)).not.toBeNull()
   })
+
+  it(`Esc keeps the text for its kind; Cancel and a finished import drop it`, async () => {
+    const onOpenChange = vi.fn()
+    const at = (kind: string, isOpen: boolean) => (
+      <AppCsvImportDialog appId="a1" kind={kind} schema={schema} me="u1" members={null} open={isOpen} onOpenChange={onOpenChange} />
+    )
+    const { rerender } = render(at(`company`, true))
+    const reopen = (kind = `company`) => {
+      rerender(at(kind, false))
+      rerender(at(kind, true))
+    }
+    paste(FILE)
+    fireEvent.keyDown(field(), { key: `Escape` })
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    reopen()
+    expect(card().textContent).toContain(`Hooli`)
+    reopen(`person`)
+    expect(field().value).toBe(``)
+    reopen()
+    expect(field().value).toContain(`Hooli`)
+    fireEvent.click(screen.getByText(`Cancel`))
+    expect(onOpenChange).toHaveBeenCalledTimes(2)
+    reopen()
+    expect(field().value).toBe(``)
+    paste(FILE)
+    await act(async () => fireEvent.click(screen.getByTestId(`app-csv-confirm`)))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledTimes(3))
+    reopen()
+    expect(field().value).toBe(``)
+  })
 })

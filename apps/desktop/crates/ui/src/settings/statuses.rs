@@ -159,7 +159,7 @@ impl StatusesPane {
             }
             binding
         });
-        let view = mount("settings-statuses", document(&Ink::of(cx), &Chrome::of(cx)), &binding, window, cx);
+        let view = mount("settings-statuses", super::doc::live(|cx| document(&Ink::of(cx), &Chrome::of(cx))), &binding, window, cx);
         Self {
             nav,
             drafts: HashMap::new(),
@@ -1090,7 +1090,7 @@ impl DeleteStatusContent {
             });
             binding
         });
-        let view = mount("status-delete", delete_document(&Ink::of(cx), &DeleteChrome::of(cx)), &binding, window, cx);
+        let view = mount("status-delete", super::doc::live(|cx| delete_document(&Ink::of(cx), &DeleteChrome::of(cx))), &binding, window, cx);
         Self {
             candidates,
             selected_id,

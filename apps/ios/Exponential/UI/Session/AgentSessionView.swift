@@ -464,7 +464,7 @@ struct AgentSessionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             // #EXP-2168: the title LEFT, after THE round back.
-            .detailHeaderTitle("\(model?.chatTitle ?? "")|\(model?.title ?? session.title ?? "")|\(sandboxKey)") { headerTitle }
+            .detailHeaderTitle("\(model?.chatTitle ?? "")|\(model?.title ?? session.title ?? "")|\(sandboxKey)", trailing: 0) { headerTitle }
     }
 
     /// #EXP-2231: the header redraws when the chip's device label lands.

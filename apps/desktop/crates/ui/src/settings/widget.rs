@@ -94,9 +94,11 @@ impl WidgetPane {
             }
             binding
         });
-        let theme = cx.theme();
-        let inks = Inks { list_hover: hex(theme.list_hover), warning: hex(theme.warning) };
-        let view = mount("settings-widget", document(&Ink::of(cx), &inks), &binding, window, cx);
+        let view = mount("settings-widget", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let inks = Inks { list_hover: hex(theme.list_hover), warning: hex(theme.warning) };
+            document(&Ink::of(cx), &inks)
+        }), &binding, window, cx);
         Self {
             nav,
             load: Load::Idle,

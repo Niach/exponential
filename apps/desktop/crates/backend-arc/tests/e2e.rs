@@ -85,6 +85,9 @@ struct ScriptedSpeech {
     log: Arc<Mutex<Vec<String>>>,
 }
 
+/// What a server says to a refused call: for the log only.
+const SERVER_SAYS: &str = "Only the member whose voice conversation this is can answer its cards";
+
 impl Speech for ScriptedSpeech {
     fn fetched(&self) -> bool {
         self.fetched
@@ -125,7 +128,8 @@ impl Speech for ScriptedSpeech {
         }
         q.push_back(Input::Speech(SpeechEvent::Flushed { turn }));
     }
-    fn speak(&mut self, turn: u32, _text: &str, how: &backend_arc::speech::SpeakAs) {
+    fn speak(&mut self, turn: u32, text: &str, how: &backend_arc::speech::SpeakAs) {
+        assert!(!text.contains(SERVER_SAYS), "never spoken");
         let voice = how.voice.as_ref().map_or("builtin".into(), |v| {
             v.wav
                 .parent()
@@ -152,6 +156,9 @@ impl Speech for ScriptedSpeech {
         }));
         q.push_back(Input::Speech(SpeechEvent::Spoken { turn }));
     }
+    fn told(&mut self, unspoken: Option<&str>) {
+        self.log.lock().unwrap().push(format!("told {unspoken:?}"));
+    }
     fn end(&mut self, _turn: u32) {}
 }
 
@@ -173,7 +180,7 @@ impl Agent for ScriptedAgent {
             return;
         }
         if let Some(trouble) = self.fails {
-            let error = "refused".into();
+            let error = format!("403: {SERVER_SAYS}");
             let failed = AgentEvent::Failed { turn, trouble, error };
             self.q.lock().unwrap().push_back(Input::Agent(failed));
             return;
@@ -477,7 +484,11 @@ fn rig_with(
         reply: script["reply"].as_str().unwrap().into(),
         prompts,
         silent: script["agent"] == "silent",
-        fails: (script["agent"] == "signed out").then_some(Trouble::SignedOut { agent: "Claude" }),
+        fails: match script["agent"].as_str() {
+            Some("signed out") => Some(Trouble::SignedOut { agent: "Claude" }),
+            Some("asks") => Some(Trouble::AssistantAsks),
+            _ => None,
+        },
     };
     let modules = Arc::new(Mutex::new(Modules::new(None)));
     modules
@@ -1332,6 +1343,23 @@ fn a_question_outlives_a_failed_download_of_the_voice() {
     assert_eq!(ask(0, true), ask(0, false));
 }
 
+/// #ARC-63: an answer the server refuses ends in plain words; what the
+/// server said is neither shown nor spoken (`ScriptedSpeech::speak`).
+#[test]
+fn a_servers_words_are_neither_shown_nor_spoken() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"agent": "asks"})), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let mut events = talk(&mut r, 5, 60).events;
+    events.extend(r.tick(FINAL_WAIT).events);
+    let text = "Your Assistant needs your decision. Answer it in Exponential.".to_string();
+    assert!(events.contains(&Event::Reply { turn: 5, text }), "{events:?}");
+    assert!(!format!("{events:?}").contains("Only the member"), "{events:?}");
+    let spoken = r.speech_log.lock().unwrap().iter().any(|l| l.starts_with("speak"));
+    assert!(spoken, "the plain words are spoken");
+}
+
 /// A cold recognizer starts listening only after talk.end (the ARC sim's
 /// first turn: 3.6 s after talk.start): the turn's audio is still ahead of it,
 /// so the wait starts over instead of closing on "nothing heard".
@@ -1544,7 +1572,7 @@ fn voices_wizard_and_language_settings() {
     r.tick(SETTLE + Duration::from_millis(10));
     assert_eq!(
         r.speech_log.lock().unwrap().drain(..).collect::<Vec<_>>(),
-        ["begin de", "speak de builtin"]
+        ["begin de", "speak de builtin", "told None"]
     );
 
     // Auto and the new voice: an English turn is answered in English, in that voice.
@@ -1559,12 +1587,12 @@ fn voices_wizard_and_language_settings() {
     talk(&mut r, 8, 60);
     r.tick(SETTLE + Duration::from_millis(10));
     let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
-    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+    assert!(log.contains(&format!("speak en {voice}")), "{log:?}");
 
     // A preview of the new voice.
     let got = r.seal(&Sealed::Command(Command::VoicePreview { voice: voice.clone() }));
     let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
-    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+    assert!(log.contains(&format!("speak en {voice}")), "{log:?}");
     assert!(!got.audio.is_empty(), "the preview plays on the ARC");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1688,6 +1716,35 @@ fn a_reply_without_sound_still_ends() {
     assert_eq!(r.tick(Duration::ZERO).events, vec![]);
     assert_eq!(r.tick(SPEECH_STALL - Duration::from_millis(1)).events, vec![]);
     assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle]);
+}
+
+/// #ARC-46: no memory for the voice, before an answer or in the middle of it.
+/// The text is there either way, and the reason goes to the doctor.
+#[test]
+fn an_answer_without_its_voice_is_text_and_says_why() {
+    let (_, mut r, _) = sealed_rig(json!({"tts_ms": 0}));
+    let why = || "too little graphics memory".to_string();
+    let told = |r: &Rig| r.speech_log.lock().unwrap().iter().rfind(|l| l.starts_with("told")).cloned();
+    for (turn, sound) in [(8, false), (9, true)] {
+        let got = talk(&mut r, turn, 60);
+        assert!(got.events.iter().any(|e| matches!(e, Event::Reply { turn: of, .. } if *of == turn)), "{:?}", got.events);
+        if sound {
+            let pcm = vec![4000; 24_000];
+            let got = r.run(Input::Speech(SpeechEvent::Audio { turn, pcm, rate: 24_000 }));
+            assert!(!got.audio.iter().any(|a| matches!(a, Sealed::AudioEnd { .. })));
+        }
+        let got = r.run(Input::Speech(SpeechEvent::Unspoken { turn, why: why() }));
+        assert_eq!(matches!(got.audio.last(), Some(Sealed::AudioEnd { .. })), sound);
+        assert_eq!(told(&r), Some(format!("told {:?}", Some(why()))));
+        r.tick(Duration::from_secs(5));
+        assert!(!r.hub.busy());
+    }
+    // The next one is spoken again.
+    talk(&mut r, 10, 60);
+    let pcm = vec![4000; 24_000];
+    r.run(Input::Speech(SpeechEvent::Audio { turn: 10, pcm, rate: 24_000 }));
+    r.run(Input::Speech(SpeechEvent::Spoken { turn: 10 }));
+    assert_eq!(told(&r).as_deref(), Some("told None"));
 }
 
 /// The `idle` right behind a burst of speech waits, so that it can't overtake

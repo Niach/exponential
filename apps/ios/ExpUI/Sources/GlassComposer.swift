@@ -127,6 +127,9 @@ public struct GlassComposerSubmitButton: View {
                     }
                 }
                 .contentShape(Circle())
+                // #EXP-3011: it grows with the text size up to the row's
+                // `toolHitSize`; past it the card cuts its edge off.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
         .buttonStyle(.plain)
         .disabled(!enabled || pending)

@@ -36,7 +36,19 @@ object SettingsDialog {
         val items: List<String>,
     )
 
-    data class Head(val title: String, val description: String)
+    /**
+     * A page's head: [description] = the muted line (personal pages and
+     * About), [scope] = the team or device the page changes (null = none, or
+     * not synced yet), [icon] = its icon concept, [heading] = the whole head
+     * as one line (the top bar's title).
+     */
+    data class Head(
+        val title: String,
+        val description: String,
+        val scope: String? = null,
+        val icon: String? = null,
+        val heading: String = title,
+    )
 
     data class Target(
         /** null = the phones' list. */
@@ -111,14 +123,29 @@ object SettingsDialog {
         return out
     }
 
-    /** A page's head: its title and muted description (`{team}` / `{device}` filled). */
+    /** [text] in at most [max] characters (code points), a longer one clipped with `…`. */
+    fun clipText(text: String, max: Int): String =
+        if (text.codePointCount(0, text.length) <= max) text
+        else "${text.substring(0, text.offsetByCodePoints(0, max - 1)).trimEnd()}…"
+
+    /** A page's head (`headCases`): whose setting it is, then its label. */
     fun pageHead(id: String, team: String? = null, device: String? = null, deviceName: String? = null): Head {
-        if (devicePageDevice(id) != null) {
-            val name = deviceName ?: ""
-            return Head(name, SettingsDialogTables.DEVICE_DESCRIPTION.replace("{device}", name))
-        }
+        val spec = SettingsDialogTables.HeadSpec
+        if (devicePageDevice(id) != null) return Head(deviceName ?: "", "", icon = spec.DEVICE_ICON)
         val page = PAGES[id] ?: return Head("", "")
-        return Head(page.label, page.description.replace("{team}", team ?: "").replace("{device}", device ?: ""))
+        val name = when (page.scope) {
+            "team" -> team
+            "device" -> device
+            else -> null
+        }
+        if (name.isNullOrEmpty()) return Head(page.label, page.description)
+        return Head(
+            title = page.label,
+            description = "",
+            scope = name,
+            icon = if (page.scope == "team") spec.TEAM_ICON else spec.DEVICE_ICON,
+            heading = "${clipText(name, spec.SCOPE_MAX)} ${spec.SEPARATOR} ${page.label}",
+        )
     }
 
     private fun firstVisible(items: List<String>, platform: String, isOwner: Boolean, isCloud: Boolean): String? =

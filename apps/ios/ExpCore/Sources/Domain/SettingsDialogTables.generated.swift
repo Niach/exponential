@@ -7,6 +7,7 @@ public enum SettingsDialogTables {
         public let label: String
         public let icon: String
         public let description: String
+        public let scope: String?
         public let visible: String
         public let platforms: [String]?
     }
@@ -27,33 +28,33 @@ public enum SettingsDialogTables {
     public static let sidebarWidth = 256
 
     public static let pages: [Page] = [
-        Page(id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", visible: "all", platforms: nil),
-        Page(id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", visible: "all", platforms: nil),
-        Page(id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", visible: "all", platforms: nil),
-        Page(id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", visible: "all", platforms: nil),
-        Page(id: "device", label: "General", icon: "ui-device", description: "{device}'s name, sharing and defaults.", visible: "all", platforms: ["desktop"]),
-        Page(id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "Run your team's pipelines on {device}.", visible: "all", platforms: ["desktop"]),
-        Page(id: "models", label: "Models & voice", icon: "settings-models", description: "Local models and voice on {device}.", visible: "all", platforms: ["desktop"]),
-        Page(id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "The coding agents {device} runs sessions with.", visible: "all", platforms: ["desktop"]),
-        Page(id: "tools", label: "Tools", icon: "settings-tools", description: "The tools sessions on {device} may use.", visible: "all", platforms: ["desktop"]),
-        Page(id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "Where {device} keeps repositories and session worktrees.", visible: "all", platforms: ["desktop"]),
-        Page(id: "sessions", label: "Sessions", icon: "settings-sessions", description: "How sessions start and run on {device}.", visible: "all", platforms: ["desktop"]),
-        Page(id: "general", label: "General", icon: "settings-general", description: "{team}'s name, avatar and Danger zone.", visible: "owner", platforms: nil),
-        Page(id: "members", label: "Members", icon: "settings-members", description: "Who is in {team}, and their roles.", visible: "all", platforms: nil),
-        Page(id: "issues", label: "Issues", icon: "settings-issues", description: "Estimates and pull request automation in {team}.", visible: "all", platforms: nil),
-        Page(id: "labels", label: "Labels", icon: "settings-labels", description: "The labels {team}'s issues can carry.", visible: "all", platforms: nil),
-        Page(id: "statuses", label: "Statuses", icon: "settings-statuses", description: "The statuses {team}'s issues move through.", visible: "all", platforms: nil),
-        Page(id: "repositories", label: "Repositories", icon: "settings-repositories", description: "The repositories {team} works in.", visible: "all", platforms: nil),
-        Page(id: "prompts", label: "Prompts", icon: "nav-actions", description: "Saved prompts anyone in {team} can start.", visible: "all", platforms: nil),
-        Page(id: "mcp", label: "MCP", icon: "settings-mcp", description: "{team}'s MCP endpoint, servers and clients.", visible: "all", platforms: nil),
-        Page(id: "skills", label: "Skills", icon: "ui-docs", description: "{team}'s skill library for agents.", visible: "all", platforms: nil),
-        Page(id: "widget", label: "Widget", icon: "settings-widget", description: "The feedback widget for {team}'s sites.", visible: "owner", platforms: nil),
-        Page(id: "storage", label: "Storage", icon: "settings-storage", description: "What {team} stores, against its limit.", visible: "owner", platforms: nil),
-        Page(id: "import", label: "Import", icon: "settings-import", description: "Bring issues into {team}.", visible: "owner", platforms: ["web", "web-mobile"]),
-        Page(id: "all-boards", label: "All boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: nil),
-        Page(id: "boards", label: "Boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: ["ios", "android", "web-mobile"]),
-        Page(id: "agents", label: "Agents", icon: "settings-agents", description: "{team}'s agents.", visible: "all", platforms: nil),
-        Page(id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", visible: "all", platforms: ["desktop", "ios", "android"]),
+        Page(id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", scope: nil, visible: "all", platforms: nil),
+        Page(id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", scope: nil, visible: "all", platforms: nil),
+        Page(id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", scope: nil, visible: "all", platforms: nil),
+        Page(id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", scope: nil, visible: "all", platforms: nil),
+        Page(id: "device", label: "General", icon: "ui-device", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "models", label: "Models & voice", icon: "settings-models", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "tools", label: "Tools", icon: "settings-tools", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "sessions", label: "Sessions", icon: "settings-sessions", description: "", scope: "device", visible: "all", platforms: ["desktop"]),
+        Page(id: "general", label: "General", icon: "settings-general", description: "", scope: "team", visible: "owner", platforms: nil),
+        Page(id: "members", label: "Members", icon: "settings-members", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "issues", label: "Issues", icon: "settings-issues", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "labels", label: "Labels", icon: "settings-labels", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "statuses", label: "Statuses", icon: "settings-statuses", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "repositories", label: "Repositories", icon: "settings-repositories", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "prompts", label: "Prompts", icon: "nav-actions", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "mcp", label: "MCP", icon: "settings-mcp", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "skills", label: "Skills", icon: "ui-docs", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "widget", label: "Widget", icon: "settings-widget", description: "", scope: "team", visible: "owner", platforms: nil),
+        Page(id: "storage", label: "Storage", icon: "settings-storage", description: "", scope: "team", visible: "owner", platforms: nil),
+        Page(id: "import", label: "Import", icon: "settings-import", description: "", scope: "team", visible: "owner", platforms: ["web", "web-mobile"]),
+        Page(id: "all-boards", label: "All boards", icon: "settings-boards", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "boards", label: "Boards", icon: "settings-boards", description: "", scope: "team", visible: "all", platforms: ["ios", "android", "web-mobile"]),
+        Page(id: "agents", label: "Agents", icon: "settings-agents", description: "", scope: "team", visible: "all", platforms: nil),
+        Page(id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", scope: nil, visible: "all", platforms: ["desktop", "ios", "android"]),
     ]
 
     public static let groups: [Group] = [
@@ -73,7 +74,12 @@ public enum SettingsDialogTables {
     ]
     public static let phoneWebOnly: [String] = ["issues", "statuses", "widget", "storage", "import"]
 
-    public static let deviceDescription = "Settings of {device}."
+    public enum HeadSpec {
+        public static let teamIcon = "ui-team"
+        public static let deviceIcon = "ui-device"
+        public static let separator = "›"
+        public static let scopeMax = 12
+    }
 
     public static let aliases: [String: String] = ["boards": "all-boards", "voice": "assistant", "billing": "storage", "mcp-servers": "mcp", "this-device": "device"]
     public static let phoneAliases: [String: String] = ["all-boards": "boards"]

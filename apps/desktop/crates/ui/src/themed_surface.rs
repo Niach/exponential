@@ -43,11 +43,11 @@ impl PartialEq for ThemedLook {
 }
 
 impl ThemedLook {
-    /// The IDE's own look (the plan card's): `exponential`, dark, default.
+    /// The IDE's own look (the plan card's): `exponential`, the app's mode, default.
     pub(crate) fn ide() -> Self {
         Self {
             theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID).unwrap_or_else(eui_core::themes::default_theme),
-            mode: Mode::Dark,
+            mode: theme::mode(),
             density: Density::Default,
             issues: Vec::new(),
         }

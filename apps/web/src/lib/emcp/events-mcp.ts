@@ -24,9 +24,9 @@ import {
 } from "@exp/emcp/events"
 import { eq } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { apikeys } from "@/db/auth-schema"
 import { mcpSignIns } from "@/db/schema"
 import { hasEndedSince } from "@/lib/auth/access-ends"
+import { signInStands } from "@/lib/auth/signed-in-with"
 import { getUserTeamIds } from "@/lib/auth/membership"
 import { eventDispatcher, type EventDispatcher } from "@/lib/events-dispatcher"
 import {
@@ -139,7 +139,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/subscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      const caller = { ...subscriberOf(ctx.principal), access, since: ctx.principal.since }
+      const caller = { ...subscriberOf(ctx.principal), access, since: ctx.principal.since, credentialId: ctx.principal.credentialId ?? null }
       return { ...(await subscribeWebhook(caller, params)) }
     } catch (error) {
       throw eventsProtocolError(error)
@@ -162,22 +162,21 @@ const openStreams = new Map<string, number>()
 export interface StreamCaller {
   userId: string
   access: McpAccess
-  /** When its request came (unix ms), and its credential (`Principal.grant`). */
+  /** When its request came (unix ms), and what it stands on: an OAuth
+   *  sign-in, or the member's own session or key. */
   since?: number
-  grant?: string
+  signInId?: string | null
+  credentialId?: string | null
 }
 
 /** The credential that opened a stream is gone: everything of the member's
  *  ended, or this key or connection. */
 async function streamEnded(caller: StreamCaller): Promise<boolean> {
   if (caller.since !== undefined && (await hasEndedSince(db, caller.userId, caller.since))) return true
-  const [kind, id] = (caller.grant ?? ``).split(`:`)
-  if (!id) return false
-  const rows =
-    kind === `oauth`
-      ? await db.select({ id: mcpSignIns.id }).from(mcpSignIns).where(eq(mcpSignIns.id, id)).limit(1)
-      : await db.select({ id: apikeys.id }).from(apikeys).where(eq(apikeys.id, id)).limit(1)
-  return rows.length === 0
+  if (caller.signInId) {
+    return (await db.select({ id: mcpSignIns.id }).from(mcpSignIns).where(eq(mcpSignIns.id, caller.signInId)).limit(1)).length === 0
+  }
+  return caller.credentialId ? !(await signInStands(db, caller.credentialId)) : false
 }
 
 const rpcError = (id: unknown, code: number, message: string, data?: unknown) =>

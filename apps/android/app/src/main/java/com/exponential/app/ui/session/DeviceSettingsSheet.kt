@@ -330,10 +330,10 @@ private fun DeviceSettingsSheetBody(
         queueDefaults(next = next)
     }
 
-    // EXP-686: the static sheet title — the machine's own name is the editable
-    // field right below it. EXP-694: no bottom button at all — edits save
+    // #EXP-2998: the sheet and the page are titled with the device's icon and
+    // name. EXP-694: no bottom button at all — edits save
     // themselves, so a "Done" that only dismissed duplicated the drag handle.
-    DeviceSettingsChrome(asPage = asPage, name = device.deviceLabel.ifBlank { device.deviceId }, onDismiss = onDismiss) {
+    DeviceSettingsChrome(asPage = asPage, name = device.deviceLabel.ifBlank { device.deviceId }, icon = com.exponential.app.ui.components.deviceIcon(device, com.exponential.app.ui.components.isCloudDevice(device)), onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -838,12 +838,15 @@ private fun DeviceSettingsSheetBody(
 private fun DeviceSettingsChrome(
     asPage: Boolean,
     name: String,
+    /** The device's own icon, before its name in the title. */
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     onDismiss: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     if (!asPage) {
         GlassSheet(
-            title = "Device settings",
+            title = name,
+            titleIcon = icon,
             onDismiss = onDismiss,
             modifier = Modifier.testTag("device-settings-sheet"),
             height = SheetHeight.Full,
@@ -855,6 +858,7 @@ private fun DeviceSettingsChrome(
         topBar = {
             com.exponential.app.ui.components.PageHeader(
                 title = name,
+                leading = { com.exponential.app.ui.components.SettingsScopeIcon(icon) },
                 onBack = onDismiss,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -866,10 +870,6 @@ private fun DeviceSettingsChrome(
                 .fillMaxSize()
                 .testTag("device-settings-page"),
         ) {
-            com.exponential.app.ui.components.SettingsPageLead(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                head = com.exponential.app.domain.SettingsDialog.pageHead("device:", deviceName = name),
-            )
             content()
         }
     }

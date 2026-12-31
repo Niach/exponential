@@ -1235,6 +1235,19 @@ describe(`sending`, () => {
     store.dispose()
   })
 
+  it(`#EXP-3020: a message spoken on an ARC is its words, never the agent's skill`, async () => {
+    const { store, sockets } = makeStore()
+    const socket = await goLive(store, sockets)
+    socket.frame({
+      t: `activity`,
+      event: { kind: `user_message`, text: `What is next?\n\n[arc] The user spoke this on their ARC. Answer it as this skill says:\n\n# Skill` },
+      seq: 12,
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(store.getSnapshot().feed.at(-1)).toMatchObject({ kind: `user_message`, text: `What is next?` })
+    store.dispose()
+  })
+
   // EXP-783: the echo is a row this client made up, so it inherits the newest
   // sequence it has seen — the feed stays monotonic and a later replay can
   // still measure the prefix against its span.

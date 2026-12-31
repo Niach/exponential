@@ -226,3 +226,18 @@ async fn a_device_paired_again_is_let_in_again() {
     rn.publish_cert(approver.certify(&request(other), at, None).unwrap()).await.unwrap();
     assert!(allowed());
 }
+
+/// The user's order to an ARC to keep an app (amendments 32): the ARC checks
+/// it with the user key it pins, over the bytes it gets.
+#[test]
+fn an_app_for_the_arc_is_signed_by_the_user() {
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let approver = Approver::new(Seed::from_bytes([0x5a; 32]).user_key());
+    let user = VerifyingKey::from_bytes(&approver.user().0).unwrap();
+    let (m, sig) = approver.sign_app(&[3; 32], "focus", 1, b"{}").unwrap();
+    assert_eq!(m, arc_proto::app::install(&[3; 32], "focus", 1, b"{}").unwrap());
+    let sig = Signature::from_bytes(&sig);
+    user.verify_strict(&[b"arc/app/v1", &m[..]].concat(), &sig).unwrap();
+    assert!(user.verify_strict(&m, &sig).is_err());
+    assert!(approver.sign_app(&[3; 32], "Focus", 1, b"{}").is_err());
+}

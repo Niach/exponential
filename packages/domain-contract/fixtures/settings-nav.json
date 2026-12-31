@@ -757,7 +757,7 @@
     }
   },
   "dialog": {
-    "$comment": "#EXP-2549 (Danny 2026-12-07, draft v2 approved): SETTINGS IS ONE DIALOG ×4. Web md+ and the desktop IDE: a genUI Dialog `size: panel` (the frame growing with the window from 860×600 up to 1200×860, exponential-ui overlay-geometry.json `panel`; #EXP-2624) holding a Sidebar (width `frame.sidebar`): on the left the search Input (`search.placeholder`, variant box, size sm) over the nav = `groups` in order, each a Section (caption = the group's `label`, none when null) of nav Rows (icon + label, the open page's row `selected`); on the right the PAGE: its head (Heading h3 = `pages.<id>.label`, under it the muted `pages.<id>.description`), then the page's own content (the existing settings page's bands as Sections of SettingsRows; nothing new drawn); a ghost close button top right; Escape and the scrim close it. Phones (iOS, Android, web below sm = the panel's full-screen sheet): the SAME structure as a full-screen layer: the LIST (`phone`: the search Input, then `phone.groups` as Sections of Rows with a right chevron, no row lit) → a PAGE pushed over it: the title ONCE, in the top bar (with back), the muted description as the page's first line, then the content; natives may realise the layer as their stack navigation (list page → page) as long as it reads the same. GROUPS: `personal` (no caption), `this-device` (desktop only, caption `This device · {device}` = the viewer's THIS device's name; its pages are that device's: General = the device settings' identity, sharing, defaults, sandbox, computer use, genUI model, update and Danger zone; CI runner; Models & voice = ONE page: the device's models then the Voice section; Coding CLIs; Tools; Worktrees; Sessions), `devices` (caption `Devices`: `@devices` = one Row per device of the viewer's OWN (devices-list.json `mine`, its order) minus this device; label = the device's name, icon = the device's own icon (contract `deviceIcon`: the owner's pick, else its kind default), exactly as the sidebar's device rows; a press opens page `device:<deviceId>` INSIDE the dialog: that device's whole settings page (devices-list.json settings: identity … CI runner, Models, Danger zone with the small Remove device button), head = the device's name over `devices.description`; no own devices = the group is dropped), `team` (caption `Team` with the TEAM SWITCHER as the caption's trailing control: an inline Select of the viewer's teams (personal team excluded), value = the dialog's team; switching re-scopes every team page to that team and keeps the open team page when that team shows it, else opens the team's first visible page; the dialog's team starts as the deep link's / the current route's team, else the first team; no team = the group is dropped), `about` (no caption; About where `pages.about.platforms` says). Visibility = `visible` (all | owner | ownerCloud) and `platforms` exactly like `nav` above; `dialogCases` lock the visible ids per group. OPENING: the gear / menu Settings entry opens the dialog on the page last open in this app run, else `account` (phones the same: the list with that page pushed over it, back = the list; the first open in a run = the list alone); a team's menu › Settings opens it on that team's first visible team page (phones: the list with that team in the switcher); a device's gear opens `device:<id>` (desktop: its own = `device`). DEEP LINKS (`links`, `linkCases` replayed ×4): every existing settings URL keeps working and opens the dialog on its page OVER THE LAST ROUTE (web: the settings route opens the dialog and puts the URL back to the route it came from, else the team's home / `/`; natives: their settings routes and `~/settings/<id>` open the layer): `/settings[/<id>]`, `/t/<team>/settings[/<id>[/<sub>]]`, `/devices/<id>/settings` and `~/settings/<id>` (the current team). A path resolves to {page, team, sub}: `links.aliases` rename old ids (boards → all-boards, voice → assistant, billing → storage, mcp-servers → mcp, this-device → device); a `<sub>` (a board, prompt, skill, agent, `new`, mcp `activity`) opens that page's own sub-page inside the pane (its back returns to the page); `agents` (no row on wide: the agents list) opens with no row lit; an id the viewer may not see, or another platform's, opens the first visible page of its group. SEARCH (`search`): typing in the search Input searches EVERY row of every page the viewer sees in the dialog's groups (the remote devices excluded) and replaces the pane (phones: the list) with the RESULTS: the head `search.title` over the muted `search.caption`, then one Section per page with matches, in nav order, caption = the page's label (team pages: the switcher's team), its action `search.open` opening the page (and clearing the search); inside, the MATCHING ROWS THEMSELVES, drawn by the page exactly as on the page, live controls and all (the page renders in filter mode: each SettingsRow / Row of it shows only when it matches; bands without a match hide); EVERY page does this on EVERY platform (`search.render: page`; never index rows in the results: the index only picks the pages and the first counts; a band whose page shows no matching row after all hides, and the head counts what the pages really show); `searchCases[].view` locks the pane (head, caption, bands with caption, action, node id, render, the empty title); no match = the EmptyState (size list) `search.empty`; clearing the field returns to the page that was open. A row matches when EVERY word of the query (split on whitespace, case- and diacritic-folded) occurs in its label, its description or its page's label. `index` = every page's rows (label + description, what the search also knows before a page renders); `searchCases` lock the results over the index. The nav stays as is while searching, no row lit. testIds = `testIds` (node ids / data-testid / accessibility ids ×4). #EXP-3001: design systems LEFT Settings for pages of their own (design-system-pages.json); their old links (`/t/<team>/settings/design-systems[/<id>]`) open those pages, never the dialog (app-link.json `designSystems`, `designSystem`).",
+    "$comment": "#EXP-2549 (Danny 2026-12-07, draft v2 approved): SETTINGS IS ONE DIALOG ×4. Web md+ and the desktop IDE: a genUI Dialog `size: panel` (the frame growing with the window from 860×600 up to 1200×860, exponential-ui overlay-geometry.json `panel`; #EXP-2624) holding a Sidebar (width `frame.sidebar`): on the left the search Input (`search.placeholder`, variant box, size sm) over the nav = `groups` in order, each a Section (caption = the group's `label`, none when null) of nav Rows (icon + label, the open page's row `selected`); on the right the PAGE: its HEAD (see HEAD below), then the page's own content (the existing settings page's bands as Sections of SettingsRows; nothing new drawn); a ghost close button top right; Escape and the scrim close it. Phones (iOS, Android, web below sm = the panel's full-screen sheet): the SAME structure as a full-screen layer: the LIST (`phone`: the search Input, then `phone.groups` as Sections of Rows with a right chevron, no row lit) → a PAGE pushed over it: the head's `heading` ONCE, in the top bar (with back), the muted description (personal pages) as the page's first line, then the content; natives may realise the layer as their stack navigation (list page → page) as long as it reads the same. GROUPS: `personal` (no caption), `this-device` (desktop only, caption `This device · {device}` = the viewer's THIS device's name; its pages are that device's: General = the device settings' identity, sharing, defaults, sandbox, computer use, genUI model, update and Danger zone; CI runner; Models & voice = ONE page: the device's models then the Voice section; Coding CLIs; Tools; Worktrees; Sessions), `devices` (caption `Devices`: `@devices` = one Row per device of the viewer's OWN (devices-list.json `mine`, its order) minus this device; label = the device's name, icon = the device's own icon (contract `deviceIcon`: the owner's pick, else its kind default), exactly as the sidebar's device rows; a press opens page `device:<deviceId>` INSIDE the dialog: that device's whole settings page (devices-list.json settings: identity … CI runner, Models, Danger zone with the small Remove device button), head = the device's icon and name; no own devices = the group is dropped), `team` (caption `Team` with the TEAM SWITCHER as the caption's trailing control: an inline Select of the viewer's teams (personal team excluded), value = the dialog's team; switching re-scopes every team page to that team and keeps the open team page when that team shows it, else opens the team's first visible page; the dialog's team starts as the deep link's / the current route's team, else the first team; no team = the group is dropped), `about` (no caption; About where `pages.about.platforms` says). Visibility = `visible` (all | owner | ownerCloud) and `platforms` exactly like `nav` above; `dialogCases` lock the visible ids per group. HEAD (#EXP-2998, `head`, `headCases`; `settingsPageHead`): a page that changes something OTHERS share or one particular device names it: a page with `scope` `team` reads `<team> › <label>`, one with `scope` `device` (This device) `<device> › <label>`: the scope's icon (`head.teamIcon` / `head.deviceIcon`), its name as plain text (no switcher, no link), `head.separator`, the label; it has NO description. A remote device's page = its own icon and name alone. A personal page and About: the label over the muted `description`. While the name is not synced yet the label stands alone. WIDE: one Heading h3 line above the page's scroller, so it stays while the page scrolls and after a search result opened the page; a long name truncates, the label never does. PHONES: the top bar's title = `heading` (one string; the name clipped to `head.scopeMax` characters with `…`). A page never repeats its label as a band heading (team General has none). The Danger zone of team General names the team: `Permanently delete <team> and all its data.` (the typed confirm = prompts.json `delete-team`, unchanged). OPENING: the gear / menu Settings entry opens the dialog on the page last open in this app run, else `account` (phones the same: the list with that page pushed over it, back = the list; the first open in a run = the list alone); a team's menu › Settings opens it on that team's first visible team page (phones: the list with that team in the switcher); a device's gear opens `device:<id>` (desktop: its own = `device`). DEEP LINKS (`links`, `linkCases` replayed ×4): every existing settings URL keeps working and opens the dialog on its page OVER THE LAST ROUTE (web: the settings route opens the dialog and puts the URL back to the route it came from, else the team's home / `/`; natives: their settings routes and `~/settings/<id>` open the layer): `/settings[/<id>]`, `/t/<team>/settings[/<id>[/<sub>]]`, `/devices/<id>/settings` and `~/settings/<id>` (the current team). A path resolves to {page, team, sub}: `links.aliases` rename old ids (boards → all-boards, voice → assistant, billing → storage, mcp-servers → mcp, this-device → device); a `<sub>` (a board, prompt, skill, agent, `new`, mcp `activity`) opens that page's own sub-page inside the pane (its back returns to the page); `agents` (no row on wide: the agents list) opens with no row lit; an id the viewer may not see, or another platform's, opens the first visible page of its group. SEARCH (`search`): typing in the search Input searches EVERY row of every page the viewer sees in the dialog's groups (the remote devices excluded) and replaces the pane (phones: the list) with the RESULTS: the head `search.title` over the muted `search.caption`, then one Section per page with matches, in nav order, caption = the page's label (team pages: the switcher's team), its action `search.open` opening the page (and clearing the search); inside, the MATCHING ROWS THEMSELVES, drawn by the page exactly as on the page, live controls and all (the page renders in filter mode: each SettingsRow / Row of it shows only when it matches; bands without a match hide); EVERY page does this on EVERY platform (`search.render: page`; never index rows in the results: the index only picks the pages and the first counts; a band whose page shows no matching row after all hides, and the head counts what the pages really show); `searchCases[].view` locks the pane (head, caption, bands with caption, action, node id, render, the empty title); no match = the EmptyState (size list) `search.empty`; clearing the field returns to the page that was open. A row matches when EVERY word of the query (split on whitespace, case- and diacritic-folded) occurs in its label, its description or its page's label. `index` = every page's rows (label + description, what the search also knows before a page renders); `searchCases` lock the results over the index. The nav stays as is while searching, no row lit. testIds = `testIds` (node ids / data-testid / accessibility ids ×4). #EXP-3001: design systems LEFT Settings for pages of their own (design-system-pages.json); their old links (`/t/<team>/settings/design-systems[/<id>]`) open those pages, never the dialog (app-link.json `designSystems`, `designSystem`).",
     "frame": {
       "sidebar": 256
     },
@@ -789,7 +789,7 @@
       "device": {
         "label": "General",
         "icon": "ui-device",
-        "description": "{device}'s name, sharing and defaults.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -798,7 +798,7 @@
       "ci-runner": {
         "label": "CI runner",
         "icon": "nav-ci",
-        "description": "Run your team's pipelines on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -807,7 +807,7 @@
       "models": {
         "label": "Models & voice",
         "icon": "settings-models",
-        "description": "Local models and voice on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -816,7 +816,7 @@
       "coding-clis": {
         "label": "Coding CLIs",
         "icon": "settings-agents",
-        "description": "The coding agents {device} runs sessions with.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -825,7 +825,7 @@
       "tools": {
         "label": "Tools",
         "icon": "settings-tools",
-        "description": "The tools sessions on {device} may use.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -834,7 +834,7 @@
       "worktrees": {
         "label": "Worktrees",
         "icon": "settings-local-repos",
-        "description": "Where {device} keeps repositories and session worktrees.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -843,7 +843,7 @@
       "sessions": {
         "label": "Sessions",
         "icon": "settings-sessions",
-        "description": "How sessions start and run on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -852,73 +852,73 @@
       "general": {
         "label": "General",
         "icon": "settings-general",
-        "description": "{team}'s name, avatar and Danger zone.",
+        "scope": "team",
         "visible": "owner"
       },
       "members": {
         "label": "Members",
         "icon": "settings-members",
-        "description": "Who is in {team}, and their roles.",
+        "scope": "team",
         "visible": "all"
       },
       "issues": {
         "label": "Issues",
         "icon": "settings-issues",
-        "description": "Estimates and pull request automation in {team}.",
+        "scope": "team",
         "visible": "all"
       },
       "labels": {
         "label": "Labels",
         "icon": "settings-labels",
-        "description": "The labels {team}'s issues can carry.",
+        "scope": "team",
         "visible": "all"
       },
       "statuses": {
         "label": "Statuses",
         "icon": "settings-statuses",
-        "description": "The statuses {team}'s issues move through.",
+        "scope": "team",
         "visible": "all"
       },
       "repositories": {
         "label": "Repositories",
         "icon": "settings-repositories",
-        "description": "The repositories {team} works in.",
+        "scope": "team",
         "visible": "all"
       },
       "prompts": {
         "label": "Prompts",
         "icon": "nav-actions",
-        "description": "Saved prompts anyone in {team} can start.",
+        "scope": "team",
         "visible": "all"
       },
       "mcp": {
         "label": "MCP",
         "icon": "settings-mcp",
-        "description": "{team}'s MCP endpoint, servers and clients.",
+        "scope": "team",
         "visible": "all"
       },
       "skills": {
         "label": "Skills",
         "icon": "ui-docs",
-        "description": "{team}'s skill library for agents.",
+        "scope": "team",
         "visible": "all"
       },
       "widget": {
         "label": "Widget",
         "icon": "settings-widget",
-        "description": "The feedback widget for {team}'s sites.",
+        "scope": "team",
         "visible": "owner"
       },
       "storage": {
         "label": "Storage",
         "icon": "settings-storage",
-        "description": "What {team} stores, against its limit.",
+        "scope": "team",
         "visible": "owner"
       },
       "import": {
         "label": "Import",
         "icon": "settings-import",
-        "description": "Bring issues into {team}.",
+        "scope": "team",
         "visible": "owner",
         "platforms": [
           "web",
@@ -928,13 +928,13 @@
       "all-boards": {
         "label": "All boards",
         "icon": "settings-boards",
-        "description": "{team}'s boards, archived boards and trash.",
+        "scope": "team",
         "visible": "all"
       },
       "boards": {
         "label": "Boards",
         "icon": "settings-boards",
-        "description": "{team}'s boards, archived boards and trash.",
+        "scope": "team",
         "platforms": [
           "ios",
           "android",
@@ -945,7 +945,7 @@
       "agents": {
         "label": "Agents",
         "icon": "settings-agents",
-        "description": "{team}'s agents.",
+        "scope": "team",
         "visible": "all"
       },
       "about": {
@@ -1079,8 +1079,11 @@
         "import"
       ]
     },
-    "devices": {
-      "description": "Settings of {device}."
+    "head": {
+      "teamIcon": "ui-team",
+      "deviceIcon": "ui-device",
+      "separator": "›",
+      "scopeMax": 12
     },
     "links": {
       "aliases": {
@@ -3041,7 +3044,66 @@
         "deviceName": null,
         "expected": {
           "title": "General",
-          "description": "Acme's name, avatar and Danger zone."
+          "description": "",
+          "scope": "Acme",
+          "icon": "ui-team",
+          "heading": "Acme › General"
+        }
+      },
+      {
+        "name": "a long team name is clipped in the one-line heading only",
+        "page": "repositories",
+        "team": "Northwind Trading International",
+        "device": null,
+        "deviceName": null,
+        "expected": {
+          "title": "Repositories",
+          "description": "",
+          "scope": "Northwind Trading International",
+          "icon": "ui-team",
+          "heading": "Northwind T… › Repositories"
+        }
+      },
+      {
+        "name": "a name of exactly the limit stays whole",
+        "page": "members",
+        "team": "Northwind Co",
+        "device": null,
+        "deviceName": null,
+        "expected": {
+          "title": "Members",
+          "description": "",
+          "scope": "Northwind Co",
+          "icon": "ui-team",
+          "heading": "Northwind Co › Members"
+        }
+      },
+      {
+        "name": "the clip counts characters and leaves no space before the dots",
+        "page": "labels",
+        "team": "🚀 Rocketry Lab",
+        "device": null,
+        "deviceName": null,
+        "expected": {
+          "title": "Labels",
+          "description": "",
+          "scope": "🚀 Rocketry Lab",
+          "icon": "ui-team",
+          "heading": "🚀 Rocketry… › Labels"
+        }
+      },
+      {
+        "name": "the team is not synced yet: the label alone",
+        "page": "general",
+        "team": null,
+        "device": null,
+        "deviceName": null,
+        "expected": {
+          "title": "General",
+          "description": "",
+          "scope": null,
+          "icon": null,
+          "heading": "General"
         }
       },
       {
@@ -3052,7 +3114,10 @@
         "deviceName": null,
         "expected": {
           "title": "CI runner",
-          "description": "Run your team's pipelines on mint."
+          "description": "",
+          "scope": "mint",
+          "icon": "ui-device",
+          "heading": "mint › CI runner"
         }
       },
       {
@@ -3063,18 +3128,24 @@
         "deviceName": null,
         "expected": {
           "title": "Notifications",
-          "description": "What reaches you, and how often."
+          "description": "What reaches you, and how often.",
+          "scope": null,
+          "icon": null,
+          "heading": "Notifications"
         }
       },
       {
-        "name": "a remote device's page: its name over the device line",
+        "name": "a remote device's page: its name",
         "page": "device:d-mac",
         "team": null,
         "device": "mint",
         "deviceName": "macbook",
         "expected": {
           "title": "macbook",
-          "description": "Settings of macbook."
+          "description": "",
+          "scope": null,
+          "icon": "ui-device",
+          "heading": "macbook"
         }
       }
     ]

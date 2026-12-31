@@ -337,17 +337,19 @@ impl RepositoriesPane {
             }
             binding
         });
-        let theme = cx.theme();
-        let tints = Tints {
-            skeleton: hex(theme.muted_foreground.opacity(0.18)),
-            danger: hex(theme.danger),
-            warning: hex(theme::tokens::YELLOW.to_hsla()),
-            live: hex(theme::tokens::GREEN.to_hsla()),
-            link: hex(theme.link),
-            list_hover: hex(theme.list_hover),
-        };
         let plugin = Rc::new(RepoHost { ide: super::doc::ide_plugin() });
-        let view = mount_with("settings-repositories", document(&Ink::of(cx), &tints), &binding, plugin, true, window, cx);
+        let view = mount_with("settings-repositories", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let tints = Tints {
+                skeleton: hex(theme.muted_foreground.opacity(0.18)),
+                danger: hex(theme.danger),
+                warning: hex(theme::tokens::YELLOW.to_hsla()),
+                live: hex(theme::tokens::GREEN.to_hsla()),
+                link: hex(theme.link),
+                list_hover: hex(theme.list_hover),
+            };
+            document(&Ink::of(cx), &tints)
+        }), &binding, plugin, true, window, cx);
         Self {
             nav,
             load: Load::Idle,

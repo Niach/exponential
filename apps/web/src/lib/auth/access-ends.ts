@@ -74,7 +74,7 @@ export const refusedAsEnded = () => new APIError(`UNAUTHORIZED`, { message: `You
 
 const started = new WeakMap<Headers, number>()
 type RequestCtx = { headers?: Headers } | null | undefined
-/** When the auth request began (noted by `endAccessPlugin`). */
+/** When the auth request began (noted before every other hook, `askNameBeforeHook`). */
 export const noteStart = (ctx: RequestCtx): void => void (ctx?.headers && !started.has(ctx.headers) && started.set(ctx.headers, Date.now()))
 /** This request ended the access itself, and what it makes next stands. */
 export const restart = (ctx: RequestCtx): void => void (ctx?.headers && started.set(ctx.headers, Date.now() + 1))

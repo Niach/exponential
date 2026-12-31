@@ -14,6 +14,10 @@
   "call": "You are on a voice call with the person, answering for their chat \"{title}\" (session {chatId}). Read it with exponential_sessions {op: \"get\", id: \"{chatId}\"}; hand bigger work to it as a message: exponential_sessions_send {sessionId: \"{chatId}\", text}.",
   "recentMax": 12,
   "recentLineMax": 300,
+  "unavailableIssues": {
+    "one": "A forwarded issue is no longer available: it was deleted or this chat can no longer reach it.",
+    "many": "{count} forwarded issues are no longer available: they were deleted or this chat can no longer reach them."
+  },
   "starterCi": "This repository has no CI yet. In your pull request, add `.exponential/ci.json` with one job that runs the project's checks (tests, a typecheck or a build), keeping `runsOn: [\"linux\"]`. Start from:\n\n```json\n{pipeline}\n```",
   "starterPipeline": {
     "version": 1,

@@ -66,6 +66,7 @@ import com.exponential.app.ui.markdown.MarkdownEditor
 import com.exponential.app.ui.markdown.MarkdownView
 import com.exponential.app.ui.markdown.MentionMember
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassCard
 
@@ -433,7 +434,7 @@ private fun CommentCardContent(
                 Icon(
                     ExpIcons.editorImage,
                     contentDescription = "Attach image",
-                    tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    tint = Ink.copy(alpha = TextEmphasis.Secondary),
                     modifier = Modifier
                         .clip(RoundedCornerShape(percent = 50))
                         .clickable {
@@ -450,7 +451,7 @@ private fun CommentCardContent(
                 Icon(
                     ExpIcons.uiAttach,
                     contentDescription = "Attach file",
-                    tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    tint = Ink.copy(alpha = TextEmphasis.Secondary),
                     modifier = Modifier
                         .clip(RoundedCornerShape(percent = 50))
                         .clickable { filePicker.launch(arrayOf("*/*")) }
@@ -460,7 +461,7 @@ private fun CommentCardContent(
                 Icon(
                     ExpIcons.editorEmoji,
                     contentDescription = "Insert emoji",
-                    tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    tint = Ink.copy(alpha = TextEmphasis.Secondary),
                     modifier = Modifier
                         .clip(RoundedCornerShape(percent = 50))
                         .clickable { emojiPickerOpen = true }

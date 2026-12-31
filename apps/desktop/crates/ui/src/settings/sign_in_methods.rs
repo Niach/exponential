@@ -44,6 +44,7 @@ use crate::queries;
 
 use super::doc::{and, empty_state, failed_state, hex, not, path, skeleton, Ink, SM, XS};
 use super::open_url;
+use super::step_up_dialog::{self, Outcome, Place};
 use super::storage::format_created_date;
 
 /// The methods band when its load failed (FEED-79: the empty state + Retry).
@@ -73,6 +74,8 @@ pub(crate) struct SignInShot {
 
 pub struct SignInMethodsSection {
     nav: Entity<Navigation>,
+    /// #EDE-359: headless, how "Confirm it's you" opens (its page).
+    go: Option<super::ede::Go>,
     load: Load,
     /// #EXP-2242: `load` is due a re-read and stays shown until it lands.
     stale: bool,
@@ -98,7 +101,7 @@ pub struct SignInMethodsSection {
 }
 
 impl SignInMethodsSection {
-    pub fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
+    pub fn new(nav: Entity<Navigation>, go: Option<super::ede::Go>, cx: &mut gpui::Context<Self>) -> Self {
         let outcome_seq = cx
             .try_global::<SignInLinkOutcome>()
             .map(|outcome| outcome.seq)
@@ -111,6 +114,7 @@ impl SignInMethodsSection {
         ];
         Self {
             nav,
+            go,
             load: Load::Idle,
             stale: false,
             generation: 0,
@@ -305,7 +309,7 @@ impl SignInMethodsSection {
             }
             ("row", "link") => {
                 if let Some(provider) = self.provider(key).filter(|p| !p.linked && p.available) {
-                    self.link(&provider, cx);
+                    self.link(&provider, false, cx);
                 }
             }
             ("row", "unlink") if !self.busy => {
@@ -338,8 +342,10 @@ impl SignInMethodsSection {
         self.methods()?.providers.iter().find(|p| p.id == id).cloned()
     }
 
-    /// Link: mint a ticket, then open the browser handoff in LINK mode.
-    fn link(&mut self, provider: &SignInProvider, cx: &mut gpui::Context<Self>) {
+    /// Link: mint a ticket, then open the browser handoff in LINK mode. A
+    /// ticket the server wants a proof for opens "Confirm it's you" and is
+    /// asked for again (`proved`).
+    fn link(&mut self, provider: &SignInProvider, proved: bool, cx: &mut gpui::Context<Self>) {
         let (Some(trpc), Some(account)) = (queries::trpc_client(cx), queries::active_account(cx))
         else {
             return;
@@ -361,6 +367,10 @@ impl SignInMethodsSection {
                 }
                 let ticket = match result {
                     Ok(ticket) => ticket,
+                    Err(err) if api::login::is_not_fresh(&err) => {
+                        this.step_up(provider, proved, cx);
+                        return;
+                    }
                     Err(err) => {
                         log::warn!("[ui] users.mintSignInLinkTicket failed: {err}");
                         this.pending_link = None;
@@ -372,7 +382,7 @@ impl SignInMethodsSection {
                             crate::action_error::action_error_description(&err),
                             move |_, cx| {
                                 let provider = retry_provider.clone();
-                                let _ = section.update(cx, |this, cx| this.link(&provider, cx));
+                                let _ = section.update(cx, |this, cx| this.link(&provider, false, cx));
                             },
                             cx,
                         );
@@ -404,6 +414,31 @@ impl SignInMethodsSection {
             });
         })
         .detach();
+    }
+
+    fn step_up(&mut self, provider: SignInProvider, proved: bool, cx: &mut gpui::Context<Self>) {
+        let place = match &self.go {
+            Some(go) => Place::Page(go.clone()),
+            None => Place::Window(None),
+        };
+        let this = cx.weak_entity();
+        step_up_dialog::ask(place, proved, cx, move |outcome, cx| {
+            // Deferred: an ask that fails at once answers inside our update.
+            let (this, provider) = (this.clone(), provider.clone());
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if this.pending_link.as_deref() == Some(provider.id.as_str()) {
+                        this.pending_link = None;
+                    }
+                    match outcome {
+                        Outcome::Asked | Outcome::Dropped => {}
+                        Outcome::Proved => this.link(&provider, true, cx),
+                        Outcome::Failed(message) => crate::action_error::failed_action("link", &provider.name, Some(message), cx),
+                    }
+                    cx.notify();
+                });
+            });
+        });
     }
 
     /// Unlink / Remove password — confirmed, then `users.unlinkSignInMethod`.
