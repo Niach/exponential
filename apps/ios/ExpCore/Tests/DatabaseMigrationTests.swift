@@ -1999,7 +1999,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "number", "url", "title", "head", "base", "base_pull_request_id",
              "state", "merged_at", "created_at", "updated_at", "checks_state",
              "merge_state", "merge_wait", "merge_attempts", "merge_hold", "merge_queued_since",
-             "merge_now", "merge_position", "merge_train_id"]
+             "merge_now", "merge_position", "merge_train_id", "checks_first_at", "checks_first_by"]
         )
         XCTAssertEqual(
             try columnNames(pool, "pull_request_checks"),
@@ -5472,6 +5472,8 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertTrue(wire.mergeNow)
         XCTAssertEqual(wire.mergePosition, 2)
         XCTAssertEqual(wire.mergeTrainId, "tr1")
+        // The entity writes every column of today, so the rest of the migrations first.
+        XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
         try pool.write { db in try wire.save(db) }
         try pool.read { db in
             XCTAssertEqual(try PullRequestEntity.fetchOne(db, key: "pr2"), wire)
@@ -5481,7 +5483,6 @@ final class DatabaseMigrationTests: XCTestCase {
              "created_at":"x","updated_at":"x"}
             """#.utf8))
         XCTAssertEqual(team.mergeMode, "approval")
-        XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
     }
 
 }

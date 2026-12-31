@@ -612,7 +612,6 @@ private struct PullRequestIdInput: Encodable {
     let pullRequestId: String
 }
 
-/// #EXP-1709: `pullRequests.hold` (hold = false: Resume auto-merge / Retry).
 /// #EXP-2994: `pullRequests.runFirst`.
 private struct RunFirstInput: Encodable {
     let pullRequestId: String
@@ -623,6 +622,7 @@ private struct RunFirstResult: Decodable {
     let refused: String?
 }
 
+/// #EXP-1709: `pullRequests.hold` (hold = false: Resume auto-merge / Retry).
 private struct HoldPullRequestInput: Encodable {
     let pullRequestId: String
     let hold: Bool
