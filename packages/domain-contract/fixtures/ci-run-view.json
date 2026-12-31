@@ -5235,6 +5235,568 @@
      }
     ]
    }
+  },
+  {
+   "name": "#EXP-2994 waiting, its pull request goes first: who chose it, an owner may stop that",
+   "model": {
+    "run": {
+     "id": "r12",
+     "number": 12,
+     "name": "ci",
+     "state": "pending",
+     "error": null,
+     "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+     "startedAt": "2026-11-13T10:00:00.000Z",
+     "completedAt": null,
+     "ref": "main",
+     "provider": "exponential",
+     "externalUrl": null,
+     "externalAccess": null,
+     "createdAt": "2026-11-13T10:00:00.000Z",
+     "title": null
+    },
+    "repository": "acme/engine",
+    "pullRequest": null,
+    "author": null,
+    "jobs": [
+     {
+      "id": "j1",
+      "check": "build",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": [],
+      "key": "build",
+      "needs": []
+     },
+     {
+      "id": "j2",
+      "check": "test (linux)",
+      "position": 1,
+      "status": "in_progress",
+      "conclusion": null,
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:04:15.000Z",
+      "completedAt": null,
+      "steps": [
+       {
+        "name": "Checkout",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": 1794564255000,
+        "completedAt": 1794564259000
+       },
+       {
+        "name": "Install",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": 1794564259000,
+        "completedAt": 1794564301000
+       },
+       {
+        "name": "Unit tests",
+        "status": "completed",
+        "conclusion": "failure",
+        "startedAt": 1794564301000,
+        "completedAt": 1794564760000
+       },
+       {
+        "name": "Upload report",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": null,
+        "completedAt": null
+       }
+      ],
+      "key": "test",
+      "needs": [
+       "build"
+      ]
+     },
+     {
+      "id": "j3",
+      "check": "deploy",
+      "position": 2,
+      "status": "completed",
+      "conclusion": "skipped",
+      "reason": "needs",
+      "runnerLabel": null,
+      "startedAt": null,
+      "completedAt": "2026-11-13T10:12:40.000Z",
+      "steps": [],
+      "key": "deploy",
+      "needs": [
+       "test"
+      ]
+     }
+    ],
+    "first": {
+     "by": "Mara Lind"
+    },
+    "mayFirst": true
+   },
+   "selected": "j2",
+   "log": null,
+   "now": "2026-11-13T10:14:00.000Z",
+   "phone": false,
+   "busy": null,
+   "jobOpen": false,
+   "tree": {
+    "id": "ci-run",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "lg",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-run-title",
+      "component": "Stack",
+      "props": {
+       "direction": "vertical",
+       "gap": "xs",
+       "align": "stretch"
+      },
+      "children": [
+       {
+        "id": "ci-run-heading",
+        "component": "Heading",
+        "props": {
+         "text": "ci",
+         "level": "h2"
+        }
+       },
+       {
+        "id": "ci-run-name",
+        "component": "Text",
+        "props": {
+         "text": {
+          "@call": "fill",
+          "args": {
+           "template": "{workflow} · {repository}{age}",
+           "params": {
+            "workflow": "ci #12",
+            "repository": "acme/engine",
+            "age": {
+             "@call": "fill",
+             "args": {
+              "template": " · {t}",
+              "params": {
+               "t": {
+                "@call": "formatRelativeTime",
+                "args": {
+                 "value": "2026-11-13T10:00:00.000Z"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         "variant": "muted"
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-run-bar",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-run-chips",
+        "component": "Stack",
+        "props": {
+         "direction": "horizontal",
+         "gap": "xs",
+         "align": "center",
+         "wrap": true
+        },
+        "children": [
+         {
+          "id": "ci-run-chips.status",
+          "component": "Chip",
+          "props": {
+           "label": "Running",
+           "dot": "$color.info"
+          }
+         },
+         {
+          "id": "ci-run-chips.first",
+          "component": "Chip",
+          "props": {
+           "label": "First · Mara Lind",
+           "icon": "arrow-up"
+          }
+         },
+         {
+          "id": "ci-run-chips.ref",
+          "component": "Chip",
+          "props": {
+           "label": "main",
+           "icon": "git-branch"
+          }
+         },
+         {
+          "id": "ci-run-chips.sha",
+          "component": "Chip",
+          "props": {
+           "label": "8f3c2a9",
+           "icon": "hash"
+          }
+         },
+         {
+          "id": "ci-run-chips.duration",
+          "component": "Chip",
+          "props": {
+           "label": "14m 0s",
+           "icon": "clock"
+          }
+         },
+         {
+          "id": "ci-run-chips.runner",
+          "component": "Chip",
+          "props": {
+           "label": "mint",
+           "icon": "server"
+          }
+         }
+        ]
+       }
+      ],
+      "slots": {
+       "trailing": {
+        "id": "ci-run-actions",
+        "component": "Stack",
+        "props": {
+         "direction": "horizontal",
+         "gap": "sm",
+         "align": "center"
+        },
+        "children": [
+         {
+          "id": "ci-run-cancel",
+          "component": "Button",
+          "props": {
+           "label": "Cancel",
+           "size": "sm",
+           "icon": "circle-stop",
+           "loading": false,
+           "disabled": false
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "ci-cancel"
+            }
+           }
+          }
+         },
+         {
+          "id": "ci-run-more",
+          "component": "Menu",
+          "props": {
+           "label": "More actions",
+           "align": "end",
+           "items": [
+            {
+             "label": "Stop running first",
+             "value": "stopFirst"
+            },
+            {
+             "label": "Re-run all jobs",
+             "value": "rerunAll"
+            }
+           ]
+          },
+          "on": {
+           "select": {
+            "event": {
+             "name": "ci-run-menu"
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "ci-run-more.button",
+            "component": "Button",
+            "props": {
+             "icon": "ellipsis",
+             "variant": "ghost",
+             "size": "icon",
+             "label": "More actions",
+             "disabled": false
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "ci-run-graph",
+      "component": "JobGraph",
+      "props": {
+       "jobs": [
+        {
+         "id": "j1",
+         "name": "build",
+         "status": "passed",
+         "duration": "4m 10s",
+         "needs": []
+        },
+        {
+         "id": "j2",
+         "name": "test (linux)",
+         "status": "running",
+         "duration": "9m 45s",
+         "needs": [
+          "j1"
+         ]
+        },
+        {
+         "id": "j3",
+         "name": "deploy",
+         "status": "skipped",
+         "needs": [
+          "j2"
+         ]
+        }
+       ],
+       "value": "j2"
+      },
+      "on": {
+       "select": {
+        "event": {
+         "name": "ci-graph-select"
+        }
+       }
+      }
+     },
+     {
+      "id": "ci-run-jobs",
+      "component": "Box",
+      "style": {
+       "display": "grid",
+       "gridTemplateColumns": "300px minmax(0, 1fr)",
+       "gap": "$spacing.lg",
+       "alignItems": "start"
+      },
+      "children": [
+       {
+        "id": "ci-run-jobs-list",
+        "component": "Box",
+        "style": {
+         "flexDirection": "column",
+         "gap": "$spacing.sm"
+        },
+        "children": [
+         {
+          "id": "ci-run-jobs-head",
+          "component": "Stack",
+          "props": {
+           "direction": "vertical",
+           "gap": "xs",
+           "align": "stretch"
+          },
+          "children": [
+           {
+            "id": "ci-run-jobs-title",
+            "component": "Text",
+            "props": {
+             "text": "Jobs",
+             "variant": "label"
+            }
+           },
+           {
+            "id": "ci-run-jobs-caption",
+            "component": "Text",
+            "props": {
+             "text": "1 running · 1 passed · 1 skipped",
+             "variant": "caption"
+            }
+           }
+          ]
+         },
+         {
+          "id": "ci-run-jobs-scroll",
+          "component": "ScrollArea",
+          "props": {
+           "maxHeight": 560
+          },
+          "children": [
+           {
+            "id": "ci-run-jobs-section",
+            "component": "Section",
+            "children": [
+             {
+              "id": "ci-run-job.j1",
+              "component": "Row",
+              "props": {
+               "title": "build",
+               "meta": "4m 10s",
+               "selected": false,
+               "pressable": true
+              },
+              "slots": {
+               "leading": {
+                "id": "ci-run-job.j1.glyph",
+                "component": "Icon",
+                "props": {
+                 "name": "ci-passed",
+                 "tone": "success",
+                 "size": "sm"
+                }
+               }
+              },
+              "on": {
+               "press": {
+                "event": {
+                 "name": "ci-select-job",
+                 "context": {
+                  "job": "j1"
+                 }
+                }
+               }
+              }
+             },
+             {
+              "id": "ci-run-job.j2",
+              "component": "Row",
+              "props": {
+               "title": "test (linux)",
+               "meta": "9m 45s",
+               "selected": true,
+               "pressable": true
+              },
+              "slots": {
+               "leading": {
+                "id": "ci-run-job.j2.glyph",
+                "component": "Icon",
+                "props": {
+                 "name": "ci-running",
+                 "tone": "info",
+                 "size": "sm"
+                }
+               }
+              },
+              "on": {
+               "press": {
+                "event": {
+                 "name": "ci-select-job",
+                 "context": {
+                  "job": "j2"
+                 }
+                }
+               }
+              }
+             },
+             {
+              "id": "ci-run-job.j3",
+              "component": "Row",
+              "props": {
+               "title": "deploy",
+               "subtitle": "Skipped: a job it needs did not pass",
+               "selected": false,
+               "pressable": true
+              },
+              "slots": {
+               "leading": {
+                "id": "ci-run-job.j3.glyph",
+                "component": "Icon",
+                "props": {
+                 "name": "ci-skipped",
+                 "tone": "neutral",
+                 "size": "sm"
+                }
+               }
+              },
+              "on": {
+               "press": {
+                "event": {
+                 "name": "ci-select-job",
+                 "context": {
+                  "job": "j3"
+                 }
+                }
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "ci-run-detail",
+        "component": "Box",
+        "style": {
+         "minWidth": 0,
+         "flexDirection": "column"
+        },
+        "children": [
+         {
+          "id": "ci-run-job-card.j2",
+          "component": "Stack",
+          "props": {
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
+          },
+          "children": [
+           {
+            "id": "ci-run-job-card.j2.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j2.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j2.summary",
+              "component": "Text",
+              "props": {
+               "text": "Running for 9m 45s on mint",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
+           {
+            "id": "ci-run-log.j2",
+            "component": "LogView",
+            "props": {
+             "lines": [],
+             "sections": [],
+             "follow": true,
+             "maxLines": 32
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
   }
  ]
 }

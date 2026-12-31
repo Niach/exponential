@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::pr_checks::{check_duration_of, check_glyph, format_check_duration, is_failing, CheckGlyph, CheckTone};
+use crate::pr_checks::{check_duration_of, check_glyph, checks_first_text, format_check_duration, is_failing, CheckGlyph, CheckTone, ChecksFirst};
 use crate::rows::{CiJobRow, CiRunRow, DeviceRow, RawJson};
 
 runtime_fixture! { const CI_RUN_JSON = "ci-run.json"; }
@@ -279,7 +279,7 @@ fn dot_of(tone: CiTone) -> &'static str {
     }
 }
 
-/// `chips`: status (dot) · ref → base · sha · #PR · author · duration ·
+/// `chips`: status (dot) · First (#EXP-2994) · ref → base · sha · #PR · author · duration ·
 /// runners (distinct labels in planner order); a chip without data is out.
 pub fn ci_run_chips(
     run: &CiRunRow,
@@ -287,10 +287,14 @@ pub fn ci_run_chips(
     runner_label: &dyn Fn(&CiJobRow) -> Option<String>,
     pull_request: Option<(i64, &str)>,
     author: Option<&str>,
+    first: Option<&ChecksFirst>,
     now_ms: i64,
 ) -> Vec<CiRunChip> {
     let status = ci_run_status(&run.state, run.conclusion.as_deref(), jobs);
     let mut chips = vec![CiRunChip { id: "status", label: copy(&format!("status.{}", status.id())).into(), icon: None, dot: Some(dot_of(status.tone())) }];
+    if let Some(first) = first {
+        chips.push(CiRunChip { id: "first", label: checks_first_text(first.by.as_deref()), icon: Some("arrow-up"), dot: None });
+    }
     if let Some(r#ref) = run.r#ref.as_deref() {
         let label = match pull_request {
             Some((_, base)) => format!("{} → {}", r#ref, base),
@@ -732,12 +736,14 @@ pub struct CiRunActions {
     /// Cancel while pending, Re-run failed after a failure, else Re-run all;
     /// None when the run is not ours to change (GitHub without write).
     pub primary: Option<CiPrimary>,
-    /// The ⋯ menu: `rerunAll` (when not the primary), `openExternal`.
+    /// The ⋯ menu: `runFirst` | `stopFirst` (#EXP-2994), `rerunAll` (when
+    /// not the primary), `openExternal`.
     pub menu: Vec<&'static str>,
 }
 
-/// `actions`.
-pub fn ci_run_actions(run: &CiRunRow) -> CiRunActions {
+/// `actions`. `first` (#EXP-2994) = whether its pull request goes first, for
+/// a team owner; None = nobody may change that here.
+pub fn ci_run_actions(run: &CiRunRow, first: Option<bool>) -> CiRunActions {
     let github = run.provider.as_deref() == Some("github");
     let writable = !github || run.external_access.as_deref() == Some("write");
     let primary = writable.then(|| match run.state.as_str() {
@@ -746,6 +752,9 @@ pub fn ci_run_actions(run: &CiRunRow) -> CiRunActions {
         _ => CiPrimary::RerunAll,
     });
     let mut menu = Vec::new();
+    if let Some(first) = first.filter(|_| !github) {
+        menu.push(if first { "stopFirst" } else { "runFirst" });
+    }
     if writable && primary != Some(CiPrimary::RerunAll) {
         menu.push("rerunAll");
     }
@@ -1327,7 +1336,7 @@ mod tests {
     #[test]
     fn actions_match_the_fixture() {
         for case in fixture()["actions"].as_array().unwrap() {
-            let actions = ci_run_actions(&fixture_run(case));
+            let actions = ci_run_actions(&fixture_run(case), case["first"].as_bool());
             let got = json!({"primary": actions.primary.map(CiPrimary::id), "menu": actions.menu});
             assert_eq!(got, case["expected"], "{}", case["name"]);
         }
@@ -1358,7 +1367,7 @@ mod tests {
     fn chips_match_the_fixture() {
         for case in fixture()["chips"].as_array().unwrap() {
             let pr = case["pullRequest"].as_object().map(|pr| (pr["number"].as_i64().unwrap(), pr["base"].as_str().unwrap()));
-            let chips = ci_run_chips(&fixture_run(&case["run"]), &fixture_jobs(&case["jobs"]), &|job| job.runner_device_id.clone(), pr, case["author"].as_str(), now(case));
+            let chips = ci_run_chips(&fixture_run(&case["run"]), &fixture_jobs(&case["jobs"]), &|job| job.runner_device_id.clone(), pr, case["author"].as_str(), serde_json::from_value::<Option<ChecksFirst>>(case["first"].clone()).unwrap().as_ref(), now(case));
             let got: Vec<Value> = chips.iter().map(|chip| json!({"id": chip.id, "label": chip.label, "icon": chip.icon, "dot": chip.dot})).collect();
             assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
         }

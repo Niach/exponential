@@ -658,6 +658,23 @@ pub fn pr_merge_now(trpc: &TrpcClient, pull_request_id: &str) -> Result<serde::d
     trpc.mutation("pullRequests.mergeNow", &PullRequestIdInput { pull_request_id })
 }
 
+/// #EXP-2994 (pr-checks.json FIRST): an owner's Run checks first | Stop
+/// running first; `Some(why)` = refused.
+pub fn pr_run_first(trpc: &TrpcClient, pull_request_id: &str, first: bool) -> Result<Option<String>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        pull_request_id: &'a str,
+        first: bool,
+    }
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        refused: Option<String>,
+    }
+    trpc.mutation::<_, Answer>("pullRequests.runFirst", &Input { pull_request_id, first }).map(|answer| answer.refused)
+}
+
 /// #EXP-1710: a member's Hold auto-merge (`hold: true`) or Resume
 /// auto-merge / Needs you Retry (`hold: false`).
 pub fn pr_hold(trpc: &TrpcClient, pull_request_id: &str, hold: bool) -> Result<serde::de::IgnoredAny, ApiError> {

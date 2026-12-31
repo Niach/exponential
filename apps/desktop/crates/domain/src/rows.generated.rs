@@ -772,6 +772,10 @@ pub struct PullRequestRow {
     #[serde(default)]
     pub merge_train_id: Option<String>,
     #[serde(default)]
+    pub checks_first_at: Option<String>,
+    #[serde(default)]
+    pub checks_first_by: Option<String>,
+    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,

@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 155
+const val ROOM_SCHEMA_VERSION = 156
 
 @Entity(
     tableName = "teams",
@@ -1177,6 +1177,10 @@ data class PullRequestEntity(
     val mergePosition: Int? = null,
     @ColumnInfo(name = "merge_train_id") @SerialName("merge_train_id") @JsonNames("mergeTrainId")
     val mergeTrainId: String? = null,
+    @ColumnInfo(name = "checks_first_at") @SerialName("checks_first_at") @JsonNames("checksFirstAt")
+    val checksFirstAt: String? = null,
+    @ColumnInfo(name = "checks_first_by") @SerialName("checks_first_by") @JsonNames("checksFirstBy")
+    val checksFirstBy: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )
