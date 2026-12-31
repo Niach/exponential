@@ -24,8 +24,6 @@ import at.exponential.ui.paint.MarkdownPainter
 import at.exponential.ui.primitives.Markdown
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -57,7 +55,7 @@ class MarkdownHostPaintTest {
     private fun render(text: String, width: Float = 390f, host: FakeMarkdownHost = FakeMarkdownHost(Fixtures.json("markdown-host.json"))): Pair<SurfaceModel, FakeMarkdownHost> {
         Fixtures.require()
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("md", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("md", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope()) { shaper }
         val escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
         m.setNested("""{"id":"md","component":"Markdown","props":{"text":"$escaped"}}""")
         if (current.value == null) {

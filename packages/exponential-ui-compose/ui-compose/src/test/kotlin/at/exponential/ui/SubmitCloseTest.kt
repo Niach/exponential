@@ -23,8 +23,6 @@ import at.exponential.ui.theme.ThemeHandle
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -85,7 +83,7 @@ class SubmitCloseTest {
             val form = c["form"]!!.string!!
             val outcome = c["outcome"]
             val host = Answering(outcome)
-            val m = SurfaceModel("cs", SurfaceOptions(), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("cs", SurfaceOptions(), host, modelScope(), noShaper)
             m.fixedMeasure = true
             c["data"]!!.obj!!.forEach { (k, v) -> m.setData("/$k", v) }
             m.setNested(c["input"]!!.json)

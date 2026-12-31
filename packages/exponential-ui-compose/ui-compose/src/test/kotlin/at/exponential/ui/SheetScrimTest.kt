@@ -17,8 +17,6 @@ import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.model.press
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -55,7 +53,7 @@ class SheetScrimTest {
             settings = SurfaceSettings(formFactor = "phone"),
         )
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("sheet-scrim", options, RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("sheet-scrim", options, RecordingHost(), modelScope()) { shaper }
         m.setNested(json)
         compose.setContent { Box(Modifier.testTag("shot").fillMaxWidth()) { ExponentialSurface(m) } }
         compose.waitForIdle()

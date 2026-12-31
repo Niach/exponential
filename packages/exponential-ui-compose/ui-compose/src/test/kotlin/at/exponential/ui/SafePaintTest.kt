@@ -14,8 +14,6 @@ import at.exponential.ui.host.MediaLimits
 import at.exponential.ui.host.MemoryTransport
 import at.exponential.ui.host.RENDER_FAILED
 import at.exponential.ui.json.JsonValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -121,7 +119,7 @@ class SafePaintTest {
         val core = "https://ui.exponential.at/catalogs/core/v1"
         val ext = """{"id":"https://acme.example/catalog/v1","name":"Acme","extends":"$core","components":{"Spark":{"kind":"native","group":"data","children":"none","description":"x","props":{"values":{"type":"array","items":{"type":"number"},"description":"v"}},"example":{"values":[1,2]}}}}"""
         val t = MemoryTransport()
-        val h = ExponentialHost(HostOptions(transport = t, extensions = listOf(HostExtension(ext, mapOf("Spark" to Throws)))), CoroutineScope(Dispatchers.Unconfined))
+        val h = ExponentialHost(HostOptions(transport = t, extensions = listOf(HostExtension(ext, mapOf("Spark" to Throws)))), modelScope())
         h.connect()
         t.feed(JsonValue.parse("""{"version":"1.0","createSurface":{"surfaceId":"x","catalogId":"https://acme.example/catalog/v1"}}"""))
         t.feed(JsonValue.parse("""{"version":"1.0","updateComponents":{"surfaceId":"x","components":[{"id":"root","component":"Spark","values":[1,2,3]}]}}"""))

@@ -32,8 +32,6 @@ import at.exponential.ui.theme.ThemeHandle
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -70,7 +68,7 @@ class Round8Test {
 
     private fun model(host: RecordingHost = RecordingHost(), theme: String = "exponential", mode: Mode = Mode.Dark): SurfaceModel {
         val shaper = robolectricShaper(FontResolver { null }, density)
-        return SurfaceModel("r8", SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        return SurfaceModel("r8", SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode), host, modelScope()) { shaper }
     }
 
     private fun show(m: SurfaceModel) {

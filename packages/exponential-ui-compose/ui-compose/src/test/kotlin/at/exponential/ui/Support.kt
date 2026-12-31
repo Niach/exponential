@@ -1,5 +1,6 @@
 package at.exponential.ui
 
+import android.os.Looper
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -18,6 +19,9 @@ import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assume.assumeTrue
 import org.robolectric.RuntimeEnvironment
 import java.io.File
@@ -57,10 +61,23 @@ fun robolectricShaper(fonts: FontResolver = FontResolver { null }, density: Floa
 }
 
 /**
+ * The scope of a test's model or host. Never `Dispatchers.Unconfined`: that one
+ * resumes the model's delayed jobs (the viewport settle, toast timers,
+ * debounces) on the coroutine DefaultExecutor thread, which then runs layout
+ * passes beside the test thread (#EXP-1337, #EXP-3031). Under Robolectric it is
+ * the product's default, the main looper; a plain JVM test has none and gets a
+ * virtual clock. Launches run at once on both; a delayed job waits until the
+ * test moves the looper's clock (a test of timers passes its own scope).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun modelScope(): CoroutineScope =
+    if (Looper.getMainLooper() != null) CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) else CoroutineScope(UnconfinedTestDispatcher())
+
+/**
  * A model under a built-in theme (`null` = geometry mode) at `width` dp.
  * `fixed` = the core's fixed measure (8 px per character, 20 px lines; the
  * shaper is never called); else the real Compose shaper (Robolectric).
- * Debounces run on `scope` (default: unconfined, real time).
+ * Debounces run on `scope` (default: [modelScope], where delays wait).
  */
 fun makeModel(
     id: String = "t",
@@ -69,7 +86,7 @@ fun makeModel(
     width: Float = 390f,
     fixed: Boolean = false,
     host: HostPlugin = RecordingHost(),
-    scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
+    scope: CoroutineScope = modelScope(),
     options: SurfaceOptions = SurfaceOptions(theme = theme?.let { ThemeHandle.builtin(it) }, mode = mode),
 ): SurfaceModel {
     var shaper: TextShaper? = null

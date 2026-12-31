@@ -13,8 +13,6 @@ import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -152,7 +150,7 @@ class RealFontConformanceTest {
         val (fixture, theme, mode, width, direction) = key.split("/")
         val (tree, data) = input(manifest, fixture, direction)
         val options = SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = if (mode == "light") Mode.Light else Mode.Dark, settings = SurfaceSettings(locale = manifest["locale"]?.string ?: "en-US", timeZone = "UTC"))
-        val m = SurfaceModel("conformance", options, FontHost(fonts), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("conformance", options, FontHost(fonts), modelScope()) { shaper }
         m.setNested(tree.orderedJson)
         for ((k, v) in data) m.setData("/$k", v)
         // Unbounded: the web surface grows with its content. Height 0 =

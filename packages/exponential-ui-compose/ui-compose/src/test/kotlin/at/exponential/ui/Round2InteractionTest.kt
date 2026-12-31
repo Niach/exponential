@@ -24,7 +24,6 @@ import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.TransformOp
 import at.exponential.ui.theme.ThemeHandle
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -65,7 +64,7 @@ class Round2InteractionTest {
         override fun onAction(event: at.exponential.ui.host.SurfaceActionEvent) { actions.add("${event.componentId}:${event.event}") }
     }
 
-    private fun model(tree: String, settings: SurfaceSettings = SurfaceSettings(), host: HostPlugin = Host(), scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined), width: Float = 390f, height: Float = 800f): SurfaceModel {
+    private fun model(tree: String, settings: SurfaceSettings = SurfaceSettings(), host: HostPlugin = Host(), scope: CoroutineScope = modelScope(), width: Float = 390f, height: Float = 800f): SurfaceModel {
         val m = SurfaceModel("r2", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light, settings = settings), host, scope, noShaper)
         m.fixedMeasure = true
         m.setNested(tree)
@@ -394,7 +393,7 @@ class Round2InteractionTest {
     fun aZoomableImageBoxTakesTheNaturalAspect() {
         val shaper = robolectricShaper(at.exponential.ui.measure.FontResolver { null }, 1f)
         fun box(props: String, style: String = "{}", width: Float = 400f): androidx.compose.ui.geometry.Rect {
-            val m = SurfaceModel("z", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), Host(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+            val m = SurfaceModel("z", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), Host(), modelScope()) { shaper }
             m.setNested("""{"id":"root","component":"Stack","children":[{"id":"z","component":"ZoomableImage","props":{"src":"https://example.com/a.png","alt":"A",$props},"style":$style}]}""")
             m.setViewport(width, 800f)
             return m.frame(m.idx("z"))

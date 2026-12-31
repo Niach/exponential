@@ -22,8 +22,6 @@ import at.exponential.ui.primitives.MarkdownOptions
 import at.exponential.ui.primitives.MarkdownView
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +51,7 @@ class MarkdownOptionsTest {
 
     private fun model(options: MarkdownOptions, nested: String, fontScale: Float? = null): SurfaceModel {
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("md", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), OptionsHost(options), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("md", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), OptionsHost(options), modelScope()) { shaper }
         if (fontScale != null) m.setEnvironment(at.exponential.ui.model.SurfaceEnvironment(fontScale = fontScale))
         m.setNested(nested)
         m.setViewport(320f, 900f)

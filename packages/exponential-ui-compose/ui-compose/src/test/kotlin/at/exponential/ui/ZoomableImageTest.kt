@@ -37,8 +37,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,7 +71,7 @@ class ZoomableImageTest {
         // The picture has loaded (the pill only draws over a loaded picture).
         LeafImages.seed("https://example.com/shot.png", ImageBitmap(1440, 900))
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("zoom", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("zoom", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope()) { shaper }
         m.setNested(json)
         compose.setContent {
             Box(Modifier.testTag("shot").fillMaxWidth().draggable(rememberDraggableState { hostDrag[0] += it }, Orientation.Horizontal)) { ExponentialSurface(m) }

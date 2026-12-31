@@ -24,8 +24,6 @@ import at.exponential.ui.theme.ThemeHandle
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,7 +61,7 @@ class BuiltinIconsTest {
     private fun render(name: String, host: HostPlugin): Pair<SurfaceModel, Bitmap> {
         val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("icon", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("icon", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), host, modelScope()) { shaper }
         m.setNested("""{"id": "icon", "component": "Icon", "props": {"name": "$name", "size": "lg"}}""")
         compose.setContent { Box(Modifier.testTag("shot").fillMaxWidth().background(m.color("background") ?: Color.Black)) { ExponentialSurface(m) } }
         compose.waitForIdle()

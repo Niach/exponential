@@ -13,8 +13,6 @@ import at.exponential.ui.model.scrollTo
 import at.exponential.ui.model.scrollToIndex
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 
 /**
  * VAPP-105: the Exponential UI benchmark suite driven through THIS painter's
@@ -100,7 +98,7 @@ class BenchSuite(
             theme = ThemeHandle.builtin(s["theme"]!!.string!!),
             mode = if (s["mode"]?.string == "dark") Mode.Dark else Mode.Light,
         )
-        return SurfaceModel("bench", options, NoHost, CoroutineScope(Dispatchers.Unconfined)) { shaper() }
+        return SurfaceModel("bench", options, NoHost, modelScope()) { shaper() }
     }
 
     /** The surface and the data handed over (no viewport yet, so no pass);

@@ -13,7 +13,6 @@ import at.exponential.ui.model.press
 import at.exponential.ui.model.searchKey
 import at.exponential.ui.theme.ThemeHandle
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -35,7 +34,7 @@ class BatchUiTest {
     @Before
     fun setUp() = Fixtures.require()
 
-    private fun model(json: String, host: RecordingHost = RecordingHost(), scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined), options: SurfaceOptions = SurfaceOptions()): SurfaceModel {
+    private fun model(json: String, host: RecordingHost = RecordingHost(), scope: CoroutineScope = modelScope(), options: SurfaceOptions = SurfaceOptions()): SurfaceModel {
         val m = SurfaceModel("batch", options, host = host, scope = scope, shaper = noShaper)
         m.fixedMeasure = true
         m.setNested(json)

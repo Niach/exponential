@@ -18,8 +18,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,7 +58,7 @@ class ThemeFamilyPaintTest {
         val options = SurfaceOptions(theme = ThemeHandle.builtin("playful"), mode = Mode.Light)
         // The kitchen sink's pre-surface shaper: it resolves no family.
         val first = robolectricShaper(FontResolver { null })
-        val m = SurfaceModel("family", options, FontHost(nunito), CoroutineScope(Dispatchers.Unconfined)) { first }
+        val m = SurfaceModel("family", options, FontHost(nunito), modelScope()) { first }
         m.setNested(
             """{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column","alignItems":"flex-start"},"children":[""" +
                 """{"id":"hug","component":"Text","props":{"text":"spezl hug"}},""" +

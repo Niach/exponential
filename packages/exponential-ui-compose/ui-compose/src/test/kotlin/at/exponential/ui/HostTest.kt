@@ -28,8 +28,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.fire
 import at.exponential.ui.model.press
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -52,7 +50,7 @@ class HostTest {
 
     private fun msg(json: String) = JsonValue.parse(json)
 
-    private fun host(options: HostOptions = HostOptions()) = ExponentialHost(options, CoroutineScope(Dispatchers.Unconfined))
+    private fun host(options: HostOptions = HostOptions()) = ExponentialHost(options, modelScope())
 
     private fun create(id: String = "s1", catalog: String = core) = msg("""{"version":"1.0","createSurface":{"surfaceId":"$id","catalogId":"$catalog"}}""")
 

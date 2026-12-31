@@ -13,8 +13,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +38,7 @@ class NodeModifierTest {
     fun theHostModifierReachesEveryFirstLevelChild() {
         val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("hook", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("hook", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), RecordingHost(), modelScope()) { shaper }
         m.setNested(
             """{"id": "root", "component": "Stack", "props": {"gap": "sm"}, "children": [
               {"id": "a", "component": "Text", "props": {"text": "One"}},

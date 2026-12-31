@@ -20,8 +20,6 @@ import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.model.press
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -73,7 +71,7 @@ class Round7Test {
             "r7",
             SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark, settings = SurfaceSettings(hostedPopups = true)),
             actions,
-            CoroutineScope(Dispatchers.Unconfined),
+            modelScope(),
         ) { shaper }
         m.setNested(
             """{"id": "panel", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "width": 390, "height": 44},

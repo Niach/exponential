@@ -35,8 +35,6 @@ import at.exponential.ui.model.press
 import at.exponential.ui.model.segmentedValues
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,7 +64,7 @@ class Round3Test {
         Fixtures.require()
         val options = SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light, overlays = overlays)
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("round3", options, host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("round3", options, host, modelScope()) { shaper }
         m.setNested(json)
         compose.setContent { Box(Modifier.testTag("shot").fillMaxWidth()) { ExponentialSurface(m) } }
         compose.waitForIdle()

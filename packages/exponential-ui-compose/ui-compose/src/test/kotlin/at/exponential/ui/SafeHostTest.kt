@@ -25,8 +25,6 @@ import at.exponential.ui.primitives.MarkdownInline
 import at.exponential.ui.primitives.MarkdownStyles
 import at.exponential.ui.primitives.MarkdownTextMeasure
 import at.exponential.ui.primitives.MarkdownTextSpec
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -67,7 +65,7 @@ class SafeHostTest {
 
         // A Link (and an openUrl function) on a plain HostPlugin: the model polices before the host opens.
         val host = RecordingHost()
-        val m = SurfaceModel("links", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("links", host = host, scope = modelScope(), shaper = noShaper)
         m.fixedMeasure = true
         m.setViewport(390f, 800f)
         m.setComponents(
@@ -87,7 +85,7 @@ class SafeHostTest {
     @Test
     fun rowAndButtonHrefsOpenLikeALink() {
         val host = RecordingHost()
-        val m = SurfaceModel("hrefs", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("hrefs", host = host, scope = modelScope(), shaper = noShaper)
         m.fixedMeasure = true
         m.setViewport(390f, 800f)
         m.setComponents(
@@ -109,7 +107,7 @@ class SafeHostTest {
         val host = object : HostPlugin {
             override fun textLinks(text: String) = answer
         }
-        val m = SurfaceModel("text-links", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("text-links", host = host, scope = modelScope(), shaper = noShaper)
         assertNull(m.textLinkSegments("#A-1 x"))
         answer = listOf(at.exponential.ui.host.TextLinkSegment("#A-1", "https://exponential.at/i"), at.exponential.ui.host.TextLinkSegment(" x"))
         assertEquals("https://exponential.at/i", m.textLinkSegments("#A-1 x")?.first()?.href)
@@ -139,7 +137,7 @@ class SafeHostTest {
                 return out
             }
         }
-        val m = SurfaceModel("markdown-links", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("markdown-links", host = host, scope = modelScope(), shaper = noShaper)
         val cases = f["cases"]!!.array!!
         assertTrue(cases.isNotEmpty())
         for (c in cases) {
@@ -177,10 +175,10 @@ class SafeHostTest {
         assertNull(policedMediaRequest(listed, "https://other.example/a.png"))
         assertNull("http not listed", policedMediaRequest(listed, "http://cdn.example/a.png"))
         // ExponentialHost without media options: the defaults, never the raw src.
-        val h = ExponentialHost(HostOptions(), CoroutineScope(Dispatchers.Unconfined))
+        val h = ExponentialHost(HostOptions(), modelScope())
         assertNull(h.mediaRequest("file:///etc/passwd"))
         assertEquals("https://cdn.example/a.png", h.mediaRequest("https://cdn.example/a.png")?.url)
-        val hosted = ExponentialHost(HostOptions(policy = HostPolicy(media = MediaOptions(hosts = listOf("*.example.com")))), CoroutineScope(Dispatchers.Unconfined))
+        val hosted = ExponentialHost(HostOptions(policy = HostPolicy(media = MediaOptions(hosts = listOf("*.example.com")))), modelScope())
         assertNull(hosted.mediaRequest("https://evil.test/a.png"))
         assertNotNull(hosted.mediaRequest("https://cdn.example.com/a.png"))
         // VAPP-157: `allow` narrows on the RAW src (before resolveUrl), never widens.
@@ -197,7 +195,7 @@ class SafeHostTest {
             override val mediaOptions = MediaOptions(allow = { true })
         }
         assertNull("never widens", policedMediaRequest(never, "file:///etc/passwd"))
-        val hostNarrowed = ExponentialHost(HostOptions(policy = HostPolicy(media = MediaOptions(allow = { false }))), CoroutineScope(Dispatchers.Unconfined))
+        val hostNarrowed = ExponentialHost(HostOptions(policy = HostPolicy(media = MediaOptions(allow = { false }))), modelScope())
         assertNull(hostNarrowed.mediaRequest("https://cdn.example.com/a.png"))
     }
 
@@ -282,7 +280,7 @@ class SafeHostTest {
                     seen.add(error)
                 }
             }),
-            CoroutineScope(Dispatchers.Unconfined),
+            modelScope(),
         )
         h.connect()
         fun update(vararg components: String) =
@@ -366,7 +364,7 @@ class SafeHostTest {
         )
         assertEquals("Alpha", SurfaceMeasurer.selectLabel(props))
         assertEquals("Choose", SurfaceMeasurer.selectLabel(mapOf("options" to JsonValue.parse("[null]"))))
-        val m = SurfaceModel("sel", host = RecordingHost(), scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("sel", host = RecordingHost(), scope = modelScope(), shaper = noShaper)
         m.fixedMeasure = true
         m.setViewport(390f, 800f)
         m.setComponents("""[{"id":"root","component":"Select","name":"s","label":"Pick","options":[null,{"value":"a","label":"Alpha"}]}]""")

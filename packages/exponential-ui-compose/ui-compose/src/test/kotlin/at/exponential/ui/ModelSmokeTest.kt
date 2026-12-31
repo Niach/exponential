@@ -13,8 +13,6 @@ import at.exponential.ui.model.sliderValue
 import at.exponential.ui.primitives.Markdown
 import at.exponential.ui.primitives.MarkdownBlockKind
 import at.exponential.ui.primitives.parseHexColor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -33,7 +31,7 @@ class ModelSmokeTest {
     }
 
     private fun sink(host: HostPlugin): SurfaceModel {
-        val m = SurfaceModel("kitchen-sink", host = host, scope = CoroutineScope(Dispatchers.Unconfined)) {
+        val m = SurfaceModel("kitchen-sink", host = host, scope = modelScope()) {
             error("the shaper is never called under fixed measure")
         }
         m.fixedMeasure = true

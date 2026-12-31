@@ -18,8 +18,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlin.math.ceil
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,7 +53,7 @@ class LabelFitTest {
         Fixtures.require()
         val options = SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = Mode.Dark)
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("fit", options, RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("fit", options, RecordingHost(), modelScope()) { shaper }
         m.setNested(json)
         // One composition per test: later renders swap the model.
         if (current.value == null) {

@@ -12,8 +12,6 @@ import at.exponential.ui.model.escape
 import at.exponential.ui.model.press
 import at.exponential.ui.model.setOpen
 import at.exponential.ui.theme.Mode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -38,7 +36,7 @@ class GeometryTest {
             val style = (tree["style"]?.obj ?: emptyMap()).toMutableMap()
             style["direction"] = c["direction"]!!
             tree["style"] = JsonValue.Obj(style)
-            val m = SurfaceModel("geometry", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("geometry", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(JsonValue.Obj(tree).json)
             // The fixture's measure overrides apply through the facade.
@@ -66,7 +64,7 @@ class GeometryTest {
     fun aSheetSpansTheLayerViewport() {
         for (side in listOf("bottom", "top")) {
             val tree = JsonValue.parse("""{"id":"root","component":"Box","children":[{"id":"d","component":"Drawer","props":{"open":true,"side":"$side"},"children":[{"id":"x","component":"Text","props":{"text":"Sheet"}}]}]}""")
-            val m = SurfaceModel("sheet", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("sheet", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(tree.json)
             m.setViewport(358f, 600f)
@@ -90,7 +88,7 @@ class GeometryTest {
     fun aDialogIsCappedByTheWindowNotTheSurfacesViewport() {
         val fields = (0 until 8).joinToString(",") { """{"id":"f$it","component":"Box","props":{"style":{"height":50,"flexShrink":0}}}""" }
         val tree = JsonValue.parse("""{"id":"root","component":"Box","children":[{"id":"d","component":"Dialog","props":{"open":true,"title":"Log hours"},"children":[$fields]}]}""")
-        val m = SurfaceModel("dialog", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("dialog", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested(tree.json)
         // The phone: 914 dp, the surface starts below a 129 dp header, status bar 24, keyboard 336.

@@ -10,8 +10,6 @@ import at.exponential.ui.model.isListDragRow
 import at.exponential.ui.model.listDrag
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -42,7 +40,7 @@ class BoardDragTest {
     private fun col(v: String, cards: List<String>) = JsonValue.Obj(mapOf("value" to JsonValue.Str(v), "title" to JsonValue.Str(v), "cards" to JsonValue.Arr(cards.map(::card))))
 
     private fun model(host: Host): SurfaceModel {
-        val m = SurfaceModel("bd", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("bd", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested(tree)
         m.setViewport(1000f, 700f)

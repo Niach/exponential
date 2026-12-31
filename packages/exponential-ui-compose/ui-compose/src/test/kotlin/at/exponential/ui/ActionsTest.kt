@@ -14,8 +14,6 @@ import at.exponential.ui.host.HostOptions
 import at.exponential.ui.host.HostPolicy
 import at.exponential.ui.host.SourceResolver
 import at.exponential.ui.json.JsonValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -165,7 +163,7 @@ class ActionsTest {
                     now = { instant(stamp) },
                     zone = FixedZone(f["env"]!!["offset"]!!.number!!.toInt()),
                 ),
-                CoroutineScope(Dispatchers.Unconfined),
+                modelScope(),
             )
             host.receive(JsonValue.parse("""{"version":"1.0","applyTemplate":{"surfaceId":"s","packageId":"${pkg["id"]!!.string}","templateId":"main"}}"""), trusted = true)
             val out = host.callFunction(FunctionCallInfo("s", "add", "actions_${c["action"]!!.string}", emptyMap()))
@@ -234,7 +232,7 @@ class ActionsTest {
                     zone = FixedZone(f["env"]!!["offset"]!!.number!!.toInt()),
                     onActionFailed = { failed.add(it.message) },
                 ),
-                CoroutineScope(Dispatchers.Unconfined),
+                modelScope(),
             )
             host.receive(JsonValue.parse("""{"version":"1.0","applyTemplate":{"surfaceId":"s","packageId":"${pkg["id"]!!.string}","templateId":"month"}}"""), trusted = true)
         }
@@ -315,7 +313,7 @@ class ActionsTest {
                     packages = listOf(pkg.json),
                     policy = HostPolicy(openUrl = { opened.add(it) }),
                 ),
-                CoroutineScope(Dispatchers.Unconfined),
+                modelScope(),
             )
             host.receive(JsonValue.parse("""{"version":"1.0","applyTemplate":{"surfaceId":"s","packageId":"${pkg["id"]!!.string}","templateId":"main"}}"""), trusted = true)
             val out = host.callFunction(FunctionCallInfo("s", "b", "actions_${c["action"]!!.string}", c["args"]?.obj.orEmpty()))

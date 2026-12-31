@@ -62,7 +62,6 @@ import at.exponential.ui.model.segmentedValues
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,7 +89,7 @@ class InteractionTest {
     @Before
     fun setUp() = Fixtures.require()
 
-    private fun sink(host: HostPlugin, scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)): SurfaceModel {
+    private fun sink(host: HostPlugin, scope: CoroutineScope = modelScope()): SurfaceModel {
         val m = SurfaceModel("kitchen-sink", host = host, scope = scope, shaper = noShaper)
         m.fixedMeasure = true
         m.setNested(Fixtures.text("kitchen-sink.json"))
@@ -363,7 +362,7 @@ class InteractionTest {
             val host = RecordingHost()
             // Painted overlays: the core's popup; native ones: the M3 menu picks through selectPick.
             val overlays = if (native) OverlayPresentation.Native else OverlayPresentation.Painted
-            val m = SurfaceModel("select", SurfaceOptions(overlays = overlays), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("select", SurfaceOptions(overlays = overlays), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(
                 """{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Status","name":"s","options":[{"label":"Any","value":""},{"label":"Open","value":"open"},{"label":"Done","value":"done"}],"value":{"@path":"/v"}},"on":{"change":{"event":{"name":"change"}}}}]}""",
@@ -397,7 +396,7 @@ class InteractionTest {
     @Test
     fun selectPopupCursorStartsOnTheFirstOption() {
         val options = (0 until 30).joinToString(",") { """{"label":"Option $it","value":"o$it"}""" }
-        val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Pick","name":"s","options":[$options],"value":"o20"}}]}""")
         m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
@@ -430,7 +429,7 @@ class InteractionTest {
         for (native in listOf(false, true)) {
             val host = RecordingHost()
             val overlays = if (native) OverlayPresentation.Native else OverlayPresentation.Painted
-            val m = SurfaceModel("select-trailing", SurfaceOptions(overlays = overlays), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("select-trailing", SurfaceOptions(overlays = overlays), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"row","options":[{"label":"main","value":"main","trailing":"· default"},{"label":"develop","value":"develop"}],"value":"main"},"on":{"open":{"event":{"name":"loadBranches"}}}}]}""")
             m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
@@ -551,7 +550,7 @@ class InteractionTest {
     fun selectPointerOpenKeepsTheCursorButOnAPill() {
         for (case in Fixtures.json("interactions-round1.json")["selectPointerOpen"]!!.array!!) {
             val variant = case["triggerVariant"]!!.string!!
-            val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"L","name":"s","triggerVariant":"$variant","value":"b","options":[{"label":"A","value":"a"},{"label":"B","value":"b"}]}}]}""")
             m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
@@ -576,7 +575,7 @@ class InteractionTest {
         for (c in cases) {
             val name = c["name"]!!.string!!
             val which = c["surface"]!!.string!!
-            val m = SurfaceModel("typeahead", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("typeahead", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(fx["surfaces"]!![which]!!.json)
             m.setViewport(390f, 800f)
@@ -603,7 +602,7 @@ class InteractionTest {
     fun selectPill() {
         val options = """[{"label":"Option A","value":"a","disabled":true},{"label":"main","value":"main","mono":true,"trailing":"default"},{"label":"dev","value":"dev","trailing":"· old"}]"""
         fun surface(extra: String = ""): SurfaceModel {
-            val m = SurfaceModel("select-pill", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("select-pill", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"pill","options":$options,"value":"main"$extra}}]}""")
             m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
@@ -687,7 +686,7 @@ class InteractionTest {
     fun selectLoadingOpens() {
         for (native in listOf(false, true)) {
             val overlays = if (native) OverlayPresentation.Native else OverlayPresentation.Painted
-            val m = SurfaceModel("select-loading", SurfaceOptions(overlays = overlays), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("select-loading", SurfaceOptions(overlays = overlays), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"pill","loading":true,"options":[{"label":"main","value":"main"}]}}]}""")
             m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
@@ -743,7 +742,7 @@ class InteractionTest {
                 if (c["rtl"]?.bool == true) put("style", JsonValue.Obj(mapOf("direction" to JsonValue.Str("rtl"))))
             }
             val host = RecordingHost()
-            val m = SurfaceModel("fold", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("fold", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(JsonValue.Obj(tree).json)
             m.setViewport(390f, 800f)
@@ -783,7 +782,7 @@ class InteractionTest {
             val name = c["name"]?.string ?: "?"
             // #EXP-2047: a hosted popup follows its anchor's move.
             val hosted = c["hosted"]?.bool == true
-            val m = SurfaceModel("anchor", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light, settings = SurfaceSettings(hostedPopups = hosted)), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("anchor", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light, settings = SurfaceSettings(hostedPopups = hosted)), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(JsonValue.Obj(base).json)
             m.setViewport(390f, 800f)
@@ -816,7 +815,7 @@ class InteractionTest {
         for (c in cases) {
             val name = c["name"]?.string ?: "?"
             val host = RecordingHost()
-            val m = SurfaceModel("box-hover", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("box-hover", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(f["surface"]!!.json)
             m.setViewport(390f, 800f)
@@ -867,7 +866,7 @@ class InteractionTest {
         for (c in cases) {
             val name = c["name"]?.string ?: "?"
             val host = RecordingHost()
-            val m = SurfaceModel("key_recorder", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("key_recorder", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(f["surface"]!!.json)
             m.setViewport(390f, 800f)
@@ -1225,7 +1224,7 @@ class InteractionTest {
                 if (c["rtl"]?.bool == true) put("style", JsonValue.Obj(mapOf("direction" to JsonValue.Str("rtl"))))
             }
             val host = RecordingHost()
-            val m = SurfaceModel("tree", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("tree", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested(JsonValue.Obj(tree).json)
             m.setViewport(390f, 800f)
@@ -1358,7 +1357,7 @@ class InteractionTest {
         fun hex(s: String): Int = Color(0xFF000000L or s.removePrefix("#").toLong(16)).toArgb()
         for (c in cases) {
             val name = c["name"]!!.string!!
-            val m = SurfaceModel("field-ink", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+            val m = SurfaceModel("field-ink", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), RecordingHost(), modelScope(), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Stack","children":[${c["node"]!!.json}]}""")
             m.setViewport(390f, 800f)

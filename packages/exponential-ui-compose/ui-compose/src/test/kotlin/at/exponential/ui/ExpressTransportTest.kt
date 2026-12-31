@@ -13,8 +13,6 @@ import at.exponential.ui.host.WebSocketListener
 import at.exponential.ui.host.WebSocketTransport
 import at.exponential.ui.json.JsonValue
 import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -162,11 +160,11 @@ class ExpressTransportTest {
                 override fun close() {}
             }
         }, reconnectMs = 0)
-        val host = ExponentialHost(HostOptions(transport = ws, onText = { prose.add(it) }), CoroutineScope(Dispatchers.Unconfined))
+        val host = ExponentialHost(HostOptions(transport = ws, onText = { prose.add(it) }), modelScope())
         host.connect()
         assertEquals(c["expected"]!!["text"]!!.array!!.joinToString("") { it.string!! }, prose.joinToString(""))
         assertEquals(listOf("json", "express"), host.rendererCapabilities()["1.0"]?.get("inferenceFormats")?.array?.map { it.string })
-        val jsonOnly = ExponentialHost(HostOptions(inferenceFormats = listOf(InferenceFormat.Json)), CoroutineScope(Dispatchers.Unconfined))
+        val jsonOnly = ExponentialHost(HostOptions(inferenceFormats = listOf(InferenceFormat.Json)), modelScope())
         assertEquals(listOf("json"), jsonOnly.rendererCapabilities()["1.0"]?.get("inferenceFormats")?.array?.map { it.string })
     }
 }

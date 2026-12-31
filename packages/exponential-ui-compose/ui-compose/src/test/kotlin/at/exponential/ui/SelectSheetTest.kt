@@ -5,8 +5,6 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.model.press
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,7 +28,7 @@ class SelectSheetTest {
     fun setUp() = Fixtures.require()
 
     private fun surface(settings: SurfaceSettings, width: Float, props: String = ""): SurfaceModel {
-        val m = SurfaceModel("select-sheet", SurfaceOptions(overlays = OverlayPresentation.Native, settings = settings), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("select-sheet", SurfaceOptions(overlays = OverlayPresentation.Native, settings = settings), RecordingHost(), modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Team","name":"s","options":[{"label":"Exponential","value":"t1"},{"label":"Acme","value":"t2"}],"value":"t1"$props}}]}""")
         m.setViewport(width, 800f)

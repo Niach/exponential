@@ -15,8 +15,6 @@ import at.exponential.ui.host.NoHost
 import at.exponential.ui.host.appFileId
 import at.exponential.ui.host.policedMediaRequest
 import at.exponential.ui.model.SurfaceModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -52,7 +50,7 @@ class AppFileTest {
 
     @Test
     fun aHostWithoutAppFilesLoadsNothing() = runBlocking {
-        val m = SurfaceModel("none", host = NoHost, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("none", host = NoHost, scope = modelScope(), shaper = noShaper)
         assertNull("no hook: the fallback", m.mediaRequest("app-file:blob-1"))
         assertNull("the media policy alone never loads the form", policedMediaRequest(NoHost, "app-file:blob-1"))
         assertNull(LeafImages.load(MediaRequest("app-file:blob-none")))
@@ -64,7 +62,7 @@ class AppFileTest {
         val bytes = png(3, 2)
         val asked = ArrayList<String>()
         val host = ClosureHost(appFile = { id -> synchronized(asked) { asked.add(id) }; if (id == "blob-1") bytes else null })
-        val m = SurfaceModel("files", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+        val m = SurfaceModel("files", host = host, scope = modelScope(), shaper = noShaper)
         val request = m.mediaRequest("app-file:blob-1")
         assertEquals(MediaRequest("app-file:blob-1"), request)
         assertNull("not an id: the media policy, which denies the scheme", m.mediaRequest("app-file:a/b"))
@@ -81,7 +79,7 @@ class AppFileTest {
         // ExponentialHost forwards its policy's hook, else its plugin's.
         fun surfaceOf(options: HostOptions): SurfaceModel {
             val t = MemoryTransport()
-            val h = ExponentialHost(options.copy(transport = t), CoroutineScope(Dispatchers.Unconfined))
+            val h = ExponentialHost(options.copy(transport = t), modelScope())
             h.connect()
             t.feed(JsonValue.parse("""{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"https://ui.exponential.at/catalogs/core/v1"}}"""))
             return h.surface("s1")!!

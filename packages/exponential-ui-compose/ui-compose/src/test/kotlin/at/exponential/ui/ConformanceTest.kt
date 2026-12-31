@@ -72,8 +72,6 @@ import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.activeMarker
 import at.exponential.ui.theme.focusOutline
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -155,7 +153,7 @@ class ConformanceTest {
     }
 
     private fun paintedModel(id: String, theme: String, mode: Mode, overlays: OverlayPresentation = OverlayPresentation.Painted): SurfaceModel =
-        SurfaceModel(id, SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode, overlays = overlays), Offline, CoroutineScope(Dispatchers.Unconfined)) {
+        SurfaceModel(id, SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode, overlays = overlays), Offline, modelScope()) {
             error("the shaper is set by ExponentialSurface")
         }
 
@@ -408,7 +406,7 @@ class ConformanceTest {
     private fun readOnlySuite(): List<Case> = list(json("read-only.json"), "cases").map { c ->
         case(s(c, "name")) {
             fun built(readOnly: Boolean): Map<String, Boolean> {
-                val m = SurfaceModel("read-only", SurfaceOptions(theme = null, mode = Mode.Light, settings = SurfaceSettings(readOnly = readOnly)), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+                val m = SurfaceModel("read-only", SurfaceOptions(theme = null, mode = Mode.Light, settings = SurfaceSettings(readOnly = readOnly)), RecordingHost(), modelScope(), noShaper)
                 m.fixedMeasure = true
                 val outcome = m.setNested(c["node"]!!.json)
                 if (outcome.issuesJson != "[]") error("issues ${outcome.issuesJson}")
@@ -444,7 +442,7 @@ class ConformanceTest {
             for ((modeKey, entry) in modes.obj!!) {
                 val high = modeKey.endsWith("-contrast")
                 val mode = if (modeKey.startsWith("dark")) Mode.Dark else Mode.Light
-                val m = SurfaceModel("focus", SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode, settings = SurfaceSettings(contrast = if (high) "high" else "normal")), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+                val m = SurfaceModel("focus", SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode, settings = SurfaceSettings(contrast = if (high) "high" else "normal")), RecordingHost(), modelScope(), noShaper)
                 for (p in probes) {
                     val name = s(p, "name")
                     val expected = entry["cases"]!![name]
@@ -483,7 +481,7 @@ class ConformanceTest {
             case(name) {
                 val tree = fx["surface"]!!.obj!!.toMutableMap()
                 tree["style"] = JsonValue.Obj((tree["style"]?.obj ?: emptyMap()) + ("direction" to c["direction"]!!))
-                val m = SurfaceModel("geometry", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+                val m = SurfaceModel("geometry", SurfaceOptions(theme = null, mode = Mode.Light), RecordingHost(), modelScope(), noShaper)
                 m.fixedMeasure = true
                 val outcome = m.setNested(JsonValue.Obj(tree).json)
                 if (outcome.issuesJson != "[]") return@case "issues ${outcome.issuesJson}"

@@ -22,8 +22,6 @@ import at.exponential.ui.primitives.MarkdownHooks
 import at.exponential.ui.primitives.MarkdownStyles
 import at.exponential.ui.primitives.MarkdownTextMeasure
 import at.exponential.ui.primitives.MarkdownTextSpec
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -163,7 +161,7 @@ class MarkdownHostTest {
         return Fixtures.json("markdown-host.json")
     }
 
-    private fun model(host: HostPlugin) = SurfaceModel("markdown-host", host = host, scope = CoroutineScope(Dispatchers.Unconfined), shaper = noShaper)
+    private fun model(host: HostPlugin) = SurfaceModel("markdown-host", host = host, scope = modelScope(), shaper = noShaper)
 
     @Test
     fun everyCaseMatchesTheNormalForm() {
@@ -248,7 +246,7 @@ class MarkdownHostTest {
                     onImagePress = { pressed.add(it) },
                 ),
             ),
-            CoroutineScope(Dispatchers.Unconfined),
+            modelScope(),
         )
         val bridged = h.surfaceHost
         assertEquals(ImageSize(10.0, 20.0), bridged.imageSize("a"))

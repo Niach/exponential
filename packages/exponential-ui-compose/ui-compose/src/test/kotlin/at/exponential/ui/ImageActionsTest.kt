@@ -28,8 +28,6 @@ import at.exponential.ui.primitives.MarkdownBlockKind
 import at.exponential.ui.primitives.MarkdownHooks
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -78,7 +76,7 @@ class ImageActionsTest {
     private fun render(json: String, host: HostPlugin): SurfaceModel {
         Fixtures.require()
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("images", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("images", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope()) { shaper }
         m.setNested(json)
         compose.setContent { Box(Modifier.testTag("shot").fillMaxWidth()) { ExponentialSurface(m) } }
         compose.waitForIdle()

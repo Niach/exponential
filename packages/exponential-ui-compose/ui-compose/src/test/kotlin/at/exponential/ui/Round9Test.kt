@@ -32,8 +32,6 @@ import at.exponential.ui.theme.ThemeHandle
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -68,7 +66,7 @@ class Round9Test {
     private fun SurfaceModel.idx(id: String): Int = indexOf(id) ?: error("no node $id")
 
     private fun fixedModel(json: String, data: JsonValue?, host: HostPlugin): SurfaceModel {
-        val m = SurfaceModel("t", SurfaceOptions(), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("t", SurfaceOptions(), host, modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested(json)
         data?.obj?.forEach { (k, v) -> m.setData("/$k", v) }

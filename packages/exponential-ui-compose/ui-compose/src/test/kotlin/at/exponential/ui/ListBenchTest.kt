@@ -7,8 +7,6 @@ import at.exponential.ui.model.scrollTo
 import at.exponential.ui.model.scrollToIndex
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,7 +47,7 @@ class ListBenchTest {
         val vw = f["viewport"]!!["width"]!!.number!!.toFloat()
         val vh = f["viewport"]!!["height"]!!.number!!.toFloat()
         fun run(): Map<String, Double> {
-            val m = SurfaceModel("bench", SurfaceOptions(catalogId = f["catalogId"]!!.string!!, theme = ThemeHandle.builtin(f["theme"]!!.string!!), mode = Mode.Light), RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+            val m = SurfaceModel("bench", SurfaceOptions(catalogId = f["catalogId"]!!.string!!, theme = ThemeHandle.builtin(f["theme"]!!.string!!), mode = Mode.Light), RecordingHost(), modelScope()) { shaper }
             val t0 = System.nanoTime()
             m.setComponents(f["components"]!!.orderedJson)
             m.setData("/rows", data)

@@ -29,8 +29,6 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.ThresholdValidator
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -74,7 +72,7 @@ class CiComponentsTest {
 
     private fun model(host: CiHost): SurfaceModel {
         val shaper = robolectricShaper(FontResolver { null }, density)
-        return SurfaceModel("ci", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        return SurfaceModel("ci", SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark), host, modelScope()) { shaper }
     }
 
     private fun show(m: SurfaceModel) {

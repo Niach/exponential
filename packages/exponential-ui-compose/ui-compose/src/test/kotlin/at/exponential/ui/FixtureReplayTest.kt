@@ -31,8 +31,6 @@ import at.exponential.ui.model.checked
 import at.exponential.ui.model.mixed
 import at.exponential.ui.model.press
 import at.exponential.ui.theme.Mode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,7 +186,7 @@ class FixtureReplayTest {
                 val name = c["name"]?.string ?: ""
                 val options = SurfaceOptions(catalogId = c["catalogId"]?.string ?: coreCatalogId())
                 var shaper: at.exponential.ui.measure.TextShaper? = null
-                val m = SurfaceModel("ext", options, RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) {
+                val m = SurfaceModel("ext", options, RecordingHost(), modelScope()) {
                     shaper ?: robolectricShaper().also { shaper = it }
                 }
                 m.setViewport(390f, 600f)

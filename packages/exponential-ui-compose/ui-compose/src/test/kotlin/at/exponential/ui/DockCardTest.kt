@@ -19,8 +19,6 @@ import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.modalLayers
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,7 +49,7 @@ class DockCardTest {
         Fixtures.require()
         val options = SurfaceOptions(theme = ThemeHandle.builtin("exponential"), mode = Mode.Dark, overlays = overlays)
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("dock", options, RecordingHost(), CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("dock", options, RecordingHost(), modelScope()) { shaper }
         val trace = LinkedHashSet<Int>()
         m.paintTrace = trace
         val out = m.setNested(json)

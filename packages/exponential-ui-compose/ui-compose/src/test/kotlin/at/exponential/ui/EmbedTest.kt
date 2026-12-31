@@ -28,8 +28,6 @@ import at.exponential.ui.model.embedSurfaceId
 import at.exponential.ui.model.press
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -116,7 +114,7 @@ private fun assertTexts(name: String, got: List<String>, case: JsonValue) {
 
 /** The fixture's host under the neutral theme, the core's fixed measure (no shaper), 390 wide. */
 private fun mount(case: JsonValue, host: HostPlugin): SurfaceModel {
-    val m = SurfaceModel("host", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+    val m = SurfaceModel("host", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
     m.fixedMeasure = true
     case["data"]?.let { m.setData("", it) }
     m.setNested(case["root"]!!.json)
@@ -259,7 +257,7 @@ class EmbedPaintTest {
     private fun show(c: JsonValue, host: HostPlugin): SurfaceModel {
         val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
         val shaper = robolectricShaper(FontResolver { null }, density)
-        val m = SurfaceModel("host", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined)) { shaper }
+        val m = SurfaceModel("host", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope()) { shaper }
         c["data"]?.let { m.setData("", it) }
         m.setNested(c["root"]!!.json)
         if (current.value == null) {

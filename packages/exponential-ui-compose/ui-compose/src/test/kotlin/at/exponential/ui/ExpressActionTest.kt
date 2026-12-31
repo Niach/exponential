@@ -9,8 +9,6 @@ import at.exponential.ui.host.FunctionOutcome
 import at.exponential.ui.host.HostOptions
 import at.exponential.ui.host.SurfaceActionEvent
 import at.exponential.ui.json.JsonValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -49,7 +47,7 @@ class ExpressActionTest {
                     plan(request).map { p -> ExpressActionPlan(p.writes, p.sets) { after++ } }
                 },
             ),
-            CoroutineScope(Dispatchers.Unconfined),
+            modelScope(),
         )
 
         init {

@@ -12,8 +12,6 @@ import at.exponential.ui.model.listDrag
 import at.exponential.ui.model.press
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,7 +41,7 @@ class ListReorderTest {
     ]}"""
 
     private fun model(host: Host): SurfaceModel {
-        val m = SurfaceModel("lr", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
+        val m = SurfaceModel("lr", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, modelScope(), noShaper)
         m.fixedMeasure = true
         m.setNested(tree)
         m.setViewport(300f, 800f)
