@@ -37,10 +37,15 @@ pub struct HandshakePayload {
     /// to an ARC that does. Said in the handshake, because nobody on the way
     /// can take it out there.
     pub sealed_screens: bool,
+    /// Amendments 37 (#ARC-135), key 4 bit 2, in msg3: the ARC shows a
+    /// question and all its options in full, and what doesn't fit scrolls.
+    pub whole_asks: bool,
 }
 
 /// Key 4, bit 0: [`HandshakePayload::sealed_screens`].
 const SEALED_SCREENS: u64 = 1;
+/// Key 4, bit 2: [`HandshakePayload::whole_asks`].
+const WHOLE_ASKS: u64 = 4;
 
 /// Which answer the ARC still waits for (amendments 30, #ARC-109).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -65,8 +70,10 @@ impl HandshakePayload {
             WaitsFor::Nothing => m.push((cbor::uint(3), Value::Null)),
             WaitsFor::Turn(turn) => m.push((cbor::uint(3), cbor::uint(turn.into()))),
         }
-        if self.sealed_screens {
-            m.push((cbor::uint(4), cbor::uint(SEALED_SCREENS)));
+        let abilities =
+            if self.sealed_screens { SEALED_SCREENS } else { 0 } | if self.whole_asks { WHOLE_ASKS } else { 0 };
+        if abilities != 0 {
+            m.push((cbor::uint(4), cbor::uint(abilities)));
         }
         cbor::to_bytes(&Value::Map(m))
     }
@@ -97,6 +104,7 @@ impl HandshakePayload {
             cert,
             waits_for,
             sealed_screens: abilities & SEALED_SCREENS != 0,
+            whole_asks: abilities & WHOLE_ASKS != 0,
         })
     }
 }
@@ -199,6 +207,7 @@ impl Initiator {
             cert,
             waits_for: WaitsFor::Unsaid,
             sealed_screens: false,
+            whole_asks: false,
         };
         Ok((Initiator { hs, payload }, msg1))
     }
@@ -212,6 +221,12 @@ impl Initiator {
     /// Says in msg3 that this ARC takes sealed screens.
     pub fn sealed_screens(mut self) -> Self {
         self.payload.sealed_screens = true;
+        self
+    }
+
+    /// Says in msg3 that this ARC shows every question in full.
+    pub fn whole_asks(mut self) -> Self {
+        self.payload.whole_asks = true;
         self
     }
 
@@ -288,6 +303,7 @@ impl Responder {
             cert,
             waits_for: WaitsFor::Unsaid,
             sealed_screens,
+            whole_asks: false,
         }
         .encode();
         let msg2 = write(&mut hs, &payload)?;
@@ -351,8 +367,10 @@ mod tests {
             ];
             HandshakePayload::decode(&cbor::to_bytes(&Value::Map(m)))
                 .unwrap()
-                .sealed_screens
         };
+        let bits = |n| (with(cbor::uint(n)).sealed_screens, with(cbor::uint(n)).whole_asks);
+        assert_eq!([1, 2, 4, 5].map(bits), [(true, false), (false, false), (false, true), (true, true)]);
+        let with = |v: Value| with(v).sealed_screens;
         assert!(with(cbor::uint(1)) && with(cbor::uint(0x83)));
         assert!(
             !with(cbor::uint(0))

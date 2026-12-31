@@ -357,6 +357,12 @@ pub enum Event {
         text: String,
         options: Vec<String>,
     },
+    /// Amendments 37 (#ARC-135) `ask.done {ask}`: that question is no longer
+    /// open (answered elsewhere, withdrawn or declined).
+    AskDone { ask: String },
+    /// Amendments 37 `asks.open {asks[]}`: all questions still open for this
+    /// ARC, before any of them is sent again; it takes away every other one.
+    AsksOpen { asks: Vec<String> },
     /// `notify {title?, text, priority}`.
     Notify {
         title: Option<String>,
@@ -758,6 +764,20 @@ impl Command {
     }
 }
 
+/// The list of texts under `key`.
+fn texts(m: &[(Value, Value)], key: &str, what: &'static str) -> Result<Vec<String>> {
+    let Some(Value::Array(a)) = cbor::get(m, key) else {
+        return Err(Error::Malformed(what));
+    };
+    a.iter()
+        .map(|t| match t {
+            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Ok(s.clone()),
+            Value::Text(s) => Err(Error::TooLarge(s.len())),
+            _ => Err(Error::Malformed(what)),
+        })
+        .collect()
+}
+
 impl Event {
     /// The `"t"` value.
     pub fn t(&self) -> &str {
@@ -765,6 +785,8 @@ impl Event {
             Event::State { .. } => "state",
             Event::Reply { .. } => "reply",
             Event::Ask { .. } => "ask",
+            Event::AskDone { .. } => "ask.done",
+            Event::AsksOpen { .. } => "asks.open",
             Event::Notify { .. } => "notify",
             Event::Pong => "pong",
             Event::Transcript { .. } => "transcript",
@@ -805,6 +827,11 @@ impl Event {
                     Value::Array(options.iter().map(|o| checked(o)).collect::<Result<_>>()?),
                 ));
             }
+            Event::AskDone { ask } => m.push(entry("ask", checked(ask)?)),
+            Event::AsksOpen { asks } => m.push(entry(
+                "asks",
+                Value::Array(asks.iter().map(|a| checked(a)).collect::<Result<_>>()?),
+            )),
             Event::Notify {
                 title,
                 text: t,
@@ -1023,23 +1050,18 @@ impl Event {
                 text: cbor::req_text(m, "text", W)?,
             },
             "ask" => {
-                let options = match cbor::get(m, "options") {
-                    Some(Value::Array(a)) => a
-                        .iter()
-                        .map(|o| match o {
-                            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Ok(s.clone()),
-                            Value::Text(s) => Err(Error::TooLarge(s.len())),
-                            _ => Err(Error::Malformed(W)),
-                        })
-                        .collect::<Result<_>>()?,
-                    _ => return Err(Error::Malformed(W)),
-                };
                 Event::Ask {
                     ask: cbor::req_text(m, "ask", W)?,
                     text: cbor::req_text(m, "text", W)?,
-                    options,
+                    options: texts(m, "options", W)?,
                 }
             }
+            "ask.done" => Event::AskDone {
+                ask: cbor::req_text(m, "ask", W)?,
+            },
+            "asks.open" => Event::AsksOpen {
+                asks: texts(m, "asks", W)?,
+            },
             "notify" => Event::Notify {
                 title: cbor::opt_text(m, "title", W)?,
                 text: cbor::req_text(m, "text", W)?,

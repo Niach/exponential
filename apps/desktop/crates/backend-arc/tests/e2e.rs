@@ -190,7 +190,9 @@ impl Agent for ScriptedAgent {
             text: self.reply.clone(),
         }));
     }
-    fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn answer(&mut self, ask: &str, option: u32) {
+        self.prompts.lock().unwrap().push(format!("(answered {ask}: {option})"));
+    }
     fn refuse(&mut self, ask: &str) {
         self.prompts.lock().unwrap().push(format!("(refused {ask})"));
     }
@@ -2093,6 +2095,121 @@ fn a_question_the_arc_would_cut_is_declined() {
     }));
     let got = r.tick(SILENCE);
     assert!(got.events.iter().any(|e| matches!(e, Event::Reply { turn: 5, .. })), "{:?}", got.events);
+}
+
+/// A session with an ARC that says it shows every question in full.
+fn whole_rig() -> (Value, Rig, Arc<Mutex<Vec<String>>>) {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let script = quick_script(json!({"agent": "silent"}));
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
+    let got = handshake_msg3(&mut r, &chain, init.whole_asks(), &msg1, None);
+    assert_eq!(asks(&got), [Event::AsksOpen { asks: vec![] }], "also when there are none");
+    talk(&mut r, 5, 60);
+    (chain, r, prompts)
+}
+
+/// What `got` says about questions, in order.
+fn asks(got: &Got) -> Vec<Event> {
+    let about = |e: &&Event| matches!(e, Event::Ask { .. } | Event::AskDone { .. } | Event::AsksOpen { .. });
+    got.events.iter().filter(about).cloned().collect()
+}
+
+fn agent_asks(r: &mut Rig, ask: &str, text: &str, options: &[&str]) -> Vec<Event> {
+    let options = options.iter().map(|o| o.to_string()).collect();
+    let (ask, text) = (ask.into(), text.into());
+    asks(&r.run(Input::Agent(AgentEvent::Ask { ask, text, options, partial: false })))
+}
+
+const LONG: &str = "Delete the old branch, and with it everything that was never pushed?\nIt can't be undone.";
+
+/// Amendments 37 (#ARC-135): an ARC that says it shows every question in full
+/// gets long ones, word for word; one that doesn't gets none it would cut.
+#[test]
+fn an_arc_that_shows_questions_in_full_gets_long_ones() {
+    let options = ["Yes, delete it with all its commits", "No", "Later", "Show me\u{a0}first"];
+    let sent = |options: &[&str]| Event::Ask {
+        ask: "q1".into(),
+        text: LONG.into(),
+        options: options.iter().map(|o| o.replace('\u{a0}', " ")).collect(),
+    };
+    let (chain, mut r, prompts) = whole_rig();
+    assert_eq!(agent_asks(&mut r, "q1", LONG, &options), [sent(&options)]);
+    // A new session: first what is still open, then the question again.
+    let again = |r: &mut Rig, whole: bool| {
+        let (init, msg1) = Initiator::start_with_ephemeral(
+            &key32(&chain["arc"]["ed25519_seed"]),
+            Some(unhex(&chain["arc"]["cert"])),
+            &key32(&chain["arc"]["ephemeral_sk"]),
+        )
+        .unwrap();
+        let init = init.waits_for(WaitsFor::Turn(5));
+        asks(&handshake_msg3(r, &chain, if whole { init.whole_asks() } else { init }, &msg1, None))
+    };
+    let open = Event::AsksOpen { asks: vec!["q1".into()] };
+    assert_eq!(again(&mut r, true), [open, sent(&options)]);
+    assert_eq!(prompts.lock().unwrap().len(), 1, "never declined");
+    // Too much for it as well.
+    assert!(agent_asks(&mut r, "q2", &"i".repeat(997), &["Yes"]).is_empty());
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q2)");
+    // Another version that shows less: declined, not cut.
+    assert!(again(&mut r, false).is_empty());
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)");
+
+    let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    assert!(agent_asks(&mut r, "q1", LONG, &options).is_empty());
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)");
+}
+
+/// Amendments 37, rules 7 and 8: a question that is over goes away on the ARC
+/// too, also when that was while it was away. An older ARC hears neither.
+#[test]
+fn a_question_that_is_over_goes_away_on_the_arc() {
+    let done = |ask: &str| Event::AskDone { ask: ask.into() };
+    let over = |ask: &str| Input::Agent(AgentEvent::AskDone { ask: ask.into() });
+    let tap = |ask: &str| {
+        Sealed::Command(Command::AskAnswer {
+            ask: ask.into(),
+            option: 0,
+            turn: None,
+        })
+    };
+    let (_, mut r, prompts) = whole_rig();
+    // Answered elsewhere. A tap that crosses it does nothing.
+    agent_asks(&mut r, "q1", "Merge it?", &["Yes", "No"]);
+    assert_eq!(asks(&r.run(over("q1"))), [done("q1")]);
+    assert!(asks(&r.run(over("q1"))).is_empty(), "once");
+    let before = prompts.lock().unwrap().clone();
+    r.seal(&tap("q1"));
+    assert_eq!(*prompts.lock().unwrap(), before);
+    // Answered on this ARC: it knows.
+    agent_asks(&mut r, "q2", "Merge it?", &["Yes", "No"]);
+    assert!(asks(&r.seal(&tap("q2"))).is_empty());
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(answered q2: 0)");
+    assert!(asks(&r.run(over("q2"))).is_empty());
+    // While the phone is away; the session is the same.
+    agent_asks(&mut r, "q3", "Merge it?", &["Yes", "No"]);
+    gone(&mut r);
+    r.run(over("q3"));
+    assert_eq!(asks(&ping(&mut r)), [Event::AsksOpen { asks: vec![] }]);
+    // The word that it is over got lost on the way.
+    agent_asks(&mut r, "q4", "Merge it?", &["Yes", "No"]);
+    for Output::Send { to, bytes, .. } in r.hub.handle(over("q4"), r.now) {
+        r.run(Input::Undelivered { to, bytes });
+    }
+    assert_eq!(asks(&ping(&mut r)), [Event::AsksOpen { asks: vec![] }]);
+    // The turn ends without an answer to it.
+    agent_asks(&mut r, "q5", "Merge it?", &["Yes", "No"]);
+    let got = r.run(answer(5));
+    assert_eq!(asks(&got), [done("q5")]);
+
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    assert_eq!(agent_asks(&mut r, "q1", "Merge it?", &["Yes", "No"]).len(), 1);
+    assert!(asks(&r.run(over("q1"))).is_empty());
+    gone(&mut r);
+    assert!(asks(&ping(&mut r)).is_empty() && asks(&reconnect(&mut r, &chain)).is_empty());
 }
 
 fn revoke_arc(r: &Rig, chain: &Value) {

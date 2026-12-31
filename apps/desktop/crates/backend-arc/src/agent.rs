@@ -51,6 +51,9 @@ pub enum AgentEvent {
         /// There is more to it than this, which the ARC has no place for.
         partial: bool,
     },
+    /// That question needs no answer any more: it was answered elsewhere, or
+    /// withdrawn.
+    AskDone { ask: String },
     /// The run spends another login than the chosen one: said once, with the
     /// next answer.
     Moved(Moved),
@@ -141,6 +144,8 @@ struct Asked {
     keys: Vec<String>,
     /// Its free-text row takes words instead of an option.
     words: Option<String>,
+    /// The form it belongs to.
+    form: Option<String>,
 }
 
 enum Job {
@@ -551,7 +556,7 @@ fn on_event(
             }
             t.text.push_str(text.trim());
         }
-        ActivityEvent::Question { id, options, .. } => {
+        ActivityEvent::Question { id, options, ask_id, .. } => {
             let (text, partial) = shown(&event);
             let choices = || options.iter().filter(|o| !o.free_text);
             let mut t = current.lock().unwrap();
@@ -560,6 +565,7 @@ fn on_event(
                 id: id.clone(),
                 keys: choices().map(|o| o.key.clone()).collect(),
                 words: options.iter().find(|o| o.free_text).map(|o| o.key.clone()),
+                form: ask_id.clone(),
             });
             drop(t);
             emit(AgentEvent::Ask {
@@ -568,6 +574,20 @@ fn on_event(
                 options: choices().map(|o| o.label.clone()).collect(),
                 partial,
             });
+        }
+        // Without an id: every question of that form.
+        ActivityEvent::QuestionResolved { id, ask_id, .. } => {
+            let over = |a: &Asked| match id {
+                Some(id) => a.id == *id,
+                None => a.form.is_some() && a.form == *ask_id,
+            };
+            let mut t = current.lock().unwrap();
+            let (done, open) = std::mem::take(&mut t.asks).into_iter().partition::<Vec<_>, _>(over);
+            t.asks = open;
+            drop(t);
+            for a in done {
+                emit(AgentEvent::AskDone { ask: a.id });
+            }
         }
         ActivityEvent::Turn {
             state: TurnState::Started,
@@ -741,6 +761,30 @@ mod tests {
     }
 
     /// Only the end of a form goes in by itself, never a question.
+    /// #ARC-135: it goes away on the ARC too, by itself or with its form.
+    #[test]
+    fn a_question_that_is_over_is_told() {
+        let question = |id: &str, form: Option<&str>| {
+            serde_json::from_value::<ActivityEvent>(
+                json!({ "t": "question", "id": id, "askId": form, "text": "Which?", "options": [{ "label": "A", "key": "a", "freeText": false }] }),
+            )
+            .unwrap()
+        };
+        let over = |id: Option<&str>, form: Option<&str>| {
+            let events = [question("f#0", Some("f")), question("f#1", Some("f")), question("g", None)];
+            let done = serde_json::from_value(json!({ "t": "question_resolved", "id": id, "askId": form })).unwrap();
+            let told = outcome(events.into_iter().chain([done]).collect(), false).into_iter();
+            told.filter_map(|e| match e {
+                AgentEvent::AskDone { ask } => Some(ask),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(over(Some("f#1"), Some("f")), ["f#1"]);
+        assert_eq!(over(None, Some("f")), ["f#0", "f#1"]);
+        assert!(over(Some("x"), None).is_empty() && over(None, None).is_empty());
+    }
+
     #[test]
     fn only_an_answered_form_is_handed_in() {
         let one = question("a#0", "", "Go on?", &[("Yes", "")]);

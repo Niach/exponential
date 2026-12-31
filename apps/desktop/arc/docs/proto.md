@@ -118,7 +118,8 @@ initiates on connect and whenever the endpoint changes.
 - msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional), 4: can (uint, optional)}`
 
 `can` = a bit field of what this side can; bit 0:
-[screens in the session](#screens-in-the-session). Unknown bits are ignored,
+[screens in the session](#screens-in-the-session); bit 2 (value 4, amendments
+37), in msg3: the ARC shows [every question in full](#questions). Unknown bits are ignored,
 and a value that is no uint counts as 0.
 
 Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
@@ -287,7 +288,9 @@ could send one. So the screens go inside the session, as SCREEN:
 
 - `state {s: "idle"|"listening"|"thinking"|"speaking"}`
 - `reply {turn, text}`
-- `ask {ask, text, options[]}`
+- `ask {ask, text, options[]}`, see [Questions](#questions)
+- Amendments 37 (#ARC-135): `ask.done {ask}` and `asks.open {asks: [text]}`,
+  only to an ARC with `can` bit 2, see [Questions](#questions)
 - `notify {title?, text, priority}`
 - `pong`
 - `transcript {turn, text, final: bool}`: live speech-to-text of the user's
@@ -327,6 +330,31 @@ Field types:
 | `s`, `title`, `text` | text |
 
 Every text field is at most 1000 B.
+
+#### Questions
+
+Amendments 37 (#ARC-135). Nobody should agree to words they didn't see, so a
+question is never shortened, whoever asks it.
+
+- To an ARC without `can` bit 2 an `ask` goes only if its page shows it whole:
+  two lines and 95 B of `text`, 1 to 3 `options` of 27 B, and only characters it
+  has (`arc_core::whole::whole`).
+- To an ARC with the bit: `text` at most 996 B, 1 to 8 `options` of at most
+  200 B, none of them blank, and only the characters of `arc_core::whole::whole_long`;
+  a line break only in `text`. The ARC shows all of it and scrolls. 996 and not
+  1000, because an older endpoint cuts there.
+- The endpoint turns tabs and non-breaking spaces into plain spaces before it
+  checks and sends.
+- A question outside the limits isn't sent. It is declined, never approved:
+  the person hears where to answer it, or the agent hears that nobody saw it and
+  asks again in fewer words. One that is sent again is checked again.
+- `ask.done {ask}`: a question that went out needs no answer any more (answered
+  elsewhere, withdrawn or declined). The ARC takes it away. An `ask.answer` that
+  crosses it does nothing.
+- `asks.open {asks}`: after every handshake, before any question is sent again:
+  the ids still open for this ARC, also when there are none. The ARC takes every
+  other one away. It also comes in a kept session when the phone is back, and
+  when a message didn't get to the phone, because an `ask.done` may be missing.
 
 CBOR rules:
 
