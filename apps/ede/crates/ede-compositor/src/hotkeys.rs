@@ -365,9 +365,23 @@ impl Ede {
     /// press outside the shell's open popups dismisses them, as menus do.
     pub fn hotkeys_pointer_pressed(&mut self, hit: Option<&smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
         self.hotkeys.super_pending = false;
-        if self.layer_popups_open() && !hit.is_some_and(|s| self.popups.find_popup(s).is_some()) {
+        let on_popup = hit.is_some_and(|s| self.popups.find_popup(s).is_some());
+        if !on_popup && (self.layer_popups_open() || self.shell_window_menu_left(hit)) {
             self.emit(ede_protocol::events::HOTKEY, json!({ "name": names::POPUPS_DISMISS }));
         }
+    }
+
+    /// #AOS-64: has a window of the shell's own (System Settings) a menu
+    /// open that a press on `hit` is outside of? A press inside that window
+    /// is its own to close the menu with; other clients' popups are theirs.
+    fn shell_window_menu_left(&self, hit: Option<&smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) -> bool {
+        use smithay::{desktop::PopupManager, reexports::wayland_server::Resource};
+        let pressed = hit.and_then(|s| self.window_for_surface(s));
+        self.desk.space.elements().filter(|w| pressed.as_ref() != Some(*w)).any(|w| {
+            let Some(surface) = w.toplevel().map(|t| t.wl_surface().clone()) else { return false };
+            let shells = self.display_handle.get_client(surface.id()).is_ok_and(|c| crate::sealed::is_shell(self, &c));
+            shells && PopupManager::popups_for_surface(&surface).next().is_some()
+        })
     }
 
     /// Does a layer surface (the shell) have a popup mapped?

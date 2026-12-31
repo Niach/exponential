@@ -377,6 +377,26 @@ impl RunRecord {
     }
 }
 
+impl RunRecord {
+    /// #EXP-2863: the repository the chat's worktree works against since its
+    /// board moved there ([`crate::follow_repository`]); `None` = the
+    /// recorded one ([`Self::repository_id`], which the shared checkout and
+    /// its credentials stay on).
+    pub fn followed_repository(&self) -> Option<&str> {
+        self.extra.get(FOLLOWED_REPOSITORY_KEY).and_then(|value| value.as_str())
+    }
+
+    pub fn set_followed_repository(&mut self, repository_id: Option<&str>) {
+        match repository_id {
+            Some(id) => self.extra.insert(FOLLOWED_REPOSITORY_KEY.to_string(), serde_json::Value::String(id.to_string())),
+            None => self.extra.remove(FOLLOWED_REPOSITORY_KEY),
+        };
+    }
+}
+
+/// The [`RunRecord::extra`] key of [`RunRecord::followed_repository`].
+const FOLLOWED_REPOSITORY_KEY: &str = "followed_repository";
+
 /// EXP-849: the [`RunRecord::extra`] key of [`RunRecord::honored_row_account`].
 pub const ROW_ACCOUNT_KEY: &str = "row_account";
 

@@ -138,24 +138,6 @@ pub fn search(query: &str) -> Vec<uicore_model::StartMenuIssue> {
     }
 }
 
-/// `/shell/startMenu/assistant`: the Assistant pane (null without one).
-pub fn assistant_json(feeds: &HolderFeeds) -> Value {
-    let assistant = &feeds.feeds["assistant"];
-    if !assistant.is_object() {
-        return Value::Null;
-    }
-    let messages: Vec<Value> = assistant["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|m| {
-            let out = m["side"] == "out";
-            json!({"id": m["id"], "text": m["text"], "out": out, "answer": !out})
-        })
-        .collect();
-    json!({"name": assistant["name"], "key": assistant["key"], "busy": assistant["busy"].as_bool() == Some(true), "messages": messages, "empty": messages.is_empty()})
-}
-
 /// The feeds under `EDE_SHELL_DEMO` (the goldens): a fixed sample, the
 /// planning draft's, so the pictures never depend on an account.
 pub fn demo() -> HolderFeeds {
@@ -241,14 +223,5 @@ mod tests {
         assert_eq!(kept.feeds["assistant"]["id"], "ccf6ba51");
         keep(&mut kept, feeds(json!({"tree": [{"id": "team:t1"}], "assistant": {"id": "ccf6ba51", "key": "assistant", "messages": [{"id": "m1"}]}, "onLocal": false})));
         assert_eq!(kept.feeds["assistant"]["messages"][0]["id"], "m1", "back on the login: live again");
-    }
-
-    #[test]
-    fn the_assistant_pane_marks_the_persons_messages() {
-        let pane = assistant_json(&feeds(json!({"assistant": {"name": "Assistant", "key": "agent:a1", "messages": [{"id": "m1", "side": "out", "text": "Hi"}, {"id": "m2", "side": "in", "text": "**Hello**"}], "busy": false}})));
-        assert_eq!(pane["messages"][0]["out"], true);
-        assert_eq!(pane["messages"][1]["answer"], true);
-        assert_eq!(pane["empty"], false);
-        assert_eq!(assistant_json(&HolderFeeds::default()), Value::Null);
     }
 }

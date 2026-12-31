@@ -107,6 +107,12 @@ struct RecentCache {
 
 static RECENT: Mutex<Option<RecentCache>> = Mutex::new(None);
 
+/// The local files used last, most recent first.
+pub fn recent_files(limit: usize) -> Vec<PathBuf> {
+    let text = xbel_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    parse_xbel(&text).iter().filter_map(|b| crate::desktop_files::uri_path(&b.uri)).take(limit).collect()
+}
+
 /// `entry_id`'s recent files, read again when the xbel file changed.
 pub fn recent(entry_id: &str) -> Vec<RecentFile> {
     let Some(path) = xbel_path() else { return Vec::new() };

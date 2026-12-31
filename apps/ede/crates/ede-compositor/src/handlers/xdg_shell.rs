@@ -15,7 +15,7 @@ use smithay::{
             Resource,
         },
     },
-    utils::{Logical, Point, Rectangle, Serial},
+    utils::{IsAlive, Logical, Point, Rectangle, Serial},
     wayland::{
         compositor::with_states,
         seat::WaylandFocus,
@@ -216,15 +216,23 @@ impl XdgShellHandler for Ede {
     fn popup_destroyed(&mut self, surface: PopupSurface) {
         // The shell's menu closed while it held the keyboard: the top window
         // gets it back, then an Exclusive prompt that is still up (#EDE-86).
+        // #AOS-26: a menu inside a menu gives it to that one, a menu over
+        // the desktop's icons to the icons (F2, the arrows, a name to type).
         let keyboard = self.desk.seat.get_keyboard().unwrap();
-        if keyboard.current_focus().as_ref() == Some(surface.wl_surface()) {
-            self.focus_after_unlock(None);
+        if keyboard.current_focus().as_ref() != Some(surface.wl_surface()) {
+            return;
+        }
+        let previous = surface.wl_surface().alive().then(|| with_states(surface.wl_surface(), |states| states.data_map.get::<PopupFocused>().and_then(|p| p.0.clone()))).flatten();
+        let back = previous.filter(|p| p.alive() && !self.is_locked() && (self.popups.find_popup(p).is_some() || self.is_desktop_icons(p)));
+        match back {
+            Some(back) => keyboard.set_focus(self, Some(back), smithay::utils::SERIAL_COUNTER.next_serial()),
+            None => self.focus_after_unlock(None),
         }
     }
 }
 
-/// Marks a shell popup that already took the keyboard once.
-struct PopupFocused;
+/// Marks a shell popup that already took the keyboard once, and what had it before.
+struct PopupFocused(Option<WlSurface>);
 
 /// Marks a popup that asked for the grab (`xdg_popup.grab`).
 struct PopupGrab;
@@ -293,7 +301,8 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
             // menu with its search box, #EDE-12), or one that grabs under
             // any layer surface (#EDE-86), gets it when it maps; a window's
             // popup keeps its window's focus.
-            let (first, grabs) = with_states(surface, |states| (states.data_map.insert_if_missing(|| PopupFocused), states.data_map.get::<PopupGrab>().is_some()));
+            let before = state.desk.seat.get_keyboard().unwrap().current_focus().filter(|f| f != surface);
+            let (first, grabs) = with_states(surface, |states| (states.data_map.insert_if_missing(|| PopupFocused(before)), states.data_map.get::<PopupGrab>().is_some()));
             if first && state.layer_root_takes_keyboard(&PopupKind::Xdg(xdg.clone()), grabs) {
                 let keyboard = state.desk.seat.get_keyboard().unwrap();
                 keyboard.set_focus(state, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());

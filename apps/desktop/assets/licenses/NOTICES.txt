@@ -7733,7 +7733,7 @@ MIT
 
 Applies to the following 2 components:
 
-  md-5 0.10.6  [x86_64-unknown-linux-gnu]
+  md-5 0.10.6
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2016 Artyom Pavlov

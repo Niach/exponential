@@ -1820,6 +1820,22 @@ fn app_missing_412_maps_to_github_app_missing() {
     assert!(worktrees.seen.lock().unwrap().is_empty(), "no git without a token");
 }
 
+/// A 412 that is not about the GitHub App never says the App is missing.
+#[test]
+fn another_412_is_not_the_github_app() {
+    let refused = |message: &str| {
+        token_error_reason(ApiError::Http { status: 412, message: message.to_string() }, "acme/web").unwrap()
+    };
+    match refused("acme/web is archived for this team. Restore it in team settings.") {
+        reason @ DisabledReason::TokenDenied { .. } => assert!(reason.message().starts_with("acme/web is archived")),
+        other => panic!("expected TokenDenied, got {other:?}"),
+    }
+    assert!(matches!(
+        refused("The GitHub App no longer has access to acme/web."),
+        DisabledReason::GithubAppMissing { .. }
+    ));
+}
+
 #[test]
 fn token_403_maps_to_token_denied() {
     let dir = temp_dir("denied");
@@ -2986,6 +3002,130 @@ fn a_resume_recreates_a_reclaimed_worktree() {
     );
     assert_eq!(prepared.repository_id.as_deref(), Some("repo-resume-reclaimed"));
     assert!(captured.lock().unwrap()[0].contains("repositories.credentials"));
+}
+
+const HOSTED_TOKEN: &str = r#"{"result":{"data":{"remoteUrl":"exp://team/web","username":"x-access-token","token":"exp_secret","fullName":"team/web","defaultBranch":"main","expiresAt":"2026-07-03T12:55:00.000Z"}}}"#;
+
+/// [`FakeWorktrees`] that follows a board, or refuses to.
+struct Following {
+    inner: Arc<FakeWorktrees>,
+    refuse: bool,
+    asked: std::sync::Mutex<Vec<(String, bool)>>,
+}
+
+impl WorktreeProvider for Following {
+    fn prepare(
+        &self,
+        repos_root: &Path,
+        full_name: &str,
+        default_branch: &str,
+        branch: &str,
+        url: &TokenUrl,
+        expires_at: Option<&str>,
+        parked: Parked,
+    ) -> Result<PathBuf, GitError> {
+        self.inner.prepare(repos_root, full_name, default_branch, branch, url, expires_at, parked)
+    }
+
+    fn follow(&self, req: &FollowRequest) -> Result<Followed, GitError> {
+        self.asked.lock().unwrap().push((req.address.to_string(), req.previous.is_some()));
+        if self.refuse {
+            return Err(GitError { op: "follow".to_string(), detail: "in doubt".to_string() });
+        }
+        Ok(Followed { created: CreatedWorktree { path: req.worktree.to_path_buf(), note: None }, fetched: false })
+    }
+}
+
+/// #EXP-2863: the row names the repository its board moved to: the resume
+/// follows, the record keeps its own repository (the shared checkout's) and
+/// no refresher gets either. In doubt it resumes exactly as recorded.
+#[test]
+fn a_resume_follows_its_board_or_stays_as_recorded() {
+    const MOVED: &str = r#"{"error":{"message":"acme/web is archived for this team.","code":-32012,"data":{"code":"PRECONDITION_FAILED","httpStatus":412}}}"#;
+    // (follow refused, old credentials to be had)
+    for (n, (refuse, old)) in [(false, true), (false, false), (true, true), (true, false)].into_iter().enumerate() {
+        let dir = temp_dir(&format!("resume-follow-{n}"));
+        let (base, _captured) = canned_server_recording(vec![
+            (200, HOSTED_TOKEN.to_string()),
+            if old { (200, TOKEN_OK.to_string()) } else { (412, MOVED.to_string()) },
+            (200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string()),
+        ]);
+        let cwd = dir.0.join("repos").join("acme").join("web.worktrees").join("session-1a2b3c4d");
+        fs::create_dir_all(&cwd).unwrap();
+        let inner = fake_worktrees(&cwd);
+        let provider = Arc::new(Following { inner: inner.clone(), refuse, asked: Default::default() });
+        let mut deps = make_deps(&base, &dir.0, provider.clone());
+        let mut record = resume_record(&dir.0, &format!("sess-follow-{n}"));
+        record.cwd = cwd.clone();
+        record.clone = Some(dir.0.join("repos").join("acme").join("web"));
+        record.repo = Some("acme/web".to_string());
+        record.repository_id = Some(format!("repo-follow-old-{n}"));
+        record.branch = Some("exp/session-1a2b3c4d".to_string());
+        record.base_branch = Some("main".to_string());
+        seed_transcript(&dir.0, &mut deps, "claude-1");
+        let session_id = record.session_id.clone();
+        let mut req = resume_request(record);
+        let hosted = format!("repo-follow-new-{n}");
+        req.session.repository_id = Some(hosted.clone());
+
+        let prepared = launch(req, &deps);
+        assert_eq!(*provider.asked.lock().unwrap(), vec![("exp://team/web".to_string(), old)]);
+        let as_recorded = inner.seen.lock().unwrap().clone();
+        if refuse && !old {
+            match prepared.unwrap() {
+                Prepared::Disabled(DisabledReason::TokenDenied { message }) => assert!(message.contains("archived"), "{message}"),
+                other => panic!("expected TokenDenied, got {other:?}"),
+            }
+            assert!(as_recorded.is_empty());
+            continue;
+        }
+        let prepared = ready(prepared);
+        assert_eq!(prepared.worktree, cwd);
+        let stored = crate::run_registry::get(&deps.data_dir, &session_id).unwrap();
+        assert_eq!(stored.repository_id, Some(format!("repo-follow-old-{n}")));
+        if refuse {
+            assert_eq!(as_recorded.len(), 1);
+            assert_eq!(as_recorded[0].0, "acme/web");
+            assert_eq!(prepared.repository_id, stored.repository_id);
+            assert_eq!(stored.followed_repository(), None);
+        } else {
+            assert!(as_recorded.is_empty());
+            assert_eq!(prepared.repository_id, None);
+            assert_eq!(stored.followed_repository(), Some(hosted.as_str()));
+        }
+    }
+}
+
+/// A chat that follows its board already never goes back to the recorded
+/// repository because the new one's credentials or address fail for a moment.
+#[test]
+fn a_following_resume_never_goes_back_by_an_error() {
+    const DOWN: &str = r#"{"error":{"message":"down","code":-32603,"data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":500}}}"#;
+    for mint_fails in [true, false] {
+        let dir = temp_dir(&format!("resume-following-{mint_fails}"));
+        let base = canned_server(vec![
+            if mint_fails { (500, DOWN.to_string()) } else { (200, HOSTED_TOKEN.to_string()) },
+            (200, TOKEN_OK.to_string()),
+        ]);
+        let cwd = dir.0.join("repos").join("acme").join("web.worktrees").join("session-1a2b3c4d");
+        fs::create_dir_all(&cwd).unwrap();
+        let inner = fake_worktrees(&cwd);
+        let provider = Arc::new(Following { inner: inner.clone(), refuse: true, asked: Default::default() });
+        let deps = make_deps(&base, &dir.0, provider.clone());
+        let mut record = resume_record(&dir.0, "sess-following");
+        record.cwd = cwd.clone();
+        record.clone = Some(dir.0.join("repos").join("acme").join("web"));
+        record.repo = Some("acme/web".to_string());
+        record.repository_id = Some(format!("repo-following-old-{mint_fails}"));
+        record.branch = Some("exp/session-1a2b3c4d".to_string());
+        let hosted = format!("repo-following-new-{mint_fails}");
+        record.set_followed_repository(Some(&hosted));
+        let mut req = resume_request(record);
+        req.session.repository_id = Some(hosted);
+        let failed = launch(req, &deps);
+        assert!(failed.is_err(), "{failed:?}");
+        assert!(inner.seen.lock().unwrap().is_empty(), "never prepared at the recorded repository");
+    }
 }
 
 /// #EXP-1479: a reclaimed worktree resumed by a MESSAGE whose text reads

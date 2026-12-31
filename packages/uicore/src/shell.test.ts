@@ -24,6 +24,7 @@ import {
   type ShellEvent,
   type ShellState,
   type StartMenuApp,
+  type StartMenuFile,
   type StartMenuIssue,
   type StartMenuLocalRow,
   type StartMenuNode,
@@ -95,6 +96,7 @@ describe(`shell.json selectors`, () => {
           (args.apps ?? apps) as StartMenuApp[],
           (args.favourites ?? favourites) as string[],
           (args.settings ?? fixture.settings) as StartMenuSetting[],
+          (args.files ?? fixture.files) as StartMenuFile[],
           (args.issues ?? fixture.issues) as StartMenuIssue[]
         )
       ).toEqual(c.expected as never)

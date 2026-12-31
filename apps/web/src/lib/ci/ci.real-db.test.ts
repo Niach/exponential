@@ -314,6 +314,68 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     }
   })
 
+  it(`#EXP-3033: closing a PR stops all its runs, and a run at the same commit keeps its checks; reopened, it runs again`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))
+    const sha = `c8`.repeat(20)
+    const openPr = async (number: number) => {
+      const [pr] = await db
+        .insert(pullRequests)
+        .values({ teamId: f.teamId, repositoryId: f.repositoryId, number, url: `https://github.com/org/${f.slug}/pull/${number}`, title: `t`, head: `feat`, base: `main` })
+        .returning({ id: pullRequests.id })
+      return pr!.id
+    }
+    const start = (pullRequestId: string, more: object = {}) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId, fork: false, file: PIPELINE, ...more })
+    const open = async (runId: string) => (await jobsOf(runId)).filter((job) => job.status !== `completed`).map((job) => job.check).sort()
+    const [oldPr, newPr] = [await openPr(20), await openPr(21)]
+    const keeps = (await start(newPr)) as { runId: string }
+    const stops = (await start(oldPr)) as { runId: string }
+    // One of the closed PR's jobs already runs: it stops at its next beat.
+    const build = (await jobsOf(stops.runId)).find((job) => job.check === `build`)!
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 60 } }).where(eq(devices.id, f.deviceRowId))
+    const claimed = await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })
+    expect(claimed).not.toBeNull()
+
+    const { applyPullRequestClosed } = await import(`@/lib/integrations/pr-sync`)
+    expect((await applyPullRequestClosed({ pullRequestId: oldPr })).applied).toBe(true)
+    expect(await open(stops.runId)).toEqual([])
+    expect(await runs.beatJob({ jobId: build.id, token: claimed!.token })).toEqual({ cancel: true })
+    expect(await open(keeps.runId)).toEqual([`build`, `mac`, `test`])
+    const names = async (pullRequestId: string) =>
+      (await db.select({ name: pullRequestChecks.name }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pullRequestId))).map((row) => row.name).sort()
+    expect([await names(oldPr), await names(newPr)]).toEqual([[], [`build`, `mac`, `test`]])
+    const commit = await db.select({ name: commitChecks.name, status: commitChecks.status }).from(commitChecks).where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.sha, sha)))
+    expect(commit.map((row) => `${row.name} ${row.status}`).sort()).toEqual([`build queued`, `mac queued`, `test queued`])
+
+    // Another delivery of the same commit starts nothing; opening the PR again does.
+    await db.update(pullRequests).set({ state: `open` }).where(eq(pullRequests.id, oldPr))
+    expect(await start(oldPr)).toEqual({ started: false, reason: `exists` })
+    const again = (await start(oldPr, { reopened: true })) as { started: boolean; runId: string }
+    expect(again.started).toBe(true)
+    expect(await start(oldPr, { reopened: true })).toEqual({ started: false, reason: `exists` })
+  })
+
+  it(`#EXP-3033: a run whose commit the same PR runs again gives way, required checks too`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 22, url: `https://github.com/org/${f.slug}/pull/22`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const start = (more: object = {}) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha: `d8`.repeat(20), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file: PIPELINE, ...more }) as Promise<{ runId: string }>
+    const open = async (runId: string) => (await jobsOf(runId)).filter((job) => job.status !== `completed`).map((job) => job.check).sort()
+    const first = await start()
+    // The newer run has two of the three checks: the third one's job stays.
+    const second = await start({ rerunOf: first.runId, file: { ...PIPELINE, jobs: { build: PIPELINE.jobs.build, test: PIPELINE.jobs.test } } })
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(first.runId)).toEqual([`mac`])
+    expect(await open(second.runId)).toEqual([`build`, `test`])
+    const rows = await db.select({ name: pullRequestChecks.name, status: pullRequestChecks.status }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+    expect(rows.map((row) => `${row.name} ${row.status}`).sort()).toEqual([`build queued`, `mac queued`, `test queued`])
+  })
+
   // #FEED-307 follow-up: a retarget voids the green runs before it; the PR
   // gets its run again on the new base instead of waiting `checks` for ever.
   it(`a retargeted PR plans its pull_request run again, once`, async () => {

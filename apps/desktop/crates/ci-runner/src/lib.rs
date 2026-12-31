@@ -13,6 +13,7 @@
 //! - an update is about to restart ([`Runner::set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
 //!   running jobs instead, at most until each one's timeout ([`hold_left`]);
 //! - a game runs and the settings say `pauseWhenBusy` (#EXP-2377: games only);
+//! - the disk is nearly full (#EXP-3018, [`disk`]);
 //! - the host requires the namespace sandbox and this machine cannot hide the
 //!   app's data from a job (#EXP-2181).
 //!
@@ -20,6 +21,7 @@
 //! and handed back (`ci.release`), and the server queues it again (every time, #EXP-2377; a lost runner only once).
 
 pub mod busy;
+mod disk;
 pub mod ecode_jobs;
 mod memory;
 pub mod sandbox;
@@ -34,6 +36,7 @@ use api::TrpcClient;
 use ecode::{GitRemote, JobSpec, LogSink, MapSecrets, StepState};
 use serde_json::Value;
 
+pub use disk::Limits as DiskLimits;
 pub use ecode_jobs::{job_main as ecode_job_main, ECODE_JOBS_CAP, ECODE_JOB_COMMAND};
 pub use sandbox::{sandbox_main, Containment, JobSandbox, SANDBOX_ARG};
 
@@ -271,6 +274,9 @@ fn decline(runner: &Runner, command: &JobCommand) -> Option<(bool, String)> {
     }
     if let Err(reason) = runner.readiness() {
         return Some((false, format!("This computer cannot run CI jobs: {reason}.")));
+    }
+    if let Some(reason) = disk::too_full(disk::free_bytes(&runner.work_root), disk::floor()) {
+        return Some((true, reason));
     }
     if command.pause_when_busy {
         if let Some(reason) = busy::busy_reason() {

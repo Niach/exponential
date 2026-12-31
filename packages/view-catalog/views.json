@@ -9879,7 +9879,7 @@
       "id": "ede-panel-menu",
       "group": "ede",
       "title": "Exponential Desktop · start menu",
-      "blurb": "The factory start menu (apps/ede/ui/start-menu.express, #EDE-258), Cinnamon's layout carrying the IDE's sidebar tree: the favourites and lock / log out / power on a narrow left bar, the search and the person on top, the categories (the holder's tree: Assistant, Home, Needs you, Chats, Devices, each team, Local, then the app groups) and the selected team's nested boards, folders, agents, apps and sessions (the sample tree in the golden), open as the taskbar's popup surface, an xdg_popup above the Exponential start button bottom-left, with the keyboard.",
+      "blurb": "The factory start menu (apps/ede/ui/start-menu.express, #AOS-50), Cinnamon's: the search on top; the categories (All apps, the app groups, Exponential, Settings); the favourites, then every app under its group in two columns; Places and Recent files at the right; the person, Agent spaces, Lock, Log out and Power below; open as the taskbar's popup surface above the start button bottom-left, with the keyboard.",
       "order": 2,
       "ede": {
         "size": "1280x720",
@@ -10912,6 +10912,47 @@
         "open": [
           "window-menu"
         ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-desktop-menu",
+      "group": "ede",
+      "title": "Exponential Desktop · desktop menu",
+      "blurb": "#AOS-34: the desktop's right-click menu (apps/ede/ui/desktop-menu.express), at the pointer: New folder, New document (the person's templates in its submenu), Open in terminal, Paste (only with copied files), Change desktop background, Display settings, Desktop settings; the panel's one Menu look, with the keyboard.",
+      "order": 127,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "desktop-menu"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-desktop-icons",
+      "group": "ede",
+      "title": "Exponential Desktop · desktop icons",
+      "blurb": "#AOS-26: the desktop's icons (crates/ede-shell/src/desktop_icons.rs): Home, Trash, a mounted drive, then the desktop folder's folders and files on a grid down the columns, the last one selected, its long name on two lines with the ending kept.",
+      "order": 128,
+      "ede": {
+        "size": "1280x720",
+        "env": {"EDE_SHELL_DEMO_ICONS": "1", "EDE_SHELL_DEMO_WIDGETS": "1"},
+        "open": [],
         "settleMs": 2500
       },
       "notes": {

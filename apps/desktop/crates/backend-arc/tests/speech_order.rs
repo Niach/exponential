@@ -4,10 +4,10 @@
 //! out of order is a hole in the answer.
 #![cfg(target_os = "linux")] // the phone's sockets get a filter ([`only_from`])
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_proto::relay::Channel;
@@ -95,10 +95,12 @@ async fn path(phone: SocketAddr, far: UdpSocket, rough: Arc<AtomicBool>, carried
                     let mut wait = DELAY;
                     if rough.load(Ordering::SeqCst) {
                         n += 1;
-                        if n % 50 == 7 {
+                        let at = began.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
+                        // Not among the first: the ARC holds little then, so a
+                        // loss plus a hold-up is late whatever our code does.
+                        if n % 50 == 30 {
                             continue;
                         }
-                        let at = began.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
                         if let Some((.., late)) = BLOCKS.iter().find(|(from, to, _)| (*from..*to).contains(&at)) {
                             wait += Duration::from_millis(*late);
                         }
@@ -122,6 +124,75 @@ async fn path(phone: SocketAddr, far: UdpSocket, rough: Arc<AtomicBool>, carried
         }
     });
     addr
+}
+
+/// When the machine held this process up. A delay in our code isn't in here,
+/// not even one that blocks the runtime.
+#[derive(Default)]
+struct HeldUp {
+    /// The whole process, or the thread that sends: a thread that only sleeps
+    /// woke too late.
+    late: Mutex<Vec<(Instant, Instant)>>,
+    /// How long its threads were ready but got no core, all together, by when.
+    /// On a busy machine that hits the runtime's, and hardly one that sleeps.
+    no_core: Mutex<Vec<(Instant, Duration)>>,
+}
+
+impl HeldUp {
+    /// Watches from now on, until the test's process ends.
+    fn watch() -> Arc<HeldUp> {
+        const TICK: Duration = Duration::from_millis(5);
+        let held = Arc::new(HeldUp::default());
+        let (watch, before) = (held.clone(), no_core());
+        let mut waits = before.clone();
+        std::thread::spawn(move || loop {
+            for _ in 0..10 {
+                let since = Instant::now();
+                std::thread::sleep(TICK);
+                watch.waited(since, TICK);
+            }
+            // A thread that has ended still counts.
+            waits.extend(no_core());
+            let sum = waits.iter().map(|(thread, ns)| ns - before.get(thread).unwrap_or(&0)).sum();
+            watch.no_core.lock().unwrap().push((Instant::now(), Duration::from_nanos(sum)));
+        });
+        held
+    }
+
+    /// A thread meant to go on `meant` after `since`, and does so now.
+    fn waited(&self, since: Instant, meant: Duration) {
+        let (due, now) = (since + meant, Instant::now());
+        // A few ms are normal, and would add up.
+        if now > due + Duration::from_millis(10) {
+            self.late.lock().unwrap().push((due, now));
+        }
+    }
+
+    /// For how long, up to `at`; what two threads slept through counts once.
+    fn until(&self, at: Instant) -> Duration {
+        let mut late = self.late.lock().unwrap().clone();
+        late.sort();
+        let mut counted = None;
+        let late = late.iter().fold(Duration::ZERO, |sum, (from, to)| {
+            let from = counted.map_or(*from, |counted| (*from).max(counted));
+            counted = Some(from.max(*to));
+            sum + (*to).min(at).saturating_duration_since(from)
+        });
+        let no_core = self.no_core.lock().unwrap();
+        let by_then = no_core.iter().find(|(when, _)| *when >= at).or(no_core.last());
+        late + by_then.map_or(Duration::ZERO, |(_, sum)| *sum)
+    }
+}
+
+/// How long each thread of this process was ready but got no core so far, in
+/// ns: the second number of its `schedstat`.
+fn no_core() -> HashMap<String, u64> {
+    let threads = std::fs::read_dir("/proc/self/task").unwrap();
+    let wait = |thread: std::fs::DirEntry| {
+        let stat = std::fs::read_to_string(thread.path().join("schedstat")).ok()?;
+        Some((thread.file_name().into_string().ok()?, stat.split(' ').nth(1)?.parse().ok()?))
+    };
+    threads.flatten().filter_map(wait).collect()
 }
 
 async fn node(seed: [u8; 32]) -> Arc<Node> {
@@ -194,14 +265,22 @@ async fn speech_keeps_its_order_on_a_rough_path() {
     let before = carried.load(Ordering::SeqCst);
 
     // Every 25th is a message (a screen, a state) in between.
+    let held = HeldUp::watch();
     let began = Instant::now();
     let mut out = 0;
+    // This thread is none of the runtime's either. Held up between two
+    // packets, it sends the second one late.
+    let (mut since, mut pause) = (began, Duration::ZERO);
     while out < PACKETS {
         while out < PACKETS && FRAME * out as u32 <= began.elapsed() + LEAD {
+            held.waited(since, pause);
             say(if out % 25 == 24 { Channel::Chat } else { Channel::Call }, out);
             out += 1;
+            (since, pause) = (Instant::now(), Duration::ZERO);
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        held.waited(since, pause);
+        (since, pause) = (Instant::now(), Duration::from_millis(50));
+        std::thread::sleep(pause);
     }
     let mut got = Vec::new();
     while got.len() < PACKETS {
@@ -211,9 +290,9 @@ async fn speech_keeps_its_order_on_a_rough_path() {
     assert!(carried.load(Ordering::SeqCst) - before > 50, "it took the rough path");
 
     let start = got[0].1 + HELD;
-    let late = got.iter().filter(|(n, at)| *at > start + FRAME * *n as u32).count();
+    let late = got.iter().filter(|(n, at)| *at > start + FRAME * *n as u32 + held.until(*at)).count();
     let behind = got.iter().scan(0, |top, (n, _)| { *top = (*top).max(*n); Some(*top > *n) }).filter(|b| *b).count();
-    println!("{} of {PACKETS} arrived, {behind} overtaken, {late} too late to play", got.len());
+    println!("{} of {PACKETS} arrived, {behind} overtaken, {late} too late to play, held up for {:?}", got.len(), held.until(Instant::now()));
     assert_eq!((got.len(), behind, late), (PACKETS, 0, 0), "(arrived, overtaken, too late)");
     assert!(hub.try_iter().all(|input| !matches!(input, backend_arc::hub::Input::Undelivered { .. })));
 }

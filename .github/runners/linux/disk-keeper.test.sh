@@ -422,4 +422,62 @@ done
 grep -q "live, kept $h3/.cache/exp-dddddddd/target (a process's CARGO_TARGET_DIR names it)" "$log3" && ok "a live target is said with its reason" || no "a live target is said with its reason"
 kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
 
+# #EXP-3018: a rig's targets go by what they are, not by their name, up to four
+# levels down; a live one stays whole, its <triple> with a tag of its own too.
+h4="$root/home4"; tmp4="$root/tmp4"; rig="$h4/.cache/exp-abcdef01"
+mkdir -p "$h4/.cache" "$tmp4" "$root/repos4"
+tagged() { cargo_t "$1" "$2" "$3"; printf '# This file is a cache directory tag created by cargo.\n' > "$1/CACHEDIR.TAG"; touch -d "$3" "$1/CACHEDIR.TAG"; }
+tagged "$rig/pic-target" 1024 '2 days ago'
+tagged "$rig-old/run/deep/out" 1024 '2 days ago'
+tagged "$rig/live" 1024 '2 days ago'
+tagged "$rig/live/x86_64-pc-windows-msvc" 1024 '2 days ago'
+tagged "$rig/live-b" 1024 '2 days ago'
+(cd "$rig/live/debug" && exec sleep 300) & pids+=($!)
+tagged "$rig/checkout" 1024 '2 days ago'; echo '[package]' > "$rig/checkout/Cargo.toml"
+tagged "$rig/held" 1024 '2 days ago'
+(exec 9>"$rig/held.lane-guard.lock"; flock 9; exec sleep 300) & pids+=($!)
+blob "$rig/logs/run.log" 1024 '2 days ago'
+# A run's own dir that a build was pointed at: work beside cargo's output.
+cargo_t "$rig/run" 1024 '2 days ago'; mkdir -p "$rig/run/checkout/.git"
+tagged "$rig/tagged-run" 1024 '2 days ago'; mkdir -p "$rig/tagged-run/checkout/.git"
+tagged "$rig/notes" 1024 '2 days ago'; echo x > "$rig/notes/notes.md"; touch -d '2 days ago' "$rig/notes/notes.md"
+# One that stays keeps its triple; a crate a test unpacked is build output.
+tagged "$rig/mixed" 1024 '2 days ago'; tagged "$rig/mixed/aarch64-apple-darwin" 1024 '2 days ago'; mkdir -p "$rig/mixed/src"; echo '[package]' > "$rig/mixed/src/Cargo.toml"
+(exec 9>"$rig/mixed.lane-guard.lock"; flock 9; exec sleep 300) & pids+=($!)
+tagged "$rig/words" 1024 '2 days ago'; mkdir -p "$rig/words/etalk-wakeword-fixtures/unpacked"; echo '[package]' > "$rig/words/etalk-wakeword-fixtures/unpacked/Cargo.toml"; touch -d '2 days ago' "$rig/words/etalk-wakeword-fixtures/unpacked/Cargo.toml"
+# A program that runs out of its target, from somewhere else.
+tagged "$rig/runs" 1024 '2 days ago'; cp "$(command -v sleep)" "$rig/runs/debug/app"; touch -d '2 days ago' "$rig/runs/debug/app"
+(cd / && exec "$rig/runs/debug/app" 300) & pids+=($!)
+tagged "$h4/.cache/other-tool/target" 1024 '2 days ago'
+# What ended CI jobs left: entries of a dead process, quiet for 10 minutes.
+(exit 0) & dead=$!; wait "$dead"
+mkdir -p "$tmp4/exp-ci-$dead-1/x" "$tmp4/exp-ci-$$-1" "$h4/.cache/exponential-ci/jobs/old" "$h4/.cache/exponential-ci/jobs/new" "$h4/.cache/exponential-ci/jobs/used"
+for f in "ecode-$dead-2-push.pack" "ecode-$dead-3-fresh.pack" "ecode-$$-2-push.pack" "ecode-notes" "exp-ci-memory-$dead-a"; do echo x > "$tmp4/$f"; done
+find "$tmp4" "$h4/.cache/exponential-ci" -exec touch -d '3 hours ago' {} +
+touch "$tmp4/ecode-$dead-3-fresh.pack"; echo x > "$h4/.cache/exponential-ci/jobs/new/file"
+(cd "$h4/.cache/exponential-ci/jobs/used" && exec sleep 300) & pids+=($!)
+sleep 0.3
+urgent() {
+  env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$h4" XDG_STATE_HOME="$root/state4" \
+    DISK_KEEPER_REPOS="$root/repos4" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$tmp4" EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$h4/.cache/exp-targets" EXP_LANE_LOCK_ROOT="$root/locks" DISK_KEEPER_TEST_FREE_KB=0 \
+    DISK_KEEPER_PRESSURE_SWEEP_GB=1 DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB=100000 bash "$here/disk-keeper.sh" --urgent
+}
+# The timer's keeper is in the middle of its run.
+mkdir -p "$root/state4/exponential/disk-keeper.lock"
+urgent
+[ ! -e "$rig/pic-target" ] && [ ! -e "$rig-old/run/deep/out" ] && [ ! -e "$rig/live-b" ] && ok "a session's cargo targets go whatever their name, beside a running keeper" || no "a session's cargo targets go whatever their name ($(cat "$root/state4/exponential/disk-keeper.log"))"
+[ -e "$rig/live/debug/deps/lib.rlib" ] && [ -e "$rig/live/x86_64-pc-windows-msvc/debug/deps/lib.rlib" ] && ok "a live one stays whole, its triple too" || no "a live one stays whole, its triple too"
+[ -e "$rig/run/checkout/.git" ] && [ -e "$rig/tagged-run/checkout/.git" ] && [ -e "$rig/notes/notes.md" ] && ok "a dir that holds more than build output stays" || no "a dir that holds more than build output stays"
+[ -e "$rig/mixed/aarch64-apple-darwin/debug/deps/lib.rlib" ] && ok "a target that stays keeps its triple" || no "a target that stays keeps its triple"
+[ ! -e "$rig/words" ] && ok "a crate our tests unpacked holds nothing up" || no "a crate our tests unpacked holds nothing up"
+[ -e "$rig/runs/debug/app" ] && ok "a target whose program runs stays" || no "a target whose program runs stays"
+[ -e "$rig/held" ] && ok "one a lane job holds stays" || no "one a lane job holds stays"
+[ -e "$rig/checkout/CACHEDIR.TAG" ] && [ -e "$rig/logs/run.log" ] && [ -e "$h4/.cache/other-tool/target" ] && ok "a checkout, logs and other tools' targets are no candidates" || no "a checkout, logs and other tools' targets are no candidates"
+[ ! -e "$tmp4/exp-ci-$dead-1" ] && [ ! -e "$tmp4/ecode-$dead-2-push.pack" ] && ok "a dead runner's temp entries go" || no "a dead runner's temp entries go"
+[ -e "$tmp4/exp-ci-$$-1" ] && [ -e "$tmp4/ecode-$$-2-push.pack" ] && [ -e "$tmp4/ecode-$dead-3-fresh.pack" ] && [ -e "$tmp4/ecode-notes" ] && [ -e "$tmp4/exp-ci-memory-$dead-a" ] && ok "a running one's, fresh ones and other names stay" || no "a running one's, fresh ones and other names stay"
+[ ! -e "$h4/.cache/exponential-ci/jobs/old" ] && [ -e "$h4/.cache/exponential-ci/jobs/new" ] && [ -e "$h4/.cache/exponential-ci/jobs/used" ] && ok "only an ended job's checkout goes" || no "only an ended job's checkout goes"
+[ -d "$root/state4/exponential/disk-keeper.lock" ] && [ ! -e "$root/state4/exponential/disk-keeper-urgent.lock" ] && ok "an urgent run leaves the keeper's lock alone" || no "an urgent run leaves the keeper's lock alone"
+kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
+
 [ "$fails" -eq 0 ] && echo "all disk keeper checks passed" || { echo "$fails disk keeper check(s) failed"; exit 1; }

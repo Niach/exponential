@@ -10,7 +10,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.compose.LeafImages
 import at.exponential.ui.compose.MediaFiles
