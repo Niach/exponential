@@ -21,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -41,6 +42,9 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-360dpi")
 class GenUiSelectHugTest {
+    @get:Rule
+    val activities = RigActivities()
+
     private val props = buildJsonObject {
         put("triggerVariant", "subtle")
         put("name", "repository")
@@ -71,7 +75,7 @@ class GenUiSelectHugTest {
         val cap = mutableStateOf(first)
         val current = mutableStateOf(start)
         var width = 0
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val activity = activities.setup(Robolectric.buildActivity(ComponentActivity::class.java))
         activity.setContent {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Box(cap.value?.let { Modifier.widthIn(max = it) } ?: Modifier) {

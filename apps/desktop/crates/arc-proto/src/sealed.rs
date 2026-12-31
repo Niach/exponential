@@ -220,8 +220,9 @@ pub enum Command {
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
-    /// table.
-    DisplayTap { surface: u32, frame: Option<u16>, el: u16 },
+    /// table. `n` (amendments 36) = the ARC's number for this tap; the same
+    /// `surface` and `n` again is the same tap, sent once more.
+    DisplayTap { surface: u32, frame: Option<u16>, el: u16, n: Option<u32> },
     /// `display.close {surface}`: the person left the surface.
     DisplayClose { surface: u32 },
     /// An unknown `"t"`: ignore it.
@@ -458,6 +459,7 @@ pub enum Event {
         frame: u16,
         el: u16,
         ok: bool,
+        n: Option<u32>,
     },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
@@ -499,6 +501,11 @@ fn t_of<'a>(m: &'a [(Value, Value)], what: &'static str) -> Result<&'a str> {
 
 fn u32_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u32> {
     u32::try_from(cbor::req_uint(m, k, what)?).map_err(|_| Error::Malformed(what))
+}
+
+/// `n` (amendments 36): only a missing one is none; a bad one is an error.
+fn tap_number(m: &[(Value, Value)], what: &'static str) -> Result<Option<u32>> {
+    cbor::get(m, "n").map(|_| u32_field(m, "n", what)).transpose()
 }
 
 fn u16_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u16> {
@@ -615,12 +622,15 @@ impl Command {
             Command::ListenEnd { listen } | Command::ListenCancel { listen } => {
                 m.push(entry("listen", uint(*listen as u64)));
             }
-            Command::DisplayTap { surface, frame, el } => {
+            Command::DisplayTap { surface, frame, el, n } => {
                 m.push(entry("surface", uint(*surface as u64)));
                 if let Some(frame) = frame {
                     m.push(entry("frame", uint(*frame as u64)));
                 }
                 m.push(entry("el", uint(*el as u64)));
+                if let Some(n) = n {
+                    m.push(entry("n", uint(*n as u64)));
+                }
             }
             Command::DisplayClose { surface } => m.push(entry("surface", uint(*surface as u64))),
             Command::Unknown(_) => return Err(Error::Malformed("unknown command")),
@@ -738,6 +748,7 @@ impl Command {
                     Some(_) => Some(u16_field(m, "frame", W)?),
                 },
                 el: u16_field(m, "el", W)?,
+                n: tap_number(m, W)?,
             },
             "display.close" => Command::DisplayClose {
                 surface: u32_field(m, "surface", W)?,
@@ -986,11 +997,14 @@ impl Event {
                 m.push(entry("signedIn", Value::Bool(*signed_in)));
                 m.push(entry("apps", Value::Array(apps)));
             }
-            Event::DisplayAck { surface, frame, el, ok } => {
+            Event::DisplayAck { surface, frame, el, ok, n } => {
                 m.push(entry("surface", uint(*surface as u64)));
                 m.push(entry("frame", uint(*frame as u64)));
                 m.push(entry("el", uint(*el as u64)));
                 m.push(entry("ok", Value::Bool(*ok)));
+                if let Some(n) = n {
+                    m.push(entry("n", uint(*n as u64)));
+                }
             }
             Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
         }
@@ -1207,6 +1221,7 @@ impl Event {
                 frame: u16_field(m, "frame", W)?,
                 el: u16_field(m, "el", W)?,
                 ok: cbor::req_bool(m, "ok", W)?,
+                n: tap_number(m, W)?,
             },
             t => Event::Unknown(t.to_owned()),
         })
@@ -1263,7 +1278,8 @@ mod tests {
             Sealed::Command(Command::DisplayTap {
                 surface: 7,
                 frame: None,
-                el: 2
+                el: 2,
+                n: None
             })
         );
         assert_eq!(got.encode().unwrap(), bytes);

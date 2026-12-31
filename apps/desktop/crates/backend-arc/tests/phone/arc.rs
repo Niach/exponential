@@ -130,7 +130,7 @@ impl Phone {
             let Got::Screen(screen) = self.got(arc, until).await.expect("a screen") else { continue };
             let Some(input) = screen.input.as_ref() else { continue };
             let el = input.elements.first().expect("a button").el;
-            let tap = Command::DisplayTap { surface: input.surface, frame: Some(screen.frame), el };
+            let tap = Command::DisplayTap { surface: input.surface, frame: Some(screen.frame), el, n: None };
             let sealed = arc.transport.seal(&Sealed::Command(tap).encode().unwrap()).unwrap();
             assert!(self.relays(arc.computer, Kind::Sealed, sealed).await);
             return;

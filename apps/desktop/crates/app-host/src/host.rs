@@ -9,6 +9,7 @@
 
 use serde_json::Value;
 
+use crate::count::{Done, Job};
 use crate::face::{Face, Inputs};
 use crate::run::{self, Refused};
 use crate::screen::{Do, HoursScreen, Phase};
@@ -46,10 +47,13 @@ pub trait Io: Send {
     /// The published format 7 package (`{format, version, id, body, …}`).
     fn envelope(&self, app: &AppRef) -> Result<Value, IoError>;
     /// Every row of these kinds the user can read: `{id, kind, data,
-    /// createdAt?, authorId?}`.
-    fn rows(&self, app: &AppRef, kinds: &[String]) -> Result<Vec<Value>, IoError>;
+    /// createdAt?, authorId?}`. Only as `me`, whom the screen shows them to:
+    /// refused when somebody else is signed in by now.
+    fn rows(&self, app: &AppRef, me: &str, kinds: &[String]) -> Result<Vec<Value>, IoError>;
     /// One action's writes as one transaction; `write_id` lands it once.
-    fn commit(&self, app: &AppRef, writes: &[Value], write_id: &str) -> Result<(), IoError>;
+    /// Only as `me`, who pressed: refused when somebody else is signed in by
+    /// now.
+    fn commit(&self, app: &AppRef, me: &str, writes: &[Value], write_id: &str) -> Result<(), IoError>;
 }
 
 /// The computer's local date and time.
@@ -96,6 +100,30 @@ pub trait Shown {
     fn back(&mut self) -> Option<Do>;
     fn perform(&mut self, io: &dyn Io, clock: &dyn Clock, todo: Do) -> Option<Do>;
     fn messages(&mut self) -> Vec<Value>;
+
+    /// Whether `press` is one of many ("+1"): never taken for another try.
+    fn counts(&self, _press: &Press) -> bool {
+        false
+    }
+    /// The functions whose every press counts, for the ARC (it sends each at
+    /// once, `MicroSurface::set_repeat`).
+    fn repeats(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// What to do next beside the screen, one at a time; `due` = time to
+    /// read the rows again. [`Self::finished`] takes what came of it.
+    fn job(&mut self, _due: bool) -> Option<Job> {
+        None
+    }
+    fn finished(&mut self, _clock: &dyn Clock, _done: Done) {}
+    /// The presses that haven't landed.
+    fn unfinished(&self) -> usize {
+        0
+    }
+    /// They wait for the person ("Try again").
+    fn waits(&self) -> bool {
+        false
+    }
 }
 
 /// One app with a face on one screen.
@@ -190,7 +218,7 @@ impl Running {
                 Some(e) => e.clone(),
                 None => io.envelope(&self.app)?,
             };
-            Ok((envelope, io.rows(&self.app, &self.face.kinds())?))
+            Ok((envelope, io.rows(&self.app, &self.me, &self.face.kinds())?))
         };
         match read() {
             Ok((envelope, rows)) => {
@@ -220,7 +248,7 @@ impl Running {
 
     fn save(&mut self, io: &dyn Io, clock: &dyn Clock, hours: f64, write_id: &str) -> Option<Do> {
         // Fresh rows: the action works on what is stored now.
-        match io.rows(&self.app, &self.face.kinds()) {
+        match io.rows(&self.app, &self.me, &self.face.kinds()) {
             Ok(rows) => self.rows = rows,
             Err(e) => {
                 log::info!("apps: {}: reading before a save failed: {}", self.app.package, kind(&e));
@@ -260,7 +288,7 @@ impl Running {
         if writes.is_empty() {
             return Some(self.screen.saved());
         }
-        match io.commit(&self.app, &writes, write_id) {
+        match io.commit(&self.app, &self.me, &writes, write_id) {
             Ok(()) => {
                 log::info!("apps: {}: saved ({} writes)", self.app.package, writes.len());
                 Some(self.screen.saved())

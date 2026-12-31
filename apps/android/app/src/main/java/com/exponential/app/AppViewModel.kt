@@ -30,6 +30,7 @@ import com.exponential.app.data.push.PushTokenManager
 import com.exponential.app.data.steer.SteerConnectionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -61,6 +62,36 @@ data class AppState(
     // account's sync and raises [gatedOtherServers].
     val updateRequired: UpdateGate.UpgradeInfo? = null,
 )
+
+/**
+ * [AppState] over the stores, right from its FIRST value (#ERR-63): starting
+ * empty told every new activity "signed out" for a moment, so it drew the
+ * signed-out screens on a nav controller of their own before the real ones.
+ */
+internal fun appStateIn(
+    scope: CoroutineScope,
+    instanceUrl: StateFlow<String?>,
+    token: StateFlow<String?>,
+    defaultAccountId: StateFlow<String?>,
+    accounts: StateFlow<List<ServerAccount>>,
+    gated: StateFlow<Map<String, UpdateGate.UpgradeInfo>>,
+): StateFlow<AppState> {
+    fun of(url: String?, token: String?, id: String?, accounts: List<ServerAccount>, gated: Map<String, UpdateGate.UpgradeInfo>) =
+        AppState(
+            instanceUrl = url,
+            token = token,
+            defaultAccountId = id,
+            accounts = accounts,
+            updateRequired = url?.let { UpdateGate.originKey(it) }?.let { gated[it] },
+        )
+    return combine(instanceUrl, token, defaultAccountId, accounts, gated) { u, t, id, all, g -> of(u, t, id, all, g) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            of(instanceUrl.value, token.value, defaultAccountId.value, accounts.value, gated.value),
+        )
+}
 
 @HiltViewModel
 class AppViewModel @Inject constructor(
@@ -111,21 +142,14 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    val state: StateFlow<AppState> = combine(
-        auth.instanceUrl,
-        auth.token,
-        auth.defaultAccountId,
-        auth.accounts,
-        updateGate.gated,
-    ) { url, token, activeId, accounts, gated ->
-        AppState(
-            instanceUrl = url,
-            token = token,
-            defaultAccountId = activeId,
-            accounts = accounts,
-            updateRequired = url?.let { UpdateGate.originKey(it) }?.let { gated[it] },
-        )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, AppState())
+    val state: StateFlow<AppState> = appStateIn(
+        viewModelScope,
+        instanceUrl = auth.instanceUrl,
+        token = auth.token,
+        defaultAccountId = auth.defaultAccountId,
+        accounts = auth.accounts,
+        gated = updateGate.gated,
+    )
 
     // Signed-in servers OTHER than the active one that answered 426 (REV2-18).
     // Their pipelines are stopped below; this is the banner that says so, since
