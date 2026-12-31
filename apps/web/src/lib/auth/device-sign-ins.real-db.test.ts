@@ -242,6 +242,9 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
       SELECT gen_random_uuid()::text, 'default', ${me.userId}, 'Many', gen_random_uuid()::text, ${pc.id}, true, false, 0, now(), now() FROM generate_series(1, 40000)`)
     await db.execute(sql`INSERT INTO device_sign_ins (user_id, device_id, sign_in_id)
       SELECT ${me.userId}, ${id}, gen_random_uuid()::text FROM generate_series(1, 70000)`)
+    // As autovacuum does: a connection that deleted keys while the table was
+    // tiny else keeps scanning all of it, once per key.
+    await db.execute(sql`ANALYZE apikeys, device_sign_ins`)
     expect((await remove(id, me.browser.token)).status).toBe(200)
     expect(await signInStands(pc.id)).toBe(false)
     expect(await db.$count(apikeys, eq(apikeys.referenceId, me.userId))).toBe(0)
