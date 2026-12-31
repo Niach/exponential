@@ -300,9 +300,9 @@ describe(`Avatar: fixtures/avatar.json in Chromium (#EXP-1629)`, () => {
         return { sm: read(`sm`), md: read(`md`), lg: read(`lg`), xl: read(`xl`), none: read(`none`), ring: { width: img.borderTopWidth, style: img.borderTopStyle, color: img.borderTopColor, radius: img.borderTopLeftRadius } }
       })
     })
-    // fixtures/avatar.json hues: demo-mira 2, demo-jonas 4, demo-sofia 1, alex 5.
-    expect([r.sm.color, r.md.color, r.lg.color, r.xl.color]).toEqual([`rgb(250, 204, 21)`, `rgb(45, 212, 191)`, `rgb(251, 146, 60)`, `rgb(96, 165, 250)`])
-    expect(r.sm.fill).toBe(`color(srgb 0.980392 0.8 0.0823529 / 0.2)`)
+    // fixtures/avatar.json hues: demo-mira 2, demo-jonas 4, demo-sofia 1, alex 5. The page is light, so `paletteLight` (#EXP-2976).
+    expect([r.sm.color, r.md.color, r.lg.color, r.xl.color]).toEqual([`rgb(133, 77, 14)`, `rgb(17, 94, 89)`, `rgb(154, 52, 18)`, `rgb(29, 78, 216)`])
+    expect(r.sm.fill).toBe(`color(srgb 0.521569 0.301961 0.054902 / 0.2)`)
     expect([r.sm.text, r.md.text]).toEqual([`JD`, `AS`])
     expect([r.sm, r.md, r.lg, r.xl].map((a) => Number.parseFloat(a.fontSize!) / a.size)).toEqual([0.5, 0.5, 0.5, 0.5])
     expect(r.xl.size).toBe(48)
