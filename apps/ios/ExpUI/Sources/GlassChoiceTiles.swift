@@ -84,10 +84,10 @@ public struct GlassChoiceTiles<Picture: View>: View {
 
     /// The glass tokens as the SDK theme.
     static var tokens: PrimitiveTokens { PrimitiveTokens(
-        foreground: .white,
-        mutedForeground: .white.opacity(TextOpacity.tertiary),
+        foreground: .ink,
+        mutedForeground: .ink(TextOpacity.tertiary),
         card: GlassTokens.fillRow,
-        muted: Color.white.opacity(0.06),
+        muted: Color.ink(0.06),
         border: GlassTokens.strokeCard,
         primary: DesignTokens.Palette.primary,
         accent: GlassTokens.fillActive,

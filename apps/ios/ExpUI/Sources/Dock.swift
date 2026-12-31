@@ -22,7 +22,7 @@ extension Dock.Tint {
         switch self {
         case .plan: DesignTokens.Palette.primary
         case .question: DesignTokens.Semantic.yellow
-        case .muted: .white.opacity(TextOpacity.secondary)
+        case .muted: .ink(TextOpacity.secondary)
         case .warning: DockMetrics.warning
         }
     }
@@ -451,7 +451,7 @@ public struct DockCard: View {
                     if let caption = row.caption, !caption.isEmpty {
                         Text(caption)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -459,7 +459,7 @@ public struct DockCard: View {
                         Spacer(minLength: 0)
                         Text(meta)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -467,13 +467,13 @@ public struct DockCard: View {
                 HStack(spacing: 8) {
                     Text(row.title)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.ink(0.9))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if row.expandable {
                         AppIcon(AppIcons.uiChevronRight, size: 14)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     } else if let action {
                         action
                     }
@@ -611,7 +611,7 @@ public struct DockSheetHeader: View {
             if let caption = row.caption, !caption.isEmpty {
                 Text(caption)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -619,7 +619,7 @@ public struct DockSheetHeader: View {
             if let meta, !meta.isEmpty {
                 Text(meta)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize()
                     .accessibilityIdentifier(PlanCard.TestIds.step)
             }

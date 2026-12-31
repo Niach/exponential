@@ -252,12 +252,12 @@ public struct ToastCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let description = item.description {
                     Text(description)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -271,7 +271,7 @@ public struct ToastCard: View {
             #endif
             Button(action: onDismiss) {
                 AppIcon(AppIcons.uiClose, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(width: DesignTokens.Size.controlSm, height: DesignTokens.Size.controlSm)
                     .contentShape(Rectangle())
             }
@@ -475,12 +475,12 @@ final class ToastOverlay {
         let window = ToastPassthroughWindow(windowScene: scene)
         window.state = state
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        window.overrideUserInterfaceStyle = .dark
         window.backgroundColor = .clear
         let host = ToastHostingController(
             rootView: ToastStackView(toaster: toaster, state: state)
-                .preferredColorScheme(.dark)
+                .appearanceWindow()
         )
+        host.followStatusBar()
         host.view.backgroundColor = .clear
         window.rootViewController = host
         window.isHidden = false
@@ -489,7 +489,19 @@ final class ToastOverlay {
 }
 
 private final class ToastHostingController<Content: View>: UIHostingController<Content> {
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    // This window lies over the app's, so it decides for the whole screen.
+    override var preferredStatusBarStyle: UIStatusBarStyle { AppearanceStore.shared.statusBarStyle }
+
+    func followStatusBar() {
+        withObservationTracking {
+            _ = AppearanceStore.shared.statusBarStyle
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.setNeedsStatusBarAppearanceUpdate()
+                self?.followStatusBar()
+            }
+        }
+    }
 }
 
 /// Touches land only inside the stack box; everything else falls through to

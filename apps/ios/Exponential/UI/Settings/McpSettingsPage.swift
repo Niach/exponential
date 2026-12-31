@@ -120,7 +120,7 @@ struct McpSettingsPage: View {
     private var overviewLine: some View {
         Text(McpSettings.overview)
             .font(.expSubheadline)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(McpSettings.Section.overview.testId)
@@ -179,7 +179,7 @@ struct McpSettingsPage: View {
                     caption: url,
                     mono: true
                 ) {
-                    ExpLogoMark(size: 16, color: .white.opacity(TextOpacity.secondary))
+                    ExpLogoMark(size: 16, color: .ink(TextOpacity.secondary))
                 }
                 GlassPill(McpSettings.copy, mode: .action {
                     UIPasteboard.general.string = url
@@ -222,7 +222,7 @@ struct McpSettingsPage: View {
                     caption: caption
                 ) {
                     AppIcon(AppIcons.uiMcp, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 connectionAction(server)
                 if connected {
@@ -316,7 +316,7 @@ struct McpSettingsPage: View {
                         }
                         .buttonStyle(.plain)
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .fixedSize()
                         .accessibilityIdentifier("mcp-server-tools-retry")
                     }
@@ -347,7 +347,7 @@ struct McpSettingsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label)
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .padding(.leading, McpSettingsPage.toolInset)
                 .padding(.trailing, 12)
@@ -366,12 +366,12 @@ struct McpSettingsPage: View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .layoutPriority(1)
             Text(blurb)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -394,7 +394,7 @@ struct McpSettingsPage: View {
         HStack(spacing: 8) {
             Text(text)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             trailing()
@@ -434,7 +434,7 @@ struct McpSettingsPage: View {
         case "not_needed":
             Text("No sign-in needed")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize()
         case "connected":
             HStack(spacing: 4) {
@@ -552,11 +552,11 @@ struct McpSettingsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.name)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(caption)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -586,7 +586,7 @@ struct McpSettingsPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 3))
         } else {
             AppIcon(AppIcons.settingsMcp, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
     }
 
@@ -691,12 +691,12 @@ struct McpSettingsPage: View {
             AgentRowIcon(icon: app.icon ?? "puzzle", color: app.color ?? AppGlyph.neutralColor)
             Text(app.name)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Text(McpSettings.toolCountLabel(app.toolCount))
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize()
         }
         .padding(.horizontal, 12)
@@ -761,7 +761,7 @@ struct McpSettingsPage: View {
         ) {
             HStack(spacing: 12) {
                 AppIcon(AppIcons.settingsMembers, size: 20)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: 20, height: 20)
                 GlassPickerRowLabel(McpSettings.everyoneElse, value: level.label)
                     .font(.expSubheadline)
@@ -890,7 +890,7 @@ private struct McpRowDisclosure<Glyph: View>: View {
                     HStack(spacing: 6) {
                         Text(name)
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         if let pill {
                             GlassPill(pill).fixedSize()
@@ -899,14 +899,14 @@ private struct McpRowDisclosure<Glyph: View>: View {
                     if !caption.isEmpty {
                         Text(caption)
                             .font(mono ? .expMono(.caption) : .expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                 }
             }
         }
-        .primitiveTokens(PrimitiveTokens(mutedForeground: .white.opacity(TextOpacity.tertiary)))
+        .primitiveTokens(PrimitiveTokens(mutedForeground: .ink(TextOpacity.tertiary)))
         .accessibilityLabel("\(isExpanded ? "Hide" : "Show") \(name) tools")
         .accessibilityIdentifier("mcp-server-disclosure")
     }
@@ -1038,7 +1038,7 @@ struct McpActivityPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(call.tool)
                     .font(.expMono(.subheadline))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(McpSettings.activityCaption(
                     owner: owner,
@@ -1048,7 +1048,7 @@ struct McpActivityPage: View {
                     when: RelativeTime.compact(wire: call.createdAt)
                 ))
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
             }
             Spacer(minLength: 0)

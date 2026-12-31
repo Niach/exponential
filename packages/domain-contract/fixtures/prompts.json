@@ -295,10 +295,15 @@
     "remove-device": {
       "title": "Remove \"{name}\"?",
       "body": "It comes back only after a new sign-in there. Sessions teammates started on it end.",
+      "bodySignsOut": "It comes back only after a new sign-in there. Sessions teammates started on it end. This also signs out {devices}.",
       "params": [
         {
           "name": "name",
           "meaning": "the device label, or the device id when it has none"
+        },
+        {
+          "name": "devices",
+          "meaning": "the other listed devices on the sign-in it ends, as `devices.removeSignsOut` words them (null, or an older server = `body`)"
         }
       ],
       "actions": [

@@ -137,7 +137,7 @@ struct TeamImageRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(TeamImage.Copy.row)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
                 .lineLimit(1)
             Spacer(minLength: 8)
             if let preview {
@@ -149,13 +149,13 @@ struct TeamImageRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: size * CGFloat(TeamImage.MarkStyle.radiusFraction), style: .continuous))
             } else {
                 TeamAvatar(iconUrl: iconUrl, size: markSize)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
             }
             uploadPill
             if hasImage {
                 Button(action: onRemove) {
                     AppIcon(AppIcons.uiDelete, size: 16)
-                        .foregroundStyle(.white.opacity(canAct ? TextOpacity.secondary : TextOpacity.quaternary))
+                        .foregroundStyle(.ink(canAct ? TextOpacity.secondary : TextOpacity.quaternary))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -203,7 +203,7 @@ struct TeamImageRow: View {
             enabled: canAct
         ) {
             if busy {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             }
         }
         .fixedSize()
@@ -390,7 +390,7 @@ private struct TeamGeneralPage: View {
     private func nameRow(_ team: TeamEntity) -> some View {
         HStack(spacing: 8) {
             Text("Name")
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             GlassTextField("Name", text: Binding(
                 get: { name },
@@ -403,7 +403,7 @@ private struct TeamGeneralPage: View {
                     )
                     slugError = nil
                 }
-            ), bordered: false, accessibilityIdentifier: "team-name", foreground: .white.opacity(TextOpacity.secondary)) {
+            ), bordered: false, accessibilityIdentifier: "team-name", foreground: .ink(TextOpacity.secondary)) {
                 EmptyView()
             } trailing: {
                 if savingName { InlineStatus(FeedbackStates.Inline.saving) }
@@ -505,7 +505,7 @@ private struct TeamGeneralPage: View {
                     VStack(spacing: 12) {
                         Text("Prompt unavailable")
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                             Task { await loadPrompt(retried: true) }
                         })
@@ -521,7 +521,7 @@ private struct TeamGeneralPage: View {
                 Text(TeamPrompt.counter(prompt ?? ""))
                     .font(.expCaption)
                     .monospacedDigit()
-                    .foregroundStyle(promptOver ? DesignTokens.Semantic.red : .white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(promptOver ? DesignTokens.Semantic.red : .ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -736,7 +736,7 @@ private struct TeamGeneralPage: View {
             HStack(spacing: 12) {
                 Text(deleteConsequence)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DestructiveButton("Delete team") { showDeleteTeam = true }
                     .accessibilityIdentifier("team-delete")
@@ -1354,12 +1354,12 @@ private struct SkillsSettingsPage: View {
         } label: {
             HStack(spacing: 12) {
                 AppIcon(AppIcons.uiDocs, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(skill.name)
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         if let pill = Skills.skillPill(builtin: skill.builtin, enabledByDefault: skill.enabledByDefault) {
                             GlassPill(pill).fixedSize()
@@ -1368,7 +1368,7 @@ private struct SkillsSettingsPage: View {
                     if !skill.description.isEmpty {
                         Text(skill.description)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }

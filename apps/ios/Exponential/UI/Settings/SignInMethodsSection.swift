@@ -142,7 +142,7 @@ struct SignInMethodsSection: View {
                         enabled: !addingPasskey && !stepUp.checking
                     ) {
                         if addingPasskey {
-                            InlineSpinner(size: InlineSpinner.compact, color: .white)
+                            InlineSpinner(size: InlineSpinner.compact, color: .ink)
                         }
                     }
                     .accessibilityIdentifier("passkey-add")
@@ -180,7 +180,7 @@ struct SignInMethodsSection: View {
             subtitle: methods.emailCodeSubtitle
         ) {
             AppIcon(AppIcons.uiMail, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         } trailing: {
             if methods.emailOtpEnabled {
                 GlassPill("Change", size: .md, mode: .action { showChangeEmail = true })
@@ -223,7 +223,7 @@ struct SignInMethodsSection: View {
         let blocked = !methods.canRemovePasskey
         return methodRow(title: passkey.displayName, subtitle: passkeySubtitle(passkey, blocked: blocked)) {
             AppIcon(AppIcons.authPasskey, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         } trailing: {
             GlassPill(
                 busyId == passkey.id ? "Removing…" : "Remove",
@@ -250,11 +250,11 @@ struct SignInMethodsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(2)
             }
             Spacer(minLength: 8)
@@ -273,13 +273,13 @@ struct SignInMethodsSection: View {
             // Lucide has no Apple logo, guideline 4.8).
             Image(systemName: "apple.logo")
                 .font(.expBody.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
         case "google":
             GoogleLogoMark()
                 .frame(width: 17, height: 17)
         case "password":
             AppIcon(AppIcons.uiPrivate, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         default:
             EmptyView()
         }

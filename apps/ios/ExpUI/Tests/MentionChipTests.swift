@@ -97,7 +97,7 @@ final class MentionPillLookTests: XCTestCase {
 
     private func rgba(_ color: PlatformColor) -> [Int] {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        color.inDark.getRed(&r, green: &g, blue: &b, alpha: &a)
         return [r, g, b, a].map { Int(($0 * 255).rounded()) }
     }
 

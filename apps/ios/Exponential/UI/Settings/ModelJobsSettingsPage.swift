@@ -122,7 +122,7 @@ struct ModelJobsSettingsPage: View {
                 VStack(spacing: 12) {
                     Text(FeedbackStates.Errors.title(verb: "load", thing: "your models"))
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                         Task { await model.load(deps: deps) }
                     })

@@ -120,12 +120,12 @@ public struct GlassSheetChrome<Header: View, Pinned: View, Content: View, Action
                     HStack(spacing: 10) {
                         if let titleIcon {
                             AppIcon(titleIcon, size: 20)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .accessibilityHidden(true)
                         }
                         Text(title)
                             .font(.expHeadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(titleIcon == nil ? nil : 1)
                     }
                     Spacer(minLength: 0)

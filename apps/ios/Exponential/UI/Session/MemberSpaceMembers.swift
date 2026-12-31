@@ -44,7 +44,7 @@ struct MemberSpaceMembersSection: View {
                 ForEach(model.members) { member in
                     HStack(spacing: 12) {
                         Text(member.name)
-                            .foregroundStyle(.white.opacity(TextOpacity.primary))
+                            .foregroundStyle(.ink(TextOpacity.primary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Spacer(minLength: 8)
@@ -59,7 +59,7 @@ struct MemberSpaceMembersSection: View {
                                 }
                             }
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(model.removing == nil ? TextOpacity.primary : TextOpacity.quaternary))
+                            .foregroundStyle(.ink(model.removing == nil ? TextOpacity.primary : TextOpacity.quaternary))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 32)
                             .contentShape(Rectangle())

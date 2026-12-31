@@ -123,7 +123,7 @@ struct AppCsvImportSheet: View {
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, records.isEmpty {
                         Text(AppRecords.CsvImport.Copy.noRows)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .padding(.horizontal, 4)
                     }
                     if !records.isEmpty {
@@ -145,7 +145,7 @@ struct AppCsvImportSheet: View {
                         Text(skipped)
                             .font(.expCaption)
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .fixedSize()
                             .accessibilityIdentifier(AppRecords.CsvImport.TestIds.skippedCount)
                     }
@@ -199,7 +199,7 @@ struct AppCsvImportSheet: View {
                 Button { mappingFold = !open } label: {
                     GlassSectionBand(AppRecords.CsvImport.Copy.mapping, count: fields.count) {
                         AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: 11, weight: .medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .frame(width: 12)
                     } trailing: {
                         EmptyView()
@@ -288,7 +288,7 @@ struct AppCsvImportSheet: View {
             HStack(spacing: 8) {
                 Text(counts.rows)
                     .fontWeight(.medium)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(counts.ready)
                     .foregroundStyle(DesignTokens.Semantic.green)
@@ -338,12 +338,12 @@ struct AppCsvImportSheet: View {
                     .foregroundStyle(DesignTokens.Semantic.red)
                 Text(title.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(csvFill(AppRecords.CsvImport.Copy.row, "{n}", String(record.row)))
                     .font(.expCaption)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .fixedSize()
                 Spacer(minLength: 0)
                 GlassSubmitButton(AppRecords.CsvImport.Copy.editRow, small: true, outline: true) { onEditRow(record.row) }
@@ -353,11 +353,11 @@ struct AppCsvImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(record.issues.prefix(shown).enumerated()), id: \.offset) { _, issue in
                     Text(AppRecords.csvIssueText(row: record.row, issue: issue))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                 }
                 if record.issues.count > shown {
                     Text(csvFill(AppRecords.CsvImport.Copy.moreIssues, "{n}", String(record.issues.count - shown)))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
             }
             .font(.expSubheadline)
@@ -371,7 +371,7 @@ struct AppCsvImportSheet: View {
                     Text(csvFill(csvFill(AppRecords.CsvImport.Copy.step, "{n}", String(step + 1)), "{total}", String(total)))
                         .font(.expCaption)
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     stepButton(AppIcons.uiChevronRight, label: AppRecords.CsvImport.Copy.next, enabled: step < total - 1) {
                         skippedAt = step + 1
                     }
@@ -427,12 +427,12 @@ struct AppCsvImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(first.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : first)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(first.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
+                    .foregroundStyle(first.isEmpty ? Color.ink(TextOpacity.secondary) : Color.ink)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                 }
             }

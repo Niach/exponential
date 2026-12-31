@@ -107,9 +107,9 @@ private struct AddEcodeRepositoryForm: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         Text(RepoPage.Copy.Add.name)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .fixedSize()
-                        GlassTextField("app", text: $name, bordered: false, accessibilityIdentifier: "ecode-repo-name", foreground: .white.opacity(TextOpacity.secondary))
+                        GlassTextField("app", text: $name, bordered: false, accessibilityIdentifier: "ecode-repo-name", foreground: .ink(TextOpacity.secondary))
                             .multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -128,14 +128,14 @@ private struct AddEcodeRepositoryForm: View {
                     if mirror {
                         HStack(spacing: 12) {
                             Text(RepoPage.Copy.Add.mirrorUrl)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .fixedSize()
                             GlassTextField(
                                 "https://github.com/owner/name",
                                 text: $mirrorUrl,
                                 bordered: false,
                                 accessibilityIdentifier: "ecode-repo-mirror-url",
-                                foreground: .white.opacity(TextOpacity.secondary)
+                                foreground: .ink(TextOpacity.secondary)
                             )
                             .multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never)

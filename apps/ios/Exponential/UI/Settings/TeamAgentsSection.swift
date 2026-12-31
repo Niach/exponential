@@ -57,7 +57,7 @@ struct TeamAgentsSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(agent.name)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                             startLines(agent)
                         }
@@ -94,11 +94,11 @@ struct TeamAgentsSection: View {
                     .accessibilityIdentifier(AgentSettings.ListRow.moreTestId)
             }
         }
-        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        .foregroundStyle(.ink(TextOpacity.secondary))
         if let device = agent.deviceId.flatMap({ deviceLabels[$0] }), !device.isEmpty {
             Text(device)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .accessibilityIdentifier(AgentSettings.ListRow.deviceTestId)
         }
@@ -163,20 +163,20 @@ struct TeamEventsSection: View {
     private func row(_ event: EventEntity, now: Date) -> some View {
         HStack(spacing: 10) {
             AppIcon(AppIcons.triggerEvent, size: 16)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text(event.name)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .layoutPriority(1)
             Text(emitter(event))
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(RelativeTime.compact(wire: event.createdAt, now: now))
                 .font(.expSubheadline.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

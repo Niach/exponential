@@ -153,6 +153,9 @@ struct DeviceSettingsSheet: View {
     @State private var updateRequested = false
     /// EXP-909: the device removal this sheet is confirming.
     @State private var confirmingRemove = false
+    /// The confirm's line about other devices, asked before Remove is pressed
+    /// (nil = none, or not known).
+    @State private var removeSignsOut: String?
     /// EXP-1196: the readiness block's Sign in pill → the remote sign-in.
     @State private var loginTarget: AgentLoginTarget?
     /// EXP-1196: agents whose `agent_update` is on the wire.
@@ -298,6 +301,14 @@ struct DeviceSettingsSheet: View {
             guard device.isMine else { return }
             if let answer = try? await deps.devicesApi.privateModels(accountId: accountId) { privateModels = answer }
         }
+        .task(id: deviceId) {
+            removeSignsOut = nil
+            guard device.isMine else { return }
+            let devices = try? await deps.devicesApi.removeSignsOut(accountId: accountId, deviceId: deviceId)
+            // A late answer for another device is never shown.
+            guard !Task.isCancelled else { return }
+            removeSignsOut = devices
+        }
         // EXP-909: only a daemon server has an Update section to gate.
         .task {
             guard device.isServer, latestVersions == nil else { return }
@@ -331,7 +342,7 @@ struct DeviceSettingsSheet: View {
                 .allowsHitTesting(false)
                 .glassAlert(isPresented: $confirmingRemove) {
                     GlassAlert(
-                        prompt: Prompts.RemoveDevice.copy(name: deviceName(device)),
+                        prompt: Prompts.RemoveDevice.copy(name: deviceName(device), devices: removeSignsOut),
                         handlers: ["remove": { removeDevice() }]
                     )
                 }
@@ -625,7 +636,7 @@ struct DeviceSettingsSheet: View {
                 if section == .noTeams {
                     Text(DeviceSharing.Copy.noTeams)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 } else {
                     let optIn = MemberSpace.optInRow(checked: false, kind: device.kind, doctor: device.doctor)
                     let rows = DeviceSharing.rows(
@@ -657,11 +668,11 @@ struct DeviceSettingsSheet: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.id.label)
-                    .foregroundStyle(.white.opacity(row.disabled ? TextOpacity.tertiary : TextOpacity.primary))
+                    .foregroundStyle(.ink(row.disabled ? TextOpacity.tertiary : TextOpacity.primary))
                     .lineLimit(1)
                 Text(description)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             PropertySelectControl(
@@ -1032,7 +1043,7 @@ struct DeviceSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.version.map { "v\($0)" } ?? "Version unknown")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                     if outdated, let latest {
                         Text("Update available: v\(latest)")
                             .font(.expCaption)
@@ -1063,7 +1074,7 @@ struct DeviceSettingsSheet: View {
                 InlineSpinner(size: InlineSpinner.compact, color: InlineSpinner.systemColor)
                 Text("Updating…")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         } else if device.isOnline, outdated {
             GlassPill("Update", icon: AppIcons.uiUpdate, mode: .action {
@@ -1112,7 +1123,7 @@ struct DeviceSettingsSheet: View {
             HStack(spacing: 12) {
                 Text(DevicesList.DangerZone.text)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DestructiveButton(DevicesList.DangerZone.button) {
                     confirmingRemove = true

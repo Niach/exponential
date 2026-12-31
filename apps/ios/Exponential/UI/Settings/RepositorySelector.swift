@@ -111,7 +111,7 @@ struct BoardRepoField: View {
             // every client (lib/board-copy.ts, gated by board-copy.test.ts).
             Text("Sessions start from here.")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
         .task(id: teamId) { await load() }
         // The typed branch belongs to the repo it was typed for — a new
@@ -163,19 +163,19 @@ struct BoardRepoField: View {
             HStack(spacing: 10) {
                 Text("Default repository")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                 Spacer(minLength: 8)
                 Text(triggerLabel)
                     .font(selectedFullName == nil ? .expSubheadline : .expMono(.subheadline))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if selectedIsPrivate {
                     AppIcon(AppIcons.uiPrivate, size: 11)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -193,11 +193,11 @@ struct BoardRepoField: View {
         } label: {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiAdd, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: GlassPickerTokens.markWidth)
                 Text(connectLabel)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -259,7 +259,7 @@ struct BoardRepoField: View {
             ), horizontalPadding: 12, verticalPadding: 10) {
                 Text("Branch")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
             } trailing: {
                 EmptyView()
             }
@@ -345,15 +345,15 @@ private struct BranchPickerRow: View {
             HStack(spacing: 10) {
                 Text("Branch")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                 Spacer(minLength: 8)
                 Text(value)
                     .font(.expMono(.subheadline))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)

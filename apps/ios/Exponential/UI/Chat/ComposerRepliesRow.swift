@@ -27,7 +27,7 @@ struct ComposerRepliesRow: View {
                 }
                 Button(action: onDismiss) {
                     AppIcon(AppIcons.uiClose, size: 12)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }

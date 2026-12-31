@@ -70,7 +70,7 @@ public struct GlassMetaRow: View {
             HStack(spacing: 6) {
                 Text(label)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
 
                 Spacer(minLength: 8)
 
@@ -83,7 +83,7 @@ public struct GlassMetaRow: View {
 
                 Text(value)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
             }
             .padding(.horizontal, GlassMetaRowTokens.horizontalPadding)

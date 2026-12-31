@@ -60,14 +60,14 @@ struct SearchListTextField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.text = text
         field.font = .exp(.body)
-        field.textColor = .white
-        field.tintColor = .white
+        field.textColor = .ink
+        field.tintColor = .ink
         field.returnKeyType = .search
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.attributedPlaceholder = NSAttributedString(
             string: placeholder,
-            attributes: [.foregroundColor: UIColor.white.withAlphaComponent(TextOpacity.tertiary)]
+            attributes: [.foregroundColor: UIColor.ink(TextOpacity.tertiary)]
         )
         field.accessibilityIdentifier = identifier
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -248,13 +248,13 @@ public struct SearchListView<Value: Hashable & Sendable>: View {
             if let count = sections.count {
                 Text("\(count)")
                     .font(.expCaption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityIdentifier(SearchList.TestId.count)
             }
         } else if hasQuery, !loading {
             Text("\(visible.count)")
                 .font(.expCaption.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .accessibilityIdentifier(SearchList.TestId.count)
         }
     }
@@ -267,14 +267,14 @@ public struct SearchListView<Value: Hashable & Sendable>: View {
             if let leading { leading }
             HStack(spacing: 6) {
                 AppIcon(AppIcons.navSearch, size: 16)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 textField
                 if !query.isEmpty {
                     Button {
                         query = ""
                     } label: {
                         AppIcon(AppIcons.uiClear, size: 14)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
@@ -296,7 +296,7 @@ public struct SearchListView<Value: Hashable & Sendable>: View {
     private var bareInput: some View {
         HStack(spacing: 10) {
             AppIcon(AppIcons.navSearch, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             textField
             count
         }
@@ -397,6 +397,5 @@ public struct SearchListSheet<Value: Hashable & Sendable>: View {
             .presentationCornerRadius(GlassSheetTokens.cornerRadius)
             .presentationDragIndicator(.visible)
             .presentationContentInteraction(.scrolls)
-            .preferredColorScheme(.dark)
     }
 }

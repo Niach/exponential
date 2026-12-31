@@ -108,13 +108,13 @@ struct EditorAutocompleteMenu: View {
                         row(index) { onPickMention(member) } label: {
                             Text(member.name)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
                             if member.email != member.name {
                                 Text(member.email)
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                                     .lineLimit(1)
                             }
                         }
@@ -131,12 +131,12 @@ struct EditorAutocompleteMenu: View {
                             }
                             Text(candidate.identifier)
                                 .font(.expMono(.caption))
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Text(candidate.title)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 0)
@@ -144,7 +144,7 @@ struct EditorAutocompleteMenu: View {
                             if let hint = candidate.hint {
                                 Text(hint)
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                                     .lineLimit(1)
                             }
                         }
@@ -157,12 +157,12 @@ struct EditorAutocompleteMenu: View {
                                 .frame(width: 24)
                             Text(":\(record.shortcodes.first ?? record.label):")
                                 .font(.expMono(.caption))
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Text(record.label)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                         }
@@ -189,7 +189,7 @@ struct EditorAutocompleteMenu: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 index == selection
-                    ? Color.white.opacity(GlassMenuTokens.activeFillOpacity)
+                    ? Color.ink(GlassMenuTokens.activeFillOpacity)
                     : Color.clear,
                 in: RoundedRectangle(cornerRadius: GlassMenuTokens.activeFillRadius)
             )

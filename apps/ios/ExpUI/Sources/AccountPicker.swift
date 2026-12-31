@@ -56,7 +56,7 @@ public struct AccountLimitBars: View {
                 HStack(spacing: 6) {
                     Text(bar.label)
                         .font(.exp(size: 10))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                         .frame(width: 32, alignment: .leading)
                     AgentUsageTrack(
@@ -120,13 +120,13 @@ public struct AccountPickerTriggerLabel: View {
             if let option {
                 Text(option.email)
                     .font(style == .rowValue ? .expBody : .expCaption.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let badge = option.health.badgeLabel {
                     Text(badge)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -134,10 +134,10 @@ public struct AccountPickerTriggerLabel: View {
                 switch style {
                 case .capsule:
                     AppIcon(AppIcons.uiChevronDown, size: 10)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 case .rowValue:
                     AppIcon(AppIcons.uiChevronRight, size: 14)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         }
@@ -155,13 +155,13 @@ struct AccountOptionBody: View {
             HStack(spacing: 6) {
                 Text(option.email)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(GlassMenuTokens.textOpacity))
+                    .foregroundStyle(.ink(GlassMenuTokens.textOpacity))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let badge = option.health.badgeLabel {
                     Text(badge)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }

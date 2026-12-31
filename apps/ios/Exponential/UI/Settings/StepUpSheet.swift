@@ -224,7 +224,7 @@ struct StepUpSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(method.description(email: model.email))
                     .font(.expFootnote)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let field = method.field {
@@ -302,6 +302,6 @@ struct StepUpSheet: View {
     private func actionLink(_ label: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
             .font(.expFootnote)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
     }
 }

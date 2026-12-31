@@ -329,20 +329,20 @@ struct PageHeaderDetailTitle: View {
                 Group {
                     switch glyph {
                     case let .team(iconUrl):
-                        TeamAvatar(iconUrl: iconUrl, size: 24).foregroundStyle(.white)
+                        TeamAvatar(iconUrl: iconUrl, size: 24).foregroundStyle(.ink)
                     case .folder:
                         AppIcon(AppIcons.uiFolder, size: 20)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     case let .icon(name, color):
                         AppIcon(name, size: 20)
-                            .foregroundStyle(color.map { Color(hex: $0) ?? .gray } ?? .white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(color.map { Color(hex: $0) ?? .gray } ?? .ink(TextOpacity.secondary))
                     }
                 }
                 .frame(width: 24, height: 24)
             }
             Text(title.text)
                 .font(.exp(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
         }

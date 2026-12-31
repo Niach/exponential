@@ -113,10 +113,10 @@ struct IssueScreen: View {
         VStack(spacing: 12) {
             Text("This issue isn't available yet")
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text("It may still be syncing, or you may not have access to it.")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .multilineTextAlignment(.center)
             GlassPill("Try again", size: .md, mode: .action { vm.retryLoad() })
         }

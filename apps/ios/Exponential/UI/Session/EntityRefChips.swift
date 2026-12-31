@@ -248,7 +248,7 @@ struct EntityRefPreviewSheet: View {
         switch icon {
         case let .glyph(name, color):
             AppIcon(name, size: size)
-                .foregroundStyle(color ?? .white.opacity(TextOpacity.secondary))
+                .foregroundStyle(color ?? .ink(TextOpacity.secondary))
         case let .user(user, id):
             UserAvatar(user: user, id: id, size: size + 6)
         case let .initials(name, hueKey):
@@ -532,7 +532,7 @@ enum EntityRefResolver {
 
     private static func labelModel(_ ref: EntityRef, db: Database) throws -> EntityPreviewModel? {
         guard let label = try LabelEntity.fetchOne(db, key: ref.id) else { return nil }
-        let color = Color(hex: label.color) ?? .white.opacity(TextOpacity.secondary)
+        let color = Color(hex: label.color) ?? .ink(TextOpacity.secondary)
         let count = try IssueLabelEntity.filter(Column("label_id") == label.id).fetchCount(db)
         return EntityPreviewModel(
             icon: .dot(color),

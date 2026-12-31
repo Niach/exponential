@@ -21,7 +21,7 @@ struct ScopeSelectSpecimen: View {
     var body: some View {
         GlassComposer(isOpaque: true, isFlat: true) {
             Text("Start a chat")
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .frame(minHeight: GlassComposerTokens.toolHitSize)
         } strip: {
             EmptyView()

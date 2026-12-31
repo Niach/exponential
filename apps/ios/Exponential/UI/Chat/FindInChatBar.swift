@@ -175,7 +175,7 @@ struct FindInChatHeader: View {
                 if !find.report.counter.isEmpty {
                     Text(find.report.counter)
                         .font(.expSubheadline.monospacedDigit())
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                         .fixedSize()
                         .accessibilityIdentifier(FindInChat.TestIds.counter)

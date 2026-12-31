@@ -60,10 +60,10 @@ public struct IconPicker: View {
                 Group {
                     if selection.isEmpty {
                         AppIcon(AppIcons.uiIconPlaceholder, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     } else {
                         AppIcon(selection, size: AppIcon.Size.medium)
-                            .foregroundStyle(tint ?? .white)
+                            .foregroundStyle(tint ?? .ink)
                     }
                 }
                 .frame(width: 36, height: 36)

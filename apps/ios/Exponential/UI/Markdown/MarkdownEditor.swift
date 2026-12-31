@@ -745,7 +745,6 @@ struct BlockTextEditor: UIViewRepresentable {
         tv.textContainerInset = UIEdgeInsets(
             top: MarkdownStyle.textInsetY, left: 0, bottom: MarkdownStyle.textInsetY, right: 0
         )
-        tv.keyboardAppearance = .dark // app chrome is forced-dark
         tv.autocorrectionType = .default
         tv.autocapitalizationType = .sentences
         tv.typingAttributes = MarkdownStyle.baseAttributes
@@ -1554,12 +1553,12 @@ private struct BlockImageView: View {
                         Text("Tap to retry")
                             .font(.expCaption)
                     }
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.ink(0.6))
                 }
             }
         } else {
             placeholderTile {
-                InlineSpinner(size: InlineSpinner.regular, color: .white.opacity(0.4))
+                InlineSpinner(size: InlineSpinner.regular, color: .ink(0.4))
             }
         }
     }
@@ -1567,7 +1566,7 @@ private struct BlockImageView: View {
     @ViewBuilder
     private func placeholderTile<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(Color.white.opacity(0.06))
+            .fill(Color.ink(0.06))
             .overlay { content() }
     }
 

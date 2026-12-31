@@ -395,7 +395,7 @@ struct IssueDraftPageView: View {
                         HStack(spacing: 6) {
                             Text(draftInChatPrefix)
                                 .font(.expFootnote)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .fixedSize()
                             IssueChatChip(chat: chat) {}
                                 .allowsHitTesting(false)
@@ -561,7 +561,7 @@ private struct IssueDraftBoardChip: View {
                         .foregroundStyle(flashing ? DesignTokens.Palette.primaryForeground : (Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray))
                 } else {
                     AppIcon("square-kanban", size: GlassPillTokens.glyphSm)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
             .accessibilityIdentifier(ScopePicker.chipTestId)
@@ -585,7 +585,7 @@ private struct IssueDraftBoardChip: View {
             if let nextIdentifier {
                 Text(nextIdentifier)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .accessibilityIdentifier("issue-draft-next-identifier")
             }

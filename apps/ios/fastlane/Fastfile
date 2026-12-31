@@ -265,6 +265,9 @@ STYLEGUIDE_DEVICES = ["iPhone 17 Pro Max"].freeze
 # prefix stripped), so the suites read it as EXP_SHOTS. Navigation always runs;
 # only the capture is skipped, so a subset run is narrower, not faster.
 def apply_shot_subset(options)
+  # #EXP-2976: `SHOTS_APPEARANCE=light` captures the light look (default: dark).
+  look = ENV["SHOTS_APPEARANCE"].to_s.strip
+  ENV["TEST_RUNNER_EXP_APPEARANCE"] = look unless look.empty?
   ids = options[:shots].to_s.split(/[,\s]+/).reject(&:empty?)
   return if ids.empty?
   UI.message("EXP_SHOTS: capturing only #{ids.join(', ')}")

@@ -205,7 +205,7 @@ struct TabletShell: View {
                         ZStack {
                             AppBackground()
                             AppIcon(placeholder.placeholderIcon, size: 44)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                         }
                         .toolbar(.hidden, for: .navigationBar)
                     }
@@ -357,7 +357,7 @@ struct TabletSidebar: View {
         }
         if let assistant = lists.assistant {
             row(.agentChannel(assistant.agentId), title: assistant.name, badge: lists.assistantBadge) {
-                ExpLogoMark(size: 18, color: .white)
+                ExpLogoMark(size: 18, color: .ink)
             }
         }
     }
@@ -408,7 +408,7 @@ struct TabletSidebar: View {
         }
     }
 
-    private func glyph(_ icon: String, color: Color = .white) -> some View {
+    private func glyph(_ icon: String, color: Color = .ink) -> some View {
         AppIcon(icon, size: 18).foregroundStyle(color)
     }
 
@@ -467,7 +467,7 @@ struct TabletSidebar: View {
                 .frame(width: 20, height: 20)
             Text(title)
                 .font(.exp(size: 15, weight: bold ? .semibold : .regular))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             Spacer(minLength: 4)
             CountBadge(badge)
@@ -519,7 +519,7 @@ struct TabletSidebar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name)
                         .font(.exp(size: 14, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let email = account?.userEmail, email != name {
                         Text(email)

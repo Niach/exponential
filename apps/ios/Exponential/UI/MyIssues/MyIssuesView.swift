@@ -129,7 +129,7 @@ struct MyIssuesListContent: View {
             GlassSectionBand(group.status.name, count: group.rows.count) {
                 AppIcon(vm.collapsedStatuses.contains(group.id) ? AppIcons.uiChevronRight : AppIcons.uiChevronDown,
                         size: 11, weight: .medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(width: 12)
                 AppIcon(group.status.iconName, size: AppIcon.Size.small)
                     .foregroundStyle(group.status.color)
@@ -167,7 +167,7 @@ struct MyIssuesListContent: View {
                 // (EXP-250: a min width, longer ones grow).
                 Text(issue.identifier ?? "")
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: identifierMinWidth, alignment: .leading)
@@ -180,7 +180,7 @@ struct MyIssuesListContent: View {
 
                 issueTitleText(issue.title, viaApp: issue.viaAppId.flatMap { vm.appNames[$0] })
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
@@ -214,7 +214,7 @@ struct MyIssuesListContent: View {
                     }
 
                     AppIcon(AppIcons.uiChevronRight, size: 16)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
@@ -238,11 +238,11 @@ struct MyIssuesListContent: View {
 
     private func dueDateColor(_ dateString: String) -> Color {
         guard let date = AppDateFormatters.yyyyMMdd.date(from: dateString) else {
-            return .white.opacity(TextOpacity.tertiary)
+            return .ink(TextOpacity.tertiary)
         }
         // Due-today must win over overdue: the date parses to local midnight, which is already past.
         if Calendar.current.isDateInToday(date) { return DesignTokens.Semantic.orange }
         if date < Date() { return DesignTokens.Semantic.red }
-        return .white.opacity(TextOpacity.tertiary)
+        return .ink(TextOpacity.tertiary)
     }
 }

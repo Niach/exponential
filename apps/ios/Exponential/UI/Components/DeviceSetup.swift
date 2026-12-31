@@ -98,10 +98,10 @@ struct DeviceSetup: View {
                     // the muted line, centred, on no card.
                     VStack(spacing: 8) {
                         AppIcon(AppIcons.uiDeviceOffline, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                         Text(OnboardingCopy.devicesNone)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -217,17 +217,17 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiServer, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(GettingStartedCopy.serverTitle)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
             }
 
             Text(GettingStartedCopy.serverDescription)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -238,7 +238,7 @@ struct DeviceSetup: View {
             if codeApproved {
                 Text(DeviceSetupCopy.approved)
                     .font(.expCaption)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("device-code-approved")
             } else if commandCopied {
@@ -254,7 +254,7 @@ struct DeviceSetup: View {
         ZStack(alignment: .topTrailing) {
             Text(Self.breakAnywhere(ServerInstallCommand.displayed(origin: origin, token: installToken)))
                 .font(.expMono(.caption))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6)
@@ -265,7 +265,7 @@ struct DeviceSetup: View {
                 copyInstallCommand(origin: origin)
             } label: {
                 AppIcon(copyFlash ? AppIcons.uiCheck : AppIcons.uiCopy, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
@@ -281,7 +281,7 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(DeviceSetupCopy.codeLabel)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
@@ -335,17 +335,17 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(icon, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
             }
 
             Text(description)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -399,12 +399,12 @@ struct DeviceSetup: View {
                     DeviceIconDisplay.iconName(for: device),
                     size: AppIcon.Size.medium
                 )
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(deviceName(device))
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     statusLine(device)
                     // EXP-1196/1219: a machine reporting a doctor shows the
@@ -448,7 +448,7 @@ struct DeviceSetup: View {
                     Text("Online")
                     if !signedOut.isEmpty {
                         Text("· \(signedOut) not signed in")
-                            .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                            .foregroundStyle(.ink(TextOpacity.quaternary))
                             .lineLimit(1)
                     }
                 }
@@ -457,7 +457,7 @@ struct DeviceSetup: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 
     private func deviceName(_ device: SteerDevice) -> String {

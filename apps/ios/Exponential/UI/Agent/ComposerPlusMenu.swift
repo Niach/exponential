@@ -352,7 +352,7 @@ struct ComposerMenuRowIcon: View {
 
     var body: some View {
         AppIcon(ComposerPlusMenu.icon(concept), size: 18, weight: .medium)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .frame(width: 22)
     }
 }
@@ -420,18 +420,18 @@ struct ComposerMenuRowLabel: View {
             ComposerMenuRowIcon(concept: row.icon)
             Text(label)
                 .font(.expBody)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Spacer(minLength: 8)
             if let value, !value.isEmpty {
                 Text(value)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             if row.kind == .submenu {
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .padding(.horizontal, 12)
@@ -457,7 +457,7 @@ struct ComposerMenuPage<Content: View>: View {
                         .font(.expHeadline)
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, GlassSheetTokens.headerHPadding)
                 .padding(.top, GlassSheetTokens.headerTopPadding)
                 .padding(.bottom, GlassSheetTokens.headerBottomPadding)

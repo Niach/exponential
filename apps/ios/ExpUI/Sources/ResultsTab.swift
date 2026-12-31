@@ -92,7 +92,7 @@ struct ResultSection<Thumbnail: View, Surface: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(result.title)
                         .font(.expSubheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)

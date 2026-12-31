@@ -153,7 +153,7 @@ struct HeaderCircleFace: View {
     var body: some View {
         let size = CGFloat(HeaderActions.circle)
         let glyph = AppIcon(icon, size: CGFloat(HeaderActions.glyph), weight: .medium)
-            .foregroundStyle(.white.opacity(opacity))
+            .foregroundStyle(.ink(opacity))
             .frame(width: size, height: size)
             .contentShape(Circle())
         if #available(iOS 26.0, *) {
@@ -230,10 +230,10 @@ struct ChatHeaderTitle: View {
             ZStack {
                 Circle().fill(DesignTokens.Palette.muted)
                 if assistant {
-                    ExpLogoMark(size: CGFloat(Measures.discGlyph), color: .white)
+                    ExpLogoMark(size: CGFloat(Measures.discGlyph), color: .ink)
                 } else if let agentIcon {
                     AppIcon(agentIcon, size: CGFloat(Measures.discGlyph), weight: .medium)
-                        .foregroundStyle(Color(hex: agentColor) ?? .white)
+                        .foregroundStyle(Color(hex: agentColor) ?? .ink)
                 } else {
                     ChatLeadMark(lead: lead, cli: cli, size: CGFloat(Measures.discGlyph))
                 }
@@ -245,7 +245,7 @@ struct ChatHeaderTitle: View {
                     HStack(spacing: CGFloat(Chats.Shell.markGap)) {
                         Text(title)
                             .font(.exp(size: CGFloat(Measures.title), weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .accessibilityAddTraits(.isHeader)
@@ -371,8 +371,8 @@ struct ChatHeaderSubtitle: View {
     private var color: Color {
         switch tone {
         case .needsYou: DesignTokens.Semantic.yellow
-        case .working: .white
-        case .muted: .white.opacity(TextOpacity.secondary)
+        case .working: .ink
+        case .muted: .ink(TextOpacity.secondary)
         }
     }
 }

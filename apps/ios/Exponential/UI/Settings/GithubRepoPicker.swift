@@ -89,10 +89,10 @@ struct GithubRepoPicker: View {
     @ViewBuilder private var content: some View {
         if loading && result == nil {
             HStack(spacing: 10) {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
                 Text(GithubCopy.pickerLoading)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Spacer(minLength: 0)
             }
             .githubBox()
@@ -125,7 +125,7 @@ struct GithubRepoPicker: View {
                 .font(.expSubheadline)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        .foregroundStyle(.ink(TextOpacity.secondary))
         .githubBox(dashed: true)
     }
 
@@ -187,7 +187,7 @@ struct GithubRepoPicker: View {
             } else if suspended.isEmpty {
                 Text(GithubCopy.nonePushable)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(maxWidth: .infinity)
                     .githubBox()
             }
@@ -224,7 +224,7 @@ struct GithubRepoPicker: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(GithubCopy.addForbidden)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 GlassPill(GithubCopy.reconnectGithub, icon: AppIcons.uiRefresh, mode: .action { connect(data) }, enabled: !connectBusy)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,7 +244,7 @@ struct GithubRepoPicker: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(GithubCopy.footerExplain)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             if !manageLinks.isEmpty {
                 FlowLayout(spacing: 0) {
                     ForEach(Array(manageLinks.enumerated()), id: \.offset) { index, link in
@@ -254,11 +254,11 @@ struct GithubRepoPicker: View {
                                     Text(link.label)
                                     AppIcon(AppIcons.uiExternalLink, size: 11)
                                 }
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                             }
                             if index < manageLinks.count - 1 {
                                 Text(", ")
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                             }
                         }
                         .font(.expCaption)
@@ -268,7 +268,7 @@ struct GithubRepoPicker: View {
             if data.hasMore {
                 Text(GithubCopy.capNote)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
             FlowLayout(spacing: 8) {
                 GlassPill(
@@ -310,7 +310,7 @@ struct GithubRepoPicker: View {
                     enabled: RepoFullName.isValid(lookupName.trimmingCharacters(in: .whitespaces)) && !lookupBusy && adding == nil
                 ) {
                     if lookupBusy {
-                        InlineSpinner(size: InlineSpinner.compact, color: .white)
+                        InlineSpinner(size: InlineSpinner.compact, color: .ink)
                     }
                 }
             }

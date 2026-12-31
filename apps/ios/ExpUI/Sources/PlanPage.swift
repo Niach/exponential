@@ -151,7 +151,7 @@ public struct PlanPictureCarousel<Slide: View>: View {
             HStack(spacing: 5) {
                 ForEach(0..<count, id: \.self) { index in
                     Circle()
-                        .fill(index == (page ?? 0) ? Color.white : Color.white.opacity(0.3))
+                        .fill(index == (page ?? 0) ? Color.ink : Color.ink(0.3))
                         .frame(width: 5, height: 5)
                 }
             }
@@ -185,7 +185,7 @@ public struct PlanOutlineList: View {
             Text(PlanPage.Copy.outline.uppercased())
                 .font(.expCaption2.weight(.medium))
                 .tracking(0.6)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
             ForEach(sections) { section in
@@ -195,10 +195,10 @@ public struct PlanOutlineList: View {
                         Text(section.title)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .foregroundStyle(.white.opacity(on ? 1 : TextOpacity.secondary))
+                            .foregroundStyle(.ink(on ? 1 : TextOpacity.secondary))
                         if section.pictures > 0 {
                             Text(" · \(section.pictures)")
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .fixedSize()
                         }
                         Spacer(minLength: 0)
@@ -210,7 +210,7 @@ public struct PlanOutlineList: View {
                     .overlay(alignment: .leading) {
                         if on {
                             Rectangle()
-                                .fill(Color.white)
+                                .fill(Color.ink)
                                 .frame(width: CGFloat(PlanPage.Layout.outlineActiveBar))
                                 .padding(.vertical, 6)
                         }
@@ -228,9 +228,9 @@ public struct PlanOutlineList: View {
                 // Scrolls nothing: the panel already shows them.
                 HStack(spacing: 0) {
                     Text(PlanPage.Copy.questions)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(" · \(questions)")
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     Spacer(minLength: 0)
                 }
                 .font(.expSubheadline)

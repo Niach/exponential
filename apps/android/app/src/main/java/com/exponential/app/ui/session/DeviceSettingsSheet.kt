@@ -238,6 +238,11 @@ private fun DeviceSettingsSheetBody(
     // "Remove device" waiting on its confirm. The sheet needs no dismiss of
     // its own afterwards: the caller re-resolves the live row, which is gone.
     var confirmRemove by remember { mutableStateOf(false) }
+    // The confirm's line about other devices, asked before Remove is pressed.
+    var removeSignsOut by remember(device.deviceId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(device.deviceId, device.isMine) {
+        if (device.isMine) removeSignsOut = agentsViewModel.removeSignsOut(device.deviceId)
+    }
     // The readiness block's `sign_in`: the ONE remote sign-in sheet.
     var loginTarget by remember { mutableStateOf<AgentLoginTarget?>(null) }
     // #EXP-2369: the cloud limit Alert's `Use own account` — the Devices
@@ -753,7 +758,7 @@ private fun DeviceSettingsSheetBody(
     // machine that is still running the daemon reads its return as a bug.
     if (confirmRemove) {
         PromptAlert(
-            prompt = Prompts.RemoveDevice.prompt(device.deviceLabel.ifBlank { device.deviceId }),
+            prompt = Prompts.RemoveDevice.prompt(device.deviceLabel.ifBlank { device.deviceId }, removeSignsOut),
             onDismiss = { confirmRemove = false },
             handlers = mapOf(
                 "remove" to {

@@ -203,13 +203,13 @@ struct TeamRepositoriesSection: View {
                     HStack(spacing: 8) {
                         if repo.isEcode {
                             AppIcon(AppIcons.settingsRepositories, size: AppIcon.Size.small)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                         } else {
                             githubGlyph
                         }
                         Text(repo.fullName)
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
@@ -264,7 +264,7 @@ struct TeamRepositoriesSection: View {
                 if inUse {
                     Text("Used by")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     ForEach(repo.boards) { ref in
                         // EXP-862: the board's OWN icon, tinted with its colour
                         // (×4). A board the synced set has not caught up with
@@ -283,13 +283,13 @@ struct TeamRepositoriesSection: View {
                 } else {
                     Text("Not used by any board")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 // Who shared the repo with the team (EXP-557, web parity).
                 if let sharer = repo.sharedBy {
                     Text("· Shared by \(sharerLabel(sharer))")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
             .padding(.leading, 24)
@@ -326,7 +326,7 @@ struct TeamRepositoriesSection: View {
                 githubGlyph
                 Text(GithubCopy.statusFailed)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Spacer()
                 GlassPill(GithubCopy.retry, icon: AppIcons.uiRefresh, mode: .action {
                     Task { await reload(retried: true) }
@@ -340,7 +340,7 @@ struct TeamRepositoriesSection: View {
 
     private var githubGlyph: some View {
         AppIcon(AppIcons.uiGithub, size: AppIcon.Size.small)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
     }
 
     private func githubLine(_ text: String) -> some View {
@@ -348,7 +348,7 @@ struct TeamRepositoriesSection: View {
             githubGlyph
             Text(text)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
@@ -360,7 +360,7 @@ struct TeamRepositoriesSection: View {
             githubGlyph
             Text(GithubCopy.notLinked)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer(minLength: 8)
             GlassPill(
                 GithubCopy.connectGithub,
@@ -382,7 +382,7 @@ struct TeamRepositoriesSection: View {
                 .foregroundStyle(DesignTokens.Semantic.yellow)
             Text(GithubCopy.reconnectNeeded)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer(minLength: 8)
             GlassPill(
                 GithubCopy.reconnect,
@@ -410,7 +410,7 @@ struct TeamRepositoriesSection: View {
                     .frame(width: 8, height: 8)
                 Text(status.login.map { GithubCopy.connectedAs($0) } ?? GithubCopy.connected)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
@@ -429,7 +429,7 @@ struct TeamRepositoriesSection: View {
                     HStack(alignment: .top, spacing: 8) {
                         Text(GithubCopy.notInstalled)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         Spacer(minLength: 8)
                         if status.installUrl != nil {
                             GlassPill(GithubCopy.installApp, icon: AppIcons.uiAdd, mode: .action {
@@ -441,7 +441,7 @@ struct TeamRepositoriesSection: View {
                 } else {
                     Text(GithubCopy.accountsHeader)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .settingsChrome()
                     ForEach(status.installations) { installation in
                         accountRow(installation)
@@ -449,7 +449,7 @@ struct TeamRepositoriesSection: View {
                     }
                     Text(GithubCopy.installationCaption)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .settingsChrome()
                     if status.installUrl != nil {
                         GlassPill(GithubCopy.installAnother, icon: AppIcons.uiAdd, mode: .action {
@@ -470,7 +470,7 @@ struct TeamRepositoriesSection: View {
             AppIcons.uiClose,
             accessibilityLabel: GithubCopy.disconnect,
             glyphSize: AppIcon.Size.small,
-            tint: .white.opacity(TextOpacity.tertiary)
+            tint: .ink(TextOpacity.tertiary)
         ) {
             disconnectConfirm = true
         }
@@ -509,10 +509,10 @@ struct TeamRepositoriesSection: View {
                 installation.accountType == "Organization" ? AppIcons.uiOrganization : AppIcons.uiAvatarPlaceholder,
                 size: AppIcon.Size.small
             )
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             Text(installationLabel(installation))
                 .font(.expSubheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
@@ -523,7 +523,7 @@ struct TeamRepositoriesSection: View {
                             .font(.expCaption.weight(.medium))
                         AppIcon(AppIcons.uiExternalLink, size: 11)
                     }
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 .accessibilityLabel(GithubCopy.configureTitle(installationLabel(installation)))
             }

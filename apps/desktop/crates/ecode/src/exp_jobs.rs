@@ -165,7 +165,7 @@ pub fn run_job(git: &ExpGit, cache: &Path, args: &Value) -> Result<Value> {
         "compose" => compose(git, cache, args),
         "backup" => backup(git, cache, &repo, &refs),
         "restore" => restore(git, arg(args, "bundle")?),
-        "repack" => repack(git, cache),
+        "repack" => repack(git),
         "mirror" => mirror(&repo, &refs, args),
         "push_train" => push_train(&repo, &refs, args),
         "import" => import(git, cache, &refs, args),
@@ -291,43 +291,107 @@ pub fn repack_set(bytes: &[u64]) -> Vec<usize> {
     set
 }
 
+/// The smaller roll when [`repack_set`]'s does not fit into one upload: only
+/// the smallest packs, up to the first one at least twice their sum.
+fn repack_small_set(bytes: &[u64]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..bytes.len()).collect();
+    order.sort_by_key(|&i| bytes[i]);
+    let mut sum = 0u64;
+    let mut taken = 0;
+    for &i in &order {
+        if taken > 0 && bytes[i] >= sum.saturating_mul(2) {
+            break;
+        }
+        sum = sum.saturating_add(bytes[i]);
+        taken += 1;
+    }
+    if taken < 2 {
+        return Vec::new();
+    }
+    let mut set = order[..taken].to_vec();
+    set.sort_unstable();
+    set
+}
+
+/// The rolls to try, in order, while the pack of the one before was too big
+/// to upload: [`repack_set`], [`repack_small_set`], and the smallest packs
+/// that fit into one upload even with nothing in common, so a repository
+/// with something to roll always gets fewer packs. One that reads more than
+/// four uploads' worth is left out (a job has minutes, not hours).
+fn repack_rolls(bytes: &[u64], max_upload: u64) -> Vec<Vec<usize>> {
+    let sum = |set: &[usize]| set.iter().fold(0u64, |sum, &i| sum.saturating_add(bytes[i]));
+    let full = repack_set(bytes);
+    if full.is_empty() {
+        return Vec::new();
+    }
+    let mut order: Vec<usize> = (0..bytes.len()).collect();
+    order.sort_by_key(|&i| bytes[i]);
+    while sum(&order) > max_upload {
+        order.pop();
+    }
+    order.sort_unstable();
+    let mut rolls: Vec<Vec<usize>> = Vec::new();
+    for roll in [full, repack_small_set(bytes), order] {
+        if roll.len() >= 2 && sum(&roll) <= max_upload.saturating_mul(4) && !rolls.contains(&roll) {
+            rolls.push(roll);
+        }
+    }
+    rolls
+}
+
 /// Live packs become one (every object kept, reachable or not: a squash
 /// commit uploaded a moment before its ref moves must survive); which ones:
-/// [`repack_set`].
-fn repack(git: &ExpGit, cache: &Path) -> Result<Value> {
-    let live = git.packs(0)?;
-    let sizes: Vec<u64> = live.iter().map(|p| p.bytes).collect();
-    let packs: Vec<_> = repack_set(&sizes).into_iter().map(|i| live[i].clone()).collect();
-    if packs.len() < 2 {
-        return Ok(json!({ "skipped": "nothing to repack" }));
-    }
-    let fresh = scratch("repack.git");
-    let list = scratch("repack.objects");
-    let pack = scratch("repack.pack");
-    let result = (|| {
-        LocalRepo::init_bare(&fresh)?;
-        for remote in &packs {
-            let file = scratch("repack-in.pack");
-            git.download(&remote.url, &file)?;
-            let indexed = git_at(&fresh).args(["index-pack", "--stdin"]).run_files(Some(&file), None);
-            let _ = std::fs::remove_file(&file);
-            indexed?;
+/// [`repack_set`]. A roll whose pack is too big to upload falls back to a
+/// smaller one: refused, it would leave every pack where it was and be
+/// queued again by the next push.
+fn repack(git: &ExpGit) -> Result<Value> {
+    repack_within(git, crate::exp_git::MAX_UPLOAD_BYTES)
+}
+
+/// [`repack`] with the upload limit as an argument (the tests').
+#[doc(hidden)]
+pub fn repack_within(git: &ExpGit, max_upload: u64) -> Result<Value> {
+    let mut too_big = false;
+    for attempt in 0.. {
+        // Asked again each time: the download links last minutes.
+        let live = git.packs(0)?;
+        let sizes: Vec<u64> = live.iter().map(|p| p.bytes).collect();
+        let Some(roll) = repack_rolls(&sizes, max_upload).into_iter().nth(attempt) else { break };
+        let packs: Vec<_> = roll.into_iter().map(|i| live[i].clone()).collect();
+        let fresh = scratch("repack.git");
+        let list = scratch("repack.objects");
+        let pack = scratch("repack.pack");
+        let result = (|| -> Result<Option<Value>> {
+            LocalRepo::init_bare(&fresh)?;
+            for remote in &packs {
+                let file = scratch("repack-in.pack");
+                let downloaded = git.download(&remote.url, &file);
+                let indexed = downloaded.and_then(|()| git_at(&fresh).args(["index-pack", "--stdin"]).run_files(Some(&file), None));
+                let _ = std::fs::remove_file(&file);
+                indexed?;
+            }
+            git_at(&fresh)
+                .args(["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"])
+                .run_files(None, Some(&list))?;
+            git_at(&fresh).args(["pack-objects", "--stdout", "--quiet"]).run_files(Some(&list), Some(&pack))?;
+            if std::fs::metadata(&pack).map_err(|e| Error::git("read pack", e))?.len() > max_upload {
+                return Ok(None);
+            }
+            let key = git.upload("pack", &pack)?;
+            let replaces: Vec<String> = packs.iter().map(|p| p.id.clone()).collect();
+            git.record_repack(&key, &replaces)?;
+            Ok(Some(json!({ "key": key, "replaced": replaces.len() })))
+        })();
+        for path in [&list, &pack] {
+            let _ = std::fs::remove_file(path);
         }
-        git_at(&fresh)
-            .args(["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"])
-            .run_files(None, Some(&list))?;
-        git_at(&fresh).args(["pack-objects", "--stdout", "--quiet"]).run_files(Some(&list), Some(&pack))?;
-        let key = git.upload("pack", &pack)?;
-        let replaces: Vec<String> = packs.iter().map(|p| p.id.clone()).collect();
-        git.record_repack(&key, &replaces)?;
-        Ok(json!({ "key": key, "replaced": replaces.len() }))
-    })();
-    for path in [&list, &pack] {
-        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&fresh);
+        match result? {
+            Some(done) => return Ok(done),
+            None => too_big = true,
+        }
     }
-    let _ = std::fs::remove_dir_all(&fresh);
-    let _ = cache;
-    result
+    Ok(json!({ "skipped": if too_big { "too big for one upload" } else { "nothing to repack" } }))
 }
 
 /// Every branch and tag to the mirror, forced and pruned: the mirror equals
@@ -517,7 +581,7 @@ pub fn job_answer(outcome: Result<Value>) -> (bool, String) {
 
 #[cfg(test)]
 mod repack_tests {
-    use super::repack_set;
+    use super::{repack_rolls, repack_set};
 
     /// #EXP-2836: 47 pushes on an 800 MB base roll up without the base; the
     /// base is rewritten only once the rest reaches half of it.
@@ -546,6 +610,25 @@ mod repack_tests {
         assert_eq!(repack_set(&[390, 5, 390, 390, 5]), vec![0, 1, 2, 3, 4]);
         assert_eq!(repack_set(&[5000, 5, 390, 390, 5]), vec![1, 2, 3, 4], "the base stays");
         assert!(repack_set(&[]).is_empty());
+    }
+
+    /// Smaller rolls stand behind the full one; none reads more than four
+    /// uploads' worth, and the last one always fits.
+    #[test]
+    fn a_repack_has_smaller_rolls_to_fall_back_to() {
+        assert_eq!(repack_rolls(&[390, 5, 390, 390, 5], 2000), vec![vec![0, 1, 2, 3, 4], vec![1, 4]]);
+        assert_eq!(repack_rolls(&[390, 5, 390, 390, 5], 295), vec![vec![0, 1, 2, 3, 4], vec![1, 4]]);
+        assert_eq!(repack_rolls(&[390, 5, 390, 390, 5], 294), vec![vec![1, 4]]);
+        assert_eq!(repack_rolls(&[390, 5, 390, 390, 5], 400), vec![vec![0, 1, 2, 3, 4], vec![1, 4], vec![0, 1, 4]]);
+        assert_eq!(repack_rolls(&[1, 1, 1], 2000), vec![vec![0, 1, 2]], "the same roll is tried once");
+        // Many packs with nothing in common still become fewer.
+        let mut row = vec![1];
+        row.extend([100; 47]);
+        assert_eq!(repack_rolls(&row, 2000).iter().map(Vec::len).collect::<Vec<_>>(), vec![48, 20]);
+        assert_eq!(repack_rolls(&[200; 48], 2000).iter().map(Vec::len).collect::<Vec<_>>(), vec![10]);
+        assert!(repack_rolls(&[5], 2000).is_empty());
+        assert!(repack_rolls(&[1000, 1], 2000).is_empty(), "nothing to roll stays that way");
+        assert!(repack_rolls(&[], 2000).is_empty());
     }
 }
 

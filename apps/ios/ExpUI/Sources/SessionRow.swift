@@ -78,13 +78,13 @@ public struct SessionRow<Lead: View>: View {
                     if let identifier, !identifier.isEmpty {
                         Text(identifier)
                             .font(.expMono(.caption))
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .fixedSize()
                     }
                     Text(title)
                         .font(unread ? .expSubheadline.weight(.semibold) : .expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -99,12 +99,12 @@ public struct SessionRow<Lead: View>: View {
                         .font(.expCaption)
                         .lineLimit(1)
                 }
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize()
             }
             if let deviceIcon {
                 AppIcon(deviceIcon, size: 13)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityLabel(deviceName ?? "")
                     .accessibilityIdentifier("session-row-device")
             }

@@ -97,13 +97,13 @@ struct ChannelMessageRow<Lead: View, Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name)
                         .font(.expSubheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if !time.isEmpty {
                         Text(time)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .fixedSize()
                     }
                 }
@@ -164,7 +164,7 @@ struct SupersededPlanCard: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -521,7 +521,7 @@ struct PlanConversationRow: View {
                         .foregroundStyle(glyphTint)
                     Text(PlanPage.planRowLabel(card.plan))
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(status)
@@ -605,7 +605,7 @@ private struct ElicitationGhostButton: View {
         Button(action: action) {
             Text(label)
                 .font(.expCaption.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, GlassPillTokens.horizontalPaddingSm)

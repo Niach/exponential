@@ -28,6 +28,7 @@ struct SheetBackdropInstaller: UIViewControllerRepresentable {
 
     final class InstallerController: UIViewController {
         private weak var backdrop: BackdropView?
+        private let ground = UUID()
 
         override func loadView() {
             let view = UIView()
@@ -48,9 +49,15 @@ struct SheetBackdropInstaller: UIViewControllerRepresentable {
             backdrop?.alpha = 1
         }
 
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            AppearanceStore.shared.darkGround(ground, shown: false)
+        }
+
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             guard let backdrop, sheet()?.isBeingDismissed == true else { return }
+            AppearanceStore.shared.darkGround(ground, shown: false)
             fade(backdrop, to: 0, restoringOnCancel: 1)
         }
 
@@ -62,13 +69,14 @@ struct SheetBackdropInstaller: UIViewControllerRepresentable {
         }
 
         private func install() {
-            guard backdrop?.superview == nil,
-                  let sheet = sheet(),
+            guard let sheet = sheet(),
                   // A sheet (SwiftUI's is a `_UIFormSheetPresentationController`,
                   // no UISheetPresentationController), never a full-screen cover.
                   ![.fullScreen, .overFullScreen].contains(sheet.modalPresentationStyle),
                   let container = sheet.presentationController?.containerView
             else { return }
+            AppearanceStore.shared.darkGround(ground, shown: true)
+            guard backdrop?.superview == nil else { return }
             if let existing = container.subviews.compactMap({ $0 as? BackdropView }).first {
                 backdrop = existing
                 return
@@ -101,12 +109,23 @@ struct SheetBackdropInstaller: UIViewControllerRepresentable {
         }
     }
 
-    /// The blur + web's black over it.
+    /// The blur + web's black over it. The blur wears the look: a dark one
+    /// over a light page came out nearly black.
     final class BackdropView: UIView {
+        private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            follow()
+        }
+
+        private func follow() {
+            blur.effect = UIBlurEffect(style: traitCollection.userInterfaceStyle == .light ? .light : .dark)
+        }
+
         init(scrim: CGFloat) {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
             blur.frame = bounds
             blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(blur)
@@ -114,6 +133,7 @@ struct SheetBackdropInstaller: UIViewControllerRepresentable {
             black.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             black.backgroundColor = UIColor.black.withAlphaComponent(scrim)
             addSubview(black)
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: BackdropView, _) in view.follow() }
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -81,7 +81,7 @@ struct TeamBoardsSection: View {
                                 Button { onOpen(board) } label: {
                                     Text(board.name)
                                         .font(.expSubheadline)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.ink)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .contentShape(Rectangle())
@@ -276,14 +276,14 @@ private struct PutAwayRow<Pills: View>: View {
             }
             Text(text)
                 .font(.expSubheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
             // Web's put-away row: the caption and the pills keep their
             // natural width (`shrink-0`); only the name truncates.
             Text(caption)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 8) { pills() }
@@ -450,7 +450,7 @@ private struct BoardRepoLine: View {
                     )
                 )
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
             }
         }
@@ -504,7 +504,7 @@ private struct ChangeRepositorySheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(board.name)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
 
                 BoardRepoField(
                     accountId: accountId,

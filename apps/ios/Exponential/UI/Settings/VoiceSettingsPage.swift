@@ -380,7 +380,7 @@ struct VoiceSettingsBlock: View {
                 VStack(spacing: 12) {
                     Text(FeedbackStates.Errors.title(verb: "load", thing: "the voice settings"))
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                         Task { await model.load() }
                     })
@@ -418,7 +418,7 @@ struct VoiceSettingsBlock: View {
                 // S-3: read-only; the voice device's IDE records the key.
                 HStack(spacing: 8) {
                     Text(Voice.Copy.pushToTalk)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 8)
@@ -625,7 +625,7 @@ struct VoiceSettingsBlock: View {
     private func textRow(_ input: VoiceTextInput) -> some View {
         HStack(spacing: 8) {
             Text(input.title)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             GlassTextField(
                 placeholder(input),

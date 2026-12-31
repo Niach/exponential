@@ -21,8 +21,8 @@ public struct EmptyState<Actions: View>: View {
 
     public var body: some View {
         content.primitiveTokens(PrimitiveTokens(
-            foreground: .white,
-            mutedForeground: .white.opacity(TextOpacity.secondary),
+            foreground: .ink,
+            mutedForeground: .ink(TextOpacity.secondary),
             muted: GlassTokens.fillActive
         ))
     }

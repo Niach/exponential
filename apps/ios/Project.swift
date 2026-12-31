@@ -218,6 +218,8 @@ let shareExtensionSources: SourceFilesList = [
     // AccountStore compares instance URLs through `WebLinks.normalizedBase`, so
     // "same server" has exactly one normalization rule across the codebase.
     "ExpCore/Sources/Domain/WebLinks.swift",
+    // #EXP-2976: Light, Dark or System, the app's own choice.
+    "ExpCore/Sources/Domain/Appearance.swift",
     // VAPP-218: WebLinks classifies app-screen links through AppLink (Foundation-only).
     "ExpCore/Sources/Domain/AppLink.swift",
     "ExpCore/Sources/Auth/KeychainStore.swift",
@@ -276,9 +278,11 @@ let shareExtensionSources: SourceFilesList = [
     // no ExpUI, these compile under `SHARE_EXTENSION` (no `import ExpCore`).
     "ExpUI/Sources/AppIcon.swift",
     "ExpUI/Sources/AppIcons.generated.swift",
+    "ExpUI/Sources/AppearanceStore.swift",
     "ExpUI/Sources/ColorHex.swift",
     "ExpUI/Sources/DesignTokens.generated.swift",
     "ExpUI/Sources/GlassTokens.swift",
+    "ExpUI/Sources/Ink.swift",
     "ExpUI/Sources/Motion.swift",
     // #EXP-2215: Inter (the SDK's bundled faces, ExponentialUIPrimitives).
     "ExpUI/Sources/ExpFont.swift",
@@ -371,6 +375,7 @@ let liveActivitySources: SourceFilesList = [
     "ExpCore/Sources/Domain/HomeWidgets.swift",
     // #VAPP-358: an app's widget reads and writes as the signed-in account.
     "ExpCore/Sources/Domain/AppWidgets.swift",
+    "ExpCore/Sources/Domain/Appearance.swift",
     "ExpCore/Sources/Auth/KeychainStore.swift",
     "ExpCore/Sources/Auth/ServerAccount.swift",
     "ExpCore/Sources/AppConstants.swift",
@@ -379,6 +384,7 @@ let liveActivitySources: SourceFilesList = [
     "ExpUI/Sources/ColorHex.swift",
     "ExpUI/Sources/DesignTokens.generated.swift",
     "ExpUI/Sources/GlassTokens.swift",
+    "ExpUI/Sources/Ink.swift",
     // DesignTokens' motion curves.
     "ExpUI/Sources/Motion.swift",
 ]
@@ -393,7 +399,9 @@ let liveActivityConditions = "$(inherited) LIVE_ACTIVITY_EXTENSION" + (hasEnetPu
 let sharedInfoPlist: [String: Plist.Value] = [
     "CFBundleShortVersionString": .string(appMarketingVersion),
     "CFBundleVersion": .string(appBuildVersion),
-    "UILaunchScreen": .dictionary([:]),
+    // #EXP-2976: the app's ground in iOS' own look; a launch screen cannot
+    // read the app's choice.
+    "UILaunchScreen": .dictionary(["UIColorName": .string("LaunchBackground")]),
     // EXP-1635: the direct-share donations.
     "NSUserActivityTypes": .array([.string("INSendMessageIntent")]),
     // #EXP-1638 (app-shortcuts.json): the app icon's long-press menu, the

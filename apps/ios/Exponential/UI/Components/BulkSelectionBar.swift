@@ -21,7 +21,7 @@ struct BulkSelectionBar<Actions: View>: View {
         HStack(spacing: 0) {
             Button(action: onClose) {
                 AppIcon(AppIcons.uiClose, size: 15, weight: .semibold)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
@@ -30,7 +30,7 @@ struct BulkSelectionBar<Actions: View>: View {
 
             Text(count)
                 .font(.expSubheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .padding(.trailing, 2)
 
@@ -101,7 +101,7 @@ struct ChatSelectionBar: View {
                     icon: AppIcons.conceptOrName(item.action.icon) ?? item.action.icon,
                     color: item.action.destructive
                         ? DesignTokens.Palette.destructive
-                        : .white.opacity(TextOpacity.secondary),
+                        : .ink(TextOpacity.secondary),
                     accessibility: item.action.label
                 ) { onAction(item) }
                 .padding(.leading, item.action.destructive ? 4 : 0)

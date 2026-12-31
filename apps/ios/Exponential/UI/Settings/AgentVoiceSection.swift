@@ -242,11 +242,11 @@ struct AgentVoiceSection: View {
             .accessibilityValue(resolved.clipLabel)
             .accessibilityIdentifier("agent-voice-clip")
             if clipBusy {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             } else if canEdit, voice.clipId?.isEmpty == false {
                 Button(action: removeClip) {
                     AppIcon(AppIcons.uiDelete, size: 16)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -363,7 +363,7 @@ struct AgentVoiceSection: View {
     private func inputRow(_ input: Input) -> some View {
         HStack(spacing: 8) {
             Text(title(input))
-                .foregroundStyle(.white.opacity(canEdit ? TextOpacity.primary : TextOpacity.quaternary))
+                .foregroundStyle(.ink(canEdit ? TextOpacity.primary : TextOpacity.quaternary))
             Spacer(minLength: 8)
             GlassTextField(
                 placeholder(input),
@@ -371,7 +371,7 @@ struct AgentVoiceSection: View {
                 bordered: false,
                 accessibilityIdentifier: input == .transcript ? "agent-voice-transcript" : "agent-voice-wake-phrase",
                 // The value colour of every trailing field (web `text-foreground/70`).
-                foreground: .white.opacity(canEdit ? TextOpacity.secondary : TextOpacity.quaternary)
+                foreground: .ink(canEdit ? TextOpacity.secondary : TextOpacity.quaternary)
             )
             .multilineTextAlignment(.trailing)
             .autocorrectionDisabled()

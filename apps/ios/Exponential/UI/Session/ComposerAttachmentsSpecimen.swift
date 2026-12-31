@@ -70,7 +70,6 @@ struct ComposerAttachmentsSpecimen: View {
                     .padding(.bottom, 16)
                 }
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-cards-screen")
     }

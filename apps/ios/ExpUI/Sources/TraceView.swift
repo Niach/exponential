@@ -55,10 +55,12 @@ public enum TraceIcons {
 /// forever. Reduce motion = the plain text.
 struct TraceShimmer: ViewModifier {
     let active: Bool
-    /// The text colour as a neutral grey level (sRGB 0…1) — every Trace
-    /// title colour is a neutral, which keeps the OKLCH highlight math exact.
-    let baseWhite: Double
+    /// The text colour as a neutral grey level (sRGB 0…1) per look — every
+    /// Trace title colour is a neutral, which keeps the OKLCH highlight math exact.
+    let base: TraceGrey
 
+    @Environment(\.colorScheme) private var scheme
+    private var baseWhite: Double { scheme == .light ? base.light : base.dark }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias Tokens = DesignTokens.Motion.Shimmer
@@ -112,8 +114,11 @@ struct TraceShimmer: ViewModifier {
         let base = Color(white: baseWhite)
         let lBase = Self.lightness(baseWhite)
         let lHigh = max(Tokens.highlightLightnessMin, lBase + Tokens.highlightLightnessBoost)
-        let highlight = Color(white: Self.white(lHigh))
-        let mix = Color(white: Self.white((min(1, lHigh) + lBase) / 2))
+        // `textShimmer`'s two branches (packages/exponential-ui): dark lifts
+        // the lightness, light thins the ink to a fifth.
+        let light = scheme == .light
+        let highlight = light ? base.opacity(0.2) : Color(white: Self.white(lHigh))
+        let mix = light ? base.opacity(0.6) : Color(white: Self.white((min(1, lHigh) + lBase) / 2))
         let s = spread / length
         return LinearGradient(
             stops: [
@@ -187,9 +192,16 @@ public extension EnvironmentValues {
     }
 }
 
-/// The muted-foreground grey every Trace line paints in (`#a1a1a1`).
-private let traceMutedWhite = 0.6314
-private let traceForegroundWhite = 0.9804
+/// A neutral palette colour as its grey level in the two looks.
+struct TraceGrey {
+    let dark: Double
+    let light: Double
+
+    /// `palette.mutedForeground`, what every Trace line paints in.
+    static let muted = TraceGrey(dark: 0.6314, light: 0.3882)
+    /// `palette.foreground`.
+    static let foreground = TraceGrey(dark: 0.9804, light: 0.0392)
+}
 
 /// ONE Trace line: icon, title (truncating), optional muted description
 /// (tabular figures) and an optional trailing accessory (the subagent
@@ -265,7 +277,7 @@ public struct TraceLine<Icon: View, Accessory: View>: View {
         } else {
             text.modifier(TraceShimmer(
                 active: status == .running,
-                baseWhite: highlighted ? traceForegroundWhite : traceMutedWhite
+                base: highlighted ? .foreground : .muted
             ))
         }
     }

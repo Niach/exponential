@@ -34,14 +34,14 @@ struct DeviceSandboxSpecimens: View {
                     HStack(spacing: 6) {
                         Text("Sort today's widget reports")
                             .font(.expHeadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         SandboxSessionChip(device: "Acme build server", compact: false)
                     }
                     HStack(spacing: 6) {
                         Text("Sort today's widget reports")
                             .font(.expHeadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         SandboxSessionChip(device: "Acme build server")
                     }
@@ -72,7 +72,6 @@ struct DeviceSandboxSpecimens: View {
         .scrollContentBackground(.hidden)
         .listSectionSpacing(8)
         .tint(DesignTokens.Palette.primary)
-        .preferredColorScheme(.dark)
     }
 
     private func group(_ name: String, @ViewBuilder content: () -> some View) -> some View {

@@ -99,7 +99,7 @@ struct PrChecksMenuBackRow: View {
                     .font(.expHeadline)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .padding(.horizontal, GlassMenuTokens.itemHPadding)
             .padding(.bottom, GlassSheetTokens.headerBottomPadding)
             .contentShape(Rectangle())

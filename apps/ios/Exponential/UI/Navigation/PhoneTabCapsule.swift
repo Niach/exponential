@@ -95,7 +95,7 @@ struct PhoneTabCapsule<Tab: Hashable, Face: View>: View {
         let lit = isLit(index)
         let isSelected = selectedIndex == index
         return face(tab)
-            .foregroundStyle(.white.opacity(lit ? 1 : TextOpacity.secondary))
+            .foregroundStyle(.ink(lit ? 1 : TextOpacity.secondary))
             .padding(.horizontal, MobileTabBarMetrics.tabPaddingX)
             .frame(minWidth: MobileTabBarMetrics.tabMinWidth, maxWidth: .infinity)
             .frame(height: MobileTabBarMetrics.tabHeight)

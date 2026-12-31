@@ -58,10 +58,10 @@ struct SkillSettingsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 12) {
                         AppIcon(AppIcons.uiDocs, size: 16)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         Text(skill?.name ?? "")
                             .font(.expMono(.subheadline))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                             .accessibilityIdentifier("skill-name")
                     }
@@ -70,7 +70,7 @@ struct SkillSettingsPage: View {
                     GlassDivider()
                     Text(skill?.description ?? "")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
                         .accessibilityIdentifier("skill-description")
@@ -107,7 +107,7 @@ struct SkillSettingsPage: View {
             VStack(spacing: 12) {
                 Text("Skill unavailable")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                     Task { await loadBody(retried: true) }
                 })
@@ -117,7 +117,7 @@ struct SkillSettingsPage: View {
         } else {
             Text(bodyText ?? "")
                 .font(.expMono(.footnote))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("skill-body")
         }

@@ -547,9 +547,9 @@ final class ExpAppHost {
                 }
             ),
             theme: ExpAppHost.packageTheme(hosting?["theme"]),
-            mode: .dark,
+            mode: .app,
             // VAPP-200: at app access `read` every surface is read-only.
-            settings: readOnly ? SurfaceSettings(mode: .dark, readOnly: true) : nil,
+            settings: readOnly ? SurfaceSettings(mode: AppearanceStore.shared.isLight ? .light : .dark, readOnly: true) : nil,
             plugin: AppHostPlugin(origin: origin ?? "", uploads: uploads),
             onSend: sendEvent,
             // VAPP-194: a package action runs as the viewer; one that landed
@@ -914,7 +914,7 @@ private final class LiveDotPainter: ExtensionPainter {
     func measure(_ leaf: ExtensionLeaf, wrap: CGFloat?) -> CGSize? { CGSize(width: Self.size, height: Self.size) }
 
     func paint(_ context: ExtensionContext) throws -> AnyView {
-        let muted = context.theme?.color("mutedForeground", mode: context.mode) ?? .white.opacity(TextOpacity.tertiary)
+        let muted = context.theme?.color("mutedForeground", mode: context.mode) ?? .ink(TextOpacity.tertiary)
         let tone: Color = switch context.props["tone"]?.string {
         case "live": DesignTokens.Semantic.green
         case "attention": DesignTokens.Semantic.yellow

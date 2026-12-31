@@ -38,7 +38,7 @@ struct AppOutboxPendingGlyph: View {
         ZStack {
             if let label {
                 AppIcon(AppIcons.uiOffline, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .help(label)
                     .accessibilityLabel(label)
                     .accessibilityIdentifier("app-outbox-pending")

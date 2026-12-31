@@ -684,6 +684,20 @@ export function DeviceSettingsBody({
   const [requestingUpdate, setRequestingUpdate] = useState(false)
   const [updateNowOpen, setUpdateNowOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  // The confirm's line about other devices, asked before Remove is pressed.
+  const [removeSignsOut, setRemoveSignsOut] = useState<string | null>(null)
+  useEffect(() => {
+    setRemoveSignsOut(null)
+    if (!open || !deviceId) return
+    let current = true
+    trpc.devices.removeSignsOut.query({ deviceId }, SKIP_ERROR_TOAST).then(
+      (answer) => current && setRemoveSignsOut(answer.devices),
+      () => {}
+    )
+    return () => {
+      current = false
+    }
+  }, [open, deviceId])
   const [deviceBusy, setDeviceBusy] = useState(false)
 
   const latestVersion = deviceLatestVersion(kind, latestVersions)
@@ -777,7 +791,7 @@ export function DeviceSettingsBody({
 
   const promptName = label || deviceId || `this device`
   const updateCopy = WEB_PROMPTS.updateDevice(promptName)
-  const removeCopy = removeDevicePrompt(promptName)
+  const removeCopy = removeDevicePrompt(promptName, removeSignsOut)
 
   return (
     <>

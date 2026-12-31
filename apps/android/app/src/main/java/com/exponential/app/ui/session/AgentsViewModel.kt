@@ -365,6 +365,19 @@ class AgentsViewModel @Inject constructor(
         }
     }
 
+    /** What the Remove confirm adds; null = nothing, a failed read or an
+     *  older server. */
+    suspend fun removeSignsOut(deviceId: String): String? {
+        val accountId = accountOf(deviceId) ?: return null
+        return try {
+            devicesApi.removeSignsOut(accountId, deviceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /**
      * Drop the registry row. A machine whose daemon still runs re-registers
      * itself on its next heartbeat — the confirm dialog says so.

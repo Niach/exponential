@@ -45,10 +45,10 @@ struct TeamPromptsSection: View {
                 } label: {
                     HStack(spacing: 10) {
                         AppIcon(ActionIconDisplay.iconName(for: prompt.icon), size: 16)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         Text(prompt.name)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                     }
@@ -221,7 +221,7 @@ struct PromptSettingsPage: View {
                     VStack(spacing: 12) {
                         Text("Prompt unavailable")
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                             Task { await loadBody(retried: true) }
                         })

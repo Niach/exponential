@@ -104,10 +104,13 @@ public struct ExpCheckbox: View {
     private nonisolated(unsafe) static let glyphCache = NSCache<NSString, UIImage>()
 
     private static func glyphUIImage(_ name: String) -> UIImage? {
-        if let cached = glyphCache.object(forKey: name as NSString) { return cached }
+        // Baked in one look's colour: a switch needs the other's.
+        let look = UITraitCollection.current
+        let key = "\(name)|\(look.userInterfaceStyle.rawValue)" as NSString
+        if let cached = glyphCache.object(forKey: key) { return cached }
         guard let base = AppIcons.uiImage(name, pointSize: Metrics.glyph) else { return nil }
-        let tinted = base.withTintColor(UIColor(Colors.glyph), renderingMode: .alwaysOriginal)
-        glyphCache.setObject(tinted, forKey: name as NSString)
+        let tinted = base.withTintColor(UIColor(Colors.glyph).resolvedColor(with: look), renderingMode: .alwaysOriginal)
+        glyphCache.setObject(tinted, forKey: key)
         return tinted
     }
 }

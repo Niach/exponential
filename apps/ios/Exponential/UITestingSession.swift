@@ -39,6 +39,9 @@ enum UITestingSession {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
+        // #EXP-2976: the look of this run (`SHOTS_APPEARANCE`); none = dark,
+        // the default. Kept in the app group, so the reset above misses it.
+        Appearance.stored = .parse(ProcessInfo.processInfo.environment["EXP_UITEST_APPEARANCE"])
     }
 
     private struct Payload: Decodable {

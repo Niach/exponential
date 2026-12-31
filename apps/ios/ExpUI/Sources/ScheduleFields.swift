@@ -168,7 +168,7 @@ public struct ScheduleFields: View {
             accessibilityIdentifier: Ids.cron,
             leading: {
                 Text(Copy.rowCron)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .frame(minWidth: 88, alignment: .leading)
             },
             trailing: { EmptyView() }

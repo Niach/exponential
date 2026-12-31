@@ -215,7 +215,7 @@ struct NotificationSettingsPage: View {
                 VStack(spacing: 12) {
                     Text(FeedbackStates.Errors.title(verb: "load", thing: "notification settings"))
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                         Task { await model.load(deps: deps) }
                     })
@@ -277,10 +277,10 @@ struct NotificationSettingsPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(NotificationDelivery.Copy.emailUnavailable)
                         .font(.expBody)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Text(NotificationDelivery.Copy.emailUnavailableHint)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -289,7 +289,7 @@ struct NotificationSettingsPage: View {
                 if setupOpen {
                     Text(NotificationDelivery.Copy.emailSetupBody)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .padding(.horizontal, 16)
                         .padding(.bottom, 12)
                 }
@@ -316,10 +316,10 @@ struct NotificationSettingsPage: View {
         DisclosureHeader(isExpanded: isExpanded) {
             Text(title)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .frame(minHeight: 48)
         }
-        .primitiveTokens(PrimitiveTokens(mutedForeground: .white.opacity(TextOpacity.tertiary)))
+        .primitiveTokens(PrimitiveTokens(mutedForeground: .ink(TextOpacity.tertiary)))
         .padding(.horizontal, 16)
         .accessibilityIdentifier(id)
     }

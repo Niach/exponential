@@ -15,7 +15,7 @@ import SwiftUI
 /// The fill a `Form` row wears once `.scrollContentBackground(.hidden)` has
 /// taken the system grouped-list gray away (EXP-603) — the same `fillRow` the
 /// glass rows elsewhere sit on, applied per `Section` via `.listRowBackground`.
-public let glassFormRowFill = GlassTokens.fillRow
+public let glassFormRowFill = GlassTokens.fillGroup
 
 /// One `Form` row that picks a value from a list. `label` renders both the
 /// trailing summary and each sheet row, so a call site names its vocabulary
@@ -120,7 +120,7 @@ public struct GlassPickerRowLabel: View {
                     titleText
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -129,18 +129,18 @@ public struct GlassPickerRowLabel: View {
             if let titleHint {
                 Text(titleHint)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize()
             }
             Spacer(minLength: 8)
             if let icon {
                 AppIcon(icon, size: 14)
                     .foregroundStyle(
-                        .white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
+                        .ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
                     )
             }
             Text(value)
-                .foregroundStyle(.white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary))
+                .foregroundStyle(.ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 // #EXP-2524: beside a two-line title the subtitle wraps
@@ -148,7 +148,7 @@ public struct GlassPickerRowLabel: View {
                 .layoutPriority(subtitle == nil ? 0 : 2)
             if chevron {
                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                    .foregroundStyle(.white.opacity(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
+                    .foregroundStyle(.ink(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
             }
         }
         .contentShape(Rectangle())
@@ -156,7 +156,7 @@ public struct GlassPickerRowLabel: View {
 
     private var titleText: some View {
         Text(title)
-            .foregroundStyle(.white.opacity(enabled ? TextOpacity.primary : TextOpacity.quaternary))
+            .foregroundStyle(.ink(enabled ? TextOpacity.primary : TextOpacity.quaternary))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
@@ -197,13 +197,13 @@ public struct GlassTimeRow: View {
     public var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .foregroundStyle(.white.opacity(enabled ? TextOpacity.primary : TextOpacity.quaternary))
+                .foregroundStyle(.ink(enabled ? TextOpacity.primary : TextOpacity.quaternary))
             Spacer(minLength: 8)
             Text(Self.formatted(selection))
-                .foregroundStyle(.white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary))
+                .foregroundStyle(.ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary))
                 .lineLimit(1)
             AppIcon(AppIcons.uiChevronRight, size: 14)
-                .foregroundStyle(.white.opacity(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
+                .foregroundStyle(.ink(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -241,7 +241,6 @@ private struct GlassTimeSheet: View {
                 DatePicker("", selection: $local, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
                     .labelsHidden()
-                    .colorScheme(.dark)
                     .tint(DesignTokens.Palette.primary)
                     .padding(.horizontal, 6)
                     .padding(.bottom, 8)

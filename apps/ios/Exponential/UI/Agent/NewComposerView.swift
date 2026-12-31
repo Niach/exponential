@@ -323,7 +323,7 @@ private struct NewComposerPage: View {
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.expCaption2)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("launch-not-ready-note")
     }
@@ -959,6 +959,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
         ZStack(alignment: .bottom) {
             // The page it was opened on, dimmed; a tap closes (never discards).
             Color.black.opacity(0.5)
+                .darkStatusBarGround(isSheet)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { onClose() }
@@ -990,7 +991,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     /// The sheet's grabber; a swipe down past it closes.
     private func grabber(_ onClose: @escaping () -> Void) -> some View {
         Capsule()
-            .fill(.white.opacity(0.2))
+            .fill(.ink(0.2))
             .frame(width: 36, height: 5)
             .frame(maxWidth: .infinity)
             .padding(.top, 8)
@@ -1105,7 +1106,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
             GlassMenuItem(NewComposer.Copy.discard, icon: AppIcons.conceptOrName("ui-delete"), destructive: true) { onDiscard() }
         } label: {
             AppIcon(AppIcons.uiMore, size: AppIcon.Size.medium, weight: .medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 32, height: 32)
         }
         .accessibilityLabel(NewComposer.Copy.more)

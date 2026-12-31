@@ -45,6 +45,7 @@ struct PhoneDock: View {
         ZStack(alignment: .bottom) {
             if newOpen || moreOpen, !specimen {
                 Color.black.opacity(GlassAlertMetrics.scrimOpacity)
+                    .darkStatusBarGround()
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { close() }
@@ -232,7 +233,7 @@ struct PhoneDock: View {
                 Spacer(minLength: 0)
                 CountBadge(badge)
             }
-            .foregroundStyle(.white.opacity(enabled ? 1 : TextOpacity.tertiary))
+            .foregroundStyle(.ink(enabled ? 1 : TextOpacity.tertiary))
             .padding(.horizontal, 14)
             .frame(height: PhoneDockMetrics.menuRowHeight)
             .contentShape(Rectangle())
@@ -248,7 +249,7 @@ struct PhoneDock: View {
             .frame(width: PhoneDockMetrics.menuWidth)
             // THE glass menu fill (GlassMenu's opaque card composite + its tint).
             .background(GlassTokens.opaqueCardFill, in: shape)
-            .overlay(shape.fill(Color.white.opacity(GlassMenuTokens.tintOpacity)).allowsHitTesting(false))
+            .overlay(shape.fill(Color.ink(GlassMenuTokens.tintOpacity)).allowsHitTesting(false))
             .overlay(shape.stroke(GlassTokens.strokeStrong, lineWidth: GlassTokens.hairline))
             .fixedSize()
             .accessibilityElement(children: .contain)

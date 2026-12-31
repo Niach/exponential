@@ -29,7 +29,7 @@ public struct GlassRow: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .background(isActive ? GlassTokens.fillActive : GlassTokens.fillRow)
+            .background(isActive ? GlassTokens.fillActive : GlassTokens.fillGroup)
             .background(isOpaque ? DesignTokens.Palette.card : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: GlassTokens.rowRadius))
             .overlay(
@@ -105,8 +105,14 @@ public struct GlassSection: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .background(GlassTokens.fillRow)
+            .background(GlassTokens.fillGroup)
             .clipShape(RoundedRectangle(cornerRadius: GlassTokens.groupRadius))
+            // A white group on the paper needs its edge; dark has the fill alone.
+            .overlay(
+                RoundedRectangle(cornerRadius: GlassTokens.groupRadius)
+                    .stroke(GlassTokens.strokeGroup, lineWidth: GlassTokens.hairline)
+                    .allowsHitTesting(false)
+            )
     }
 }
 
@@ -235,12 +241,12 @@ public struct GlassSectionBand<Leading: View, Trailing: View>: View {
                 // (`text-foreground/85`) and desktop (`foreground.opacity(0.85)`)
                 // paint their band label with, brighter than a plain header's
                 // `TextOpacity.secondary` because the fill sits behind it.
-                .foregroundStyle(danger ? DesignTokens.Palette.destructive : Color.white.opacity(0.85))
+                .foregroundStyle(danger ? DesignTokens.Palette.destructive : Color.ink(0.85))
                 .lineLimit(1)
             if let count {
                 Text("\(count)")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityIdentifier("section-band-count")
             }
             Spacer(minLength: 0)

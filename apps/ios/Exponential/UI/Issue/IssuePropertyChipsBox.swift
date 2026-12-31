@@ -116,7 +116,7 @@ struct IssuePropertyChipsBox: View {
                 } else {
                     chip(target: .assignee, label: Self.unsetAssigneeLabel) {
                         AppIcon(AppIcons.uiUnassigned, size: GlassPillTokens.glyphSm)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                 }
             }
@@ -134,7 +134,7 @@ struct IssuePropertyChipsBox: View {
             } else if showsUnsetDueDate {
                 chip(target: .dueDate, label: Self.unsetDueDateLabel) {
                     AppIcon(AppIcons.uiDueDate, size: GlassPillTokens.glyphSm)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
             if IssueEstimate.isEnabled(estimationType) {
@@ -145,7 +145,7 @@ struct IssuePropertyChipsBox: View {
                     label: subject.estimate.map { estimateShortLabel($0, scale: estimationType) } ?? "Estimate"
                 ) {
                     AppIcon(AppIcons.uiEstimate, size: GlassPillTokens.glyphSm)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
             }
             if !labelsBeforeDueDate { labelChips }
@@ -225,11 +225,11 @@ func dueDateChipLabel(_ wire: String) -> String {
 /// today, muted otherwise.
 func dueDateUrgencyColor(_ wire: String) -> Color {
     guard let date = AppDateFormatters.yyyyMMdd.date(from: wire) else {
-        return .white.opacity(TextOpacity.secondary)
+        return .ink(TextOpacity.secondary)
     }
     // Due-today must win over overdue: the date parses to local midnight,
     // which is already past.
     if Calendar.current.isDateInToday(date) { return DesignTokens.Semantic.orange }
     if date < Date() { return DesignTokens.Semantic.red }
-    return .white.opacity(TextOpacity.secondary)
+    return .ink(TextOpacity.secondary)
 }

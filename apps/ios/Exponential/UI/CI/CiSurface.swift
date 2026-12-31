@@ -48,13 +48,15 @@ struct CiSurface: View {
     var focus: String? = nil
     /// #EXP-2329: the theme, mode and settings the surface paints with (a
     /// design system's stamped theme, `DesignSystemSurface`); nil = the
-    /// built-in `exponential` theme in dark, the default settings. Read once
-    /// when the model is built: a host changing them re-keys the view.
+    /// built-in `exponential` theme in the app's look, the default settings.
+    /// Read once when the model is built: a host changing them re-keys the
+    /// view; without a `mode` the surface follows the look.
     var theme: ThemeHandle? = nil
-    var mode: Mode = .dark
+    var mode: Mode? = nil
     var settings: SurfaceSettings? = nil
     /// #AOS-4: a Select's sheet spans the window (as `GenUISelectSurface`),
-    /// not this surface: for one shorter than its options. Read once.
+    /// not this surface: for one shorter than its options, in the app's
+    /// look (no `mode`). Read once.
     var liftsLayers = false
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
@@ -69,10 +71,14 @@ struct CiSurface: View {
         // The latest handler, read when an event fires.
         let _ = { box.onAction = onAction }()
         Group {
-            if let model, liftsLayers {
-                ExponentialSurface(model: model).modifier(LiftedLayersCover(model: model))
-            } else if let model {
-                ExponentialSurface(model: model)
+            if let model {
+                if mode != nil {
+                    ExponentialSurface(model: model)
+                } else if liftsLayers {
+                    AppSurface(model: model).modifier(LiftedLayersCover(model: model))
+                } else {
+                    AppSurface(model: model)
+                }
             } else {
                 Color.clear.frame(height: 1)
             }
@@ -119,7 +125,7 @@ struct CiSurface: View {
         } else {
             ClosureHost(icons: icons, actions: actions)
         }
-        var options = SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode, settings: settings)
+        var options = SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode ?? .app, settings: settings)
         options.liftsLayers = liftsLayers
         guard let next = try? SurfaceModel(id: surfaceId, options: options, host: host) else { return }
         _ = try? next.setNested(json: tree.compactString)

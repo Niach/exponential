@@ -47,7 +47,7 @@ struct GenUISelectSurface: View {
             .frame(width: hideTrigger ? 0 : triggerSize.width, height: hideTrigger ? 0 : triggerSize.height)
             .overlay(alignment: .topLeading) {
                 if let model {
-                    ExponentialSurface(model: model)
+                    AppSurface(model: model)
                         .frame(width: layoutWidth)
                         .onChange(of: model.passCount, initial: true) { measure(model) }
                 }
@@ -111,7 +111,7 @@ struct GenUISelectSurface: View {
             let raw = value.array.map { $0.map(\.displayText).joined(separator: ",") } ?? (value.isNull ? "" : value.displayText)
             target.onChange(raw)
         }
-        var options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark)
+        var options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .app)
         options.liftsLayers = true
         guard let next = try? SurfaceModel(id: surfaceId, options: options, host: host) else { return }
         _ = try? next.setNested(json: tree.compactString)

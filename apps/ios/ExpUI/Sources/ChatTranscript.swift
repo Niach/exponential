@@ -26,7 +26,7 @@ public struct TranscriptDividerPill: View {
                 .font(.expSubheadline)
                 .lineLimit(1)
         }
-        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        .foregroundStyle(.ink(TextOpacity.secondary))
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(GlassTokens.opaqueCardFill, in: Capsule())
@@ -105,7 +105,7 @@ public struct MessageBubble<Content: View, Footer: View>: View {
     private func nameLine(_ name: String) -> some View {
         Text(name)
             .font(.exp(size: TranscriptGrouping.Layout.nameSize, weight: .medium))
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .lineLimit(1)
             .truncationMode(.tail)
             .accessibilityIdentifier("message-bubble-author")
@@ -162,7 +162,7 @@ public struct RelayNameLine: View {
     public var body: some View {
         Text(name)
             .font(.exp(size: TranscriptGrouping.Layout.nameSize, weight: .medium))
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .lineLimit(1)
             .truncationMode(.tail)
             .accessibilityIdentifier("message-bubble-author")
@@ -207,7 +207,7 @@ public struct BubbleTime: View {
         Text(text)
             .font(.expCaption2)
             .monospacedDigit()
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 }
 
@@ -239,7 +239,7 @@ public struct SenderAvatar: View {
                 ZStack {
                     Circle().fill(DesignTokens.Palette.muted)
                     AppIcon(AppIcons.codingAssistant, size: size / 2, weight: .medium)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .frame(width: size, height: size)
             }
@@ -435,7 +435,7 @@ public struct SurfaceCardTitle: View {
         if let title, !title.isEmpty {
             Text(title)
                 .font(.expCaption2.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
         }
     }
@@ -518,7 +518,7 @@ public struct MessageStatusMark: View {
 
     private var color: Color {
         switch MessageDelivery.mark(state).tone {
-        case .muted: .white.opacity(TextOpacity.tertiary)
+        case .muted: .ink(TextOpacity.tertiary)
         case .info: DesignTokens.Semantic.blue
         case .danger: DesignTokens.Palette.destructive
         }

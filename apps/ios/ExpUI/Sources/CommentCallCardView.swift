@@ -88,7 +88,7 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
                 FeedbackMark(size: 14, color: muted, animated: false)
                 Text(running ? CommentCallCopy.running : CommentCallCopy.done)
                     .font(.expCaption.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .fixedSize()
                 if running { InlineSpinner(size: 12) }
                 issue
@@ -105,7 +105,7 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
             }
         }
         .padding(12)
-        .background(GlassTokens.fillRow)
+        .background(GlassTokens.fillGroup)
         .clipShape(RoundedRectangle(cornerRadius: GlassTokens.groupRadius))
         .overlay(
             RoundedRectangle(cornerRadius: GlassTokens.groupRadius)
@@ -140,7 +140,7 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
                 if let author {
                     Text(author)
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                 }
                 if let caption {
@@ -177,5 +177,5 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
         .contentShape(Rectangle())
     }
 
-    private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+    private var muted: Color { .ink(TextOpacity.tertiary) }
 }
