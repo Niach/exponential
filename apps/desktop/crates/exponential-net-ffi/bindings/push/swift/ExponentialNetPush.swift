@@ -481,6 +481,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -624,6 +640,95 @@ public func FfiConverterTypeEnetEpochKey_lower(_ value: EnetEpochKey) -> RustBuf
 }
 
 
+/**
+ * What opens one sealed file. Printed without its key.
+ */
+public struct EnetFileEntry: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    public var fileId: String
+    public var key: String
+    /**
+     * The readable file's bytes.
+     */
+    public var size: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(fileId: String, key: String, 
+        /**
+         * The readable file's bytes.
+         */size: UInt64) {
+        self.fileId = fileId
+        self.key = key
+        self.size = size
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_method_enetfileentry_uniffi_trait_debug(
+            FfiConverterTypeEnetFileEntry_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_method_enetfileentry_uniffi_trait_display(
+            FfiConverterTypeEnetFileEntry_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension EnetFileEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetFileEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetFileEntry {
+        return
+            try EnetFileEntry(
+                fileId: FfiConverterString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetFileEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fileId, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileEntry_lift(_ buf: RustBuffer) throws -> EnetFileEntry {
+    return try FfiConverterTypeEnetFileEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileEntry_lower(_ value: EnetFileEntry) -> RustBuffer {
+    return FfiConverterTypeEnetFileEntry.lower(value)
+}
+
+
 public struct EnetOpenedBody: Equatable, Hashable {
     public var status: EnetSealStatus
     public var epoch: UInt32?
@@ -752,6 +857,168 @@ public func FfiConverterTypeEnetOpenedCard_lower(_ value: EnetOpenedCard) -> Rus
 }
 
 
+public struct EnetOpenedFileCard: Equatable, Hashable {
+    public var status: EnetMessageStatus
+    public var epoch: UInt32?
+    /**
+     * JSON: the full card (plain / opened) or the clear part alone.
+     */
+    public var cardJson: String
+    /**
+     * As in `EnetOpenedMessage`.
+     */
+    public var files: [EnetSealedFile]?
+    /**
+     * The attachment ids of `files` that came with the answer; the others
+     * belong to the card itself.
+     */
+    public var answerFiles: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(status: EnetMessageStatus, epoch: UInt32?, 
+        /**
+         * JSON: the full card (plain / opened) or the clear part alone.
+         */cardJson: String, 
+        /**
+         * As in `EnetOpenedMessage`.
+         */files: [EnetSealedFile]?, 
+        /**
+         * The attachment ids of `files` that came with the answer; the others
+         * belong to the card itself.
+         */answerFiles: [String]) {
+        self.status = status
+        self.epoch = epoch
+        self.cardJson = cardJson
+        self.files = files
+        self.answerFiles = answerFiles
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetOpenedFileCard: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetOpenedFileCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetOpenedFileCard {
+        return
+            try EnetOpenedFileCard(
+                status: FfiConverterTypeEnetMessageStatus.read(from: &buf), 
+                epoch: FfiConverterOptionUInt32.read(from: &buf), 
+                cardJson: FfiConverterString.read(from: &buf), 
+                files: FfiConverterOptionSequenceTypeEnetSealedFile.read(from: &buf), 
+                answerFiles: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetOpenedFileCard, into buf: inout [UInt8]) {
+        FfiConverterTypeEnetMessageStatus.write(value.status, into: &buf)
+        FfiConverterOptionUInt32.write(value.epoch, into: &buf)
+        FfiConverterString.write(value.cardJson, into: &buf)
+        FfiConverterOptionSequenceTypeEnetSealedFile.write(value.files, into: &buf)
+        FfiConverterSequenceString.write(value.answerFiles, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetOpenedFileCard_lift(_ buf: RustBuffer) throws -> EnetOpenedFileCard {
+    return try FfiConverterTypeEnetOpenedFileCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetOpenedFileCard_lower(_ value: EnetOpenedFileCard) -> RustBuffer {
+    return FfiConverterTypeEnetOpenedFileCard.lower(value)
+}
+
+
+public struct EnetOpenedMessage: Equatable, Hashable {
+    public var status: EnetMessageStatus
+    public var epoch: UInt32?
+    /**
+     * Set for plain and opened only.
+     */
+    public var text: String?
+    /**
+     * With a text: null = the message HAS files and they cannot be opened
+     * (say so beside the text); empty = it has none.
+     */
+    public var files: [EnetSealedFile]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(status: EnetMessageStatus, epoch: UInt32?, 
+        /**
+         * Set for plain and opened only.
+         */text: String?, 
+        /**
+         * With a text: null = the message HAS files and they cannot be opened
+         * (say so beside the text); empty = it has none.
+         */files: [EnetSealedFile]?) {
+        self.status = status
+        self.epoch = epoch
+        self.text = text
+        self.files = files
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetOpenedMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetOpenedMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetOpenedMessage {
+        return
+            try EnetOpenedMessage(
+                status: FfiConverterTypeEnetMessageStatus.read(from: &buf), 
+                epoch: FfiConverterOptionUInt32.read(from: &buf), 
+                text: FfiConverterOptionString.read(from: &buf), 
+                files: FfiConverterOptionSequenceTypeEnetSealedFile.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetOpenedMessage, into buf: inout [UInt8]) {
+        FfiConverterTypeEnetMessageStatus.write(value.status, into: &buf)
+        FfiConverterOptionUInt32.write(value.epoch, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterOptionSequenceTypeEnetSealedFile.write(value.files, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetOpenedMessage_lift(_ buf: RustBuffer) throws -> EnetOpenedMessage {
+    return try FfiConverterTypeEnetOpenedMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetOpenedMessage_lower(_ value: EnetOpenedMessage) -> RustBuffer {
+    return FfiConverterTypeEnetOpenedMessage.lower(value)
+}
+
+
 public struct EnetPushKeypair: Equatable, Hashable {
     /**
      * X25519 secret: give ONLY this to the notification extension.
@@ -815,6 +1082,212 @@ public func FfiConverterTypeEnetPushKeypair_lift(_ buf: RustBuffer) throws -> En
 #endif
 public func FfiConverterTypeEnetPushKeypair_lower(_ value: EnetPushKeypair) -> RustBuffer {
     return FfiConverterTypeEnetPushKeypair.lower(value)
+}
+
+
+/**
+ * A file as its message or card lists it. Name and type are the sender's
+ * claims: show them through `cleanFileName` and `fileDisplay`.
+ */
+public struct EnetSealedFile: Equatable, Hashable {
+    public var object: EnetSealedObject
+    public var name: String
+    public var contentType: String
+    public var width: UInt32?
+    public var height: UInt32?
+    public var durationMs: UInt32?
+    public var poster: EnetSealedObject?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(object: EnetSealedObject, name: String, contentType: String, width: UInt32?, height: UInt32?, durationMs: UInt32?, poster: EnetSealedObject?) {
+        self.object = object
+        self.name = name
+        self.contentType = contentType
+        self.width = width
+        self.height = height
+        self.durationMs = durationMs
+        self.poster = poster
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetSealedFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetSealedFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetSealedFile {
+        return
+            try EnetSealedFile(
+                object: FfiConverterTypeEnetSealedObject.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                contentType: FfiConverterString.read(from: &buf), 
+                width: FfiConverterOptionUInt32.read(from: &buf), 
+                height: FfiConverterOptionUInt32.read(from: &buf), 
+                durationMs: FfiConverterOptionUInt32.read(from: &buf), 
+                poster: FfiConverterOptionTypeEnetSealedObject.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetSealedFile, into buf: inout [UInt8]) {
+        FfiConverterTypeEnetSealedObject.write(value.object, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterOptionUInt32.write(value.width, into: &buf)
+        FfiConverterOptionUInt32.write(value.height, into: &buf)
+        FfiConverterOptionUInt32.write(value.durationMs, into: &buf)
+        FfiConverterOptionTypeEnetSealedObject.write(value.poster, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedFile_lift(_ buf: RustBuffer) throws -> EnetSealedFile {
+    return try FfiConverterTypeEnetSealedFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedFile_lower(_ value: EnetSealedFile) -> RustBuffer {
+    return FfiConverterTypeEnetSealedFile.lower(value)
+}
+
+
+/**
+ * One stored object: a file or its poster.
+ */
+public struct EnetSealedObject: Equatable, Hashable {
+    /**
+     * A lower-case uuid.
+     */
+    public var attachmentId: String
+    public var entry: EnetFileEntry
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * A lower-case uuid.
+         */attachmentId: String, entry: EnetFileEntry) {
+        self.attachmentId = attachmentId
+        self.entry = entry
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetSealedObject: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetSealedObject: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetSealedObject {
+        return
+            try EnetSealedObject(
+                attachmentId: FfiConverterString.read(from: &buf), 
+                entry: FfiConverterTypeEnetFileEntry.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetSealedObject, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.attachmentId, into: &buf)
+        FfiConverterTypeEnetFileEntry.write(value.entry, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedObject_lift(_ buf: RustBuffer) throws -> EnetSealedObject {
+    return try FfiConverterTypeEnetSealedObject.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedObject_lower(_ value: EnetSealedObject) -> RustBuffer {
+    return FfiConverterTypeEnetSealedObject.lower(value)
+}
+
+
+/**
+ * What a message row's content was sealed for, as this install synced it.
+ */
+public struct EnetSealedRow: Equatable, Hashable {
+    public var rootId: String
+    public var authorKind: String
+    public var authorId: String?
+    public var authorSessionId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rootId: String, authorKind: String, authorId: String?, authorSessionId: String?) {
+        self.rootId = rootId
+        self.authorKind = authorKind
+        self.authorId = authorId
+        self.authorSessionId = authorSessionId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetSealedRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetSealedRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetSealedRow {
+        return
+            try EnetSealedRow(
+                rootId: FfiConverterString.read(from: &buf), 
+                authorKind: FfiConverterString.read(from: &buf), 
+                authorId: FfiConverterOptionString.read(from: &buf), 
+                authorSessionId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetSealedRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rootId, into: &buf)
+        FfiConverterString.write(value.authorKind, into: &buf)
+        FfiConverterOptionString.write(value.authorId, into: &buf)
+        FfiConverterOptionString.write(value.authorSessionId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedRow_lift(_ buf: RustBuffer) throws -> EnetSealedRow {
+    return try FfiConverterTypeEnetSealedRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealedRow_lower(_ value: EnetSealedRow) -> RustBuffer {
+    return FfiConverterTypeEnetSealedRow.lower(value)
 }
 
 
@@ -884,6 +1357,126 @@ public func FfiConverterTypeEnetServedWrap_lift(_ buf: RustBuffer) throws -> Ene
 #endif
 public func FfiConverterTypeEnetServedWrap_lower(_ value: EnetServedWrap) -> RustBuffer {
     return FfiConverterTypeEnetServedWrap.lower(value)
+}
+
+
+public struct EnetShownFile: Equatable, Hashable {
+    public var file: EnetSealedFile
+    /**
+     * The row no longer names its attachment: no longer available.
+     */
+    public var gone: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(file: EnetSealedFile, 
+        /**
+         * The row no longer names its attachment: no longer available.
+         */gone: Bool) {
+        self.file = file
+        self.gone = gone
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetShownFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetShownFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetShownFile {
+        return
+            try EnetShownFile(
+                file: FfiConverterTypeEnetSealedFile.read(from: &buf), 
+                gone: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetShownFile, into buf: inout [UInt8]) {
+        FfiConverterTypeEnetSealedFile.write(value.file, into: &buf)
+        FfiConverterBool.write(value.gone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetShownFile_lift(_ buf: RustBuffer) throws -> EnetShownFile {
+    return try FfiConverterTypeEnetShownFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetShownFile_lower(_ value: EnetShownFile) -> RustBuffer {
+    return FfiConverterTypeEnetShownFile.lower(value)
+}
+
+
+public struct EnetShownType: Equatable, Hashable {
+    public var display: EnetFileDisplay
+    /**
+     * The type it is shown or saved under, never the sender's own words.
+     */
+    public var contentType: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(display: EnetFileDisplay, 
+        /**
+         * The type it is shown or saved under, never the sender's own words.
+         */contentType: String) {
+        self.display = display
+        self.contentType = contentType
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnetShownType: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetShownType: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetShownType {
+        return
+            try EnetShownType(
+                display: FfiConverterTypeEnetFileDisplay.read(from: &buf), 
+                contentType: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnetShownType, into buf: inout [UInt8]) {
+        FfiConverterTypeEnetFileDisplay.write(value.display, into: &buf)
+        FfiConverterString.write(value.contentType, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetShownType_lift(_ buf: RustBuffer) throws -> EnetShownType {
+    return try FfiConverterTypeEnetShownType.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetShownType_lower(_ value: EnetShownType) -> RustBuffer {
+    return FfiConverterTypeEnetShownType.lower(value)
 }
 
 
@@ -1213,6 +1806,445 @@ public func FfiConverterTypeEnetError_lift(_ buf: RustBuffer) throws -> EnetErro
 #endif
 public func FfiConverterTypeEnetError_lower(_ value: EnetError) -> RustBuffer {
     return FfiConverterTypeEnetError.lower(value)
+}
+
+
+
+public enum EnetFileDisplay: Equatable, Hashable {
+    
+    case picture
+    case video
+    case audio
+    case download
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EnetFileDisplay: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetFileDisplay: FfiConverterRustBuffer {
+    typealias SwiftType = EnetFileDisplay
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetFileDisplay {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .picture
+        
+        case 2: return .video
+        
+        case 3: return .audio
+        
+        case 4: return .download
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EnetFileDisplay, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .picture:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .video:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .audio:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .download:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileDisplay_lift(_ buf: RustBuffer) throws -> EnetFileDisplay {
+    return try FfiConverterTypeEnetFileDisplay.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileDisplay_lower(_ value: EnetFileDisplay) -> RustBuffer {
+    return FfiConverterTypeEnetFileDisplay.lower(value)
+}
+
+
+
+/**
+ * Why a file was not sealed or opened.
+ */
+public 
+enum EnetFileError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Not a sealed file, or a key or file id of the wrong length.
+     */
+    case Malformed
+    /**
+     * A newer format.
+     */
+    case Unsupported
+    /**
+     * The stored bytes are another file's.
+     */
+    case WrongFile
+    /**
+     * Not the length the listed size gives.
+     */
+    case Length
+    /**
+     * A block did not authenticate.
+     */
+    case Refused
+    /**
+     * Sealing only: above 50 MB.
+     */
+    case TooLarge
+    /**
+     * Reading or writing a file failed (the system's own words).
+     */
+    case Io(reason: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension EnetFileError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetFileError: FfiConverterRustBuffer {
+    typealias SwiftType = EnetFileError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetFileError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Malformed
+        case 2: return .Unsupported
+        case 3: return .WrongFile
+        case 4: return .Length
+        case 5: return .Refused
+        case 6: return .TooLarge
+        case 7: return .Io(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EnetFileError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .Malformed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .Unsupported:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .WrongFile:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .Length:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .Refused:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .Io(reason):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileError_lift(_ buf: RustBuffer) throws -> EnetFileError {
+    return try FfiConverterTypeEnetFileError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetFileError_lower(_ value: EnetFileError) -> RustBuffer {
+    return FfiConverterTypeEnetFileError.lower(value)
+}
+
+
+/**
+ * `EnetSealStatus` and `wrongMessage`: sealed for another tree, or by
+ * another sender than the row says.
+ */
+
+public enum EnetMessageStatus: Equatable, Hashable {
+    
+    case plain
+    case opened
+    case noKey
+    case unsupported
+    case malformed
+    case refused
+    case wrongMessage
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EnetMessageStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetMessageStatus: FfiConverterRustBuffer {
+    typealias SwiftType = EnetMessageStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetMessageStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .plain
+        
+        case 2: return .opened
+        
+        case 3: return .noKey
+        
+        case 4: return .unsupported
+        
+        case 5: return .malformed
+        
+        case 6: return .refused
+        
+        case 7: return .wrongMessage
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EnetMessageStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .plain:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .opened:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .noKey:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unsupported:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .malformed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .refused:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .wrongMessage:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetMessageStatus_lift(_ buf: RustBuffer) throws -> EnetMessageStatus {
+    return try FfiConverterTypeEnetMessageStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetMessageStatus_lower(_ value: EnetMessageStatus) -> RustBuffer {
+    return FfiConverterTypeEnetMessageStatus.lower(value)
+}
+
+
+
+/**
+ * Why a message or card with files was not sealed.
+ */
+public 
+enum EnetSealError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * None, too many, two that share an id or a key, or one that is not valid.
+     */
+    case Files
+    /**
+     * A picture of the card is not among the files.
+     */
+    case Picture
+    /**
+     * An answer's file is not among the files.
+     */
+    case AnswerFile
+    /**
+     * Not a JSON object with a `kind`, or nested deeper than 126 levels.
+     */
+    case Card
+    case Epoch
+    /**
+     * The tree's public key.
+     */
+    case TreeKey
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension EnetSealError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnetSealError: FfiConverterRustBuffer {
+    typealias SwiftType = EnetSealError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnetSealError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Files
+        case 2: return .Picture
+        case 3: return .AnswerFile
+        case 4: return .Card
+        case 5: return .Epoch
+        case 6: return .TreeKey
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EnetSealError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .Files:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .Picture:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .AnswerFile:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .Card:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .Epoch:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .TreeKey:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealError_lift(_ buf: RustBuffer) throws -> EnetSealError {
+    return try FfiConverterTypeEnetSealError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnetSealError_lower(_ value: EnetSealError) -> RustBuffer {
+    return FfiConverterTypeEnetSealError.lower(value)
 }
 
 
@@ -1614,6 +2646,78 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEnetSealedObject: FfiConverterRustBuffer {
+    typealias SwiftType = EnetSealedObject?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEnetSealedObject.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEnetSealedObject.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceTypeEnetSealedFile: FfiConverterRustBuffer {
+    typealias SwiftType = [EnetSealedFile]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeEnetSealedFile.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeEnetSealedFile.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -1656,6 +2760,56 @@ fileprivate struct FfiConverterSequenceTypeEnetEpochKey: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeEnetEpochKey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEnetSealedFile: FfiConverterRustBuffer {
+    typealias SwiftType = [EnetSealedFile]
+
+    public static func write(_ value: [EnetSealedFile], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEnetSealedFile.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EnetSealedFile] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EnetSealedFile]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEnetSealedFile.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEnetShownFile: FfiConverterRustBuffer {
+    typealias SwiftType = [EnetShownFile]
+
+    public static func write(_ value: [EnetShownFile], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEnetShownFile.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EnetShownFile] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EnetShownFile]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEnetShownFile.read(from: &buf))
         }
         return seq
     }
@@ -1773,6 +2927,186 @@ public func wrapTreeKey(installPublic: String, treeSecret: Data)throws  -> Strin
     uniffi_exponential_net_ffi_fn_func_wrap_tree_key(
         FfiConverterString.lower(installPublic),
         FfiConverterData.lower(treeSecret),uniffiCallStatus
+    )
+})
+}
+/**
+ * A sender's file name as it is shown and as a device writes it. Two names
+ * can come out the same: every opened copy gets a folder of its own.
+ */
+public func cleanFileName(name: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_clean_file_name(
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+/**
+ * The clear part of a card with files (JSON).
+ */
+public func clearFileCard(cardJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEnetSealError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_clear_file_card(
+        FfiConverterString.lower(cardJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * How a file of the listed type is shown: in place only on an exact match.
+ */
+public func fileDisplay(contentType: String) -> EnetShownType  {
+    return try!  FfiConverterTypeEnetShownType_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_file_display(
+        FfiConverterString.lower(contentType),uniffiCallStatus
+    )
+})
+}
+/**
+ * As `openCard`, for v1 and v2. `root_id` = the row's tree.
+ */
+public func openFileCard(cardJson: String, rootId: String, keys: [EnetEpochKey])throws  -> EnetOpenedFileCard  {
+    return try  FfiConverterTypeEnetOpenedFileCard_lift(try rustCallWithError(FfiConverterTypeEnetError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_open_file_card(
+        FfiConverterString.lower(cardJson),
+        FfiConverterString.lower(rootId),
+        FfiConverterSequenceTypeEnetEpochKey.lower(keys),uniffiCallStatus
+    )
+})
+}
+/**
+ * Opens any body: plaintext, v1 (text only) and v2 (text and files).
+ */
+public func openMessage(body: String, row: EnetSealedRow, keys: [EnetEpochKey])throws  -> EnetOpenedMessage  {
+    return try  FfiConverterTypeEnetOpenedMessage_lift(try rustCallWithError(FfiConverterTypeEnetError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_open_message(
+        FfiConverterString.lower(body),
+        FfiConverterTypeEnetSealedRow_lower(row),
+        FfiConverterSequenceTypeEnetEpochKey.lower(keys),uniffiCallStatus
+    )
+})
+}
+/**
+ * Opens the stored file at `source` into `target` (readable by this app's
+ * user alone). `target` appears (or is replaced) only after the whole file
+ * verified; on an error nothing is left.
+ *
+ * `target` lies in a private folder of the app, never directly in Downloads
+ * or another shared folder; saving a file elsewhere is a copy of the opened
+ * one. While it is written, its blocks are in `.<random>.exp-part` beside
+ * `target`. Only a killed app leaves such a file behind: delete them at the
+ * app's start and on sign-out or account removal, never while a file is
+ * being opened or sealed.
+ */
+public func openSealedFile(entry: EnetFileEntry, source: String, target: String)throws   {try rustCallWithError(FfiConverterTypeEnetFileError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_open_sealed_file(
+        FfiConverterTypeEnetFileEntry_lower(entry),
+        FfiConverterString.lower(source),
+        FfiConverterString.lower(target),uniffiCallStatus
+    )
+}
+}
+/**
+ * Seals the file at `source` into `target` under a new key and id. `target`
+ * appears (or is replaced) only when all of it is written. A retry uploads
+ * that very file again or seals again.
+ */
+public func sealFile(source: String, target: String)throws  -> EnetFileEntry  {
+    return try  FfiConverterTypeEnetFileEntry_lift(try rustCallWithError(FfiConverterTypeEnetFileError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_seal_file(
+        FfiConverterString.lower(source),
+        FfiConverterString.lower(target),uniffiCallStatus
+    )
+})
+}
+/**
+ * `messages.card` of a card or an answer WITH files (JSON in, JSON out). One
+ * without files keeps `sealCard`. Whoever answers passes the card's own
+ * files again.
+ */
+public func sealFileCard(treePublicKey: String, epoch: UInt32, rootId: String, cardJson: String, files: [EnetSealedFile], answerFiles: [String])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEnetSealError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_seal_file_card(
+        FfiConverterString.lower(treePublicKey),
+        FfiConverterUInt32.lower(epoch),
+        FfiConverterString.lower(rootId),
+        FfiConverterString.lower(cardJson),
+        FfiConverterSequenceTypeEnetSealedFile.lower(files),
+        FfiConverterSequenceString.lower(answerFiles),uniffiCallStatus
+    )
+})
+}
+/**
+ * `messages.body` of a message WITH files: `exp-sealed:v2:<epoch>:<b64url>`.
+ * One without files keeps `sealBody`. `text` is empty when it is only files.
+ */
+public func sealMessage(treePublicKey: String, epoch: UInt32, rootId: String, sender: String, text: String, files: [EnetSealedFile])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEnetSealError_lift) {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_seal_message(
+        FfiConverterString.lower(treePublicKey),
+        FfiConverterUInt32.lower(epoch),
+        FfiConverterString.lower(rootId),
+        FfiConverterString.lower(sender),
+        FfiConverterString.lower(text),
+        FfiConverterSequenceTypeEnetSealedFile.lower(files),uniffiCallStatus
+    )
+})
+}
+/**
+ * The exact length of a file of `size` bytes once sealed.
+ */
+public func sealedFileBytes(size: UInt64) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_sealed_file_bytes(
+        FfiConverterUInt64.lower(size),uniffiCallStatus
+    )
+})
+}
+/**
+ * The sender may drop its keys and originals: the message or card it got
+ * BACK opened with this `status` and holds exactly the files it sealed, each
+ * still named by the row.
+ */
+public func senderMayForget(sent: [EnetSealedFile], status: EnetMessageStatus, files: [EnetSealedFile]?, attachmentIds: [String]?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_sender_may_forget(
+        FfiConverterSequenceTypeEnetSealedFile.lower(sent),
+        FfiConverterTypeEnetMessageStatus_lower(status),
+        FfiConverterOptionSequenceTypeEnetSealedFile.lower(files),
+        FfiConverterOptionSequenceString.lower(attachmentIds),uniffiCallStatus
+    )
+})
+}
+/**
+ * The `sender` of a session's message; a person's is their `author_id`.
+ */
+public func sessionSender(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_session_sender(
+        FfiConverterString.lower(sessionId),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a message shows for each of its files (`attachment_ids` = the row's).
+ */
+public func shownFiles(files: [EnetSealedFile], attachmentIds: [String]?) -> [EnetShownFile]  {
+    return try!  FfiConverterSequenceTypeEnetShownFile.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_exponential_net_ffi_fn_func_shown_files(
+        FfiConverterSequenceTypeEnetSealedFile.lower(files),
+        FfiConverterOptionSequenceString.lower(attachmentIds),uniffiCallStatus
     )
 })
 }
@@ -1898,6 +3232,45 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_exponential_net_ffi_checksum_func_wrap_tree_key() != 51680) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_clean_file_name() != 1100) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_clear_file_card() != 60329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_file_display() != 56685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_open_file_card() != 35267) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_open_message() != 64436) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_open_sealed_file() != 55056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_seal_file() != 38714) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_seal_file_card() != 4145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_seal_message() != 7099) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_sealed_file_bytes() != 61450) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_sender_may_forget() != 37286) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_session_sender() != 10412) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_exponential_net_ffi_checksum_func_shown_files() != 62336) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_exponential_net_ffi_checksum_func_accept_vouch() != 208) {

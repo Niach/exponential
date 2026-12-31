@@ -765,6 +765,32 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_exponential_net_ffi_checksum_func_parse_ticket(
     ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_clean_file_name(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_clear_file_card(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_file_display(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_open_file_card(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_open_message(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_open_sealed_file(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_seal_file(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_seal_file_card(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_seal_message(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_sealed_file_bytes(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_sender_may_forget(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_session_sender(
+    ): Int
+    external fun uniffi_exponential_net_ffi_checksum_func_shown_files(
+    ): Int
     external fun uniffi_exponential_net_ffi_checksum_func_accept_vouch(
     ): Int
     external fun uniffi_exponential_net_ffi_checksum_func_accept_wrap(
@@ -985,6 +1011,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_exponential_net_ffi_fn_method_enetnode_ticket(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_method_enetfileentry_uniffi_trait_debug(`ptr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_method_enetfileentry_uniffi_trait_display(`ptr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_exponential_net_ffi_fn_func_generate_tree_key(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_exponential_net_ffi_fn_func_open_body(`body`: RustBuffer.ByValue,`keys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1022,6 +1052,32 @@ internal object UniffiLib {
     external fun uniffi_exponential_net_ffi_fn_func_identity_verify(`endpointId`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_exponential_net_ffi_fn_func_parse_ticket(`ticket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_clean_file_name(`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_clear_file_card(`cardJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_file_display(`contentType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_open_file_card(`cardJson`: RustBuffer.ByValue,`rootId`: RustBuffer.ByValue,`keys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_open_message(`body`: RustBuffer.ByValue,`row`: RustBuffer.ByValue,`keys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_open_sealed_file(`entry`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_exponential_net_ffi_fn_func_seal_file(`source`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_seal_file_card(`treePublicKey`: RustBuffer.ByValue,`epoch`: Int,`rootId`: RustBuffer.ByValue,`cardJson`: RustBuffer.ByValue,`files`: RustBuffer.ByValue,`answerFiles`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_seal_message(`treePublicKey`: RustBuffer.ByValue,`epoch`: Int,`rootId`: RustBuffer.ByValue,`sender`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`files`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_sealed_file_bytes(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_exponential_net_ffi_fn_func_sender_may_forget(`sent`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`files`: RustBuffer.ByValue,`attachmentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_exponential_net_ffi_fn_func_session_sender(`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_exponential_net_ffi_fn_func_shown_files(`files`: RustBuffer.ByValue,`attachmentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_exponential_net_ffi_fn_func_accept_vouch(`statement`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,`signerEndpointId`: RustBuffer.ByValue,`pins`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -4196,6 +4252,64 @@ public object FfiConverterTypeEnetEpochKey: FfiConverterRustBuffer<EnetEpochKey>
 
 
 
+/**
+ * What opens one sealed file. Printed without its key.
+ */
+data class EnetFileEntry (
+    var `fileId`: kotlin.String
+    , 
+    var `key`: kotlin.String
+    , 
+    /**
+     * The readable file's bytes.
+     */
+    var `size`: kotlin.ULong
+    
+){
+    
+
+    
+
+    // The local Rust `Display`/`Debug` implementation.
+    override fun toString(): String {
+        return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_method_enetfileentry_uniffi_trait_display(FfiConverterTypeEnetFileEntry.lower(this),
+        _status)
+}
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetFileEntry: FfiConverterRustBuffer<EnetFileEntry> {
+    override fun read(buf: ByteBuffer): EnetFileEntry {
+        return EnetFileEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetFileEntry) = (
+            FfiConverterString.allocationSize(value.`fileId`) +
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterULong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: EnetFileEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`fileId`, buf)
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+    }
+}
+
+
+
 data class EnetOpenedAudio (
     var `seq`: kotlin.UShort
     , 
@@ -4346,6 +4460,124 @@ public object FfiConverterTypeEnetOpenedCard: FfiConverterRustBuffer<EnetOpenedC
 
 
 
+data class EnetOpenedFileCard (
+    var `status`: EnetMessageStatus
+    , 
+    var `epoch`: kotlin.UInt?
+    , 
+    /**
+     * JSON: the full card (plain / opened) or the clear part alone.
+     */
+    var `cardJson`: kotlin.String
+    , 
+    /**
+     * As in `EnetOpenedMessage`.
+     */
+    var `files`: List<EnetSealedFile>?
+    , 
+    /**
+     * The attachment ids of `files` that came with the answer; the others
+     * belong to the card itself.
+     */
+    var `answerFiles`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetOpenedFileCard: FfiConverterRustBuffer<EnetOpenedFileCard> {
+    override fun read(buf: ByteBuffer): EnetOpenedFileCard {
+        return EnetOpenedFileCard(
+            FfiConverterTypeEnetMessageStatus.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalSequenceTypeEnetSealedFile.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetOpenedFileCard) = (
+            FfiConverterTypeEnetMessageStatus.allocationSize(value.`status`) +
+            FfiConverterOptionalUInt.allocationSize(value.`epoch`) +
+            FfiConverterString.allocationSize(value.`cardJson`) +
+            FfiConverterOptionalSequenceTypeEnetSealedFile.allocationSize(value.`files`) +
+            FfiConverterSequenceString.allocationSize(value.`answerFiles`)
+    )
+
+    override fun write(value: EnetOpenedFileCard, buf: ByteBuffer) {
+            FfiConverterTypeEnetMessageStatus.write(value.`status`, buf)
+            FfiConverterOptionalUInt.write(value.`epoch`, buf)
+            FfiConverterString.write(value.`cardJson`, buf)
+            FfiConverterOptionalSequenceTypeEnetSealedFile.write(value.`files`, buf)
+            FfiConverterSequenceString.write(value.`answerFiles`, buf)
+    }
+}
+
+
+
+data class EnetOpenedMessage (
+    var `status`: EnetMessageStatus
+    , 
+    var `epoch`: kotlin.UInt?
+    , 
+    /**
+     * Set for plain and opened only.
+     */
+    var `text`: kotlin.String?
+    , 
+    /**
+     * With a text: null = the message HAS files and they cannot be opened
+     * (say so beside the text); empty = it has none.
+     */
+    var `files`: List<EnetSealedFile>?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetOpenedMessage: FfiConverterRustBuffer<EnetOpenedMessage> {
+    override fun read(buf: ByteBuffer): EnetOpenedMessage {
+        return EnetOpenedMessage(
+            FfiConverterTypeEnetMessageStatus.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalSequenceTypeEnetSealedFile.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetOpenedMessage) = (
+            FfiConverterTypeEnetMessageStatus.allocationSize(value.`status`) +
+            FfiConverterOptionalUInt.allocationSize(value.`epoch`) +
+            FfiConverterOptionalString.allocationSize(value.`text`) +
+            FfiConverterOptionalSequenceTypeEnetSealedFile.allocationSize(value.`files`)
+    )
+
+    override fun write(value: EnetOpenedMessage, buf: ByteBuffer) {
+            FfiConverterTypeEnetMessageStatus.write(value.`status`, buf)
+            FfiConverterOptionalUInt.write(value.`epoch`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
+            FfiConverterOptionalSequenceTypeEnetSealedFile.write(value.`files`, buf)
+    }
+}
+
+
+
 data class EnetPushKeypair (
     /**
      * X25519 secret: give ONLY this to the notification extension.
@@ -4449,6 +4681,168 @@ public object FfiConverterTypeEnetRecord: FfiConverterRustBuffer<EnetRecord> {
 
 
 /**
+ * A file as its message or card lists it. Name and type are the sender's
+ * claims: show them through `cleanFileName` and `fileDisplay`.
+ */
+data class EnetSealedFile (
+    var `object`: EnetSealedObject
+    , 
+    var `name`: kotlin.String
+    , 
+    var `contentType`: kotlin.String
+    , 
+    var `width`: kotlin.UInt?
+    , 
+    var `height`: kotlin.UInt?
+    , 
+    var `durationMs`: kotlin.UInt?
+    , 
+    var `poster`: EnetSealedObject?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetSealedFile: FfiConverterRustBuffer<EnetSealedFile> {
+    override fun read(buf: ByteBuffer): EnetSealedFile {
+        return EnetSealedFile(
+            FfiConverterTypeEnetSealedObject.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalTypeEnetSealedObject.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetSealedFile) = (
+            FfiConverterTypeEnetSealedObject.allocationSize(value.`object`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`contentType`) +
+            FfiConverterOptionalUInt.allocationSize(value.`width`) +
+            FfiConverterOptionalUInt.allocationSize(value.`height`) +
+            FfiConverterOptionalUInt.allocationSize(value.`durationMs`) +
+            FfiConverterOptionalTypeEnetSealedObject.allocationSize(value.`poster`)
+    )
+
+    override fun write(value: EnetSealedFile, buf: ByteBuffer) {
+            FfiConverterTypeEnetSealedObject.write(value.`object`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`contentType`, buf)
+            FfiConverterOptionalUInt.write(value.`width`, buf)
+            FfiConverterOptionalUInt.write(value.`height`, buf)
+            FfiConverterOptionalUInt.write(value.`durationMs`, buf)
+            FfiConverterOptionalTypeEnetSealedObject.write(value.`poster`, buf)
+    }
+}
+
+
+
+/**
+ * One stored object: a file or its poster.
+ */
+data class EnetSealedObject (
+    /**
+     * A lower-case uuid.
+     */
+    var `attachmentId`: kotlin.String
+    , 
+    var `entry`: EnetFileEntry
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetSealedObject: FfiConverterRustBuffer<EnetSealedObject> {
+    override fun read(buf: ByteBuffer): EnetSealedObject {
+        return EnetSealedObject(
+            FfiConverterString.read(buf),
+            FfiConverterTypeEnetFileEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetSealedObject) = (
+            FfiConverterString.allocationSize(value.`attachmentId`) +
+            FfiConverterTypeEnetFileEntry.allocationSize(value.`entry`)
+    )
+
+    override fun write(value: EnetSealedObject, buf: ByteBuffer) {
+            FfiConverterString.write(value.`attachmentId`, buf)
+            FfiConverterTypeEnetFileEntry.write(value.`entry`, buf)
+    }
+}
+
+
+
+/**
+ * What a message row's content was sealed for, as this install synced it.
+ */
+data class EnetSealedRow (
+    var `rootId`: kotlin.String
+    , 
+    var `authorKind`: kotlin.String
+    , 
+    var `authorId`: kotlin.String?
+    , 
+    var `authorSessionId`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetSealedRow: FfiConverterRustBuffer<EnetSealedRow> {
+    override fun read(buf: ByteBuffer): EnetSealedRow {
+        return EnetSealedRow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetSealedRow) = (
+            FfiConverterString.allocationSize(value.`rootId`) +
+            FfiConverterString.allocationSize(value.`authorKind`) +
+            FfiConverterOptionalString.allocationSize(value.`authorId`) +
+            FfiConverterOptionalString.allocationSize(value.`authorSessionId`)
+    )
+
+    override fun write(value: EnetSealedRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`rootId`, buf)
+            FfiConverterString.write(value.`authorKind`, buf)
+            FfiConverterOptionalString.write(value.`authorId`, buf)
+            FfiConverterOptionalString.write(value.`authorSessionId`, buf)
+    }
+}
+
+
+
+/**
  * A wrap as `sessionKeys.mine` answers it.
  */
 data class EnetServedWrap (
@@ -4499,6 +4893,88 @@ public object FfiConverterTypeEnetServedWrap: FfiConverterRustBuffer<EnetServedW
             FfiConverterString.write(value.`wrapped`, buf)
             FfiConverterOptionalString.write(value.`signature`, buf)
             FfiConverterOptionalString.write(value.`signerEndpointId`, buf)
+    }
+}
+
+
+
+data class EnetShownFile (
+    var `file`: EnetSealedFile
+    , 
+    /**
+     * The row no longer names its attachment: no longer available.
+     */
+    var `gone`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetShownFile: FfiConverterRustBuffer<EnetShownFile> {
+    override fun read(buf: ByteBuffer): EnetShownFile {
+        return EnetShownFile(
+            FfiConverterTypeEnetSealedFile.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetShownFile) = (
+            FfiConverterTypeEnetSealedFile.allocationSize(value.`file`) +
+            FfiConverterBoolean.allocationSize(value.`gone`)
+    )
+
+    override fun write(value: EnetShownFile, buf: ByteBuffer) {
+            FfiConverterTypeEnetSealedFile.write(value.`file`, buf)
+            FfiConverterBoolean.write(value.`gone`, buf)
+    }
+}
+
+
+
+data class EnetShownType (
+    var `display`: EnetFileDisplay
+    , 
+    /**
+     * The type it is shown or saved under, never the sender's own words.
+     */
+    var `contentType`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetShownType: FfiConverterRustBuffer<EnetShownType> {
+    override fun read(buf: ByteBuffer): EnetShownType {
+        return EnetShownType(
+            FfiConverterTypeEnetFileDisplay.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EnetShownType) = (
+            FfiConverterTypeEnetFileDisplay.allocationSize(value.`display`) +
+            FfiConverterString.allocationSize(value.`contentType`)
+    )
+
+    override fun write(value: EnetShownType, buf: ByteBuffer) {
+            FfiConverterTypeEnetFileDisplay.write(value.`display`, buf)
+            FfiConverterString.write(value.`contentType`, buf)
     }
 }
 
@@ -5203,6 +5679,410 @@ public object FfiConverterTypeEnetEvent : FfiConverterRustBuffer<EnetEvent>{
 
 
 
+
+enum class EnetFileDisplay {
+    
+    PICTURE,
+    VIDEO,
+    AUDIO,
+    DOWNLOAD;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetFileDisplay: FfiConverterRustBuffer<EnetFileDisplay> {
+    override fun read(buf: ByteBuffer) = try {
+        EnetFileDisplay.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: EnetFileDisplay) = 4UL
+
+    override fun write(value: EnetFileDisplay, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+/**
+ * Why a file was not sealed or opened.
+ */
+sealed class EnetFileException: kotlin.Exception() {
+    
+    /**
+     * Not a sealed file, or a key or file id of the wrong length.
+     */
+    class Malformed(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * A newer format.
+     */
+    class Unsupported(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The stored bytes are another file's.
+     */
+    class WrongFile(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Not the length the listed size gives.
+     */
+    class Length(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * A block did not authenticate.
+     */
+    class Refused(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Sealing only: above 50 MB.
+     */
+    class TooLarge(
+        ) : EnetFileException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Reading or writing a file failed (the system's own words).
+     */
+    class Io(
+        
+        val `reason`: kotlin.String
+        ) : EnetFileException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<EnetFileException> {
+        override fun lift(error_buf: RustBuffer.ByValue): EnetFileException = FfiConverterTypeEnetFileError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetFileError : FfiConverterRustBuffer<EnetFileException> {
+    override fun read(buf: ByteBuffer): EnetFileException {
+        
+
+        return when(buf.getInt()) {
+            1 -> EnetFileException.Malformed()
+            2 -> EnetFileException.Unsupported()
+            3 -> EnetFileException.WrongFile()
+            4 -> EnetFileException.Length()
+            5 -> EnetFileException.Refused()
+            6 -> EnetFileException.TooLarge()
+            7 -> EnetFileException.Io(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: EnetFileException): ULong {
+        return when(value) {
+            is EnetFileException.Malformed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.Unsupported -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.WrongFile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.Length -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.Refused -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.TooLarge -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetFileException.Io -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: EnetFileException, buf: ByteBuffer) {
+        when(value) {
+            is EnetFileException.Malformed -> {
+                buf.putInt(1)
+                Unit
+            }
+            is EnetFileException.Unsupported -> {
+                buf.putInt(2)
+                Unit
+            }
+            is EnetFileException.WrongFile -> {
+                buf.putInt(3)
+                Unit
+            }
+            is EnetFileException.Length -> {
+                buf.putInt(4)
+                Unit
+            }
+            is EnetFileException.Refused -> {
+                buf.putInt(5)
+                Unit
+            }
+            is EnetFileException.TooLarge -> {
+                buf.putInt(6)
+                Unit
+            }
+            is EnetFileException.Io -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+/**
+ * `EnetSealStatus` and `wrongMessage`: sealed for another tree, or by
+ * another sender than the row says.
+ */
+
+enum class EnetMessageStatus {
+    
+    PLAIN,
+    OPENED,
+    NO_KEY,
+    UNSUPPORTED,
+    MALFORMED,
+    REFUSED,
+    WRONG_MESSAGE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetMessageStatus: FfiConverterRustBuffer<EnetMessageStatus> {
+    override fun read(buf: ByteBuffer) = try {
+        EnetMessageStatus.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: EnetMessageStatus) = 4UL
+
+    override fun write(value: EnetMessageStatus, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+/**
+ * Why a message or card with files was not sealed.
+ */
+sealed class EnetSealException: kotlin.Exception() {
+    
+    /**
+     * None, too many, two that share an id or a key, or one that is not valid.
+     */
+    class Files(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * A picture of the card is not among the files.
+     */
+    class Picture(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * An answer's file is not among the files.
+     */
+    class AnswerFile(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Not a JSON object with a `kind`, or nested deeper than 126 levels.
+     */
+    class Card(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+    class Epoch(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The tree's public key.
+     */
+    class TreeKey(
+        ) : EnetSealException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<EnetSealException> {
+        override fun lift(error_buf: RustBuffer.ByValue): EnetSealException = FfiConverterTypeEnetSealError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEnetSealError : FfiConverterRustBuffer<EnetSealException> {
+    override fun read(buf: ByteBuffer): EnetSealException {
+        
+
+        return when(buf.getInt()) {
+            1 -> EnetSealException.Files()
+            2 -> EnetSealException.Picture()
+            3 -> EnetSealException.AnswerFile()
+            4 -> EnetSealException.Card()
+            5 -> EnetSealException.Epoch()
+            6 -> EnetSealException.TreeKey()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: EnetSealException): ULong {
+        return when(value) {
+            is EnetSealException.Files -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetSealException.Picture -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetSealException.AnswerFile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetSealException.Card -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetSealException.Epoch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is EnetSealException.TreeKey -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: EnetSealException, buf: ByteBuffer) {
+        when(value) {
+            is EnetSealException.Files -> {
+                buf.putInt(1)
+                Unit
+            }
+            is EnetSealException.Picture -> {
+                buf.putInt(2)
+                Unit
+            }
+            is EnetSealException.AnswerFile -> {
+                buf.putInt(3)
+                Unit
+            }
+            is EnetSealException.Card -> {
+                buf.putInt(4)
+                Unit
+            }
+            is EnetSealException.Epoch -> {
+                buf.putInt(5)
+                Unit
+            }
+            is EnetSealException.TreeKey -> {
+                buf.putInt(6)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
 /**
  * What opening sealed content gave (fixture spelling: plain, opened,
  * noKey, unsupported, malformed, refused).
@@ -5679,6 +6559,38 @@ public object FfiConverterOptionalTypeEnetRecord: FfiConverterRustBuffer<EnetRec
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeEnetSealedObject: FfiConverterRustBuffer<EnetSealedObject?> {
+    override fun read(buf: ByteBuffer): EnetSealedObject? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeEnetSealedObject.read(buf)
+    }
+
+    override fun allocationSize(value: EnetSealedObject?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeEnetSealedObject.allocationSize(value)
+        }
+    }
+
+    override fun write(value: EnetSealedObject?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeEnetSealedObject.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeEnetEvent: FfiConverterRustBuffer<EnetEvent?> {
     override fun read(buf: ByteBuffer): EnetEvent? {
         if (buf.get().toInt() == 0) {
@@ -5701,6 +6613,70 @@ public object FfiConverterOptionalTypeEnetEvent: FfiConverterRustBuffer<EnetEven
         } else {
             buf.put(1)
             FfiConverterTypeEnetEvent.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.String>?> {
+    override fun read(buf: ByteBuffer): List<kotlin.String>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceString.read(buf)
+    }
+
+    override fun allocationSize(value: List<kotlin.String>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<kotlin.String>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalSequenceTypeEnetSealedFile: FfiConverterRustBuffer<List<EnetSealedFile>?> {
+    override fun read(buf: ByteBuffer): List<EnetSealedFile>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceTypeEnetSealedFile.read(buf)
+    }
+
+    override fun allocationSize(value: List<EnetSealedFile>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceTypeEnetSealedFile.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<EnetSealedFile>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceTypeEnetSealedFile.write(value, buf)
         }
     }
 }
@@ -5785,6 +6761,62 @@ public object FfiConverterSequenceTypeEnetRecord: FfiConverterRustBuffer<List<En
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeEnetRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeEnetSealedFile: FfiConverterRustBuffer<List<EnetSealedFile>> {
+    override fun read(buf: ByteBuffer): List<EnetSealedFile> {
+        val len = buf.getInt()
+        return List<EnetSealedFile>(len) {
+            FfiConverterTypeEnetSealedFile.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<EnetSealedFile>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeEnetSealedFile.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<EnetSealedFile>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeEnetSealedFile.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeEnetShownFile: FfiConverterRustBuffer<List<EnetShownFile>> {
+    override fun read(buf: ByteBuffer): List<EnetShownFile> {
+        val len = buf.getInt()
+        return List<EnetShownFile>(len) {
+            FfiConverterTypeEnetShownFile.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<EnetShownFile>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeEnetShownFile.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<EnetShownFile>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeEnetShownFile.write(it, buf)
         }
     }
 }
@@ -6068,6 +7100,232 @@ public object FfiConverterSequenceTypeEnetRecord: FfiConverterRustBuffer<List<En
     
         
         FfiConverterString.lower(`ticket`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A sender's file name as it is shown and as a device writes it. Two names
+         * can come out the same: every opened copy gets a folder of its own.
+         */ fun `cleanFileName`(`name`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_clean_file_name(
+    
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The clear part of a card with files (JSON).
+         */
+    @Throws(EnetSealException::class) fun `clearFileCard`(`cardJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EnetSealException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_clear_file_card(
+    
+        
+        FfiConverterString.lower(`cardJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * How a file of the listed type is shown: in place only on an exact match.
+         */ fun `fileDisplay`(`contentType`: kotlin.String): EnetShownType {
+            return FfiConverterTypeEnetShownType.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_file_display(
+    
+        
+        FfiConverterString.lower(`contentType`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * As `openCard`, for v1 and v2. `root_id` = the row's tree.
+         */
+    @Throws(EnetException::class) fun `openFileCard`(`cardJson`: kotlin.String, `rootId`: kotlin.String, `keys`: List<EnetEpochKey>): EnetOpenedFileCard {
+            return FfiConverterTypeEnetOpenedFileCard.lift(
+    uniffiRustCallWithError(EnetException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_open_file_card(
+    
+        
+        FfiConverterString.lower(`cardJson`),
+        FfiConverterString.lower(`rootId`),
+        FfiConverterSequenceTypeEnetEpochKey.lower(`keys`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Opens any body: plaintext, v1 (text only) and v2 (text and files).
+         */
+    @Throws(EnetException::class) fun `openMessage`(`body`: kotlin.String, `row`: EnetSealedRow, `keys`: List<EnetEpochKey>): EnetOpenedMessage {
+            return FfiConverterTypeEnetOpenedMessage.lift(
+    uniffiRustCallWithError(EnetException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_open_message(
+    
+        
+        FfiConverterString.lower(`body`),
+        FfiConverterTypeEnetSealedRow.lower(`row`),
+        FfiConverterSequenceTypeEnetEpochKey.lower(`keys`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Opens the stored file at `source` into `target` (readable by this app's
+         * user alone). `target` appears (or is replaced) only after the whole file
+         * verified; on an error nothing is left.
+         *
+         * `target` lies in a private folder of the app, never directly in Downloads
+         * or another shared folder; saving a file elsewhere is a copy of the opened
+         * one. While it is written, its blocks are in `.<random>.exp-part` beside
+         * `target`. Only a killed app leaves such a file behind: delete them at the
+         * app's start and on sign-out or account removal, never while a file is
+         * being opened or sealed.
+         */
+    @Throws(EnetFileException::class) fun `openSealedFile`(`entry`: EnetFileEntry, `source`: kotlin.String, `target`: kotlin.String)
+        = 
+    uniffiRustCallWithError(EnetFileException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_open_sealed_file(
+    
+        
+        FfiConverterTypeEnetFileEntry.lower(`entry`),
+        FfiConverterString.lower(`source`),
+        FfiConverterString.lower(`target`),_status)
+}
+    
+    
+
+        /**
+         * Seals the file at `source` into `target` under a new key and id. `target`
+         * appears (or is replaced) only when all of it is written. A retry uploads
+         * that very file again or seals again.
+         */
+    @Throws(EnetFileException::class) fun `sealFile`(`source`: kotlin.String, `target`: kotlin.String): EnetFileEntry {
+            return FfiConverterTypeEnetFileEntry.lift(
+    uniffiRustCallWithError(EnetFileException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_seal_file(
+    
+        
+        FfiConverterString.lower(`source`),
+        FfiConverterString.lower(`target`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `messages.card` of a card or an answer WITH files (JSON in, JSON out). One
+         * without files keeps `sealCard`. Whoever answers passes the card's own
+         * files again.
+         */
+    @Throws(EnetSealException::class) fun `sealFileCard`(`treePublicKey`: kotlin.String, `epoch`: kotlin.UInt, `rootId`: kotlin.String, `cardJson`: kotlin.String, `files`: List<EnetSealedFile>, `answerFiles`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EnetSealException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_seal_file_card(
+    
+        
+        FfiConverterString.lower(`treePublicKey`),
+        FfiConverterUInt.lower(`epoch`),
+        FfiConverterString.lower(`rootId`),
+        FfiConverterString.lower(`cardJson`),
+        FfiConverterSequenceTypeEnetSealedFile.lower(`files`),
+        FfiConverterSequenceString.lower(`answerFiles`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `messages.body` of a message WITH files: `exp-sealed:v2:<epoch>:<b64url>`.
+         * One without files keeps `sealBody`. `text` is empty when it is only files.
+         */
+    @Throws(EnetSealException::class) fun `sealMessage`(`treePublicKey`: kotlin.String, `epoch`: kotlin.UInt, `rootId`: kotlin.String, `sender`: kotlin.String, `text`: kotlin.String, `files`: List<EnetSealedFile>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EnetSealException) { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_seal_message(
+    
+        
+        FfiConverterString.lower(`treePublicKey`),
+        FfiConverterUInt.lower(`epoch`),
+        FfiConverterString.lower(`rootId`),
+        FfiConverterString.lower(`sender`),
+        FfiConverterString.lower(`text`),
+        FfiConverterSequenceTypeEnetSealedFile.lower(`files`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The exact length of a file of `size` bytes once sealed.
+         */ fun `sealedFileBytes`(`size`: kotlin.ULong): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_sealed_file_bytes(
+    
+        
+        FfiConverterULong.lower(`size`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The sender may drop its keys and originals: the message or card it got
+         * BACK opened with this `status` and holds exactly the files it sealed, each
+         * still named by the row.
+         */ fun `senderMayForget`(`sent`: List<EnetSealedFile>, `status`: EnetMessageStatus, `files`: List<EnetSealedFile>?, `attachmentIds`: List<kotlin.String>?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_sender_may_forget(
+    
+        
+        FfiConverterSequenceTypeEnetSealedFile.lower(`sent`),
+        FfiConverterTypeEnetMessageStatus.lower(`status`),
+        FfiConverterOptionalSequenceTypeEnetSealedFile.lower(`files`),
+        FfiConverterOptionalSequenceString.lower(`attachmentIds`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The `sender` of a session's message; a person's is their `author_id`.
+         */ fun `sessionSender`(`sessionId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_session_sender(
+    
+        
+        FfiConverterString.lower(`sessionId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What a message shows for each of its files (`attachment_ids` = the row's).
+         */ fun `shownFiles`(`files`: List<EnetSealedFile>, `attachmentIds`: List<kotlin.String>?): List<EnetShownFile> {
+            return FfiConverterSequenceTypeEnetShownFile.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_exponential_net_ffi_fn_func_shown_files(
+    
+        
+        FfiConverterSequenceTypeEnetSealedFile.lower(`files`),
+        FfiConverterOptionalSequenceString.lower(`attachmentIds`),_status)
 }
     )
     }

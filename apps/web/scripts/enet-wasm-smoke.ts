@@ -22,6 +22,7 @@ import { WebInstall, type EnetModule, type EnetNode, type InstallsApi } from "..
 import { createPublicKey, verify } from "node:crypto"
 import { installMessage, type InstallRegistration } from "../src/lib/enet/install-registration"
 import fixture from "../../../packages/domain-contract/fixtures/install-register.json"
+import { checkSealedFiles } from "./enet-wasm-sealed-files"
 
 const RELAY_PORT = 3340
 const RELAY_URL = `http://127.0.0.1:${RELAY_PORT}`
@@ -48,7 +49,8 @@ type WasmNodeJs = EnetNode & {
 async function loadWasm() {
   const dir = join(import.meta.dir, `../public/enet`)
   const wasm = await import(join(dir, `exponential_net_wasm.js`))
-  wasm.initSync({ module: readFileSync(join(dir, `exponential_net_wasm_bg.wasm`)) })
+  const { memory } = wasm.initSync({ module: readFileSync(join(dir, `exponential_net_wasm_bg.wasm`)) })
+  await checkSealedFiles(wasm, memory)
   const nodes: WasmNodeJs[] = []
   const enet: EnetModule = {
     generateIdentity: wasm.generateIdentity,

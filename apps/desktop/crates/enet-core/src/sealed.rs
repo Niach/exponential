@@ -105,12 +105,18 @@ pub fn resolve_clear_pictures(card: &mut Map<String, Value>, clear: Option<&Valu
             }
         }
     }
+    embed_uploads(card, &resolved);
+}
+
+/// Every `](upload:<label>)` embed of the card's texts pointed at the
+/// attachment `resolved` names for the label; any other stays as it is.
+pub(crate) fn embed_uploads(card: &mut Map<String, Value>, resolved: &[(String, String)]) {
     // #EXP-2374: EVERY text that may embed `upload:<label>` (plan-card.ts
     // `resolveUpload`): a plan's `plan` AND each page's `text`, any other
     // card's `text`. Only `plan` resolved before, so a sealed paged plan kept
     // its page pictures pending forever.
     let embed = |text: &mut String| {
-        for (label, id) in &resolved {
+        for (label, id) in resolved {
             *text = text.replace(&format!("](upload:{label})"), &format!("](/api/attachments/{id})"));
         }
     };

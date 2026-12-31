@@ -119,6 +119,16 @@ A fresh ephemeral key per message makes the derived nonce single-use.
 info `exp/enet/push-x25519/1`, the 32 bytes used as the X25519 scalar,
 clamped); give the extension only `secret()`.
 
+## Sealed files
+
+`sealed_file` seals a file of up to 50 MB in blocks of 64 KiB under a key of
+its own (format: the module docs, vectors in
+`packages/domain-contract/fixtures/sealed-file.json`). `seal_file(source,
+target)` and `open_file(entry, source, target)` go from path to path with a
+few blocks in memory; `FileSealer` / `FileOpener` take chunks. An opened file
+exists only after its last block verified. `sealed_message` seals the messages
+and cards that carry the files' keys to a tree key.
+
 ## Security model
 
 Every connection is QUIC with TLS 1.3, authenticated by both peers' ed25519
