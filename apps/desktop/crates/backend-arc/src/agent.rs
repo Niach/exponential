@@ -765,7 +765,7 @@ mod tests {
             .collect();
         options.push(json!({ "label": "Type something.", "key": "text", "freeText": true }));
         serde_json::from_value(json!({
-            "t": "question", "id": id, "askId": "a", "index": 1, "total": 1,
+            "kind": "question", "id": id, "askId": "a", "index": 1, "total": 1,
             "header": header, "text": text, "options": options,
         }))
         .unwrap()
@@ -808,13 +808,13 @@ mod tests {
     fn a_question_that_is_over_is_told() {
         let question = |id: &str, form: Option<&str>| {
             serde_json::from_value::<ActivityEvent>(
-                json!({ "t": "question", "id": id, "askId": form, "text": "Which?", "options": [{ "label": "A", "key": "a", "freeText": false }] }),
+                json!({ "kind": "question", "id": id, "askId": form, "text": "Which?", "options": [{ "label": "A", "key": "a", "freeText": false }] }),
             )
             .unwrap()
         };
         let over = |id: Option<&str>, form: Option<&str>| {
             let events = [question("f#0", Some("f")), question("f#1", Some("f")), question("g", None)];
-            let done = serde_json::from_value(json!({ "t": "question_resolved", "id": id, "askId": form })).unwrap();
+            let done = serde_json::from_value(json!({ "kind": "question_resolved", "id": id, "askId": form })).unwrap();
             let told = outcome(events.into_iter().chain([done]).collect(), false).into_iter();
             told.filter_map(|e| match e {
                 AgentEvent::AskDone { ask } => Some(ask),
@@ -834,7 +834,7 @@ mod tests {
         let forms = ["a".to_string()];
         assert_eq!(submits(&one, &forms), None);
         let end = |ask: Option<&str>| {
-            let mut v = json!({ "t": "question", "id": "a#submit", "text": "Go on?",
+            let mut v = json!({ "kind": "question", "id": "a#submit", "text": "Go on?",
                 "options": [{ "label": "Submit", "key": "submit", "freeText": false }] });
             if let Some(ask) = ask {
                 v["askId"] = json!(ask);
