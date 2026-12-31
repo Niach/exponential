@@ -152,7 +152,8 @@ struct ModelJobsSettingsPage: View {
     private func document(_ rows: [ModelJobs.Row]) -> some View {
         let data = ModelJobs.data(rows)
         return CiSurface(
-            surfaceId: "settings-model-jobs", tree: ModelJobs.tree(rows), data: data, handle: surface
+            surfaceId: "settings-model-jobs", tree: ModelJobs.tree(rows), data: data, handle: surface,
+            liftsLayers: true
         ) { name, context, payload in
             // The popup's open / close fires `change {open}` with no value.
             guard name == ModelJobs.pickEvent, let key = payload?["value"]?.stringValue,

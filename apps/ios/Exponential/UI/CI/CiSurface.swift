@@ -53,6 +53,9 @@ struct CiSurface: View {
     var theme: ThemeHandle? = nil
     var mode: Mode = .dark
     var settings: SurfaceSettings? = nil
+    /// #AOS-4: a Select's sheet spans the window (as `GenUISelectSurface`),
+    /// not this surface: for one shorter than its options. Read once.
+    var liftsLayers = false
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
     @State private var own = CiSurfaceHandle()
@@ -66,7 +69,9 @@ struct CiSurface: View {
         // The latest handler, read when an event fires.
         let _ = { box.onAction = onAction }()
         Group {
-            if let model {
+            if let model, liftsLayers {
+                ExponentialSurface(model: model).modifier(LiftedLayersCover(model: model))
+            } else if let model {
                 ExponentialSurface(model: model)
             } else {
                 Color.clear.frame(height: 1)
@@ -114,17 +119,44 @@ struct CiSurface: View {
         } else {
             ClosureHost(icons: icons, actions: actions)
         }
-        guard let next = try? SurfaceModel(
-            id: surfaceId,
-            options: SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode, settings: settings),
-            host: host
-        ) else { return }
+        var options = SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode, settings: settings)
+        options.liftsLayers = liftsLayers
+        guard let next = try? SurfaceModel(id: surfaceId, options: options, host: host) else { return }
         _ = try? next.setNested(json: tree.compactString)
         for (key, value) in data {
             next.setData(path: "/" + key, value: JSONValue.parse(value.compactString))
         }
         target.model = next
         model = next
+    }
+}
+
+/// The lifted layers of `model` in a clear cover over the window.
+private struct LiftedLayersCover: ViewModifier {
+    let model: SurfaceModel
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.liftedLayersOpen) { _, isOpen in
+                if isOpen { return setShown(true) }
+                // The cover stays for the layers' exit.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(140))
+                    if !model.liftedLayersOpen { setShown(false) }
+                }
+            }
+            .fullScreenCover(isPresented: Binding(get: { shown }, set: { setShown($0) })) {
+                ExponentialSurfaceLayers(model: model)
+                    .presentationBackground(.clear)
+            }
+            .transaction(value: shown) { $0.disablesAnimations = true }
+    }
+
+    private func setShown(_ value: Bool) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { shown = value }
     }
 }
 
