@@ -17,7 +17,7 @@ const DRAWING: &str = include_str!("../../arc-core/skill/references/drawing.md")
 
 /// The drawing guide's lines that name the bridge's tool, and what they say
 /// here.
-const DRAWING_SWAPS: [(&str, &str); 2] = [
+const DRAWING_SWAPS: [(&str, &str); 3] = [
     (
         "6. If the tool answers that it doesn't fit or that an icon doesn't exist, nothing was shown: fix it and send it again.",
         "6. If it doesn't fit or an icon doesn't exist, the ARC shows nothing and only speaks your text.",
@@ -25,6 +25,11 @@ const DRAWING_SWAPS: [(&str, &str); 2] = [
     (
         "For a plain yes or no, ask with the ask tool instead.",
         "For a plain yes or no, ask with `exponential_show` `ask` instead.",
+    ),
+    // A chat's screen names no files of the computer that draws it.
+    (
+        "- With the `show` tool of the `arc` MCP server, `src` can also be the full path of such a file on this computer.\n",
+        "",
     ),
 ];
 
@@ -81,6 +86,7 @@ mod tests {
             assert!(DRAWING.contains(from), "the drawing guide changed: {from}");
         }
         let text = skill();
+        assert!(text.contains("**Pictures.**") && !text.contains("path of such a file"));
         for tool in ["arc.reply", "arc.ask_user", "arc.notify", "arc.show", "turnId", "askId", "inReplyTo"] {
             assert!(!text.contains(tool), "{tool}");
         }

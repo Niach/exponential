@@ -57,7 +57,7 @@ pub const MAX_ID_LEN: usize = 64;
 /// `core-micro` profile, which the phone lays out for the ARC's screen.
 pub const CORE_MICRO_CATALOG: &str = "https://ui.exponential.at/catalogs/core-micro/v1";
 /// The components of [`CORE_MICRO_CATALOG`].
-pub const CORE_MICRO_COMPONENTS: [&str; 12] = [
+pub const CORE_MICRO_COMPONENTS: [&str; 13] = [
     "Stack",
     "Text",
     "Heading",
@@ -70,6 +70,7 @@ pub const CORE_MICRO_COMPONENTS: [&str; 12] = [
     "Button",
     "Spinner",
     "VoiceWave",
+    "Image",
 ];
 /// [`Surface::version`] of this format (genUI's surface version).
 pub const SURFACE_VERSION: &str = "1.0";
