@@ -234,7 +234,7 @@ export function registerPullRequestTools(scope: ToolScope) {
           }
           await train.runRepository(pr.repositoryId)
           const mergeQueue = await train.queueReport(pr.id)
-          const note = mergeNowQueuedText(pr.number, now.red, mergeQueue?.behind ?? [], now.tested)
+          const note = mergeNowQueuedText(pr.number, now.red, mergeQueue?.behind ?? [], now.tested, mergeQueue?.wait ?? null)
           return ok({ ...prRef(pr), merged: false, queued: true, mergeNow: true, note, mergeQueue, checks })
         }
         const asks = await train.queuePullRequest(pr.id, { stack: stack === true })

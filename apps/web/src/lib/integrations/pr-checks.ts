@@ -28,6 +28,7 @@ import {
 import { insertMessage, inSession } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
+import { waitsItsTurn } from "@/lib/ci/busy"
 import { gatingRows, mirrorWarning } from "@/lib/ci/mirror-names"
 import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
@@ -473,9 +474,19 @@ export async function flagQueuedChecks(now: Date = new Date()): Promise<number> 
                 .from(ciJobs)
                 .where(and(inArray(ciJobs.runId, runs.map((run) => run.id)), isNotNull(ciJobs.heldReason)))
         const held = prHeld({ state: `checks`, pullRequestId }, runs, jobs)
+        const names = claimed.map((row) => row.name)
+        // #EXP-2994: a busy runner is no missing one.
+        const busy = !held && (await waitsItsTurn(tx, pullRequestId, names, now))
+        const required = busy
+          ? await tx
+              .select({ name: pullRequestChecks.name })
+              .from(pullRequestChecks)
+              .where(and(eq(pullRequestChecks.pullRequestId, pullRequestId), eq(pullRequestChecks.required, true)))
+          : []
+        const optional = required.length > 0 && !required.some((row) => names.includes(row.name))
         return postPrChecksLine(tx, {
           pullRequestId,
-          body: checksQueuedText(pr.number, claimed.map((row) => row.name), held),
+          body: checksQueuedText(pr.number, names, held, busy ? { optional } : null),
           checksState: `queued`,
           headSha: null,
           // The conditional stamp above is the once-only guard.

@@ -50,7 +50,7 @@ if (!ready.ok) console.info(`[pr-checks.real-db] skipped: ${ready.reason}`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
 const { writePullRequestChecks, flagQueuedChecks, sweepUnsettledChecks, resetPrChecksForTests, recordGithubPullRequestHead, repairPullRequestChecks } = await import(`@/lib/integrations/pr-checks`)
-const { pullRequestChecks, pullRequests } = await import(`@/db/schema`)
+const { ciJobs, ciRuns, pullRequestChecks, pullRequests } = await import(`@/db/schema`)
 const { partialForgeForTests, setForgeForTests } = await import(`@/lib/ecode/forge`)
 const { pullRequestChecksBrief } = await import(`@/lib/integrations/pr-checks`)
 
@@ -333,6 +333,38 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     await flagQueuedChecks(later)
     expect((await ciLines(w.child)).map((line) => line.body)).toEqual([
       `CI on #7: android queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued.`,
+    ])
+  })
+
+  it(`#EXP-2994: a check that waits behind other jobs of an online runner says so, and that an optional one holds no merge`, async () => {
+    const w = await chatWithPr({ provider: `ecode` })
+    const later = new Date(at(0).getTime() + 31 * 60_000)
+    const [runner] = await db
+      .insert(devices)
+      .values({ userId: w.owner, deviceId: `ci-${id8()}`, label: `mint`, kind: `server`, platform: `linux`, caps: [`ci-runner`], runnerTeamIds: [w.teamId], lastSeenAt: later })
+      .returning({ id: devices.id })
+    const ciRun = async (number: number, pullRequestId: string | null) =>
+      (
+        await db
+          .insert(ciRuns)
+          .values({ teamId: w.teamId, repositoryId: w.repositoryId, number, name: `ci`, sha: `q${number}`, trigger: `pull_request`, pullRequestId })
+          .returning({ id: ciRuns.id })
+      )[0]!.id
+    const job = (runId: string, check: string, more: Partial<typeof ciJobs.$inferInsert>) =>
+      db.insert(ciJobs).values({ teamId: w.teamId, runId, key: check, check, position: 0, spec: {} as never, ...more })
+    const queued = (name: string) => ({ teamId: w.teamId, pullRequestId: w.prId, name, headSha: `q1`, status: `queued` as const, startedAt: at(0) })
+    const mine = await ciRun(1, w.prId)
+    await job(mine, `slow`, { runsOn: [`linux`] })
+    await job(await ciRun(2, null), `other`, { status: `in_progress`, runnerDeviceId: runner!.id })
+    await db.insert(pullRequestChecks).values([queued(`slow`), { ...queued(`gate`), status: `completed`, conclusion: `success`, required: true }])
+    await flagQueuedChecks(later)
+    // One that no runner's labels cover does not wait its turn.
+    await job(mine, `mac only`, { runsOn: [`mac`] })
+    await db.insert(pullRequestChecks).values(queued(`mac only`))
+    await flagQueuedChecks(later)
+    expect((await ciLines(w.child)).map((line) => line.body)).toEqual([
+      `CI on #7: slow queued for 30+ minutes; the CI runners are busy with other jobs. It is not required: required checks go first, and the merge does not wait for it. That is expected: it starts when a runner frees up, no need to escalate.`,
+      `CI on #7: mac only queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued.`,
     ])
   })
 

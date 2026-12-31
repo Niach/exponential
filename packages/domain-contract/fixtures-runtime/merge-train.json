@@ -6759,6 +6759,27 @@
     {
       "kind": "merge_now_queued",
       "input": {
+        "number": 46,
+        "red": [],
+        "behind": [],
+        "wait": "runner"
+      },
+      "expected": "Merge now: #46 lands next, untested. It is not merged yet: a CI runner has to put it on the base branch, also untested, and none of the team's is online or switched on. It goes on by itself once one is back."
+    },
+    {
+      "kind": "merge_now_queued",
+      "input": {
+        "number": 46,
+        "red": [],
+        "behind": [],
+        "tested": true,
+        "wait": "owner"
+      },
+      "expected": "Merge now: #46 is tested next and alone and lands when green. It is not merged yet: a CI runner has to put it on the base branch, and only a team owner's may do that here and none is online or switched on. It goes on by itself once one is back."
+    },
+    {
+      "kind": "merge_now_queued",
+      "input": {
         "number": 12,
         "red": [],
         "behind": [

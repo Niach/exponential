@@ -3416,7 +3416,7 @@
     {
       "name": "exponential_repositories_runs",
       "title": null,
-      "description": "CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs. flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).",
+      "description": "CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs (conclusion cancelled = stopped, not failed). flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).",
       "annotations": {
         "readOnlyHint": true
       },

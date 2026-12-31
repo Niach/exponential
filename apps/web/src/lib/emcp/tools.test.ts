@@ -332,7 +332,7 @@ const train = vi.hoisted(() => ({
   approvePullRequest: vi.fn(async () => {}),
   queuePullRequest: vi.fn(async (): Promise<number[]> => []),
   runRepository: vi.fn(async () => {}),
-  queueReport: vi.fn(async () => ({ state: `queued`, wait: null, position: 2, testingWith: 0, behind: [] as number[], holdReason: null, attempts: 0 })),
+  queueReport: vi.fn(async () => ({ state: `queued`, wait: null as string | null, position: 2, testingWith: 0, behind: [] as number[], holdReason: null, attempts: 0 })),
   holdPullRequest: vi.fn(async (): Promise<{ post: string | null; assistant: null; state: string; holdReason: string | null } | null> => ({ post: `held`, assistant: null, state: `held`, holdReason: `person` })),
   resumePullRequest: vi.fn(async () => null),
   mergeNowPullRequest: vi.fn(async (): Promise<{ refused: string | null; red: string[] }> => ({ refused: null, red: [] })),
@@ -3624,6 +3624,13 @@ describe(`pull request tools (EXP-1291)`, () => {
     const forced = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true })) as { number: number; note: string }
     expect(forced).toMatchObject({ queued: true, mergeNow: true })
     expect(forced.note).toBe(`Merge now: #${forced.number} lands next, untested, past red checks: gate, once the live run of #3319, #3321 finishes.`)
+    // #FEED-430: a hosted repository's needs a CI runner, untested or not.
+    dbRows.current = [callerRow()]
+    membership.getTeamMember.mockResolvedValueOnce({ role: `owner` })
+    train.mergeNowPullRequest.mockResolvedValueOnce({ refused: null, red: [] })
+    train.queueReport.mockResolvedValueOnce({ state: `queued`, wait: `runner`, position: 1, testingWith: 0, behind: [], holdReason: null, attempts: 0 })
+    const away = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true })) as { note: string }
+    expect(away.note).toContain(`It is not merged yet: a CI runner has to put it on the base branch`)
     dbRows.current = [callerRow()]
     membership.getTeamMember.mockResolvedValueOnce({ role: `owner` })
     train.mergeNowPullRequest.mockResolvedValueOnce({ refused: `Can't merge #7 now: it is a draft. Mark it ready for review first.`, red: [] })

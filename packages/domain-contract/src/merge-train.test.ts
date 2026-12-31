@@ -181,7 +181,7 @@ describe(`merge-train fixture`, () => {
                 : kind === `merged_side`
                   ? mergedSideText(i.numbers, i.base, i.target)
                 : kind === `merge_now_queued`
-                  ? mergeNowQueuedText(i.number, i.red, i.behind, i.tested)
+                  ? mergeNowQueuedText(i.number, i.red, i.behind, i.tested, i.wait)
                   : kind === `pictures`
                     ? picturesText(i.number, i.missing)
                   : kind === `drift`
