@@ -569,6 +569,9 @@ fn tree_and_parent(worktree: &Path, commit: &str) -> Option<(String, Option<Stri
 /// background snapshot still on its way never lands on top of it.
 pub(crate) fn push_wip_commit(target: &PushTarget, commit: &str) -> Result<(), String> {
     let _lock = guard::lock(&target.worktree, guard::LONG_WAIT)?;
+    if being_prepared(&target.worktree, &target.branch)? {
+        return Err("a launch is preparing the worktree".into());
+    }
     push_wip_commit_locked(target, commit)
 }
 
@@ -588,6 +591,72 @@ const SAVED_REF_PREFIX: &str = "refs/exp-wip-saved/";
 
 /// How long a clone keeps one.
 const SAVED_FOR_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// How long one whose session could not be told.
+const SAVED_UNTOLD_FOR_SECS: u64 = 90 * 24 * 60 * 60;
+
+/// In the clone's common git dir, per branch: a launch makes or reuses the
+/// worktree and has not looked at the saved work yet ([`preparing`]).
+const PREPARING_MARK: &str = "exp-wip-preparing";
+
+/// The longest a launch counts as still at it.
+const PREPARING_FOR: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// Held from before a launch makes the worktree until its saved work is back
+/// ([`restore_wip`]): the background pass skips the branch meanwhile. A pass
+/// between the two would see a clean tree and delete the snapshot from origin.
+#[must_use = "the pass sees the worktree again once this drops"]
+pub struct Preparing {
+    file: Option<PathBuf>,
+    token: String,
+    restored: bool,
+}
+
+impl Preparing {
+    /// [`restore_wip`] has run: the pass may look at the branch again.
+    pub fn done(mut self) {
+        self.restored = true;
+    }
+}
+
+pub fn preparing(clone: &Path, branch: &str) -> Preparing {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let token = format!("{} {}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let file = branch_file(clone, PREPARING_MARK, branch).filter(|file| {
+        write_mark(file, &token).inspect_err(|err| log::warn!("auto-push: {branch}: the launch is not marked: {err}")).is_ok()
+    });
+    Preparing { file, token, restored: false }
+}
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        // A second launch of the branch wrote its own over it.
+        if let Some(file) = self.file.take().filter(|file| crate::git_space::read_file(file).is_ok_and(|text| text == self.token)) {
+            // One that failed first reads as died: nobody looked at the saved work.
+            let _ = if self.restored { std::fs::remove_file(file).map_err(|err| err.to_string()) } else { write_mark(&file, "0") };
+        }
+    }
+}
+
+/// Whether a launch is at `branch` right now. One that died or failed is turned into
+/// [`UNRESTORED_MARK`]: nobody looked at the saved work.
+fn being_prepared(worktree: &Path, branch: &str) -> Result<bool, String> {
+    let Some(file) = branch_file(worktree, PREPARING_MARK, branch) else {
+        return Ok(false);
+    };
+    let Ok(meta) = std::fs::symlink_metadata(&file) else {
+        return Ok(false);
+    };
+    let recent = meta.modified().ok().and_then(|at| at.elapsed().ok()).is_none_or(|age| age < PREPARING_FOR);
+    let text = crate::git_space::read_file(&file).unwrap_or_default();
+    let pid = text.split(' ').next().and_then(|pid| pid.parse::<u32>().ok());
+    if recent && pid.is_some_and(crate::process::is_alive) {
+        return Ok(true);
+    }
+    mark_unrestored(worktree, branch)?;
+    let _ = std::fs::remove_file(&file);
+    Ok(false)
+}
 
 /// A branch's own file in the clone's common git dir.
 fn branch_file(worktree: &Path, name: &str, branch: &str) -> Option<PathBuf> {
@@ -682,8 +751,8 @@ fn save_unrestored(worktree: &Path, branch: &str, snapshot: &str) -> Result<(), 
     Ok(())
 }
 
-/// Deletes the clone's saved snapshots older than [`SAVED_FOR_SECS`], but none
-/// its session was not told about.
+/// Deletes the clone's saved snapshots older than [`SAVED_FOR_SECS`]
+/// ([`SAVED_UNTOLD_FOR_SECS`] for one its session was not told about).
 fn prune_saved(worktree: &Path, now: u64) {
     let Ok(refs) = git(worktree, &["for-each-ref", "--format=%(refname)", SAVED_REF_PREFIX], "git for-each-ref (saved work)") else {
         return;
@@ -695,7 +764,8 @@ fn prune_saved(worktree: &Path, now: u64) {
             let file = branch.and_then(|branch| branch_file(worktree, UNTOLD_MARK, branch));
             file.and_then(|file| crate::git_space::read_file(&file).ok()).is_some_and(|text| text.lines().any(|line| line == saved))
         };
-        if at.is_some_and(|at| at.saturating_add(SAVED_FOR_SECS) < now) && !untold() {
+        let older = |than: u64| at.is_some_and(|at| at.saturating_add(than) < now);
+        if older(SAVED_UNTOLD_FOR_SECS) || (older(SAVED_FOR_SECS) && !untold()) {
             if let Err(err) = git(worktree, &["update-ref", "-d", saved], "git update-ref -d (saved work)") {
                 log::warn!("auto-push: {saved} was not deleted: {err}");
             }
@@ -757,7 +827,7 @@ fn saved_note(refs: &[&str]) -> String {
     let list = refs.iter().map(|saved| format!("`{saved}`")).collect::<Vec<_>>().join(", ");
     let saved = refs[refs.len() - 1];
     format!(
-        "Work this session saved earlier could not be put back into this worktree. Some of it may be in your commits already. This device keeps it for 30 days as {list}: `git diff HEAD {saved}` shows the difference, `git restore --source={saved} -- <path>` brings a file back."
+        "Work this session saved earlier could not be put back into this worktree. Some of it may be in your commits already. This device keeps it as {list} until 30 days after it was saved: `git diff HEAD {saved}` shows the difference, `git restore --source={saved} -- <path>` brings a file back."
     )
 }
 
@@ -1021,6 +1091,9 @@ fn probe_verdict(stderr: &str) -> OriginVisibility {
 /// it): the work it held is committed and pushed, or deliberately gone.
 pub fn drop_wip(target: &PushTarget) -> Result<bool, String> {
     let _lock = guard::lock(&target.worktree, guard::LONG_WAIT)?;
+    if being_prepared(&target.worktree, &target.branch)? {
+        return Err("a launch is preparing the worktree".into());
+    }
     drop_wip_locked(target)
 }
 
@@ -1081,6 +1154,12 @@ fn push_wip_locked(target: &PushTarget, head_unpushed: bool) -> Result<WipPush, 
     }
     if git_dir(worktree).is_some_and(|dir| op_in_progress(&dir)) {
         return Ok(WipPush::Skipped("a rebase or merge is in progress".into()));
+    }
+    // Under the lock, so also a pass that waited for the launch's sees it.
+    match being_prepared(worktree, &target.branch) {
+        Ok(false) => {}
+        Ok(true) => return Ok(WipPush::Skipped("a launch is preparing the worktree".into())),
+        Err(detail) => return Ok(WipPush::Failed(detail)),
     }
     if let Err(detail) = guard::settle(worktree) {
         return Ok(WipPush::Failed(detail));
@@ -2020,6 +2099,7 @@ mod tests {
         let later = crate::run_registry::now_secs() + SAVED_FOR_SECS + 60;
         prune_saved(&b, later);
         assert_eq!(saved(&b).len(), 1);
+        assert!(branch_file(&b, UNTOLD_MARK, BRANCH).unwrap().exists());
         std::fs::remove_file(branch_file(&b, UNTOLD_MARK, BRANCH).unwrap()).unwrap();
         prune_saved(&b, crate::run_registry::now_secs());
         assert_eq!(saved(&b).len(), 1);
@@ -2127,6 +2207,115 @@ mod tests {
         assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
         git_ok(&b, &["checkout", "-q", BRANCH]);
         assert_eq!(saved_after_the_next_push(&b), [from_a]);
+    }
+
+    /// A launch that failed or died, or runs beside another one or a cleanup:
+    /// the snapshot stays on origin or is kept in the clone.
+    #[test]
+    fn a_failed_launch_loses_nothing() {
+        let kept = |fx: &Fixture, clone: &Path, work: &str| {
+            fx.origin_rev(&wip_ref(BRANCH)).as_deref() == Some(work) || saved(clone).iter().any(|sha| sha == work)
+        };
+        let gone = |tag: &str| {
+            let (fx, work, clone, b) = saved_by_a(tag);
+            git_ok(&clone, &["worktree", "remove", "--force", b.to_str().unwrap()]);
+            (fx, work, clone, b)
+        };
+        let add = |clone: &Path, b: &Path| git_ok(clone, &["worktree", "add", "-q", b.to_str().unwrap(), BRANCH]);
+        let died = |clone: &Path| std::fs::write(branch_file(clone, PREPARING_MARK, BRANCH).unwrap(), "4294967294 0").unwrap();
+
+        // It fails after the worktree is there (a post-checkout hook).
+        let (fx, work, clone, b) = gone("launch-fails");
+        let launch = preparing(&clone, BRANCH);
+        add(&clone, &b);
+        drop(launch);
+        assert_eq!(push_wip(&target(&b), false), WipPush::Dropped);
+        assert!(kept(&fx, &clone, &work));
+
+        // A second launch fails while the first is at it.
+        let (fx, work, clone, b) = gone("launch-second");
+        let first = preparing(&clone, BRANCH);
+        add(&clone, &b);
+        drop(preparing(&clone, BRANCH));
+        let _ = push_wip(&target(&b), false);
+        assert!(kept(&fx, &clone, &work));
+        first.done();
+
+        // The cleanup waits for a live launch.
+        let (fx, work, clone, b) = gone("launch-live");
+        let launch = preparing(&clone, BRANCH);
+        add(&clone, &b);
+        assert!(drop_wip(&target(&b)).is_err());
+        assert!(push_wip_commit(&target(&b), "HEAD").is_err());
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), Some(work));
+        launch.done();
+
+        // It died, and a cleanup comes before the next pass.
+        for ahead in [false, true] {
+            let (fx, work, clone, b) = gone("launch-died");
+            add(&clone, &b);
+            if ahead {
+                agent_push(&b);
+                commit(&b, "b.txt", "local");
+            }
+            died(&clone);
+            let cleanup = crate::run_cleanup::RunCleanup {
+                clone: clone.clone(),
+                worktree: b.clone(),
+                branch: BRANCH.into(),
+                base_branch: "main".into(),
+            };
+            let finished = crate::run_cleanup::finish_worktree(&cleanup, &Default::default(), "1a2b3c4d");
+            assert!(!b.exists(), "{finished:?}");
+            assert!(kept(&fx, &clone, &work), "ahead {ahead}: {finished:?}");
+        }
+    }
+
+    /// A resume makes the worktree again, and the background pass comes by
+    /// before the restore: the snapshot stays and is put back.
+    #[test]
+    fn a_pass_while_a_worktree_is_prepared_leaves_the_snapshot_alone() {
+        let fx = Fixture::new("preparing");
+        let (clone, a) = fx.device("a", BRANCH);
+        std::fs::write(a.join("lib.rs"), "fn work() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(&a), false), WipPush::Pushed { .. }));
+        let work = fx.origin_rev(&wip_ref(BRANCH));
+        let data_dir = fx.root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let mut record = crate::run_registry::sample_record("1a2b3c4d-0000-0000-0000-000000000000");
+        record.cwd = a.clone();
+        record.clone = Some(clone.clone());
+        record.branch = Some(BRANCH.to_string());
+        record.base_branch = Some("main".to_string());
+        record.host_pid = None;
+        crate::run_registry::record(&data_dir, record);
+        let pusher = AutoPusher { data_dir, watches: Mutex::new(HashMap::new()), stop: AtomicBool::new(false) };
+        let recreate = || {
+            git_ok(&clone, &["worktree", "remove", "--force", a.to_str().unwrap()]);
+            git_ok(&clone, &["worktree", "add", "-q", a.to_str().unwrap(), BRANCH]);
+        };
+
+        let launch = preparing(&clone, BRANCH);
+        recreate();
+        pusher.pass(true);
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), work);
+        assert!(matches!(restore_wip(&clone, &a, BRANCH, None), WipRestore::Restored { .. }));
+        launch.done();
+        let file = branch_file(&clone, PREPARING_MARK, BRANCH).unwrap();
+        assert!(!file.exists());
+        std::fs::write(a.join("lib.rs"), "fn more_work() {}\n").unwrap();
+        pusher.pass(true);
+        let work = fx.origin_rev(&wip_ref(BRANCH)).unwrap();
+        assert_eq!(git_ok(&a, &["show", &format!("{work}:lib.rs")]), "fn more_work() {}");
+
+        // The launch died after it made the worktree: kept, not lost.
+        recreate();
+        commit(&a, "b.txt", "moved on");
+        agent_push(&a);
+        std::fs::write(&file, "4294967294 0").unwrap();
+        pusher.pass(true);
+        assert_eq!(saved(&a), [work]);
+        assert!(!file.exists());
     }
 
     /// An agent's own parked commit that deletes most of the repository is

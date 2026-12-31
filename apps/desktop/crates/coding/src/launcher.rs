@@ -741,6 +741,8 @@ impl WorktreeProvider for GitWorktrees {
         if !seeded {
             let _ = fetch_base(&clone, default_branch, url);
         }
+        // No background save of the worktree until its saved work is back.
+        let preparing = crate::auto_push::preparing(&clone, branch);
         let worktree =
             create_worktree_noted(&clone, branch, &format!("origin/{default_branch}"), url, parked)?;
         // Best-effort exclude coverage for the launcher's local-only files
@@ -760,6 +762,7 @@ impl WorktreeProvider for GitWorktrees {
             crate::auto_push::WipRestore::None => {}
             restored => log::info!("auto-push: {branch} prepared in {}: {restored:?}", worktree.path.display()),
         }
+        preparing.done();
         Ok(worktree)
     }
 
