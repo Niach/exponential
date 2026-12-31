@@ -38,6 +38,9 @@ export const maxImageUploadBytes = 10 * 1024 * 1024
 // keep their 10 MB ceiling because they ride the inline markdown pipeline.
 export const maxFileUploadBytes = 50 * 1024 * 1024
 
+/** #EXP-2969: what an app that can't open encrypted files is told. */
+export const SEALED_FILE_NOT_READABLE = `This file is encrypted. Update Exponential to open it.`
+
 /**
  * Content types the byte route may serve with `Content-Disposition: inline`.
  * Deliberately narrow: anything scriptable in a browsing context (text/html,

@@ -30,6 +30,7 @@ export async function loadLooseAttachment(input: {
       sizeBytes: attachments.sizeBytes,
       durationMs: attachments.durationMs,
       uploaderId: attachments.uploaderId,
+      sealed: attachments.sealed,
       rootId: sessions.rootId,
     })
     .from(attachments)

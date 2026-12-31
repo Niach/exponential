@@ -16,6 +16,7 @@ import { getImageDimensions } from "@/lib/storage/image-dimensions"
 import { uploadObject, deleteObject } from "@/lib/storage"
 import { assertTeamMember } from "@/lib/team-membership"
 import { assertWithinStorageLimit } from "@/lib/billing"
+import { looksLikeSealedFile, sealedFileBytes } from "@exp/domain-contract/sealed-file"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 
 // EXP-1291: conversation + Guide uploads. Every file a person (or an agent)
@@ -90,6 +91,33 @@ export interface PreparedSessionImage {
   height: number | null
 }
 
+/** #EXP-2969 (sealed-file.json): a file the sender encrypted (form field
+ *  `sealed=1`). The server learns its length and nothing else: name and type
+ *  are fixed values, nothing is probed. */
+async function prepareSealedFile(file: File, scope: { teamId: string }): Promise<PreparedSessionImage> {
+  if (file.size > sealedFileBytes(maxFileUploadBytes)) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `Files must be ${maxFileUploadBytes / (1024 * 1024)} MB or smaller` })
+  }
+  const body = new Uint8Array(await file.arrayBuffer())
+  if (!looksLikeSealedFile(body)) throw new TRPCError({ code: `BAD_REQUEST`, message: `Not an encrypted file` })
+  await assertWithinStorageLimit(scope.teamId, body.length)
+  const attachmentId = crypto.randomUUID()
+  const filename = `file`
+  const contentType = `application/octet-stream`
+  const storageKey = buildPendingSessionAttachmentStorageKey(scope.teamId, attachmentId, filename)
+  await uploadObject({ body, contentLength: body.length, contentType, key: storageKey })
+  return {
+    attachmentId,
+    filename,
+    contentType,
+    sizeBytes: body.length,
+    storageKey,
+    url: buildAttachmentUrl(attachmentId),
+    width: null,
+    height: null,
+  }
+}
+
 export interface PrepareSessionAttachmentOptions {
   /** Result pictures (`sessions_show`, `/api/session-results`) stay images;
    *  the steer and start uploads take any file. */
@@ -103,16 +131,27 @@ export async function prepareSessionImage(
   attachmentId?: string,
   options: PrepareSessionAttachmentOptions = {}
 ): Promise<PreparedSessionImage> {
-  const formData = await request.formData()
-  const file = formData.get(`file`)
+  return prepareSessionFile(await request.formData(), scope, attachmentId, options)
+}
 
+function formFile(formData: FormData): File {
+  const file = formData.get(`file`)
   if (!(file instanceof File)) {
     throw new TRPCError({
       code: `BAD_REQUEST`,
       message: `Missing file`,
     })
   }
+  return file
+}
 
+async function prepareSessionFile(
+  formData: FormData,
+  scope: { teamId: string; sessionId?: string | null },
+  attachmentId?: string,
+  options: PrepareSessionAttachmentOptions = {}
+): Promise<PreparedSessionImage> {
+  const file = formFile(formData)
   return prepareSessionImageBytes(
     {
       filename: file.name,
@@ -238,7 +277,7 @@ export async function rollbackSessionImage(storageKey: string) {
 
 /** The wire contract both `/files` routes answer with — byte-identical since
  *  EXP-702, so clients keep reading `id`/`url`/`width`/`height`. */
-export function sessionImageResponse(prepared: PreparedSessionImage) {
+export function sessionImageResponse(prepared: PreparedSessionImage, sealed = false) {
   return Response.json({
     id: prepared.attachmentId,
     url: prepared.url,
@@ -247,25 +286,30 @@ export function sessionImageResponse(prepared: PreparedSessionImage) {
     sizeBytes: prepared.sizeBytes,
     width: prepared.width,
     height: prepared.height,
+    ...(sealed ? { sealed } : {}),
   })
 }
 
-/** The shared tail: validate the part, store the object, insert the row. */
+/** The shared tail: validate the part, store the object, insert the row.
+ *  An encrypted file's answer says `sealed: true`: a server that does not
+ *  know the field stores it as any file and does not say so. */
 async function storeSessionImage(
   request: Request,
   uploaderId: string,
   scope: { teamId: string; sessionId?: string | null }
 ) {
-  const prepared = await prepareSessionImage(request, scope)
+  const formData = await request.formData()
+  const sealed = formData.get(`sealed`) === `1`
+  const prepared = sealed ? await prepareSealedFile(formFile(formData), scope) : await prepareSessionFile(formData, scope)
 
   try {
     await db
       .insert(attachments)
-      .values(sessionAttachmentValues(prepared, scope, uploaderId))
+      .values({ ...sessionAttachmentValues(prepared, scope, uploaderId), ...(sealed ? { sealed } : {}) })
   } catch (error) {
     await rollbackSessionImage(prepared.storageKey)
     throw error
   }
 
-  return sessionImageResponse(prepared)
+  return sessionImageResponse(prepared, sealed)
 }

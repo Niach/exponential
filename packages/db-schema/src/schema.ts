@@ -1023,6 +1023,10 @@ export const attachments = pgTable(
     sessionId: uuid(`session_id`).references((): AnyPgColumn => sessions.id, {
       onDelete: `set null`,
     }),
+    // #EXP-2969 (sealed-file.json), SERVER-ONLY: the stored object is a file
+    // the sender encrypted; its key, name and type are inside the message
+    // that carries it. Never an issue's, a draft's, a comment's or an app's.
+    sealed: boolean().notNull().default(false),
     ...timestamps,
   },
   (table) => [
@@ -1038,6 +1042,10 @@ export const attachments = pgTable(
     check(
       `attachments_owner_check`,
       sql`num_nonnulls(issue_id, draft_id, message_id) <= 1`
+    ),
+    check(
+      `attachments_sealed_check`,
+      sql`NOT sealed OR num_nonnulls(issue_id, draft_id, comment_id, app_id) = 0`
     ),
     index(`idx_attachments_issue`).on(table.issueId),
     index(`idx_attachments_team`).on(table.teamId),

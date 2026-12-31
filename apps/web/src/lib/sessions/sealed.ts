@@ -4,6 +4,7 @@ import {
   parseBodyEnvelope,
   parseSealedValue,
 } from "@exp/domain-contract/sealed-content"
+import { isFileEnvelope, parseFileEnvelope } from "@exp/domain-contract/sealed-file"
 
 // EXP-1458 (fixtures/sealed-content.json): the server never opens sealed
 // content. A row whose body starts with `exp-sealed:` or whose card carries
@@ -35,19 +36,37 @@ export function isSealedMessage(row: { body?: string | null; card?: unknown }): 
   return isSealedBody(row.body) || isSealedCard(row.card)
 }
 
+/** #EXP-2969 (sealed-file.json `message`): a body WITH files (envelope v2):
+ *  its files' keys are inside it. */
+export function isFileBody(body: string | null | undefined): boolean {
+  return isSealedBody(body) && isFileEnvelope(body!)
+}
+
+/** A card or an answer with files. */
+export function isFileCard(card: unknown): boolean {
+  if (!isSealedCard(card)) return false
+  const { sealed } = card as { sealed?: unknown }
+  return typeof sealed === `string` && isFileEnvelope(sealed)
+}
+
 /** A WRITER's body is acceptable: plaintext, or a well-formed v1 envelope
  *  (a newer version passes too: readers show it as unsupported). Malformed
- *  `exp-sealed:` text is refused so it never lands as garbage. */
-export function validSealedBody(body: string): boolean {
+ *  `exp-sealed:` text is refused so it never lands as garbage. One with
+ *  files only where the writer can name them (`files`). */
+export function validSealedBody(body: string, options: { files?: boolean } = {}): boolean {
   if (!isSealedBody(body)) return true
+  if (isFileBody(body)) return options.files === true && parseFileEnvelope(body).kind === `sealed`
   return parseBodyEnvelope(body).kind !== `malformed`
 }
 
 /** A writer's sealed card: a string `sealed` that parses, and nothing but
- *  the contract's clear fields beside it (the rest lives inside). */
-export function validSealedCard(card: Record<string, unknown>): boolean {
+ *  the contract's clear fields beside it (the rest lives inside). `files`
+ *  as in `validSealedBody`. */
+export function validSealedCard(card: Record<string, unknown>, options: { files?: boolean } = {}): boolean {
   if (typeof card.sealed !== `string` || typeof card.kind !== `string`) return false
-  if (parseSealedValue(card.sealed).kind === `malformed`) return false
+  if (isFileCard(card)) {
+    if (!options.files || parseFileEnvelope(card.sealed).kind !== `sealed`) return false
+  } else if (parseSealedValue(card.sealed).kind === `malformed`) return false
   const clear = new Set<string>([...CARD_CLEAR_FIELDS, `sealed`])
   if (!Object.keys(card).every((key) => clear.has(key))) return false
   // `result` and an older writer's `story` in clear (addendum 5) are the flag only.

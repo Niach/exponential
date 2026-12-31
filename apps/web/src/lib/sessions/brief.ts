@@ -56,13 +56,14 @@ async function firstPersonMessage(
 }
 
 /** FEED-180: the attachment lines of a sealed first message, in its order
- *  (a plaintext body already carries them, `claimAttachments`). */
+ *  (a plaintext body already carries them, `claimAttachments`). An encrypted
+ *  file is no line: only the message says what it is. */
 async function sealedAttachmentLines(ids: string[]): Promise<string[]> {
   if (ids.length === 0) return []
   const rows = await db
     .select({ id: attachments.id, filename: attachments.filename, contentType: attachments.contentType })
     .from(attachments)
-    .where(inArray(attachments.id, ids))
+    .where(and(inArray(attachments.id, ids), eq(attachments.sealed, false)))
   const byId = new Map(rows.map((row) => [row.id, row]))
   return ids.flatMap((id) => {
     const row = byId.get(id)

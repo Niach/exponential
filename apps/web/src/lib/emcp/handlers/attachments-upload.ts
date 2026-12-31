@@ -23,7 +23,7 @@
 //     finalized signed upload covers the comment case with no new parameter
 //     there; a `commentId` at mint time attaches straight to an existing
 //     comment of the caller's instead.
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { attachments, comments, type Attachment } from "@/db/schema"
 import { finalizeAttachmentUpload } from "@/lib/attachments/finalize"
@@ -245,7 +245,8 @@ export async function finalizeSignedAttachmentUpload(input: {
       teamId: attachments.teamId,
     })
     .from(attachments)
-    .where(eq(attachments.id, input.attachmentId))
+    // An encrypted file came through its own upload, checked and complete.
+    .where(and(eq(attachments.id, input.attachmentId), eq(attachments.sealed, false)))
     .limit(1)
   if (!row) {
     throw new Error(

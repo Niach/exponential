@@ -186,3 +186,41 @@ describe(`via (#ARC-66)`, () => {
     expect(sessionsSendInputSchema.safeParse({ agentId: AGENT, text: `What's next?`, via: `phone` }).success).toBe(false)
   })
 })
+
+// #EXP-2969: a text or an answer that is an envelope with files names 25
+// files and a poster for each; every other cap is what it was.
+describe(`attachment caps`, () => {
+  const ids = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
+  const issues = (input: object) =>
+    sessionsSendInputSchema.safeParse({ sessionId: SESSION, ...input }).error?.issues.map(({ code, path, message }) => ({ code, path, message })) ?? []
+  const tooMany = (path: string[], max: number) => [
+    { code: `too_big`, path, message: `Too big: expected array to have <=${max} items` },
+  ]
+
+  it(`25 files on a message, 8 on an answer`, () => {
+    for (const text of [`look`, `exp-sealed:v1:1:AAAA`]) {
+      expect(issues({ text, attachmentIds: ids(25) })).toEqual([])
+      expect(issues({ text, attachmentIds: ids(26) })).toEqual(tooMany([`attachmentIds`], 25))
+    }
+    for (const answer of [{ answer: `Yes` }, { sealedCard: { kind: `question`, sealed: `v1:1:AAAA` } }]) {
+      expect(issues({ answer: { ...answer, attachmentIds: ids(8) } })).toEqual([])
+      expect(issues({ answer: { ...answer, attachmentIds: ids(9) } })).toEqual(tooMany([`answer`, `attachmentIds`], 8))
+    }
+  })
+
+  it(`50 encrypted ones`, () => {
+    const sealedCard = { kind: `question`, sealed: `v2:1:AAAA` }
+    for (const count of [50, 51]) {
+      const path = count > 50
+      expect(issues({ text: `exp-sealed:v2:1:AAAA`, attachmentIds: ids(count) })).toEqual(path ? tooMany([`attachmentIds`], 50) : [])
+      expect(issues({ answer: { sealedCard, attachmentIds: ids(count) } })).toEqual(path ? tooMany([`answer`, `attachmentIds`], 50) : [])
+    }
+  })
+
+  it(`a longer text only for an envelope with files`, () => {
+    const long = `A`.repeat(80_000)
+    expect(issues({ text: `exp-sealed:v1:1:${long}` }).map((issue) => issue.message)).toContain(`text is too long`)
+    expect(issues({ text: `exp-sealed:v2:1:${long}` })).toEqual([])
+    expect(issues({ text: long }).map((issue) => issue.message)).toContain(`text is too long`)
+  })
+})

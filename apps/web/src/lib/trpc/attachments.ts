@@ -2,7 +2,9 @@ import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
-import { attachments, issueDrafts } from "@/db/schema"
+import { attachments, issueDrafts, messages } from "@/db/schema"
+import { loadSessionForUser } from "@/lib/sessions/access"
+import { messageSessionId } from "@/lib/sessions/messages"
 import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
 import { assertSessionAttachmentReadable, getSessionAttachmentTeamContext } from "@/lib/auth/membership"
 import {
@@ -41,12 +43,22 @@ export const attachmentsRouter = router({
       // board join): listForTeam shows trashed-board rows, and owners must be
       // able to reclaim them instead of dead-ending on "not found".
       const [membershipRow] = await ctx.db
-        .select({ teamId: attachments.teamId, draftId: attachments.draftId, issueId: attachments.issueId })
+        .select({
+          teamId: attachments.teamId,
+          draftId: attachments.draftId,
+          issueId: attachments.issueId,
+          messageId: attachments.messageId,
+          uploaderId: attachments.uploaderId,
+          sealed: attachments.sealed,
+        })
         .from(attachments)
         .where(eq(attachments.id, input.id))
         .limit(1)
 
-      if (!membershipRow) {
+      // #EXP-2969: an encrypted file is its message's; unsent, its uploader's.
+      const sealedAway =
+        membershipRow?.sealed && (membershipRow.messageId || membershipRow.uploaderId !== ctx.session.user.id)
+      if (!membershipRow || sealedAway) {
         throw new TRPCError({
           code: `NOT_FOUND`,
           message: `Attachment not found`,
@@ -93,6 +105,7 @@ export const attachmentsRouter = router({
             storageKey: attachments.storageKey,
             posterStorageKey: attachments.posterStorageKey,
             teamId: attachments.teamId,
+            sealed: attachments.sealed,
           })
           .from(attachments)
           .where(eq(attachments.id, input.id))
@@ -111,7 +124,14 @@ export const attachmentsRouter = router({
           origin,
         })
 
-        await tx.delete(attachments).where(eq(attachments.id, input.id))
+        if (row.sealed) {
+          // Sent since the check above: it stays, and so does its object.
+          const deleted = await tx
+            .delete(attachments)
+            .where(and(eq(attachments.id, input.id), isNull(attachments.messageId)))
+            .returning({ id: attachments.id })
+          if (deleted.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
+        } else await tx.delete(attachments).where(eq(attachments.id, input.id))
 
         return { txId, storageKeys: collectAttachmentStorageKeys([row]) }
       })
@@ -121,6 +141,42 @@ export const attachmentsRouter = router({
 
       return { txId: result.txId }
     }),
+
+  /**
+   * #EXP-2969: the message or card that carries an encrypted file, for
+   * someone who holds only the file's id: the file's key, name and type are
+   * inside it. Read under the message's own access; any other id, sent or
+   * not, is one and the same NOT_FOUND.
+   */
+  sealedMessage: authedProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ ctx, input }) => {
+    const notFound = () => new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
+    const userId = ctx.session.user.id
+    const [row] = await ctx.db
+      .select({
+        messageId: messages.id,
+        sessionId: messageSessionId(),
+        rootId: messages.rootId,
+        authorKind: messages.authorKind,
+        authorId: messages.authorId,
+        authorSessionId: messages.authorSessionId,
+        body: messages.body,
+        card: messages.card,
+        attachmentIds: messages.attachmentIds,
+        shared: messages.shared,
+        ownerId: messages.ownerId,
+      })
+      .from(attachments)
+      .innerJoin(messages, eq(messages.id, attachments.messageId))
+      .where(and(eq(attachments.id, input.id), eq(attachments.sealed, true)))
+      .limit(1)
+    if (!row) throw notFound()
+    const { shared, ownerId, ...message } = row
+    if (!shared && ownerId !== userId) throw notFound()
+    await loadSessionForUser(userId, message.sessionId).catch((error: unknown) => {
+      throw error instanceof TRPCError && error.code === `NOT_FOUND` ? notFound() : error
+    })
+    return message
+  }),
 
   /**
    * Owner-only storage manager feed: every ISSUE-owned attachment row of the

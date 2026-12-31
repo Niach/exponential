@@ -214,6 +214,7 @@ export async function claimCardAttachments(
       and(
         inArray(attachments.id, ids),
         eq(attachments.teamId, args.teamId),
+        eq(attachments.sealed, false),
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         // VAPP-221: an app's record file is never a message's.

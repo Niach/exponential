@@ -133,6 +133,7 @@ export const attachmentsColumns = {
   appId: z.string().uuid().nullable(),
   sweptAt: z.date().nullable(),
   sessionId: z.string().uuid().nullable(),
+  sealed: z.boolean(),
   createdAt: z.date(),
   updatedAt: z.date(),
 }

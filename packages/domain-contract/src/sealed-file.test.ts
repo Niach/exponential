@@ -10,9 +10,12 @@ import {
   cleanFileName,
   clearFileCard,
   fileDisplay,
+  isFileEnvelope,
+  looksLikeSealedFile,
   openFile,
   openFileCard,
   openMessage,
+  parseFileEnvelope,
   sealedFileBytes,
   sealFile,
   sealFileCard,
@@ -199,4 +202,37 @@ describe(`showing`, () => {
       expect(cleanFileName(c.clean)).toBe(c.clean)
     })
   }
+})
+
+describe(`what the server can check`, () => {
+  test(`a sealed file looks like one at every length; a cut, longer or other one does not`, () => {
+    for (const size of [0, 1, 15, 65535, 65536, 65537, 131072, 131073]) {
+      const { sealed } = sealFile(new Uint8Array(size))
+      expect(looksLikeSealedFile(sealed)).toBe(true)
+      // From inside a larger buffer, as a server reads it.
+      const shifted = new Uint8Array(sealed.length + 3)
+      shifted.set(sealed, 3)
+      expect(looksLikeSealedFile(shifted.subarray(3))).toBe(true)
+    }
+    const { sealed } = sealFile(new Uint8Array(65537))
+    const changed = (at: number) => sealed.map((byte, i) => (i === at ? byte ^ 1 : byte))
+    for (const at of [0, 4, 8]) expect(looksLikeSealedFile(changed(at))).toBe(false)
+    // One byte less leaves a last block of a check value alone.
+    expect(looksLikeSealedFile(sealed.subarray(0, sealed.length - 1))).toBe(false)
+    for (const length of [0, 4, 25, 40]) expect(looksLikeSealedFile(sealed.subarray(0, length))).toBe(false)
+  })
+
+  test(`an envelope with files, of a body or a card, and its epoch`, () => {
+    const tree = generateTreeKey()
+    const { sealed: _, ...object } = sealFile(new Uint8Array(1))
+    const files = [{ ...object, attachmentId: crypto.randomUUID(), name: `a`, type: `` }]
+    const body = sealMessage(tree.publicKey, 7, { rootId: `r`, sender: `s`, text: ``, files })
+    const card = sealFileCard(tree.publicKey, 7, `r`, { kind: `question` }, files) as { sealed: string }
+    for (const value of [body, card.sealed]) {
+      expect(isFileEnvelope(value)).toBe(true)
+      expect(parseFileEnvelope(value)).toMatchObject({ kind: `sealed`, epoch: 7 })
+    }
+    for (const value of [`look`, `exp-sealed:v1:1:AAAA`, `v1:1:AAAA`, `exp-sealed:v20:1:AAAA`]) expect(isFileEnvelope(value)).toBe(false)
+    for (const value of [`exp-sealed:v2`, `v2:1:AAAA`, `v2:0:${`A`.repeat(80)}`]) expect(parseFileEnvelope(value).kind).toBe(`malformed`)
+  })
 })

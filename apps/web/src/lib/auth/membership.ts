@@ -445,6 +445,8 @@ export async function getSessionAttachmentTeamContext(attachmentId: string) {
       messageOwnerId: messages.ownerId,
       // VAPP-221: an app's record file (its app's access applies).
       appId: attachments.appId,
+      // #EXP-2969: a file its sender encrypted; unsent, it is the uploader's alone.
+      sealed: attachments.sealed,
       uploaderId: attachments.uploaderId,
       // #EDE-69: an Assistant's voice clip: its owner.
       voiceOwnerId: agents.ownerId,
@@ -483,9 +485,10 @@ export async function getSessionAttachmentTeamContext(attachmentId: string) {
 }
 
 /** A conversation's or app's file for this member of its team: a private
- *  session's is its starter's alone, an Assistant's voice clip its owner's
- *  (#EDE-69), an app's follows the member's access to the app (VAPP-221).
- *  NOT_FOUND otherwise, no existence oracle. */
+ *  session's is its starter's alone, an unsent encrypted one its uploader's
+ *  (#EXP-2969), an Assistant's voice clip its owner's (#EDE-69), an app's
+ *  follows the member's access to the app (VAPP-221). NOT_FOUND otherwise,
+ *  no existence oracle. */
 export async function assertSessionAttachmentReadable(
   attachment: Awaited<ReturnType<typeof getSessionAttachmentTeamContext>>,
   userId: string
@@ -493,6 +496,7 @@ export async function assertSessionAttachmentReadable(
   const access = async (appId: string) => (await import(`@/lib/apps/records-service`)).appAccessLevel(await getDb(), appId, userId)
   const hidden =
     (attachment.messageId && !attachment.messageShared && attachment.messageOwnerId !== userId) ||
+    (attachment.sealed && !attachment.messageId && attachment.uploaderId !== userId) ||
     (attachment.voiceOwnerId && attachment.voiceOwnerId !== userId) ||
     (attachment.appId && (await access(attachment.appId)) === `none`)
   if (hidden) throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })

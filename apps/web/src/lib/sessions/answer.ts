@@ -3,11 +3,12 @@ import { TRPCError } from "@trpc/server"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import {
-  ANSWER_ATTACHMENTS_MAX,
   MESSAGE_BODY_MAX,
   PLAN_CARD_LABEL_MAX,
   planCardAnswersSchema,
   QUESTION_CARD_OPTIONS_MAX,
+  answerAttachmentCap,
+  SEALED_FILES_MAX_ATTACHMENTS,
   sessionAnswerSchema,
   type MessageCard,
   type SessionAnswerInput,
@@ -22,6 +23,8 @@ import type { Db, Tx } from "@/lib/sessions/tx"
 import { closeAskMirrors } from "@/lib/sessions/bus"
 import { isVoiceConversation } from "@/lib/sessions/brief"
 import { inSession, messageWithSession } from "@/lib/sessions/messages"
+import { isFileCard } from "@/lib/sessions/sealed"
+import { parseFileEnvelope } from "@exp/domain-contract/sealed-file"
 import { claimFilesOnto } from "@/lib/sessions/forward-attachments"
 import { isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
 import { ANSWER_ATTACHMENT_CAPS, PLAN_CARD_COPY, type AnswerAttachment } from "@exp/domain-contract/plan-card"
@@ -64,10 +67,10 @@ export const cardAnswerInput = z.object({
   sealedCard: sessionAnswerSchema.shape.sealedCard,
   // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
   // and files, claimed onto the card's message and stamped in the card.
-  attachmentIds: z.array(uuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
+  attachmentIds: z.array(uuid).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
   // #EXP-2740 (annotation.json): the annotated pictures among them.
   annotations: sessionAnswerSchema.shape.annotations,
-})
+}).superRefine(answerAttachmentCap)
 export type CardAnswerInput = z.infer<typeof cardAnswerInput>
 
 /** The card message + its session (steer-gated) + the answered card. */
@@ -169,10 +172,13 @@ export async function stampAnsweredCardInTx(
 ): Promise<boolean> {
   const now = new Date()
   // #EXP-2324: the answer's files go onto the card's message, named in it.
-  const answerAttachments = files && files.ids.length > 0 ? await claimAnswerAttachments(tx, messageId, files) : null
+  const sealed = isFileCard(answered)
+  const answerAttachments = files && files.ids.length > 0 ? await claimAnswerAttachments(tx, messageId, files, sealed) : null
+  if (sealed) await assertFileAnswer(tx, messageId, answered)
   // #EXP-2740: the annotated pictures, each naming one of those files.
   const answerAnnotations = files?.annotations?.length ? files.annotations : null
-  const withFiles = answerAttachments
+  // An encrypted answer names its files inside; the card says nothing of them.
+  const withFiles = answerAttachments && !sealed
     ? ({ ...answered, answerAttachments, ...(answerAnnotations ? { answerAnnotations } : {}) } as MessageCard)
     : answered
   const card = answeredBy ? { ...withFiles, answeredBy } : withFiles
@@ -302,11 +308,24 @@ export function withAnnotations(files: AnswerFiles | null, annotations: Annotati
  *  onto the card's message (forwarding readable message files) and names
  *  them for the card: `{id, name, image}` in the given order. Over the
  *  caps = BAD_REQUEST. */
-export async function claimAnswerAttachments(tx: Tx, messageId: string, files: AnswerFiles): Promise<AnswerAttachment[]> {
+export async function claimAnswerAttachments(
+  tx: Tx,
+  messageId: string,
+  files: AnswerFiles,
+  /** The answer is an envelope with files: these are encrypted, named only
+   *  in it, and listed on the message like a sent message's. */
+  sealed: boolean
+): Promise<AnswerAttachment[]> {
   if (files.uploaderIds.length === 0) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `Only a person or a session acting for one attaches files to an answer` })
   }
-  const { ids } = await claimFilesOnto(tx, { ids: files.ids, messageId, teamId: files.teamId, uploaderIds: files.uploaderIds })
+  const { ids } = await claimFilesOnto(tx, { ids: files.ids, messageId, teamId: files.teamId, uploaderIds: files.uploaderIds, sealed })
+  if (sealed) {
+    await tx
+      .update(messages)
+      .set({ attachmentIds: sql`coalesce(${messages.attachmentIds}, '{}') || ${sql.param(ids, messages.attachmentIds)}::uuid[]` })
+      .where(eq(messages.id, messageId))
+  }
   const rows = await tx
     .select({ id: attachments.id, filename: attachments.filename, contentType: attachments.contentType })
     .from(attachments)
@@ -316,11 +335,36 @@ export async function claimAnswerAttachments(tx: Tx, messageId: string, files: A
     const row = byId.get(id)
     return row ? [{ id, name: row.filename, image: isAcceptedImageContentType(row.contentType) }] : []
   })
+  if (sealed) return named
   const images = named.filter((entry) => entry.image).length
   if (images > ANSWER_ATTACHMENT_CAPS.images || named.length - images > ANSWER_ATTACHMENT_CAPS.files) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: PLAN_CARD_COPY.answerAttachmentsLimit })
   }
   return named
+}
+
+/** #EXP-2969: a NEW envelope with files on this card names an epoch its tree
+ *  holds, and the card's message has encrypted files (its own or the
+ *  answer's). A dismiss or a withdrawal keeps the stored one. */
+async function assertFileAnswer(tx: Tx, messageId: string, answered: MessageCard): Promise<void> {
+  const { sealed } = answered as unknown as { sealed: string }
+  const [row] = await tx
+    .select({ card: messages.card, sealEpoch: sessions.sealEpoch })
+    .from(messages)
+    .innerJoin(sessions, eq(sessions.id, messages.rootId))
+    .where(eq(messages.id, messageId))
+    .limit(1)
+  if ((row?.card as { sealed?: unknown } | null)?.sealed === sealed) return
+  const envelope = parseFileEnvelope(sealed)
+  if (envelope.kind !== `sealed` || row?.sealEpoch == null || envelope.epoch > row.sealEpoch) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `The chat's key is at epoch ${row?.sealEpoch ?? 0}` })
+  }
+  const [file] = await tx
+    .select({ id: attachments.id })
+    .from(attachments)
+    .where(and(eq(attachments.messageId, messageId), eq(attachments.sealed, true)))
+    .limit(1)
+  if (!file) throw new TRPCError({ code: `BAD_REQUEST`, message: `An encrypted answer with files names them in attachmentIds` })
 }
 
 /** #EXP-2324: a person's answer input's files (null = none). */

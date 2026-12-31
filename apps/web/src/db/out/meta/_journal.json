@@ -2626,6 +2626,13 @@
       "when": 1798752401578,
       "tag": "0374_exp2994_checks_first",
       "breakpoints": true
+    },
+    {
+      "idx": 375,
+      "version": "7",
+      "when": 1798756241929,
+      "tag": "0375_sealed_attachments",
+      "breakpoints": true
     }
   ]
 }

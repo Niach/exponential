@@ -120,9 +120,9 @@ import { meetingAgentIsPrivate, MEETING_SHARED_REFUSED } from "@/lib/sessions/me
 import type { Db, Tx } from "@/lib/sessions/tx"
 import { buildAttachmentUrl } from "@/lib/storage/issue-attachments"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
-import { parseBodyEnvelope } from "@exp/domain-contract/sealed-content"
+import { parseFileEnvelope } from "@exp/domain-contract/sealed-file"
 import { composeIssueBrief } from "@exp/domain-contract/session-brief"
-import { isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
+import { isFileBody, isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
 import { claimFilesOnto, retargetBody } from "@/lib/sessions/forward-attachments"
 import { goneFileIds, goneFilesRefusal, withGoneFilesLine } from "@/lib/sessions/gone-files"
 import { parseVersionTuple } from "@/lib/client-version"
@@ -455,12 +455,16 @@ async function claimAttachments(
     fromPerson: boolean
   }
 ): Promise<void> {
-  if (args.ids.length === 0) return
+  const sealed = isFileBody(args.body)
+  if (args.ids.length === 0) {
+    if (sealed) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_FILES_UNNAMED })
+    return
+  }
   const gone = args.fromPerson ? await goneFileIds(tx, args.ids, args.uploaderIds[0]!) : new Set<string>()
   if (gone.size > 0 && isSealedBody(args.body)) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: goneFilesRefusal(gone.size) })
   }
-  const { ids, forwarded } = await claimFilesOnto(tx, { ...args, ids: args.ids.filter((id) => !gone.has(id)) })
+  const { ids, forwarded } = await claimFilesOnto(tx, { ...args, sealed, ids: args.ids.filter((id) => !gone.has(id)) })
   if (ids.length > 0) await tx.update(messages).set({ attachmentIds: ids }).where(eq(messages.id, args.messageId))
   if (isSealedBody(args.body)) return
   const rows = await tx
@@ -478,13 +482,23 @@ async function claimAttachments(
   await tx.execute(sql`UPDATE messages SET body = ${body} WHERE id = ${args.messageId}`)
 }
 
+/** A text or answer that is an envelope with files, and names none. */
+export const SEALED_FILES_UNNAMED = `An encrypted message with files names them in attachmentIds`
+export const SEALED_FILES_NEW_CHAT = `A new chat can't start with encrypted files yet: send them once it exists`
+
+/** #EXP-2969: an envelope with files names its chat inside, so it can't open
+ *  a chat whose id this send only now gives out. */
+function refuseFilesInNewChat(text: string | undefined): void {
+  if (isFileBody(text)) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_FILES_NEW_CHAT })
+}
+
 export const SEALED_NO_KEY_MESSAGE = `This chat has no key for encrypted messages yet: pass seal with the first one`
 
 /** EXP-1458: a sealed text names an epoch its tree has (a keyless tree, or
  *  a future epoch, could never be opened by anyone). */
 async function assertSealedForTree(tx: Tx, rootId: string, text: string): Promise<void> {
-  if (!validSealedBody(text)) throw new TRPCError({ code: `BAD_REQUEST`, message: `Invalid encrypted text` })
-  const envelope = parseBodyEnvelope(text)
+  if (!validSealedBody(text, { files: true })) throw new TRPCError({ code: `BAD_REQUEST`, message: `Invalid encrypted text` })
+  const envelope = parseFileEnvelope(text)
   if (envelope.kind !== `sealed`) return
   const [root] = await tx.select({ sealEpoch: sessions.sealEpoch }).from(sessions).where(eq(sessions.id, rootId)).limit(1)
   if (root?.sealEpoch == null) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_NO_KEY_MESSAGE })
@@ -2037,6 +2051,7 @@ async function messageAgent(
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const { session, created } = await conversationInTx(tx, agent, userId)
+    if (created) refuseFilesInNewChat(input.text)
     // #EXP-1793: the sender's MCP servers / skills pick = the conversation's
     // from now on (its device re-reads `sessions.mcpPicks` between turns);
     // an id outside the agent's team is refused, never dropped.
@@ -2156,6 +2171,7 @@ async function messageApp(
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const { session, created } = await createEditorSessionInTx(tx, app, userId, deviceId, runnerFields(input, { cli: startCli(input, null, null) }))
+    if (created) refuseFilesInNewChat(input.text)
     const from = caller ? { sessionId: caller.id, asSession: viaMcp && caller.id !== session.id } : null
     const text = isSealedBody(input.text) ? input.text : briefedText(app, input.text)
     const messageId = await postSendMessage(tx, session, { ...input, text }, userId, uploaderIds, from)
@@ -2643,6 +2659,7 @@ async function startRoot(
     throw new TRPCError({ code: `BAD_REQUEST`, message: `teamId is required for a new session` })
   }
   await assertTeamMember(userId, teamId)
+  refuseFilesInNewChat(input.text)
   // An agent's spawn runs on the agent's own device unless it names one:
   // the caller's root is a conversation session (its device = the agent's).
   // #EXP-1720: also across teams (the Assistant starts chats in its scope teams).

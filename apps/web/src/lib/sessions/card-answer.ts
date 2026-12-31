@@ -7,7 +7,7 @@ import {
   type AskCardLike,
 } from "@exp/domain-contract/plan-card"
 import { dismissedCard } from "@exp/domain-contract/waiting-cards"
-import { clearCard, isSealedCard, validSealedCard } from "@/lib/sessions/sealed"
+import { clearCard, isFileCard, isSealedCard, validSealedCard } from "@/lib/sessions/sealed"
 
 // EXP-1316: ONE answered-card shape for both write paths: the chat card
 // (`sessions.answer`, a person) and the device's write-back after a session
@@ -111,6 +111,8 @@ export function answeredCard(card: MessageCard | null, input: CardAnswerInput): 
  *  stay unless the answer sets them; `answered: true` marks it. */
 export const SEALED_CARD_PLAIN_ANSWER_MESSAGE = `This card is end-to-end encrypted: answer it with sealedCard (the card re-encrypted with the answers)`
 
+export const SEALED_CARD_FILES_LOST = `This card has encrypted files: update Exponential to answer it`
+
 function answeredSealedCard(card: MessageCard, input: CardAnswerInput): CardAnswerResult {
   const sealed = input.sealedCard
   if (!sealed) return bad(SEALED_CARD_PLAIN_ANSWER_MESSAGE)
@@ -124,8 +126,10 @@ function answeredSealedCard(card: MessageCard, input: CardAnswerInput): CardAnsw
   ) {
     return bad(`This card is end-to-end encrypted: its answers go inside sealedCard`)
   }
-  if (!validSealedCard(sealed)) return bad(`sealedCard must be {kind, sealed: "v1:<epoch>:<b64url>"} plus clear fields only`)
+  if (!validSealedCard(sealed, { files: true })) return bad(`sealedCard must be {kind, sealed: "v1:<epoch>:<b64url>"} plus clear fields only`)
   if (sealed.kind !== card.kind) return bad(`sealedCard is a ${sealed.kind} card; this one is a ${card.kind}`)
+  // Re-sealed without its files, their keys would be gone for everyone.
+  if (isFileCard(card) && !isFileCard(sealed)) return bad(SEALED_CARD_FILES_LOST)
   const stored = clearCard(card as unknown as Record<string, unknown>)
   const next: Record<string, unknown> = { ...stored, ...sealed, answered: true }
   if (card.kind === `plan`) {
