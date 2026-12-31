@@ -118,6 +118,18 @@ fn a_dismissal_reaches_the_host_with_the_shell_free(cx: &mut TestAppContext) {
     assert!(plugin.hosted.borrow().iter().all(|l| l.owner != "previews"), "the layer closed");
 }
 
+/// #AOS-64: a press dismisses the menus that were open when it was made;
+/// the one it opened itself (a right click's) stays.
+#[gpui::test]
+fn a_menu_the_press_opened_is_not_among_the_dismissed(cx: &mut TestAppContext) {
+    let (plugin, _region, _vcx) = previews_open(cx);
+    let shell = plugin.shell.borrow();
+    let shell = shell.as_ref().unwrap();
+    assert_eq!(shell.hosted_layers().len(), 1);
+    assert!(shell.hosted_layers_before(1).is_empty(), "opened after the press");
+    assert_eq!(shell.hosted_layers_before(i64::MAX).len(), 1, "open before it");
+}
+
 /// The shell hears the previews open and close (it stops the thumbnails on
 /// the close): `open` reaches it with the factory document's handler.
 #[gpui::test]

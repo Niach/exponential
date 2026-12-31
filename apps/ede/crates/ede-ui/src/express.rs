@@ -41,6 +41,7 @@ pub const EXTENSION: &str = "ede";
 pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_account", &["action"]),
     ("ede_alt_tab_select", &["window"]),
+    ("ede_app_menu", &["app", "value"]),
     ("ede_chat", &["action", "agentId", "answer", "insert", "key", "messageId", "prompt", "query", "replyId", "sessionId", "step", "text"]),
     ("ede_clipboard", &["action", "id", "query", "value"]),
     ("ede_close", &["window"]),
@@ -49,6 +50,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_connect", &["action", "instance"]),
     ("ede_cu", &["action", "space", "session"]),
     ("ede_designer", &["action", "id", "key", "slot", "value"]),
+    ("ede_desktop_menu", &["value"]),
     ("ede_device", &["action", "id", "on"]),
     ("ede_display", &["action", "dx", "dy", "edge", "event", "name", "x", "y"]),
     ("ede_doc", &["action", "ok", "seq", "value"]),

@@ -614,6 +614,8 @@ pub struct Surfaces {
     /// #EXP-2047: the anchor frame each hosted popup window was placed
     /// against (surface coordinates).
     hosted_anchors: HashMap<(String, String), Bounds<Pixels>>,
+    /// #AOS-64: when each hosted popup window opened (epoch ms).
+    hosted_opened: HashMap<(String, String), i64>,
     /// #EDE-273: the window documents the person closed from their frame
     /// since the last [`Surfaces::reap_closed`].
     closed: Rc<RefCell<Vec<String>>>,
@@ -646,7 +648,7 @@ impl Surfaces {
     }
 
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), escape: None, withheld: Vec::new(), hosted_room: None }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), hosted_opened: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), escape: None, withheld: Vec::new(), hosted_room: None }
     }
 
     /// #EDE-316: the feed's `root` (`/personOnly`) reaches only the
@@ -675,6 +677,7 @@ impl Surfaces {
             self.hosted.retain(|(doc, _), _| doc != n);
             self.hosted_sizes.retain(|(doc, _), _| doc != n);
             self.hosted_anchors.retain(|(doc, _), _| doc != n);
+            self.hosted_opened.retain(|(doc, _), _| doc != n);
         }
         names
     }
@@ -888,6 +891,7 @@ impl Surfaces {
         for key in hosted {
             self.hosted_sizes.remove(&key);
             self.hosted_anchors.remove(&key);
+            self.hosted_opened.remove(&key);
             if let Some(h) = self.hosted.remove(&key) {
                 let _ = h.update(cx, |_, window, _| window.remove_window());
             }
@@ -919,6 +923,7 @@ impl Surfaces {
         for key in gone {
             self.hosted_sizes.remove(&key);
             self.hosted_anchors.remove(&key);
+            self.hosted_opened.remove(&key);
             if let Some(h) = self.hosted.remove(&key) {
                 let _ = h.update(cx, |_, window, _| window.remove_window());
             }
@@ -982,6 +987,8 @@ impl Surfaces {
                     if let Some(anchor) = anchor {
                         self.hosted_anchors.insert(key.clone(), anchor);
                     }
+                    // One that follows its anchor is the same popup still.
+                    self.hosted_opened.entry(key.clone()).or_insert_with(epoch_ms);
                     self.hosted.insert(key, handle);
                 }
                 Err(e) => tracing::warn!(document, owner = %layer.owner, "hosted popup: {e}"),
@@ -1026,6 +1033,12 @@ impl Surfaces {
     /// The hosted layers [`dismiss_hosted`] closes, each with its surface.
     pub fn hosted_layers(&self) -> Vec<(Region, String)> {
         self.hosted.keys().filter_map(|(doc, owner)| Some((self.open.get(doc)?.clone(), owner.clone()))).collect()
+    }
+
+    /// #AOS-64: those of them open when a press at `pressed_at` (epoch ms)
+    /// was made: a menu that press itself opened stays.
+    pub fn hosted_layers_before(&self, pressed_at: i64) -> Vec<(Region, String)> {
+        self.hosted_layers().into_iter().filter(|(region, owner)| self.hosted_opened.get(&(region.name.clone(), owner.clone())).is_none_or(|at| *at < pressed_at)).collect()
     }
 
     /// Redraws an open document from its (edited) source and data.
@@ -1207,6 +1220,10 @@ pub fn load(view: &mut SurfaceView, doc: &Document, feed: &Feed, cx: &mut gpui::
         }
     }
     push_feed(view, feed, cx);
+}
+
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 /// The compositor dismissed every popup (a press outside): the hosted layers

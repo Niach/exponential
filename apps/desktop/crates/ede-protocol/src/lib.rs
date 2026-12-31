@@ -88,6 +88,9 @@ pub mod events {
     /// menu: Alt+Space, Alt+middle-click, a right click on our title bar):
     /// [`super::WindowMenu`], for the shell to show at `x`, `y`.
     pub const WINDOW_MENU: &str = "window.menu";
+    /// #AOS-34: a right click on the bare desktop: [`super::DesktopMenu`],
+    /// for the shell to show the desktop's menu at `x`, `y`.
+    pub const DESKTOP_MENU: &str = "desktop.menu";
     pub const SESSION_LOCKED: &str = "session.locked";
     pub const SESSION_UNLOCKED: &str = "session.unlocked";
     pub const CONFIG_RELOADED: &str = "config.reloaded";
@@ -1493,6 +1496,18 @@ pub struct WindowMenu {
     #[serde(default)]
     pub workspaces: usize,
 }
+
+/// `desktop.menu`'s data (#AOS-34): the pointer, in global logical
+/// coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopMenu {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// The shell's one-pixel overlays that stand at a point the compositor
+/// named ([`events::WINDOW_MENU`], [`events::DESKTOP_MENU`]).
+pub const AT_POINT_NAMESPACES: [&str; 2] = ["exponential-shell:window-menu", "exponential-shell:desktop-menu"];
 
 fn yes() -> bool {
     true

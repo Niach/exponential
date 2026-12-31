@@ -130,6 +130,7 @@ mod first_run;
 mod session_account;
 mod control;
 mod dbus;
+mod desktop_files;
 mod device_applet;
 mod computer_rows;
 mod display_confirm;
@@ -476,6 +477,13 @@ struct Shell {
     osd_until: Option<Instant>,
     /// #EDE-253: the window menu open now (or last), from `window.menu`.
     window_menu: Option<ede_protocol::WindowMenu>,
+    /// #AOS-34: where the desktop's menu opened, and whether the person's
+    /// last copy is files (its Paste).
+    desktop_menu: Option<ede_protocol::DesktopMenu>,
+    files_copied: bool,
+    /// #AOS-34: the start menu's favourites; `None` = never changed, so
+    /// they are the panel's pins.
+    favourites: Option<Vec<String>>,
     /// #EDE-89: when each popup document last opened (epoch ms, the clock of
     /// the compositor's event stamps).
     popups_opened: HashMap<String, i64>,
@@ -654,12 +662,17 @@ fn person_launch(shell: &SharedShell, command: &str) {
     system::launch_with(command, token.as_deref());
 }
 
+/// The desktop entry the menu's `id` was read from.
+fn entry_path(id: &str) -> Option<std::path::PathBuf> {
+    let file = format!("{}.desktop", id.trim_end_matches(".desktop"));
+    apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())
+}
+
 /// #EDE-322 (PR C): the desktop entry the menu's `id` was read from, when
 /// it is a system one (the person's own `~/.local/share/applications`
 /// overrides it otherwise): the compositor still checks it is root's.
 fn system_entry(id: &str) -> Option<String> {
-    let file = format!("{id}.desktop");
-    let found = apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
+    let found = entry_path(id)?;
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     if home.is_some_and(|h| found.starts_with(h)) {
         return None;
@@ -1060,6 +1073,18 @@ impl HostPlugin for Host {
             "ede_panel_menu" => {
                 if let Some(value) = args.get("value").and_then(Value::as_str).map(String::from) {
                     cx.defer(move |cx| panel_menu(&shell, &value, cx));
+                }
+            }
+            // #AOS-34: a pick of the desktop's menu (or its close, `dismiss`).
+            "ede_desktop_menu" => {
+                if let Some(value) = args.get("value").and_then(Value::as_str).map(String::from) {
+                    cx.defer(move |cx| desktop_menu_pick(&shell, &value, cx));
+                }
+            }
+            // #AOS-34: a pick of an app's menu in the start menu.
+            "ede_app_menu" => {
+                if let (Some(app), Some(value)) = (args.get("app").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_str).map(String::from)) {
+                    cx.defer(move |cx| app_menu_pick(&shell, &app, &value, cx));
                 }
             }
             // #EDE-253: a pick of the window menu (or its close, `dismiss`).
@@ -3046,7 +3071,7 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
         let mut state = shell.model.clone();
         state.start_menu.query.clear();
         state.start_menu.category = "favourites".into();
-        uicore_model::start_menu_apps(&state, &shell.menu_apps, &shell.model.taskbar.pinned).into_iter().map(|e| json!({"id": e.id, "name": e.name, "icon": app_icon(shell, &e.id)})).collect()
+        uicore_model::start_menu_apps(&state, &shell.menu_apps, favourites_of(shell)).into_iter().map(|e| json!({"id": e.id, "name": e.name, "icon": app_icon(shell, &e.id)})).collect()
     };
     value["startMenu"]["favourites"] = Value::Array(favourites);
     value["startMenu"]["nav"] = start_menu_nav(shell);
@@ -3060,8 +3085,9 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
 /// apps' pictures and the keyboard's selection on top.
 fn start_menu_nav(shell: &Shell) -> Value {
     let tree: Vec<uicore_model::StartMenuNode> = shell.holder_feeds.tree().iter().filter_map(|node| serde_json::from_value(node.clone()).ok()).collect();
-    let nav = uicore_model::start_menu_nav(&shell.model, &tree, &shell.local_tree, &shell.menu_apps, &shell.model.taskbar.pinned, start_menu::settings_modules(), &shell.issue_hits);
+    let nav = uicore_model::start_menu_nav(&shell.model, &tree, &shell.local_tree, &shell.menu_apps, favourites_of(shell), start_menu::settings_modules(), &shell.issue_hits);
     let mut nav = serde_json::to_value(nav).unwrap_or(Value::Null);
+    let remove = shell.model.start_menu.open && remove_tool().is_some();
     for row in nav["rows"].as_array_mut().into_iter().flatten() {
         if let Some(app) = row["target"]["app"].as_str().map(String::from) {
             let icon = app_icon(shell, &app);
@@ -3070,10 +3096,55 @@ fn start_menu_nav(shell: &Shell) -> Value {
                 row["image"] = json!(icon);
                 row["icon"] = Value::Null;
             }
+            // #AOS-34: its right-click menu.
+            if shell.model.start_menu.open {
+                row["app"] = json!(app);
+                row["menu"] = app_menu(shell.model.taskbar.pinned.contains(&app), favourites_of(shell).contains(&app), entry_path(&app).is_some(), remove);
+            }
         }
     }
     start_menu::mark(&mut nav, &shell.menu_selection, &shell.model.start_menu.query);
     nav
+}
+
+/// #AOS-34: the start menu's favourites.
+fn favourites_of(shell: &Shell) -> &[String] {
+    shell.favourites.as_deref().unwrap_or(&shell.model.taskbar.pinned)
+}
+
+/// Mint's own tool that removes an app by its desktop entry.
+fn remove_tool() -> Option<&'static str> {
+    static TOOL: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *TOOL.get_or_init(|| ["mint-remove-application", "cinnamon-remove-application"].into_iter().find(|t| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(t).exists()))))
+}
+
+/// #AOS-34: an app's menu in the start menu, Cinnamon's; `entry` = it has a
+/// desktop entry (the shell's own pages have none), `remove` = there is a
+/// tool that uninstalls it.
+fn app_menu(pinned: bool, favourite: bool, entry: bool, remove: bool) -> Value {
+    let mut items = vec![if pinned { json!({"label": "Remove from panel", "value": "panel", "icon": "ui-unpin"}) } else { json!({"label": "Add to panel", "value": "panel", "icon": "ui-pin"}) }];
+    if entry {
+        items.push(json!({"label": "Add to desktop", "value": "desktop", "icon": "ui-device"}));
+    }
+    items.push(if favourite { json!({"label": "Remove from favourites", "value": "favourite", "icon": "ui-star-off"}) } else { json!({"label": "Add to favourites", "value": "favourite", "icon": "star"}) });
+    if entry {
+        items.push(json!({"kind": "separator"}));
+        items.push(json!({"label": "Properties", "value": "properties", "icon": "ui-info"}));
+        if remove {
+            items.push(json!({"label": "Uninstall", "value": "uninstall", "icon": "ui-delete"}));
+        }
+    }
+    Value::Array(items)
+}
+
+/// #AOS-34: the sound applet's menu.
+fn sound_menu(sound: &Value) -> Value {
+    json!([
+        {"kind": "checkbox", "label": "Mute output", "value": "mute", "checked": sound["muted"].as_bool() == Some(true)},
+        {"kind": "checkbox", "label": "Mute microphone", "value": "mute-mic", "checked": sound["micMuted"].as_bool() == Some(true)},
+        {"kind": "separator"},
+        {"label": "Sound settings", "value": "page:sound", "icon": "media-volume-up"},
+    ])
 }
 
 /// `/applets`: what the taskbar's applet buttons show, from the services.
@@ -3110,7 +3181,7 @@ fn applets_json(services: &Value) -> Value {
     };
     json!({
         "network": {"icon": network_icon, "tooltip": network_tooltip(network)},
-        "sound": {"icon": sound_icon, "tooltip": sound_tooltip(sound)},
+        "sound": {"icon": sound_icon, "tooltip": sound_tooltip(sound), "menu": sound_menu(sound)},
         "bluetooth": {"show": bluetooth["available"].as_bool() == Some(true) && bluetooth["powered"].as_bool() == Some(true)},
         "battery": {"show": battery["present"].as_bool() == Some(true), "icon": if charging { "ede-battery-charging" } else { "ede-battery" }, "tooltip": battery_tip},
         // #EDE-245: Cinnamon's printers applet "When printers exist", its
@@ -3224,6 +3295,12 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
     if let (true, SurfaceHeader::Layer { margin, .. }, Some(menu)) = (doc.name == window_menu::DOCUMENT, &mut header, shell.window_menu.as_ref()) {
+        let (left, top) = window_menu::margin_on(&shell.person_outputs, menu.x, menu.y);
+        margin.left = left;
+        margin.top = top;
+    }
+    // #AOS-34: the desktop menu's stands at its point the same way.
+    if let (true, SurfaceHeader::Layer { margin, .. }, Some(menu)) = (doc.name == desktop_files::MENU, &mut header, shell.desktop_menu.as_ref()) {
         let (left, top) = window_menu::margin_on(&shell.person_outputs, menu.x, menu.y);
         margin.left = left;
         margin.top = top;
@@ -3576,8 +3653,7 @@ fn model_changed(shell: &SharedShell, cx: &mut App) {
     urgent_flash(shell, cx);
     {
         let mut s = shell.borrow_mut();
-        let favourites: Vec<String> = s.model.taskbar.pinned.clone();
-        let value = uicore_data::shell_feed(&s.model, &s.menu_apps, &favourites);
+        let value = uicore_data::shell_feed(&s.model, &s.menu_apps, favourites_of(&s));
         let value = decorate_shell(&s, value);
         s.feed.set("/shell", value);
         // #EDE-239: the taskbar's session area over the holder's sessions.
@@ -4972,7 +5048,8 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
                 close(shell, n, cx);
             }
             // #EDE-75: a closing Popover's change reads the shell: the borrow ends first.
-            let hosted = shell.borrow().surfaces.hosted_layers();
+            // #AOS-64: a menu the press itself opened stays.
+            let hosted = shell.borrow().surfaces.hosted_layers_before(at);
             uicore_gpui::dismiss_hosted(hosted, cx);
             let (previews, menu_open) = {
                 let s = shell.borrow();
@@ -6019,7 +6096,138 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
             with_ede(shell, |ede| ede.lock());
         }
         "logout" => logout_ask(shell, cx),
-        other => tracing::warn!(value = other, "unknown panel menu entry"),
+        // #AOS-34: the sound applet's checkboxes toggle.
+        "mute" | "mute-mic" => {
+            let on = {
+                let s = shell.borrow();
+                let feed = s.feed.get("/services/sound").cloned().unwrap_or_default();
+                feed[if value == "mute" { "muted" } else { "micMuted" }].as_bool() != Some(true)
+            };
+            service_call(shell, "sound".into(), value.replace('-', "_"), json!({"on": on}), cx);
+        }
+        // #AOS-34: Troubleshoot. The unit starts the shell again; the
+        // windows are the compositor's and stay.
+        "restart" if shell.borrow().demo => {}
+        "restart" => system::launch("systemctl --user restart arcos-shell.service"),
+        other => match other.strip_prefix("page:") {
+            Some(page) => settings_open_page(shell, page, cx),
+            None => tracing::warn!(value = other, "unknown panel menu entry"),
+        },
+    }
+}
+
+/// #AOS-34: a pick of the desktop's menu, then it closes. The file work
+/// runs off the main loop; what fails says so.
+fn desktop_menu_pick(shell: &SharedShell, value: &str, cx: &mut App) {
+    shell.borrow_mut().feed.set("/desktopMenu", json!({"open": false, "items": []}));
+    close(shell, desktop_files::MENU, cx);
+    let dir = desktop_files::dir();
+    match value {
+        "dismiss" => {}
+        "backgrounds" | "display" | "desktop" => settings_open_page(shell, value, cx),
+        "terminal" => match system::terminal_command() {
+            Some(terminal) => person_launch(shell, &format!("cd {} && exec {terminal}", desktop_files::quoted(&dir.to_string_lossy()))),
+            None => failed_action(shell, "open", "the terminal", "No terminal is installed.", cx),
+        },
+        "folder" => file_work(shell, "create", "the folder", cx, move || desktop_files::new_folder(&dir).map(|_| ()).map_err(|e| e.to_string())),
+        "paste" => {
+            let shell = shell.clone();
+            cx.spawn(async move |cx| {
+                let pasted = blocking::unblock(move || -> Result<bool, String> {
+                    let mut ede = control::connect().map_err(|e| e.to_string())?;
+                    let copied = ede.clipboard_history(None).map_err(|e| e.to_string())?;
+                    let what = desktop_files::transfer(&copied.items).ok_or("There are no copied files.")?;
+                    desktop_files::paste(&dir, &what)?;
+                    // Cut files have moved: they paste only once.
+                    if what.cut {
+                        let _ = ede.clipboard_clear(None);
+                    }
+                    Ok(what.cut)
+                })
+                .await;
+                match pasted {
+                    Ok(true) => shell.borrow_mut().files_copied = false,
+                    Ok(false) => {}
+                    Err(e) => cx.update(|cx| failed_action(&shell, "paste", "the files", &e, cx)),
+                }
+            })
+            .detach();
+        }
+        other => {
+            let template = match (other, other.strip_prefix("template:")) {
+                ("document", _) => None,
+                (_, Some(name)) => match desktop_files::templates().into_iter().find(|t| t.file_name().is_some_and(|n| n == name)) {
+                    Some(t) => Some(t),
+                    None => return failed_action(shell, "create", "the document", "The template is not there any more.", cx),
+                },
+                _ => return tracing::warn!(value, "unknown desktop menu entry"),
+            };
+            file_work(shell, "create", "the document", cx, move || desktop_files::new_document(&dir, template.as_deref()).map(|_| ()).map_err(|e| e.to_string()));
+        }
+    }
+}
+
+/// `work` off the main loop; its failure as the action's toast.
+fn file_work(shell: &SharedShell, verb: &'static str, thing: &'static str, cx: &mut App, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        if let Err(e) = blocking::unblock(work).await {
+            cx.update(|cx| failed_action(&shell, verb, thing, &e, cx));
+        }
+    })
+    .detach();
+}
+
+/// #AOS-34: a pick of an app's menu in the start menu; the menu closes
+/// where the pick opens a window.
+fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
+    let app_id = app.to_string();
+    match value {
+        "panel" => {
+            let pinned = shell.borrow().model.taskbar.pinned.contains(&app_id);
+            // The favourites followed the pins until now: they stay as they are.
+            favourites_change(shell, |_| {});
+            dispatch(shell, if pinned { ShellEvent::TaskbarUnpin { app: app_id } } else { ShellEvent::TaskbarPin { app: app_id } }, cx);
+            pins_persist(shell);
+        }
+        "favourite" => {
+            favourites_change(shell, |list| match list.iter().position(|a| a == app) {
+                Some(at) => drop(list.remove(at)),
+                None => list.push(app_id),
+            });
+            model_changed(shell, cx);
+        }
+        "desktop" | "properties" | "uninstall" => {
+            let Some(entry) = entry_path(app) else {
+                return failed_action(shell, "find", "the app", "It is not installed any more.", cx);
+            };
+            if value == "desktop" {
+                let dir = desktop_files::dir();
+                return file_work(shell, "add", "the app to the desktop", cx, move || desktop_files::add_launcher(&dir, &entry).map(|_| ()).map_err(|e| e.to_string()));
+            }
+            close(shell, "start-menu", cx);
+            dispatch(shell, ShellEvent::StartMenuClose, cx);
+            if value == "properties" {
+                file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&entry));
+            } else if let Some(tool) = remove_tool() {
+                person_launch(shell, &format!("{tool} {}", desktop_files::quoted(&entry.to_string_lossy())));
+            }
+        }
+        other => tracing::warn!(value = other, "unknown app menu entry"),
+    }
+}
+
+/// Changes the start menu's favourites and keeps them in the shell's file.
+fn favourites_change(shell: &SharedShell, change: impl FnOnce(&mut Vec<String>)) {
+    let list = {
+        let mut s = shell.borrow_mut();
+        let mut list = favourites_of(&s).to_vec();
+        change(&mut list);
+        s.favourites = Some(list.clone());
+        list
+    };
+    if !shell.borrow().demo {
+        settings::persist_shell(json!({"favourites": list}));
     }
 }
 
@@ -6035,6 +6243,20 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
+        refresh(shell, cx);
+        return;
+    }
+    // #AOS-34: a right click on the bare desktop.
+    if kind == ede_protocol::events::DESKTOP_MENU {
+        let Ok(point) = serde_json::from_value::<ede_protocol::DesktopMenu>(data) else { return };
+        close(shell, desktop_files::MENU, cx);
+        {
+            let mut s = shell.borrow_mut();
+            let items = desktop_files::menu(&desktop_files::templates(), s.files_copied);
+            s.feed.set("/desktopMenu", json!({"open": true, "items": items}));
+            s.desktop_menu = Some(point);
+        }
+        open_on_demand(shell, desktop_files::MENU, cx);
         refresh(shell, cx);
         return;
     }
@@ -6448,7 +6670,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -6657,6 +6879,7 @@ fn main() {
         // EDE_SHELL_DEMO_KEYBOARD=1 (`open`: its menu open), two keyboard layouts.
         if demo {
             feed.set("/windowMenu", window_menu::feed(Some(&window_menu::demo_menu()), true));
+            feed.set("/desktopMenu", json!({"open": true, "items": desktop_files::menu(&["Meeting notes.odt".into(), "Budget.ods".into()], true)}));
             let keyboard = std::env::var("EDE_SHELL_DEMO_KEYBOARD").unwrap_or_default();
             if keyboard == "1" || keyboard == "open" {
                 let mut value = window_menu::keyboard_feed(&window_menu::demo_keyboard());
@@ -6715,8 +6938,8 @@ fn main() {
             }
         }
         let menu_apps: Vec<StartMenuApp> = installed.iter().map(apps::App::start_menu_app).collect();
-        let favourites = model.taskbar.pinned.clone();
-        feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, &favourites));
+        let favourites: Option<Vec<String>> = saved.get("favourites").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|app| pinned_as(app, &standalone)).collect());
+        feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, favourites.as_ref().unwrap_or(&model.taskbar.pinned)));
         let applets = applets_json(feed.get("/services").unwrap_or(&Value::Null));
         feed.set("/applets", applets);
         // #EDE-293: the device button and its applet from the first frame
@@ -6800,6 +7023,9 @@ fn main() {
             layers_opened: HashMap::new(),
             osd_until: None,
             window_menu: demo.then(window_menu::demo_menu),
+            desktop_menu: demo.then_some(ede_protocol::DesktopMenu { x: 240, y: 160 }),
+            files_copied: false,
+            favourites,
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
             switcher_generation: 0,
@@ -7264,6 +7490,9 @@ fn main() {
                 // #EDE-315: a desk's copy.
                 let mut copied = false;
                 while let Ok(read) = clipboard_rx.try_recv() {
+                    if read.space == clipboard::PERSON {
+                        s.borrow_mut().files_copied = desktop_files::transfer(&read.snapshot.items).is_some();
+                    }
                     copied |= s.borrow_mut().clipboard.ingest(read);
                 }
                 if copied {
@@ -8287,6 +8516,43 @@ mod ide_launch {
         let mut menu = model.clone();
         menu.start_menu.category = "favourites".into();
         assert_eq!(uicore_model::start_menu_apps(&menu, &apps, &model.taskbar.pinned).into_iter().map(|a| a.id).collect::<Vec<_>>(), ["firefox"]);
+    }
+}
+
+#[cfg(test)]
+mod right_click_menus {
+    use serde_json::{json, Value};
+
+    fn labels(menu: &Value) -> Vec<&str> {
+        menu.as_array().unwrap().iter().map(|i| i["label"].as_str().unwrap_or("—")).collect()
+    }
+
+    /// #AOS-34: what an app offers in the start menu; the shell's own pages
+    /// have no desktop entry, so nothing of a file.
+    #[test]
+    fn an_apps_menu_follows_its_state() {
+        assert_eq!(labels(&super::app_menu(false, false, true, true)), ["Add to panel", "Add to desktop", "Add to favourites", "—", "Properties", "Uninstall"]);
+        assert_eq!(labels(&super::app_menu(true, true, true, false)), ["Remove from panel", "Add to desktop", "Remove from favourites", "—", "Properties"]);
+        assert_eq!(labels(&super::app_menu(true, false, false, true)), ["Remove from panel", "Add to favourites"]);
+    }
+
+    #[test]
+    fn the_sound_menu_shows_what_is_muted() {
+        let menu = super::sound_menu(&json!({"muted": true, "micMuted": false}));
+        assert_eq!(labels(&menu), ["Mute output", "Mute microphone", "—", "Sound settings"]);
+        assert_eq!((menu[0]["checked"].as_bool(), menu[1]["checked"].as_bool()), (Some(true), Some(false)));
+    }
+
+    /// Every `page:<id>` of the panel's menus is a module of System Settings.
+    #[test]
+    fn the_applets_menus_open_pages_that_exist() {
+        let modules: Vec<String> = crate::start_menu::settings_modules().iter().map(|m| m.id.clone()).collect();
+        let taskbar = uicore_docs::doc("taskbar").expect("the taskbar").json().to_string();
+        let pages: Vec<&str> = taskbar.split("page:").skip(1).filter_map(|rest| rest.split('"').next()).chain(["sound", "backgrounds", "display", "desktop"]).collect();
+        assert!(pages.len() > 8, "{pages:?}");
+        for page in pages {
+            assert!(modules.iter().any(|m| m == page), "no settings page {page}: {modules:?}");
+        }
     }
 }
 

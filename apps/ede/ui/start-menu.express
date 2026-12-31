@@ -18,7 +18,7 @@
 # category shows the global Assistant's recent messages (/shell/startMenu/assistant, the holder's feed)
 # and a composer into it ({ask: <text>}). No team switcher and no rail on eDE (#EDE-238): the tree is
 # the navigation.
-surface("start-menu", extensions={ede: {popup: {parent: "taskbar", anchor: "start", placement: "top-start", size: {width: 860, height: 620}}, functions: ["ede_launch", "ede_lock", "ede_logout", "ede_power", "ede_open_document", "ede_start_menu", "ede_cu"]}})
+surface("start-menu", extensions={ede: {popup: {parent: "taskbar", anchor: "start", placement: "top-start", size: {width: 860, height: 620}}, functions: ["ede_launch", "ede_lock", "ede_logout", "ede_power", "ede_open_document", "ede_start_menu", "ede_cu", "ede_app_menu"]}})
 $/shell/startMenu/assistant = null
 $/shell/startMenu/ask = ""
 $/shell/startMenu/favourites = []
@@ -69,9 +69,12 @@ category_muted = CountBadge(count=$count, tone="muted", visible=not(value=eq(a=$
 contents = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0, paddingLeft: "$spacing.sm", borderLeftWidth: 1, borderColor: "$color.border"}, children=[rows_scroll, assistant])
 rows_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[rows, row, no_rows], visible=not(value=$/shell/startMenu/nav/assistant))
 rows = List(gap="none", children=_template($/shell/startMenu/nav/rows, row, key="id"))
-row = Box(style={display: "flex", flexDirection: "column"}, children=[row_heading, row_item])
+row = Box(style={display: "flex", flexDirection: "column"}, children=[row_heading, row_item, row_app_menu])
 row_heading = Text(text=$heading, variant="caption", style={paddingLeft: "$spacing.sm", paddingTop: "$spacing.sm"}, visible=cond(if=$heading, then=true, else=false))
-row_item = Row(title=$title, identifier=$identifier, subtitle=$subtitle, icon=$icon, depth=$depth, selected=$selected, density="default", pressable=true, slots={leading: "row_image", trailing: "row_count"}, on={press: ede_start_menu(open=$id)})
+row_item = Row(title=$title, identifier=$identifier, subtitle=$subtitle, icon=$icon, depth=$depth, selected=$selected, density="default", pressable=true, slots={leading: "row_image", trailing: "row_count"}, on={press: ede_start_menu(open=$id)}, visible=not(value=cond(if=$app, then=true, else=false)))
+row_app_menu = Menu(items=$menu, openOn="contextmenu", children=[row_app], on={select: Event("ede_app_menu", {app: $app})}, visible=cond(if=$app, then=true, else=false))
+row_app = Row(title=$title, subtitle=$subtitle, icon=$icon, selected=$selected, density="default", pressable=true, slots={leading: "row_app_image"}, on={press: ede_start_menu(open=$id)})
+row_app_image = Image(src=$image, alt=$title, fit="contain", width=24, height=24, fallback="nav-apps", visible=cond(if=$image, then=true, else=false))
 row_image = Image(src=$image, alt=$title, fit="contain", width=24, height=24, fallback="nav-apps", visible=cond(if=$image, then=true, else=false))
 row_count = Box(children=[row_attention, row_muted])
 row_attention = CountBadge(count=$count, tone="attention", visible=eq(a=$tone, b="attention"))

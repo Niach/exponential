@@ -170,6 +170,9 @@ pub struct Ede {
     /// (#EXP-2041, [`crate::popup_namespace`]). As `sealed_stand_in`, only
     /// the headless tests set it; `None` in a session.
     pub shell_stand_in: Option<u32>,
+    /// #AOS-34: where the last menu at a point was asked for (global
+    /// logical): the shell's overlay for it opens on that display.
+    pub menu_point: Option<smithay::utils::Point<i32, smithay::utils::Logical>>,
     /// #EDE-322 (PR C): a test's own process standing in for a client the
     /// compositor made (a launch from the shell's menu): a layer it maps
     /// meanwhile may take the keyboard Exclusive. As `sealed_stand_in`,
@@ -396,6 +399,7 @@ impl Ede {
             portal_process: crate::focus::portal_process,
             sealed_stand_in: None,
             shell_stand_in: None,
+            menu_point: None,
             made_stand_in: None,
             installed: crate::peer::Installed::system(),
             frame_serial: 0,

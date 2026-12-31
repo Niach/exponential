@@ -186,7 +186,12 @@ impl WlrLayerShellHandler for Ede {
         // #EDE-225: a shell overlay (Alt-Tab) that names no output opens
         // where the person works: the output of the focused window.
         let focused = || origin.shell_overlay.then(|| self.focused_window(DeskId::PERSON)).flatten().and_then(|w| crate::backend::primary_output(self, &w));
-        let named = wl_output.as_ref().and_then(Output::from_resource).or_else(focused);
+        // #AOS-34: a menu at a point stands on that point's display.
+        let pointed = || {
+            let at_point = origin.shell && ede_protocol::AT_POINT_NAMESPACES.contains(&namespace.as_str());
+            at_point.then_some(self.menu_point).flatten().and_then(|p| self.desk.space.output_under(p.to_f64()).next().cloned())
+        };
+        let named = wl_output.as_ref().and_then(Output::from_resource).or_else(pointed).or_else(focused);
         let on_primary = named.is_none();
         // #EDE-318: one that names none (the taskbar) is the primary output's.
         let Some(output) = named.or_else(|| self.primary_output()) else {

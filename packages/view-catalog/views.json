@@ -10862,6 +10862,27 @@
       }
     },
     {
+      "id": "ede-desktop-menu",
+      "group": "ede",
+      "title": "Exponential Desktop · desktop menu",
+      "blurb": "#AOS-34: the desktop's right-click menu (apps/ede/ui/desktop-menu.express), at the pointer: New folder, New document (the person's templates in its submenu), Open in terminal, Paste (only with copied files), Change desktop background, Display settings, Desktop settings; the panel's one Menu look, with the keyboard.",
+      "order": 127,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "desktop-menu"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-applet-keyboard",
       "group": "ede",
       "title": "Exponential Desktop · keyboard applet",

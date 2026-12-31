@@ -1,0 +1,11 @@
+# arcOS's factory desktop menu (#AOS-34, Nemo's on Cinnamon's desktop): a right click on the bare
+# desktop makes the compositor say `desktop.menu`; the shell places this one-pixel overlay at that
+# point and feeds /desktopMenu: open and the entries (New folder; New document, with the person's
+# templates in a submenu; Open in terminal; Paste; Change desktop background; Display settings;
+# Desktop settings). The panel's one menu look, as window-menu.express: a pick or a close comes back
+# as ede_desktop_menu (`dismiss` = closed without one).
+surface("desktop-menu", extensions={ede: {layer: "overlay", anchor: ["top", "left"], size: {width: 1, height: 1}, onDemand: true, functions: ["ede_desktop_menu"]}})
+$/desktopMenu/items = []
+$/desktopMenu/open = false
+root = Menu(items=$/desktopMenu/items, open=$/desktopMenu/open, side="bottom", align="start", children=[spot], on={select: Event("ede_desktop_menu"), change: ede_desktop_menu(value="dismiss")})
+spot = Box(style={width: 1, height: 1})

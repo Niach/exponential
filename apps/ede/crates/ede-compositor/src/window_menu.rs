@@ -15,8 +15,10 @@
 
 use ede_protocol::{KeyboardLayouts, WindowAction, WindowMenu};
 use smithay::{
-    desktop::Window,
+    desktop::{layer_map_for_output, Window, WindowSurfaceType},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
+    wayland::shell::wlr_layer::Layer as WlrLayer,
 };
 
 use crate::{
@@ -58,7 +60,29 @@ impl Ede {
             workspace: st.workspace,
             workspaces: self.workspace_count(),
         };
+        self.menu_point = Some(at);
         self.emit(ede_protocol::events::WINDOW_MENU, serde_json::to_value(menu).unwrap());
+    }
+
+    /// #AOS-34: is `under` (what the pointer is on) the bare desktop: the
+    /// shell's own background, or nothing at all (a display without one)?
+    pub fn is_bare_desktop(&self, under: Option<&WlSurface>) -> bool {
+        let Some(surface) = under else {
+            // A fullscreen window smaller than its display hides the desktop.
+            let at = self.desk.seat.get_pointer().unwrap().current_location();
+            return self.desk.space.output_under(at).next().is_some_and(|o| self.fullscreen_on(o).is_none());
+        };
+        self.desk.space.outputs().any(|o| {
+            let map = layer_map_for_output(o);
+            let ground = map.layer_for_surface(surface, WindowSurfaceType::ALL).is_some_and(|l| l.layer() == WlrLayer::Background && crate::sealed::layer_origin(l).shell);
+            ground
+        })
+    }
+
+    /// #AOS-34: `desktop.menu` at `at` (global logical coordinates).
+    pub fn desktop_menu(&mut self, at: Point<i32, Logical>) {
+        self.menu_point = Some(at);
+        self.emit(ede_protocol::events::DESKTOP_MENU, serde_json::to_value(ede_protocol::DesktopMenu { x: at.x, y: at.y }).unwrap());
     }
 
     /// One window menu entry ([`WindowAction`]) on `window`.
