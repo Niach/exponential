@@ -59,6 +59,7 @@ import { startBoardTrashScheduler } from "@/lib/board-trash"
 import { startSessionWatchdog } from "@/lib/sessions/watchdog"
 import { startContractStepScheduler } from "@/lib/contract-step-scheduler"
 import { startLiveActivityScheduler } from "@/lib/integrations/live-activities"
+import { startDiskKeyCheck } from "@/lib/cloud/disk-keys"
 import { startEmcpSchedulers } from "@/lib/emcp/schedulers"
 import { importLegacyMcpOAuthAtBoot } from "@/lib/auth/legacy-mcp-oauth"
 import { startSessionAttachmentSweepScheduler } from "@/lib/session-attachment-sweep"
@@ -167,6 +168,10 @@ void importLegacyMcpOAuthAtBoot()
 // vault sweep re-seals legacy, plaintext and retired-key values under the
 // current key, and `mcp_calls` rows past 90 days are purged.
 startEmcpSchedulers()
+
+// A server that commands cloud hosts: refuses to boot without a VAULT_KEY of
+// its own, and says so when a stored disk key does not open.
+startDiskKeyCheck()
 
 // EXP-630: tracker imports. Claims `ready` / `previewing` / stale `running`
 // jobs atomically (one UPDATE with a fresh claim token), runs them in-process

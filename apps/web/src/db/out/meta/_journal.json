@@ -2605,6 +2605,13 @@
       "when": 1798686871034,
       "tag": "0372_exp2873_signed_out",
       "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1798709036976,
+      "tag": "0372_nebulous_boom_boom",
+      "breakpoints": true
     }
   ]
 }
