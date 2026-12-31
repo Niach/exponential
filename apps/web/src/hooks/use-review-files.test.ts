@@ -10,6 +10,7 @@ vi.mock(`@/lib/trpc-client`, () => ({
 }))
 vi.mock(`@/lib/action-error`, () => ({ failedAction, SKIP_ERROR_TOAST: {} }))
 
+import { askForChanges, noteApprovalRefused, noteChangesShown, seenChanges } from "@/lib/seen-head"
 import { usePullRequestFiles } from "@/hooks/use-review-files"
 
 const patchFile = (path: string) => ({
@@ -50,6 +51,46 @@ describe(`usePullRequestFiles`, () => {
       result.current.reload()
     })
     await waitFor(() => expect(result.current.state).toEqual({ kind: `error`, message: `boom` }))
+  })
+
+  it(`remembers the commit the files are of; refused, it loads again and waits to be shown`, async () => {
+    files.mockResolvedValueOnce({ files: [patchFile(`src/a.ts`)], headSha: `a1` })
+    const { result } = renderHook(() => usePullRequestFiles(`c`))
+    await waitFor(() => expect(seenChanges(`c`).changes).toBe(`a1`))
+    files.mockResolvedValueOnce({ files: [patchFile(`src/a.ts`)], headSha: `b2` })
+    act(() => noteApprovalRefused(`c`))
+    await waitFor(() => expect(result.current.state).toMatchObject({ kind: `files`, headSha: `b2` }))
+    expect(seenChanges(`c`)).toEqual({ changes: null, refused: true })
+    act(() => noteChangesShown(`c`, `b2`))
+    expect(seenChanges(`c`)).toEqual({ changes: `b2`, refused: false })
+    expect(files).toHaveBeenCalledTimes(2)
+  })
+
+  it(`drops a refused commit's files, also when the new ones don't load; a plain re-read keeps them`, async () => {
+    files.mockResolvedValueOnce({ files: [patchFile(`src/a.ts`)], headSha: `a1` })
+    const { result } = renderHook(() => usePullRequestFiles(`e`))
+    await waitFor(() => expect(result.current.state).toMatchObject({ headSha: `a1` }))
+    files.mockRejectedValueOnce(new Error(`boom`))
+    await act(async () => result.current.reload())
+    expect(result.current.state).toMatchObject({ kind: `files`, headSha: `a1` })
+    files.mockRejectedValueOnce(new Error(`boom`))
+    await act(async () => noteApprovalRefused(`e`))
+    await waitFor(() => expect(result.current.state).toEqual({ kind: `error`, message: `boom` }))
+    expect(seenChanges(`e`)).toEqual({ changes: null, refused: true })
+  })
+
+  it(`loads again when asked for after a failure, or when another commit was shown`, async () => {
+    files.mockRejectedValueOnce(new Error(`boom`))
+    const { result } = renderHook(() => usePullRequestFiles(`d`))
+    await waitFor(() => expect(result.current.state.kind).toBe(`error`))
+    files.mockResolvedValueOnce({ files: [patchFile(`src/a.ts`)], headSha: `a1` })
+    act(() => askForChanges(`d`))
+    await waitFor(() => expect(result.current.state).toMatchObject({ headSha: `a1` }))
+    act(() => askForChanges(`d`))
+    expect(files).toHaveBeenCalledTimes(2)
+    files.mockResolvedValueOnce({ files: [patchFile(`src/a.ts`)], headSha: `b2` })
+    act(() => noteChangesShown(`d`, `b2`))
+    await waitFor(() => expect(result.current.state).toMatchObject({ headSha: `b2` }))
   })
 })
 

@@ -12,7 +12,9 @@
 //!
 //! Same-id re-points are no-ops — the fetch must not re-run per render. The
 //! files are read again when the review opens, when the window comes back to
-//! it and when the PR moves (`revision`).
+//! it, when the PR moves (`revision`), and when an approval was refused or
+//! another view showed another commit. Their commit, once they are on screen,
+//! is what an approval names ([`crate::seen_head`]).
 //!
 //! #EXP-2975 (fixtures/diff/viewed.json): the reader's private viewed marks
 //! live here: the rows' `viewed`, under the marks still on their way.
@@ -33,6 +35,7 @@ pub struct PrDiffView {
     focus_handle: FocusHandle,
     diff: Entity<DiffView>,
     pull_request_id: Option<String>,
+    load: Load,
     /// EXP-895/EXP-916: the file tree's state — which row it highlights, the
     /// directories the reader folded, and the `Filter files` field.
     selected: usize,
@@ -53,9 +56,19 @@ pub struct PrDiffView {
     revision: String,
     /// The latest read; an older answer is dropped.
     read_seq: u64,
-    /// The review pane is on screen.
+    /// The review pane is on screen (asked for by a press: a load that fails
+    /// toasts).
     open: bool,
     _subscriptions: Vec<gpui::Subscription>,
+}
+
+/// Where the files' load stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Load {
+    Loading,
+    /// `head_sha` = the commit the files are of; `shown` = on screen since.
+    Ready { head_sha: Option<String>, shown: bool },
+    Failed,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -94,6 +107,24 @@ impl PrDiffView {
                 }
             },
         ));
+        let heads = crate::seen_head::heads(cx);
+        subscriptions.push(cx.subscribe(&heads, |this: &mut Self, _, event: &crate::seen_head::Changed, cx| {
+            if this.pull_request_id.as_deref() != Some(event.pull_request_id.as_str()) {
+                return;
+            }
+            let head_sha = match &this.load {
+                Load::Ready { head_sha, .. } => head_sha.as_deref(),
+                _ => None,
+            };
+            let failed = this.load == Load::Failed;
+            if crate::seen_head::is_old(event.change, &event.pull_request_id, head_sha, failed, cx) {
+                // A refused commit's files don't stay on show until the answer.
+                if event.change == crate::seen_head::Change::Refused {
+                    this.clear(cx);
+                }
+                this.read(cx);
+            }
+        }));
         // Coming back to the window reads the files again (another device may
         // have marked some).
         subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
@@ -105,6 +136,7 @@ impl PrDiffView {
             focus_handle: cx.focus_handle(),
             diff,
             pull_request_id: None,
+            load: Load::Loading,
             selected: 0,
             folded_dirs: std::collections::HashSet::new(),
             filter,
@@ -137,7 +169,7 @@ impl PrDiffView {
         self.pull_request_id = Some(pull_request_id);
         self.revision = revision;
         self.selected = 0;
-        self.rows.clear();
+        self.clear(cx);
         self.marks.clear();
         self.outbox.clear();
         self.read(cx);
@@ -164,11 +196,22 @@ impl PrDiffView {
         self.read(cx);
     }
 
+    /// Back to Loading, no files on show.
+    fn clear(&mut self, cx: &mut gpui::Context<Self>) {
+        self.load = Load::Loading;
+        self.rows.clear();
+        self.diff.update(cx, |diff, cx| diff.set_loading(cx));
+        cx.notify();
+    }
+
     /// `pullRequests.files`; the files on show stay until the answer.
     fn read(&mut self, cx: &mut gpui::Context<Self>) {
         let (Some(client), Some(pull_request_id)) = (queries::trpc_client(cx), self.pull_request_id.clone()) else {
             return;
         };
+        if self.load == Load::Failed {
+            self.clear(cx);
+        }
         self.read_seq += 1;
         let read = self.read_seq;
         // A mark answered before this read is in its rows; a later one is not.
@@ -178,13 +221,13 @@ impl PrDiffView {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    api::sessions::pr_review_files(&client, &pull_request_id).map(|answer| {
+                    api::sessions::pr_files(&client, &pull_request_id).map(|answer| {
                         let prepared = crate::diff::build_diff(
                             &diff_files(&answer.files),
                             &theme,
                             crate::diff::DiffOptions::pull_request(),
                         );
-                        (answer, prepared)
+                        (pull_request_id, answer, prepared)
                     })
                 })
                 .await;
@@ -193,20 +236,46 @@ impl PrDiffView {
                     return;
                 }
                 match result {
-                    Ok((answer, prepared)) => {
+                    Ok((pull_request_id, answer, prepared)) => {
+                        crate::seen_head::loaded(&pull_request_id, answer.head_sha.as_deref(), answer.files.len(), cx);
+                        let same = matches!(&this.load, Load::Ready { head_sha, shown: true } if *head_sha == answer.head_sha);
+                        this.load = Load::Ready { head_sha: answer.head_sha.clone(), shown: same };
                         this.marks.retain(|_, mark| !known.contains(&mark.seq));
                         this.install(answer, prepared, cx);
                     }
+                    // A failed re-read keeps the files on show.
+                    Err(_) if matches!(this.load, Load::Ready { .. }) => {}
                     // Fetched on open (the Guide's counts): quiet, the empty
-                    // list says it; a failed re-read keeps the files on show.
-                    Err(err) if this.rows.is_empty() => {
-                        this.diff.update(cx, |diff, cx| diff.set_error(err.to_string(), false, cx));
+                    // list says it; asked for by a press: a toast.
+                    Err(err) => {
+                        this.load = Load::Failed;
+                        let open = this.open;
+                        this.diff.update(cx, |diff, cx| diff.set_error(err.user_message(), open, cx));
                     }
-                    Err(_) => {}
                 }
+                cx.notify();
             });
         })
         .detach();
+    }
+
+    pub(crate) fn is_loading(&self) -> bool {
+        self.load == Load::Loading
+    }
+
+    pub(crate) fn has_failed(&self) -> bool {
+        self.load == Load::Failed
+    }
+
+    /// The loaded changes are on screen: their commit is the one an approval
+    /// names.
+    fn note_shown(&mut self, cx: &mut gpui::Context<Self>) {
+        let (Some(id), Load::Ready { head_sha, shown }) = (self.pull_request_id.clone(), &mut self.load) else { return };
+        if std::mem::replace(shown, true) {
+            return;
+        }
+        let head_sha = head_sha.clone();
+        cx.defer(move |cx| crate::seen_head::shown(&id, head_sha.as_deref(), cx));
     }
 
     fn install(
@@ -451,6 +520,7 @@ impl Focusable for PrDiffView {
 impl Render for PrDiffView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "PrDiffView").entered();
+        self.note_shown(cx);
         let files = self.pane_files(cx);
         let selected = self.selected;
         crate::diff_pane::render(
@@ -475,6 +545,47 @@ impl Render for PrDiffView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second approval waits for the new changes on screen: loading them
+    /// is not enough, and neither is a reload that fails.
+    #[gpui::test]
+    fn a_refused_pull_request_waits_for_its_changes_on_screen(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            let store = sync::Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let (view, cx) = cx.add_window_view(PrDiffView::new);
+        let landing = ["pr-1".to_string()];
+        let ready = |sha: &str| Load::Ready { head_sha: Some(sha.to_string()), shown: false };
+        view.update(cx, |view, cx| {
+            view.pull_request_id = Some("pr-1".into());
+            view.load = ready("a1");
+            view.note_shown(cx);
+        });
+        cx.update(|_, cx| {
+            assert_eq!(crate::seen_head::approval_call(&landing, false, cx).head_sha.as_deref(), Some("a1"));
+            crate::seen_head::refused("pr-1", cx);
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            // Signed out here: the reload never answers.
+            assert!(view.rows.is_empty());
+            assert_eq!(view.load, Load::Loading);
+            view.load = Load::Failed;
+            view.note_shown(cx);
+            assert_eq!(crate::seen_head::approval_call(&landing, false, cx).look.as_deref(), Some("pr-1"));
+            view.load = ready("b2");
+            crate::seen_head::loaded("pr-1", Some("b2"), 1, cx);
+            assert_eq!(crate::seen_head::approval_call(&landing, false, cx).look.as_deref(), Some("pr-1"));
+            view.note_shown(cx);
+        });
+        cx.update(|_, cx| {
+            let call = crate::seen_head::approval_call(&landing, false, cx);
+            assert_eq!((call.look, call.head_sha.as_deref()), (None, Some("b2")));
+        });
+    }
 
     /// EXP-1294: `pullRequests.files` rows map onto the shared model, path
     /// and counts kept.

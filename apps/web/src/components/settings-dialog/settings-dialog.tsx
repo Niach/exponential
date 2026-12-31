@@ -13,6 +13,7 @@ import {
 import { getDeviceIconName, useColorMode, useIsMobile } from "@exp/ui"
 import {
   SETTINGS_DIALOG_FRAME,
+  SETTINGS_DIALOG_HEAD,
   SETTINGS_DIALOG_PAGES,
   SETTINGS_DIALOG_PHONE,
   SETTINGS_DIALOG_TEST_IDS,
@@ -20,6 +21,7 @@ import {
   devicePageDevice,
   settingsDialogGroups,
   settingsPageHead,
+  type SettingsPageHead,
   settingsSearch,
   settingsSearchHead,
   settingsSearchWords,
@@ -241,7 +243,8 @@ function navGroups(input: TreeInput): NestedNode[] {
   })
 }
 
-function head(title: string, description: string): NestedNode {
+/** The search results' head (it scrolls with them). */
+function resultsHead(title: string, description: string): NestedNode {
   return {
     id: `settings-head`,
     component: `Stack`,
@@ -251,6 +254,36 @@ function head(title: string, description: string): NestedNode {
       ...(description ? [{ id: `settings-head-description`, component: `Text`, props: { text: description, variant: `muted` } }] : []),
     ],
   } as NestedNode
+}
+
+/** #EXP-2998: a page's head, above its scroller: whose setting it is (the
+ *  team's or the device's icon and name, plain text), then the page. */
+function pageHead(head: SettingsPageHead, icon: string | null): NestedNode {
+  return {
+    id: `settings-head`,
+    component: `Box`,
+    style: { display: `flex`, flexDirection: `row`, alignItems: `center`, gap: 8, flexShrink: 0, minWidth: 0, paddingTop: 28, paddingBottom: 16, paddingLeft: 32, paddingRight: 56 },
+    children: [
+      ...(icon ? [{ id: `settings-head-icon`, component: `Icon`, props: { name: icon } }] : []),
+      ...(head.scope
+        ? [
+            { id: `settings-head-scope`, component: `Text`, props: { text: head.scope, variant: `title`, lines: 1 }, style: { minWidth: 0, flexShrink: 1 } },
+            { id: `settings-head-separator`, component: `Icon`, props: { name: `ui-chevron-right`, size: `sm`, tone: `neutral` } },
+          ]
+        : []),
+      {
+        id: `settings-head-title`,
+        component: `Heading`,
+        props: { text: head.title, level: `h3` },
+        ...(head.scope ? { "@accessibility": { label: `${head.scope} ${SETTINGS_DIALOG_HEAD.separator} ${head.title}` } } : {}),
+      },
+    ],
+  } as NestedNode
+}
+
+function headDescription(description: string, inset = 0): NestedNode[] {
+  if (!description) return []
+  return [{ id: `settings-head-description`, component: `Text`, props: { text: description, variant: `muted` }, style: { paddingHorizontal: inset } } as NestedNode]
 }
 
 function pane(page: string, team: string | null, filter?: string, state?: { sub: string | null; search: Record<string, unknown> }): NestedNode {
@@ -284,11 +317,11 @@ function resultBody(input: TreeInput): NestedNode[] {
 }
 
 function wideTree(input: TreeInput): NestedNode {
-  const { title, description } = input.page ? headOf(input, input.page) : { title: ``, description: `` }
+  const head = input.page && !input.results ? headOf(input, input.page) : null
   const right: NestedNode[] = input.results
-    ? [head(input.resultHead!.title, input.noMatch ? `` : input.resultHead!.caption), ...resultBody(input)]
+    ? [resultsHead(input.resultHead!.title, input.noMatch ? `` : input.resultHead!.caption), ...resultBody(input)]
     : input.page
-      ? [head(title, description), pane(input.page, input.teamSlug, undefined, input.state)]
+      ? [...headDescription(head!.description), pane(input.page, input.teamSlug, undefined, input.state)]
       : []
   return dialogFrame({
     id: `settings-shell`,
@@ -305,10 +338,18 @@ function wideTree(input: TreeInput): NestedNode {
     },
     children: [
       {
-        id: `settings-pane`,
+        id: `settings-column`,
         component: `Box`,
-        style: { display: `flex`, flexDirection: `column`, gap: 24, paddingVertical: 28, paddingHorizontal: 32, height: `100%`, overflowY: `auto` },
-        children: right,
+        style: { display: `flex`, flexDirection: `column`, height: `100%`, minHeight: 0 },
+        children: [
+          ...(head ? [pageHead(head, headIcon(input, head))] : []),
+          {
+            id: `settings-pane`,
+            component: `Box`,
+            style: { display: `flex`, flexDirection: `column`, flexGrow: 1, minHeight: 0, gap: 24, paddingTop: head ? 8 : 28, paddingBottom: 28, paddingHorizontal: 32, overflowY: `auto` },
+            children: right,
+          },
+        ],
       },
     ],
   } as NestedNode)
@@ -316,14 +357,16 @@ function wideTree(input: TreeInput): NestedNode {
 
 function phoneTree(input: TreeInput): NestedNode {
   if (input.page && !input.results) {
-    const { title, description } = headOf(input, input.page)
+    const head = headOf(input, input.page)
+    const icon = headIcon(input, head)
     return dialogFrame({
       id: `settings-phone-page`,
       component: `Page`,
-      props: { title, back: true },
+      props: { title: head.heading, back: true },
+      ...(icon ? { slots: { leading: { id: `settings-head-icon`, component: `Icon`, props: { name: icon } } } } : {}),
       on: { back: { event: { name: EVENTS.back } } },
       children: [
-        ...(description ? [{ id: `settings-head-description`, component: `Text`, props: { text: description, variant: `muted` }, style: { paddingHorizontal: 4 } }] : []),
+        ...headDescription(head.description, 4),
         pane(input.page, input.teamSlug, undefined, input.state),
       ],
     } as NestedNode)
@@ -352,8 +395,13 @@ function phoneTree(input: TreeInput): NestedNode {
   } as NestedNode)
 }
 
+function headIcon(input: TreeInput, head: SettingsPageHead): string | null {
+  if (!head.icon) return null
+  return devicePageDevice(input.page ?? ``) !== null ? pageIcon(input.page!, input.devices) : head.icon
+}
+
 function headOf(input: TreeInput, page: string) {
-  return settingsPageHead(page, { team: input.teamName, device: null, deviceName: pageLabel(page, input.devices) })
+  return settingsPageHead(page, { team: input.teamName || null, device: null, deviceName: pageLabel(page, input.devices) })
 }
 
 function dialogFrame(child: NestedNode): NestedNode {

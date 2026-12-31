@@ -138,8 +138,10 @@ impl PromptsPane {
             }
             binding
         });
-        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
-        let view = mount("settings-prompts", document(&Ink::of(cx), &list_hover, &skeleton_fill), &binding, window, cx);
+        let view = mount("settings-prompts", super::doc::live(|cx| {
+            let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+            document(&Ink::of(cx), &list_hover, &skeleton_fill)
+        }), &binding, window, cx);
         Self {
             nav,
             binding,
@@ -369,20 +371,22 @@ impl PromptPage {
             }
             binding
         });
-        let theme = cx.theme();
-        let chrome = PageChrome {
-            danger: hex(theme.danger),
-            primary: hex(theme.button_primary),
-            primary_fg: hex(theme.button_primary_foreground),
-            primary_hover: hex(theme.button_primary_hover),
-            danger_bg: hex(theme.button_danger),
-            danger_fg: hex(theme.button_danger_foreground),
-            danger_hover: hex(theme.button_danger_hover),
-            radius: f32::from(theme.radius),
-            skeleton: hex(theme.muted_foreground.opacity(0.18)),
-        };
         let plugin: std::rc::Rc<dyn HostPlugin> = std::rc::Rc::new(super::doc::ide_plugin());
-        let view = super::doc::mount_with("settings-prompt", page_document(&Ink::of(cx), &chrome), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-prompt", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = PageChrome {
+                danger: hex(theme.danger),
+                primary: hex(theme.button_primary),
+                primary_fg: hex(theme.button_primary_foreground),
+                primary_hover: hex(theme.button_primary_hover),
+                danger_bg: hex(theme.button_danger),
+                danger_fg: hex(theme.button_danger_foreground),
+                danger_hover: hex(theme.button_danger_hover),
+                radius: f32::from(theme.radius),
+                skeleton: hex(theme.muted_foreground.opacity(0.18)),
+            };
+            page_document(&Ink::of(cx), &chrome)
+        }), &binding, plugin, true, window, cx);
 
         let mut this = Self {
             team_id,

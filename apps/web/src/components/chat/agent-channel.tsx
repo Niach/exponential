@@ -277,8 +277,10 @@ export function AgentChannel({
         pullRequest={null}
         canMerge={permissions.isMember}
         review={false}
+        reviewPr={null}
         file={null}
         onReview={() => undefined}
+        onLook={() => undefined}
       />
     ) : null
 

@@ -63,6 +63,8 @@ extension View {
 struct SettingsPageScaffold<Content: View>: View {
     let title: String
     let description: String
+    /// #EXP-2998: the team the page changes, before its name in the title.
+    var glyph: PageHeaderGlyphKind?
     var spacing: CGFloat = 24
     @ViewBuilder let content: Content
     @Environment(\.settingsFilter) private var filter
@@ -84,9 +86,9 @@ struct SettingsPageScaffold<Content: View>: View {
                     .padding(16)
                 }
             }
-            // #EXP-2549 (settings-nav.json `dialog`): the title once, in the
-            // top bar; the muted description as the first line.
-            .pageHeader(title, pushed: true)
+            // settings-nav.json `dialog` HEAD: the head once, in the top bar;
+            // a personal page's muted description as the first line.
+            .pageHeader(title, pushed: true, glyph: glyph)
         }
     }
 }

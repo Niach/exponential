@@ -230,7 +230,7 @@ describe.skipIf(!ready.ok)(`a fresh sign-in where a way in is added or changed`,
 
   it(`neither is a sign-in made with an install link`, async () => {
     const { userId, email } = await person()
-    const { token: install } = await createInstallToken(db, userId)
+    const { token: install } = await createInstallToken(db, userId, null)
     const made = await redeemInstallTokenRequest(
       new Request(`${BASE}/api/cli/install-token/redeem`, { method: `POST`, body: JSON.stringify({ token: install }) })
     )

@@ -52,6 +52,7 @@ import com.exponential.app.ui.components.LocalHeaderFold
 import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /**
@@ -291,7 +292,7 @@ private fun ChatMenuPanelRow(item: ChatMenuItem, onClick: () -> Unit) {
 /** A row's muted value, then (a submenu entry) the chevron. */
 @Composable
 private fun ChatMenuTrailing(value: String?, chevron: Boolean) {
-    val muted = Color.White.copy(alpha = TextEmphasis.Tertiary)
+    val muted = Ink.copy(alpha = TextEmphasis.Tertiary)
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (value != null) {
             Text(value, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1)

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.OnInk
 
 /**
  * #FEED-232 (nav-badges.json): THE count badge ×4. A 16dp capsule (min width
@@ -37,7 +38,7 @@ fun CountBadge(
     val label = NavBadges.countBadgeLabel(count)
     if (label.isEmpty()) return
     val (fill, ink) = when (tone) {
-        NavBadges.Tone.Attention -> DesignTokens.Semantic.Yellow to Color.Black
+        NavBadges.Tone.Attention -> DesignTokens.Semantic.Yellow to OnInk
         NavBadges.Tone.Muted -> DesignTokens.Palette.Muted to DesignTokens.Palette.MutedForeground
     }
     // A large font scale grows the capsule with its figures, still round.

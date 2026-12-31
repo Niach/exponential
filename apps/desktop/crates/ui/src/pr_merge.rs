@@ -15,12 +15,15 @@
 //! merge into the chat's root session, which takes it over.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::merge_train::ApprovalCall;
 use gpui::{App, AppContext as _, Entity, SharedString, Subscription};
 use sync::Store;
 
+use crate::native_dialog::AlertSpec;
 use crate::queries;
 
 /// Arm/in-flight key for closing a pull request without merging (EXP-100).
@@ -60,6 +63,11 @@ pub enum MergeOp {
     Merge {
         pull_request_id: String,
         stack_through: Option<String>,
+        /// Every pull request the call lands, bottom first.
+        landing: Vec<String>,
+        /// The commits the person saw when the confirm opened
+        /// ([`crate::seen_head::approval_call`]).
+        seen: ApprovalCall,
     },
     /// `pullRequests.close` — close WITHOUT merging (EXP-100). Echo-settled
     /// like the merge.
@@ -69,9 +77,36 @@ pub enum MergeOp {
 impl MergeOp {
     /// A plain merge of `pull_request_id`.
     pub fn merge(pull_request_id: impl Into<String>) -> Self {
+        let pull_request_id = pull_request_id.into();
         MergeOp::Merge {
-            pull_request_id: pull_request_id.into(),
+            landing: vec![pull_request_id.clone()],
+            pull_request_id,
             stack_through: None,
+            seen: ApprovalCall::default(),
+        }
+    }
+
+    /// The same merge, naming the commits the person saw.
+    fn seen(mut self, call: ApprovalCall) -> Self {
+        if let MergeOp::Merge { seen, .. } = &mut self {
+            *seen = call;
+        }
+        self
+    }
+
+    /// The pull requests the call lands, bottom first.
+    fn landing(&self) -> &[String] {
+        match self {
+            MergeOp::Merge { landing, .. } => landing,
+            MergeOp::Close { .. } => &[],
+        }
+    }
+
+    /// The pull request `pullRequests.merge` names.
+    fn merged_id(&self) -> &str {
+        match self {
+            MergeOp::Merge { pull_request_id, stack_through, .. } => stack_through.as_deref().unwrap_or(pull_request_id),
+            MergeOp::Close { pull_request_id } => pull_request_id,
         }
     }
 
@@ -109,6 +144,7 @@ impl MergeOp {
             MergeOp::Merge {
                 pull_request_id,
                 stack_through,
+                ..
             } => match stack_through {
                 Some(through) => {
                     format!("pullRequests.merge({through}, stack, from {pull_request_id})")
@@ -125,14 +161,17 @@ impl MergeOp {
     fn run(&self, trpc: &api::TrpcClient) -> Result<bool, api::ApiError> {
         match self {
             MergeOp::Merge {
-                pull_request_id,
                 stack_through,
+                seen,
+                ..
             } => {
-                let (id, stack) = match stack_through {
-                    Some(through) => (through.as_str(), true),
-                    None => (pull_request_id.as_str(), false),
-                };
-                let out = api::sessions::pr_merge(trpc, id, stack)?;
+                let out = api::sessions::pr_merge(
+                    trpc,
+                    self.merged_id(),
+                    stack_through.is_some(),
+                    seen.head_sha.as_deref(),
+                    &seen.heads,
+                )?;
                 match out.error {
                     Some(message) if !out.merged && !out.queued => {
                         Err(api::ApiError::Http { status: 400, message })
@@ -168,6 +207,9 @@ pub struct MergeFailure {
     pub message: SharedString,
     /// Whether MERGE or CLOSE produced it (the toast's verb).
     pub op: FailedOp,
+    /// The server refused the merge because of what is there now (409: new
+    /// commits since the changes were loaded): the person looks first.
+    pub outdated: bool,
 }
 
 struct MergeStateGlobal(Entity<MergeState>);
@@ -340,6 +382,8 @@ pub(crate) fn stack_confirm_op(
     MergeOp::Merge {
         pull_request_id: clicked.to_string(),
         stack_through: Some(confirm.pull_request_id.clone()),
+        landing: confirm.landing_ids.clone(),
+        seen: ApprovalCall::default(),
     }
 }
 
@@ -355,15 +399,22 @@ fn merge_failure_thing(op: &MergeOp) -> &'static str {
     }
 }
 
+/// Whether an approval was refused because another commit is the newest by
+/// now (`CONFLICT`).
+fn refused_as_outdated(op: &MergeOp, err: &api::ApiError) -> bool {
+    matches!(op, MergeOp::Merge { .. }) && err.trpc_code() == Some("CONFLICT")
+}
+
 /// EXP-1248: the ONE confirm (it replaced the 3-way dialog): the title is
 /// the primary button too (`Merge stack` / `Merge through here`), the body
 /// lists what lands and what stays open, Cancel beside it.
 pub(crate) fn stack_confirm_alert(
     clicked: &str,
     confirm: &domain::pr_stack::StackMergeConfirm,
-) -> crate::native_dialog::AlertSpec {
-    let op = stack_confirm_op(clicked, confirm);
-    crate::native_dialog::AlertSpec::new(confirm.title.clone(), confirm.body.clone(), confirm.title.clone())
+    seen: ApprovalCall,
+) -> AlertSpec {
+    let op = stack_confirm_op(clicked, confirm).seen(seen);
+    AlertSpec::new(confirm.title.clone(), confirm.body.clone(), confirm.title.clone())
         .ok_icon(crate::icons::registry::PR_MERGED)
         .width(gpui::px(STACK_CONFIRM_WIDTH))
         .on_ok(move |_, cx| {
@@ -372,13 +423,28 @@ pub(crate) fn stack_confirm_alert(
         })
 }
 
+/// Opens the changes of a pull request (its id), where the person pressed.
+pub(crate) type OnLook = Rc<dyn Fn(&str, &mut gpui::Window, &mut App)>;
+
+/// What an approval of `landing` names; `None` = one of them has to be
+/// looked at first, and `on_look` opened it instead of the confirm.
+fn seen_or_look(landing: &[String], stack: bool, on_look: &OnLook, window: &mut gpui::Window, cx: &mut App) -> Option<ApprovalCall> {
+    let call = crate::seen_head::approval_call(landing, stack, cx);
+    let Some(id) = &call.look else { return Some(call) };
+    crate::seen_head::look(id, cx);
+    on_look(id, window, cx);
+    None
+}
+
 /// EXP-1248: a stack merge asks its ONE confirm. Returns `true` when the
-/// confirm took the click (it IS the confirm, so its answer fires at once);
+/// confirm took the click (it IS the confirm, so its answer fires at once),
+/// or `on_look` did (changes the person has to see first);
 /// `false` = not in a linear open stack: the caller runs its plain two-click
 /// merge (or, for `Through`, nothing).
 pub(crate) fn ask_stack_merge_mode(
     pull_request_id: &str,
     mode: domain::pr_stack::StackConfirmMode,
+    on_look: &OnLook,
     window: &mut gpui::Window,
     cx: &mut App,
 ) -> bool {
@@ -395,18 +461,33 @@ pub(crate) fn ask_stack_merge_mode(
         return false;
     };
     MergeState::disarm(cx);
-    let spec = stack_confirm_alert(pull_request_id, &confirm);
+    let Some(seen) = seen_or_look(&confirm.landing_ids, true, on_look, window, cx) else {
+        return true;
+    };
+    let spec = stack_confirm_alert(pull_request_id, &confirm, seen);
+    let clicked = pull_request_id.to_string();
+    let spec = while_landing(spec, cx, move |cx| {
+        stack_merge_confirm_for(&clicked, mode, cx).is_some_and(|now| now.landing_ids == confirm.landing_ids)
+    });
     crate::native_dialog::open_alert(window, cx, spec);
     true
+}
+
+/// A pull request joined or left what `spec` lands: it closes, and the next
+/// press asks anew.
+fn while_landing(spec: AlertSpec, cx: &App, still: impl Fn(&App) -> bool + 'static) -> AlertSpec {
+    let Some(store) = Store::try_global(cx) else { return spec };
+    spec.asks_while(store.collections().pull_requests.clone(), still)
 }
 
 /// The merge control's path ([`ask_stack_merge_mode`] in `Stack` mode).
 pub(crate) fn ask_stack_merge(
     pull_request_id: &str,
+    on_look: &OnLook,
     window: &mut gpui::Window,
     cx: &mut App,
 ) -> bool {
-    ask_stack_merge_mode(pull_request_id, domain::pr_stack::StackConfirmMode::Stack, window, cx)
+    ask_stack_merge_mode(pull_request_id, domain::pr_stack::StackConfirmMode::Stack, on_look, window, cx)
 }
 
 /// The shared two-click flow: first call arms (auto-disarm ~5s), second call
@@ -462,6 +543,7 @@ pub fn two_click(op: MergeOp, cx: &mut App) -> TwoClick {
                         log::warn!("[ui] {} failed: {err}", call_op.describe());
                         this.merging.remove(&key);
                         let failure = MergeFailure {
+                            outdated: refused_as_outdated(&call_op, &err),
                             message: SharedString::from(user_message(err)),
                             op: call_op.failed_op(),
                         };
@@ -473,14 +555,20 @@ pub fn two_click(op: MergeOp, cx: &mut App) -> TwoClick {
             if let Ok(Some(failure)) = failed {
                 let _ = cx.update(|cx| {
                     // FEED-79: a refusal is the error toast. A merge/close
-                    // re-runs safely (a settled PR just refuses), so every
-                    // refusal offers Retry.
+                    // re-runs safely (a settled PR just refuses), so a
+                    // refusal offers Retry, but for a merge whose changes
+                    // are old: they load again and the person looks first.
                     let verb = match failure.op {
                         FailedOp::Merge => "merge",
                         FailedOp::Close => "close",
                     };
                     let thing = merge_failure_thing(&retry_op);
                     let description = Some(failure.message.to_string());
+                    if failure.outdated {
+                        note_refused(retry_op.landing(), &failure.message, cx);
+                        crate::action_error::failed_action(verb, thing, description, cx);
+                        return;
+                    }
                     crate::action_error::failed_action_with_retry(
                         verb,
                         thing,
@@ -501,6 +589,21 @@ pub fn two_click(op: MergeOp, cx: &mut App) -> TwoClick {
 // ---------------------------------------------------------------------------
 // #EXP-1710 — the merge train (merge-train.json)
 // ---------------------------------------------------------------------------
+
+/// An approval of `landing` was refused on a newer commit: the pull requests
+/// `message` names wait for a look at their changes.
+fn note_refused(landing: &[String], message: &str, cx: &mut App) {
+    let pulls: Vec<(String, Option<i64>)> = landing
+        .iter()
+        .map(|id| {
+            let number = pull_number_and_links(id, cx).0.and_then(|number| i64::try_from(number).ok());
+            (id.clone(), number)
+        })
+        .collect();
+    for id in domain::merge_train::approval_refused(message, &pulls) {
+        crate::seen_head::refused(&id, cx);
+    }
+}
 
 /// The number and the linked issue count of `pull_request_id` (the plain
 /// confirm's words).
@@ -528,9 +631,11 @@ fn pull_number_and_links(pull_request_id: &str, cx: &App) -> (Option<u64>, usize
 /// `Needs approval`, whose tap asks the plain confirm (prompts.json
 /// `merge-issue-pr` | `merge-run-pr`) or, on a stack member, THE stack
 /// confirm; its Merge calls `pullRequests.merge`, which QUEUES it (the train
-/// never merges directly). A refusal = the error toast with Retry.
-pub(crate) fn ask_approve(pull_request_id: &str, window: &mut gpui::Window, cx: &mut App) {
-    if ask_stack_merge(pull_request_id, window, cx) {
+/// never merges directly) and names the commits seen as the confirm opened;
+/// a pull request with new commits since opens its changes (`on_look`)
+/// instead. A refusal = the error toast with Retry (none on a newer commit).
+pub(crate) fn ask_approve(pull_request_id: &str, on_look: &OnLook, window: &mut gpui::Window, cx: &mut App) {
+    if ask_stack_merge(pull_request_id, on_look, window, cx) {
         return;
     }
     let state = MergeState::global(cx);
@@ -541,20 +646,23 @@ pub(crate) fn ask_approve(pull_request_id: &str, window: &mut gpui::Window, cx: 
     {
         return;
     }
+    MergeState::disarm(cx);
+    let Some(seen) = seen_or_look(&[pull_request_id.to_string()], false, on_look, window, cx) else { return };
     let (number, links) = pull_number_and_links(pull_request_id, cx);
     let prompt = if links > 0 {
         domain::prompts::merge_issue_pr(number, links)
     } else {
         domain::prompts::merge_run_pr(number)
     };
-    MergeState::disarm(cx);
-    let op = MergeOp::merge(pull_request_id);
-    let spec = crate::native_dialog::AlertSpec::from_prompt(domain::contract::DIFF_UI_MERGE_PR, &prompt)
+    let op = MergeOp::merge(pull_request_id).seen(seen);
+    let spec = AlertSpec::from_prompt(domain::contract::DIFF_UI_MERGE_PR, &prompt)
         .ok_icon(crate::icons::registry::PR_MERGED)
         .on_ok(move |_, cx| {
             fire_confirmed(op.clone(), cx);
             true
         });
+    let clicked = pull_request_id.to_string();
+    let spec = while_landing(spec, cx, move |cx| stack_merge_confirm_for(&clicked, domain::pr_stack::StackConfirmMode::Stack, cx).is_none());
     crate::native_dialog::open_alert(window, cx, spec);
 }
 
@@ -622,11 +730,11 @@ pub(crate) fn ask_merge_now(pull_request_id: &str, window: &mut gpui::Window, cx
     crate::native_dialog::open_alert(window, cx, spec);
 }
 
-fn merge_now_alert(pull_request_id: &str, stack: bool, cx: &App) -> crate::native_dialog::AlertSpec {
+fn merge_now_alert(pull_request_id: &str, stack: bool, cx: &App) -> AlertSpec {
     let (number, _) = pull_number_and_links(pull_request_id, cx);
     let prompt = domain::prompts::merge_now_pr(number, stack);
     let id = pull_request_id.to_string();
-    crate::native_dialog::AlertSpec::from_prompt(
+    AlertSpec::from_prompt(
         domain::merge_train::MERGE_TRAIN.copy.menu.merge_now.clone(),
         &prompt,
     )
@@ -666,6 +774,7 @@ mod tests {
         let confirm = domain::pr_stack::StackMergeConfirm {
             title: domain::pr_stack::MERGE_STACK_LABEL.to_string(),
             landing: vec!["EXP-1".into(), "EXP-2".into(), "EXP-3".into()],
+            landing_ids: vec!["b".into(), "m".into(), "t".into()],
             stays_open: Vec::new(),
             body: String::new(),
             pull_request_id: "t".into(),
@@ -673,10 +782,100 @@ mod tests {
         let op = stack_confirm_op("m", &confirm);
         assert_eq!(op.key(), "m");
         assert_eq!(op.describe(), "pullRequests.merge(t, stack, from m)");
-        let spec = stack_confirm_alert("m", &confirm);
+        let spec = stack_confirm_alert("m", &confirm, ApprovalCall::default());
+        assert_eq!(op.landing(), ["b", "m", "t"]);
         assert!(!spec.is_ok_disabled());
         assert_eq!(merge_failure_thing(&op), "the stack");
         assert_eq!(merge_failure_thing(&MergeOp::merge("m")), "the PR");
+    }
+
+    /// The commit belongs to the pull request the call names; a newer one
+    /// is a 409 of the merge only.
+    #[test]
+    fn an_approval_names_what_was_seen() {
+        let through = MergeOp::Merge {
+            pull_request_id: "m".into(),
+            stack_through: Some("t".into()),
+            landing: vec!["b".into(), "m".into(), "t".into()],
+            seen: ApprovalCall::default(),
+        };
+        assert_eq!(through.merged_id(), "t");
+        assert_eq!(MergeOp::merge("m").merged_id(), "m");
+        let call = ApprovalCall { head_sha: Some("a1".into()), ..ApprovalCall::default() };
+        assert!(matches!(MergeOp::merge("m").seen(call.clone()), MergeOp::Merge { seen, .. } if seen == call));
+        assert_eq!(MergeOp::merge("m").landing(), ["m"]);
+        let refused = |status| api::ApiError::Http { status, message: "This pull request has new commits.".into() };
+        assert!(refused_as_outdated(&through, &refused(409)));
+        assert!(!refused_as_outdated(&through, &refused(403)));
+        assert!(!refused_as_outdated(&MergeOp::Close { pull_request_id: "m".into() }, &refused(409)));
+    }
+
+    /// After a refusal the same press opens the changes, with no confirm,
+    /// until they were on screen again.
+    #[gpui::test]
+    fn a_second_press_after_a_refusal_opens_the_changes(cx: &mut gpui::TestAppContext) {
+        let looked = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let on_look: OnLook = {
+            let looked = looked.clone();
+            Rc::new(move |id: &str, _: &mut gpui::Window, _: &mut App| looked.borrow_mut().push(id.to_string()))
+        };
+        let cx = cx.add_empty_window();
+        let landing = ["b".to_string(), "t".to_string()];
+        cx.update(|window, cx| {
+            crate::seen_head::shown("b", Some("b1"), cx);
+            crate::seen_head::shown("t", Some("t1"), cx);
+            let call = seen_or_look(&landing, true, &on_look, window, cx).expect("the confirm opens");
+            assert_eq!(call.heads.len(), 2);
+            // No synced row names a number: every one of them is looked at.
+            note_refused(&landing, "#7 has new commits. Look at them, then approve again.", cx);
+            crate::seen_head::loaded("b", Some("b2"), 1, cx);
+            assert_eq!(seen_or_look(&landing, true, &on_look, window, cx), None);
+            crate::seen_head::shown("b", Some("b2"), cx);
+            assert_eq!(seen_or_look(&landing, true, &on_look, window, cx), None);
+            crate::seen_head::shown("t", Some("t2"), cx);
+            let call = seen_or_look(&landing, true, &on_look, window, cx).expect("the confirm opens again");
+            assert_eq!(call.heads.get("t").map(String::as_str), Some("t2"));
+        });
+        assert_eq!(*looked.borrow(), ["b", "t"]);
+    }
+
+    /// A confirm closes, once and unanswered, when what it lands changes;
+    /// other rows leave it open.
+    #[gpui::test]
+    fn a_confirm_closes_when_what_it_lands_changes(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::native_dialog::init(cx);
+        });
+        let landing = cx.new(|_| vec!["b", "t"]);
+        let answered = Rc::new(std::cell::Cell::new(false));
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            crate::native_dialog::open_alert(window, cx, AlertSpec::new("Under it", "", "OK"));
+            let (rows, answered) = (landing.clone(), answered.clone());
+            let spec = AlertSpec::new("Merge stack", "", "Merge stack")
+                .asks_while(landing.clone(), move |cx| *rows.read(cx) == ["b", "t"])
+                .on_ok(move |_, _| {
+                    answered.set(true);
+                    true
+                });
+            crate::native_dialog::open_alert(window, cx, spec);
+        });
+        let open = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| crate::native_dialog::open_dialogs(window, cx));
+        landing.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(open(cx), 2);
+        // One that opened over it meanwhile stays.
+        cx.update(|window, cx| crate::native_dialog::open_alert(window, cx, AlertSpec::new("Over it", "", "OK")));
+        landing.update(cx, |rows, cx| {
+            rows.insert(1, "m");
+            cx.notify();
+        });
+        landing.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(open(cx), 2);
+        assert_eq!(cx.update(|window, cx| crate::native_dialog::top_title(window, cx)).as_deref(), Some("Over it"));
+        assert!(!answered.get());
     }
 
     /// #EXP-1710: the train calls' failed toasts (web `failedAction`).

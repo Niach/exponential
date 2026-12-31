@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.components.ExponentialMark
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /** The legal pair under every sign-in list ×4 (web `auth-form-shell.tsx`). */
@@ -78,7 +78,7 @@ fun AuthShell(
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = Ink,
                 textAlign = TextAlign.Center,
             )
             if (subtitle != null) {
@@ -86,7 +86,7 @@ fun AuthShell(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    color = Ink.copy(alpha = TextEmphasis.Secondary),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -106,7 +106,7 @@ fun AuthShell(
 @Composable
 fun PrivacyTermsFooter(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val muted = Color.White.copy(alpha = TextEmphasis.Tertiary)
+    val muted = Ink.copy(alpha = TextEmphasis.Tertiary)
     val style = MaterialTheme.typography.labelSmall
     fun open(url: String) {
         CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))

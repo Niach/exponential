@@ -230,6 +230,7 @@ fn refresh_app_icon(cx: &mut App) {
 
 impl Shell {
     pub fn new(ordinal: usize, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        crate::appearance::follow_window(window, cx);
         // The bare area draws its panels and no chrome (the chrome-less
         // center, EXP-851); only the `EXP_DEV_BOARD=1` tabs wear the skin.
         let dock_area = cx.new(|cx| {

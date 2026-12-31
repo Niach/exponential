@@ -157,7 +157,7 @@ impl ResendInviteDialogView {
             }
             binding
         });
-        let view = mount_with("resend-invite", document(&Ink::of(cx), &Tints::of(cx)), &binding, Rc::new(InviteHost { ide: ide_plugin() }), true, window, cx);
+        let view = mount_with("resend-invite", super::doc::live(|cx| document(&Ink::of(cx), &Tints::of(cx))), &binding, Rc::new(InviteHost { ide: ide_plugin() }), true, window, cx);
         let mut this = Self {
             team_id,
             user_id: target.user_id,

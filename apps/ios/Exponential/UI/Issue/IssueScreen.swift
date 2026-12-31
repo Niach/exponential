@@ -152,7 +152,7 @@ struct IssueScreen: View {
                 }
             }
             // #EXP-2168: the title LEFT, after THE round back.
-            .detailHeaderTitle("\(issue?.identifier ?? "")|\(issue?.title ?? "")|\(titleScrolledAway)") {
+            .detailHeaderTitle("\(issue?.identifier ?? "")|\(issue?.title ?? "")|\(titleScrolledAway)", trailing: issue == nil ? 0 : 1) {
                 WorkTitle(
                     text: issue?.identifier ?? "",
                     issueTitle: issue?.title,

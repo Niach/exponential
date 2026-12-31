@@ -140,7 +140,7 @@ impl LabelsPane {
             }
             binding
         });
-        let view = mount("settings-labels", document(&Ink::of(cx), &Chrome::of(cx)), &binding, window, cx);
+        let view = mount("settings-labels", super::doc::live(|cx| document(&Ink::of(cx), &Chrome::of(cx))), &binding, window, cx);
         Self {
             nav,
             drafts: HashMap::new(),

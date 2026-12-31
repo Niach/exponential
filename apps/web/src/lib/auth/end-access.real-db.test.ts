@@ -316,6 +316,32 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     expect(await count(sql`SELECT count(*) AS n FROM auth_sessions WHERE user_id = ${w.userId}`)).toBe(0)
   })
 
+  it(`an install link that is redeemed while everything ends signs nothing in`, async () => {
+    const w = await world()
+    const token = (await mutate(`devices.createInstallToken`, undefined, { cookie: w.here.cookie })).data!.token!
+    const { redeemInstallTokenRequest } = await import(`./cli-install-token-redeem`)
+    const spaces = await import(`@/lib/spaces/end`)
+    const real = spaces.spaceIdsOf
+    let signedInBetween = false
+    let signedOut = () => {}
+    const between = new Promise<void>((done) => (signedOut = done))
+    // Its own request, not a part of the reset's.
+    const late = between.then(() => redeemInstallTokenRequest(request(`/api/cli/install-token/redeem`, { "user-agent": `late` }, { token })))
+    // The sign-ins are gone, the links are not yet.
+    const spy = vi.spyOn(spaces, `spaceIdsOf`).mockImplementationOnce(async (...args) => {
+      await new Promise((done) => setTimeout(done, 20))
+      signedOut()
+      await vi.waitFor(async () => expect(await count(sql`SELECT count(*) AS n FROM auth_sessions WHERE user_id = ${w.userId} AND user_agent = 'late'`)).toBe(1))
+      signedInBetween = true
+      return real(...args)
+    })
+    expect((await (await resetByLink(w.userId, `${w.password}-2`))()).status).toBe(200)
+    spy.mockRestore()
+    expect(signedInBetween).toBe(true)
+    expect((await late).status).toBe(400)
+    expect(await count(sql`SELECT count(*) AS n FROM auth_sessions WHERE user_id = ${w.userId}`)).toBe(0)
+  })
+
   it(`a request whose body came after the end is refused: the API and MCP`, async () => {
     const w = await world()
     const held = (path: string, headers: Headers_, json: unknown) => {
@@ -353,7 +379,7 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
         await db.execute(sql`INSERT INTO team_members (team_id, user_id, role) VALUES (${teamId}, ${userId}, 'member')`)
         const { FULL_ACCESS } = await import(`@/lib/emcp/scope`)
         const res = await serveEventsStream(
-          { userId, access: FULL_ACCESS, since: Date.now(), grant: `member` },
+          { userId, access: FULL_ACCESS, since: Date.now() },
           { id: 1, params: { name: `issue.created`, heartbeatMs: 1000 } },
           { signal: stop.signal }
         )
@@ -375,6 +401,43 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
       await db.execute(sql`DELETE FROM teams WHERE id = ${teamId}`)
     }
   }, 40_000)
+
+  it(`what runs on a computer that was signed out is stopped there; its row and the asking computer's stay`, async () => {
+    const [w, other] = [await world(), await world()]
+    const { rows } = await db.execute<{ id: string }>(sql`INSERT INTO teams (name, slug) VALUES ('Core', ${`stop-${id8()}`}) RETURNING id`)
+    const teamId = rows[0]!.id
+    const lifecycle = await import(`@/lib/sessions/lifecycle`)
+    try {
+      const run = async (userId: string, label: string) => {
+        const [id, deviceId] = [crypto.randomUUID(), `${label}-${id8()}`]
+        await db.execute(sql`INSERT INTO devices (user_id, device_id, label, kind) VALUES (${userId}, ${deviceId}, ${label}, 'desktop')`)
+        await db.execute(sql`INSERT INTO sessions (id, root_id, team_id, user_id, device_id, status) VALUES (${id}, ${id}, ${teamId}, ${userId}, ${deviceId}, 'running')`)
+        return { id, deviceId }
+      }
+      const [away, asks] = [await run(w.userId, `away`), await run(w.userId, `asks`)]
+      await run(other.userId, `theirs`)
+      const [me] = (await db.execute<{ id: string }>(sql`SELECT id FROM auth_sessions WHERE user_id = ${w.userId} ORDER BY created_at LIMIT 1`)).rows
+      await db.execute(sql`INSERT INTO device_sign_ins (user_id, device_id, sign_in_id) VALUES (${w.userId}, ${asks.deviceId}, ${me!.id})`)
+      const kept = await db.transaction((tx) => lifecycle.signedOutKillTargets(tx, w.userId, me!.id))
+      expect(kept.map((target) => [target.id, target.deviceId, target.hostUserId])).toEqual([[away.id, away.deviceId, w.userId]])
+      // Known by its install alone.
+      await db.execute(sql`DELETE FROM device_sign_ins WHERE device_id = ${asks.deviceId}`)
+      await db.execute(sql`UPDATE installs SET device_id = (SELECT id FROM devices WHERE device_id = ${asks.deviceId}) WHERE sign_in_id = ${me!.id}`)
+      expect((await db.transaction((tx) => lifecycle.signedOutKillTargets(tx, w.userId, me!.id))).map((target) => target.id)).toEqual([away.id])
+      const all = await db.transaction((tx) => lifecycle.signedOutKillTargets(tx, w.userId, null))
+      expect(all.map((target) => target.id).sort()).toEqual([away.id, asks.id].sort())
+      const sent = vi.spyOn(lifecycle, `relayKillTargets`)
+      const cut = vi.spyOn(await import(`@/lib/steer`), `relayDisconnect`)
+      await endAccessModule.endAccess(db, w.userId)
+      await vi.waitFor(() => expect(cut.mock.calls).toEqual([[w.userId]]))
+      expect(cut.mock.invocationCallOrder[0]).toBeGreaterThan(sent.mock.invocationCallOrder[0]!)
+      expect(sent.mock.calls.map(([targets, reason]) => [targets.map((target) => target.id).sort(), reason])).toEqual([[[away.id, asks.id].sort(), `host-signed-out`]])
+      expect(await count(sql`SELECT count(*) AS n FROM sessions WHERE team_id = ${teamId} AND status = 'running'`)).toBe(3)
+    } finally {
+      vi.restoreAllMocks()
+      await db.execute(sql`DELETE FROM teams WHERE id = ${teamId}`)
+    }
+  })
 
   it(`two transactions that waited for each other: tried again`, async () => {
     const w = await world()

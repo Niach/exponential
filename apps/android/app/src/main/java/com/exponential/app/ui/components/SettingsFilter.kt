@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,12 +20,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.SettingsDialog
+import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.TextEmphasis
 
 /**
@@ -156,8 +160,9 @@ fun NoSettingsFilter(content: @Composable () -> Unit) {
 
 /**
  * #EXP-2549: the open settings page's head (`SettingsDialog.pageHead`): the
- * title rides the page's top bar ONCE; [SettingsPageLead] draws the muted
- * description as the page's first line. Provided by the nav host around a
+ * page's top bar says it ONCE ([settingsPageTitle], [SettingsPageScopeIcon]:
+ * `Acme › General`); [SettingsPageLead] draws a personal page's muted
+ * description as its first line. Provided by the nav host around a
  * settings page; null = not opened as a settings page.
  */
 val LocalSettingsPageHead = compositionLocalOf<SettingsDialog.Head?> { null }
@@ -171,5 +176,33 @@ fun SettingsPageLead(modifier: Modifier = Modifier, head: SettingsDialog.Head? =
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
         modifier = modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("settings-page-description"),
+    )
+}
+
+/**
+ * #EXP-2998: a settings page's top bar title: the head's one line (`Acme ›
+ * General`) while the page shows [title], its own page's label; a sub-page's
+ * title stays its own.
+ */
+@Composable
+fun settingsPageTitle(title: String): String =
+    LocalSettingsPageHead.current?.takeIf { it.title == title }?.heading ?: title
+
+/** #EXP-2998: the top bar's glyph before that title: the team or device the page changes. */
+@Composable
+fun settingsPageScopeIcon(title: String): (@Composable () -> Unit)? {
+    val icon = LocalSettingsPageHead.current?.takeIf { it.title == title }?.icon ?: return null
+    val glyph = ExpIcons.byConcept(icon) ?: return null
+    return { SettingsScopeIcon(glyph) }
+}
+
+/** [icon] at the top bar's glyph size. */
+@Composable
+fun SettingsScopeIcon(icon: ImageVector) {
+    Icon(
+        icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(18.dp),
     )
 }

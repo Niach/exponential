@@ -257,5 +257,5 @@ fn a_crashing_voice_leaves_hearing_alone() {
     speech.listening(turn);
     assert!(next("another crash", 20, &ended).is_none(), "the voice wasn't left alone");
     speech.speak(turn, "Hello.", &how);
-    assert!(next("the answer as text", 5, &|event| matches!(event, SpeechEvent::Spoken { turn: of } if *of == turn)).is_some());
+    assert!(next("the answer as text", 5, &|event| matches!(event, SpeechEvent::Spoken { turn: of } | SpeechEvent::Unspoken { turn: of, .. } if *of == turn)).is_some());
 }

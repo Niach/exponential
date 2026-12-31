@@ -32,8 +32,8 @@ use etalk_engine::listener::Engines;
 const CLIP_WORDS: &[&str] = &["morning", "changes", "tests"];
 const REPLY: &str = "Good morning, the tests are passing.";
 const REPLY_WORDS: &[&str] = &["morning", "tests"];
-/// What the app's voice needs of a GPU (`MIN_GPU_BYTES`).
-const VOICE_GPU_BYTES: u64 = 4_000_000_000;
+/// What the app's voice needs of a GPU (`MIN_CARD_BYTES`).
+const VOICE_GPU_BYTES: u64 = 4_720_000_000;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

@@ -96,7 +96,7 @@ impl AllBoardsPane {
             }
             binding
         });
-        let view = mount("settings-all-boards", document(&Ink::of(cx)), &binding, window, cx);
+        let view = mount("settings-all-boards", super::doc::live(|cx| document(&Ink::of(cx))), &binding, window, cx);
         // The live band follows the synced boards.
         let boards = Store::global(cx).collections().boards.clone();
         let subscriptions = vec![

@@ -267,27 +267,24 @@ fn restore(git: &ExpGit, bundle_key: &str) -> Result<Value> {
 }
 
 /// #EXP-2836: which live packs a repack rolls into one, as indices into
-/// `bytes`: geometric, like `git repack --geometric=2`. The smallest packs
-/// go together while the next one is under twice their sum; a pack at least
-/// twice the size of everything smaller stays as it is. So the repo's base
-/// pack is rewritten only once the packs on top of it reach half its size,
-/// and the one new pack a fetch downloads after a repack holds about what
-/// was pushed since, not the whole repository each time (every 48 pushes).
-/// Empty = nothing to repack.
+/// `bytes`: geometric, like `git repack --geometric=2`. Every pack left alone
+/// is at least twice the size of everything smaller together; the largest
+/// pack that is not goes into the roll with all the smaller ones (stopping at
+/// the first gap instead left a row of equal big packs behind a few small
+/// ones forever). So the repo's base pack is rewritten only once the packs on
+/// top of it reach half its size, and the one new pack a fetch downloads
+/// after a repack holds about what was pushed since, not the whole
+/// repository each time (every 48 pushes). Empty = nothing to repack.
 pub fn repack_set(bytes: &[u64]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..bytes.len()).collect();
     order.sort_by_key(|&i| bytes[i]);
-    let mut sum = 0u64;
+    let mut smaller = 0u64;
     let mut taken = 0;
-    for &i in &order {
-        if taken > 0 && bytes[i] >= sum.saturating_mul(2) {
-            break;
+    for (n, &i) in order.iter().enumerate() {
+        if n > 0 && bytes[i] < smaller.saturating_mul(2) {
+            taken = n + 1;
         }
-        sum = sum.saturating_add(bytes[i]);
-        taken += 1;
-    }
-    if taken < 2 {
-        return Vec::new();
+        smaller = smaller.saturating_add(bytes[i]);
     }
     let mut set = order[..taken].to_vec();
     set.sort_unstable();
@@ -540,6 +537,15 @@ mod repack_tests {
         assert!(repack_set(&[800 * MB, MB]).is_empty());
         // Tiers: 1 + 1 roll up; 100 and 1000 stay.
         assert_eq!(repack_set(&[1000, 1, 100, 1]), vec![1, 3]);
+    }
+
+    /// A row of equal big packs (the same files uploaded again and again)
+    /// rolls up although the few small packs below are far smaller.
+    #[test]
+    fn a_repack_reaches_equal_big_packs_above_a_gap() {
+        assert_eq!(repack_set(&[390, 5, 390, 390, 5]), vec![0, 1, 2, 3, 4]);
+        assert_eq!(repack_set(&[5000, 5, 390, 390, 5]), vec![1, 2, 3, 4], "the base stays");
+        assert!(repack_set(&[]).is_empty());
     }
 }
 

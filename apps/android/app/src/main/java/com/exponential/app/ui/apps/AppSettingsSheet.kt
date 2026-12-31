@@ -64,7 +64,7 @@ import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.picker.InlinePickerRow
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.settings.middleTruncate
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.TextEmphasis
@@ -152,7 +152,7 @@ internal fun AppSettingsBody(
                             icon = next
                             viewModel.update(icon = next)
                         },
-                        accentColor = parseColor(color),
+                        accentColor = inkColor(color),
                     )
                     ColorPicker(
                         selected = color,

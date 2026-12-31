@@ -14,7 +14,10 @@ export type SettingsDialogVisibility = `all` | `owner` | `ownerCloud`
 export interface SettingsDialogPage {
   label: string
   icon: string
-  description: string
+  /** Personal pages and About: the muted line under the head. */
+  description?: string
+  /** Whose setting it is: the head names that team / this device. */
+  scope?: `team` | `device`
   visible: SettingsDialogVisibility
   platforms?: SettingsDialogPlatform[]
 }
@@ -57,7 +60,7 @@ const DIALOG = fixture.dialog as unknown as {
   pages: Record<string, SettingsDialogPage>
   groups: SettingsDialogGroupSpec[]
   phone: { title: string; groups: SettingsDialogGroupSpec[]; webOnly: string[] }
-  devices: { description: string }
+  head: { teamIcon: string; deviceIcon: string; separator: string; scopeMax: number }
   links: { aliases: Record<string, string>; phoneAliases: Record<string, string>; subs: Record<string, string> }
   search: {
     placeholder: string
@@ -80,7 +83,7 @@ export const SETTINGS_DIALOG_FRAME = DIALOG.frame
 export const SETTINGS_DIALOG_PAGES = DIALOG.pages
 export const SETTINGS_DIALOG_GROUPS = DIALOG.groups
 export const SETTINGS_DIALOG_PHONE = DIALOG.phone
-export const SETTINGS_DIALOG_DEVICES = DIALOG.devices
+export const SETTINGS_DIALOG_HEAD = DIALOG.head
 export const SETTINGS_DIALOG_LINKS = DIALOG.links
 export const SETTINGS_SEARCH_COPY = DIALOG.search
 export const SETTINGS_DIALOG_TEST_IDS = DIALOG.testIds
@@ -141,21 +144,45 @@ export function settingsDialogGroups(viewer: SettingsDialogViewer): SettingsDial
   return out
 }
 
-/** A page's head: its title and muted description (`{team}` / `{device}` filled). */
+export interface SettingsPageHead {
+  title: string
+  /** The muted line (personal pages and About), else empty. */
+  description: string
+  /** The team or device the page changes; null = none, or not synced yet. */
+  scope: string | null
+  /** The scope's icon; a remote device's page: the device's. */
+  icon: string | null
+  /** The whole head as one line (the phones' top bar). */
+  heading: string
+}
+
+/** `text` in at most `max` characters, a longer one clipped with `…`. */
+export function clipText(text: string, max: number): string {
+  const chars = [...text]
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join(``).trimEnd()}…`
+}
+
+/** A page's head (`headCases`): whose setting it is, then its label. */
 export function settingsPageHead(
   id: string,
   context: { team?: string | null; device?: string | null; deviceName?: string | null } = {}
-): { title: string; description: string } {
-  const remote = devicePageDevice(id)
-  if (remote !== null) {
+): SettingsPageHead {
+  const { teamIcon, deviceIcon, separator, scopeMax } = SETTINGS_DIALOG_HEAD
+  if (devicePageDevice(id) !== null) {
     const name = context.deviceName ?? ``
-    return { title: name, description: SETTINGS_DIALOG_DEVICES.description.replace(`{device}`, name) }
+    return { title: name, description: ``, scope: null, icon: deviceIcon, heading: name }
   }
   const page = SETTINGS_DIALOG_PAGES[id]
-  if (!page) return { title: ``, description: `` }
-  const fill = (text: string) =>
-    text.replaceAll(`{team}`, context.team ?? ``).replaceAll(`{device}`, context.device ?? ``)
-  return { title: page.label, description: fill(page.description) }
+  const title = page?.label ?? ``
+  const name = page?.scope === `team` ? context.team : page?.scope === `device` ? context.device : null
+  if (!name) return { title, description: page?.description ?? ``, scope: null, icon: null, heading: title }
+  return {
+    title,
+    description: ``,
+    scope: name,
+    icon: page?.scope === `team` ? teamIcon : deviceIcon,
+    heading: `${clipText(name, scopeMax)} ${separator} ${title}`,
+  }
 }
 
 export interface SettingsTarget {

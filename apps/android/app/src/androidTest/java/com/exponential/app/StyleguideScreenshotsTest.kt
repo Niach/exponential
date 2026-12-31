@@ -39,7 +39,6 @@ import androidx.test.rule.GrantPermissionRule
 import com.exponential.app.data.steer.STEER_NO_FEED_IDLE_TITLE
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.DevicesList
-import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.Apps
@@ -790,18 +789,12 @@ class StyleguideScreenshotsTest {
             Espresso.closeSoftKeyboard()
             flow.settle()
             flow.screenshot("sg_issue-create")
-            // #EXP-2668 (scope-picker.json `chip`): the board chip, the FIRST
-            // property chip, opens THE team › board Select (its sheet).
+            // #EXP-2668: the team › board Select open (its sheet). Since
+            // #EXP-2696 it is the bottom row's first pick, no property chip.
             if (ScreenshotFlow.anyRequested("sg_issue-create-board")) {
-                val chip = composeRule.onNode(hasTestTag(ScopePicker.TEST_ID_CHIP))
-                // The picked board's own row in the sheet: its name, once more than the chip says it.
-                val picked = chip.fetchSemanticsNode().config
-                    .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty()
-                    .joinToString("") { it.text }.substringAfterLast(" › ")
-                fun rows() = composeRule.onAllNodes(hasText(picked), useUnmergedTree = true).fetchSemanticsNodes().size
-                val before = rows()
-                chip.performClick()
-                composeRule.waitUntil(NAV_TIMEOUT) { rows() > before }
+                composeRule.onNode(hasTestTag("${NewComposer.TestIds.BOTTOM_ROW}-teamBoard")).performClick()
+                // A board that is NOT picked is named by the open sheet alone.
+                flow.waitFor(hasText(EMPTY_BOARD_NAME), NAV_TIMEOUT, useUnmergedTree = true)
                 flow.settle()
                 flow.screenshot("sg_issue-create-board")
                 Espresso.pressBack()
@@ -2589,18 +2582,28 @@ class StyleguideScreenshotsTest {
 
     private fun step(name: String, retry: Boolean = true, body: () -> Unit) {
         val attempts = if (retry) 2 else 1
+        val errors = mutableListOf<String>()
         repeat(attempts) { attempt ->
             try {
                 body()
                 return
             } catch (error: Throwable) {
                 android.util.Log.w("EXP-1558", "step $name failed (attempt ${attempt + 1}/$attempts)", error)
-                if (attempt == attempts - 1) {
-                    failedSteps += "$name: ${error.message?.lineSequence()?.firstOrNull() ?: error::class.simpleName}"
-                }
+                errors += failureLine(error)
                 backToTabs()
             }
         }
+        // #EXP-3005: the FIRST attempt names the cause; the retry may only trip
+        // over what that one left open.
+        failedSteps += "$name: ${errors.distinct().joinToString(" · retry: ")}"
+    }
+
+    /** #EXP-3005: Compose names the node on its `Reason:` line and the stack the
+     *  walk's line; the message's first line alone says neither. */
+    private fun failureLine(error: Throwable): String {
+        val what = error.message?.lineSequence()?.map(String::trim)?.filter(String::isNotEmpty)?.take(2)?.joinToString(" ")
+        val line = error.stackTrace.firstOrNull { it.fileName == "StyleguideScreenshotsTest.kt" }?.lineNumber
+        return "${what ?: error::class.simpleName} (line $line)"
     }
 
     /**

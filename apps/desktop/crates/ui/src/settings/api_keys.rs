@@ -132,24 +132,26 @@ impl ApiKeysPane {
             }
             binding
         });
-        let theme = cx.theme();
-        let chrome = Chrome {
-            radius: f32::from(theme.radius),
-            stroke: hex(super::row_stroke(cx)),
-            primary_stroke: premultiplied_hex(theme.primary.opacity(0.4)),
-            primary_wash: premultiplied_hex(theme.primary.opacity(0.05)),
-            danger: hex(theme.danger),
-            button_fg: hex(theme.button_foreground),
-            // The wash's 3% alpha has no exact byte: [`premultiplied_hex`];
-            // the stroke is the token's own byte.
-            button_fill: premultiplied_hex(theme.input_background()),
-            button_stroke: hex(theme.input),
-            button_fill_disabled: premultiplied_hex(theme.input_background().opacity(0.5)),
-            button_stroke_disabled: hex(theme.input.opacity(0.5)),
-            button_fg_disabled: hex(theme.muted_foreground.opacity(0.5)),
-            terminal: "$type.family.mono".to_string(),
-        };
-        let view = mount("settings-api-keys", document(&Ink::of(cx), &chrome), &binding, window, cx);
+        let view = mount("settings-api-keys", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = Chrome {
+                radius: f32::from(theme.radius),
+                stroke: hex(super::row_stroke(cx)),
+                primary_stroke: premultiplied_hex(theme.primary.opacity(0.4)),
+                primary_wash: premultiplied_hex(theme.primary.opacity(0.05)),
+                danger: hex(theme.danger),
+                button_fg: hex(theme.button_foreground),
+                // The wash's 3% alpha has no exact byte: [`premultiplied_hex`];
+                // the stroke is the token's own byte.
+                button_fill: premultiplied_hex(theme.input_background()),
+                button_stroke: hex(theme.input),
+                button_fill_disabled: premultiplied_hex(theme.input_background().opacity(0.5)),
+                button_stroke_disabled: hex(theme.input.opacity(0.5)),
+                button_fg_disabled: hex(theme.muted_foreground.opacity(0.5)),
+                terminal: "$type.family.mono".to_string(),
+            };
+            document(&Ink::of(cx), &chrome)
+        }), &binding, window, cx);
         Self {
             load: Load::Idle,
             stale: false,
@@ -609,7 +611,7 @@ impl MintKeyContent {
             binding
         });
         let plugin: Rc<dyn eui_gpui::host::HostPlugin> = Rc::new(MintPlugin { inner: super::doc::ide_plugin(), picker: picker.clone(), height: Default::default() });
-        let view = super::doc::mount_with("api-key-create", mint_document(&Ink::of(cx)), &binding, plugin, false, window, cx);
+        let view = super::doc::mount_with("api-key-create", super::doc::live(|cx| mint_document(&Ink::of(cx))), &binding, plugin, false, window, cx);
         Self { view, picker }
     }
 
@@ -669,7 +671,7 @@ impl RevokeIdentity {
         });
         let state = json!({"name": name, "hasPreview": preview.is_some(), "preview": preview.unwrap_or_default()});
         binding.update(cx, |binding, cx| binding.update_state(|s| *s = state, cx));
-        let view = mount("api-key-revoke", revoke_document(&Ink::of(cx)), &binding, window, cx);
+        let view = mount("api-key-revoke", super::doc::live(|cx| revoke_document(&Ink::of(cx))), &binding, window, cx);
         Self { view }
     }
 

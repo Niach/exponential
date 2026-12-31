@@ -419,7 +419,7 @@
       "device": {
         "label": "General",
         "icon": "ui-device",
-        "description": "{device}'s name, sharing and defaults.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -428,7 +428,7 @@
       "ci-runner": {
         "label": "CI runner",
         "icon": "nav-ci",
-        "description": "Run your team's pipelines on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -437,7 +437,7 @@
       "models": {
         "label": "Models & voice",
         "icon": "settings-models",
-        "description": "Local models and voice on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -446,7 +446,7 @@
       "coding-clis": {
         "label": "Coding CLIs",
         "icon": "settings-agents",
-        "description": "The coding agents {device} runs sessions with.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -455,7 +455,7 @@
       "tools": {
         "label": "Tools",
         "icon": "settings-tools",
-        "description": "The tools sessions on {device} may use.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -464,7 +464,7 @@
       "worktrees": {
         "label": "Worktrees",
         "icon": "settings-local-repos",
-        "description": "Where {device} keeps repositories and session worktrees.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -473,7 +473,7 @@
       "sessions": {
         "label": "Sessions",
         "icon": "settings-sessions",
-        "description": "How sessions start and run on {device}.",
+        "scope": "device",
         "platforms": [
           "desktop"
         ],
@@ -482,73 +482,73 @@
       "general": {
         "label": "General",
         "icon": "settings-general",
-        "description": "{team}'s name, avatar and Danger zone.",
+        "scope": "team",
         "visible": "owner"
       },
       "members": {
         "label": "Members",
         "icon": "settings-members",
-        "description": "Who is in {team}, and their roles.",
+        "scope": "team",
         "visible": "all"
       },
       "issues": {
         "label": "Issues",
         "icon": "settings-issues",
-        "description": "Estimates and pull request automation in {team}.",
+        "scope": "team",
         "visible": "all"
       },
       "labels": {
         "label": "Labels",
         "icon": "settings-labels",
-        "description": "The labels {team}'s issues can carry.",
+        "scope": "team",
         "visible": "all"
       },
       "statuses": {
         "label": "Statuses",
         "icon": "settings-statuses",
-        "description": "The statuses {team}'s issues move through.",
+        "scope": "team",
         "visible": "all"
       },
       "repositories": {
         "label": "Repositories",
         "icon": "settings-repositories",
-        "description": "The repositories {team} works in.",
+        "scope": "team",
         "visible": "all"
       },
       "prompts": {
         "label": "Prompts",
         "icon": "nav-actions",
-        "description": "Saved prompts anyone in {team} can start.",
+        "scope": "team",
         "visible": "all"
       },
       "mcp": {
         "label": "MCP",
         "icon": "settings-mcp",
-        "description": "{team}'s MCP endpoint, servers and clients.",
+        "scope": "team",
         "visible": "all"
       },
       "skills": {
         "label": "Skills",
         "icon": "ui-docs",
-        "description": "{team}'s skill library for agents.",
+        "scope": "team",
         "visible": "all"
       },
       "widget": {
         "label": "Widget",
         "icon": "settings-widget",
-        "description": "The feedback widget for {team}'s sites.",
+        "scope": "team",
         "visible": "owner"
       },
       "storage": {
         "label": "Storage",
         "icon": "settings-storage",
-        "description": "What {team} stores, against its limit.",
+        "scope": "team",
         "visible": "owner"
       },
       "import": {
         "label": "Import",
         "icon": "settings-import",
-        "description": "Bring issues into {team}.",
+        "scope": "team",
         "visible": "owner",
         "platforms": [
           "web",
@@ -558,13 +558,13 @@
       "all-boards": {
         "label": "All boards",
         "icon": "settings-boards",
-        "description": "{team}'s boards, archived boards and trash.",
+        "scope": "team",
         "visible": "all"
       },
       "boards": {
         "label": "Boards",
         "icon": "settings-boards",
-        "description": "{team}'s boards, archived boards and trash.",
+        "scope": "team",
         "platforms": [
           "ios",
           "android",
@@ -575,7 +575,7 @@
       "agents": {
         "label": "Agents",
         "icon": "settings-agents",
-        "description": "{team}'s agents.",
+        "scope": "team",
         "visible": "all"
       },
       "about": {
@@ -711,8 +711,11 @@
         "import"
       ]
     },
-    "devices": {
-      "description": "Settings of {device}."
+    "head": {
+      "teamIcon": "ui-team",
+      "deviceIcon": "ui-device",
+      "separator": "›",
+      "scopeMax": 12
     },
     "links": {
       "aliases": {

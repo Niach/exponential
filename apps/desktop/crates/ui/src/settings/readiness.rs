@@ -457,7 +457,7 @@ impl ReadinessBlock {
             binding
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(super::doc::ide_plugin());
-        let tree = block(&Ink::of(cx), &Paint::of(cx), "readiness", "/block", false);
+        let tree = super::doc::live(|cx| block(&Ink::of(cx), &Paint::of(cx), "readiness", "/block", false));
         let view = super::doc::mount_with(surface_id, tree, &binding, plugin, false, window, cx);
         Self { binding, view, props, shown: None }
     }

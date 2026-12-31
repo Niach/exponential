@@ -111,6 +111,7 @@ struct GenUITabsBar<Option: Hashable>: View {
             .overlay(alignment: .topLeading) {
                 if let model {
                     ExponentialSurface(model: model)
+                        .tabTextSize(narrow: fill && options.count > 2)
                         .frame(width: layoutWidth)
                         .offset(x: -tabsFrame.minX, y: -tabsFrame.minY)
                         .onChange(of: model.passCount, initial: true) { measure(model) }
@@ -193,6 +194,16 @@ struct GenUITabsBar<Option: Hashable>: View {
         showSelection(next)
         _ = try? next.setNested(json: tree.compactString)
         model = next
+    }
+}
+
+extension View {
+    /// #EXP-3011: genUI's tabs have a fixed height, so their labels grow with
+    /// the text size only as far as a line still fits in it. `narrow`: tabs
+    /// sharing a phone's width in three or more keep their size, a larger
+    /// label would be cut short.
+    func tabTextSize(narrow: Bool = false) -> some View {
+        dynamicTypeSize(...(narrow ? DynamicTypeSize.large : .xxxLarge))
     }
 }
 

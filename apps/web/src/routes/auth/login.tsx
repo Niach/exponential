@@ -13,6 +13,7 @@ import {
   SIGN_UP_NAME_COPY,
   TOO_MANY_CODES_CODE,
 } from "@/lib/auth/sign-up-copy"
+import { SIGN_IN_COPY } from "@exp/domain-contract/step-up"
 import { oauthErrorMessage } from "@/lib/deep-link"
 import {
   loginErrorFromSearch,
@@ -394,7 +395,7 @@ function LoginPage() {
     step === `name`
       ? SIGN_UP_NAME_COPY.body
       : step === `code`
-        ? `We sent a code to ${sentTo}.`
+        ? SIGN_IN_COPY.sent.replace(`{email}`, sentTo)
         : nativeHandoff
           ? `You'll be sent back to the app once you continue.`
           : undefined

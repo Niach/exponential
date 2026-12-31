@@ -5,7 +5,7 @@ import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api"
 import { and, eq, gte } from "drizzle-orm"
 import type { db as Database } from "@/db/connection"
 import { accounts, authSessions, passkeys } from "@/db/auth-schema"
-import { endedSince, markAccessEndDue, noteStart, refusedAsEnded, startOf } from "@/lib/auth/access-ends"
+import { endedSince, markAccessEndDue, refusedAsEnded, startOf } from "@/lib/auth/access-ends"
 
 type Db = typeof Database
 
@@ -67,7 +67,6 @@ export function endAccessPlugin(db: Db): BetterAuthPlugin {
     id: `end-access`,
     hooks: {
       before: [
-        { matcher: () => true, handler: createAuthMiddleware(async (ctx) => noteStart(ctx)) },
         {
           // Before it, not after: the computer that waits signs in at once.
           matcher: (ctx) => ctx.path === `/device/approve`,

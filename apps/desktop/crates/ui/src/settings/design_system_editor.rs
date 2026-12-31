@@ -120,11 +120,10 @@ impl DesignSystemEditor {
             cx,
             |this: &mut Self, name, context, payload, window, cx| this.action(name, context, payload, window, cx),
         );
-        let ink = Ink::of(cx);
-        let header_view = mount_with("design-system-editor-header", header_document(&ink), &header_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
+        let header_view = mount_with("design-system-editor-header", super::doc::live(|cx| header_document(&Ink::of(cx))), &header_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
         let specimen = Specimen::new("ed_");
         let plugin: Rc<dyn HostPlugin> = SpecimenPlugin::new(specimen.clone());
-        let tab_view = mount_with("design-system-editor-tabs", tab_document(&ink), &tab_binding, plugin, true, window, cx);
+        let tab_view = mount_with("design-system-editor-tabs", super::doc::live(|cx| tab_document(&Ink::of(cx))), &tab_binding, plugin, true, window, cx);
         let chat = cx.new(|cx| DesignSystemChat::new(system_id.clone(), team_id.clone(), first, window, cx));
         let mut this = Self {
             system_id,

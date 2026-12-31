@@ -620,6 +620,8 @@ export const messagesColumns = {
   mentionUserIds: z.array(z.coerce.string()).nullable(),
   refIssueIds: z.array(z.string().uuid()).nullable(),
   issueBrief: z.string().nullable(),
+  forwardedIssueIds: z.array(z.string().uuid()).nullable(),
+  forwardedIssueCount: z.number().min(-2147483648).max(2147483647).int().nullable(),
   via: z.string().nullable(),
   scopeTeamIds: z.array(z.string().uuid()).nullable(),
   createdAt: z.date(),

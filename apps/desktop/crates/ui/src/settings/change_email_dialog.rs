@@ -2,9 +2,11 @@
 //!
 //! Web parity: `components/account/change-email-dialog.tsx`. Two steps
 //! against Better Auth's email-otp plugin (bearer + Origin, `AuthClient`):
-//! the NEW address gets a 6-digit code (`/email-otp/request-email-change`),
+//! the NEW address gets a code (`/email-otp/request-email-change`),
 //! the code swaps the address (`/email-otp/change-email`). The current
-//! mailbox is not re-proven — the signed-in session is the ownership proof.
+//! mailbox is not re-proven; when the server wants to know it is them, either
+//! step opens "Confirm it's you" ([`super::step_up_dialog`]) over the dialog
+//! and then runs again by itself, with what was typed still there.
 //! On success the session is re-read and the new identity lands in
 //! accounts.json ([`api::AuthStore::update_identity`]), so the Account
 //! header and the rail follow at once.
@@ -23,6 +25,7 @@ use crate::session::AuthContext;
 
 use super::doc::{hex, path, IdeToasts, Ink, SM, XS};
 use super::sign_in_methods::SignInMethodsSection;
+use super::step_up_dialog::{self, Outcome, Place};
 
 /// Open the dialog over the Account pane. `current_email` guards the
 /// same-address case locally (web parity); `section` refetches on success.
@@ -32,7 +35,7 @@ pub(super) fn open(
     current_email: String,
     section: WeakEntity<SignInMethodsSection>,
 ) {
-    let spec = DialogSpec::new("Change your email", size(px(420.), px(300.)))
+    let spec = DialogSpec::new("Change your email", size(px(DIALOG_W), px(ADDRESS_H)))
         .resizable(size(px(360.), px(260.)));
     native_dialog::open_dialog_window(window, cx, spec, move |window, cx| {
         let view = cx.new(|cx| ChangeEmailDialogView::new(current_email, section, window, cx));
@@ -46,6 +49,12 @@ pub(super) fn open(
             })
     });
 }
+
+/// The dialog's content box by step (the code step also says what the new
+/// address ends).
+const DIALOG_W: f32 = 420.;
+const ADDRESS_H: f32 = 300.;
+const CODE_H: f32 = 370.;
 
 #[derive(Clone, PartialEq)]
 enum Step {
@@ -90,6 +99,8 @@ pub(crate) struct ChangeEmailDialogView {
     /// Its dialog window, or (headless) how the page leaves.
     window: Option<gpui::AnyWindowHandle>,
     close: Option<std::rc::Rc<dyn Fn(&mut App)>>,
+    /// Headless, how "Confirm it's you" opens (its page).
+    go: Option<super::ede::Go>,
 }
 
 impl ChangeEmailDialogView {
@@ -100,14 +111,16 @@ impl ChangeEmailDialogView {
         cx: &mut gpui::Context<Self>,
     ) -> Self {
         let mut this = Self::build(current_email, section, Some(window.window_handle()), None, cx);
-        this.view = Some(super::doc::mount_with(SURFACE_ID, Self::document(cx), &this.binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| Self::document(cx)), &this.binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx));
         this
     }
 
-    /// #EDE-359: the steps as a page of eDE's Settings window; `close`
-    /// leaves it (Cancel, the change done).
-    pub(crate) fn headless(current_email: String, section: WeakEntity<SignInMethodsSection>, close: std::rc::Rc<dyn Fn(&mut App)>, cx: &mut gpui::Context<Self>) -> Self {
-        let mut this = Self::build(current_email, section, None, Some(close), cx);
+    /// #EDE-359: the steps as a page of eDE's Settings window; `go` leaves
+    /// it (Cancel, the change done) and opens "Confirm it's you".
+    pub(crate) fn headless(current_email: String, section: WeakEntity<SignInMethodsSection>, go: super::ede::Go, cx: &mut gpui::Context<Self>) -> Self {
+        let back = go.clone();
+        let mut this = Self::build(current_email, section, None, Some(std::rc::Rc::new(move |cx| back(super::ede::GoTo::Back, cx))), cx);
+        this.go = Some(go);
         this.want_focus = None;
         this
     }
@@ -118,20 +131,7 @@ impl ChangeEmailDialogView {
 
     /// The document.
     pub(crate) fn document(cx: &App) -> Value {
-        let theme = cx.theme();
-        let chrome = Chrome {
-            radius: f32::from(theme.radius),
-            danger: hex(theme.danger),
-            button_fg: hex(theme.button_foreground),
-            // The outline `Button`: the input wash (premultiplied: its few
-            // percent alpha has no exact byte) and the input stroke.
-            button_fill: premultiplied_hex(theme.input_background()),
-            button_stroke: hex(theme.input),
-            primary: hex(theme.button_primary),
-            primary_fg: hex(theme.button_primary_foreground),
-            primary_hover: hex(theme.button_primary_hover),
-        };
-        document(&Ink::of(cx), &chrome)
+        document(&Ink::of(cx), &Chrome::of(cx))
     }
 
     /// The projection, written (its window's render and eDE's page run it).
@@ -182,13 +182,14 @@ impl ChangeEmailDialogView {
             view: None,
             window: handle,
             close,
+            go: None,
         };
         this.push(cx);
         this
     }
 
-    /// A document action: a field's edit (the code keeps six digits only:
-    /// web `replace(/\D/g, "")` + maxLength 6), Enter, Cancel, Resend code,
+    /// A document action: a field's edit (the code keeps digits only:
+    /// web `replace(/\D/g, "")` + maxLength 12), Enter, Cancel, Resend code,
     /// Use a different email.
     fn action(&mut self, name: &str, field: &str, value: String, cx: &mut gpui::Context<Self>) {
         match name {
@@ -207,7 +208,7 @@ impl ChangeEmailDialogView {
             "cancel" => self.leave(cx),
             "resend" => {
                 if let Step::Code { new_email } = self.step.clone() {
-                    self.send_code(new_email, cx);
+                    self.send_code(new_email, false, cx);
                 }
             }
             "different" => self.back_to_address(cx),
@@ -256,13 +257,54 @@ impl ChangeEmailDialogView {
         match self.step.clone() {
             Step::Address => {
                 let address = self.email.clone();
-                self.send_code(address, cx);
+                self.send_code(address, false, cx);
             }
-            Step::Code { new_email } => self.confirm(new_email, cx),
+            Step::Code { new_email } => self.confirm(new_email, false, cx),
         }
     }
 
-    fn send_code(&mut self, address: String, cx: &mut gpui::Context<Self>) {
+    /// Where "Confirm it's you" opens: over this dialog, or its own page.
+    fn place(&self) -> Place {
+        match &self.go {
+            Some(go) => Place::Page(go.clone()),
+            None => Place::Window(self.window),
+        }
+    }
+
+    /// The server wants to know it is them: the sheet, then `again`.
+    fn step_up(&mut self, proved: bool, again: impl Fn(&mut Self, &mut gpui::Context<Self>) + Clone + 'static, cx: &mut gpui::Context<Self>) {
+        self.busy = true;
+        let this = cx.weak_entity();
+        step_up_dialog::ask(self.place(), proved, cx, move |outcome, cx| {
+            // Deferred: an ask that fails at once answers inside our update.
+            let this = this.clone();
+            let again = again.clone();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    match outcome {
+                        Outcome::Asked | Outcome::Dropped => {}
+                        Outcome::Proved => again(this, cx),
+                        Outcome::Failed(message) => this.error = Some(message.into()),
+                    }
+                    cx.notify();
+                });
+            });
+        });
+    }
+
+    /// The dialog as tall as its step.
+    fn fit(&self, cx: &mut gpui::Context<Self>) {
+        let height = if self.step == Step::Address { ADDRESS_H } else { CODE_H };
+        if let Some(handle) = self.window {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| native_dialog::resize_dialog_keeping_top(window, cx, size(px(DIALOG_W), px(height))));
+            });
+        }
+    }
+
+    /// `proved` = the run after "Confirm it's you".
+    fn send_code(&mut self, address: String, proved: bool, cx: &mut gpui::Context<Self>) {
         if self.busy {
             return;
         }
@@ -294,14 +336,17 @@ impl ChangeEmailDialogView {
                 this.busy = false;
                 match result {
                     Ok(()) => {
-                        // A fresh code invalidates whatever is in the field.
                         // A fresh code invalidates whatever is in the field
                         // (a programmatic write: it wins over the focus).
                         this.code.clear();
                         this.shown_code.clear();
                         this.step = Step::Code { new_email: target };
                         (this.want_focus, this.focus_tries) = (Some("code.field"), FOCUS_TRIES);
+                        this.fit(cx);
                         this.push(cx);
+                    }
+                    Err(err) if api::login::is_not_fresh(&err) => {
+                        this.step_up(proved, move |this, cx| this.send_code(target.clone(), true, cx), cx);
                     }
                     // FEED-79: the server refusing the ADDRESS stays under the
                     // field; a request that failed otherwise is a toast.
@@ -320,7 +365,7 @@ impl ChangeEmailDialogView {
         .detach();
     }
 
-    fn confirm(&mut self, new_email: String, cx: &mut gpui::Context<Self>) {
+    fn confirm(&mut self, new_email: String, proved: bool, cx: &mut gpui::Context<Self>) {
         if self.busy {
             return;
         }
@@ -369,6 +414,10 @@ impl ChangeEmailDialogView {
                         cx.refresh_windows();
                         this.leave(cx);
                     }
+                    Err(err) if api::login::is_not_fresh(&err) => {
+                        this.step_up(proved, move |this, cx| this.confirm(new_email.clone(), true, cx), cx);
+                        cx.notify();
+                    }
                     // The CODE the server refused stays under the field.
                     Err(err @ api::ApiError::Http { .. }) => {
                         log::warn!("[ui] change-email failed: {err}");
@@ -389,12 +438,13 @@ impl ChangeEmailDialogView {
     fn back_to_address(&mut self, cx: &mut gpui::Context<Self>) {
         self.error = None;
         self.step = Step::Address;
+        self.fit(cx);
         cx.notify();
     }
 }
 
 /// The active account's instance URL + session token + the auth client.
-fn credentials(cx: &App) -> Option<(String, String, std::sync::Arc<api::AuthClient>)> {
+pub(super) fn credentials(cx: &App) -> Option<(String, String, std::sync::Arc<api::AuthClient>)> {
     let auth = cx.try_global::<AuthContext>()?;
     let account = queries::active_account(cx)?;
     let token = auth.auth.token(&account.id)?;
@@ -410,9 +460,10 @@ fn error_copy(err: &api::ApiError, fallback: &str) -> String {
     }
 }
 
-/// Digits only, at most six (the code field's filter).
+/// Digits only (the code field's filter; the bound is web's, longer than
+/// any code).
 fn normalize_code(value: &str) -> String {
-    value.chars().filter(char::is_ascii_digit).take(6).collect()
+    value.chars().filter(char::is_ascii_digit).take(12).collect()
 }
 
 /// Web `DialogDescription`, word for word.
@@ -423,7 +474,7 @@ fn step_description(step: &Step) -> String {
                           for sign-in."
             .to_string(),
         Step::Code { new_email } => {
-            format!("Enter the 6-digit code we sent to {new_email}. It expires in 10 minutes.")
+            domain::step_up::CHANGE_EMAIL_SENT.replace("{email}", new_email)
         }
     }
 }
@@ -467,7 +518,7 @@ pub(crate) const SURFACE_ID: &str = "change-email";
 
 /// Renders a wanted focus is retried for: the field appears on the paint
 /// after the one that first shows it.
-const FOCUS_TRIES: u8 = 4;
+pub(super) const FOCUS_TRIES: u8 = 4;
 
 impl Render for ChangeEmailDialogView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -502,7 +553,7 @@ fn premultiplied_hex(color: gpui::Hsla) -> String {
 
 /// The colours the document needs beyond [`Ink`]: the error ink and the
 /// outline / primary `Button`s' paints.
-struct Chrome {
+pub(super) struct Chrome {
     radius: f32,
     danger: String,
     button_fg: String,
@@ -511,6 +562,24 @@ struct Chrome {
     primary: String,
     primary_fg: String,
     primary_hover: String,
+}
+
+impl Chrome {
+    pub(super) fn of(cx: &App) -> Self {
+        let theme = cx.theme();
+        Chrome {
+            radius: f32::from(theme.radius),
+            danger: hex(theme.danger),
+            button_fg: hex(theme.button_foreground),
+            // The outline `Button`: the input wash (premultiplied: its few
+            // percent alpha has no exact byte) and the input stroke.
+            button_fill: premultiplied_hex(theme.input_background()),
+            button_stroke: hex(theme.input),
+            primary: hex(theme.button_primary),
+            primary_fg: hex(theme.button_primary_foreground),
+            primary_hover: hex(theme.button_primary_hover),
+        }
+    }
 }
 
 /// A `web_sm` `Button` (32 px, `px 12`, `text_sm` on a line of 1, the theme
@@ -531,7 +600,7 @@ fn sm_button(ink: &Ink, id: &str, glyph: Option<Value>, label: Value, fill: &str
 
 /// A field (`gap_1`): the `text_xs` muted label over the boxed Input
 /// (`variant: box`: `glass_input` at `web_input`).
-fn field(ink: &Ink, id: &str, label: &str, placeholder: &str, visible: Value) -> Value {
+pub(super) fn field(ink: &Ink, id: &str, label: &str, placeholder: &str, visible: Value) -> Value {
     json!({"id": format!("{id}_field"), "component": "Box", "visible": visible, "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.25), "width": "100%"},
         "children": [
             ink.text(&format!("{id}_label"), json!(label), XS, &ink.muted),
@@ -542,23 +611,35 @@ fn field(ink: &Ink, id: &str, label: &str, placeholder: &str, visible: Value) ->
 }
 
 /// A `text_xs` muted text link (its hover underline).
-fn text_link(ink: &Ink, id: &str, label: &str, event: &str) -> Value {
+pub(super) fn text_link(ink: &Ink, id: &str, label: &str, event: &str) -> Value {
     let mut text = ink.text(&format!("{id}_text"), json!(label), XS, &ink.muted);
     text["style"][":hover"] = json!({"textDecoration": "underline"});
     json!({"id": id, "component": "Box", "props": {"pressable": true}, "@accessibility": {"label": label}, "on": {"press": {"event": {"name": event}}}, "style": {"cursor": "pointer"}, "children": [text]})
 }
 
+/// The inline error under a field.
+pub(super) fn error_line(chrome: &Chrome) -> Value {
+    json!({"id": "error", "component": "Text", "visible": path("/pane/hasError"), "props": {"text": path("/pane/error")},
+        "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": chrome.danger}})
+}
+
 /// The dialog's tree (`gap_4`): the body (`gap_3`: the step's description,
-/// its field, the code step's links, the inline error), then the footer
-/// (Cancel, the step's primary).
+/// at the code step what the new address ends, the step's field, the code
+/// step's links, the inline error), then the footer.
 fn document(ink: &Ink, chrome: &Chrome) -> Value {
     let description = ink.text("description", path("/pane/description"), SM, &ink.muted);
     let links = json!({"id": "links", "component": "Box", "visible": path("/pane/codeStep"), "style": {"display": "flex", "flexDirection": "row", "gap": ink.r(1.)},
         "children": [text_link(ink, "resend", "Resend code", "resend"), text_link(ink, "different", "Use a different email", "different")]});
-    let error = json!({"id": "error", "component": "Text", "visible": path("/pane/hasError"), "props": {"text": path("/pane/error")},
-        "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": chrome.danger}});
+    let mut ends = ink.text("ends", json!(domain::step_up::CHANGE_EMAIL_ENDS), SM, &ink.foreground);
+    ends["visible"] = path("/pane/codeStep");
     let body = json!({"id": "body", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.75), "width": "100%"},
-        "children": [description, field(ink, "email", "New email", "you@example.com", path("/pane/address")), field(ink, "code", "Code", "123456", path("/pane/codeStep")), links, error]});
+        "children": [description, field(ink, "email", "New email", "you@example.com", path("/pane/address")), ends, field(ink, "code", "Code", "123456", path("/pane/codeStep")), links, error_line(chrome)]});
+    json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.), "width": "100%", "minWidth": 0}, "children": [body, footer(ink, chrome)]})
+}
+
+/// Cancel and the step's primary (`/pane/primary`, drawn by `/pane/on`,
+/// `/pane/off` or `/pane/busy`).
+pub(super) fn footer(ink: &Ink, chrome: &Chrome) -> Value {
     let cancel = sm_button(ink, "cancel", None, json!("Cancel"), &chrome.button_fill, Some(&chrome.button_stroke), &chrome.button_fg, "cancel", chrome.radius);
     let mut primary = sm_button(ink, "primary", None, path("/pane/primary"), &chrome.primary, None, &chrome.primary_fg, "submit", chrome.radius);
     primary["visible"] = path("/pane/on");
@@ -576,17 +657,15 @@ fn document(ink: &Ink, chrome: &Chrome) -> Value {
         button
     };
     let spinner = json!({"id": "busy_spinner", "component": "Spinner", "style": {"width": ink.r(SM), "height": ink.r(SM), "color": chrome.primary_fg, "flexShrink": 0}});
-    let footer = json!({"id": "footer", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "flex-end", "gap": ink.r(0.5)},
-        "children": [cancel, primary, off("primary_off", None, path("/pane/off")), off("primary_busy", Some(spinner), path("/pane/busy"))]});
-    json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.), "width": "100%", "minWidth": 0}, "children": [body, footer]})
+    json!({"id": "footer", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "flex-end", "gap": ink.r(0.5)},
+        "children": [cancel, primary, off("primary_off", None, path("/pane/off")), off("primary_busy", Some(spinner), path("/pane/busy"))]})
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    #[test]
-    fn the_document_raises_no_unexpected_issue() {
+    pub(in crate::settings) fn ink_and_chrome() -> (Ink, Chrome) {
         let ink = Ink {
             rem: 14.,
             primary: "#fafafaff".into(),
@@ -622,6 +701,12 @@ mod tests {
             primary_fg: "#18181bff".into(),
             primary_hover: "#e4e4e7ff".into(),
         };
+        (ink, chrome)
+    }
+
+    #[test]
+    fn the_document_raises_no_unexpected_issue() {
+        let (ink, chrome) = ink_and_chrome();
         let tree = document(&ink, &chrome);
         let bound = super::super::doc::bound_values(&tree);
         let mut surface = eui_core::surface::Surface::new("settings-change-email", Default::default());
@@ -631,9 +716,9 @@ mod tests {
     }
 
     #[test]
-    fn code_field_keeps_six_digits_only() {
+    fn code_field_keeps_every_digit() {
         assert_eq!(normalize_code("12 34-56"), "123456");
-        assert_eq!(normalize_code("1234567"), "123456");
+        assert_eq!(normalize_code("12345678"), "12345678");
         assert_eq!(normalize_code("abc"), "");
     }
 
@@ -648,8 +733,20 @@ mod tests {
             step_description(&Step::Code {
                 new_email: "new@example.com".to_string()
             }),
-            "Enter the 6-digit code we sent to new@example.com. It expires in 10 minutes."
+            "Enter the code we sent to new@example.com. It expires in 10 minutes."
         );
+    }
+
+    /// The code step says what the new address ends, right above its field.
+    #[test]
+    fn the_code_step_says_what_the_change_ends() {
+        let (ink, chrome) = ink_and_chrome();
+        let tree = document(&ink, &chrome);
+        let ids: Vec<&str> = tree["children"][0]["children"].as_array().unwrap().iter().filter_map(|node| node["id"].as_str()).collect();
+        assert_eq!(ids, ["description", "email_field", "ends", "code_field", "links", "error"]);
+        let ends = &tree["children"][0]["children"][2];
+        assert_eq!(ends["props"]["text"], domain::step_up::CHANGE_EMAIL_ENDS);
+        assert_eq!(ends["visible"], path("/pane/codeStep"));
     }
 
     #[test]

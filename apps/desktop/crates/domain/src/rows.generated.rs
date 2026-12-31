@@ -665,6 +665,8 @@ pub struct MessageRow {
     pub attachment_ids: Vec<String>,
     #[serde(default)]
     pub issue_brief: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub forwarded_issue_count: Option<i64>,
     #[serde(default)]
     pub via: Option<String>,
     #[serde(default)]

@@ -192,11 +192,23 @@ pub fn live_ids(data_dir: &Path) -> Vec<String> {
 /// Live sessions a daemon at `pid` still owns (EXP-641: `exponential update`
 /// must not restart a daemon out from under a running agent). Entries kept
 /// only for reconcile carry no pid ([`mark_ended`]) and are NOT live.
+///
+/// #EXP-2807: an account's sessions run in its worker, a process of its own
+/// that a restart of the service ends too: they are the daemon's as well.
 pub fn sessions_owned_by(data_dir: &Path, pid: u32) -> usize {
+    let workers: Vec<u32> = std::fs::read_dir(data_dir.join("backends"))
+        .into_iter()
+        .flatten()
+        .filter_map(|backend| {
+            let pidfile = backend.ok()?.path().join(runner_core::backends::WORKER_PIDFILE);
+            std::fs::read_to_string(pidfile).ok()?.trim().parse().ok()
+        })
+        .filter(|worker| process_alive(*worker))
+        .collect();
     let _guard = locked();
     load(data_dir)
         .iter()
-        .filter(|entry| entry.pid == Some(pid))
+        .filter(|entry| entry.pid.is_some_and(|owner| owner == pid || workers.contains(&owner)))
         .count()
 }
 
@@ -341,6 +353,25 @@ mod tests {
         remove(&dir.path, "sess-1");
         remove(&dir.path, "sess-2");
         assert!(stale_ids(&dir.path, "acct-1").is_empty());
+    }
+
+    /// #EXP-2807: `exponential update` found no live session on a computer
+    /// with 18 of them, as they run in the account's worker, not in the
+    /// daemon itself: a restart would have cut them all off.
+    #[test]
+    fn the_sessions_of_a_worker_are_the_daemons() {
+        let dir = TempDir::new("workers");
+        record(&dir.path, "sess-1", "acct-1");
+        let (daemon, worker) = (1, dir.path.join("backends/work"));
+        assert_eq!(sessions_owned_by(&dir.path, daemon), 0);
+        std::fs::create_dir_all(&worker).unwrap();
+        std::fs::write(worker.join("worker.pid"), format!("{}\n", std::process::id())).unwrap();
+        assert_eq!(sessions_owned_by(&dir.path, daemon), 1);
+        // What a worker that died left behind holds nothing up.
+        let mut ended = std::process::Command::new(std::env::current_exe().unwrap()).arg("--list").stdout(std::process::Stdio::null()).spawn().unwrap();
+        ended.wait().unwrap();
+        std::fs::write(worker.join("worker.pid"), ended.id().to_string()).unwrap();
+        assert_eq!(sessions_owned_by(&dir.path, daemon), 0);
     }
 
     /// Clearing the pid must not touch anyone else's entry, and re-clearing

@@ -187,7 +187,8 @@ fun PromptsSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = PROMPTS_TITLE,
+                title = com.exponential.app.ui.components.settingsPageTitle(PROMPTS_TITLE),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(PROMPTS_TITLE),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2305 (Danny 2026-12-02; rebuilt on master 2026-12-21) A DEVICE'S TEAMS x4 (+ the CLI): two independent per-device team sets plus the members' Assistants opt-in, each one multiple genUI Select (the catalogue's picker, exponential-ui fixtures/select-picker.json: presets, count label, phone sheet), never a list of switches. TS reference src/device-sharing.ts; web, desktop, iOS and Android replay `sectionCases`, `rowCases`, `selectCases`, `changeCases`, `labelCases` and `confirmCases` and compare `copy` byte for byte; the server replays `pickupCases` and `dispatchCases`.\n\nTHE SETS (devices row, synced): `shared_team_ids` = SESSIONS: the teams whose members (teammates) may start their sessions on this device; they run in the sandbox (device-sandbox.json). `runner_team_ids` (uuid[], default '{}') = CI: the teams whose CI runs and whose hosted repositories' (eCode) git jobs run here. It REPLACES the runner's on/off switch: `runner.enabled` is derived (= runner_team_ids not empty, written by the server with every change) and only read by old clients; the rest of `runner` (labels, slots, timeout, memory, pause) stays the runner-settings.json section's. `assistant_team_ids` = the member-space.json opt-in, always a subset of `shared_team_ids`. A team id leaves all three when the team is deleted or the owner leaves it; adding one needs the owner to be a member.\n\nTHE OWNER is never restricted on their own device (replaces #EXP-1440's rule): every session the owner starts (any team) and every one of the owner's agents may run there; sharing only ADDS teammates (`pickupCases`: the owner = allowed, unsandboxed; a teammate = allowed only when the session's team is in `shared_team_ids`, sandboxed; anyone else never). DISPATCH (`dispatchCases`): a CI job, an eCode job or a GitHub Actions registration of team T goes only to a device whose `runner_team_ids` holds T (plus the caps and platform rules of runner-settings.json); the owner's membership is not read. #EXP-2866: a hosted repository whose default branch is protected, or any that keeps CI secrets, has its repository jobs (the pipeline file's read included) and its jobs that get secrets run only on such a device whose person is an OWNER of T, asked at the offer, the claim and the secrets' fetch; with none online they wait (pr-checks.json HELD `offline`, `owner`). MIGRATION: a device whose `runner.enabled` was true gets every team its owner is a member of; any other gets none.\n\nWHERE (own device only, `sectionCases`): the device settings, right under Default device, where the Sharing switches were: a section headed `copy.section`, its rows (`rowCases`, in this order) drawn as the platform's settings rows (label + muted description, the control trailing): `sessions` (`copy.sessions.*`), `ci` (`copy.ci.*`), then `assistants` (label = member-space.json copy.optIn, description `copy.assistants.description`) only while the device has a session team; a PHONE (kind `phone`, phone-runner.json) has the `sessions` row alone. DISABLED: `ci` when runner-settings.json `runnerUnsupported` while `runner_team_ids` is empty (one still holding teams keeps the row, to clear it; its description = runner-settings copy.notice.unsupported.title); `assistants` when member-space `optInRow` is disabled (description = its detail). No team at all = the line `copy.noTeams` instead of the rows; a device not yours = no section. Below the section the Sandbox group (device-sandbox.json) and the members list (member-space.json) show while `shared_team_ids` is not empty; the CI runner section (runner-settings.json) shows while `runner_team_ids` is not empty, without its switch (the onboarding switch stays: on = every team the owner is in, off = none).\n\nTHE CONTROL (`deviceTeamsSelect`, `selectCases`): each row's trailing control is ONE genUI Select node: `triggerVariant` button, `name` = the row id, `label` (its accessible name) and `title` (the phone sheet's title) = the row's label, `placeholder` = copy.none, `multiple`, `value` = the row's set in option order, comma-joined, `countLabel` = copy.count, `options` = the row's teams in the viewer's team order (sidebar order; `assistants`: those in `shared_team_ids`), each {label: name, value: id, image: picture url or \"\"}, `presets` = [{label: copy.all}] only past one option, `disabled` when the row is disabled. The trigger therefore reads copy.none, a team's name, copy.all, or `{count} teams` (select-picker.json `triggerCases`); `deviceTeamsLabel` (`labelCases`) is that text for a set. CHANGE (`changeCases`): the Select's `change {value}` (a comma list or a list) = the picked ids that name an option, in option order (may be empty).\n\nWRITES: `sessions` = one `devices.setShared {deviceId, teamId, shared}` per team that changed (removals first); `ci` = ONE `ci.setRunnerTeams {deviceId, teamIds}` (the whole set; refused for an unsupported platform when not empty); `assistants` = one `devices.setAssistantTeam {deviceId, teamId, allowed}` per changed team. Rows render off the synced row (no optimistic state). CONFIRMS before the write (`confirmCases`, `deviceTeamsConfirm`, asked one after another, removal first; a cancel anywhere leaves the set as it was): `sessions` removing teams = prompts.json `unshare-device` ({team} = `deviceTeamsLabel` of the removed teams: their sessions end); `sessions` adding the device's first team while its sandbox is off = device-sandbox.json `copy.share*` ({team} = the first added team's name in option order); `assistants` adding = member-space.json `copy.optIn*`; `ci` never asks.\n\nAGENTS (MCP, `tools`): exponential_devices_write {op: share|unshare, deviceId, teamId, role: sessions|ci (default sessions)} = the same procedures with the owner's rights (a confined connection only for teams it is granted, on a device whose every team it is granted); exponential_devices {op: list} gives your own devices' `sharedTeamIds` and `runnerTeamIds` (the teams this connection may see), a teammate's device only this team's id in `sharedTeamIds`. The old `runner {enabled}` op stays for old callers: on = every team you are in, off = none. CLI: `exponential devices share <device> <team> [--ci]` / `exponential devices unshare <device> <team> [--ci]` (`--ci` = the CI set, else sessions), and `exponential devices` lists both sets.",
+  "$comment": "#EXP-2305 (Danny 2026-12-02; rebuilt on master 2026-12-21) A DEVICE'S TEAMS x4 (+ the CLI): two independent per-device team sets plus the members' Assistants opt-in, each one multiple genUI Select (the catalogue's picker, exponential-ui fixtures/select-picker.json: presets, count label, phone sheet), never a list of switches. TS reference src/device-sharing.ts; web, desktop, iOS and Android replay `sectionCases`, `rowCases`, `selectCases`, `changeCases`, `labelCases` and `confirmCases` and compare `copy` byte for byte; the server replays `pickupCases` and `dispatchCases`.\n\nTHE SETS (devices row, synced): `shared_team_ids` = SESSIONS: the teams whose members (teammates) may start their sessions on this device; they run in the sandbox (device-sandbox.json). `runner_team_ids` (uuid[], default '{}') = CI: the teams whose CI runs and whose hosted repositories' (eCode) git jobs run here. It REPLACES the runner's on/off switch: `runner.enabled` is derived (= runner_team_ids not empty, written by the server with every change) and only read by old clients; the rest of `runner` (labels, slots, timeout, memory, pause) stays the runner-settings.json section's. `assistant_team_ids` = the member-space.json opt-in, always a subset of `shared_team_ids`. A team id leaves all three when the team is deleted or the owner leaves it; adding one needs the owner to be a member.\n\nTHE OWNER is never restricted on their own device (replaces #EXP-1440's rule): every session the owner starts (any team) and every one of the owner's agents may run there; sharing only ADDS teammates (`pickupCases`: the owner = allowed, unsandboxed; a teammate = allowed only when the session's team is in `shared_team_ids`, sandboxed; anyone else never). DISPATCH (`dispatchCases`): a CI job, an eCode job or a GitHub Actions registration of team T goes only to a device whose `runner_team_ids` holds T (plus the caps and platform rules of runner-settings.json); the owner's membership is not read. #EXP-2866: a hosted repository whose default branch is protected, or any that keeps CI secrets, has its repository jobs (the pipeline file's read included) and its jobs that get secrets run only on such a device whose person is an OWNER of T, asked at the offer, the claim and the secrets' fetch; with none online they wait (pr-checks.json HELD `offline`, `owner`). MIGRATION: a device whose `runner.enabled` was true gets every team its owner is a member of; any other gets none.\n\nWHERE (own device only, `sectionCases`): the device settings, right under Default device, where the Sharing switches were: a section headed `copy.section`, its rows (`rowCases`, in this order) drawn as the platform's settings rows (label + muted description, the control trailing): `sessions` (`copy.sessions.*`), `ci` (`copy.ci.*`), then `assistants` (label = member-space.json copy.optIn, description `copy.assistants.description`) only while the device has a session team; a PHONE (kind `phone`, phone-runner.json) has the `sessions` row alone. DISABLED: `ci` when runner-settings.json `runnerUnsupported` while `runner_team_ids` is empty (one still holding teams keeps the row, to clear it; its description = runner-settings copy.notice.unsupported.title); `assistants` when member-space `optInRow` is disabled (description = its detail). No team at all = the line `copy.noTeams` instead of the rows; a device not yours = no section. Below the section the Sandbox group (device-sandbox.json) and the members list (member-space.json) show while `shared_team_ids` is not empty; the CI runner section (runner-settings.json) shows while `runner_team_ids` is not empty, without its switch (the onboarding switch stays: on = every team the owner is in, off = none).\n\nTHE CONTROL (`deviceTeamsSelect`, `selectCases`): each row's trailing control is ONE genUI Select node: `triggerVariant` button, `name` = the row id, `label` (its accessible name) and `title` (the phone sheet's title) = the row's label, `placeholder` = copy.none, `multiple`, `value` = the row's set in option order, comma-joined, `countLabel` = `deviceTeamsNames` of the picked teams (a finished text, no `{count}` in it), `options` = the row's teams in the viewer's team order (sidebar order; `assistants`: those in `shared_team_ids`), each {label: name, value: id, image: picture url or \"\"}, `presets` = [{label: copy.all}] only past one option, `disabled` when the row is disabled. The trigger therefore reads copy.none, a team's name, copy.all, or the picked teams' names (select-picker.json `triggerCases`); `deviceTeamsLabel` (`labelCases`) is that text for a set. THE NAMES (#EXP-2998, `deviceTeamsNames`): the names in option order joined by `, ` while the whole text is at most `namesMax` characters (Unicode code points); a longer one = the first name and the number of the others, `<first> +<n>`, the first name clipped with `…` (no space before it) so that text fits `namesMax` too. Only teams the viewer sees are named or counted. CHANGE (`changeCases`): the Select's `change {value}` (a comma list or a list) = the picked ids that name an option, in option order (may be empty).\n\nWRITES: `sessions` = one `devices.setShared {deviceId, teamId, shared}` per team that changed (removals first); `ci` = ONE `ci.setRunnerTeams {deviceId, teamIds}` (the whole set; refused for an unsupported platform when not empty); `assistants` = one `devices.setAssistantTeam {deviceId, teamId, allowed}` per changed team. Rows render off the synced row (no optimistic state). CONFIRMS before the write (`confirmCases`, `deviceTeamsConfirm`, asked one after another, removal first; a cancel anywhere leaves the set as it was): `sessions` removing teams = prompts.json `unshare-device` ({team} = `deviceTeamsLabel` of the removed teams: their sessions end); `sessions` adding the device's first team while its sandbox is off = device-sandbox.json `copy.share*` ({team} = the first added team's name in option order); `assistants` adding = member-space.json `copy.optIn*`; `ci` never asks.\n\nAGENTS (MCP, `tools`): exponential_devices_write {op: share|unshare, deviceId, teamId, role: sessions|ci (default sessions)} = the same procedures with the owner's rights (a confined connection only for teams it is granted, on a device whose every team it is granted); exponential_devices {op: list} gives your own devices' `sharedTeamIds` and `runnerTeamIds` (the teams this connection may see), a teammate's device only this team's id in `sharedTeamIds`. The old `runner {enabled}` op stays for old callers: on = every team you are in, off = none. CLI: `exponential devices share <device> <team> [--ci]` / `exponential devices unshare <device> <team> [--ci]` (`--ci` = the CI set, else sessions), and `exponential devices` lists both sets.",
   "copy": {
     "section": "Teams",
     "sessions": {
@@ -15,9 +15,9 @@
     },
     "noTeams": "Join a team to share this device.",
     "none": "No teams",
-    "all": "All teams",
-    "count": "{count} teams"
+    "all": "All teams"
   },
+  "namesMax": 18,
   "testIds": {
     "section": "device-teams",
     "sessions": "device-teams-sessions",
@@ -199,7 +199,7 @@
         "placeholder": "No teams",
         "multiple": true,
         "value": "t2",
-        "countLabel": "{count} teams",
+        "countLabel": "Feedback",
         "options": [
           {
             "label": "Exponential",
@@ -239,7 +239,7 @@
         "placeholder": "No teams",
         "multiple": true,
         "value": "",
-        "countLabel": "{count} teams",
+        "countLabel": "",
         "options": [
           {
             "label": "Exponential",
@@ -283,7 +283,7 @@
         "placeholder": "No teams",
         "multiple": true,
         "value": "t1,t3",
-        "countLabel": "{count} teams",
+        "countLabel": "Exponential, Ops",
         "options": [
           {
             "label": "Exponential",
@@ -327,7 +327,7 @@
         "placeholder": "No teams",
         "multiple": true,
         "value": "",
-        "countLabel": "{count} teams",
+        "countLabel": "",
         "options": [
           {
             "label": "Ops",
@@ -402,7 +402,17 @@
           "t1"
         ]
       },
-      "expect": "2 teams"
+      "expect": "Exponential, Ops"
+    },
+    {
+      "name": "two that do not fit: the first and the rest's number",
+      "input": {
+        "teamIds": [
+          "t1",
+          "t2"
+        ]
+      },
+      "expect": "Exponential +1"
     },
     {
       "name": "all",
@@ -695,5 +705,77 @@
     "devices_list",
     "devices_share",
     "devices_unshare"
+  ],
+  "namesCases": [
+    {
+      "name": "two short names",
+      "names": [
+        "Acme",
+        "Northwind"
+      ],
+      "expect": "Acme, Northwind"
+    },
+    {
+      "name": "exactly the limit",
+      "names": [
+        "Acme",
+        "Northwind Co"
+      ],
+      "expect": "Acme, Northwind Co"
+    },
+    {
+      "name": "one over the limit",
+      "names": [
+        "Acme",
+        "Northwind Inc"
+      ],
+      "expect": "Acme +1"
+    },
+    {
+      "name": "three names that do not fit",
+      "names": [
+        "Acme",
+        "Northwind",
+        "Hooli"
+      ],
+      "expect": "Acme +2"
+    },
+    {
+      "name": "a long first name is clipped, the number stays",
+      "names": [
+        "Northwind Trading International",
+        "Acme"
+      ],
+      "expect": "Northwind Trad… +1"
+    },
+    {
+      "name": "no space before the dots",
+      "names": [
+        "Rocket Launch Services",
+        "Acme",
+        "Ops"
+      ],
+      "expect": "Rocket Launch… +2"
+    },
+    {
+      "name": "characters, not bytes",
+      "names": [
+        "🚀🚀🚀🚀🚀🚀🚀🚀",
+        "🚀🚀🚀🚀🚀🚀🚀🚀"
+      ],
+      "expect": "🚀🚀🚀🚀🚀🚀🚀🚀, 🚀🚀🚀🚀🚀🚀🚀🚀"
+    },
+    {
+      "name": "one name is not clipped here (the trigger truncates)",
+      "names": [
+        "Northwind Trading International"
+      ],
+      "expect": "Northwind Trading International"
+    },
+    {
+      "name": "none",
+      "names": [],
+      "expect": ""
+    }
   ]
 }

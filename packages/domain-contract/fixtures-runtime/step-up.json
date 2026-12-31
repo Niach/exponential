@@ -57,6 +57,19 @@
     "PASSKEY_FAILED": "Couldn't confirm it with that passkey.",
     "default": "Couldn't confirm it's you. Try again."
   },
+  "serverMessage": [
+    "TOO_MANY_TRIES",
+    "TOO_MANY_CODES"
+  ],
+  "changeEmail": {
+    "sent": "Enter the code we sent to {email}. It expires in 10 minutes.",
+    "ends": "All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again."
+  },
+  "signIn": {
+    "sent": "We sent a code to {email}.",
+    "tooManyCodes": "TOO_MANY_CODES",
+    "accountNotLinked": "An account with this email already exists but couldn't be linked to that sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin."
+  },
   "initial": {
     "sheet": "closed",
     "method": null,
@@ -475,6 +488,184 @@
           "email"
         ],
         "error": null,
+        "action": "waiting",
+        "retried": false
+      }
+    },
+    {
+      "name": "confirming the email change, proved by password, the change runs again and finishes",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "password"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "proved"
+        },
+        {
+          "on": "done"
+        }
+      ],
+      "expect": {
+        "sheet": "closed",
+        "method": "password",
+        "methods": [
+          "password"
+        ],
+        "error": null,
+        "action": "idle",
+        "retried": false
+      }
+    },
+    {
+      "name": "linking a provider, proved by code, the link runs again",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "email"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "proved"
+        }
+      ],
+      "expect": {
+        "sheet": "closed",
+        "method": "email",
+        "methods": [
+          "email"
+        ],
+        "error": null,
+        "action": "resume",
+        "retried": true
+      }
+    },
+    {
+      "name": "too many password tries read the server's message",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "password"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "rejected",
+          "code": "TOO_MANY_TRIES",
+          "message": "Too many attempts. Try again in 12 minutes."
+        }
+      ],
+      "expect": {
+        "sheet": "open",
+        "method": "password",
+        "methods": [
+          "password"
+        ],
+        "error": "Too many attempts. Try again in 12 minutes.",
+        "action": "waiting",
+        "retried": false
+      }
+    },
+    {
+      "name": "too many codes read the server's message",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "email"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "rejected",
+          "code": "TOO_MANY_CODES",
+          "message": "Too many codes. Try again in 1 minute."
+        }
+      ],
+      "expect": {
+        "sheet": "open",
+        "method": "email",
+        "methods": [
+          "email"
+        ],
+        "error": "Too many codes. Try again in 1 minute.",
+        "action": "waiting",
+        "retried": false
+      }
+    },
+    {
+      "name": "too many tries without a message read the default",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "password"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "rejected",
+          "code": "TOO_MANY_TRIES"
+        }
+      ],
+      "expect": {
+        "sheet": "open",
+        "method": "password",
+        "methods": [
+          "password"
+        ],
+        "error": "Couldn't confirm it's you. Try again.",
+        "action": "waiting",
+        "retried": false
+      }
+    },
+    {
+      "name": "a known code keeps its own sentence",
+      "events": [
+        {
+          "on": "refused",
+          "code": "SESSION_NOT_FRESH",
+          "methods": [
+            "password"
+          ]
+        },
+        {
+          "on": "submit"
+        },
+        {
+          "on": "rejected",
+          "code": "INVALID_PASSWORD",
+          "message": "Invalid password"
+        }
+      ],
+      "expect": {
+        "sheet": "open",
+        "method": "password",
+        "methods": [
+          "password"
+        ],
+        "error": "That password is not right.",
         "action": "waiting",
         "retried": false
       }

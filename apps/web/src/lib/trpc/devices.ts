@@ -119,6 +119,7 @@ import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconci
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayDisconnect, relayPostNudge } from "@/lib/steer"
 import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
+import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
 import { appStandsUnder, assertMergeSigned, followLookInTx, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
@@ -3094,7 +3095,7 @@ export const devicesRouter = router({
     }
     const { token, expiresAt } = await ctx.db.transaction(async (tx) => {
       if (!(await holdSignInInTx(tx, userId, ctx.session.session.id))) throw new TRPCError({ code: `UNAUTHORIZED` })
-      return createInstallToken(tx, userId)
+      return createInstallToken(tx, userId, await wayOfSignIn(tx, ctx.session.session.id))
     })
     logSignInEvent({ kind: `install-token-created`, userId, bySessionId: ctx.session.session?.id ?? null })
     return { token, expiresAt: expiresAt.toISOString() }

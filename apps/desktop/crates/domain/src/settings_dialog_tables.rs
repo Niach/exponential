@@ -6,6 +6,7 @@ pub struct Page {
     pub label: &'static str,
     pub icon: &'static str,
     pub description: &'static str,
+    pub scope: Option<&'static str>,
     pub visible: &'static str,
     pub platforms: Option<&'static [&'static str]>,
 }
@@ -26,34 +27,34 @@ pub struct IndexRow {
 pub const SIDEBAR_WIDTH: f32 = 256.0;
 
 pub const PAGES: &[Page] = &[
-    Page { id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", visible: "all", platforms: None },
-    Page { id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", visible: "all", platforms: None },
-    Page { id: "model-jobs", label: "Models", icon: "settings-models", description: "The model each job runs on.", visible: "all", platforms: None },
-    Page { id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", visible: "all", platforms: None },
-    Page { id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", visible: "all", platforms: None },
-    Page { id: "device", label: "General", icon: "ui-device", description: "{device}'s name, sharing and defaults.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "Run your team's pipelines on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "models", label: "Models & voice", icon: "settings-models", description: "Local models and voice on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "The coding agents {device} runs sessions with.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "tools", label: "Tools", icon: "settings-tools", description: "The tools sessions on {device} may use.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "Where {device} keeps repositories and session worktrees.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "sessions", label: "Sessions", icon: "settings-sessions", description: "How sessions start and run on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "general", label: "General", icon: "settings-general", description: "{team}'s name, avatar and Danger zone.", visible: "owner", platforms: None },
-    Page { id: "members", label: "Members", icon: "settings-members", description: "Who is in {team}, and their roles.", visible: "all", platforms: None },
-    Page { id: "issues", label: "Issues", icon: "settings-issues", description: "Estimates and pull request automation in {team}.", visible: "all", platforms: None },
-    Page { id: "labels", label: "Labels", icon: "settings-labels", description: "The labels {team}'s issues can carry.", visible: "all", platforms: None },
-    Page { id: "statuses", label: "Statuses", icon: "settings-statuses", description: "The statuses {team}'s issues move through.", visible: "all", platforms: None },
-    Page { id: "repositories", label: "Repositories", icon: "settings-repositories", description: "The repositories {team} works in.", visible: "all", platforms: None },
-    Page { id: "prompts", label: "Prompts", icon: "nav-actions", description: "Saved prompts anyone in {team} can start.", visible: "all", platforms: None },
-    Page { id: "mcp", label: "MCP", icon: "settings-mcp", description: "{team}'s MCP endpoint, servers and clients.", visible: "all", platforms: None },
-    Page { id: "skills", label: "Skills", icon: "ui-docs", description: "{team}'s skill library for agents.", visible: "all", platforms: None },
-    Page { id: "widget", label: "Widget", icon: "settings-widget", description: "The feedback widget for {team}'s sites.", visible: "owner", platforms: None },
-    Page { id: "storage", label: "Storage", icon: "settings-storage", description: "What {team} stores, against its limit.", visible: "owner", platforms: None },
-    Page { id: "import", label: "Import", icon: "settings-import", description: "Bring issues into {team}.", visible: "owner", platforms: Some(&["web", "web-mobile"]) },
-    Page { id: "all-boards", label: "All boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: None },
-    Page { id: "boards", label: "Boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: Some(&["ios", "android", "web-mobile"]) },
-    Page { id: "agents", label: "Agents", icon: "settings-agents", description: "{team}'s agents.", visible: "all", platforms: None },
-    Page { id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", visible: "all", platforms: Some(&["desktop", "ios", "android"]) },
+    Page { id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", scope: None, visible: "all", platforms: None },
+    Page { id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", scope: None, visible: "all", platforms: None },
+    Page { id: "model-jobs", label: "Models", icon: "settings-models", description: "The model each job runs on.", scope: None, visible: "all", platforms: None },
+    Page { id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", scope: None, visible: "all", platforms: None },
+    Page { id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", scope: None, visible: "all", platforms: None },
+    Page { id: "device", label: "General", icon: "ui-device", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "models", label: "Models & voice", icon: "settings-models", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "tools", label: "Tools", icon: "settings-tools", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "sessions", label: "Sessions", icon: "settings-sessions", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "general", label: "General", icon: "settings-general", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "members", label: "Members", icon: "settings-members", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "issues", label: "Issues", icon: "settings-issues", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "labels", label: "Labels", icon: "settings-labels", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "statuses", label: "Statuses", icon: "settings-statuses", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "repositories", label: "Repositories", icon: "settings-repositories", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "prompts", label: "Prompts", icon: "nav-actions", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "mcp", label: "MCP", icon: "settings-mcp", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "skills", label: "Skills", icon: "ui-docs", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "widget", label: "Widget", icon: "settings-widget", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "storage", label: "Storage", icon: "settings-storage", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "import", label: "Import", icon: "settings-import", description: "", scope: Some("team"), visible: "owner", platforms: Some(&["web", "web-mobile"]) },
+    Page { id: "all-boards", label: "All boards", icon: "settings-boards", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "boards", label: "Boards", icon: "settings-boards", description: "", scope: Some("team"), visible: "all", platforms: Some(&["ios", "android", "web-mobile"]) },
+    Page { id: "agents", label: "Agents", icon: "settings-agents", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", scope: None, visible: "all", platforms: Some(&["desktop", "ios", "android"]) },
 ];
 
 pub const GROUPS: &[Group] = &[
@@ -72,7 +73,12 @@ pub const PHONE_GROUPS: &[Group] = &[
 ];
 pub const PHONE_WEB_ONLY: &[&str] = &["issues", "statuses", "widget", "storage", "import"];
 
-pub const DEVICE_DESCRIPTION: &str = "Settings of {device}.";
+pub mod head {
+    pub const TEAM_ICON: &str = "ui-team";
+    pub const DEVICE_ICON: &str = "ui-device";
+    pub const SEPARATOR: &str = "›";
+    pub const SCOPE_MAX: usize = 12;
+}
 
 pub const ALIASES: &[(&str, &str)] = &[("boards", "all-boards"), ("voice", "assistant"), ("billing", "storage"), ("mcp-servers", "mcp"), ("this-device", "device")];
 pub const PHONE_ALIASES: &[(&str, &str)] = &[("all-boards", "boards")];

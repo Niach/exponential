@@ -35,10 +35,27 @@ afterAll(async () => {
 })
 
 const patch = (text: string) => ({ additions: 1, deletions: 1, patch: `@@ -1 +1 @@\n-old\n+${text}` })
+/** The PR's newest commit, at which its changes are read. */
+const at = (headSha: string) => ({
+  readPullRequest: async () => ({
+    number: 1,
+    state: `open` as const,
+    merged: false,
+    draft: false,
+    headSha,
+    headRef: `feature`,
+    baseRef: `main`,
+    title: ``,
+    mergedAt: null,
+    mergedBy: null,
+    author: null,
+  }),
+})
 const push = (headSha: string, a: string, b: string) =>
   setForgeForTests(() =>
     partialForgeForTests({
       kind: `github`,
+      ...at(headSha),
       files: async () =>
         [
           { path: `a.ts`, ...patch(a) },
@@ -75,6 +92,7 @@ describe.skipIf(!ready.ok)(`viewed files`, () => {
       setForgeForTests(() =>
         partialForgeForTests({
           kind: provider,
+          ...at(`c1`),
           files: async () => Array.from({ length: count }, (_, i) => ({ ...file, path: `f${i}.ts` })),
         })
       )

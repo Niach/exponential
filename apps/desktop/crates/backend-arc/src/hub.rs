@@ -378,6 +378,8 @@ pub struct Hub {
     ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
+    /// Speech gathered before an answer plays ([`TtsOut::next_head`]).
+    head: Duration,
     /// Phones whose waiting speech is of no use any more ([`Hub::take_quiet`]).
     quiet: Vec<String>,
     /// An answer's closing `state idle`: its ARC, its turn and when it goes
@@ -446,6 +448,7 @@ impl Hub {
             ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
+            head: Duration::ZERO,
             quiet: Vec::new(),
             idle_waits: None,
             voice: None,
@@ -1105,11 +1108,12 @@ impl Hub {
                     .extend(arc_voice::wav::resample(&f, *rate, arc_voice::wizard::RATE));
                 s.pcm.truncate(max);
             }
-            SpeechEvent::Spoken { turn } if *turn == SAMPLE_TURN => {
+            SpeechEvent::Spoken { turn } | SpeechEvent::Unspoken { turn, .. } if *turn == SAMPLE_TURN => {
                 let s = self.sample.take().expect("sample");
                 self.speech.end(SAMPLE_TURN);
                 let me = Asker::Phone(s.phone);
-                if s.pcm.is_empty() {
+                // Half a sample says nothing about a voice.
+                if s.pcm.is_empty() || matches!(e, SpeechEvent::Unspoken { .. }) {
                     self.voice_error(&me, "preview", &s.voice, "unavailable");
                 } else {
                     let wav = arc_voice::wav::encode(arc_voice::wizard::RATE, &s.pcm);
@@ -1713,7 +1717,7 @@ impl Hub {
                 };
                 if t.tts.is_none() {
                     match TtsOut::new(TTS_STREAM_BASE | (turn % 0x80) as u8) {
-                        Ok(tts) => t.tts = Some(tts),
+                        Ok(tts) => t.tts = Some(tts.with_head(self.head)),
                         Err(e) => return log::warn!("arc: opus encoder: {e}"),
                     }
                     log::info!("arc: turn {turn}: the voice starts");
@@ -1734,6 +1738,24 @@ impl Hub {
                 t.spoken = true;
                 if let Some(tts) = t.tts.as_mut() {
                     tts.end();
+                    self.speech.told(None);
+                }
+                self.pump_tts(now);
+            }
+            SpeechEvent::Unspoken { turn, why } => {
+                let Some(t) = self
+                    .turn
+                    .as_mut()
+                    .filter(|t| t.turn == turn && t.phase == Phase::Speaking)
+                else {
+                    return;
+                };
+                // The ARC got the whole answer as text before the first sound.
+                log::warn!("arc: turn {turn}: the answer {}: {why}", if t.tts.is_some() { "broke off" } else { "is only text" });
+                self.speech.told(Some(&why));
+                t.spoken = true;
+                if let Some(tts) = t.tts.as_mut() {
+                    tts.cut();
                 }
                 self.pump_tts(now);
             }
@@ -1820,7 +1842,7 @@ impl Hub {
             Phase::Speaking => {
                 t.spoken = true;
                 if let Some(tts) = t.tts.as_mut() {
-                    tts.end();
+                    tts.cut();
                 }
                 self.pump_tts(now);
             }
@@ -1866,7 +1888,9 @@ impl Hub {
             self.seal_to(arc, msg);
         }
         if finished {
-            if let Some((t, s)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?.stats()))) {
+            if let Some((t, tts)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?))) {
+                let s = tts.stats();
+                self.head = tts.next_head();
                 log::info!(
                     "arc: turn {turn}: spoke {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x",
                     s.audio.as_secs_f32(),

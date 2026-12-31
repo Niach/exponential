@@ -1,5 +1,12 @@
 package com.exponential.app.ui.settings
 
+import androidx.activity.compose.LocalActivity
+import com.exponential.app.domain.Appearance
+import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.picker.Picker
+import com.exponential.app.ui.components.picker.PickerItem
+import com.exponential.app.ui.components.picker.PickerMode
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.components.SettingsBand
 import com.exponential.app.ui.components.SettingsFilterRow
 import com.exponential.app.ui.components.settingsBodyArrangement
@@ -63,14 +70,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.api.AuthApi
 import com.exponential.app.data.api.SessionNotFreshException
-import com.exponential.app.data.api.StepUpRefusedException
 import com.exponential.app.domain.StepUp
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.GetPublicKeyCredentialOption
-import androidx.credentials.PublicKeyCredential
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.exponential.app.data.api.AuthWire
 import com.exponential.app.data.api.SignInMethodsDto
+import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.api.UsersApi
 import com.exponential.app.data.api.isTransportMessage
 import com.exponential.app.data.api.trpcErrorMessage
@@ -340,24 +343,39 @@ class ServerDetailViewModel @Inject constructor(
     fun startLink(accountId: String, providerId: String, open: (String) -> Unit) {
         if (linkingProvider != null) return
         val baseUrl = auth.accounts.value.firstOrNull { it.id == accountId }?.instanceUrl ?: return
-        linkingProvider = providerId
+        val name = (methods as? SignInMethodsState.Ready)?.methods?.providers
+            ?.firstOrNull { it.id == providerId }?.name ?: providerId
         viewModelScope.launch {
-            try {
-                val ticket = usersApi.mintSignInLinkTicket(accountId, providerId)
-                val challenge = auth.beginLinkAttempt(accountId, providerId)
-                open(AuthWire.linkStartUrl(baseUrl, ticket.ticket, providerId, challenge))
-            } catch (e: Exception) {
-                val name = (methods as? SignInMethodsState.Ready)?.methods?.providers
-                    ?.firstOrNull { it.id == providerId }?.name ?: providerId
-                failure = FailedAction("link", name, trpcErrorMessage(e, "")) {
-                    startLink(accountId, providerId, open)
-                }
-            } finally {
-                // The Custom Tab owns the flow now; a user who closes it without
-                // finishing must not be left with a stuck "Redirecting…" row.
-                linkingProvider = null
+            stepUp.run(accountId, onFailed = { failure = FailedAction("link", name, it) }) {
+                startLinkOnce(accountId, providerId, baseUrl, name, open)
             }
         }
+    }
+
+    /** One link attempt; `true` = the fresh-session gate refused the ticket. */
+    private suspend fun startLinkOnce(
+        accountId: String,
+        providerId: String,
+        baseUrl: String,
+        name: String,
+        open: (String) -> Unit,
+    ): Boolean {
+        linkingProvider = providerId
+        try {
+            val ticket = usersApi.mintSignInLinkTicket(accountId, providerId)
+            val challenge = auth.beginLinkAttempt(accountId, providerId)
+            open(AuthWire.linkStartUrl(baseUrl, ticket.ticket, providerId, challenge))
+        } catch (e: Exception) {
+            if (StepUp.isNotFresh((e as? TrpcException)?.code, e.message)) return true
+            failure = FailedAction("link", name, trpcErrorMessage(e, "")) {
+                startLink(accountId, providerId, open)
+            }
+        } finally {
+            // The Custom Tab owns the flow now; a user who closes it without
+            // finishing must not be left with a stuck "Redirecting…" row.
+            linkingProvider = null
+        }
+        return false
     }
 
     fun unlink(accountId: String, providerId: String, onDone: () -> Unit) =
@@ -392,7 +410,11 @@ class ServerDetailViewModel @Inject constructor(
             failure = addPasskeyFailure(IllegalStateException(""))
             return
         }
-        viewModelScope.launch { runGated(accountId, activity) { addPasskeyOnce(accountId, activity) } }
+        viewModelScope.launch {
+            stepUp.run(accountId, onFailed = { failure = FailedAction("add", "the passkey", it) }) {
+                addPasskeyOnce(accountId, activity)
+            }
+        }
     }
 
     /** One Add passkey attempt; `true` = the fresh-session gate refused it. */
@@ -425,119 +447,9 @@ class ServerDetailViewModel @Inject constructor(
         return false
     }
 
-    // ── #EXP-2143 follow-up: "Confirm it's you" (fixtures/step-up.json) ──────
-    // A SESSION_NOT_FRESH refusal opens the step-up sheet over Settings; the
-    // proof marks THIS session fresh (no sign-out, the bearer token stays) and
-    // the refused action runs again by itself.
-
-    var stepUp by mutableStateOf(StepUp.State())
-        private set
-    var stepUpEmail by mutableStateOf("")
-        private set
-    private var stepUpAccountId: String? = null
-    private var stepUpPending: (suspend () -> Boolean)? = null
-
-    private fun stepUpDispatch(event: StepUp.Event): StepUp.State {
-        stepUp = StepUp.reduce(stepUp, event)
-        return stepUp
-    }
-
-    /** Run a gated action; a refusal opens the sheet, a proof resumes it. */
-    private suspend fun runGated(accountId: String, activity: Activity, action: suspend () -> Boolean) {
-        if (!action()) {
-            stepUpDispatch(StepUp.Event.Done)
-            return
-        }
-        val account = auth.accounts.value.firstOrNull { it.id == accountId }
-        var methods = emptyList<StepUp.Method>()
-        if (!stepUp.retried && account?.token != null) {
-            authApi.stepUpMethods(account.instanceUrl, account.token).onSuccess {
-                methods = it.methods
-                stepUpEmail = it.email
-            }
-        }
-        val next = stepUpDispatch(StepUp.Event.Refused(StepUp.NOT_FRESH, methods))
-        if (next.action == StepUp.Action.Failed) {
-            stepUpPending = null
-            failure = FailedAction("add", "the passkey", next.error ?: StepUp.NOT_FRESH_COPY)
-            stepUpDispatch(StepUp.Event.Done)
-            return
-        }
-        stepUpAccountId = accountId
-        stepUpPending = { runGated(accountId, activity, action); false }
-        if (next.method == StepUp.Method.Email) stepUpSendCode()
-    }
-
-    fun stepUpSendCode() {
-        val account = auth.accounts.value.firstOrNull { it.id == stepUpAccountId } ?: return
-        val token = account.token ?: return
-        viewModelScope.launch {
-            authApi.stepUpSendCode(account.instanceUrl, token).onFailure { e ->
-                stepUpDispatch(StepUp.Event.Submit)
-                stepUpDispatch(StepUp.Event.Rejected((e as? StepUpRefusedException)?.code ?: "INTERNAL"))
-            }
-        }
-    }
-
-    fun stepUpChoose(method: StepUp.Method) {
-        val before = stepUp.method
-        val next = stepUpDispatch(StepUp.Event.Choose(method))
-        if (next.method == StepUp.Method.Email && before != StepUp.Method.Email) stepUpSendCode()
-    }
-
-    fun stepUpCancel() {
-        stepUpPending = null
-        stepUpDispatch(StepUp.Event.Cancel)
-        stepUpDispatch(StepUp.Event.Done)
-    }
-
-    /** Prove it: the passkey ceremony, the mailed code or the password. */
-    fun stepUpSubmit(secret: String, activity: Activity?) {
-        val current = stepUp
-        val method = current.method ?: return
-        if (current.sheet != StepUp.Sheet.Open) return
-        val account = auth.accounts.value.firstOrNull { it.id == stepUpAccountId } ?: return
-        val token = account.token ?: return
-        val baseUrl = account.instanceUrl
-        stepUpDispatch(StepUp.Event.Submit)
-        viewModelScope.launch {
-            val proof: Result<Unit> = when (method) {
-                StepUp.Method.Email -> authApi.stepUpVerifyCode(baseUrl, token, secret.trim())
-                StepUp.Method.Password -> authApi.stepUpPassword(baseUrl, token, secret)
-                StepUp.Method.Passkey -> stepUpPasskeyProof(baseUrl, token, activity)
-            }
-            proof.onSuccess {
-                stepUpDispatch(StepUp.Event.Proved)
-                val resume = stepUpPending
-                stepUpPending = null
-                resume?.invoke()
-            }.onFailure { e ->
-                stepUpDispatch(StepUp.Event.Rejected((e as? StepUpRefusedException)?.code ?: "INTERNAL"))
-            }
-        }
-    }
-
-    private suspend fun stepUpPasskeyProof(baseUrl: String, token: String, activity: Activity?): Result<Unit> {
-        if (activity == null) return Result.failure(StepUpRefusedException("PASSKEY_FAILED"))
-        val options = authApi.stepUpPasskeyOptions(baseUrl, token).getOrElse { return Result.failure(it) }
-        if (!com.exponential.app.ui.auth.passkeyRpIdMatchesInstance(baseUrl, options.requestJson)) {
-            return Result.failure(StepUpRefusedException("PASSKEY_FAILED"))
-        }
-        val responseJson = try {
-            val credential = CredentialManager.create(activity).getCredential(
-                activity,
-                GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options.requestJson))),
-            ).credential
-            (credential as? PublicKeyCredential)?.authenticationResponseJson
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GetCredentialCancellationException) {
-            return Result.failure(StepUpRefusedException(StepUp.CANCELLED))
-        } catch (e: Exception) {
-            null
-        } ?: return Result.failure(StepUpRefusedException("PASSKEY_FAILED"))
-        return authApi.stepUpPasskey(baseUrl, token, options.cookies, responseJson)
-    }
+    /** #EXP-2143 follow-up: "Confirm it's you" for the gated actions here:
+     *  Add passkey, both steps of the email change, linking a provider. */
+    val stepUp = StepUpController(auth, authApi, viewModelScope)
 
     /** Web parity: the password row is "removed", a provider "unlinked". */
     private fun unlinkFailure(providerId: String): Pair<String, String> {
@@ -569,6 +481,7 @@ class ServerDetailViewModel @Inject constructor(
 
     fun dismissChangeEmail() {
         changeEmail = null
+        stepUp.cancel()
     }
 
     /** Step 1: mail a code to the new address (also "Resend code"). */
@@ -584,25 +497,47 @@ class ServerDetailViewModel @Inject constructor(
         }
         val account = auth.accounts.value.firstOrNull { it.id == accountId } ?: return
         val token = account.token ?: return
-        changeEmail = state.copy(sending = true, error = null)
         viewModelScope.launch {
-            val result = authApi.requestEmailChange(account.instanceUrl, token, email)
-            val latest = changeEmail ?: return@launch
-            changeEmail = result.fold(
-                onSuccess = { latest.copy(step = ChangeEmailStep.Code, newEmail = email, sending = false, error = null) },
-                onFailure = { failed ->
-                    // A refused address stays under its field; a call that never
-                    // reached the server is a toast (FEED-79).
-                    val message = failed.message
-                    if (isTransportFailure(message)) {
-                        failure = FailedAction("send", "the code", message) { sendEmailChangeCode(accountId, email) }
-                        latest.copy(sending = false)
-                    } else {
-                        latest.copy(sending = false, error = message ?: "Couldn't send the code.")
-                    }
-                },
-            )
+            stepUp.run(accountId, onFailed = ::changeEmailRefused) {
+                sendEmailChangeCodeOnce(accountId, account.instanceUrl, token, email)
+            }
         }
+    }
+
+    /** The gate has nothing to confirm with: said under the field. */
+    private fun changeEmailRefused(message: String) {
+        changeEmail = changeEmail?.copy(sending = false, verifying = false, error = message)
+    }
+
+    /** One send; `true` = the fresh-session gate refused it. */
+    private suspend fun sendEmailChangeCodeOnce(
+        accountId: String,
+        instanceUrl: String,
+        token: String,
+        email: String,
+    ): Boolean {
+        changeEmail = (changeEmail ?: return false).copy(sending = true, error = null)
+        val result = authApi.requestEmailChange(instanceUrl, token, email)
+        val latest = changeEmail ?: return false
+        if (result.exceptionOrNull() is SessionNotFreshException) {
+            changeEmail = latest.copy(sending = false)
+            return true
+        }
+        changeEmail = result.fold(
+            onSuccess = { latest.copy(step = ChangeEmailStep.Code, newEmail = email, sending = false, error = null) },
+            onFailure = { failed ->
+                // A refused address stays under its field; a call that never
+                // reached the server is a toast (FEED-79).
+                val message = failed.message
+                if (isTransportFailure(message)) {
+                    failure = FailedAction("send", "the code", message) { sendEmailChangeCode(accountId, email) }
+                    latest.copy(sending = false)
+                } else {
+                    latest.copy(sending = false, error = message ?: "Couldn't send the code.")
+                }
+            },
+        )
+        return false
     }
 
     /** Step 2: redeem the code, then re-read the session for the new identity. */
@@ -611,25 +546,43 @@ class ServerDetailViewModel @Inject constructor(
         if (state.sending || state.verifying) return
         val account = auth.accounts.value.firstOrNull { it.id == accountId } ?: return
         val token = account.token ?: return
-        changeEmail = state.copy(verifying = true, error = null)
         viewModelScope.launch {
-            val result = authApi.changeEmail(account.instanceUrl, token, state.newEmail, code.trim())
-            if (result.isFailure) {
-                val message = result.exceptionOrNull()?.message
-                if (isTransportFailure(message)) {
-                    changeEmail = changeEmail?.copy(verifying = false)
-                    failure = FailedAction("change", "the email", message)
-                } else {
-                    changeEmail = changeEmail?.copy(verifying = false, error = message ?: "Couldn't change the email.")
-                }
-                return@launch
+            stepUp.run(accountId, onFailed = ::changeEmailRefused) {
+                confirmEmailChangeOnce(accountId, account.instanceUrl, token, state.newEmail, code.trim())
             }
-            val info = authApi.fetchSession(accountId)
-            auth.updateIdentity(accountId, info?.email ?: state.newEmail, info?.name)
-            changeEmail = null
-            methodsNotice = "Your email is now ${info?.email ?: state.newEmail}."
-            loadMethods(accountId)
         }
+    }
+
+    /** One redeem; `true` = the fresh-session gate refused it. */
+    private suspend fun confirmEmailChangeOnce(
+        accountId: String,
+        instanceUrl: String,
+        token: String,
+        newEmail: String,
+        code: String,
+    ): Boolean {
+        changeEmail = (changeEmail ?: return false).copy(verifying = true, error = null)
+        val result = authApi.changeEmail(instanceUrl, token, newEmail, code)
+        if (result.exceptionOrNull() is SessionNotFreshException) {
+            changeEmail = changeEmail?.copy(verifying = false)
+            return true
+        }
+        if (result.isFailure) {
+            val message = result.exceptionOrNull()?.message
+            if (isTransportFailure(message)) {
+                changeEmail = changeEmail?.copy(verifying = false)
+                failure = FailedAction("change", "the email", message)
+            } else {
+                changeEmail = changeEmail?.copy(verifying = false, error = message ?: "Couldn't change the email.")
+            }
+            return false
+        }
+        val info = authApi.fetchSession(accountId)
+        auth.updateIdentity(accountId, info?.email ?: newEmail, info?.name)
+        changeEmail = null
+        methodsNotice = "Your email is now ${info?.email ?: newEmail}."
+        loadMethods(accountId)
+        return false
     }
 
     /** [AuthApi]'s email-change calls answer a transport failure with these. */
@@ -851,6 +804,9 @@ fun ServerDetailBody(
                 SignInMethodsSection(accountId = accountId, viewModel = viewModel)
             }
 
+            // #EXP-2976: hidden until every client can show it (appearance.json `available`).
+            if (Appearance.AVAILABLE) AppearanceRow()
+
             // #LOGS-2: web's Account › Privacy, per device (not per account).
             val sendDiagnostics by Observability.sendDiagnostics.collectAsStateWithLifecycle()
             PrivacySection(sendDiagnostics, Observability::setSendDiagnostics)
@@ -939,8 +895,30 @@ fun ServerDetailBody(
     }
 }
 
-// One tappable action row inside a glass section: leading icon + title (iOS
-// settingsRow, same pattern as SettingsScreen).
+/** #EXP-2976: Light / Dark / System, for this phone. */
+@Composable
+internal fun AppearanceRow() {
+    val activity = LocalActivity.current ?: return
+    SettingsBand(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().glassGroup()) {
+            Picker(
+                items = Appearance.entries.map { PickerItem(value = it.value, label = it.label) },
+                mode = PickerMode.Single,
+                value = setOf(AppMode.choice.value),
+                onChange = { picked -> picked.firstOrNull()?.let { AppMode.choose(activity, Appearance.parse(it)) } },
+                title = Appearance.LABEL,
+            ) { open ->
+                PickerValueRow(
+                    label = Appearance.LABEL,
+                    value = AppMode.choice.label,
+                    onClick = open,
+                    modifier = Modifier.testTag(Appearance.ROW_TAG),
+                )
+            }
+        }
+    }
+}
+
 /** #LOGS-2: Account › Privacy, the device's "Send diagnostics" toggle. */
 @Composable
 internal fun PrivacySection(sendDiagnostics: Boolean, onSendDiagnosticsChange: (Boolean) -> Unit) {
@@ -957,6 +935,8 @@ internal fun PrivacySection(sendDiagnostics: Boolean, onSendDiagnosticsChange: (
     }
 }
 
+// One tappable action row inside a glass section: leading icon + title (iOS
+// settingsRow, same pattern as SettingsScreen).
 @Composable
 private fun ActionRow(
     icon: ImageVector,

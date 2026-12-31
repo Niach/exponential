@@ -412,7 +412,38 @@ Amendments 12 (#ARC-21), the live settings sync:
 - Like every LOCAL message after amendments 11, these need an established
   session.
 
-`local::Local`. Vectors: `messages.json` `local`, and `local_lenient`: valid
+<a id="apps-on-the-arc"></a>
+Amendments 32 (#AOS-5), apps that run on the ARC without a computer. The
+phone brings each one as a file (genUI, the ARC's small part of it); the ARC
+keeps up to 8:
+
+- Phone → ARC `apps {}`: which ones do you have? ARC → phone `apps.list {apps:
+  [{id: text, v: uint, h: bstr 8}], free: uint, max: uint}`: `h` = the first 8
+  bytes of the file's SHA-256, `free` = how many more apps fit, `max` = the
+  largest file in bytes (16384). No answer after two tries of 5 s = the ARC
+  needs an update first. The phone sends only what is missing or older.
+- Phone → ARC `app.begin {m: bstr, sig: bstr 64}`: an order the user signed.
+  `m` = CBOR `{1: the ARC's ed25519_pk (bstr 32), 2: 1 install | 2 remove, 3:
+  id (text, 1–32 of a-z 0-9 -), 4: version (uint 32), 5: size, 6: SHA-256
+  (bstr 32)}`, a removal only 1–3. `sig` = the user key's ed25519 over
+  `"arc/app/v1" ‖ m`, over the bytes as sent. The key is the pinned user's;
+  `trust` never counts here.
+- ARC → phone `app.next {off: uint}`: send the file from `off`. Phone → ARC
+  `app.part {off: uint, b: bstr}`: 1–960 B, exactly from `off`; anything else is
+  answered with the current `off` and not kept. While somebody talks or an
+  update runs, the ARC holds `app.next` back; without an answer the phone sends
+  its last message again after 10 s.
+- ARC → phone `app.done {ok: bool, why?: text}`: `sig` (not signed by this
+  ARC's user, or for another ARC) | `old` (a higher version is there) | `size` |
+  `full` | `hash` | `bad` (not an app, one that can't be shown, or it couldn't
+  be stored). The version before stays until the new one is stored whole; a
+  removal of an app that isn't there is `ok`.
+- A new `app.begin`, another picked agent and the session's end drop an
+  unfinished one. "Start fresh" removes every app. The phone never forwards
+  these messages to or from an endpoint. The files are stored in plain and are
+  no place for anything private.
+
+`app::{install, remove, signed_bytes}`, `local::Local`. Vectors: `messages.json` `local`, and `local_lenient`: valid
 messages with values a decoder ignores (`fields` = what is left).
 
 ## Input on painted surfaces
@@ -501,6 +532,7 @@ too, and the phone enforces their direction:
 | 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
 | 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
 | 5 LOCAL `battery` | dropped | forwarded, and the app gets it too (amendments 33: the computer shows how full the ARC is) |
+| 5 LOCAL `apps`, `apps.list`, `app.*` | dropped | dropped (amendments 32: only the phone puts apps on an ARC) |
 | any other LOCAL | dropped | dropped |
 
 `relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:

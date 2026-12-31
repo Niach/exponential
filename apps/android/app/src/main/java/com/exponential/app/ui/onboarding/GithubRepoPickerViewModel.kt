@@ -6,6 +6,7 @@ import com.exponential.app.data.api.isTransportError
 import com.exponential.app.ui.components.FailedAction
 import com.exponential.app.data.api.GithubPickerRepo
 import com.exponential.app.data.api.GithubReposResult
+import com.exponential.app.data.api.AuthApi
 import com.exponential.app.data.api.IntegrationsApi
 import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.api.trpcErrorMessage
@@ -13,6 +14,8 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.GithubConnectStarter
 import com.exponential.app.data.push.DeepLinkBus
 import com.exponential.app.domain.GithubCopy
+import com.exponential.app.ui.settings.StepUpController
+import com.exponential.app.domain.StepUp
 import com.exponential.app.domain.isRepoFullName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -38,6 +41,7 @@ class GithubRepoPickerViewModel @Inject constructor(
     private val deepLinkBus: DeepLinkBus,
     private val auth: AuthRepository,
     private val connectStarter: GithubConnectStarter,
+    authApi: AuthApi,
 ) : ViewModel() {
 
     private val _result = MutableStateFlow<GithubReposResult?>(null)
@@ -137,27 +141,39 @@ class GithubRepoPickerViewModel @Inject constructor(
      * fallback — handing the URL to [open] (a Custom Tab).
      */
     fun connectGithub(open: (String) -> Unit) {
-        val account = lastAccountId ?: return
+        val accountId = lastAccountId ?: return
         if (_connecting.value) return
-        _connecting.value = true
         viewModelScope.launch {
-            try {
-                val hop = connectStarter.start(account, _result.value?.connectUrl)
-                if (hop == null) {
-                    _failure.value = FailedAction("connect", "GitHub", GithubCopy.LINK_FAILED) { connectGithub(open) }
-                } else {
-                    open(hop.url)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _failure.value = FailedAction("connect", "GitHub", trpcErrorMessage(e, GithubCopy.LINK_FAILED)) {
-                    connectGithub(open)
-                }
-            } finally {
-                _connecting.value = false
+            stepUp.run(accountId, onFailed = { _failure.value = FailedAction("connect", "GitHub", it) }) {
+                connectGithubOnce(accountId, open)
             }
         }
+    }
+
+    /** "Confirm it's you" when the link ticket needs a recent sign-in. */
+    val stepUp = StepUpController(auth, authApi, viewModelScope)
+
+    /** One connect hop; `true` = the fresh-session gate refused the ticket. */
+    private suspend fun connectGithubOnce(accountId: String, open: (String) -> Unit): Boolean {
+        _connecting.value = true
+        try {
+            val hop = connectStarter.start(accountId, _result.value?.connectUrl)
+            if (hop == null) {
+                _failure.value = FailedAction("connect", "GitHub", GithubCopy.LINK_FAILED) { connectGithub(open) }
+            } else {
+                open(hop.url)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (StepUp.isNotFresh((e as? TrpcException)?.code, e.message)) return true
+            _failure.value = FailedAction("connect", "GitHub", trpcErrorMessage(e, GithubCopy.LINK_FAILED)) {
+                connectGithub(open)
+            }
+        } finally {
+            _connecting.value = false
+        }
+        return false
     }
 
     /**

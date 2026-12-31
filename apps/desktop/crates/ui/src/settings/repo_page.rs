@@ -198,6 +198,8 @@ pub struct RepoPage {
     started: bool,
     /// The data the current tree was built from, and its parts.
     built: Option<Value>,
+    /// #EXP-2976: the look `built` is drawn in.
+    built_light: bool,
     built_from: Option<DataParts>,
     /// #EXP-2652: the rows' part of the data and the Runs tab's tree, with
     /// what they were derived from: a render with the same inputs (a frame
@@ -391,6 +393,7 @@ impl RepoPage {
             fetched: Fetched::default(),
             started: false,
             built: None,
+            built_light: theme::is_light(),
             built_from: None,
             derived_prs: RefCell::default(),
             derived_ci: RefCell::default(),
@@ -1692,6 +1695,10 @@ impl Render for RepoPage {
         let code_tabs_hidden = !parts.head["codeTree"].is_null() && parts.head["codeTabs"].as_bool() == Some(false);
         // #PERF-27: the rows by identity, never copied for a render that
         // changed nothing.
+        if self.built_light != theme::is_light() {
+            self.built_light = theme::is_light();
+            (self.built, self.built_from) = (None, None);
+        }
         if !self.built_from.as_ref().is_some_and(|built| built.same(&parts)) {
             #[cfg(test)]
             self.count(4);

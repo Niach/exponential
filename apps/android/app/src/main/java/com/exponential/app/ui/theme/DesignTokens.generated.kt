@@ -11,58 +11,67 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 object DesignTokens {
-    // Forced-dark surface palette, derived from the web OKLCH theme.
+    // The surface palette of the mode the app draws in, derived from the web OKLCH theme.
     object Palette {
-        val Background: Color = Color(0xFF0A0A0A)
+        val Background: Color get() = if (AppMode.light) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
+        val Foreground: Color get() = if (AppMode.light) Color(0xFF0A0A0A) else Color(0xFFFAFAFA)
+        val Card: Color get() = if (AppMode.light) Color(0xFFFFFFFF) else Color(0xFF171717)
+        val CardForeground: Color get() = if (AppMode.light) Color(0xFF0A0A0A) else Color(0xFFFAFAFA)
+        val Popover: Color get() = if (AppMode.light) Color(0xFFFFFFFF) else Color(0xFF171717)
+        val PopoverForeground: Color get() = if (AppMode.light) Color(0xFF0A0A0A) else Color(0xFFFAFAFA)
+        val Primary: Color get() = if (AppMode.light) Color(0xFF171717) else Color(0xFFE5E5E5)
+        val PrimaryForeground: Color get() = if (AppMode.light) Color(0xFFFAFAFA) else Color(0xFF171717)
+        val Secondary: Color get() = if (AppMode.light) Color(0xFFF0F0F0) else Color(0xFF262626)
+        val SecondaryForeground: Color get() = if (AppMode.light) Color(0xFF171717) else Color(0xFFFAFAFA)
+        val Muted: Color get() = if (AppMode.light) Color(0xFFF5F5F5) else Color(0xFF262626)
+        val MutedForeground: Color get() = if (AppMode.light) Color(0xFF636363) else Color(0xFFA1A1A1)
+        val Accent: Color get() = if (AppMode.light) Color(0xFFEBEBEB) else Color(0xFF262626)
+        val AccentForeground: Color get() = if (AppMode.light) Color(0xFF171717) else Color(0xFFFAFAFA)
+        val Destructive: Color get() = if (AppMode.light) Color(0xFFCB0314) else Color(0xFFFF6467)
+        val Border: Color get() = if (AppMode.light) Color(0xFFE1E1E1) else Color(0x1AFFFFFF)
+        val Input: Color get() = if (AppMode.light) Color(0xFFD4D4D4) else Color(0x26FFFFFF)
+        val Ring: Color get() = if (AppMode.light) Color(0xFF71717A) else Color(0xFFA1A1AA)
+        val Sidebar: Color get() = if (AppMode.light) Color(0xFFFAFAFA) else Color(0xFF171717)
+        val SidebarForeground: Color get() = if (AppMode.light) Color(0xFF0A0A0A) else Color(0xFFFAFAFA)
+        val SidebarAccent: Color get() = if (AppMode.light) Color(0xFFEBEBEB) else Color(0xFF262626)
+        val SidebarBorder: Color get() = if (AppMode.light) Color(0xFFE1E1E1) else Color(0x1AFFFFFF)
+    }
+
+    // The home screen widgets' inks: the dark values, whatever the app's mode.
+    object WidgetInk {
         val Foreground: Color = Color(0xFFFAFAFA)
-        val Card: Color = Color(0xFF171717)
-        val CardForeground: Color = Color(0xFFFAFAFA)
-        val Popover: Color = Color(0xFF171717)
-        val PopoverForeground: Color = Color(0xFFFAFAFA)
-        val Primary: Color = Color(0xFFE5E5E5)
-        val PrimaryForeground: Color = Color(0xFF171717)
-        val Secondary: Color = Color(0xFF262626)
-        val SecondaryForeground: Color = Color(0xFFFAFAFA)
-        val Muted: Color = Color(0xFF262626)
         val MutedForeground: Color = Color(0xFFA1A1A1)
-        val Accent: Color = Color(0xFF262626)
-        val AccentForeground: Color = Color(0xFFFAFAFA)
-        val Destructive: Color = Color(0xFFFF6467)
-        val Border: Color = Color(0x1AFFFFFF)
-        val Input: Color = Color(0x26FFFFFF)
-        val Ring: Color = Color(0xFFA1A1AA)
-        val Sidebar: Color = Color(0xFF171717)
-        val SidebarForeground: Color = Color(0xFFFAFAFA)
-        val SidebarAccent: Color = Color(0xFF262626)
-        val SidebarBorder: Color = Color(0x1AFFFFFF)
+        val PrimaryForeground: Color = Color(0xFF171717)
+        val SecondaryForeground: Color = Color(0xFFFAFAFA)
+        val Yellow: Color = Color(0xFFFACC15)
     }
 
     // Fixed brand accents (status / priority / due-date).
     object Semantic {
-        val Neutral: Color = Color(0xFFA1A1AA)
-        val Yellow: Color = Color(0xFFFACC15)
-        val Green: Color = Color(0xFF22C55E)
-        val Red: Color = Color(0xFFEF4444)
-        val Orange: Color = Color(0xFFF97316)
-        val Blue: Color = Color(0xFF3B82F6)
-        val CodeText: Color = Color(0xFF8AB4F8)
-        val CodeFill: Color = Color(0x1F8AB4F8)
-        val CodeStroke: Color = Color(0x338AB4F8)
-        val Live: Color = Color(0xFF34D399)
+        val Neutral: Color get() = if (AppMode.light) Color(0xFF71717A) else Color(0xFFA1A1AA)
+        val Yellow: Color get() = if (AppMode.light) Color(0xFFA16207) else Color(0xFFFACC15)
+        val Green: Color get() = if (AppMode.light) Color(0xFF15803D) else Color(0xFF22C55E)
+        val Red: Color get() = if (AppMode.light) Color(0xFFDC2626) else Color(0xFFEF4444)
+        val Orange: Color get() = if (AppMode.light) Color(0xFFC2410C) else Color(0xFFF97316)
+        val Blue: Color get() = if (AppMode.light) Color(0xFF2563EB) else Color(0xFF3B82F6)
+        val CodeText: Color get() = if (AppMode.light) Color(0xFF1D4ED8) else Color(0xFF8AB4F8)
+        val CodeFill: Color get() = if (AppMode.light) Color(0x141D4ED8) else Color(0x1F8AB4F8)
+        val CodeStroke: Color get() = if (AppMode.light) Color(0x2E1D4ED8) else Color(0x338AB4F8)
+        val Live: Color get() = if (AppMode.light) Color(0xFF047857) else Color(0xFF34D399)
     }
 
     // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(userId) % Hues.size,
     // see ui/components/Avatars.kt. Order is the contract; never reorder.
     object Avatar {
-        val Red: Color = Color(0xFFF87171)
-        val Orange: Color = Color(0xFFFB923C)
-        val Yellow: Color = Color(0xFFFACC15)
-        val Green: Color = Color(0xFF4ADE80)
-        val Teal: Color = Color(0xFF2DD4BF)
-        val Blue: Color = Color(0xFF60A5FA)
-        val Violet: Color = Color(0xFFA78BFA)
-        val Pink: Color = Color(0xFFF472B6)
-        val Hues: List<Color> = listOf(Red, Orange, Yellow, Green, Teal, Blue, Violet, Pink)
+        val Red: Color get() = if (AppMode.light) Color(0xFFB91C1C) else Color(0xFFF87171)
+        val Orange: Color get() = if (AppMode.light) Color(0xFF9A3412) else Color(0xFFFB923C)
+        val Yellow: Color get() = if (AppMode.light) Color(0xFF854D0E) else Color(0xFFFACC15)
+        val Green: Color get() = if (AppMode.light) Color(0xFF166534) else Color(0xFF4ADE80)
+        val Teal: Color get() = if (AppMode.light) Color(0xFF115E59) else Color(0xFF2DD4BF)
+        val Blue: Color get() = if (AppMode.light) Color(0xFF1D4ED8) else Color(0xFF60A5FA)
+        val Violet: Color get() = if (AppMode.light) Color(0xFF6D28D9) else Color(0xFFA78BFA)
+        val Pink: Color get() = if (AppMode.light) Color(0xFF9D174D) else Color(0xFFF472B6)
+        val Hues: List<Color> get() = listOf(Red, Orange, Yellow, Green, Teal, Blue, Violet, Pink)
     }
 
     // #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
@@ -78,32 +87,32 @@ object DesignTokens {
     // Glass surfaces (EXP-269) — read through the ui/theme/Glass.kt GlassTokens
     // aliases; the styleguide Components group renders the same values (EXP-698).
     object Glass {
-        val BackgroundTop: Color = Color(0xFF050507)
-        val BackgroundBottom: Color = Color(0xFF111114)
-        val FillSection: Color = Color(0x0AFFFFFF)
-        val FillRow: Color = Color(0x0FFFFFFF)
-        val FillCard: Color = Color(0x0FFFFFFF)
-        val FillPanel: Color = Color(0x0AFFFFFF)
-        val FillActive: Color = Color(0x1CFFFFFF)
-        val StrokeRow: Color = Color(0x0FFFFFFF)
-        val StrokeSection: Color = Color(0x14FFFFFF)
-        val StrokeCard: Color = Color(0x1AFFFFFF)
-        val StrokeStrong: Color = Color(0x1FFFFFFF)
-        val StrokeActive: Color = Color(0x29FFFFFF)
-        val FillOwn: Color = Color(0xFF132034)
+        val BackgroundTop: Color get() = if (AppMode.light) Color(0xFFFAFAFA) else Color(0xFF050507)
+        val BackgroundBottom: Color get() = if (AppMode.light) Color(0xFFF4F4F5) else Color(0xFF111114)
+        val FillSection: Color get() = if (AppMode.light) Color(0x08000000) else Color(0x0AFFFFFF)
+        val FillRow: Color get() = if (AppMode.light) Color(0x0A000000) else Color(0x0FFFFFFF)
+        val FillCard: Color get() = if (AppMode.light) Color(0xFFFFFFFF) else Color(0x0FFFFFFF)
+        val FillPanel: Color get() = if (AppMode.light) Color(0xFFFFFFFF) else Color(0x0AFFFFFF)
+        val FillActive: Color get() = if (AppMode.light) Color(0x14000000) else Color(0x1CFFFFFF)
+        val StrokeRow: Color get() = if (AppMode.light) Color(0x14000000) else Color(0x0FFFFFFF)
+        val StrokeSection: Color get() = if (AppMode.light) Color(0x1A000000) else Color(0x14FFFFFF)
+        val StrokeCard: Color get() = if (AppMode.light) Color(0x1F000000) else Color(0x1AFFFFFF)
+        val StrokeStrong: Color get() = if (AppMode.light) Color(0x2E000000) else Color(0x1FFFFFFF)
+        val StrokeActive: Color get() = if (AppMode.light) Color(0x73000000) else Color(0x29FFFFFF)
+        val FillOwn: Color get() = if (AppMode.light) Color(0xFFE7F0FE) else Color(0xFF132034)
     }
 
     // The unified-diff palette (EXP-895) — one look on all four clients:
     // Add/DelFg are the line foregrounds, Add/DelBg the row wash, Hunk* the
     // `@@` separator band, GutterFg the line-number column.
     object Diff {
-        val AddFg: Color = Color(0xFF34D399)
-        val AddBg: Color = Color(0x1A10B981)
-        val DelFg: Color = Color(0xFFFB7185)
-        val DelBg: Color = Color(0x1AF43F5E)
-        val HunkFg: Color = Color(0xFFA1A1A1)
-        val HunkBg: Color = Color(0x0AFFFFFF)
-        val GutterFg: Color = Color(0x80A1A1A1)
+        val AddFg: Color get() = if (AppMode.light) Color(0xFF047857) else Color(0xFF34D399)
+        val AddBg: Color get() = if (AppMode.light) Color(0x2410B981) else Color(0x1A10B981)
+        val DelFg: Color get() = if (AppMode.light) Color(0xFFBE123C) else Color(0xFFFB7185)
+        val DelBg: Color get() = if (AppMode.light) Color(0x1AF43F5E) else Color(0x1AF43F5E)
+        val HunkFg: Color get() = if (AppMode.light) Color(0xFF636363) else Color(0xFFA1A1A1)
+        val HunkBg: Color get() = if (AppMode.light) Color(0x0A000000) else Color(0x0AFFFFFF)
+        val GutterFg: Color get() = if (AppMode.light) Color(0xD9636363) else Color(0x80A1A1A1)
     }
 
     // Corner radii (px ≡ dp), matching the web rounded-* scale.

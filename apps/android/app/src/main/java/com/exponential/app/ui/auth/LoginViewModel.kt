@@ -13,7 +13,9 @@ import com.exponential.app.data.api.AuthConfig
 import com.exponential.app.data.api.AuthConfigApi
 import com.exponential.app.data.api.SignInResult
 import com.exponential.app.data.api.trpcErrorMessage
+import com.exponential.app.data.api.SendCodeRefusedException
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.domain.StepUp
 import com.exponential.app.domain.EmailCodeSignUpCopy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
@@ -60,7 +62,7 @@ private fun String?.normalizedHost(): String? =
  *
  * [Hidden] is the provider-buttons-only screen; [Email] reveals the address
  * form (a code request, or the password form when the instance has no mail);
- * [CodeSent] is the 6-digit code form; [Name] (EXP-1026) asks a new account's
+ * [CodeSent] is the code form; [Name] (EXP-1026) asks a new account's
  * name before the SAME code is resubmitted.
  */
 enum class LoginEmailStep {
@@ -205,11 +207,18 @@ class LoginViewModel @Inject constructor(
                     )
                 },
                 onFailure = { err ->
-                    _state.value = _state.value.copy(
+                    val refused = _state.value.copy(
                         loading = false,
                         busy = LoginBusy.None,
-                        error = trpcErrorMessage(err, "Couldn't send the code"),
+                        error = err.message?.takeIf { it.isNotBlank() } ?: "Couldn't send the code",
                     )
+                    // The latest code still works: on to the field for it.
+                    _state.value =
+                        if ((err as? SendCodeRefusedException)?.code == StepUp.SignIn.TOO_MANY_CODES) {
+                            refused.copy(emailStep = LoginEmailStep.CodeSent, codeEmail = email)
+                        } else {
+                            refused
+                        }
                 },
             )
         }

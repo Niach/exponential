@@ -34,8 +34,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.FeedbackStates
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassRow
 import com.exponential.app.ui.theme.pressScale
@@ -74,7 +76,7 @@ fun GlassSubmitButton(
     // EXP-1243 (D17): the primary button presses to 0.97.
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val content = if (outline) Color.White else DesignTokens.Palette.PrimaryForeground
+    val content = if (outline) Ink else DesignTokens.Palette.PrimaryForeground
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(size.spacing, Alignment.CenterHorizontally),
@@ -157,7 +159,8 @@ object DestructiveButtonTokens {
     val Glyph = 12.dp
     val Radius = DesignTokens.Radius.Md
     /** `dark:bg-destructive/60`. */
-    const val FillAlpha = 0.6f
+    /** Light: the solid red, or white on it does not read. */
+    val FillAlpha: Float get() = if (AppMode.light) 1f else 0.6f
 }
 
 /**
@@ -287,12 +290,12 @@ fun GlassOAuthButton(
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
+        CompositionLocalProvider(LocalContentColor provides Ink) {
             icon()
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = Color.White,
+                color = Ink,
             )
         }
     }

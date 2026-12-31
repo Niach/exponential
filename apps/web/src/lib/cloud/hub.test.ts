@@ -32,7 +32,11 @@ function memoryStore(hosts: Record<string, { id: string; publicKey: string; stat
     audits: [] as AuditEvent[][],
     stale: [] as StaleVm[],
     rows: [] as Row[],
+    /** `connected_to` of each host. */
+    marks: {} as Record<string, string | null>,
   }
+  /** Awaited in the middle of a store write (tests hold it there). */
+  const hold: { hello?: () => Promise<void>; disconnect?: () => Promise<void> } = {}
   const body = (r: Row): HostCommandBody =>
     r.type === `create`
       ? { type: `create`, vmId: r.deviceId, tier: `s`, imageVersion: `v1`, deviceName: `Cloud S`, installToken: `expi_x`, diskKey: `00` }
@@ -42,16 +46,20 @@ function memoryStore(hosts: Record<string, { id: string; publicKey: string; stat
       const h = hosts[name]
       return h ? { id: h.id, publicKey: h.publicKey, status: h.status ?? `active` } : null
     },
-    async hello(hostId) {
+    async hello(hostId, _frame, _now, processId) {
       log.hellos.push(hostId)
+      log.marks[hostId] = processId
+      await hold.hello?.()
       return log.stale.splice(0)
     },
     async disconnect(hostId, processId) {
       log.disconnects.push(hostId)
       for (const r of log.rows) if (r.hostId === hostId && r.claimedBy === processId) r.handled = true
+      await hold.disconnect?.()
+      if (log.marks[hostId] === processId) log.marks[hostId] = null
     },
     async seen() {},
-    async meters(_hostId, reports) {
+    async meters(_hostId, _processId, reports) {
       log.meters.push(reports)
       return []
     },
@@ -87,7 +95,7 @@ function memoryStore(hosts: Record<string, { id: string; publicKey: string; stat
     },
   }
   const open = () => log.rows.filter((r) => !r.handled)
-  return { store, log, open }
+  return { store, log, open, hold }
 }
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -97,11 +105,11 @@ afterEach(async () => {
 
 async function setup(opts: { status?: string; signer?: null } = {}) {
   const host = new FakeHost(`hel-1`)
-  const { store, log, open } = memoryStore({ "hel-1": { id: `h1`, publicKey: host.publicKeyHex, status: opts.status } })
+  const { store, log, open, hold } = memoryStore({ "hel-1": { id: `h1`, publicKey: host.publicKeyHex, status: opts.status } })
   const hub = new CloudHostHub(store, { log: () => {}, signer: opts.signer === null ? null : TEST_SIGNER, tickMs: 0 })
   const server = await serveHub(hub)
   cleanups.push(() => host.close(), () => server.close(), () => hub.stop())
-  return { host, hub, log, open, url: server.url }
+  return { host, hub, log, open, hold, url: server.url }
 }
 
 describe(`the envelope`, () => {
@@ -301,5 +309,81 @@ describe(`commands and reports`, () => {
     await host.connect(url)
     await until(() => firstClosed)
     expect(hub.connected(`h1`)).toBe(true)
+  })
+})
+
+describe(`a quick reconnect to the same process`, () => {
+  /** A gate the store waits at the first time it gets there. */
+  function gate() {
+    let open = () => {}
+    const passed = new Promise<void>((r) => (open = r))
+    const g = { reached: false, open: () => open(), wait: async () => {} }
+    g.wait = async () => {
+      if (g.reached) return
+      g.reached = true
+      await passed
+    }
+    cleanups.push(() => g.open())
+    return g
+  }
+  const pause = () => new Promise((r) => setTimeout(r, 100))
+
+  it(`the old connection's goodbye never clears the new one's mark`, async () => {
+    const { host, hub, log, hold, url } = await setup()
+    await host.connect(url)
+    await until(() => hub.connected(`h1`))
+    const g = gate()
+    hold.disconnect = g.wait
+    host.close()
+    await until(() => g.reached)
+    await host.connect(url)
+    await pause()
+    g.open()
+    await until(() => hub.connected(`h1`))
+    await pause()
+    expect(log.marks.h1).toBe(hub.processId)
+  })
+
+  it(`nor does a hello whose socket closed while it was written`, async () => {
+    const { host, hub, log, open, hold, url } = await setup()
+    const g = gate()
+    hold.hello = g.wait
+    await host.connect(url)
+    await until(() => g.reached)
+    host.close()
+    await until(() => host.closedWith !== null)
+    host.autoAnswer = false
+    await host.connect(url)
+    await pause()
+    await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `suspend` }])
+    g.open()
+    await until(() => hub.connected(`h1`))
+    await host.next(`suspend`)
+    await pause()
+    expect(log.marks.h1).toBe(hub.processId)
+    // The new connection's command is still its own.
+    expect(open()).toHaveLength(1)
+  })
+
+  it(`of two hellos at once the later one stays, the earlier socket is closed`, async () => {
+    const { host, hub, hold, log, url } = await setup()
+    const g = gate()
+    hold.hello = g.wait
+    await host.connect(url)
+    const first = host.ws!
+    let code = 0
+    first.on(`close`, (c) => (code = c))
+    await until(() => g.reached)
+    await host.connect(url)
+    await pause()
+    g.open()
+    await until(() => code !== 0)
+    expect(code).toBe(4000)
+    await until(() => hub.connected(`h1`))
+    expect(log.marks.h1).toBe(hub.processId)
+    await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `suspend` }])
+    // Signed over the later connection's nonce, so the host takes it.
+    expect(await host.next(`suspend`)).toMatchObject({ vmId: `vm1` })
+    expect(host.refused).toEqual([])
   })
 })

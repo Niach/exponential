@@ -49,7 +49,7 @@ describe(`createInstallToken`, () => {
       }),
     }
     const now = new Date(`2026-09-29T10:00:00Z`)
-    const minted = await createInstallToken(database as never, `user-1`, now)
+    const minted = await createInstallToken(database as never, `user-1`, null, now)
 
     expect(calls).toEqual([`delete`, `insert`])
     const { sql, params } = new PgDialect().sqlToQuery(deleteWhere as never)
@@ -106,7 +106,7 @@ function redeem(body: unknown, deps: Partial<RedeemDeps> = {}, cloudDeviceId: st
     claim: async (token) => {
       if (token !== valid || claimed.has(token as string)) return null
       claimed.add(token as string)
-      return { userId: `user-1`, cloudDeviceId }
+      return { userId: `user-1`, cloudDeviceId, signedInWith: null }
     },
     createSession: async (userId) => ({ token: `session-for-${userId}`, id: `sid-${userId}` }),
     bindCloud: async () => {

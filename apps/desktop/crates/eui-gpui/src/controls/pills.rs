@@ -279,9 +279,12 @@ pub enum BadgeTone {
     Primary,
 }
 
-/// #FEED-232: the attention tone's fill (yellow-400) and ink.
+/// #FEED-232: the attention tone's fill (yellow-400) and ink, dark and light
+/// (nav-badges.json `tones`).
 pub const BADGE_ATTENTION_FILL: u32 = 0xfacc15;
 pub const BADGE_ATTENTION_INK: u32 = 0x000000;
+pub const BADGE_ATTENTION_FILL_LIGHT: u32 = 0xa16207;
+pub const BADGE_ATTENTION_INK_LIGHT: u32 = 0xffffff;
 
 /// Past this a [`count_badge`] reads `99+` (web `Badge max`).
 pub const COUNT_BADGE_MAX: usize = eui_core::count_badge::COUNT_BADGE_MAX as usize;
@@ -303,6 +306,7 @@ pub fn count_badge(count: usize, tone: BadgeTone, cx: &App) -> Option<Div> {
     let theme = cx.theme();
     let (fill, ink) = match tone {
         BadgeTone::Muted => (theme.muted, theme.muted_foreground),
+        BadgeTone::Attention if eui_core::theme::host_mode() == eui_core::theme::Mode::Light => (gpui::rgb(BADGE_ATTENTION_FILL_LIGHT).into(), gpui::rgb(BADGE_ATTENTION_INK_LIGHT).into()),
         BadgeTone::Attention => (gpui::rgb(BADGE_ATTENTION_FILL).into(), gpui::rgb(BADGE_ATTENTION_INK).into()),
         BadgeTone::Primary => (theme.primary, theme.primary_foreground),
     };

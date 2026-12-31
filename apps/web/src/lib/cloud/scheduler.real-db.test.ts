@@ -27,7 +27,7 @@ import {
   teamMembers,
   teams,
 } from "@/db/schema"
-import { probeRealDb } from "@/test/real-db"
+import { filesOneAtATime, probeRealDb } from "@/test/real-db"
 import { FakeHost, serveHub, TEST_SIGNER, until } from "@/test/cloud-fake-host"
 
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
@@ -46,6 +46,7 @@ const ready = await probeRealDb(`
   SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cloud_devices' AND column_name = 'disk_key_ciphertext') AS ok
 `)
 if (!ready.ok) console.info(`[cloud scheduler.real-db] skipped: ${ready.reason}`)
+if (ready.ok) filesOneAtATime(`cloud-hosts`)
 
 const { CloudHostHub } = await import(`@/lib/cloud/hub`)
 const { reconcileCloud, sqlHubStore } = await import(`@/lib/cloud/scheduler`)
@@ -463,6 +464,86 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     expect(host.received.filter((c) => c.type === `reset`)).toEqual([])
   })
 
+  it(`a host that reconnects while its old connection is still closing stays connected`, async () => {
+    // The old connection's last write (`connected_to` cleared) is held back.
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let clearing = false
+    let cleared = false
+    const slow = new Proxy(db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop) as unknown
+        if (prop !== `update`) return typeof value === `function` ? value.bind(target) : value
+        return (table: typeof cloudHosts) => ({
+          set: (values: Partial<typeof cloudHosts.$inferInsert>) => {
+            const query = target.update(table).set(values)
+            if ((table as unknown) !== cloudHosts || values.connectedTo !== null) return query
+            return {
+              where: async (cond: ReturnType<typeof eq>) => {
+                clearing = true
+                await gate
+                await query.where(cond)
+                cleared = true
+              },
+            }
+          },
+        })
+      },
+    })
+    const hub = new CloudHostHub(sqlHubStore(slow), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close(), () => release())
+    await host.connect(server.url)
+    await until(() => hub.connected(h))
+
+    host.close()
+    await until(() => clearing)
+    await host.connect(server.url)
+    // Time for the new hello to overtake the old write, if it could.
+    await new Promise((r) => setTimeout(r, 200))
+    release()
+    await until(() => cleared && hub.connected(h))
+    expect((await db.select().from(cloudHosts).where(eq(cloudHosts.id, h)))[0]!.connectedTo).toBe(hub.processId)
+  })
+
+  it(`a mark cleared by another process's late goodbye comes back with the next meters`, async () => {
+    const store = sqlHubStore()
+    const hub = new CloudHostHub(store, { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+    const mark = async () => (await db.select().from(cloudHosts).where(eq(cloudHosts.id, h)))[0]!.connectedTo
+    await host.connect(server.url)
+    await until(() => hub.connected(h))
+
+    // The other process writes a hello whose socket is already gone.
+    const hello = {
+      type: `hello` as const,
+      hostId: host.name,
+      protocol: 2,
+      version: `0.1.0`,
+      publicKey: host.publicKeyHex,
+      nonce: `0`.repeat(64),
+      capacity: { vcpu: 16, ramMb: 65536, diskGb: 1000 },
+      vms: [],
+    }
+    await store.hello(h, hello, new Date(), `elsewhere`)
+    // Held by another process: meters here do not take it.
+    host.meters()
+    host.send({ type: `audit`, events: [] })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(await mark()).toBe(`elsewhere`)
+    await store.disconnect(h, `elsewhere`, new Date())
+    expect(await mark()).toBeNull()
+    host.meters()
+    await until(async () => (await mark()) === hub.processId)
+  })
+
   it(`a reset that ran, its answer lost, is not sent again once the new guest signed in`, async () => {
     const version = await image()
     const owner = await user()
@@ -503,7 +584,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
       // It ran on the host all the same, and the new guest signs in.
       host.vms.set(id, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: cmd.diskKey, backups: 0 })
       const signIn = async () => {
-        expect(await claimInstallToken(db, cmd.installToken)).toEqual({ userId: owner, cloudDeviceId: id })
+        expect(await claimInstallToken(db, cmd.installToken)).toEqual({ userId: owner, cloudDeviceId: id, signedInWith: null })
         await cloudDeviceRegistered(db, id, guest)
       }
       const request = (await eventsOf(id)).find((e) => e.name === `reset`)!

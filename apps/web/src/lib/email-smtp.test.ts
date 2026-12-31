@@ -49,6 +49,9 @@ vi.mock(`nodemailer`, async (importOriginal) => {
   }
 })
 
+// A mail server that doesn't answer never holds a request for long.
+const TIMEOUTS = { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 }
+
 const SMTP_ENV = [
   `AWS_SES_REGION`,
   `SMTP_HOST`,
@@ -104,7 +107,7 @@ describe(`sendEmail over SMTP (real nodemailer, stream transport)`, () => {
 
     // Default port 587 = STARTTLS, no auth without SMTP_USER.
     expect(captured.configs).toEqual([
-      { host: `mail.example.com`, port: 587, secure: false, auth: undefined },
+      { host: `mail.example.com`, port: 587, secure: false, auth: undefined, ...TIMEOUTS },
     ])
     expect(result.delivered).toBe(true)
     expect(result.provider).toBe(`smtp`)
@@ -155,6 +158,7 @@ describe(`sendEmail over SMTP (real nodemailer, stream transport)`, () => {
         port: 465,
         secure: true,
         auth: { user: `mailer`, pass: `s3cret` },
+        ...TIMEOUTS,
       },
     ])
     const { head } = splitMessage(captured.raw[0]!)
@@ -174,7 +178,7 @@ describe(`sendEmail over SMTP (real nodemailer, stream transport)`, () => {
     await email.sendEmail(mail)
 
     expect(captured.configs).toEqual([
-      { host: `smtp.example.org`, port: 465, secure: false, auth: undefined },
+      { host: `smtp.example.org`, port: 465, secure: false, auth: undefined, ...TIMEOUTS },
     ])
     expect(captured.raw).toHaveLength(2)
   })

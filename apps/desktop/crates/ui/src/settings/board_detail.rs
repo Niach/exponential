@@ -145,7 +145,7 @@ impl BoardDetailPane {
             binding
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("settings-board", document(&Ink::of(cx), &Chrome::of(cx)), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-board", super::doc::live(|cx| document(&Ink::of(cx), &Chrome::of(cx))), &binding, plugin, true, window, cx);
         Self {
             nav,
             shared,

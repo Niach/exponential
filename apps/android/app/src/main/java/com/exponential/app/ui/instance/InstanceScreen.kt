@@ -42,6 +42,7 @@ import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.components.GlassTextField
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 @Composable
@@ -188,7 +189,7 @@ fun InstanceScreen(
                     Text(
                         "Use a self-hosted instance",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                        color = Ink.copy(alpha = TextEmphasis.Tertiary),
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -206,7 +207,7 @@ fun InstanceScreen(
                     Text(
                         "Server URL",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                        color = Ink.copy(alpha = TextEmphasis.Tertiary),
                     )
                     GlassTextField(
                         value = input,
@@ -231,7 +232,7 @@ fun InstanceScreen(
                 Text(
                     "Cancel",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    color = Ink.copy(alpha = TextEmphasis.Secondary),
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()

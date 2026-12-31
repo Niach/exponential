@@ -14,9 +14,9 @@
     },
     "noTeams": "Join a team to share this device.",
     "none": "No teams",
-    "all": "All teams",
-    "count": "{count} teams"
+    "all": "All teams"
   },
+  "namesMax": 18,
   "testIds": {
     "section": "device-teams",
     "sessions": "device-teams-sessions",

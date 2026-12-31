@@ -8,6 +8,7 @@ object SettingsDialogTables {
         val label: String,
         val icon: String,
         val description: String,
+        val scope: String?,
         val visible: String,
         val platforms: List<String>?,
     )
@@ -25,34 +26,34 @@ object SettingsDialogTables {
     const val SIDEBAR_WIDTH = 256
 
     val PAGES: List<Page> = listOf(
-        Page("account", "Account", "settings-account", "Your name, email, sign-in methods and timezone.", "all", null),
-        Page("assistant", "Assistant", "settings-agents", "Your Assistant: where it runs, its model and its voice.", "all", null),
-        Page("model-jobs", "Models", "settings-models", "The model each job runs on.", "all", null),
-        Page("notifications", "Notifications", "settings-notifications", "What reaches you, and how often.", "all", null),
-        Page("security", "Security", "settings-api", "API keys that act as you.", "all", null),
-        Page("device", "General", "ui-device", "{device}'s name, sharing and defaults.", "all", listOf("desktop")),
-        Page("ci-runner", "CI runner", "nav-ci", "Run your team's pipelines on {device}.", "all", listOf("desktop")),
-        Page("models", "Models & voice", "settings-models", "Local models and voice on {device}.", "all", listOf("desktop")),
-        Page("coding-clis", "Coding CLIs", "settings-agents", "The coding agents {device} runs sessions with.", "all", listOf("desktop")),
-        Page("tools", "Tools", "settings-tools", "The tools sessions on {device} may use.", "all", listOf("desktop")),
-        Page("worktrees", "Worktrees", "settings-local-repos", "Where {device} keeps repositories and session worktrees.", "all", listOf("desktop")),
-        Page("sessions", "Sessions", "settings-sessions", "How sessions start and run on {device}.", "all", listOf("desktop")),
-        Page("general", "General", "settings-general", "{team}'s name, avatar and Danger zone.", "owner", null),
-        Page("members", "Members", "settings-members", "Who is in {team}, and their roles.", "all", null),
-        Page("issues", "Issues", "settings-issues", "Estimates and pull request automation in {team}.", "all", null),
-        Page("labels", "Labels", "settings-labels", "The labels {team}'s issues can carry.", "all", null),
-        Page("statuses", "Statuses", "settings-statuses", "The statuses {team}'s issues move through.", "all", null),
-        Page("repositories", "Repositories", "settings-repositories", "The repositories {team} works in.", "all", null),
-        Page("prompts", "Prompts", "nav-actions", "Saved prompts anyone in {team} can start.", "all", null),
-        Page("mcp", "MCP", "settings-mcp", "{team}'s MCP endpoint, servers and clients.", "all", null),
-        Page("skills", "Skills", "ui-docs", "{team}'s skill library for agents.", "all", null),
-        Page("widget", "Widget", "settings-widget", "The feedback widget for {team}'s sites.", "owner", null),
-        Page("storage", "Storage", "settings-storage", "What {team} stores, against its limit.", "owner", null),
-        Page("import", "Import", "settings-import", "Bring issues into {team}.", "owner", listOf("web", "web-mobile")),
-        Page("all-boards", "All boards", "settings-boards", "{team}'s boards, archived boards and trash.", "all", null),
-        Page("boards", "Boards", "settings-boards", "{team}'s boards, archived boards and trash.", "all", listOf("ios", "android", "web-mobile")),
-        Page("agents", "Agents", "settings-agents", "{team}'s agents.", "all", null),
-        Page("about", "About", "settings-about", "Version, licences and links.", "all", listOf("desktop", "ios", "android")),
+        Page("account", "Account", "settings-account", "Your name, email, sign-in methods and timezone.", null, "all", null),
+        Page("assistant", "Assistant", "settings-agents", "Your Assistant: where it runs, its model and its voice.", null, "all", null),
+        Page("model-jobs", "Models", "settings-models", "The model each job runs on.", null, "all", null),
+        Page("notifications", "Notifications", "settings-notifications", "What reaches you, and how often.", null, "all", null),
+        Page("security", "Security", "settings-api", "API keys that act as you.", null, "all", null),
+        Page("device", "General", "ui-device", "", "device", "all", listOf("desktop")),
+        Page("ci-runner", "CI runner", "nav-ci", "", "device", "all", listOf("desktop")),
+        Page("models", "Models & voice", "settings-models", "", "device", "all", listOf("desktop")),
+        Page("coding-clis", "Coding CLIs", "settings-agents", "", "device", "all", listOf("desktop")),
+        Page("tools", "Tools", "settings-tools", "", "device", "all", listOf("desktop")),
+        Page("worktrees", "Worktrees", "settings-local-repos", "", "device", "all", listOf("desktop")),
+        Page("sessions", "Sessions", "settings-sessions", "", "device", "all", listOf("desktop")),
+        Page("general", "General", "settings-general", "", "team", "owner", null),
+        Page("members", "Members", "settings-members", "", "team", "all", null),
+        Page("issues", "Issues", "settings-issues", "", "team", "all", null),
+        Page("labels", "Labels", "settings-labels", "", "team", "all", null),
+        Page("statuses", "Statuses", "settings-statuses", "", "team", "all", null),
+        Page("repositories", "Repositories", "settings-repositories", "", "team", "all", null),
+        Page("prompts", "Prompts", "nav-actions", "", "team", "all", null),
+        Page("mcp", "MCP", "settings-mcp", "", "team", "all", null),
+        Page("skills", "Skills", "ui-docs", "", "team", "all", null),
+        Page("widget", "Widget", "settings-widget", "", "team", "owner", null),
+        Page("storage", "Storage", "settings-storage", "", "team", "owner", null),
+        Page("import", "Import", "settings-import", "", "team", "owner", listOf("web", "web-mobile")),
+        Page("all-boards", "All boards", "settings-boards", "", "team", "all", null),
+        Page("boards", "Boards", "settings-boards", "", "team", "all", listOf("ios", "android", "web-mobile")),
+        Page("agents", "Agents", "settings-agents", "", "team", "all", null),
+        Page("about", "About", "settings-about", "Version, licences and links.", null, "all", listOf("desktop", "ios", "android")),
     )
 
     val GROUPS: List<Group> = listOf(
@@ -72,7 +73,12 @@ object SettingsDialogTables {
     )
     val PHONE_WEB_ONLY: List<String> = listOf("issues", "statuses", "widget", "storage", "import")
 
-    const val DEVICE_DESCRIPTION = "Settings of {device}."
+    object HeadSpec {
+        const val TEAM_ICON = "ui-team"
+        const val DEVICE_ICON = "ui-device"
+        const val SEPARATOR = "›"
+        const val SCOPE_MAX = 12
+    }
 
     val ALIASES: Map<String, String> = mapOf("boards" to "all-boards", "voice" to "assistant", "billing" to "storage", "mcp-servers" to "mcp", "this-device" to "device")
     val PHONE_ALIASES: Map<String, String> = mapOf("all-boards" to "boards")

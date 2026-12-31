@@ -439,8 +439,11 @@ export function sqlHubStore(database: Db = db): HubStore {
     async seen(hostId, now) {
       await database.update(cloudHosts).set({ lastSeenAt: now }).where(eq(cloudHosts.id, hostId))
     },
-    async meters(hostId, reports, now) {
-      await database.update(cloudHosts).set({ lastSeenAt: now }).where(eq(cloudHosts.id, hostId))
+    async meters(hostId, processId, reports, now) {
+      await database
+        .update(cloudHosts)
+        .set({ lastSeenAt: now, connectedTo: sql`coalesce(${cloudHosts.connectedTo}, ${processId})` })
+        .where(eq(cloudHosts.id, hostId))
       for (const r of reports) {
         if (!UUID.test(r.vmId)) continue
         const seconds = Math.floor(r.runningSeconds)

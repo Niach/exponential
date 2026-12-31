@@ -70,7 +70,7 @@ export async function xvfbMissing(
 }
 
 /** The caller's variables the app keeps. Everything else is the person's. */
-const KEPT_ENV = [`PATH`, `LANG`, `TMPDIR`, `TZ`, `EXP_UPDATE_API`, `RUST_LOG`, `RUST_BACKTRACE`]
+const KEPT_ENV = [`PATH`, `LANG`, `TMPDIR`, `TZ`, `EXP_UPDATE_API`, `EXP_DEV_APPEARANCE`, `RUST_LOG`, `RUST_BACKTRACE`]
 
 /** The app's whole base environment on `display`, its dirs under `rig`. */
 export function xvfbAppEnv(
