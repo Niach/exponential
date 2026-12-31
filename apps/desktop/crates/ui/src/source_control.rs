@@ -1653,7 +1653,7 @@ fn squash_links(
 /// neutral (EXP-594: the indigo brand accent is retired; trunk reads as the
 /// calm gray lane, the colored lanes mark diverging branches).
 fn lane_color(ix: usize) -> Hsla {
-    const PALETTE: [theme::Srgb8; 6] = [
+    const PALETTE: [theme::Token; 6] = [
         theme::tokens::NEUTRAL,
         theme::tokens::GREEN,
         theme::tokens::ORANGE,

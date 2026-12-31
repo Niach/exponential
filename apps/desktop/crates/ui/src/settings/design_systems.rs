@@ -511,11 +511,9 @@ impl DesignSystemsPane {
             subscriptions.push(cx.observe(&apps, |_, _, cx| cx.notify()));
         }
         let binding = binding_for(&["open", "importOpen", "importEdit", "importSubmit"], window, cx, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
-        let ink = Ink::of(cx);
-        let skeleton = hex(cx.theme().muted_foreground.opacity(0.18));
         let plugin: Rc<dyn HostPlugin> = Rc::new(super::doc::ide_plugin());
         // The import sheet is a Dialog: its layer hangs from the window.
-        let view = mount_with("settings-design-systems", list_document(&ink, &hex(cx.theme().list_hover), &skeleton), &binding, plugin, true, window, cx);
+        let view = mount_with("settings-design-systems", super::doc::live(|cx| list_document(&Ink::of(cx), &hex(cx.theme().list_hover), &hex(cx.theme().muted_foreground.opacity(0.18)))), &binding, plugin, true, window, cx);
         Self { nav, team: String::new(), import: ImportSheet::default(), creating: false, binding, view, scroll: ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
@@ -857,7 +855,7 @@ impl DesignSystemPage {
         let binding = binding_for(&["version", "mode"], window, cx, |pane: &mut Self, name, _, payload, _, cx| pane.action(name, payload, cx));
         let specimen = Specimen::new("page_");
         let plugin: Rc<dyn HostPlugin> = SpecimenPlugin::new(specimen.clone());
-        let view = mount_with("settings-design-system", page_document(&Ink::of(cx), &hex(cx.theme().muted_foreground.opacity(0.18))), &binding, plugin, false, window, cx);
+        let view = mount_with("settings-design-system", super::doc::live(|cx| page_document(&Ink::of(cx), &hex(cx.theme().muted_foreground.opacity(0.18)))), &binding, plugin, false, window, cx);
         Self { system_id, team_id, version: None, mode: spec::default_mode(), published: HashMap::new(), specimen, binding, view, scroll: ScrollHandle::new(), _subscriptions: subscriptions }
     }
 

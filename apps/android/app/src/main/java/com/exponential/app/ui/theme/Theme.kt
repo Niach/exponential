@@ -1,28 +1,35 @@
 package com.exponential.app.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.exponential.ui.primitives.LocalPrimitiveTokens
+import com.exponential.app.ui.markdown.LocalInlineCodeStyle
+import com.exponential.app.ui.markdown.MdStyle
 
-// Dark-only, by design — matches iOS and web. Maps the full Material 3 role set
+// Both modes in one mapping (#EXP-2976: dark is the default). Maps the full Material 3 role set
 // onto the shared palette (DesignTokens.Palette, generated from the web OKLCH
 // theme in packages/design-tokens) so every M3 surface lands on the right tone
 // without per-component overrides. The few roles with no web equivalent — the
 // intermediate surface-container tiers, the opaque outline, and the error
 // container tints — stay as literals (Material-3-specific interpolations) and
 // are commented as such.
-private val ZincDarkColors = darkColorScheme(
+private fun appColors(light: Boolean): ColorScheme = (if (light) lightColorScheme() else darkColorScheme()).copy(
     primary = DesignTokens.Palette.Primary,
     onPrimary = DesignTokens.Palette.PrimaryForeground,
     primaryContainer = DesignTokens.Palette.Secondary,
@@ -34,7 +41,7 @@ private val ZincDarkColors = darkColorScheme(
     secondaryContainer = DesignTokens.Palette.Secondary,
     onSecondaryContainer = DesignTokens.Palette.Foreground,
 
-    tertiary = Color(0xFFD4D4D8), // zinc-300; no web role — kept as a literal
+    tertiary = if (light) Color(0xFF52525B) else Color(0xFFD4D4D8), // zinc-300; no web role — kept as a literal
     onTertiary = DesignTokens.Palette.Background,
     tertiaryContainer = DesignTokens.Palette.Secondary,
     onTertiaryContainer = DesignTokens.Palette.Foreground,
@@ -44,7 +51,7 @@ private val ZincDarkColors = darkColorScheme(
 
     surface = DesignTokens.Palette.Background,
     onSurface = DesignTokens.Palette.Foreground,
-    surfaceVariant = DesignTokens.Palette.Card,
+    surfaceVariant = if (light) DesignTokens.Palette.Muted else DesignTokens.Palette.Card,
     onSurfaceVariant = DesignTokens.Palette.MutedForeground,
     surfaceTint = DesignTokens.Palette.Foreground,
     inverseSurface = DesignTokens.Palette.Foreground,
@@ -54,18 +61,18 @@ private val ZincDarkColors = darkColorScheme(
     // BottomSheet, Dialog, FilterChip selected, etc. The endpoints come from the
     // shared palette; the two intermediate tiers are interpolations (no web role).
     surfaceContainerLowest = DesignTokens.Palette.Background,
-    surfaceContainerLow = Color(0xFF0F0F11),
+    surfaceContainerLow = if (light) Color(0xFFFAFAFA) else Color(0xFF0F0F11),
     surfaceContainer = DesignTokens.Palette.Card,
-    surfaceContainerHigh = Color(0xFF1F1F22),
+    surfaceContainerHigh = if (light) Color(0xFFF4F4F5) else Color(0xFF1F1F22),
     surfaceContainerHighest = DesignTokens.Palette.Secondary,
 
-    outline = Color(0xFF3F3F46), // zinc-700; web border is white/10%, too faint for M3 outlines
+    outline = if (light) Color(0xFFA1A1AA) else Color(0xFF3F3F46), // zinc-700; web border is white/10%, too faint for M3 outlines
     outlineVariant = DesignTokens.Palette.Secondary,
 
     error = DesignTokens.Palette.Destructive,
-    onError = DesignTokens.Palette.Foreground,
-    errorContainer = Color(0xFF7F1D1D), // red-900; no web role
-    onErrorContainer = Color(0xFFFECDD3), // rose-200; no web role
+    onError = if (light) Color.White else DesignTokens.Palette.Foreground,
+    errorContainer = if (light) Color(0xFFFEE2E2) else Color(0xFF7F1D1D), // red-900; no web role
+    onErrorContainer = if (light) Color(0xFF991B1B) else Color(0xFFFECDD3), // rose-200; no web role
 
     scrim = Color(0xFF000000),
 )
@@ -109,16 +116,23 @@ private val ExpoShapes = Shapes(
 
 @Composable
 fun ExponentialTheme(content: @Composable () -> Unit) {
+    // #EXP-2976: `System` follows the system's look while the app is open.
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration) { AppMode.follow(configuration) }
+    val light = AppMode.light
+    val colors = remember(light) { appColors(light) }
+    val primitives = remember(light) { AppPrimitiveTokens }
     // EXP-523: one read of the OS animation scale for the whole tree. Provided
     // HERE and not in MainActivity so previews, instrumentation tests and any
     // future entry point cannot forget it — they all go through the theme.
     // VAPP-89: the SDK primitives' tokens ride the same root ([AppPrimitiveTokens]).
     CompositionLocalProvider(
         LocalReduceMotion provides rememberReduceMotion(),
-        LocalPrimitiveTokens provides AppPrimitiveTokens,
+        LocalPrimitiveTokens provides primitives,
+        LocalInlineCodeStyle provides MdStyle.Default,
     ) {
         MaterialTheme(
-            colorScheme = ZincDarkColors,
+            colorScheme = colors,
             typography = ExpoTypography,
             shapes = ExpoShapes,
             content = content,

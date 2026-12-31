@@ -136,8 +136,10 @@ impl SkillsPane {
             route(&mut binding, &["open", "new", "menu"], pane, handle, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
             binding
         });
-        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
-        let view = mount("settings-skills", list_document(&Ink::of(cx), &list_hover, &skeleton_fill), &binding, window, cx);
+        let view = mount("settings-skills", super::doc::live(|cx| {
+            let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+            list_document(&Ink::of(cx), &list_hover, &skeleton_fill)
+        }), &binding, window, cx);
         Self {
             nav,
             #[cfg(test)]
@@ -358,19 +360,21 @@ impl SkillPage {
             route(&mut binding, &["edit", "submit", "toggle", "save", "delete", "retry"], pane, handle, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
             binding
         });
-        let theme = cx.theme();
-        let chrome = PageChrome {
-            danger: hex(theme.danger),
-            primary: hex(theme.button_primary),
-            primary_fg: hex(theme.button_primary_foreground),
-            primary_hover: hex(theme.button_primary_hover),
-            danger_bg: hex(theme.button_danger),
-            danger_fg: hex(theme.button_danger_foreground),
-            danger_hover: hex(theme.button_danger_hover),
-            radius: f32::from(theme.radius),
-            skeleton: hex(theme.muted_foreground.opacity(0.18)),
-        };
-        let view = mount("settings-skill", page_document(&Ink::of(cx), &chrome), &binding, window, cx);
+        let view = mount("settings-skill", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = PageChrome {
+                danger: hex(theme.danger),
+                primary: hex(theme.button_primary),
+                primary_fg: hex(theme.button_primary_foreground),
+                primary_hover: hex(theme.button_primary_hover),
+                danger_bg: hex(theme.button_danger),
+                danger_fg: hex(theme.button_danger_foreground),
+                danger_hover: hex(theme.button_danger_hover),
+                radius: f32::from(theme.radius),
+                skeleton: hex(theme.muted_foreground.opacity(0.18)),
+            };
+            page_document(&Ink::of(cx), &chrome)
+        }), &binding, window, cx);
         let mut this = Self {
             team_id,
             header: if creating { spec::NEW_BUTTON.to_string() } else { seed_name.clone() },

@@ -12,11 +12,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
@@ -36,7 +36,7 @@ fun SidebarFolderGlyph(size: Dp = 18.dp, modifier: Modifier = Modifier) {
         ExpIcons.uiFolder,
         contentDescription = null,
         modifier = modifier.size(size),
-        tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+        tint = Ink.copy(alpha = TextEmphasis.Secondary),
     )
 }
 
@@ -60,14 +60,14 @@ fun SidebarFolderTrailing(
             Text(
                 count.toString(),
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                color = Ink.copy(alpha = TextEmphasis.Tertiary),
             )
         }
         Icon(
             ExpIcons.uiChevronRight,
             contentDescription = if (open) "Collapse" else "Expand",
             modifier = Modifier.size(16.dp).rotate(turn),
-            tint = Color.White.copy(alpha = TextEmphasis.Tertiary),
+            tint = Ink.copy(alpha = TextEmphasis.Tertiary),
         )
     }
 }

@@ -317,19 +317,21 @@ impl LocalReposPane {
             }
             binding
         });
-        let theme = cx.theme();
-        let chrome = Chrome {
-            foreground: hex(theme.foreground),
-            muted: hex(theme.muted_foreground),
-            danger: hex(theme.danger),
-            warning: hex(theme.warning),
-            ghost_hover: hex(theme.secondary_hover),
-            skeleton: hex(theme.muted_foreground.opacity(0.18)),
-            skeleton_value: hex(theme.skeleton),
-            radius_md: eui_gpui::chrome::Chrome::global(cx).radius_md,
-        };
         let plugin: std::rc::Rc<dyn HostPlugin> = std::rc::Rc::new(PanePlugin { inner: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("settings-local-repos", document(&Ink::of(cx), &chrome), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-local-repos", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = Chrome {
+                foreground: hex(theme.foreground),
+                muted: hex(theme.muted_foreground),
+                danger: hex(theme.danger),
+                warning: hex(theme.warning),
+                ghost_hover: hex(theme.secondary_hover),
+                skeleton: hex(theme.muted_foreground.opacity(0.18)),
+                skeleton_value: hex(theme.skeleton),
+                radius_md: eui_gpui::chrome::Chrome::global(cx).radius_md,
+            };
+            document(&Ink::of(cx), &chrome)
+        }), &binding, plugin, true, window, cx);
         Self {
             binding,
             view,

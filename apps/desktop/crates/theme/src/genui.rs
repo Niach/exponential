@@ -3,8 +3,8 @@
 //! The desktop paints two layers: genUI surfaces (eui-gpui, which resolves
 //! `eui_core::themes::default_theme()` itself) and the gpui-component chrome
 //! around them. This module hands the chrome the SAME resolved `exponential`
-//! theme (dark), so a colour, radius or type rung means one value in both:
-//! [`crate::exponential_dark`] and [`crate::apply_exponential_dark`] read
+//! theme (in [`crate::mode`]), so a colour, radius or type rung means one value in both:
+//! [`crate::exponential`] and the installed gpui-component theme read
 //! their genUI-named fields from here instead of a local copy. The theme is
 //! embedded already resolved (eui-core's generated `themes.rs`) and parsed
 //! once per process.
@@ -12,7 +12,7 @@
 use std::sync::{Arc, LazyLock};
 
 use eui_core::theme::{Mode, ResolvedTheme};
-use gpui::{Hsla, Rgba};
+use gpui::Hsla;
 
 use crate::Srgb8;
 
@@ -34,16 +34,16 @@ pub fn parse_hex(hex: &str) -> Option<Srgb8> {
     }
 }
 
-/// A dark-mode `$color.<name>` as bytes. Panics on a name the theme lacks:
-/// the names used are fixed, and `tests::every_name_resolves` pins them.
-pub fn srgb(name: &str) -> Srgb8 {
-    let value = theme().modes.get(Mode::Dark).color.get(name).unwrap_or_else(|| panic!("genUI theme has no $color.{name}"));
+/// `$color.<name>` in `mode` as bytes. Panics on a name the theme lacks: the
+/// names used are fixed, and the tests here pin them.
+pub fn srgb_in(mode: Mode, name: &str) -> Srgb8 {
+    let value = theme().modes.get(mode).color.get(name).unwrap_or_else(|| panic!("genUI theme has no $color.{name}"));
     parse_hex(value).unwrap_or_else(|| panic!("genUI $color.{name} = {value:?} is not hex"))
 }
 
-/// A dark-mode `$color.<name>` as gpui [`Hsla`].
+/// `$color.<name>` in the app's current mode as gpui [`Hsla`].
 pub fn color(name: &str) -> Hsla {
-    Hsla::from(Rgba::from(srgb(name)))
+    srgb_in(crate::mode(), name).to_hsla()
 }
 
 /// A numeric token (`$radius.md`, `$spacing.sm`, `$type.size.sm`, …).
@@ -124,11 +124,11 @@ mod tests {
             ("primaryForeground", t::PRIMARY_FOREGROUND),
             ("mutedForeground", t::MUTED_FOREGROUND),
             ("destructive", t::DESTRUCTIVE),
-            ("border", t::BORDER),
+            ("border", t::glass::STROKE_CARD),
             ("input", t::INPUT),
             ("ring", t::RING),
             ("card", t::glass::FILL_CARD),
-            ("secondary", t::glass::FILL_CARD),
+            ("secondary", t::glass::FILL_ROW),
             ("muted", t::glass::FILL_SECTION),
             ("accent", t::glass::FILL_ACTIVE),
             ("borderStrong", t::glass::STROKE_STRONG),
@@ -138,7 +138,8 @@ mod tests {
             ("warning", t::YELLOW),
             ("info", t::BLUE),
         ] {
-            assert_eq!(srgb(name), token, "$color.{name}");
+            assert_eq!(srgb_in(Mode::Dark, name), token.dark, "dark $color.{name}");
+            assert_eq!(srgb_in(Mode::Light, name), token.light, "light $color.{name}");
         }
     }
 }

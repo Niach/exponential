@@ -100,7 +100,7 @@ impl ChangeEmailDialogView {
         cx: &mut gpui::Context<Self>,
     ) -> Self {
         let mut this = Self::build(current_email, section, Some(window.window_handle()), None, cx);
-        this.view = Some(super::doc::mount_with(SURFACE_ID, Self::document(cx), &this.binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| Self::document(cx)), &this.binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx));
         this
     }
 

@@ -975,6 +975,8 @@ pub struct VoicePrefsPane {
     binding: Entity<Binding<Voice>>,
     /// What the mounted tree was built over.
     options: Options,
+    /// #EXP-2976: the look `root` is written in.
+    light: bool,
     _subscriptions: Vec<Subscription>,
     /// The bench's presses (node ids), each two painted frames after the last.
     #[cfg(test)]
@@ -1063,6 +1065,7 @@ impl VoicePrefsPane {
             root,
             binding,
             options,
+            light: theme::is_light(),
             _subscriptions: subscriptions,
             #[cfg(test)]
             shot_presses: Default::default(),
@@ -1235,7 +1238,8 @@ impl VoicePrefsPane {
         // The menus and the wake placeholder are the tree's: a new device,
         // agent or app rebuilds it.
         let now = options(self.binding.read(cx).state(), cx);
-        if now != self.options {
+        if now != self.options || self.light != theme::is_light() {
+            self.light = theme::is_light();
             self.root = document(&Inks::of(cx), &now);
             if let Some(view) = self.view.clone() {
                 let tree: eui_core::NestedNode = serde_json::from_value(self.root.clone()).expect("the voice document parses");

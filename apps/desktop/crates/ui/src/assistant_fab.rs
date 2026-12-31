@@ -143,7 +143,7 @@ pub(crate) fn card_ground(top: f32, bottom: f32) -> gpui::Background {
 fn widget_shadow() -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(px(0.), px(0.), theme::tokens::glass::STROKE_CARD.to_hsla()).blur_radius(px(0.)).spread_radius(px(1.)),
-        BoxShadow::new(px(0.), px(12.), gpui::hsla(0., 0., 0., 0.45)).blur_radius(px(16.)).spread_radius(px(-12.)),
+        BoxShadow::new(px(0.), px(12.), gpui::black().opacity(if theme::is_light() { 0.18 } else { 0.45 })).blur_radius(px(16.)).spread_radius(px(-12.)),
     ]
 }
 

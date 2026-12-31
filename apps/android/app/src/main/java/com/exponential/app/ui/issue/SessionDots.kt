@@ -22,15 +22,15 @@ import com.exponential.app.ui.theme.DesignTokens
 // top-bar dot. EXP-1647: they outlived the issue page's PR card (web draws no
 // PR row on the issue page, EXP-1293), so they live here on their own.
 
-internal val LiveGreen = DesignTokens.Semantic.Live
+internal val LiveGreen get() = DesignTokens.Semantic.Live
 
 // EXP-194/EXP-214: the parked states render a STATIC dot + label instead of
 // the running pulse, colored like the issue-status palette (StatusColors):
 // review green, done blue; the desktop-reported "needs input" picker wait is
 // amber.
-internal val ReviewGreen = DesignTokens.Semantic.Green
-internal val DoneBlue = DesignTokens.Semantic.Blue
-internal val NeedsInputAmber = DesignTokens.Semantic.Yellow
+internal val ReviewGreen get() = DesignTokens.Semantic.Green
+internal val DoneBlue get() = DesignTokens.Semantic.Blue
+internal val NeedsInputAmber get() = DesignTokens.Semantic.Yellow
 
 // Pulsing live-session dot; internal so the Agents tab and the bottom bar's
 // start circle reuse the exact "Coding now" pulse (same package).

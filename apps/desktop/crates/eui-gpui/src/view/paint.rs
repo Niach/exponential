@@ -379,10 +379,11 @@ impl SurfaceView {
         // A dimmed (disabled) Button / Toggle fades as ONE layer on the web:
         // its label never shows its own fill through it. On an opaque
         // backdrop the dim is flattened (`group_dim`); elsewhere it stays the
-        // element opacity.
+        // element opacity. At 0 it paints nothing: flattened, a hidden ✕ showed
+        // in the backdrop's colour on the tab drawn between them.
         let mut ink_override = None;
         if leaf && !native && style.gradient.is_none() && matches!(n.component.as_str(), "Button" | "Toggle") {
-            if let (Some(o), Some(under)) = (style.opacity.filter(|o| *o < 1.0), self.backdrop_of(n)) {
+            if let (Some(o), Some(under)) = (style.opacity.filter(|o| *o > 0.0 && *o < 1.0), self.backdrop_of(n)) {
                 let (flat, ink) = group_dim(style.clone(), self.inks.get(i).copied().unwrap_or(gpui::white()), Some(under), o);
                 style = flat;
                 ink_override = Some(ink);

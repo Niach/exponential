@@ -51,8 +51,9 @@ import com.exponential.app.ui.components.GenUiTab
 import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.tabDensity
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.Ink
 import kotlin.math.abs
 
 // #EXP-2974 (new-composer.json): WHERE A NEW MESSAGE GOES STAYS IN SIGHT. The
@@ -311,7 +312,7 @@ private fun PlaceTab(
                 .padding(horizontal = 10.dp),
         ) {
             glyph?.let { ExpIcons.byConcept(it) ?: ExpIcons.byName(it) }?.let { icon ->
-                val tint = remember(color, ink) { color?.let { runCatching { parseColor(it) }.getOrNull() } ?: ink }
+                val tint = remember(color, ink) { color?.let { runCatching { inkColor(it) }.getOrNull() } ?: ink }
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
             }
             CompositionLocalProvider(LocalDensity provides tabDensity()) {
@@ -344,5 +345,5 @@ private val PLACE_TEXT = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Med
 private val PLACE_GAP = 2.dp
 private val PLACE_TAP = 44.dp
 
-/** `$color.ghostHover` (dark). */
-private val PLACE_FILL = Color(0x0EFFFFFF)
+/** `$color.ghostHover`. */
+private val PLACE_FILL: Color get() = Ink.copy(alpha = 0.055f)

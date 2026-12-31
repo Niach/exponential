@@ -408,7 +408,7 @@ class HomeWidgetsRefresher @Inject constructor(
                     val list = HomeWidgets.boardWidget(board.id, data.statuses.values.map { it.status }, data.issues, max)
                     Content(
                         boardIcon(board),
-                        runCatching { parseColor(board.color) }.getOrDefault(DesignTokens.Palette.MutedForeground),
+                        runCatching { parseColor(board.color) }.getOrDefault(DesignTokens.WidgetInk.MutedForeground),
                         board.name,
                         list.count,
                         issueRows(list.rows, data),
@@ -423,7 +423,7 @@ class HomeWidgetsRefresher @Inject constructor(
                 )
                 Content(
                     ExpIcons.byConcept(HomeWidgets.ICON_MY_ISSUES),
-                    DesignTokens.Palette.Foreground,
+                    DesignTokens.WidgetInk.Foreground,
                     HomeWidgets.MY_ISSUES,
                     list.count,
                     issueRows(list.rows, data),
@@ -435,12 +435,12 @@ class HomeWidgetsRefresher @Inject constructor(
                 val list = HomeWidgets.needsYouWidget(data.needsYou, data.lockedRoots, max)
                 Content(
                     ExpIcons.byConcept(HomeWidgets.ICON_NEEDS_YOU),
-                    DesignTokens.Semantic.Yellow,
+                    DesignTokens.WidgetInk.Yellow,
                     HomeWidgets.NEEDS_YOU,
                     list.count,
                     list.rows.map { row ->
                         // #EXP-2779: a tap = THE Needs you page at this card.
-                        Row(row.messageId, row.icon, DesignTokens.Semantic.Yellow, row.title, row.age, WidgetLinks.needsYou(row.messageId))
+                        Row(row.messageId, row.icon, DesignTokens.WidgetInk.Yellow, row.title, row.age, WidgetLinks.needsYou(row.messageId))
                     },
                     HomeWidgets.EMPTY_NEEDS_YOU,
                     WidgetLinks.NEEDS_YOU,
@@ -464,7 +464,7 @@ class HomeWidgetsRefresher @Inject constructor(
             Row(
                 row.id,
                 statusOf[row.id]?.let { data.statuses[it]?.icon }.orEmpty(),
-                runCatching { parseColor(row.statusColor) }.getOrDefault(DesignTokens.Palette.MutedForeground),
+                runCatching { parseColor(row.statusColor) }.getOrDefault(DesignTokens.WidgetInk.MutedForeground),
                 row.title,
                 row.identifier,
                 WidgetLinks.issue(row.id),

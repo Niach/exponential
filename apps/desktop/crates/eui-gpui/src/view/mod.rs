@@ -128,7 +128,7 @@ impl Default for SurfaceViewOptions {
             surface_id: "surface".into(),
             catalog_id: CORE_CATALOG_ID.into(),
             theme: Some(default_theme()),
-            mode: Mode::Dark,
+            mode: eui_core::theme::host_mode(),
             extensions: Vec::new(),
             host: Rc::new(NoHost),
             rounding: false,
@@ -350,6 +350,10 @@ type BoundsLog = Rc<RefCell<HashMap<String, Bounds<Pixels>>>>;
 
 /// The gpui entity owning one surface.
 pub struct SurfaceView {
+    /// The host's appearance at the last frame ([`Self::follow_host_mode`]).
+    host_mode: Mode,
+    /// The host set a mode of this view's own.
+    mode_set: bool,
     surface: Surface,
     /// #EXP-2549: the tree the host set ([`Self::set_nested`]) while a
     /// [`TreeFilter`] may show another; the filter's key and the data
@@ -718,6 +722,8 @@ impl SurfaceView {
         let window_size = window.map(|w| w.viewport_size()).map(|s| (f32::from(s.width), f32::from(s.height))).unwrap_or((0.0, 0.0));
         let width = options.width.filter(|w| *w > 0.0).unwrap_or(if window_size.0 > 0.0 { window_size.0 } else { DEFAULT_WIDTH });
         SurfaceView {
+            host_mode: eui_core::theme::host_mode(),
+            mode_set: false,
             surface,
             host: options.host,
             fonts,
@@ -1034,7 +1040,23 @@ impl SurfaceView {
         dropped
     }
 
+    /// The host app switched its appearance since the last frame: a surface
+    /// that drew in the old one follows; one the host gave its own mode
+    /// ([`Self::set_mode`]) keeps it.
+    fn follow_host_mode(&mut self, cx: &mut Context<Self>) {
+        let now = eui_core::theme::host_mode();
+        let before = std::mem::replace(&mut self.host_mode, now);
+        if before != now && !self.mode_set && self.surface.mode() == before {
+            self.apply_mode(now, cx);
+        }
+    }
+
     pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        self.mode_set = true;
+        self.apply_mode(mode, cx);
+    }
+
+    fn apply_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.changed = true;
         let mut s = self.surface.settings().clone();
         s.mode = match mode {
@@ -2332,6 +2354,7 @@ impl Element for SurfaceElement {
 impl Render for SurfaceView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("eui.render").entered();
+        self.follow_host_mode(cx);
         self.apply_tree_filter();
         // A scrollbar thumb dragged since the last frame moves the core.
         if self.take_scrollbar_drags() {

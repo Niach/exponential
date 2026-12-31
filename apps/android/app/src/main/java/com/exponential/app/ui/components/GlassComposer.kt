@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.components.picker.InlinePickerRow
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /**
@@ -151,7 +152,7 @@ fun ComposerToolButton(
             icon,
             contentDescription = contentDescription,
             modifier = Modifier.size(GlassComposerDefaults.ToolGlyphSize),
-            tint = Color.White.copy(
+            tint = Ink.copy(
                 alpha = if (enabled) TextEmphasis.Secondary else TextEmphasis.Quaternary,
             ),
         )
@@ -187,14 +188,14 @@ fun ComposerSubmitButton(
             InlineSpinner(
                 size = GlassComposerDefaults.SpinnerSize,
                 strokeWidth = 2.dp,
-                color = Color.White,
+                color = Ink,
             )
         } else {
             Icon(
                 icon,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(GlassComposerDefaults.SubmitGlyphSize),
-                tint = if (enabled) Color.White else Color.White.copy(alpha = TextEmphasis.Quaternary),
+                tint = if (enabled) Ink else Ink.copy(alpha = TextEmphasis.Quaternary),
             )
         }
     }
@@ -213,6 +214,6 @@ object GlassComposerDefaults {
     val SubmitGlyphSize: Dp = 24.dp
     val SpinnerSize: Dp = 18.dp
     /** #EXP-2253: the drop look (genUI Composer/FileUpload `dragover`). */
-    val DropStroke: Color = DesignTokens.Palette.Ring
-    val DropFill: Color = DesignTokens.Palette.Accent
+    val DropStroke: Color get() = DesignTokens.Palette.Ring
+    val DropFill: Color get() = DesignTokens.Palette.Accent
 }

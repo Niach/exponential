@@ -1,5 +1,7 @@
 package com.exponential.app.ui.ci
 
+import com.exponential.app.ui.theme.AppSurface
+import com.exponential.app.ui.theme.AppSurfaceMode
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -8,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.host.HostPlugin
 import at.exponential.ui.host.SurfaceActionEvent
 import at.exponential.ui.json.JsonValue
@@ -72,7 +73,7 @@ fun CiSurface(
         runCatching {
             SurfaceModel(
                 id = surfaceId,
-                options = SurfaceOptions(),
+                options = SurfaceOptions(mode = AppSurfaceMode),
                 host = CiSurfaceHost(mediaOptions) { event -> latest.value(event.name, event.context.toJsonObject(), event.payload.toJsonObject()) },
             ) { error("set by ExponentialSurface") }.also { m ->
                 m.setNested(tree.toString())
@@ -94,5 +95,5 @@ fun CiSurface(
             if (typing != null) model.focusRequest = typing
         }
     }
-    ExponentialSurface(model, modifier)
+    AppSurface(model, modifier)
 }

@@ -189,9 +189,11 @@ impl MembersPane {
             }
             binding
         });
-        let tints = Tints::of(cx);
         let plugin = Rc::new(MembersHost { ide: super::doc::ide_plugin() });
-        let view = mount_with("settings-members", document(&Ink::of(cx), &tints), &binding, plugin, false, window, cx);
+        let view = mount_with("settings-members", super::doc::live(|cx| {
+            let tints = Tints::of(cx);
+            document(&Ink::of(cx), &tints)
+        }), &binding, plugin, false, window, cx);
         Self {
             nav,
             name: String::new(),

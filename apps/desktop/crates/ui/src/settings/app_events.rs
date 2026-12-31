@@ -96,7 +96,7 @@ impl AppEventsPane {
             binding
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(PaneHost { ide: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("app-events", document(&Ink::of(cx), &Tints::of(cx), &Chrome::of(cx)), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("app-events", super::doc::live(|cx| document(&Ink::of(cx), &Tints::of(cx), &Chrome::of(cx))), &binding, plugin, true, window, cx);
         // The re-read's clock: a repaint every REFRESH; only a SHOWN tab
         // renders, so only a shown tab re-reads (`render`).
         let poll = cx.spawn(async move |this, cx| loop {

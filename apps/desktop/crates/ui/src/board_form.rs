@@ -325,7 +325,7 @@ pub(crate) fn color_swatch_grid(
     let id_prefix: SharedString = id_prefix.into();
     let mut grid = h_flex().flex_wrap().gap_1p5();
     for color in SWATCH_COLORS {
-        let fill = crate::settings::parse_hex_color(color).unwrap_or(cx.theme().muted_foreground);
+        let fill = crate::settings::stored_hex_color(color).unwrap_or(cx.theme().muted_foreground);
         let is_selected = color == selected;
         let on_pick = on_pick.clone();
         grid = grid.child(

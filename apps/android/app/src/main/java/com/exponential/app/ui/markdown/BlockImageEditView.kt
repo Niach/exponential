@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.model.PendingImage
+import com.exponential.app.ui.theme.Ink
 import kotlinx.coroutines.launch
 import com.exponential.app.ui.components.InlineSpinner
 
@@ -65,7 +66,7 @@ fun BlockImageEditView(
                     .fillMaxWidth()
                     .aspectRatio(aspect)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.06f)),
+                    .background(Ink.copy(alpha = 0.06f)),
             )
 
             if (uploadState == EditorModel.ImageUploadState.Uploading) {

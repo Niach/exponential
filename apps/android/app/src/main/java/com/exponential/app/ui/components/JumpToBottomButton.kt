@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -26,6 +25,7 @@ import com.exponential.app.domain.Chats
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
 
@@ -75,7 +75,7 @@ fun JumpToBottomButton(
                     ExpIcons.uiArrowDown,
                     contentDescription = "Jump to bottom",
                     modifier = Modifier.size(16.dp),
-                    tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    tint = Ink.copy(alpha = TextEmphasis.Secondary),
                 )
             }
             if (unseen > 0) {

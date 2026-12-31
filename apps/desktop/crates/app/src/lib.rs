@@ -297,10 +297,10 @@ pub fn run(mode: Mode) -> ExitCode {
         // #PERF-34: launch's main-thread steps are named for the hang watchdog.
         tracing::trace_span!("startup.fonts").in_scope(|| assets::load_embedded_fonts(cx));
 
-        // ORDER IS LOAD-BEARING (§3.6/§4.3): theme::init forces dark FIRST
-        // (Theme::change reassigns colors AND tokens from the stock config),
-        // THEN overwrites the palette from the generated tokens and rebuilds
-        // tokens. Dark-only, like web — never sync_system_appearance.
+        // ORDER IS LOAD-BEARING (§3.6/§4.3): theme::init installs the stock
+        // theme FIRST (Theme::change reassigns colors AND tokens), THEN
+        // overwrites the palette from the generated tokens and rebuilds
+        // tokens. Never sync_system_appearance.
         tracing::trace_span!("startup.theme").in_scope(|| theme::init(cx));
 
         // Panel-name → constructor registry for DockAreaState rehydration
@@ -358,6 +358,9 @@ pub fn run(mode: Mode) -> ExitCode {
             client: std::sync::Arc::new(api::AuthClient::new()),
             data_dir,
         });
+
+        // #EXP-2976: this device's appearance, before any window can paint.
+        ui::appearance::init(cx);
         // VAPP-235: the app record outbox (loads + flushes at sign-in and
         // when the sync connection comes back): before the bootstrap.
         ui::install_record_outbox(cx);

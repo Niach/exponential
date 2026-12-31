@@ -89,6 +89,14 @@ pub(crate) const APP_EXTENSION_JSON: &str = app_painters::APP_EXTENSION_JSON;
 /// `DEFAULT_THEME_ID`).
 pub(crate) const THEME_ID: &str = "exponential";
 
+/// The app's appearance as a surface's setting (#EXP-2976).
+pub(crate) fn mode_setting() -> eui_core::theme::ModeSetting {
+    match theme::mode() {
+        Mode::Light => eui_core::theme::ModeSetting::Light,
+        Mode::Dark => eui_core::theme::ModeSetting::Dark,
+    }
+}
+
 /// Online-ness ages out on a clock, not on a delta (the Devices page's tick).
 const LIVENESS_TICK: Duration = Duration::from_secs(30);
 

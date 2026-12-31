@@ -4,4 +4,8 @@
          ui/theme/DesignTokens.generated.kt. Used for the splash screen and
          the window background so cold start never flashes a foreign color. -->
     <color name="background">#FF0A0A0A</color>
+    <!-- #EXP-2976: the same, in light, and "System" (the system's look, values-night). -->
+    <color name="background_light">#FFFAFAFA</color>
+    <color name="background_system">@color/background_light</color>
+    <item name="ic_splash_icon_system" type="drawable">@drawable/ic_splash_icon_light</item>
 </resources>

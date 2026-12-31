@@ -93,41 +93,51 @@ pub(crate) fn shortcut_keys(value: &str, cx: &App) -> Div {
 /// for the `cx`-taking builders and the pure `Div` recipes in
 /// `crate::surface` pass this one.
 pub(crate) fn ide_chrome() -> &'static Chrome {
-    static CHROME: LazyLock<Chrome> = LazyLock::new(|| {
-        use crate::icons::registry;
-        Chrome {
-            fill_section: t::glass::FILL_SECTION.to_hsla(),
-            fill_row: t::glass::FILL_ROW.to_hsla(),
-            fill_card: t::glass::FILL_CARD.to_hsla(),
-            fill_card_opaque: eui_gpui::chrome::composite(
-                t::POPOVER.to_hsla(),
-                t::glass::FILL_CARD.to_hsla(),
-            ),
-            fill_panel: t::glass::FILL_PANEL.to_hsla(),
-            fill_active: t::glass::FILL_ACTIVE.to_hsla(),
-            stroke_row: t::glass::STROKE_ROW.to_hsla(),
-            stroke_section: t::glass::STROKE_SECTION.to_hsla(),
-            stroke_card: t::glass::STROKE_CARD.to_hsla(),
-            stroke_strong: t::glass::STROKE_STRONG.to_hsla(),
-            stroke_active: t::glass::STROKE_ACTIVE.to_hsla(),
-            radius_sm: t::radius::SM,
-            radius_md: t::radius::MD,
-            radius_lg: t::radius::LG,
-            radius_xl: t::radius::XL,
-            radius_xl2: t::radius::XL2,
-            radius_xl3: t::radius::XL3,
-            icons: ChromeIcons {
-                search: registry::NAV_SEARCH.path(),
-                clear: registry::UI_CLEAR.path(),
-                chevron_right: registry::UI_CHEVRON_RIGHT.path(),
-                chevron_down: registry::UI_CHEVRON_DOWN.path(),
-                check: registry::UI_CHECK.path(),
-                minus: registry::UI_MINUS.path(),
-            },
-            ease_standard: t::motion::ease::STANDARD,
-        }
-    });
-    &CHROME
+    static DARK: LazyLock<Chrome> = LazyLock::new(|| chrome_in(theme::Mode::Dark));
+    static LIGHT: LazyLock<Chrome> = LazyLock::new(|| chrome_in(theme::Mode::Light));
+    if theme::is_light() {
+        &LIGHT
+    } else {
+        &DARK
+    }
+}
+
+fn chrome_in(mode: theme::Mode) -> Chrome {
+    use crate::icons::registry;
+    let token = |token: theme::Token| token.at(mode).to_hsla();
+    Chrome {
+        fill_section: token(t::glass::FILL_SECTION),
+        fill_row: token(t::glass::FILL_ROW),
+        fill_group: token(if mode == theme::Mode::Light { t::glass::FILL_CARD } else { t::glass::FILL_ROW }),
+        stroke_group: (mode == theme::Mode::Light).then(|| token(t::glass::STROKE_ROW)),
+        fill_card: token(t::glass::FILL_CARD),
+        fill_card_opaque: eui_gpui::chrome::composite(
+            token(t::POPOVER),
+            token(t::glass::FILL_CARD),
+        ),
+        fill_panel: token(t::glass::FILL_PANEL),
+        fill_active: token(t::glass::FILL_ACTIVE),
+        stroke_row: token(t::glass::STROKE_ROW),
+        stroke_section: token(t::glass::STROKE_SECTION),
+        stroke_card: token(t::glass::STROKE_CARD),
+        stroke_strong: token(t::glass::STROKE_STRONG),
+        stroke_active: token(t::glass::STROKE_ACTIVE),
+        radius_sm: t::radius::SM,
+        radius_md: t::radius::MD,
+        radius_lg: t::radius::LG,
+        radius_xl: t::radius::XL,
+        radius_xl2: t::radius::XL2,
+        radius_xl3: t::radius::XL3,
+        icons: ChromeIcons {
+            search: registry::NAV_SEARCH.path(),
+            clear: registry::UI_CLEAR.path(),
+            chevron_right: registry::UI_CHEVRON_RIGHT.path(),
+            chevron_down: registry::UI_CHEVRON_DOWN.path(),
+            check: registry::UI_CHECK.path(),
+            minus: registry::UI_MINUS.path(),
+        },
+        ease_standard: t::motion::ease::STANDARD,
+    }
 }
 
 /// EXP-1191 — the jump-to-bottom button's box and glyph (px), the spec all

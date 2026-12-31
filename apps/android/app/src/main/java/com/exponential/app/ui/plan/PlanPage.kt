@@ -1,5 +1,6 @@
 package com.exponential.app.ui.plan
 
+import com.exponential.app.ui.theme.AppSurface
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import at.exponential.ui.compose.ExponentialSurface
 import com.exponential.app.domain.CardSurface
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.ui.chat.rememberCardSurfaceModel
@@ -64,6 +64,7 @@ import com.exponential.app.ui.components.DecisionFooterRow
 import com.exponential.app.ui.components.DecisionModel
 import com.exponential.app.ui.components.DecisionPager
 import com.exponential.app.ui.components.DecisionStatusDot
+import com.exponential.app.ui.theme.Ink
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import androidx.compose.ui.Alignment
@@ -298,7 +299,7 @@ private fun PlanStepper(steps: List<DecisionCard.Step>, step: Int) {
     }
     val model = rememberCardSurfaceModel(CardSurface(root, null, "1.0"))
     Box(Modifier.fillMaxWidth().testTag("plan-page-stepper")) {
-        if (model != null) ExponentialSurface(model)
+        if (model != null) AppSurface(model)
     }
 }
 
@@ -434,7 +435,7 @@ fun PlanPictureCarousel(pictures: List<PlanPage.Picture>, aspect: Float, onOpen:
                     Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(if (index == pager.currentPage) Color.White else Color.White.copy(alpha = 0.3f)),
+                        .background(if (index == pager.currentPage) Ink else Ink.copy(alpha = 0.3f)),
                 )
             }
         }

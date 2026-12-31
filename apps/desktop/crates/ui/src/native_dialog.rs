@@ -60,7 +60,7 @@ actions!(native_dialog, [CancelNativeDialog, ConfirmNativeDialog]);
 const GUTTER: f32 = 16.;
 /// The web `rounded-2xl` panel radius: its `--radius` 12 + 8 = 20
 /// (#EXP-2428: was 16).
-const PANEL_RADIUS: f32 = t::radius::XL2;
+pub(crate) const PANEL_RADIUS: f32 = t::radius::XL2;
 /// #EXP-2428: the web panel's `p-6` around the header and the content
 /// (was 16).
 const PANEL_PADDING: f32 = t::spacing::XL;

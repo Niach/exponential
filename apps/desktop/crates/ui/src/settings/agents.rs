@@ -131,7 +131,7 @@ pub(crate) const SURFACE_ID: &str = "settings-agents";
 impl AgentsPane {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let mut this = Self::build(cx);
-        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx)), &this.binding, this.plugin(cx), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| document(&Ink::of(cx))), &this.binding, this.plugin(cx), true, window, cx));
         this
     }
 

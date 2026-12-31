@@ -115,7 +115,7 @@ fun InitialsAvatar(
     userId: String? = null,
 ) {
     val initials = remember(nameOrEmail) { initialsFor(nameOrEmail) }
-    val hue = remember(userId) { userId?.let { DesignTokens.Avatar.Hues[avatarHueIndex(it)] } }
+    val hue = userId?.let { DesignTokens.Avatar.Hues[avatarHueIndex(it)] }
     // SLOP-18 / VAPP-89: drawn by the SDK's `AvatarView`, with the app's own
     // initials and FNV hue rule passed in. Its letters sit on a line box
     // trimmed to the glyph (the EXP-393 centring fix, now shared).
@@ -390,7 +390,7 @@ fun AgentAvatar(
         ?: com.exponential.app.ui.icons.ExpIcons.byName(com.exponential.app.domain.SessionTree.ListCopy.AGENT_DEFAULT_ICON)
         ?: com.exponential.app.ui.icons.ExpIcons.settingsAgents
     val tint = remember(color) {
-        com.exponential.app.ui.parseColor(color ?: com.exponential.app.domain.SessionTree.ListCopy.AGENT_DEFAULT_COLOR)
+        com.exponential.app.ui.inkColor(color ?: com.exponential.app.domain.SessionTree.ListCopy.AGENT_DEFAULT_COLOR)
     }
     Box(
         modifier = modifier

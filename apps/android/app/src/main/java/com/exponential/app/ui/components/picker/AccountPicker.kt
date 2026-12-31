@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.AccountLimits
@@ -25,6 +24,7 @@ import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.agentIconPainter
 import com.exponential.app.ui.components.agentIconTint
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /**
@@ -164,7 +164,7 @@ private fun RowScope.AccountRowBody(item: PickerItem<String>, option: AccountPic
             modifier = Modifier.size(PickerDefaults.IconSize),
             // claude's mark keeps its own brand orange; every other one takes
             // the row's glyph tone.
-            tint = agentIconTint(option.agent, Color.White.copy(alpha = TextEmphasis.Secondary)),
+            tint = agentIconTint(option.agent, Ink.copy(alpha = TextEmphasis.Secondary)),
         )
         Spacer(Modifier.width(PickerDefaults.LeadingGap))
     }

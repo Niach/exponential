@@ -345,7 +345,7 @@ impl Render for ChatDragPreview {
         let lead = crate::chat_list::chat_lead_disc(row.lead, agent, false, cx);
         let lead = with_team_mark(&row.session_id, lead, CHATS.shell.lead_disc, self.drag.team.as_ref(), cx.theme().popover, cx);
         let content = crate::chat_list::chat_row(row, lead, &crate::chat_list::root_marks(&row.session_id, cx), cx);
-        let shadow = gpui::BoxShadow { color: gpui::black().opacity(0.35), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(0.0), inset: false };
+        let shadow = gpui::BoxShadow { color: gpui::black().opacity(if theme::is_light() { 0.18 } else { 0.35 }), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(0.0), inset: false };
         gpui::div()
             .ml(px(LIST_LIFT_OFFSET))
             .w(self.drag.bounds.get().size.width)

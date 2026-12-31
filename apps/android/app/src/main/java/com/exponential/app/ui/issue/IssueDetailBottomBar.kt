@@ -86,6 +86,7 @@ import com.exponential.app.ui.markdown.EditorModel
 import com.exponential.app.ui.markdown.LocalMarkdownToolbarController
 import com.exponential.app.ui.markdown.MarkdownEditor
 import com.exponential.app.ui.markdown.MentionMember
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
@@ -133,7 +134,7 @@ data class ReporterToggle(
 
 /** The dashed ring + amber badge a not-ready Start coding wears (EXP-1121). */
 internal object StartReadinessStyle {
-    val Amber: Color = DesignTokens.Semantic.Yellow
+    val Amber: Color get() = DesignTokens.Semantic.Yellow
     val DashOn = 3.dp
     val DashOff = 3.dp
     val DashWidth = 1.dp
@@ -198,7 +199,7 @@ fun StartCircle(ui: StartButtonUi, onClick: () -> Unit, modifier: Modifier = Mod
                 ExpIcons.actionRun,
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
-                tint = Color.White.copy(
+                tint = Ink.copy(
                     alpha = if (ui is StartButtonUi.Ready) 1f else TextEmphasis.Quaternary,
                 ),
             )
@@ -431,7 +432,7 @@ private fun CollapsedBar(
                         ExpIcons.uiProperties,
                         contentDescription = "Issue properties",
                         modifier = Modifier.size(20.dp),
-                        tint = Color.White,
+                        tint = Ink,
                     )
                 }
             }
@@ -499,7 +500,7 @@ private fun ExpandedCommentComposer(
                     Text(
                         "Replying to ${replyTarget.authorName}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = TextEmphasis.Secondary),
+                        color = Ink.copy(alpha = TextEmphasis.Secondary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -512,7 +513,7 @@ private fun ExpandedCommentComposer(
                                 ExpIcons.uiClose,
                                 contentDescription = "Stop replying",
                                 modifier = Modifier.size(14.dp),
-                                tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                                tint = Ink.copy(alpha = TextEmphasis.Secondary),
                             )
                         }
                     }

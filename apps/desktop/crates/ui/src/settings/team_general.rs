@@ -538,7 +538,7 @@ impl GeneralPane {
         // The two text fields' edits (live and committed) reach the pane
         // through its plugin: the binding takes only commits.
         let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin(), media: crate::plan_card::CardSurfaceHost::new(cx) });
-        let view = super::doc::mount_with("settings-general", document(&Ink::of(cx), &Chrome::of(cx)), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-general", super::doc::live(|cx| document(&Ink::of(cx), &Chrome::of(cx))), &binding, plugin, true, window, cx);
 
         let mut this = Self {
             nav,
@@ -1692,7 +1692,8 @@ impl DeleteTeamContent {
             binding.set_toasts(Rc::new(IdeToasts));
             binding
         });
-        let view = super::doc::mount("team-delete", delete_document(&Ink::of(cx), team_name), &binding, window, cx);
+        let name = team_name.to_string();
+        let view = super::doc::mount("team-delete", super::doc::live(move |cx| delete_document(&Ink::of(cx), &name)), &binding, window, cx);
         Self { view }
     }
 

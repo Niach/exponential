@@ -159,8 +159,10 @@ impl AgentsIndexPane {
             });
         });
         let mut this = Self::build(nav, go, cx);
-        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
-        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx), &list_hover, &skeleton_fill), &this.binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| {
+            let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+            document(&Ink::of(cx), &list_hover, &skeleton_fill)
+        }), &this.binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx));
         this
     }
 

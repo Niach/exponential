@@ -130,9 +130,11 @@ impl StoragePane {
             }
             binding
         });
-        let theme = cx.theme();
-        let (track, list_hover) = (hex(theme.muted.opacity(0.35)), hex(theme.list_hover));
-        let view = mount("settings-storage", document(&Ink::of(cx), &track, &list_hover), &binding, window, cx);
+        let view = mount("settings-storage", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let (track, list_hover) = (hex(theme.muted.opacity(0.35)), hex(theme.list_hover));
+            document(&Ink::of(cx), &track, &list_hover)
+        }), &binding, window, cx);
         Self {
             nav,
             load: Load::Idle,

@@ -1,5 +1,6 @@
 package com.exponential.app.ui.apps
 
+import com.exponential.app.ui.theme.AppSurfaceMode
 import com.exponential.app.domain.listed
 import android.content.Context
 import android.net.Uri
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,7 +76,6 @@ import at.exponential.ui.host.TimeZoneOffset
 import at.exponential.ui.host.UrlPolicy
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceSettings
-import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
 import com.exponential.app.data.api.uploadTimeout
 import com.exponential.app.data.auth.AuthRepository
@@ -1202,7 +1203,7 @@ fun rememberAppHost(
                     ),
                 ),
                 theme = theme?.let { t -> t.string?.let(ThemeHandle::builtin) ?: ThemeHandle.loadOrDefault(t.json) } ?: ThemeHandle.builtin(APP_THEME_ID),
-                mode = Mode.Dark,
+                mode = AppSurfaceMode,
                 // VAPP-200: at app access `read` every surface is read-only.
                 settings = SurfaceSettings(readOnly = readOnly),
                 plugin = AppHostPlugin(picks),
@@ -1223,6 +1224,8 @@ fun rememberAppHost(
         formHost = built
         built
     }
+    val mode = AppSurfaceMode
+    LaunchedEffect(host, mode) { if (host.mode != mode) host.setMode(mode) }
     DisposableEffect(host) { onDispose { host.dispose() } }
     return host
 }

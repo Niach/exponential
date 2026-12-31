@@ -44,6 +44,7 @@ import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.isInlineImage
 import com.exponential.app.domain.isMarkdownAttachment
 import com.exponential.app.ui.components.AttachmentMarkdownPreviewSheet
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.work.PictureViewer
 import com.exponential.app.ui.work.PictureViewerItem
 import com.exponential.app.ui.work.PictureViewerSet
@@ -66,8 +67,8 @@ import kotlinx.coroutines.launch
 // EventRow / RegularCommentRow / IssueDetailBottomBar share the exact values.
 // (EXP-698 r4 retired the comment-only avatar chip: a comment draws the SAME
 // `UserAvatar` as every other surface, picture and hashed hue included.)
-internal val CommentAuthor = Color.White.copy(alpha = 0.9f)
-internal val CommentMeta = Color.White.copy(alpha = 0.5f)
+internal val CommentAuthor get() = Ink.copy(alpha = 0.9f)
+internal val CommentMeta get() = Ink.copy(alpha = 0.5f)
 internal val CommentAccent = Color(red = 0.42f, green = 0.64f, blue = 1.0f)
 
 // Timeline gutter geometry (EXP-240): the shared leading column every timeline
@@ -75,7 +76,7 @@ internal val CommentAccent = Color(red = 0.42f, green = 0.64f, blue = 1.0f)
 internal val TimelineGutterWidth = 28.dp
 // EXP-698 r5: the rail is the CARD hairline, unified across all four clients
 // — it used to be the card FILL, a paler line than any stroke beside it.
-internal val TimelineRail = GlassTokens.StrokeCard
+internal val TimelineRail get() = GlassTokens.StrokeCard
 
 // The activity timeline: the synthesized "created the issue" item, regular
 // comments as glass cards, and activity events (status/assignee/label/PR

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import com.exponential.app.ui.theme.Ink
 import kotlinx.coroutines.flow.first
 import com.exponential.app.ui.components.picker.LocalInlinePickerSlot
 import com.exponential.app.ui.components.picker.LocalPickerPresentation
@@ -66,10 +67,10 @@ object GlassMenuDefaults {
     val Shape: Shape = RoundedCornerShape(GlassTokens.GroupRadius)
 
     /** White .06 over #171717 == opaque #252525 — the shared opaque glass fill (EXP-357). */
-    val ContainerColor: Color = GlassTokens.OpaqueCardFill
+    val ContainerColor: Color get() = GlassTokens.OpaqueCardFill
 
     /** Hairline white .10. The floating bars hand-roll .12; indistinguishable at 0.5dp, so prefer the token. */
-    val Border = BorderStroke(GlassTokens.Hairline, GlassTokens.StrokeCard)
+    val Border get() = BorderStroke(GlassTokens.Hairline, GlassTokens.StrokeCard)
 
     /**
      * No shadow, on purpose: separation in this app comes from the opaque fill
@@ -84,14 +85,14 @@ object GlassMenuDefaults {
     val TonalElevation = 0.dp
 
     /** GlassSheetRow's label color. */
-    val TextColor: Color = Color.White.copy(alpha = 0.9f)
+    val TextColor: Color get() = Ink.copy(alpha = 0.9f)
 
-    val IconColor: Color = Color.White.copy(alpha = TextEmphasis.Secondary)
+    val IconColor: Color get() = Ink.copy(alpha = TextEmphasis.Secondary)
 
-    private val DisabledColor: Color = Color.White.copy(alpha = TextEmphasis.Quaternary)
+    private val DisabledColor: Color get() = Ink.copy(alpha = TextEmphasis.Quaternary)
 
     /** Hairline between groups of menu items — the same white .06 every other divider in the app uses. */
-    val DividerColor: Color = GlassTokens.StrokeRow
+    val DividerColor: Color get() = GlassTokens.StrokeRow
 
     /**
      * 16dp, applied centrally by [GlassMenuItem] (EXP-687). M3's `DropdownMenuItem`

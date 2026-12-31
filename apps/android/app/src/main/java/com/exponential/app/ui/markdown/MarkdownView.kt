@@ -67,7 +67,9 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.media.AudioBlockView
 import com.exponential.app.ui.markdown.media.VideoBlockView
 import com.exponential.app.ui.plan.PlanPictureTile
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.AppPrimitiveTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.resolvedStatusColor
 import at.exponential.ui.primitives.MarkdownView as GenUiMarkdownView
 
@@ -297,16 +299,16 @@ object AppMarkdown {
         val codeCopy: MarkdownCodeCopy = MarkdownCodeCopy(),
     )
 
-    private val MODE = Mode.Dark
+    private val MODE: Mode get() = if (AppMode.light) Mode.Light else Mode.Dark
 
     /** The app's theme (the catalog's `exponential`); null where the core cannot load (JVM tests). */
     private val theme: ThemeHandle? by lazy { ThemeHandle.builtin(APP_THEME_ID) }
 
-    private val looks = HashMap<Pair<Boolean, Float>, Look>()
+    private val looks = HashMap<Triple<Boolean, Float, Mode>, Look>()
 
     /** The look of `density: chat` or `document` at the system [fontScale] (the type scales, the painter stays at fontScale 1). */
     fun look(chat: Boolean, fontScale: Float = 1f): Look = synchronized(looks) {
-        looks.getOrPut(chat to fontScale) { resolve(chat, fontScale) }
+        looks.getOrPut(Triple(chat, fontScale, MODE)) { resolve(chat, fontScale) }
     }
 
     private fun resolve(chat: Boolean, fontScale: Float): Look {
@@ -345,7 +347,7 @@ object AppMarkdown {
             taskBorder = taskOff.style.borderColor ?: border,
             taskChecked = taskOn.style.background ?: t.color("primary", MODE) ?: ink,
             taskCheck = part("Checkbox", "check", mapOf("checked" to JsonValue.Bool(true)), listOf("checked")).color
-                ?: t.color("primaryForeground", MODE) ?: Color.White,
+                ?: t.color("primaryForeground", MODE) ?: Ink,
             chipBackground = chipRoot.style.background ?: Color.Transparent,
             chipBorder = chipRoot.style.borderColor ?: border,
             chipBorderWidth = chipRoot.style.borderWidth,

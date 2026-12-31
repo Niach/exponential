@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 
 /**
  * The board glyph rule at the NAME level: the stored `icon` when it's a known
@@ -50,7 +50,7 @@ fun BoardIcon(
     modifier: Modifier = Modifier,
     size: Dp = 16.dp,
 ) {
-    val color = remember(board.color) { parseColor(board.color) }
+    val color = inkColor(board.color)
     val icon = remember(board.icon, board.repositoryId) { boardIcon(board) }
     Icon(
         icon,

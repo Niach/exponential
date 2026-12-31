@@ -68,6 +68,8 @@ import com.exponential.app.ui.markdown.AttachmentInfo
 import com.exponential.app.ui.markdown.DEFAULT_VIDEO_ASPECT_RATIO
 import com.exponential.app.ui.markdown.MdStyle
 import com.exponential.app.ui.markdown.attachmentPosterUrl
+import com.exponential.app.ui.theme.Ink
+import com.exponential.app.ui.theme.Stage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -188,7 +190,7 @@ fun AudioBlockView(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(Ink.copy(alpha = 0.06f))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -196,7 +198,7 @@ fun AudioBlockView(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
+                .background(Ink.copy(alpha = 0.12f))
                 .clickable(onClickLabel = if (isPlaying) "Pause $label" else "Play $label") {
                     when {
                         player == null -> started = true
@@ -237,8 +239,8 @@ fun AudioBlockView(
                             positionMs = target
                         }
                     },
-                color = Color.White.copy(alpha = 0.85f),
-                trackColor = Color.White.copy(alpha = 0.15f),
+                color = Ink.copy(alpha = 0.85f),
+                trackColor = Ink.copy(alpha = 0.15f),
             )
         }
         Spacer(Modifier.width(10.dp))
@@ -315,6 +317,7 @@ fun FullscreenVideoDialog(player: Player, onExit: () -> Unit) {
         onDismissRequest = onExit,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        Stage.SystemBars()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
@@ -370,7 +373,7 @@ fun MediaPoster(url: String, hasPoster: Boolean, label: String, modifier: Modifi
             modifier = modifier,
         )
     } else {
-        Box(modifier.background(Color.White.copy(alpha = 0.06f)))
+        Box(modifier.background(Ink.copy(alpha = 0.06f)))
     }
 }
 

@@ -187,6 +187,8 @@ export function textFiles(): Record<string, string> {
     [`${android}/java/com/exponential/app/domain/LogoMark.generated.kt`]: KOTLIN,
     "apps/desktop/crates/ui/src/logo_mark.generated.rs": RUST,
     [`${android}/res/drawable/ic_launcher_foreground.xml`]: vector(108, 108, placed(108, ANDROID_SIDE), `#FAFAFA`),
+    // The start screen of a chosen light look.
+    [`${android}/res/drawable/ic_splash_icon_light.xml`]: vector(108, 108, placed(108, ANDROID_SIDE), `#0A0A0A`),
     // The status bar keeps the alpha only.
     [`${android}/res/drawable/ic_stat_notification.xml`]: vector(24, 24, placed(24, 20), `#FFFFFF`),
   }

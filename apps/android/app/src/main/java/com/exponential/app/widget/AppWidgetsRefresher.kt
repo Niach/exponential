@@ -228,7 +228,7 @@ class AppWidgetsRefresher @Inject constructor(
         root.setViewVisibility(R.id.home_widget_rows, View.VISIBLE)
         root.setViewVisibility(R.id.home_widget_empty, View.GONE)
         root.setTextViewText(R.id.home_widget_title, layout.title)
-        val tint = layout.color?.let { runCatching { parseColor(it) }.getOrNull() } ?: DesignTokens.Palette.MutedForeground
+        val tint = layout.color?.let { runCatching { parseColor(it) }.getOrNull() } ?: DesignTokens.WidgetInk.MutedForeground
         ExpIcons.byName(boardIconName(layout.icon, null))?.let {
             root.setImageViewBitmap(R.id.home_widget_glyph, WidgetGlyphs.bitmap(it, tint, px(HomeWidgets.LOOK_GLYPH)))
         }
@@ -258,7 +258,7 @@ class AppWidgetsRefresher @Inject constructor(
         layout.logged?.let { logged ->
             val view = button(logged, primary = false, dimmed = false, tapPadding)
             ExpIcons.byConcept(HomeWidgets.ICON_LOGGED)?.let {
-                view.setImageViewBitmap(R.id.home_widget_app_button_glyph, WidgetGlyphs.bitmap(it, DesignTokens.Palette.SecondaryForeground, px(HomeWidgets.LOOK_GLYPH)))
+                view.setImageViewBitmap(R.id.home_widget_app_button_glyph, WidgetGlyphs.bitmap(it, DesignTokens.WidgetInk.SecondaryForeground, px(HomeWidgets.LOOK_GLYPH)))
                 view.setViewVisibility(R.id.home_widget_app_button_glyph, View.VISIBLE)
             }
             body.addView(R.id.home_widget_app_buttons, view)
@@ -273,7 +273,7 @@ class AppWidgetsRefresher @Inject constructor(
         view.setViewPadding(R.id.home_widget_app_button_tap, 0, px(tapPadding), 0, px(tapPadding))
         view.setInt(R.id.home_widget_app_button, "setBackgroundResource", if (primary) R.drawable.home_widget_button_primary else R.drawable.home_widget_button_secondary)
         view.setTextViewText(R.id.home_widget_app_button_title, title)
-        val color = if (primary) DesignTokens.Palette.PrimaryForeground else DesignTokens.Palette.SecondaryForeground
+        val color = if (primary) DesignTokens.WidgetInk.PrimaryForeground else DesignTokens.WidgetInk.SecondaryForeground
         view.setTextColor(R.id.home_widget_app_button_title, (if (dimmed) color.copy(alpha = DIMMED) else color).toArgb())
         return view
     }

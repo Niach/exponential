@@ -7,14 +7,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -36,6 +35,7 @@ import com.exponential.app.domain.WidgetLinks
 import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.navigation.AppNavHost
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.ExponentialTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -73,10 +73,8 @@ class MainActivity : ComponentActivity() {
         // activity leaves Theme.Exponential.Splash once the content view is set.
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        AppMode.follow(resources.configuration)
+        AppMode.applySystemBars(this)
         // Intents are only consumed on a FRESH delivery: a recreation (config
         // change or process-death restore) redelivers the same launcher intent,
         // and EVERY branch of handleIntent publishes a one-shot navigation
@@ -94,6 +92,7 @@ class MainActivity : ComponentActivity() {
         )
         maybeRequestNotificationPermission()
         setContent {
+            LaunchedEffect(AppMode.light) { AppMode.applySystemBars(this@MainActivity) }
             ExponentialTheme {
                 // EXP-1521/1522: the test tags double as resource ids, so the
                 // Macrobenchmarks (UiAutomator, another process) find the

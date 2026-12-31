@@ -17,7 +17,7 @@ import com.exponential.app.domain.ResolvedIssueStatus
 import com.exponential.app.domain.priorityIcon
 import com.exponential.app.domain.statusIcon
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.priorityColor
 import com.exponential.app.ui.theme.resolvedStatusColor
 import com.exponential.app.ui.theme.statusColor
@@ -85,6 +85,6 @@ fun LabelChip(label: LabelEntity, modifier: Modifier = Modifier) {
         modifier = modifier,
         size = PillSize.Sm,
         mode = PillMode.Readonly,
-        dot = remember(label.color) { parseColor(label.color) },
+        dot = inkColor(label.color),
     )
 }

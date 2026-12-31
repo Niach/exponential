@@ -301,7 +301,7 @@ pub(crate) fn places_element(
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(ink)
                 .hover(|face| face.text_color(cx.theme().foreground))
-                .when(place.selected, |face| face.bg(gpui::white().opacity(0.055)))
+                .when(place.selected, |face| face.bg(if theme::is_light() { gpui::black() } else { gpui::white() }.opacity(0.055)))
                 .children(crate::exponential_ui_host::icon_path(&glyph).map(|path| Icon::empty().path(path).size(px(16.)).flex_shrink_0().text_color(tint.unwrap_or(ink))))
                 .child(div().min_w_0().truncate().child(SharedString::from(place.label.clone())));
             let Some(_) = &place.menu else {
@@ -450,7 +450,7 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
                 let options = eui_gpui::view::SurfaceViewOptions {
                     surface_id: "new-composer-tabs".into(),
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-                    mode: eui_core::theme::Mode::Dark,
+                    mode: theme::mode(),
                     host: plugin,
                     // #EXP-2696: laid out wide, the host's box hugs the tabs.
                     width: Some(crate::select_host::HUG_LAYOUT_WIDTH),

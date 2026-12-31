@@ -131,8 +131,8 @@ import kotlinx.coroutines.delay
 // the title dot and the face tabs belong to the host (`WorkScreen`).
 // Identical UX to the iOS RunFace (glass design system).
 
-internal val LiveGreen = DesignTokens.Semantic.Live
-internal val ConnectingYellow = DesignTokens.Semantic.Yellow
+internal val LiveGreen get() = DesignTokens.Semantic.Live
+internal val ConnectingYellow get() = DesignTokens.Semantic.Yellow
 
 /** EXP-1051: how long the Usage sheet's transient notice (a refused account
  *  switch) stays up — long enough to read one sentence, short enough that it

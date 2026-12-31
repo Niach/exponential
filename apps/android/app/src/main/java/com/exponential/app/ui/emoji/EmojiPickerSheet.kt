@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,6 +32,7 @@ import com.exponential.app.ExponentialApp
 import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.GlassSheet
 import com.exponential.app.ui.components.GlassSheetSearchField
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 import dagger.hilt.android.EntryPointAccessors
 
@@ -96,7 +96,7 @@ fun EmojiPickerSheet(
                         Text(
                             "No emoji match \"${query.trim()}\"",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                            color = Ink.copy(alpha = TextEmphasis.Tertiary),
                             modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
                         )
                     }
@@ -143,7 +143,7 @@ private fun EmojiCategoryHeader(label: String) {
     Text(
         label.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+        color = Ink.copy(alpha = TextEmphasis.Tertiary),
         modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
     )
 }

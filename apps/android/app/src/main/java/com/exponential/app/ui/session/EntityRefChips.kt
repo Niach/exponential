@@ -71,7 +71,7 @@ import com.exponential.app.ui.issue.relativeTime
 import com.exponential.app.ui.markdown.LocalAppLinks
 import com.exponential.app.ui.markdown.LocalIssueRefs
 import com.exponential.app.ui.markdown.MdStyle
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -491,7 +491,7 @@ private fun LabelCard(ref: EntityRef, open: (EntityTarget) -> Unit) {
         SlimCard(ref, onOpen = { open(teamSettingsTarget("label", chatTeam)) })
         return
     }
-    val color = remember(label.color) { parseColor(label.color) }
+    val color = inkColor(label.color)
     EntityPreviewCard(
         icon = { LabelDot(color, size = 12.dp) },
         eyebrow = "Label",
@@ -716,7 +716,7 @@ private fun memberTarget(ref: EntityRef, teamId: String?): EntityTarget? = when 
 private const val EXCERPT_MAX = 240
 private const val BOARD_PREVIEW_ROWS = 6
 private val CLOSED_STATUSES = setOf(IssueStatus.Done, IssueStatus.Cancelled, IssueStatus.Duplicate)
-private val OnlineGreen = DesignTokens.Semantic.Live
+private val OnlineGreen get() = DesignTokens.Semantic.Live
 
 private val MD_IMAGE = Regex("""!\[[^\]]*]\([^)]*\)""")
 private val MD_LINK = Regex("""\[([^\]]*)]\([^)]*\)""")

@@ -1,5 +1,12 @@
 package com.exponential.app.ui.settings
 
+import androidx.activity.compose.LocalActivity
+import com.exponential.app.domain.Appearance
+import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.picker.Picker
+import com.exponential.app.ui.components.picker.PickerItem
+import com.exponential.app.ui.components.picker.PickerMode
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.components.SettingsBand
 import com.exponential.app.ui.components.SettingsFilterRow
 import com.exponential.app.ui.components.settingsBodyArrangement
@@ -851,6 +858,9 @@ fun ServerDetailBody(
                 SignInMethodsSection(accountId = accountId, viewModel = viewModel)
             }
 
+            // #EXP-2976: hidden until every client can show it (appearance.json `available`).
+            if (Appearance.AVAILABLE) AppearanceRow()
+
             // #LOGS-2: web's Account › Privacy, per device (not per account).
             val sendDiagnostics by Observability.sendDiagnostics.collectAsStateWithLifecycle()
             PrivacySection(sendDiagnostics, Observability::setSendDiagnostics)
@@ -939,8 +949,30 @@ fun ServerDetailBody(
     }
 }
 
-// One tappable action row inside a glass section: leading icon + title (iOS
-// settingsRow, same pattern as SettingsScreen).
+/** #EXP-2976: Light / Dark / System, for this phone. */
+@Composable
+internal fun AppearanceRow() {
+    val activity = LocalActivity.current ?: return
+    SettingsBand(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().glassGroup()) {
+            Picker(
+                items = Appearance.entries.map { PickerItem(value = it.value, label = it.label) },
+                mode = PickerMode.Single,
+                value = setOf(AppMode.choice.value),
+                onChange = { picked -> picked.firstOrNull()?.let { AppMode.choose(activity, Appearance.parse(it)) } },
+                title = Appearance.LABEL,
+            ) { open ->
+                PickerValueRow(
+                    label = Appearance.LABEL,
+                    value = AppMode.choice.label,
+                    onClick = open,
+                    modifier = Modifier.testTag(Appearance.ROW_TAG),
+                )
+            }
+        }
+    }
+}
+
 /** #LOGS-2: Account › Privacy, the device's "Send diagnostics" toggle. */
 @Composable
 internal fun PrivacySection(sendDiagnostics: Boolean, onSendDiagnosticsChange: (Boolean) -> Unit) {
@@ -957,6 +989,8 @@ internal fun PrivacySection(sendDiagnostics: Boolean, onSendDiagnosticsChange: (
     }
 }
 
+// One tappable action row inside a glass section: leading icon + title (iOS
+// settingsRow, same pattern as SettingsScreen).
 @Composable
 private fun ActionRow(
     icon: ImageVector,

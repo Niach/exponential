@@ -773,7 +773,7 @@ pub(crate) fn card_look(pin: Option<&model::CardDesignSystem>, cx: &mut App) -> 
             let load = match result {
                 Ok(read) => {
                     let density = read.document.get("density").and_then(Value::as_str).unwrap_or("default");
-                    CardThemeLoad::Ready(ThemedLook::stamped(&read.theme, eui_core::theme::Mode::Dark, density))
+                    CardThemeLoad::Ready(ThemedLook::stamped(&read.theme, theme::mode(), density))
                 }
                 Err(err) => {
                     log::debug!("[plan card] design system {} v{}: {err:?}", key.0, key.1);

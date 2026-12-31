@@ -43,6 +43,7 @@ mod assistant_fab;
 // THE ask dock (waiting question/plan cards in the composer's slot), ask-dock.json ×4.
 mod dock;
 mod app_badge;
+pub mod appearance;
 mod app_title_bar;
 mod attachment_markdown_preview;
 mod attachments_row;

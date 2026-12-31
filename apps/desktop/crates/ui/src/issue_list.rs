@@ -2803,7 +2803,7 @@ fn status_header_tint(tint: &StatusTint) -> gpui::Hsla {
 /// paints everywhere (hover, active, section). They map to the NEUTRAL accent
 /// instead — the same role web's `zinc-500/10` plays for backlog / cancelled /
 /// duplicate.
-fn status_tint_base(token: ColorToken) -> theme::Srgb8 {
+fn status_tint_base(token: ColorToken) -> theme::Token {
     match token {
         ColorToken::Foreground | ColorToken::MutedForeground => t::NEUTRAL,
         ColorToken::Yellow => t::YELLOW,
@@ -3058,8 +3058,8 @@ mod tests {
         // The header must never be mistaken for a hovered (glass FILL_ROW) or
         // selected (FILL_ACTIVE) issue row — those are the two white washes
         // painted on the rows right below it.
-        let hover = t::glass::FILL_ROW.a as f32 / 255.;
-        let active = t::glass::FILL_ACTIVE.a as f32 / 255.;
+        let hover = t::glass::FILL_ROW.dark.a as f32 / 255.;
+        let active = t::glass::FILL_ACTIVE.dark.a as f32 / 255.;
         assert!(
             hover < HEADER_TINT_ALPHA && HEADER_TINT_ALPHA < active,
             "hover {hover} < header {HEADER_TINT_ALPHA} < active {active}"

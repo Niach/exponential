@@ -2,7 +2,6 @@ package com.exponential.app.ui.components.picker
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.exponential.app.domain.McpServerGlyph
 import com.exponential.app.domain.McpServerOption
@@ -12,6 +11,7 @@ import com.exponential.app.domain.mcpServerTarget
 import com.exponential.app.domain.mcpNotReadyLabel
 import com.exponential.app.ui.icons.ExpBrandIcons
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.Ink
 
 /**
  * EXP-792/EXP-1249: the MCP servers multiselect (web `McpServerPicker`): the
@@ -20,8 +20,8 @@ import com.exponential.app.ui.icons.ExpIcons
  * web and the IDE; a server the caller has not connected (or whose sign-in
  * expired) is DISABLED with `Connect first` / `Reconnect first` in its place:
  * a phone has no MCP settings, so connecting happens on web or the IDE.
- * The glyph: a catalog server's REAL brand mark ([ExpBrandIcons], drawn
- * UNTINTED so its own white fills read like web's), a terminal for a stdio
+ * The glyph: a catalog server's REAL brand mark ([ExpBrandIcons], in the
+ * mode's full ink, like web's), a terminal for a stdio
  * command, else the plug.
  */
 fun mcpServerPickerItems(servers: List<McpServerOption>): List<PickerItem<String>> =
@@ -34,8 +34,8 @@ fun mcpServerPickerItems(servers: List<McpServerOption>): List<PickerItem<String
             value = server.id,
             label = server.name,
             icon = icon,
-            // A drawn brand mark keeps its own fills (the row's tint is `color`).
-            color = if (icon !== ExpIcons.uiMcp && glyph is McpServerGlyph.Brand) Color.Unspecified else null,
+            // A drawn brand mark is one ink: white in dark, black in light.
+            color = if (icon !== ExpIcons.uiMcp && glyph is McpServerGlyph.Brand) Ink else null,
             description = mcpServerCaption(server),
             disabled = note != null,
             keywords = listOfNotNull(server.name, target),

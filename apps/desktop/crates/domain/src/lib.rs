@@ -140,6 +140,7 @@ pub mod ask_dock;
 // EXP-1294: Team settings → Agents (trigger summary, validation), fixture-locked ×4.
 pub mod agent_settings;
 // VAPP-110: Exponential apps (slugify, version label, list order), fixture-locked ×4.
+pub mod appearance;
 pub mod apps;
 /// VAPP-201: the team time zone app hosts read dates in.
 pub mod team_zone;

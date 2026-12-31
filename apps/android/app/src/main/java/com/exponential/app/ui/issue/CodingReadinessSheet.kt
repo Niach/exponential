@@ -69,6 +69,8 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.onboarding.GithubRepoPickerSheet
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
+import com.exponential.app.ui.theme.OnInk
 import com.exponential.app.ui.theme.TextEmphasis
 
 // EXP-1121: the "Ready to code?" checklist — the three readiness steps as
@@ -81,10 +83,10 @@ import com.exponential.app.ui.theme.TextEmphasis
 // iOS `CodingReadinessSheet` draws the same layout.
 
 private object ReadinessSheetStyle {
-    val Green: Color = DesignTokens.Semantic.Green
+    val Green: Color get() = DesignTokens.Semantic.Green
     val Amber: Color = StartReadinessStyle.Amber
-    val PendingSegment: Color = Color.White.copy(alpha = 0.10f)
-    val PendingRing: Color = Color.White.copy(alpha = 0.30f)
+    val PendingSegment: Color get() = Ink.copy(alpha = 0.10f)
+    val PendingRing: Color get() = Ink.copy(alpha = 0.30f)
     val RowPaddingH = 16.dp
     val RowPaddingV = 14.dp
     val IconSize = 24.dp
@@ -205,13 +207,13 @@ private fun ColumnScope.Checklist(
             CodingReadiness.Copy.TITLE,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = Ink,
         )
         Spacer(Modifier.height(2.dp))
         Text(
             readiness.summary,
             fontSize = 15.sp,
-            color = Color.White.copy(alpha = TextEmphasis.Secondary),
+            color = Ink.copy(alpha = TextEmphasis.Secondary),
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -280,7 +282,7 @@ private fun StepIcon(step: CodingReadiness.Step) {
                 stepIcon(step.key),
                 contentDescription = null,
                 modifier = Modifier.size(13.dp),
-                tint = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                tint = Ink.copy(alpha = TextEmphasis.Tertiary),
             )
         }
     }
@@ -316,7 +318,7 @@ private fun RowScope.MetRowText(step: CodingReadiness.Step) {
     Text(
         step.title,
         fontSize = 16.sp,
-        color = Color.White.copy(alpha = TextEmphasis.Secondary),
+        color = Ink.copy(alpha = TextEmphasis.Secondary),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
@@ -325,7 +327,7 @@ private fun RowScope.MetRowText(step: CodingReadiness.Step) {
         Text(
             detail,
             fontSize = 14.sp,
-            color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+            color = Ink.copy(alpha = TextEmphasis.Tertiary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
@@ -348,14 +350,14 @@ private fun RowScope.OpenRowText(
             step.title,
             fontSize = 16.sp,
             fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
-            color = Color.White,
+            color = Ink,
         )
         step.body?.takeIf { it.isNotEmpty() }?.let { body ->
             Spacer(Modifier.height(2.dp))
             Text(
                 body,
                 fontSize = 14.sp,
-                color = Color.White.copy(alpha = TextEmphasis.Secondary),
+                color = Ink.copy(alpha = TextEmphasis.Secondary),
             )
         }
         if (current && fixes.isNotEmpty()) {
@@ -382,7 +384,7 @@ private fun FixButton(label: String, primary: Boolean, onClick: () -> Unit) {
             .clip(shape)
             .then(
                 if (primary) {
-                    Modifier.background(Color.White, shape)
+                    Modifier.background(Ink, shape)
                 } else {
                     Modifier
                         .background(GlassTokens.CardFill, shape)
@@ -397,7 +399,7 @@ private fun FixButton(label: String, primary: Boolean, onClick: () -> Unit) {
             label,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = if (primary) Color.Black else Color.White,
+            color = if (primary) OnInk else Ink,
             maxLines = 1,
         )
     }
@@ -408,7 +410,7 @@ private fun FixButton(label: String, primary: Boolean, onClick: () -> Unit) {
 @Composable
 private fun StartFooter(ready: Boolean, onStart: () -> Unit) {
     val shape = GlassTokens.ButtonShape
-    val content = if (ready) Color.Black else Color.White.copy(alpha = TextEmphasis.Quaternary)
+    val content = if (ready) OnInk else Ink.copy(alpha = TextEmphasis.Quaternary)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -417,7 +419,7 @@ private fun StartFooter(ready: Boolean, onStart: () -> Unit) {
             .clip(shape)
             .then(
                 if (ready) {
-                    Modifier.background(Color.White, shape)
+                    Modifier.background(Ink, shape)
                 } else {
                     Modifier
                         .background(GlassTokens.CardFill, shape)
@@ -480,7 +482,7 @@ private fun ColumnScope.RepositoryPicker(
             Fix.CHOOSE_REPOSITORY.label,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = Ink,
         )
     }
     GlassSheetSearchField(
@@ -498,7 +500,7 @@ private fun ColumnScope.RepositoryPicker(
         repos.isEmpty() -> Text(
             CodingReadiness.Copy.PICKER_EMPTY,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = TextEmphasis.Secondary),
+            color = Ink.copy(alpha = TextEmphasis.Secondary),
             modifier = Modifier.padding(horizontal = GlassSheetDefaults.HorizontalPadding, vertical = 12.dp),
         )
         else -> LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
@@ -507,13 +509,13 @@ private fun ColumnScope.RepositoryPicker(
                     label = row.repo.fullName,
                     onClick = { onPick(row.repo) },
                     enabled = settingId == null,
-                    labelColor = Color.White.copy(alpha = 0.9f),
+                    labelColor = Ink.copy(alpha = 0.9f),
                     leading = {
                         Icon(
                             ExpIcons.uiRepository,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                            tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                            tint = Ink.copy(alpha = TextEmphasis.Secondary),
                         )
                     },
                     trailing = {
@@ -521,14 +523,14 @@ private fun ColumnScope.RepositoryPicker(
                             InlineSpinner(
                                 size = 16.dp,
                                 strokeWidth = 2.dp,
-                                color = Color.White,
+                                color = Ink,
                             )
                         } else {
                             row.tag?.let { tag ->
                                 Text(
                                     tag,
                                     fontSize = 13.sp,
-                                    color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                                    color = Ink.copy(alpha = TextEmphasis.Tertiary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(start = 8.dp).widthIn(max = 140.dp),
@@ -555,7 +557,7 @@ private fun ColumnScope.RepositoryPicker(
                     ExpIcons.uiGithub,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+                    tint = Ink.copy(alpha = TextEmphasis.Secondary),
                 )
             },
         )

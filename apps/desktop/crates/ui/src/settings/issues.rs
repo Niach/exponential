@@ -111,7 +111,7 @@ impl IssuesPane {
             }
             binding
         });
-        let view = super::doc::mount_with("settings-issues", document(&Ink::of(cx)), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
+        let view = super::doc::mount_with("settings-issues", super::doc::live(|cx| document(&Ink::of(cx))), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
         Self {
             nav,
             binding,

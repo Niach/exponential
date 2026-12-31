@@ -814,7 +814,7 @@ fn chat_row_body(row: &GlobalChatRow, team: Option<&RowTeam>, cx: &App) -> gpui:
     let muted = theme.muted_foreground;
     let icon = registry::concept_by_name(&row.icon).unwrap_or(registry::SEARCH_CHAT);
     let ui_theme = eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID);
-    let colors = eui_gpui::paint::highlight::MarkColors::of(ui_theme.as_deref(), eui_core::theme::Mode::Dark);
+    let colors = eui_gpui::paint::highlight::MarkColors::of(ui_theme.as_deref(), theme::mode());
     let spec = eui_core::text_highlight::HighlightSpec { query: row.highlight.clone(), current: None, before: None };
     let marks = eui_gpui::paint::highlight::text_marks(&row.subtitle, &spec, colors);
     let text = gpui::SharedString::from(row.subtitle.clone());

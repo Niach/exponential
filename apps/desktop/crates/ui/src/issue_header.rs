@@ -892,22 +892,7 @@ pub(crate) fn board_fallback_color() -> gpui::Hsla {
 
 pub(crate) fn parse_hex_color(hex: &str) -> Option<gpui::Hsla> {
     let hex = hex.trim();
-    let hex = hex.strip_prefix('#').unwrap_or(hex);
-    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
-    Some(
-        gpui::Rgba {
-            r: r as f32 / 255.,
-            g: g as f32 / 255.,
-            b: b as f32 / 255.,
-            a: 1.0,
-        }
-        .into(),
-    )
+    crate::settings::parse_hex_color(&format!("#{}", hex.strip_prefix('#').unwrap_or(hex)))
 }
 
 /// EXP-1154 — the Close PR confirm's copy (fixture `close-pr.json`, ×4).

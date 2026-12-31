@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.exponential.app.domain.Chats
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
@@ -375,7 +376,7 @@ private fun TabItem(
         animationSpec = Motion.fast(),
         label = "nav-tab-glyph",
     )
-    val tint = Color.White.copy(alpha = glyphAlpha)
+    val tint = Ink.copy(alpha = glyphAlpha)
     Box(
         modifier = Modifier
             .fillMaxHeight()

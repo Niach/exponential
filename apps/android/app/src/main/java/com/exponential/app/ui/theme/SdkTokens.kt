@@ -11,7 +11,7 @@ import at.exponential.ui.primitives.PrimitiveTokens
 // The glass composables still pass their own rung numbers explicitly.
 
 /** The app's palette and control rungs as SDK primitive tokens. */
-val AppPrimitiveTokens: PrimitiveTokens = PrimitiveTokens(
+val AppPrimitiveTokens: PrimitiveTokens get() = PrimitiveTokens(
     foreground = DesignTokens.Palette.Foreground,
     mutedForeground = DesignTokens.Palette.MutedForeground,
     background = DesignTokens.Palette.Background,
@@ -44,13 +44,14 @@ val AppPrimitiveTokens: PrimitiveTokens = PrimitiveTokens(
  * track with a primary-foreground knob. `glassSwitchColors()` maps it onto
  * M3's `SwitchColors`; a `DrawnSwitch` takes it directly.
  */
-val AppSwitchColors: DrawnSwitchColors = DrawnSwitchColors(
+val AppSwitchColors: DrawnSwitchColors get() = DrawnSwitchColors(
     trackOn = DesignTokens.Palette.Primary,
-    trackOff = GlassTokens.RowFillActive,
+    // #EXP-2941: a wash is no track on white; light has web's solid grey (`--switch-track`).
+    trackOff = if (AppMode.light) Color(0xFF8A8A90) else GlassTokens.RowFillActive,
     thumb = Color.White,
     thumbOn = DesignTokens.Palette.PrimaryForeground,
     trackOnDisabled = DesignTokens.Palette.Primary.copy(alpha = TextEmphasis.Tertiary),
-    trackOffDisabled = GlassTokens.RowFill,
-    thumbDisabled = Color.White.copy(alpha = TextEmphasis.Tertiary),
+    trackOffDisabled = if (AppMode.light) Color(0x668A8A90) else GlassTokens.RowFill,
+    thumbDisabled = Color.White.copy(alpha = if (AppMode.light) 1f else TextEmphasis.Tertiary),
     thumbOnDisabled = DesignTokens.Palette.PrimaryForeground.copy(alpha = TextEmphasis.Secondary),
 )

@@ -70,9 +70,9 @@ import com.exponential.app.ui.components.imageLongPress
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.attachmentIdFromUrl
 import com.exponential.app.ui.theme.AppPrimitiveTokens
-import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
+import com.exponential.app.ui.theme.Stage
 import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,6 +121,7 @@ fun PictureViewer(items: List<PictureViewerItem>, start: Int = 0, onClose: () ->
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        Stage.SystemBars()
         annotating?.let { item ->
             val target = item.annotate ?: return@let
             Annotator(item, target, onClose = { done ->
@@ -225,9 +226,9 @@ private fun pictureViewerPill(): ZoomPillAppearance = remember {
             AppPrimitiveTokens.copy(
                 foreground = Color.White,
                 mutedForeground = Color.White.copy(alpha = TextEmphasis.Secondary),
-                card = GlassTokens.OpaqueCardFill,
-                border = GlassTokens.StrokeCard,
-                accent = GlassTokens.RowFillActive,
+                card = Stage.Card,
+                border = Stage.Stroke,
+                accent = Stage.Active,
             ),
         ),
         icons = ZoomIcons(

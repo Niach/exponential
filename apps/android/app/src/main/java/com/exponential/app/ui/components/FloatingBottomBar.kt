@@ -20,13 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
+import com.exponential.app.ui.theme.OnInk
 import com.exponential.app.ui.theme.TextEmphasis
 
 // EXP-893: the ONE floating bottom bar of the phone Work screen —
@@ -122,7 +123,7 @@ fun BarSolidPill(
         modifier = modifier
             .height(FloatingBarRung)
             .clip(RoundedCornerShape(percent = 50))
-            .background(Color.White)
+            .background(Ink)
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
             .padding(horizontal = 28.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -133,20 +134,20 @@ fun BarSolidPill(
                 size = 18.dp,
                 strokeWidth = 2.dp,
                 // On white, the default primary tint disappears.
-                color = Color.Black,
+                color = OnInk,
             )
         } else {
             Icon(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = Color.Black,
+                tint = OnInk,
             )
         }
         Text(
             label,
             style = MaterialTheme.typography.titleSmall,
-            color = Color.Black,
+            color = OnInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -198,7 +199,7 @@ fun RowScope.BarCapsule(
     loading: Boolean = false,
 ) {
     val capsule = RoundedCornerShape(percent = 50)
-    val tint = Color.White.copy(alpha = TextEmphasis.Tertiary)
+    val tint = Ink.copy(alpha = TextEmphasis.Tertiary)
     Row(
         modifier = modifier
             .weight(1f)
@@ -215,7 +216,7 @@ fun RowScope.BarCapsule(
             loading -> InlineSpinner(
                 size = 16.dp,
                 strokeWidth = 2.dp,
-                color = Color.White,
+                color = Ink,
             )
             icon != null -> Icon(
                 icon,

@@ -106,9 +106,11 @@ impl AboutPane {
             });
             binding
         });
-        let theme = cx.theme();
-        let frame = Frame { radius: f32::from(theme.radius), stroke: hex(row_stroke(cx)), foreground: hex(theme.foreground) };
-        let view = mount("settings-about", document(&Ink::of(cx), &frame), &binding, window, cx);
+        let view = mount("settings-about", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let frame = Frame { radius: f32::from(theme.radius), stroke: hex(row_stroke(cx)), foreground: hex(theme.foreground) };
+            document(&Ink::of(cx), &frame)
+        }), &binding, window, cx);
         Self { _binding: binding, view }
     }
 
