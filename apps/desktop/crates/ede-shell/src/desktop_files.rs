@@ -8,7 +8,6 @@ use std::{
     io,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use ede_protocol::ClipboardItem;
@@ -199,7 +198,7 @@ pub fn paste(dir: &Path, what: &Transfer) -> Result<(), String> {
             if std::fs::symlink_metadata(to).is_ok() {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
-            let mut cmd = if what.cut { Command::new("mv") } else { Command::new("cp") };
+            let mut cmd = if what.cut { eagent::process::background_command("mv") } else { eagent::process::background_command("cp") };
             cmd.args(if what.cut { &["-n", "-T", "--"][..] } else { &["-a", "-n", "-T", "--"][..] });
             let out = cmd.arg(file).arg(to).env("LC_ALL", "C").output()?;
             if out.status.success() { Ok(()) } else { Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string())) }

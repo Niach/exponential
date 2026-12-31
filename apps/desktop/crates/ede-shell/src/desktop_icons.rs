@@ -934,7 +934,7 @@ fn put(shell: &SharedShell, dir: PathBuf, files: Vec<PathBuf>, cut: bool, cx: &m
 
 fn trash(shell: &SharedShell, files: Vec<PathBuf>, cx: &mut App) {
     crate::file_work(shell, "move", "the files to the trash", cx, move || {
-        let out = std::process::Command::new("gio").args(["trash", "--"]).args(&files).output().map_err(|e| e.to_string())?;
+        let out = eagent::process::background_command("gio").args(["trash", "--"]).args(&files).output().map_err(|e| e.to_string())?;
         if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
     });
 }
