@@ -78,12 +78,6 @@ Ask questions in your reply; the user answers by voice. \
 Your question tool works only for very short ones: at most 30 characters, one choice out of two or three options of at most 15 characters, \
 the header a word of the question and no descriptions.";
 
-/// What the agent gets instead of an answer to a question the ARC can't show
-/// whole.
-const NOT_SHOWN: &str = "[ARC, not the user] The user has not seen this question and has not answered or approved anything: \
-it is too long for the ARC's screen, which shows no descriptions and no headers either. \
-Don't go on as if they had agreed. Ask it in your reply, in one short sentence, and end your turn there; the user answers by voice.";
-
 fn voice_prompt() -> String {
     format!("{VOICE_PROMPT}\n\n{}", arc_core::skill::DRAWING)
 }
@@ -271,10 +265,10 @@ impl Runner {
                 };
                 let Some(live) = &self.run else { return };
                 match words {
-                    Some(key) => live.run.answer(ask, vec![key], Some(NOT_SHOWN.into())),
+                    Some(key) => live.run.answer(ask, vec![key], Some(arc_core::whole::NOT_SEEN.into())),
                     None => {
                         live.run.session().answer_card(&ask, &serde_json::json!({ "dismissed": true }));
-                        live.run.send(NOT_SHOWN);
+                        live.run.send(arc_core::whole::NOT_SEEN);
                     }
                 }
             }
