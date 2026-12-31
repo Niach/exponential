@@ -395,6 +395,7 @@ mod tests {
             cert: None,
             waits_for: WaitsFor::Unsaid,
             sealed_screens: false,
+            whole_asks: false,
         }
         .encode();
         let m2 = write(&mut hs, &lie).unwrap();

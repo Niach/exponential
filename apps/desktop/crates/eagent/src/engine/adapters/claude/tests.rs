@@ -1148,6 +1148,10 @@ fn ask_user_question_answers_are_keyed_by_the_question_text() {
     };
     assert!(schema.properties.contains_key("question_0"));
     assert!(schema.properties.contains_key("question_0_custom"));
+    assert_eq!(
+        questions[0].options,
+        [("Spaces".to_string(), Some("The common one".to_string())), ("Tabs".to_string(), None)]
+    );
     // Nothing is required — the built-in tool has its own Skip.
     assert!(schema.required.as_ref().map(Vec::is_empty).unwrap_or(true));
 
@@ -1166,6 +1170,19 @@ fn ask_user_question_answers_are_keyed_by_the_question_text() {
     );
     let answers = ask_answers(&questions, &content);
     assert_eq!(answers.get("Tabs or spaces?"), Some(&json!("two spaces")));
+}
+
+/// Whatever an option carries beside its label is said with it.
+#[test]
+fn an_options_preview_is_not_dropped() {
+    let said = |extra: Value| {
+        let mut option = json!({ "label": "Grid" });
+        option.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ask_questions(&json!({ "questions": [{ "question": "Layout?", "options": [option] }] }))[0].options[0].1.clone()
+    };
+    assert_eq!(said(json!({ "description": "Two columns", "preview": "[ ][ ]" })).as_deref(), Some("Two columns\n[ ][ ]"));
+    assert_eq!(said(json!({ "preview": "[ ][ ]" })).as_deref(), Some("[ ][ ]"));
+    assert_eq!(said(json!({ "description": "", "preview": null })), None);
 }
 
 #[test]
