@@ -200,6 +200,11 @@ impl Ede {
             // So is one on a popup of such a layer, the start menu (#EDE-123).
             let on_layer = under.as_ref().is_some_and(|s| self.is_layer_surface(s)) || self.layer_above_windows(location);
             let window = under.as_ref().and_then(|s| self.window_for_surface(s)).or_else(|| if on_layer { None } else { self.desk.space.element_under(location).map(|(w, _)| w.clone()) });
+            let desktop = window.is_none() && self.is_bare_desktop(under.as_ref());
+            // #AOS-26: the shell opens the icons' menu; it stands at this point.
+            if button == BTN_RIGHT && under.as_ref().is_some_and(|s| self.is_desktop_icons(s)) {
+                self.menu_point = Some((location.x.floor() as i32, location.y.floor() as i32).into());
+            }
             match (&window, under) {
                 (Some(_), _) => self.focus(DeskId::PERSON, window.clone()),
                 // A layer surface that takes the keyboard (the shell's menu,
@@ -214,6 +219,12 @@ impl Ede {
             }
             let alt = self.desk.seat.get_keyboard().unwrap().modifier_state().alt;
             match (window, alt, button) {
+                // #AOS-34: the desktop's menu, at the pointer.
+                (None, _, BTN_RIGHT) if desktop && self.shell_listening() => {
+                    self.desktop_menu((location.x.floor() as i32, location.y.floor() as i32).into());
+                    self.desk.swallowed_button = Some(button);
+                    return;
+                }
                 (Some(window), true, BTN_LEFT) => {
                     // Alt+drag: move from anywhere in the window.
                     if let Some(loc) = self.desk.space.element_location(&window) {

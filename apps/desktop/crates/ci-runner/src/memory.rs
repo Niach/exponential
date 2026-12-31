@@ -123,7 +123,7 @@ fn steps() -> MutexGuard<'static, Steps> {
 }
 
 /// The cgroup of `pid` once systemd has moved it into `unit`.
-fn scope_dir(pid: u32, unit: &str) -> Option<PathBuf> {
+pub(crate) fn scope_dir(pid: u32, unit: &str) -> Option<PathBuf> {
     let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
     let path = text.lines().find_map(|line| line.strip_prefix("0::/"))?;
     path.ends_with(unit).then(|| Path::new(CGROUP_ROOT).join(path))
@@ -195,7 +195,7 @@ pub(crate) fn oom_note(cap: Option<u64>) -> String {
     format!("out of memory{limit}: the kernel killed a process of this step")
 }
 
-fn systemctl(args: &[&str]) -> Option<String> {
+pub(crate) fn systemctl(args: &[&str]) -> Option<String> {
     let mut command = std::process::Command::new("systemctl");
     let out = command.arg("--user").args(args).stdin(std::process::Stdio::null()).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())

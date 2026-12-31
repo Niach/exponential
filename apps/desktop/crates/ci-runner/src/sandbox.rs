@@ -7,6 +7,9 @@
 //!   once, and one the kernel killed for memory says so ([`crate::memory`],
 //!   #EXP-2892). Without a user manager (a system
 //!   service, a container) the step runs without the scope, idle still.
+//! - **Disk** (#EXP-3018, [`crate::disk`]): each job has a temp folder of its
+//!   own, gone with the job, and the job that wrote the most is stopped before
+//!   the disk is full.
 //! - **Namespace sandbox** (Linux, #EXP-2181): the step re-enters the host's
 //!   own executable as `__ci-sandbox` ([`sandbox_main`]), which unshares a
 //!   user, mount and pid namespace, lays an empty tmpfs over every hidden
@@ -23,7 +26,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ecode::{JobSpec, ProcessSandbox, Remote, Sandbox};
 
-use crate::memory::{oom_killed, oom_note, step_unit, Watch};
+use crate::disk::{self, Guard, JobTmp, Limits};
+use crate::memory::{oom_killed, oom_note, step_unit, systemctl, Watch};
 
 /// The argv[1] the host executable dispatches to [`sandbox_main`].
 pub const SANDBOX_ARG: &str = "__ci-sandbox";
@@ -164,11 +168,16 @@ pub struct JobSandbox {
     scope: ScopeMode,
     /// The running step's scope (a job's steps run one after another).
     step: Mutex<Option<StepScope>>,
+    /// The job's checkout and its temp folder.
+    folders: Mutex<Option<(PathBuf, Option<JobTmp>)>>,
+    disk_limits: Limits,
 }
 
 struct StepScope {
-    unit: String,
+    /// `None` = no scope here.
+    unit: Option<String>,
     watch: Option<Watch>,
+    disk: Option<Guard>,
 }
 
 impl JobSandbox {
@@ -180,7 +189,17 @@ impl JobSandbox {
         if scope != ScopeMode::None {
             inner = inner.with_passthrough(["XDG_RUNTIME_DIR".to_string()]);
         }
-        Self { inner, containment, scope, step: Mutex::new(None) }
+        Self { inner, containment, scope, step: Mutex::new(None), folders: Mutex::new(None), disk_limits: Limits::here() }
+    }
+
+    /// Other limits than this machine's.
+    pub fn with_disk_limits(mut self, limits: Limits) -> Self {
+        self.disk_limits = limits;
+        self
+    }
+
+    fn folders(&self) -> MutexGuard<'_, Option<(PathBuf, Option<JobTmp>)>> {
+        self.folders.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The step's argv: scope, then helper, then the shell.
@@ -245,14 +264,20 @@ fn idle(command: &mut Command) {
 
 impl Sandbox for JobSandbox {
     fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> ecode::Result<PathBuf> {
-        self.inner.prepare(job, remote)
+        let temp = std::env::temp_dir();
+        disk::sweep_temp(&temp);
+        let workspace = self.inner.prepare(job, remote)?;
+        // Without one the steps share the machine's, as before.
+        let tmp = JobTmp::new(&temp).map_err(|err| log::warn!("ci runner: no temp folder for the job: {err}")).ok();
+        *self.folders() = Some((workspace.clone(), tmp));
+        Ok(workspace)
     }
 
     fn shell(&self, cwd: &Path, script: &str) -> Command {
         let base = self.inner.shell(cwd, script);
         let unit = (self.scope != ScopeMode::None).then(step_unit);
         let argv = self.wrap(&base, unit.as_deref());
-        *self.step() = unit.map(|unit| StepScope { unit, watch: None });
+        *self.step() = Some(StepScope { unit, watch: None, disk: None });
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]).current_dir(cwd);
         idle(&mut command);
@@ -260,15 +285,37 @@ impl Sandbox for JobSandbox {
     }
 
     fn started(&self, pid: u32) {
-        if let (Some(step), Some(mb)) = (self.step().as_mut(), self.containment.memory_max_mb.filter(|mb| *mb > 0)) {
-            step.watch = Some(Watch::start(pid, &step.unit, mb));
+        let mut step = self.step();
+        let Some(step) = step.as_mut() else { return };
+        if let (Some(unit), Some(mb)) = (&step.unit, self.containment.memory_max_mb.filter(|mb| *mb > 0)) {
+            step.watch = Some(Watch::start(pid, unit, mb));
         }
+        if let Some((workspace, tmp)) = self.folders().as_ref().filter(|_| self.disk_limits.floor > 0) {
+            let dirs = std::iter::once(workspace.clone()).chain(tmp.as_ref().map(|tmp| tmp.path().to_path_buf())).collect();
+            step.disk = Some(Guard::start(pid, step.unit.clone(), dirs, self.disk_limits));
+        }
+    }
+
+    fn env(&self) -> Vec<(OsString, OsString)> {
+        let folders = self.folders();
+        let tmp = folders.as_ref().and_then(|(_, tmp)| tmp.as_ref());
+        tmp.map(|tmp| ("TMPDIR".into(), tmp.path().into())).into_iter().collect()
+    }
+
+    fn stop(&self) -> Option<String> {
+        self.step().as_ref()?.disk.as_ref()?.reason()
     }
 
     fn ended(&self, status: Option<ExitStatus>) -> Option<String> {
         let step = self.step().take()?;
+        let unit = step.unit.as_deref()?;
+        // Cut short (time, a cancel, the disk): what left the step's process
+        // group goes too.
+        if status.is_none() {
+            systemctl(&["stop", unit]);
+        }
         let failed = status.is_some_and(|status| !status.success());
-        let killed = oom_killed(&step.unit, failed);
+        let killed = oom_killed(unit, failed);
         (killed && failed).then(|| oom_note(step.watch.as_ref().map(Watch::cap)))
     }
 
@@ -277,7 +324,8 @@ impl Sandbox for JobSandbox {
     }
 
     fn release(&self, job: &JobSpec, workspace: &Path) {
-        self.inner.release(job, workspace)
+        self.inner.release(job, workspace);
+        self.folders().take();
     }
 }
 

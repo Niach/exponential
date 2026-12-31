@@ -37,9 +37,23 @@ export function clearObjectCacheForTests(): void {
 export function packReader(packs: PackHandle[]): ObjectReader {
   // Newest first: a fresh push's objects are where a fresh read looks.
   const ordered = [...packs].reverse()
+  // Each pack's index is asked for once per reader: a pack never changes, and
+  // a shared cache too small for all of them would load every one again on
+  // every lookup (#EXP-2866).
+  const held = new Map<string, Promise<PackIndex>>()
+  const indexOf = (pack: PackHandle): Promise<PackIndex> => {
+    let index = held.get(pack.id)
+    if (!index) {
+      index = pack.index()
+      held.set(pack.id, index)
+      // A failed load is not kept: the next read tries again.
+      index.catch(() => held.delete(pack.id))
+    }
+    return index
+  }
   const locate = async (sha: string): Promise<{ pack: PackHandle; index: PackIndex; pos: number } | null> => {
     for (const pack of ordered) {
-      const index = await pack.index()
+      const index = await indexOf(pack)
       const pos = findInIndex(index, sha)
       if (pos >= 0) return { pack, index, pos }
     }
@@ -61,7 +75,7 @@ export function packReader(packs: PackHandle[]): ObjectReader {
     },
     async expand(prefix) {
       const found = new Set<string>()
-      for (const pack of ordered) for (const sha of findPrefix(await pack.index(), prefix)) found.add(sha)
+      for (const pack of ordered) for (const sha of findPrefix(await indexOf(pack), prefix)) found.add(sha)
       return [...found].slice(0, 2)
     },
   }

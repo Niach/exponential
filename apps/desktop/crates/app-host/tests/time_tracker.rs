@@ -74,7 +74,11 @@ impl Fake {
                                 r["data"][k] = v.clone();
                             }
                         }
-                        None => rows.push(json!({ "id": id, "kind": w["kind"], "data": w["data"] })),
+                        // The server's clock is ahead of the computer's.
+                        None => {
+                            let at = format!("2027-01-01T00:00:{:02}.000Z", rows.len());
+                            rows.push(json!({ "id": id, "kind": w["kind"], "data": w["data"], "authorId": "me", "createdAt": at }));
+                        }
                     }
                 }
                 Some("delete") => rows.retain(|r| r["id"] != w["id"]),
@@ -98,14 +102,16 @@ impl Io for &Fake {
     fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
         Ok(envelope())
     }
-    fn rows(&self, _: &AppRef, kinds: &[String]) -> Result<Vec<Value>, IoError> {
+    fn rows(&self, _: &AppRef, me: &str, kinds: &[String]) -> Result<Vec<Value>, IoError> {
+        assert_eq!(me, "me", "read as who it is shown to");
         if *self.offline.lock().unwrap() {
             return Err(IoError::Unreachable("down".into()));
         }
         let rows = self.rows.lock().unwrap();
         Ok(rows.iter().filter(|r| kinds.iter().any(|k| r["kind"] == k.as_str())).cloned().collect())
     }
-    fn commit(&self, _: &AppRef, writes: &[Value], write_id: &str) -> Result<(), IoError> {
+    fn commit(&self, _: &AppRef, me: &str, writes: &[Value], write_id: &str) -> Result<(), IoError> {
+        assert_eq!(me, "me", "saved as who pressed");
         let mut commits = self.commits.lock().unwrap();
         commits.push((writes.to_vec(), write_id.to_string()));
         drop(commits);
@@ -553,4 +559,303 @@ fn the_hosts_own_pages_and_the_apps_refusal() {
     let retry = arc.tap("retry");
     arc.perform(&io, retry);
     assert_eq!(arc.slot.phase(), Phase::Ready);
+}
+
+/// A clock that moves on with every look, so records have an order.
+struct Ticks(std::sync::atomic::AtomicI64);
+
+impl Clock for Ticks {
+    fn now_ms(&self) -> i64 {
+        self.0.fetch_add(1000, std::sync::atomic::Ordering::Relaxed)
+    }
+    fn today(&self) -> String {
+        TODAY.into()
+    }
+}
+
+/// The sample with a screen that counts: "+1" logs an hour, "Undo" takes
+/// back the last one it logged.
+fn counter() -> Value {
+    let mut e = with_arc();
+    let body = &mut e["body"];
+    body["records"]["Entry"]["fields"]["at"] = json!({ "type": "DateTime?" });
+    let param = |name: &str, kind: &str| json!({ "name": name, "type": kind });
+    body["actions"]["add"] = json!({ "params": [param("now", "DateTime"), param("date", "Date"), param("hours", "Dec")], "uses": ["ui"], "steps": [
+        { "op": "require", "expr": "hours <= 24", "else": "\"A day has 24 hours\"" },
+        { "op": "insert", "kind": "Entry", "fields": { "date": "date", "hours": "hours", "at": "now" } },
+        // Closes a sheet and says so in the app's own screens.
+        { "op": "port", "port": "ui", "call": "setSurface", "args": { "path": "\"/open\"", "value": "false" } },
+        { "op": "port", "port": "ui", "call": "toast", "args": { "message": "'Added'" } },
+    ] });
+    body["actions"]["undo"] = json!({ "params": [], "uses": [], "steps": [
+        { "op": "let", "name": "last", "query": { "kind": "Entry", "where": "self.at != null", "orderBy": [{ "field": "at", "desc": true }], "limit": 1 } },
+        { "op": "for", "var": "e", "in": "last", "steps": [{ "op": "delete", "target": "e" }] },
+    ] });
+    body["queries"]["last"] = json!({ "from": "Entry", "mine": true, "sort": [["createdAt", "desc"]], "limit": 1 });
+    let button = |id: &str, label: &str, action: &str, args: Value| json!({ "id": id, "component": "Button", "label": label, "on": { "press": { "functionCall": { "@call": action, "args": args } } } });
+    body["templates"]["arc"] = json!({
+        "data": { "today": { "rows": [], "sum": 0 }, "last": { "rows": [] } },
+        "bindings": [{ "path": "/today", "source": "records:Entry?query=today" }, { "path": "/last", "source": "records:Entry?query=last" }],
+        "components": [
+            { "id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["sum", "plus", "undo"] },
+            { "id": "sum", "component": "Heading", "level": "h1", "text": { "@call": "expr", "args": { "expr": "text(s)", "default": "0", "vars": { "s": { "@path": "/today/sum" } } } } },
+            button("plus", "+1", "actions_add", json!({ "date": TODAY, "hours": 1 })),
+            button("undo", "Undo", "actions_undo", json!({})),
+        ],
+    });
+    e
+}
+
+struct Counter {
+    arc: Arc,
+    clock: Ticks,
+}
+
+impl Counter {
+    fn open(io: &dyn Io) -> Counter {
+        let (slot, todo) = SlotApp::new(app(), Some(counter()), "me", "test");
+        let micro = eui_micro::MicroSurface::new(eui_micro::assets::Assets::embedded());
+        let mut arc = Arc { slot, micro, root: Value::Null, pictures: std::env::var_os("APP_HOST_PICTURES").map(PathBuf::from) };
+        arc.perform(io, Some(todo));
+        let mut c = Counter { arc, clock: Ticks(1_793_800_000_000.into()) };
+        c.draw("open");
+        c
+    }
+
+    fn draw(&mut self, name: &str) {
+        self.arc.draw(&format!("count-{name}"));
+    }
+
+    fn press(&mut self, action: &str, args: Value) {
+        let press = Press::Call { name: format!("actions_{action}"), args };
+        assert!(self.arc.slot.counts(&press));
+        assert_eq!(self.arc.slot.press(&self.clock, press), None);
+    }
+
+    fn plus(&mut self) {
+        self.press("add", json!({ "date": TODAY, "hours": 1 }));
+    }
+
+    /// The next job, done; whether there was one.
+    fn work(&mut self, io: &dyn Io, due: bool) -> bool {
+        let Some(job) = self.arc.slot.job(due) else { return false };
+        assert!(self.arc.slot.job(true).is_none(), "one at a time");
+        let done = job.go(io);
+        self.arc.slot.finished(&self.clock, done);
+        true
+    }
+
+    fn sum(&self) -> f64 {
+        self.arc.slot.data()["today"]["sum"].as_f64().unwrap()
+    }
+
+    fn ids(fake: &Fake) -> Vec<String> {
+        fake.commits.lock().unwrap().iter().map(|c| c.1.clone()).collect()
+    }
+}
+
+#[test]
+fn every_press_counts_at_once_and_is_saved_in_order() {
+    let fake = mine();
+    let io = &fake;
+    let mut c = Counter::open(&io);
+    assert_eq!(c.sum(), 5.0);
+    assert_eq!(c.arc.slot.repeats(), ["actions_add", "actions_undo"]);
+    let phase = |c: &Counter| c.arc.slot.phase();
+    c.plus();
+    assert_eq!((c.sum(), phase(&c)), (6.0, Phase::Saving), "before anything is sent");
+    c.draw("saving");
+    assert!(c.arc.says().contains("Saving…"));
+    assert!(!c.arc.disabled("plus") && !c.arc.disabled("undo"));
+    // The first is on its way while the next ones come.
+    let job = c.arc.slot.job(false).unwrap();
+    c.plus();
+    let last = c.arc.slot.data()["last"]["rows"][0]["id"].clone();
+    c.plus();
+    assert_eq!(c.sum(), 8.0);
+    let undone = c.arc.slot.data()["last"]["rows"][0]["id"].clone();
+    assert_ne!(last, undone);
+    c.press("undo", json!({}));
+    assert_eq!(c.sum(), 7.0, "Undo takes the last press back before it is saved");
+    assert_eq!(c.arc.slot.data()["last"]["rows"][0]["id"], last);
+    let done = job.go(&io);
+    c.arc.slot.finished(&c.clock, done);
+    assert_eq!((c.sum(), phase(&c), c.arc.slot.unfinished()), (7.0, Phase::Saving, 3));
+    while c.arc.slot.unfinished() > 0 {
+        assert!(c.work(&io, false));
+        assert_eq!(c.sum(), 7.0);
+        assert_eq!(c.arc.slot.data()["last"]["rows"][0]["id"], last, "the server's clock changes no order");
+    }
+    assert_eq!(phase(&c), Phase::Saved);
+    c.draw("saved");
+    assert!(c.arc.says().contains("Saved"));
+    assert_eq!(fake.today_hours(), [5.0, 1.0, 1.0]);
+    let ids = Counter::ids(&fake);
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 4, "a write id each: {ids:?}");
+    // Then the rows are read once more, and "Saved" stays.
+    assert!(c.work(&io, false) && !c.work(&io, false));
+    assert_eq!((c.sum(), phase(&c)), (7.0, Phase::Saved));
+}
+
+#[test]
+fn a_press_that_did_not_land_is_sent_again_once_and_the_next_ones_wait() {
+    let fake = mine();
+    let io = &fake;
+    let mut c = Counter::open(&io);
+    // It landed, but no answer came, three times.
+    fake.next.lock().unwrap().extend([Next::LandsLost, Next::LandsLost, Next::LandsLost]);
+    c.plus();
+    let job = c.arc.slot.job(false).unwrap();
+    c.plus();
+    let done = job.go(&io);
+    c.arc.slot.finished(&c.clock, done);
+    assert_eq!((c.arc.slot.phase(), c.sum()), (Phase::Failed, 5.0), "the saved number");
+    c.draw("failed");
+    let says = c.arc.says();
+    assert!(says.contains("Couldn’t save") && says.contains('5'), "{says}");
+    assert!(!c.work(&io, true), "nothing goes out by itself");
+    // A press made before that screen came still counts, in its turn.
+    c.plus();
+    assert_eq!((c.arc.slot.phase(), c.arc.slot.unfinished()), (Phase::Failed, 3));
+    assert_eq!(c.arc.tap("arc_retry"), None);
+    assert_eq!((c.arc.slot.phase(), c.sum()), (Phase::Saving, 8.0));
+    while c.arc.slot.unfinished() > 0 {
+        assert!(c.work(&io, false));
+    }
+    assert_eq!(fake.today_hours(), [5.0, 1.0, 1.0, 1.0], "three presses, three entries");
+    let ids = Counter::ids(&fake);
+    assert!(ids[..4].iter().all(|id| *id == ids[0]), "the same press again: {ids:?}");
+    c.work(&io, false);
+    assert_eq!((c.sum(), c.arc.slot.phase()), (8.0, Phase::Saved));
+}
+
+#[test]
+fn without_a_connection_the_saved_number_stays_and_leaving_asks() {
+    let fake = mine();
+    let io = &fake;
+    let mut c = Counter::open(&io);
+    *fake.offline.lock().unwrap() = true;
+    assert!(c.work(&io, true));
+    assert_eq!((c.sum(), c.arc.slot.phase()), (5.0, Phase::Ready), "a failed read changes nothing");
+    c.plus();
+    c.work(&io, false);
+    assert_eq!((c.arc.slot.phase(), c.sum()), (Phase::Offline, 5.0));
+    c.draw("offline");
+    let says = c.arc.says();
+    assert!(says.contains("Not connected") && says.contains('5') && says.contains("Time tracker"), "{says}");
+    assert_eq!(c.arc.slot.back(), None, "a press would be lost");
+    c.draw("offline-back");
+    assert_eq!(c.arc.tap("keep"), None);
+    assert_eq!(c.arc.slot.phase(), Phase::Offline);
+    c.draw("offline");
+    *fake.offline.lock().unwrap() = false;
+    c.arc.tap("arc_retry");
+    c.work(&io, false);
+    assert_eq!((c.arc.slot.phase(), c.sum()), (Phase::Saved, 6.0));
+    assert_eq!(fake.today_hours(), [5.0, 1.0]);
+    assert_eq!(c.arc.slot.back(), Some(Do::Close));
+}
+
+#[test]
+fn a_number_changed_elsewhere_shows_unless_something_is_unsaved() {
+    let fake = mine();
+    let io = &fake;
+    let more = |id: &str| fake.rows.lock().unwrap().push(json!({ "id": id, "kind": "Entry", "data": { "date": TODAY, "hours": 2 }, "authorId": "me", "createdAt": "2026-11-04T09:00:00Z" }));
+    let mut c = Counter::open(&io);
+    more("x");
+    assert!(!c.work(&io, false), "not yet time");
+    assert!(c.work(&io, true));
+    assert_eq!((c.sum(), c.arc.slot.phase()), (7.0, Phase::Ready));
+    // A read from before a press is too old for the screen.
+    let read = c.arc.slot.job(true).unwrap().go(&io);
+    c.plus();
+    c.arc.slot.finished(&c.clock, read);
+    assert_eq!(c.sum(), 8.0);
+
+    // A form: its Save doesn't count presses, and an edit stops the reading.
+    let mut arc = Arc::open(&io);
+    arc.draw("today");
+    assert!(!arc.slot.counts(&Press::Call { name: "actions_log".into(), args: json!({}) }));
+    assert!(arc.slot.repeats().is_empty());
+    arc.tap("plus");
+    assert!(arc.slot.job(true).is_none());
+}
+
+#[test]
+fn the_apps_own_no_to_a_press_is_shown_and_the_next_ones_go_on() {
+    let fake = mine();
+    let io = &fake;
+    let mut c = Counter::open(&io);
+    c.press("add", json!({ "date": TODAY, "hours": 30 }));
+    c.plus();
+    while c.arc.slot.unfinished() > 0 {
+        c.work(&io, false);
+    }
+    assert_eq!((c.arc.slot.phase(), c.sum()), (Phase::Failed, 6.0));
+    c.draw("said-no");
+    assert!(c.arc.says().contains("A day has 24 hours"));
+    assert!(!c.arc.disabled("plus"));
+}
+
+/// What an ARC may send twice in a row: only what adds an entry or takes back
+/// the last one.
+#[test]
+fn only_adding_and_taking_back_counts_every_press() {
+    let fake = mine();
+    let counts_in = |action: Value, args: Value, points: bool| {
+        let mut e = counter();
+        if points {
+            e["body"]["records"]["Entry"]["fields"]["of"] = json!({ "type": "Ref<Project>?" });
+        }
+        e["body"]["actions"]["undo"] = action;
+        let parts = e["body"]["templates"]["arc"]["components"].as_array_mut().unwrap();
+        parts.iter_mut().find(|c| c["id"] == "undo").unwrap()["on"]["press"]["functionCall"]["args"] = args;
+        let (mut slot, todo) = SlotApp::new(app(), Some(e), "me", "test");
+        slot.perform(&&fake, &Fixed, todo);
+        assert_eq!(slot.phase(), Phase::Ready);
+        slot.repeats().contains(&"actions_undo".to_string())
+    };
+    let counts = |action: Value, args: Value| counts_in(action, args, false);
+    let add = json!({ "op": "insert", "kind": "Entry", "fields": { "date": "date", "hours": "dec(1)" } });
+    let action = |params: Value, steps: Value| json!({ "params": params, "uses": [], "steps": steps });
+    let date = json!([{ "name": "date", "type": "Date" }]);
+    let entry = json!([{ "name": "entry", "type": "Ref<Entry>" }]);
+    let today = json!({ "date": TODAY });
+    assert!(counts(action(date.clone(), json!([add])), today.clone()));
+    assert!(!counts_in(action(date.clone(), json!([add])), today.clone(), true), "it can point to another record");
+    assert!(counts_in(counter()["body"]["actions"]["undo"].clone(), json!({}), true), "taking back still finds its own");
+    assert!(counts(action(date.clone(), json!([add])), json!({ "date": { "@path": "/last/rows/0/data/date" } })));
+    assert!(!counts(action(date.clone(), json!([add])), json!({ "date": { "@path": "/draft/date" } })), "something unsaved");
+    let change = json!({ "op": "update", "target": "entry", "fields": { "hours": "dec(2)" } });
+    let remove = json!({ "op": "delete", "target": "entry" });
+    let shown = json!({ "entry": { "@path": "/last/rows/0/id" } });
+    assert!(!counts(action(entry.clone(), json!([change])), shown.clone()), "approving, saving");
+    assert!(!counts(action(entry.clone(), json!([remove])), shown.clone()), "the next one would go too");
+    let about = json!([{ "name": "entry", "type": "Ref<Entry>" }]);
+    let approve = json!({ "op": "insert", "kind": "Entry", "fields": { "date": "entry.date", "hours": "entry.hours" } });
+    assert!(!counts(action(about, json!([approve])), shown), "an entry about a record shown");
+    // One that finds the record itself: the second press would approve the
+    // next one, which nobody has seen, and the button looks the same.
+    let next = json!({ "op": "let", "name": "next", "query": { "kind": "Entry", "where": "note == null", "limit": 1 } });
+    let of_next = json!({ "op": "for", "var": "e", "in": "next", "steps": [{ "op": "insert", "kind": "Entry", "fields": { "date": "e.date", "hours": "e.hours", "note": "e.id" } }] });
+    assert!(!counts(action(json!([]), json!([next, of_next])), json!({})), "approving the next one");
+    let named = json!({ "op": "let", "name": "one", "expr": "dec(1)" });
+    let one = json!({ "op": "insert", "kind": "Entry", "fields": { "date": "date", "hours": "one" } });
+    assert!(counts(action(date.clone(), json!([named, one])), today.clone()), "a value of its own");
+    let whole = json!([{ "name": "entry", "type": "Entry?" }]);
+    assert!(!counts(action(whole, json!([add])), json!({})), "handed a whole record");
+    let by = json!({ "op": "insert", "kind": "Project", "fields": { "value": "\"x\"", "label": "\"x\"" }, "by": ["value"] });
+    assert!(!counts(action(json!([]), json!([by])), json!({})), "it changes the one that is there");
+    assert!(!counts(action(date.clone(), json!([{ "op": "if", "cond": "true", "then": [add], "else": [{ "op": "call", "action": "log_hours", "args": {} }] }])), today), "another action, whatever it does");
+}
+
+#[test]
+fn only_so_many_presses_wait() {
+    let fake = mine();
+    let io = &fake;
+    let mut c = Counter::open(&io);
+    for _ in 0..60 {
+        c.plus();
+    }
+    assert_eq!((c.arc.slot.unfinished(), c.sum()), (app_host::count::MAX_WAITING, 55.0));
 }

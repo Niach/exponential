@@ -23,15 +23,14 @@ export const PACK_INDEX_MAX_BYTES = 2 * 1024 * 1024 * 1024
 /** A pack past `PACK_INDEX_MAX_BYTES`: the server never reads this repo. */
 export class PackTooLarge extends PackError {}
 
-/** Parsed indexes by pack id (a few MB each for big packs). */
-const parsed = new Map<string, PackIndex>()
-const PARSED_KEPT = 64
+/** Parsed indexes by pack id, kept by size, not number: a push's pack takes
+ *  a few KB, a whole repo's about 10 MB, and one busy repo has dozens. */
+const parsed = new ByteLru<string, { index: PackIndex; length: number }>(256 * 1024 * 1024)
 const building = new Map<string, Promise<PackIndex>>()
 
 function remember(packId: string, index: PackIndex): PackIndex {
-  parsed.delete(packId)
-  parsed.set(packId, index)
-  while (parsed.size > PARSED_KEPT) parsed.delete(parsed.keys().next().value!)
+  // An object's index entry takes 37 bytes, the fanout 1 KB.
+  parsed.set(packId, { index, length: 1024 + index.count * 37 })
   return index
 }
 
@@ -123,7 +122,7 @@ async function fileSource(path: string): Promise<{ source: ByteSource; close(): 
 /** Builds (or loads) one pack's index. */
 export async function ensurePackIndex(repositoryId: string, pack: PackRow): Promise<PackIndex> {
   const cached = parsed.get(pack.id)
-  if (cached) return remember(pack.id, cached)
+  if (cached) return cached.index
   const inflight = building.get(pack.id)
   if (inflight) return inflight
   const job = (async () => {

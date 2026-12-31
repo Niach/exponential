@@ -1552,7 +1552,8 @@ impl Hub {
             return self.event(arc, ack.clone());
         }
         let frame = frame.unwrap_or_else(|| self.display.last_frame(&arc));
-        let fired = if self.taps.len() < MAX_TAPS {
+        // An app's taps don't wait for the agent.
+        let fired = if self.taps.len() < MAX_TAPS || self.app_on.contains(&arc) {
             self.display.tap(&arc, surface, frame, el)
         } else {
             log::warn!("arc: {MAX_TAPS} taps wait for the agent, another one refused");
@@ -2163,7 +2164,7 @@ impl Hub {
                     self.voice_event(&Asker::Phone(phone), event.clone());
                 }
             }
-            Told::Screen { arc, messages, fresh } => {
+            Told::Screen { arc, messages, fresh, repeat } => {
                 let surface = match arc_core::a2ui::surface_from_messages(&messages) {
                     Ok(Some(surface)) => surface,
                     Ok(None) => return,
@@ -2183,7 +2184,7 @@ impl Hub {
                         Err(e) => log::warn!("arc: an app's screen: {e}"),
                     }
                 }
-                match self.display.show(surface, &self.sealed_arcs()) {
+                match self.display.show_app(surface, repeat, &self.sealed_arcs()) {
                     Ok(frames) => {
                         for (to, messages) in frames {
                             self.send_display(to, messages);

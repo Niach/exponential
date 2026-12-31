@@ -11,7 +11,9 @@
 //! as apps on this computer (`app_host::save`) are listed too.
 //!
 //! One thread does the work: listing, reading and saving block on
-//! Exponential, and the hub must not wait for them. Nothing of an app's data,
+//! Exponential, and the hub must not wait for them. A second one saves the
+//! presses that count and reads a shown app's rows again, so the first can
+//! take the next press meanwhile. Nothing of an app's data,
 //! its definition or the app's own messages is logged.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -19,8 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use app_host::count::MAX_WAITING;
 use app_host::host::{AppRef, Clock, Io, IoError, LocalClock, Running};
-use app_host::{slot, Do, Face, Phase, Press, Shown, SlotApp};
+use app_host::{slot, Do, Done, Face, Job, Phase, Press, Shown, SlotApp};
 use arc_proto::sealed::{AppItem, Event, MAX_APPS};
 use serde_json::{json, Value};
 
@@ -30,6 +33,8 @@ use crate::exponential::{self, CallError, Desk, LocalDesk, Standing};
 pub const FACES: &str = "app-faces";
 /// A phone that doesn't ask again this long gets no more changes.
 const INTEREST: Duration = Duration::from_secs(90);
+/// How often the rows of an app that shows are read again.
+const AGAIN: Duration = Duration::from_secs(12);
 /// Rows read per call, and the most read of one kind.
 const PAGE: usize = 200;
 const MAX_ROWS: usize = 5000;
@@ -82,6 +87,8 @@ pub enum Told {
         arc: [u8; 32],
         messages: Vec<Value>,
         fresh: bool,
+        /// The functions whose every press counts.
+        repeat: Vec<String>,
     },
     /// The app left the ARC: clear its screen.
     Off { arc: [u8; 32] },
@@ -92,9 +99,20 @@ pub enum Told {
 pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
     let (tx, rx) = flume::unbounded::<Ask>();
     let run = move || {
-        let io = DeskIo::new(LocalDesk {
-            machine_dir: machine_dir.clone(),
-        });
+        let desk = || DeskIo::new(LocalDesk { machine_dir: machine_dir.clone() });
+        let (io, side) = (desk(), desk());
+        let (work, jobs) = flume::unbounded::<(u64, Job)>();
+        let (ended, done) = flume::unbounded::<(u64, Done)>();
+        let sender = move || {
+            while let Ok((app, job)) = jobs.recv() {
+                if ended.send((app, job.go(&side))).is_err() {
+                    return;
+                }
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("arc-apps-save".into()).spawn(sender) {
+            return log::error!("arc: the apps' save thread: {e}");
+        }
         let mut host = Host::new(
             machine_dir,
             app_host::save::apps_dir(),
@@ -102,8 +120,19 @@ pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flum
             Box::new(LocalClock),
             Box::new(tell),
         );
-        while let Ok(ask) = rx.recv() {
-            host.on(ask);
+        host.worker = Some(work);
+        enum Came {
+            Ask(Result<Ask, flume::RecvError>),
+            Done(Result<(u64, Done), flume::RecvError>),
+        }
+        loop {
+            let came = flume::Selector::new().recv(&rx, Came::Ask).recv(&done, Came::Done).wait_timeout(host.pause());
+            match came {
+                Ok(Came::Ask(Ok(ask))) => host.on(ask),
+                Ok(Came::Done(Ok((app, done)))) => host.finished(app, done),
+                Ok(_) => return,
+                Err(_) => host.work(),
+            }
         }
     };
     if let Err(e) = std::thread::Builder::new()
@@ -144,6 +173,15 @@ pub struct Host {
     /// The app on each ARC (one app per ARC; the ARCs share one screen
     /// today, so one app at a time).
     showing: HashMap<[u8; 32], Box<dyn Shown>>,
+    /// The number of each shown app, for what its jobs bring.
+    numbers: HashMap<[u8; 32], u64>,
+    /// Apps that left the ARC before their presses were saved.
+    leaving: Vec<(u64, Box<dyn Shown>)>,
+    last: u64,
+    /// Does the jobs; `None` = they are done at once (tests).
+    worker: Option<flume::Sender<(u64, Job)>>,
+    /// When the shown app's rows are read again.
+    again: Instant,
     /// When the last app's work ended: a save pressed before it is not
     /// another save.
     done: Instant,
@@ -174,11 +212,93 @@ impl Host {
             listed: Vec::new(),
             signed_in: false,
             showing: HashMap::new(),
+            numbers: HashMap::new(),
+            leaving: Vec::new(),
+            last: 0,
+            worker: None,
+            again: Instant::now() + AGAIN,
             done: Instant::now(),
         }
     }
 
     pub fn on(&mut self, ask: Ask) {
+        self.take(ask);
+        self.work();
+    }
+
+    /// How long nothing is to be done.
+    fn pause(&self) -> Duration {
+        if self.showing.is_empty() {
+            return Duration::from_secs(3600);
+        }
+        self.again.saturating_duration_since(Instant::now())
+    }
+
+    /// Starts what the apps need done.
+    fn work(&mut self) {
+        let due = !self.showing.is_empty() && Instant::now() >= self.again;
+        let shown = self.showing.iter_mut().filter_map(|(arc, r)| Some((*self.numbers.get(arc)?, r.job(due)?)));
+        let left = self.leaving.iter_mut().filter_map(|(app, r)| Some((*app, r.job(false)?)));
+        let jobs: Vec<(u64, Job)> = left.chain(shown).collect();
+        if due {
+            // An app that is busy or has something unsaved is asked again soon.
+            let reads = jobs.iter().any(|(_, job)| job.reads());
+            self.again = Instant::now() + if reads { AGAIN } else { Duration::from_secs(1) };
+        }
+        for (app, job) in jobs {
+            match &self.worker {
+                Some(worker) => {
+                    let _ = worker.send((app, job));
+                }
+                None => {
+                    let done = job.go(self.io.as_ref());
+                    self.finished(app, done);
+                }
+            }
+        }
+    }
+
+    /// What came of a job of `app`.
+    fn finished(&mut self, app: u64, done: Done) {
+        if let Some(arc) = self.numbers.iter().find(|(_, n)| **n == app).map(|(arc, _)| *arc) {
+            if let Some(r) = self.showing.get_mut(&arc) {
+                r.finished(self.clock.as_ref(), done);
+                self.send(arc, false);
+            }
+        } else if let Some((_, r)) = self.leaving.iter_mut().find(|(n, _)| *n == app) {
+            r.finished(self.clock.as_ref(), done);
+        }
+        let left = !self.leaving.is_empty();
+        self.leaving.retain(|(_, r)| {
+            if r.waits() {
+                log::warn!("arc: an app left the ARC and {} press(es) of it didn't land", r.unfinished());
+            }
+            !r.waits() && r.unfinished() > 0
+        });
+        if left && self.leaving.is_empty() {
+            // Shown again meanwhile: its number is an old one.
+            self.again = Instant::now();
+        }
+        self.work();
+    }
+
+    /// Takes the app off `arc`; presses on their way are still saved.
+    fn leave(&mut self, arc: &[u8; 32]) -> bool {
+        let Some(r) = self.showing.remove(arc) else { return false };
+        if let Some(number) = self.numbers.remove(arc).filter(|_| r.unfinished() > 0 && !r.waits()) {
+            self.leaving.push((number, r));
+        }
+        true
+    }
+
+    fn leave_all(&mut self) {
+        let arcs: Vec<[u8; 32]> = self.showing.keys().copied().collect();
+        arcs.iter().for_each(|arc| {
+            self.leave(arc);
+        });
+    }
+
+    fn take(&mut self, ask: Ask) {
         match ask {
             Ask::Gone { phone } => self.phones.retain(|(p, _)| *p != phone),
             Ask::Get { phone } => {
@@ -205,8 +325,13 @@ impl Host {
                 let Some(r) = self.showing.get_mut(&arc) else {
                     return;
                 };
-                if matches!(press, Press::Call { .. }) && at < self.done {
+                if matches!(press, Press::Call { .. }) && !r.counts(&press) && at < self.done {
                     return;
+                }
+                // Together with what apps that left still have to save.
+                let waiting = r.unfinished() + self.leaving.iter().map(|(_, r)| r.unfinished()).sum::<usize>();
+                if r.counts(&press) && waiting >= MAX_WAITING {
+                    return log::warn!("arc: {waiting} presses wait, another one isn't taken");
                 }
                 let todo = r.press(self.clock.as_ref(), press);
                 self.run(arc, todo, false);
@@ -233,7 +358,7 @@ impl Host {
             }
             Ask::Displaced => {
                 if !self.showing.is_empty() {
-                    self.showing.clear();
+                    self.leave_all();
                     self.info(None);
                 }
             }
@@ -344,7 +469,7 @@ impl Host {
         let me = me.unwrap_or_default();
         let (app, drawn) = (listed.app.clone(), listed.drawn.clone());
         // The ARCs share one screen: the app replaces whatever showed.
-        self.showing.clear();
+        self.leave_all();
         log::info!("arc: an app shows on the ARC {}", &hex(&arc)[..8]);
         let (shown, todo): (Box<dyn Shown>, Do) = match drawn {
             Drawn::Face(face) => {
@@ -357,6 +482,9 @@ impl Host {
             }
         };
         self.showing.insert(arc, shown);
+        self.last += 1;
+        self.numbers.insert(arc, self.last);
+        self.again = Instant::now() + AGAIN;
         self.run(arc, Some(todo), true);
     }
 
@@ -382,16 +510,17 @@ impl Host {
             return;
         };
         // Always the whole screen: the hub sends only what changed.
-        let messages = r.messages();
+        let (messages, repeat) = (r.messages(), r.repeats());
         (self.tell)(Told::Screen {
             arc,
             messages,
             fresh,
+            repeat,
         });
     }
 
     fn off(&mut self, arc: [u8; 32]) {
-        if self.showing.remove(&arc).is_some() {
+        if self.leave(&arc) {
             (self.tell)(Told::Off { arc });
         }
     }
@@ -468,6 +597,13 @@ pub struct DeskIo {
     envelopes: Mutex<BTreeMap<(String, i64), Value>>,
 }
 
+/// A read that didn't work, or may have: read again later.
+fn unsent(e: CallError) -> IoError {
+    match e {
+        CallError::NotSent { error, .. } | CallError::Unclear(error) => IoError::Unreachable(error),
+    }
+}
+
 impl DeskIo {
     pub fn new(desk: LocalDesk) -> DeskIo {
         DeskIo {
@@ -477,11 +613,7 @@ impl DeskIo {
     }
 
     fn call(&self, tool: &str, args: Value) -> Result<Value, IoError> {
-        self.desk.call(tool, &args).map_err(|e| match e {
-            CallError::NotSent { error, .. } => IoError::Unreachable(error),
-            // A read that may have happened: read again later.
-            CallError::Unclear(error) => IoError::Unreachable(error),
-        })
+        self.desk.call(tool, &args).map_err(unsent)
     }
 
     fn published(
@@ -574,13 +706,13 @@ impl Io for DeskIo {
         self.published(&app.team_id, &app.slug, &app.id, version)
     }
 
-    fn rows(&self, app: &AppRef, kinds: &[String]) -> Result<Vec<Value>, IoError> {
+    fn rows(&self, app: &AppRef, me: &str, kinds: &[String]) -> Result<Vec<Value>, IoError> {
         let mut rows = Vec::new();
         for kind in kinds {
             let mut offset = 0;
             loop {
                 let args = json!({ "op": "records_list", "slug": app.slug, "teamId": app.team_id, "kind": kind, "limit": PAGE, "offset": offset });
-                let mut page = list_of(&self.call("exponential_apps", args)?, "records");
+                let mut page = list_of(&self.desk.call_as(me, "exponential_apps", &args).map_err(unsent)?, "records");
                 // The server may store the kind under an older spelling.
                 page.iter_mut().for_each(|r| r["kind"] = json!(kind));
                 let n = page.len();
@@ -594,12 +726,15 @@ impl Io for DeskIo {
         Ok(rows)
     }
 
-    fn commit(&self, app: &AppRef, writes: &[Value], write_id: &str) -> Result<(), IoError> {
-        let (_, trpc) = self.desk.trpc().map_err(|e| match e {
+    fn commit(&self, app: &AppRef, me: &str, writes: &[Value], write_id: &str) -> Result<(), IoError> {
+        let (signed_in, trpc) = self.desk.trpc().map_err(|e| match e {
             CallError::NotSent { error, .. } | CallError::Unclear(error) => {
                 IoError::Unreachable(error)
             }
         })?;
+        if signed_in != me {
+            return Err(IoError::Refused("another account is signed in".into()));
+        }
         match api::apps::records_batch(&trpc, &app.id, writes, Some(write_id), None) {
             Ok(_) => Ok(()),
             Err(api::ApiError::Transport {
@@ -676,7 +811,7 @@ mod tests {
         fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
             Ok(sample("package.json"))
         }
-        fn rows(&self, _: &AppRef, _: &[String]) -> Result<Vec<Value>, IoError> {
+        fn rows(&self, _: &AppRef, _: &str, _: &[String]) -> Result<Vec<Value>, IoError> {
             let seed = sample("seed.json");
             Ok(seed
                 .as_array()
@@ -688,7 +823,7 @@ mod tests {
                 )
                 .collect())
         }
-        fn commit(&self, _: &AppRef, _: &[Value], write_id: &str) -> Result<(), IoError> {
+        fn commit(&self, _: &AppRef, _: &str, _: &[Value], write_id: &str) -> Result<(), IoError> {
             self.commits.lock().unwrap().push(write_id.into());
             Ok(())
         }
@@ -819,10 +954,10 @@ mod tests {
             fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
                 panic!()
             }
-            fn rows(&self, _: &AppRef, _: &[String]) -> Result<Vec<Value>, IoError> {
+            fn rows(&self, _: &AppRef, _: &str, _: &[String]) -> Result<Vec<Value>, IoError> {
                 panic!()
             }
-            fn commit(&self, _: &AppRef, _: &[Value], _: &str) -> Result<(), IoError> {
+            fn commit(&self, _: &AppRef, _: &str, _: &[Value], _: &str) -> Result<(), IoError> {
                 panic!()
             }
         }
@@ -896,10 +1031,10 @@ mod tests {
             fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
                 Ok(self.envelope.clone())
             }
-            fn rows(&self, _: &AppRef, _: &[String]) -> Result<Vec<Value>, IoError> {
+            fn rows(&self, _: &AppRef, _: &str, _: &[String]) -> Result<Vec<Value>, IoError> {
                 Err(IoError::Unreachable("down".into()))
             }
-            fn commit(&self, _: &AppRef, _: &[Value], _: &str) -> Result<(), IoError> {
+            fn commit(&self, _: &AppRef, _: &str, _: &[Value], _: &str) -> Result<(), IoError> {
                 panic!()
             }
         }
@@ -936,5 +1071,184 @@ mod tests {
         save("Tides");
         assert_eq!(get(&mut host), ["Time tracker", "Tides", "Weather"], "saved while it is down, nothing twice");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ARC-67: a press that counts is saved beside the hub's asks, also
+    /// after the person left the app.
+    #[test]
+    fn presses_that_count_are_saved_after_the_app_left() {
+        let dir = std::env::temp_dir().join(format!("arc-counts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let commits = Arc::new(Mutex::new(Vec::new()));
+        let mut envelope = sample("package.json");
+        for signed in ["hash", "signature"] {
+            envelope.as_object_mut().unwrap().remove(signed);
+        }
+        envelope["body"]["screens"] = json!([{ "template": "arc", "title": "Count", "widget": { "template": "arc", "size": "s", "slots": ["arc"] } }]);
+        envelope["body"]["templates"]["arc"] = json!({ "data": {}, "bindings": [{ "path": "/all", "source": "records:Entry?limit=5" }], "components": [
+            { "id": "root", "component": "Button", "label": "+1", "on": { "press": { "functionCall": { "@call": "actions_log_hours", "args": { "date": "2026-11-04", "hours": 1 } } } } }
+        ] });
+        let told = Arc::new(Mutex::new(Vec::<Told>::new()));
+        let sink = told.clone();
+        let mut host = Host::new(dir.clone(), None, Box::new(Fake { commits: commits.clone() }), Box::new(Fixed), Box::new(move |t| sink.lock().unwrap().push(t)));
+        let (worker, jobs) = flume::unbounded();
+        host.worker = Some(worker);
+        let arc = [7u8; 32];
+        let open = |host: &mut Host| {
+            host.listed = vec![Listed { app: app(), about: None, drawn: Drawn::Slot(Some(envelope.clone())) }];
+            host.show(&app().id, arc);
+        };
+        open(&mut host);
+        let before = Instant::now();
+        let press = || Ask::Press { arc, press: Press::Call { name: "actions_log_hours".into(), args: json!({ "date": "2026-11-04", "hours": 1 }) }, at: before };
+        host.done = Instant::now();
+        (0..3).for_each(|_| host.on(press()));
+        assert_eq!(host.phase(&arc), Some(Phase::Saving));
+        host.on(Ask::Back { arc });
+        assert_eq!(host.phase(&arc), None);
+        assert!(matches!(told.lock().unwrap().last(), Some(Told::Off { .. })) || told.lock().unwrap().iter().any(|t| matches!(t, Told::Off { .. })));
+        open(&mut host);
+        // The limit holds for all of them together.
+        (0..60).for_each(|_| host.on(press()));
+        let waiting = |host: &Host| host.leaving[0].1.unfinished() + host.showing[&arc].unfinished();
+        assert_eq!(waiting(&host), MAX_WAITING);
+        host.on(Ask::Displaced);
+        open(&mut host);
+        while let Ok((app, job)) = jobs.try_recv() {
+            assert!(!job.reads());
+            let done = job.go(host.io.as_ref());
+            host.finished(app, done);
+            if commits.lock().unwrap().len() == MAX_WAITING {
+                break;
+            }
+        }
+        let ids: BTreeSet<String> = commits.lock().unwrap().iter().cloned().collect();
+        assert_eq!((ids.len(), host.leaving.len()), (MAX_WAITING, 0));
+        assert!(jobs.try_recv().is_ok_and(|(app, job)| job.reads() && Some(&app) == host.numbers.get(&arc)), "the app shown again reads the new number");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ARC-67: "+1", another "+1" while the first is still being saved and
+    /// "Undo" right after, all tapped on the first screen the ARC got: each
+    /// is taken at once and lands once, in order.
+    #[test]
+    fn quick_presses_all_count_while_the_first_is_saved() {
+        struct Store {
+            rows: Arc<Mutex<Vec<Value>>>,
+            commits: Arc<Mutex<Vec<(String, String)>>>,
+        }
+        impl Io for Store {
+            fn apps(&self) -> Result<Vec<AppRef>, IoError> {
+                panic!()
+            }
+            fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
+                panic!()
+            }
+            fn rows(&self, _: &AppRef, _: &str, _: &[String]) -> Result<Vec<Value>, IoError> {
+                Ok(self.rows.lock().unwrap().clone())
+            }
+            fn commit(&self, _: &AppRef, _: &str, writes: &[Value], write_id: &str) -> Result<(), IoError> {
+                let [w] = writes else { panic!("{writes:?}") };
+                let mut rows = self.rows.lock().unwrap();
+                let id = w["newId"].as_str().or(w["id"].as_str()).unwrap().to_string();
+                match w["op"].as_str() {
+                    Some("delete") => rows.retain(|r| r["id"] != id.as_str()),
+                    _ => rows.insert(0, json!({ "id": id, "kind": w["kind"], "data": w["data"], "createdAt": "2026-11-04T10:00:00.000Z" })),
+                }
+                self.commits.lock().unwrap().push((write_id.into(), id));
+                Ok(())
+            }
+        }
+        impl AppsIo for Store {
+            fn me(&self) -> Option<String> {
+                Some("me".into())
+            }
+            fn signed_in(&self) -> bool {
+                true
+            }
+        }
+        struct Ticks(std::sync::atomic::AtomicI64);
+        impl Clock for Ticks {
+            fn now_ms(&self) -> i64 {
+                self.0.fetch_add(1000, std::sync::atomic::Ordering::Relaxed)
+            }
+            fn today(&self) -> String {
+                "2026-11-04".into()
+            }
+        }
+        let mut envelope = sample("package.json");
+        for signed in ["hash", "signature"] {
+            envelope.as_object_mut().unwrap().remove(signed);
+        }
+        let button = |id: &str, action: &str| json!({ "id": id, "component": "Button", "label": id, "on": { "press": { "functionCall": { "@call": action, "args": {} } } } });
+        let body = &mut envelope["body"];
+        body["records"]["Tally"] = json!({ "title": "Tally", "fields": { "at": { "type": "DateTime" } } });
+        body["actions"]["add"] = json!({ "params": [{ "name": "now", "type": "DateTime" }], "uses": [], "steps": [{ "op": "insert", "kind": "Tally", "fields": { "at": "now" } }] });
+        body["actions"]["undo"] = json!({ "params": [], "uses": [], "steps": [
+            { "op": "let", "name": "last", "query": { "kind": "Tally", "orderBy": [{ "field": "at", "desc": true }], "limit": 1 } },
+            { "op": "for", "var": "t", "in": "last", "steps": [{ "op": "delete", "target": "t" }] }
+        ] });
+        body["queries"]["tally"] = json!({ "from": "Tally", "limit": 200 });
+        body["screens"] = json!([{ "template": "arc", "title": "Count", "widget": { "template": "arc", "size": "s", "slots": ["arc"] } }]);
+        body["templates"]["arc"] = json!({ "data": { "all": { "rows": [] } }, "bindings": [{ "path": "/all", "source": "records:Tally?query=tally" }], "components": [
+            { "id": "root", "component": "Stack", "align": "center", "children": ["sum", "plus", "undo"] },
+            { "id": "sum", "component": "Heading", "text": { "@call": "expr", "args": { "expr": "text(size(a))", "default": "0", "vars": { "a": { "@path": "/all/rows" } } } } },
+            button("plus", "actions_add"),
+            button("undo", "actions_undo"),
+        ] });
+
+        let (rows, commits, told) = (Arc::<Mutex<Vec<Value>>>::default(), Arc::<Mutex<Vec<(String, String)>>>::default(), Arc::<Mutex<Vec<Told>>>::default());
+        let sink = told.clone();
+        let store = Store { rows: rows.clone(), commits: commits.clone() };
+        let mut host = Host::new(PathBuf::new(), None, Box::new(store), Box::new(Ticks(1_793_800_000_000.into())), Box::new(move |t| sink.lock().unwrap().push(t)));
+        let (worker, jobs) = flume::unbounded();
+        host.worker = Some(worker);
+        let arc = [7u8; 32];
+        host.listed = vec![Listed { app: app(), about: None, drawn: Drawn::Slot(Some(envelope)) }];
+        host.show(&app().id, arc);
+
+        // The ARC's screen, kept as the hub does.
+        let mut display = arc_display::Display::new(None);
+        display.refresh(arc, Some(1), None, None);
+        let draw = |display: &mut arc_display::Display| -> Value {
+            let mut data = Value::Null;
+            for t in std::mem::take(&mut *told.lock().unwrap()) {
+                let Told::Screen { messages, repeat, .. } = t else { continue };
+                let surface = arc_core::a2ui::surface_from_messages(&messages).unwrap().unwrap();
+                data = json!(surface.data);
+                if display.update(&surface).unwrap().is_none() {
+                    display.show_app(surface, repeat, &[arc]).unwrap();
+                }
+            }
+            data
+        };
+        draw(&mut display);
+        let table = display.keyframe(arc).iter().filter_map(|m| eui_micro::wire::decode(m).unwrap().input).next_back().unwrap();
+        assert_eq!(table.elements.iter().map(|e| e.repeat).collect::<Vec<_>>(), [true, true]);
+        let frame = display.last_frame(&arc);
+        let mut tap = |host: &mut Host, el: u16| -> Value {
+            let events = display.tap(&arc, table.surface, frame, el).expect("not stale, not off");
+            let [eui_core::surface::OutEvent::FunctionCall { name, args, .. }] = &events[..] else { panic!("{events:?}") };
+            host.on(Ask::Press { arc, press: Press::Call { name: name.clone(), args: args.clone() }, at: Instant::now() });
+            draw(&mut display)
+        };
+        let shown = |data: &Value| data["all"]["rows"].as_array().map_or(0, Vec::len);
+        assert_eq!(shown(&tap(&mut host, 0)), 1);
+        let (number, first) = jobs.try_recv().expect("the first is on its way");
+        assert_eq!(shown(&tap(&mut host, 0)), 2);
+        assert_eq!(shown(&tap(&mut host, 1)), 1);
+        assert!(commits.lock().unwrap().is_empty() && jobs.is_empty(), "all three before the first is saved");
+        let done = first.go(host.io.as_ref());
+        host.finished(number, done);
+        while let Ok((number, job)) = jobs.try_recv() {
+            let done = job.go(host.io.as_ref());
+            host.finished(number, done);
+        }
+        let commits = commits.lock().unwrap();
+        let [(a, one), (b, two), (c, undone)] = &commits[..] else { panic!("{commits:?}") };
+        assert!(a != b && b != c && a != c && one != two);
+        assert_eq!(undone, two, "Undo takes back the second");
+        assert_eq!(rows.lock().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), std::slice::from_ref(one));
+        assert_eq!(host.phase(&arc), Some(Phase::Saved));
     }
 }

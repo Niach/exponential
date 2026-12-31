@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.SessionTree
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.session.TranscriptFollower
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.io.File
@@ -34,6 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -51,17 +53,13 @@ import org.robolectric.shadows.ShadowLooper
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// Its OWN sandbox (a distinct instrumentation config = fresh statics): the
-// scroll and the test thread's state writes otherwise strand Compose's global
-// snapshot observer for the next Compose class in the shared sandbox
-// (AnswerModeTest's writes then never recompose).
-@Config(
-    sdk = [35],
-    qualifiers = "w412dp-h915dp-420dpi",
-    application = android.app.Application::class,
-    instrumentedPackages = ["com.exponential.app.ui.chat.transcriptfollow"],
-)
+// In the shared sandbox like every other class (#EXP-3030): genUI's native
+// library keeps ONE callback table per process, so a second sandbox's copy of
+// the bindings takes it over and every later surface here measures as 0.
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class TranscriptFollowTest {
+    @get:Rule
+    val activities = RigActivities()
 
     private fun message(n: Int) = SessionTree.SessionChatRow.MessageRow(
         id = "m$n",
@@ -78,7 +76,7 @@ class TranscriptFollowTest {
         val state = LazyListState()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller, framesByClock = false)
         activity.setContent {
             ExponentialTheme {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, androidx.compose.ui.platform.LocalInspectionMode provides true) {
@@ -171,7 +169,6 @@ class TranscriptFollowTest {
         )
         shot("transcript-follow-after")
         scope.cancel()
-        controller.pause().stop().destroy()
     }
 
     @Test

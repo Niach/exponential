@@ -2783,7 +2783,7 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
         components.push(json!({"id": "root", "component": "Stack", "children": children}));
         let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
             "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh: true })
+        Input::Apps(Told::Screen { arc, messages, fresh: true, repeat: Vec::new() })
     };
     let pressed = || match asks.try_recv() {
         Ok(Ask::Press { arc: from, press, .. }) => {

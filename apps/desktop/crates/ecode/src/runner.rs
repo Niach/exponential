@@ -167,6 +167,15 @@ pub trait Sandbox: Send + Sync {
     fn ended(&self, _status: Option<ExitStatus>) -> Option<String> {
         None
     }
+    /// Env vars of the sandbox's own for every step (before the job's).
+    fn env(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+        vec![]
+    }
+    /// Asked while a step runs: why it has to stop now; it then fails with
+    /// that reason.
+    fn stop(&self) -> Option<String> {
+        None
+    }
     /// Host env vars a step may inherit (the allowlist).
     fn passthrough(&self) -> &[String];
     /// Removes the workspace (best effort).
@@ -353,6 +362,8 @@ enum Ended {
     Exit(ExitStatus),
     TimedOut,
     Cancelled,
+    /// The sandbox stopped it ([`Sandbox::stop`]).
+    Stopped(String),
 }
 
 fn spawn_group(command: &mut Command) -> std::io::Result<Child> {
@@ -482,6 +493,7 @@ fn run_job_with(
     say(sink, "##[endgroup]\n");
 
     let mut conclusion = CheckConclusion::Success;
+    let mut stopped = false;
     for index in 0..job.steps.len() {
         let step = &job.steps[index];
         if conclusion != CheckConclusion::Success {
@@ -500,6 +512,11 @@ fn run_job_with(
             Ok((Ended::Exit(status), why)) => {
                 let exit = format!("exited with {}", describe_exit(status));
                 say(sink, &format!("##[error]{}\n", why.map_or_else(|| exit.clone(), |why| format!("{why}; {exit}"))));
+                CheckConclusion::Failure
+            }
+            Ok((Ended::Stopped(why), _)) => {
+                say(sink, &format!("##[error]{why}\n"));
+                stopped = true;
                 CheckConclusion::Failure
             }
             Ok((Ended::TimedOut, _)) => {
@@ -521,10 +538,10 @@ fn run_job_with(
         steps[index].completed_at = Some(now_ms());
         let job_fails = match step_conclusion {
             CheckConclusion::Success => false,
-            // A job-level timeout or a cancel ends the job however the step
-            // is configured.
+            // A job-level timeout, a cancel or a stop by the sandbox ends the
+            // job however the step is configured.
             CheckConclusion::TimedOut | CheckConclusion::Cancelled => true,
-            _ => !step.continue_on_error,
+            _ => stopped || !step.continue_on_error,
         };
         if job_fails {
             conclusion = step_conclusion;
@@ -577,6 +594,7 @@ fn run_step(
             command.env(name, value);
         }
     }
+    command.envs(sandbox.env());
     command.env("CI", "true").env("EXP_CI", "true").env("EXP_CI_JOB", &job.id).env("EXP_CI_SHA", &job.sha);
     command.env("GITHUB_WORKSPACE", workspace).env("EXP_CI_WORKSPACE", workspace);
     // The step's env already merges top < job < matrix < step (the planner).
@@ -640,6 +658,11 @@ fn run_step(
             ended = Some(Ended::Cancelled);
             break;
         }
+        if let Some(why) = sandbox.stop() {
+            kill_tree(&mut child);
+            ended = Some(Ended::Stopped(why));
+            break;
+        }
     }
     // A backgrounded grandchild may hold the pipes open past the shell's
     // exit: the group goes with the step.
@@ -650,6 +673,14 @@ fn run_step(
             libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
         };
     }
+    let ended = ended.unwrap_or(Ended::Cancelled);
+    let exit = match &ended {
+        Ended::Exit(status) => Some(*status),
+        _ => None,
+    };
+    // A step that was cut short: what left its group (`setsid`) and holds a
+    // pipe goes with the sandbox, or the readers wait for it.
+    let mut why = if exit.is_none() { sandbox.ended(None) } else { None };
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
     }
@@ -658,11 +689,9 @@ fn run_step(
     if !rest.is_empty() {
         sink.log(&secrets.redact(&job.secrets, &rest));
     }
-    let ended = ended.unwrap_or(Ended::Cancelled);
-    let why = sandbox.ended(match &ended {
-        Ended::Exit(status) => Some(*status),
-        _ => None,
-    });
+    if exit.is_some() {
+        why = sandbox.ended(exit);
+    }
     Ok((ended, why))
 }
 
@@ -914,6 +943,50 @@ mod tests {
         );
         assert_eq!(outcome.conclusion, CheckConclusion::Success);
         assert!(sink.text.contains("after\n"));
+    }
+
+    // #EXP-3018
+    #[cfg(unix)]
+    #[test]
+    fn a_step_the_sandbox_stops_ends_the_job_with_the_reason() {
+        struct Stops(ProcessSandbox);
+        impl Sandbox for Stops {
+            fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf> {
+                self.0.prepare(job, remote)
+            }
+            fn shell(&self, cwd: &Path, script: &str) -> Command {
+                self.0.shell(cwd, script)
+            }
+            fn env(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+                vec![("SANDBOX_SAYS".into(), "own".into()), ("GREETING".into(), "sandbox".into())]
+            }
+            fn stop(&self) -> Option<String> {
+                Some("the disk is full".into())
+            }
+            fn passthrough(&self) -> &[String] {
+                self.0.passthrough()
+            }
+            fn release(&self, job: &JobSpec, workspace: &Path) {
+                self.0.release(job, workspace)
+            }
+        }
+        if !crate::git_available() {
+            return;
+        }
+        let (origin, sha) = origin();
+        let root = tempdir::Dir::new("root");
+        let mut hang = step("hang", "echo \"$SANDBOX_SAYS $GREETING\"; sleep 300");
+        hang.continue_on_error = true;
+        let spec = job(&sha, vec![hang, step("never", "echo never")]);
+        let mut sink = MemorySink::default();
+        let started = Instant::now();
+        let remote = GitRemote::anonymous(origin.0.to_string_lossy());
+        let outcome = run_job(&Stops(ProcessSandbox::new(&root.0)), &remote, &MapSecrets::default(), &spec, &mut sink);
+        assert!(started.elapsed() < Duration::from_secs(60));
+        assert_eq!(outcome.conclusion, CheckConclusion::Failure);
+        assert_eq!(outcome.steps[1].conclusion, Some(CheckConclusion::Skipped));
+        assert!(sink.text.contains("##[error]the disk is full\n"), "{}", sink.text);
+        assert!(sink.text.contains("own hello\n"), "the job's own env wins: {}", sink.text);
     }
 
     #[cfg(unix)]

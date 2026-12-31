@@ -8,6 +8,10 @@
     "ede_alt_tab_select": [
       "window"
     ],
+    "ede_app_menu": [
+      "app",
+      "value"
+    ],
     "ede_chat": [
       "action",
       "agentId",
@@ -53,6 +57,9 @@
       "id",
       "key",
       "slot",
+      "value"
+    ],
+    "ede_desktop_menu": [
       "value"
     ],
     "ede_device": [
@@ -191,9 +198,9 @@
     ],
     "ede_start_menu": [
       "activate",
-      "ask",
       "category",
       "open",
+      "query",
       "toggle"
     ],
     "ede_taskbar": [
