@@ -189,7 +189,7 @@ sleep 0.3
 caps_cargo() { CAPS_KEEP_TARGET=1 caps "$@"; }
 caps() {
   local -a vars=() flags=()
-  for a in "$@"; do case "$a" in *=*) vars+=("$a") ;; *) flags+=("$a") ;; esac; done
+  for a in "$@"; do case "$a" in --trim-target=*) flags+=(--trim-target "${a#*=}") ;; *=*) vars+=("$a") ;; *) flags+=("$a") ;; esac; done
   env $([ -n "${CAPS_KEEP_TARGET:-}" ] || echo -u CARGO_TARGET_DIR) PATH="$root/bin:$PATH" HOME="$h2" XDG_STATE_HOME="$root/state2" \
     DISK_KEEPER_REPOS="$r2" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
     DISK_KEEPER_PRESSURE_SWEEP_GB=0 DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_PRESSURE_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
@@ -208,6 +208,24 @@ caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7100)"
 left="$(cd "$st2" && find . -type f -name '*.rlib' -o -type f -name '*.a' | sort | tr '\n' ' ')"
 [ "$left" = "./debug/deps/libd.rlib ./debug/deps/libe.rlib ./release/deps/libold.rlib " ] && ok "the shared cap removes the oldest until under the cap; held and fresh output stays" || no "the shared cap removes the oldest until under the cap ($left)"
 grep -q "cap: $st2 .* over " "$root/state2/exponential/disk-keeper.log" && ok "the cap is logged" || no "the cap is logged"
+# #EXP-2995: a lane job holds the target's .lane-guard.lock but none of cargo's
+# (its tests run, or it is between two cargo commands): nothing goes, on the cap
+# and on low disk, and the next lane job is asked to trim.
+blob "$st2/debug/deps/liba.rlib" 2048 '3 days ago'
+blob "$st2/debug/deps/libb.rlib" 2048 '2 days ago'
+: > "$st2.lane-guard.lock"
+(exec 9<"$st2.lane-guard.lock"; flock 9; exec sleep 300) & guard=$!; pids+=($guard)
+sleep 0.3
+caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7100)" DISK_KEEPER_TARGET_GB=100000000 DISK_KEEPER_MIN_GB=0
+[ -e "$st2/debug/deps/liba.rlib" ] && [ -e "$st2/debug/deps/libb.rlib" ] && ok "a shared target a lane job works in is left alone" || no "a shared target a lane job works in is left alone"
+[ -e "$st2.trim-wanted" ] && ok "and the next lane job is asked to trim it" || no "and the next lane job is asked to trim it"
+grep -q "cap: skipped $st2: a lane job works in it" "$root/state2/exponential/disk-keeper.log" && ok "and said" || no "and said"
+# That job holds the lock itself: only its target, by the cap, down to it.
+caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7400)" --trim-target="$st2"
+[ ! -e "$st2/debug/deps/liba.rlib" ] && [ -e "$st2/debug/deps/libb.rlib" ] && ok "--trim-target trims to the cap while its caller holds the lock" || no "--trim-target trims to the cap while its caller holds the lock"
+[ ! -e "$st2.trim-wanted" ] && ok "and the request is done" || no "and the request is done"
+kill "$guard"; wait "$guard" 2>/dev/null
+rm -f "$st2/debug/deps/libb.rlib"
 # CARGO_TARGET_DIR naming one of the repo targets (via a symlink, too) is capped once.
 ln -s "$st2" "$root/caps-link"
 CARGO_TARGET_DIR="$root/caps-link" caps_cargo DISK_KEEPER_SHARED_CAP_GB="$(gb 1)" --dry-run >"$root/caps-once.out" 2>&1

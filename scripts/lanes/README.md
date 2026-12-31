@@ -90,6 +90,13 @@ Never a foreground wait, a `sleep` or an `until` loop around a lane.
   `lane.sh: NOT sweeping …` and names the binary that is too old: install a
   current CLI (`curl -fsSL https://exponential.at/install.sh | sh`).
 
+- **A running job's target is never trimmed (#EXP-2995):** a lane job on a
+  shared target holds `<target>.lane-guard.lock` for its whole run. Mint's disk
+  keeper, the sweep above and the app's own keeper take that lock before they
+  delete and leave a held target alone. What mint's keeper left (`<target>.trim-wanted`),
+  the next lane job trims before its command, so the size cap holds with jobs
+  back to back. A build outside the lanes has only cargo's locks.
+
 - **Full disk (#EXP-2150):** after that sweep (the light lane skips it) a job
   on any lane is refused (exit 75, logged `refused-disk`) with less than `LANE_MIN_FREE_GB`
   free: 30 on Linux and macOS, 0 = never elsewhere. A cold debug target is
