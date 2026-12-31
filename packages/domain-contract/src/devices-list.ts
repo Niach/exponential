@@ -150,6 +150,30 @@ export function deviceListRow(input: DeviceListInput): DeviceListRow {
   }
 }
 
+// --- #EXP-2873: A DEVICE WHOSE SIGN-IN WAS ENDED (`fixture.signedOut`) ---
+
+export const DEVICE_SIGNED_OUT = fixture.signedOut.copy
+
+/** The status line of a signed-out device (null = the usual line). */
+export function deviceSignedOutLine(signedOut: boolean, mine: boolean): string | null {
+  if (!signedOut) return null
+  return mine ? DEVICE_SIGNED_OUT.own : DEVICE_SIGNED_OUT.team
+}
+
+export interface DeviceSignedOutAlertView {
+  title: string
+  body: string
+  /** To run on the device, with a copy button. */
+  command: string | null
+}
+
+/** The own device page's alert, by the device's kind (`cloud` = a cloud device). */
+export function deviceSignedOutAlert(kind: string, origin: string): DeviceSignedOutAlertView {
+  const { title, server, cloud, app, command } = DEVICE_SIGNED_OUT.alert
+  if (kind === `server`) return { title, body: server, command: command.replace(`{origin}`, origin) }
+  return { title, body: kind === `cloud` ? cloud : app, command: null }
+}
+
 // --- #EXP-2582: THE SATURATED BADGE and THE LANES SECTION (`fixture.saturated`, `fixture.lanes`) ---
 
 export const DEVICE_SATURATED = fixture.saturated

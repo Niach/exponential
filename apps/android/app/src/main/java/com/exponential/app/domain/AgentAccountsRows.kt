@@ -84,7 +84,7 @@ object AgentAccountsRows {
                 deviceId = device.deviceId,
                 deviceLabel = device.label,
                 mine = device.userId == currentUserId,
-                online = isOnline(device.lastSeenAt),
+                online = !device.signedOut && isOnline(device.lastSeenAt),
                 accounts = parseAgentAccounts(device.agentAccounts).orEmpty(),
                 usageMap = parseAgentUsage(device.agentUsage).orEmpty(),
                 usageAt = device.agentUsageAt,

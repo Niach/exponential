@@ -63,7 +63,7 @@ import {
 import { conversationInTx, loadAgentForUser } from "@/lib/agents/conversation"
 import { createTreeKeyInTx, loadRoot, lockTreeKeys } from "@/lib/sessions/tree-keys"
 import { getSteerRelayConfig, mintSteerTicket, relayPostNudge } from "@/lib/steer"
-import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { deviceIsReachable } from "@/lib/steer-devices"
 import { callSpeechOf } from "@/lib/voice-call/availability"
 import { callSealPlatformOf, callSealPlatforms } from "@/lib/voice-call/seal-switch"
 import { callLogTag, mintCallId, verifyCallId } from "@/lib/voice-call-id"
@@ -353,7 +353,7 @@ export async function callDevicesOf(
   now: Date
 ): Promise<{ desktops: CallTargetDevice[]; servers: CallTargetDevice[] }> {
   const rows = await database
-    .select({ deviceId: devices.deviceId, kind: devices.kind, caps: devices.caps, label: devices.label, lastSeenAt: devices.lastSeenAt, doctor: devices.doctor })
+    .select({ deviceId: devices.deviceId, kind: devices.kind, caps: devices.caps, label: devices.label, lastSeenAt: devices.lastSeenAt, signedOut: devices.signedOut, doctor: devices.doctor })
     .from(devices)
     .where(and(eq(devices.userId, userId), inArray(devices.kind, [`desktop`, `server`]), isNull(devices.spaceHostId)))
   const sorted = [...rows].sort((a, b) => new Date(b.lastSeenAt ?? 0).getTime() - new Date(a.lastSeenAt ?? 0).getTime())
@@ -363,7 +363,7 @@ export async function callDevicesOf(
       .map((row) => ({
         id: row.deviceId,
         name: row.label ?? row.deviceId,
-        online: deviceRowIsOnline(row.lastSeenAt, now),
+        online: deviceIsReachable(row, now),
         speech: callSpeechOf(row.doctor),
         meeting: Boolean(settings.meetingStartedAt) && row.deviceId === settings.voiceDeviceId,
       }))

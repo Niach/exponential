@@ -10,6 +10,7 @@
 // processes (two hubs, one database): a command queued by one reaches a
 // host connected to the other, on its NOTIFY and on its tick, and two
 // concurrent passes never double a command.
+import { DEVICE_SIGNED_OUT } from "@exp/domain-contract/devices-list"
 import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
@@ -232,6 +233,14 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     expect(await wakeCloudDeviceForSend(owner, steerId, t)).toBe(`active`)
     expect((await eventsOf(device.id)).length).toBe(before)
     expect(await wakeCloudDeviceForSend(owner, `not-a-cloud-device`, t)).toBe(`none`)
+
+    // Signed out, nothing it is sent could arrive: refused, still suspended.
+    await db.update(devices).set({ signedOut: true }).where(eq(devices.deviceId, steerId))
+    await db.update(cloudDevices).set({ state: `suspended` }).where(eq(cloudDevices.id, device.id))
+    await expect(wakeCloudDeviceForSend(owner, steerId, t)).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, message: DEVICE_SIGNED_OUT.refused })
+    expect((await deviceRow(device.id)).state).toBe(`suspended`)
+    await db.update(devices).set({ signedOut: false }).where(eq(devices.deviceId, steerId))
+    await db.update(cloudDevices).set({ state: `running` }).where(eq(cloudDevices.id, device.id))
 
     // The hours used up: a send is refused with the spec's copy.
     await db.update(cloudDevices).set({ activeSeconds: 60 * 3600 }).where(eq(cloudDevices.id, device.id))

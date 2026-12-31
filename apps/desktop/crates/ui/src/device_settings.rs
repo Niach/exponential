@@ -92,6 +92,12 @@ pub(crate) fn row_is_online(last_seen_at: Option<&str>, now_ms: i64) -> bool {
     now_ms - seen * 1_000 < domain::contract::DEVICE_ONLINE_WINDOW_MS
 }
 
+/// A row's online state: the heartbeat ([`row_is_online`]); a signed-out
+/// device is offline (#EXP-2873).
+pub(crate) fn device_is_online(row: &domain::rows::DeviceRow, now_ms: i64) -> bool {
+    !row.is_signed_out() && row_is_online(row.last_seen_at.as_deref(), now_ms)
+}
+
 /// EXP-862 — write a value into one of the dialog's hidden selects the way a
 /// PICK does, autosave included.
 ///
@@ -590,6 +596,7 @@ impl DeviceSettingsView {
                 space_team_id: None,
                 is_default: None,
                 update_requested_at: None,
+                signed_out: None,
                 runner: None,
                 runner_team_ids: Vec::new(),
                 models: None,
@@ -741,8 +748,8 @@ impl DeviceSettingsView {
     fn online(&self, cx: &App) -> bool {
         self.row(cx)
             .map(|row| {
-                row_is_online(
-                    row.last_seen_at.as_deref(),
+                device_is_online(
+                    &row,
                     chrono::Utc::now().timestamp_millis(),
                 )
             })
@@ -2300,6 +2307,11 @@ mod tests {
         assert!(row_is_online(Some(&iso(300)), now_ms));
         // Unparseable / absent stamps fail closed.
         assert!(!row_is_online(Some("garbage"), now_ms));
+        // #EXP-2873: a signed-out device is offline, however fresh its beat.
+        let mut row: domain::rows::DeviceRow = serde_json::from_value(serde_json::json!({"id": "d", "last_seen_at": iso(-30)})).unwrap();
+        assert!(device_is_online(&row, now_ms));
+        row.signed_out = Some(true);
+        assert!(!device_is_online(&row, now_ms));
         assert!(!row_is_online(None, now_ms));
     }
 

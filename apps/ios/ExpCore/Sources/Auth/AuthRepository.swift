@@ -214,14 +214,28 @@ public final class AuthRepository: @unchecked Sendable {
     }
 
     /// Sign ONE account out locally, keeping its record and its local cache.
-    /// This is the dead-session teardown (`SessionGate`): the server-side
-    /// session is already gone, so there is nothing to revoke — calling
-    /// `authApi.signOut` or the push unregister here would just 401 and re-trip
-    /// the gate. Dropping the token is enough: SyncManager cancels the
-    /// account's pipeline and the nav gate falls through to LoginView.
+    /// Dropping the token is enough: SyncManager cancels the account's
+    /// pipeline and the nav gate falls through to LoginView.
     public func signOutLocally(accountId: String) {
         accountStore.clearToken(id: accountId)
         republish()
+    }
+
+    /// The dead-session teardown (`SessionGate`): `signOutLocally`, and the
+    /// sign-in page says why (`sessionHasEnded`). The server-side session is
+    /// already gone, so there is nothing to revoke — calling `authApi.signOut`
+    /// or the push unregister here would just 401 and re-trip the gate.
+    public func endSession(accountId: String) {
+        accountStore.clearToken(id: accountId, ended: true)
+        republish()
+    }
+
+    /// #EXP-2873 (devices-list.json `signedOut.copy.session`): the server
+    /// ended a session on the instance the sign-in page is for, and nobody
+    /// signed in since. Matched by instance: Reauthenticate signs in through
+    /// a pending record of the same server.
+    public var sessionHasEnded: Bool {
+        accounts.contains { $0.token == nil && $0.sessionEnded == true && $0.instanceUrl == instanceUrl }
     }
 
     // MARK: - Internals

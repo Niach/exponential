@@ -143,6 +143,7 @@ export function DeviceAccountIcons({
   const canAdd =
     !readOnly &&
     deviceIsMine(device) &&
+    !device.signedOut &&
     loginReachable({ online: deviceIsOnline(device), cloudState: cloud?.state ?? null }) &&
     addableAgents(device).length > 0
   const icons = deviceCardAccountIcons(rows.length, expanded)

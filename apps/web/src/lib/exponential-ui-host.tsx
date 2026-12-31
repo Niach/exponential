@@ -66,7 +66,7 @@ import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
 import { grantableTools } from "@/lib/app-grants"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
-import { deviceRowIsOnline, listedDevices } from "@/lib/steer-devices"
+import { deviceIsReachable, listedDevices } from "@/lib/steer-devices"
 import { readinessAgo } from "@/lib/coding-readiness"
 import { readJsonRpcAnswer } from "@/lib/emcp/upstream/json-rpc-reader"
 import { UPSTREAM_BINDING, upstreamHostBanners, type UpstreamHostBanner, type UpstreamReadAnswer } from "@exp/emcp/upstream"
@@ -118,6 +118,7 @@ export function devicesValue(
     version: string | null
     icon: string | null
     lastSeenAt: Date | string | null
+    signedOut?: boolean | null
     spaceHostId?: string | null
   }[],
   now: Date
@@ -125,7 +126,7 @@ export function devicesValue(
   const rows = listedDevices(devices)
     .sort((a, b) => a.label.localeCompare(b.label))
     .map((d) => {
-      const online = d.lastSeenAt ? deviceRowIsOnline(d.lastSeenAt, now) : false
+      const online = d.lastSeenAt ? deviceIsReachable({ ...d, lastSeenAt: d.lastSeenAt }, now) : false
       const seen = d.lastSeenAt ? new Date(d.lastSeenAt) : null
       return {
         id: d.id,

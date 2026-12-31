@@ -147,8 +147,13 @@ impl EndpointHooks for AccessHook {
             self.access.admitted(conn);
         }
         self.links.track(conn, self.events.clone());
-        // Dialed before the cut-off, up after it.
-        if matches!(conn.side(), Side::Client) && self.access.is_cut_off(&conn.remote_id()) {
+        // Refused while this handshake ran: closing the peer's links missed it.
+        let peer = conn.remote_id();
+        let refused = match conn.side() {
+            Side::Client => self.access.is_cut_off(&peer),
+            Side::Server => !self.access.is_allowed(&peer, conn.alpn()),
+        };
+        if refused {
             return AfterHandshakeOutcome::Reject { error_code: NOT_ALLOWED_CODE.into(), reason: b"not allowed".to_vec() };
         }
         AfterHandshakeOutcome::Accept

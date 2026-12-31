@@ -111,7 +111,7 @@ impl ChatScreenView {
         let now = chrono::Utc::now().timestamp_millis();
         for row in store.collections().devices.read(cx).iter() {
             let Some(id) = row.device_id.as_deref().filter(|id| !devices.iter().any(|device| device.id == *id)) else { continue };
-            let (online, coding) = (crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now), !row.agent_ids().is_empty());
+            let (online, coding) = (crate::device_settings::device_is_online(row, now), !row.agent_ids().is_empty());
             // Startable by its row but no candidate (another team's, remote
             // start is off): not a target, and nothing to say about it.
             if online && coding {

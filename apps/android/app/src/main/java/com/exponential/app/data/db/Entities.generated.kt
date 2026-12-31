@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 154
+const val ROOM_SCHEMA_VERSION = 155
 
 @Entity(
     tableName = "teams",
@@ -532,6 +532,9 @@ data class DeviceEntity(
     // Web "Update" click pending on the daemon (cleared by its next register).
     @ColumnInfo(name = "update_requested_at") @SerialName("update_requested_at") @JsonNames("updateRequestedAt")
     val updateRequestedAt: String? = null,
+    // #EXP-2873 (devices-list.json `signedOut`): the device's sign-in was ended.
+    @ColumnInfo(name = "signed_out", defaultValue = "0") @SerialName("signed_out") @JsonNames("signedOut")
+    val signedOut: PgBool = false,
     // #EXP-1617 / #EXP-1804 (runner-settings.json, [MIGRATION_124_125]): the owner's CI runner
     // settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by
     // `RunnerSettings.parse`); NULL = never set up.

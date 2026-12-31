@@ -941,6 +941,11 @@ impl SealingTransform {
         if self.outside {
             return;
         }
+        // A message that forwards issues reaches its device over the shape,
+        // with their number: the device asks for them by it.
+        if sent.get("issueIds").and_then(Value::as_array).is_some_and(|ids| !ids.is_empty()) {
+            return;
+        }
         let deliver_to = out.get("deliverTo").filter(|v| !v.is_null()).and_then(|v| serde_json::from_value::<DeliverTo>(v.clone()).ok());
         let message_id = out.get("messageId").and_then(Value::as_str);
         let (Some(deliver_to), Some(message_id)) = (deliver_to, message_id) else { return };
@@ -2821,6 +2826,9 @@ mod tests {
         assert_eq!(delivered.1.body.as_deref(), Some(text));
         assert_eq!(delivered.1.author_session_id.as_deref(), Some("child-1"));
         assert_eq!(delivered.1.root_id.as_deref(), Some("root-1"));
+        // Forwarded issues: the synced copy alone (it names their number).
+        call(&grant, SEND_TOOL, json!({ "sessionId": "root-1", "text": "take this", "issueIds": ["00000000-0000-4000-8000-000000000012"] }));
+        assert!(fake.delivered.lock().unwrap().is_empty());
 
         // show: the card is built and sealed; the uploaded pictures' ids
         // stay clear; the ask text rides sealed for the own tree and for

@@ -61,7 +61,7 @@ pub(crate) mod copy {
 }
 
 /// How long the copy control shows the check after a click.
-const COPIED_FLASH: Duration = Duration::from_millis(1_500);
+pub(crate) const COPIED_FLASH: Duration = Duration::from_millis(1_500);
 
 const INSTALL_PREFIX: &str = "curl -fsSL https://exponential.at/install.sh |";
 
