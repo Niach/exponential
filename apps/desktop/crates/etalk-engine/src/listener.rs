@@ -993,11 +993,17 @@ struct InputLevel {
     second: Instant,
     peak: f32,
     max: f32,
+    /// Samples at full scale: a microphone that is set too high.
+    full: u64,
+    /// How many tenths of a second had which level: 0 to -120 dBFS.
+    blocks: [u32; 121],
+    /// The open tenth's sum of squares and samples.
+    open: (f32, usize),
 }
 
 impl Default for InputLevel {
     fn default() -> Self {
-        InputLevel { second: Instant::now(), peak: 0.0, max: 0.0 }
+        InputLevel { second: Instant::now(), peak: 0.0, max: 0.0, full: 0, blocks: [0; 121], open: (0.0, 0) }
     }
 }
 
@@ -1006,11 +1012,32 @@ impl InputLevel {
         let peak = samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
         self.peak = self.peak.max(peak);
         self.max = self.max.max(peak);
+        for sample in samples {
+            self.full += u64::from(sample.abs() >= 0.999);
+            self.open = (self.open.0 + sample * sample, self.open.1 + 1);
+            if self.open.1 == RATE as usize / 10 {
+                let level = dbfs((self.open.0 / self.open.1 as f32).sqrt());
+                self.blocks[(-level).clamp(0.0, 120.0) as usize] += 1;
+                self.open = (0.0, 0);
+            }
+        }
         if self.second.elapsed() >= Duration::from_secs(1) {
             crate::debug(&format!("call {id}: input peak {:.1} dBFS", dbfs(self.peak)));
             self.peak = 0.0;
             self.second = Instant::now();
         }
+    }
+
+    /// The level (dBFS) that `share` of the tenths were louder than: a
+    /// tenth of them = the speech, nine tenths = the pauses.
+    fn over(&self, share: f32) -> f32 {
+        let wanted = self.blocks.iter().sum::<u32>() as f32 * share;
+        let mut louder = 0;
+        let at = self.blocks.iter().position(|n| {
+            louder += n;
+            louder as f32 > wanted
+        });
+        -(at.unwrap_or(120) as f32)
     }
 }
 
@@ -1158,7 +1185,15 @@ impl<H: Hearing> Drop for Calling<H> {
     /// S-3: one line per call: how loud the member's input ever got.
     fn drop(&mut self) {
         if self.listening {
-            eprintln!("call {}: ended; loudest input {:.1} dBFS", self.call.id(), dbfs(self.level.max));
+            let level = &self.level;
+            eprintln!(
+                "call {}: ended; loudest input {:.1} dBFS, {} samples at full scale, speech about {:.0} dBFS, pauses about {:.0} dBFS",
+                self.call.id(),
+                dbfs(level.max),
+                level.full,
+                level.over(0.1),
+                level.over(0.9)
+            );
         }
     }
 }
@@ -2301,6 +2336,19 @@ mod tests {
 
     use super::fake::Probe;
     use super::*;
+
+    #[test]
+    fn the_level_line_tells_speech_from_pauses() {
+        let mut level = InputLevel::default();
+        assert_eq!(level.over(0.1), -120.0);
+        let tone = |amp: f32, secs: usize| -> Vec<f32> { (0..RATE as usize * secs).map(|i| if i % 2 == 0 { amp } else { -amp }).collect() };
+        // 4 s of speech at -20 dBFS, 4 s of pauses at -60 dBFS, a clipped click.
+        level.hear("c", &tone(0.0999, 4));
+        level.hear("c", &tone(0.00099, 4));
+        level.hear("c", &[1.0, -1.0, 0.5]);
+        assert_eq!((level.over(0.1), level.over(0.9)), (-20.0, -60.0));
+        assert_eq!(level.full, 2);
+    }
 
     /// #1238 review: the download backoff grows with every failed attempt.
     #[test]
