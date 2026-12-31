@@ -16,6 +16,12 @@
 //!   gets its diffs on the hub's tick;
 //! - a clear drops it and sends LOCAL `display.clear`.
 //!
+//! An ARC that said so in the handshake paints pictures (amendments 34,
+//! #ARC-134): [`Display::set_loader`], [`Display::established_with`], and
+//! [`Display::picture`] / [`Display::picture_bad`] for its `pic.*`. A screen
+//! never waits for one: [`Display::tick`] brings it as a diff, or its
+//! description after 10 s ([`pictures`], [`prepare`]).
+//!
 //! Every ARC has its own [`MicroSurface`] of the latest surface, kept until
 //! the next show, also while the ARC is away: its frame numbers keep
 //! counting (a tap names the frame it was made on) and what a tap changed
@@ -28,6 +34,8 @@
 //! No surface = nothing is painted: a keyframe would put the ARC on its A2UI
 //! app screen (amendments 4).
 
+pub mod pictures;
+pub mod prepare;
 pub mod review;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,6 +47,10 @@ use arc_proto::local;
 use eui_core::surface::OutEvent;
 use eui_micro::assets::{Assets, FIRST_ICONS};
 use eui_micro::{MicroSurface, ScreenSpec, Tap};
+
+use crate::pictures::Pictures;
+pub use crate::pictures::{Load, Loader, Origin};
+pub use crate::prepare::NoPicture;
 
 /// One ARC's screen state.
 struct Screen {
@@ -104,6 +116,11 @@ const MAX_IDS: usize = 8;
 /// The latest surface and every connected ARC's screen.
 pub struct Display {
     latest: Option<Surface>,
+    /// Who drew it. Not kept on disk: read back, a surface is from elsewhere.
+    origin: Origin,
+    pictures: Pictures,
+    /// The pictures were dropped under screens that show them.
+    repaint: bool,
     file: Option<PathBuf>,
     screens: HashMap<[u8; 32], Screen>,
     /// By the ARC's key in hex.
@@ -135,6 +152,9 @@ impl Display {
             .unwrap_or_default();
         Display {
             latest,
+            origin: Origin::default(),
+            pictures: Pictures::new(),
+            repaint: false,
             file,
             screens: HashMap::new(),
             kept,
@@ -145,6 +165,11 @@ impl Display {
             last_id: random_u32(),
             started: std::time::Instant::now(),
         }
+    }
+
+    /// Who gets the pictures. Without one every picture is its description.
+    pub fn set_loader(&mut self, loader: Box<dyn Loader>) {
+        self.pictures.set_loader(loader);
     }
 
     pub fn latest(&self) -> Option<&Surface> {
@@ -208,8 +233,14 @@ impl Display {
     /// [`Self::check`] for what an agent draws: also whether it looks as meant
     /// on the round ARC ([`review::problems`]).
     pub fn check_drawing(surface: &Surface) -> Result<(), String> {
+        Self::check_drawing_from(surface, Origin::default())
+    }
+
+    /// [`Self::check_drawing`] of a surface from `origin`, which decides what
+    /// its pictures may name.
+    pub fn check_drawing_from(surface: &Surface, origin: Origin) -> Result<(), String> {
         surface.check()?;
-        let problems = review::problems(surface)?;
+        let problems = review::problems_from(surface, origin)?;
         if problems.is_empty() {
             return Ok(());
         }
@@ -225,6 +256,7 @@ impl Display {
     fn over(&mut self) {
         self.shows += 1;
         self.screens.clear();
+        self.pictures.forget();
         self.kept
             .retain(|_, k| k.asks || k.screen.is_some() || k.icons.is_some());
         for k in self.kept.values_mut() {
@@ -233,10 +265,19 @@ impl Display {
         }
     }
 
-    /// The show tool: keep `surface`; returns each connected ARC's keyframe.
+    /// Keep `surface`; returns each connected ARC's keyframe. Its pictures
+    /// may name no files ([`Origin::Elsewhere`]).
+    #[allow(clippy::type_complexity)]
     pub fn show(&mut self, surface: Surface, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
+        self.show_from(surface, Origin::default(), arcs)
+    }
+
+    /// [`Self::show`] of a surface from `origin`.
+    #[allow(clippy::type_complexity)]
+    pub fn show_from(&mut self, surface: Surface, origin: Origin, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
         Self::check(&surface)?;
         self.latest = Some(surface);
+        self.origin = origin;
         self.over();
         self.persist();
         Ok(arcs.iter().map(|arc| (*arc, self.keyframe(*arc))).collect())
@@ -246,6 +287,7 @@ impl Display {
     /// `display.clear` to every connected ARC).
     pub fn clear(&mut self) {
         self.latest = None;
+        self.origin = Origin::default();
         self.over();
         self.persist();
     }
@@ -254,7 +296,14 @@ impl Display {
     /// ask by itself (amendments 15): it may have left the surface while it
     /// was away, and says so first.
     pub fn established(&mut self, arc: [u8; 32]) -> Vec<Vec<u8>> {
+        self.established_with(arc, false)
+    }
+
+    /// [`Self::established`]; `pictures` = the ARC said in the handshake that
+    /// it paints them. Without it, and without a loader, it gets descriptions.
+    pub fn established_with(&mut self, arc: [u8; 32], pictures: bool) -> Vec<Vec<u8>> {
         self.away(&arc);
+        self.pictures.session(arc, pictures);
         if self.kept.get(&hex(&arc)).is_some_and(|k| k.asks) {
             return Vec::new();
         }
@@ -337,14 +386,73 @@ impl Display {
         let input = id.filter(|_| self.input.contains(&arc)).and_then(NonZeroU32::new);
         let spec = self.kept.get(&key).map_or(ScreenSpec::DEFAULT, Kept::spec);
         let icons = self.kept.get(&key).and_then(|k| k.icons).unwrap_or(FIRST_ICONS);
-        let t = self.t_ms();
+        let pictures = self.pictures.paints(&arc);
         let screen = self.screens.get_mut(&arc).expect("just set");
+        screen.micro.set_pictures(pictures);
         screen.micro.set_screen(spec);
         screen.micro.set_icons(icons);
         screen.micro.set_input(input);
         screen.shown = true;
         screen.micro.reset();
-        screen.paint(t)
+        self.paint(&arc)
+    }
+
+    /// The DISPLAY messages of `arc`'s screen as it is now, with the pictures
+    /// that are ready; asks for the ones it newly shows.
+    fn paint(&mut self, arc: &[u8; 32]) -> Vec<Vec<u8>> {
+        let t = self.t_ms();
+        let Some(screen) = self.screens.get_mut(arc) else {
+            return Vec::new();
+        };
+        if screen.micro.pictures() {
+            self.pictures.tell(arc, &mut screen.micro);
+        }
+        let messages = screen.paint(t);
+        if screen.micro.wanted().is_empty() {
+            return messages;
+        }
+        let wanted = screen.micro.wanted().to_vec();
+        let [r, g, b, _] = eui_micro::display::rgba(eui_micro::render::background(screen.micro.surface()));
+        let on_screens = self.screens.values().flat_map(|s| s.micro.wanted()).map(pictures::key).collect();
+        self.pictures
+            .want(&wanted, self.origin, [r, g, b], &on_screens, std::time::Instant::now());
+        messages
+    }
+
+    /// `pic.get`: the file of picture `id`, only while `arc`'s screen shows
+    /// it. `None` = answer `pic.none`, then [`Self::picture_bad`].
+    pub fn picture(&self, arc: &[u8; 32], id: u32) -> Option<&[u8]> {
+        let screen = self.screens.get(arc).filter(|s| s.shown)?;
+        self.pictures.file(arc, screen.micro.wanted(), id)
+    }
+
+    /// `pic.bad`, and after every `pic.none`: picture `id` doesn't work on
+    /// `arc`, and it doesn't get it again in this session. What changes on its
+    /// screen: the description in the picture's place.
+    pub fn picture_bad(&mut self, arc: [u8; 32], id: u32) -> Vec<Vec<u8>> {
+        self.pictures.bad(arc, id);
+        if self.screens.get(&arc).is_some_and(|s| s.shown) {
+            self.paint(&arc)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drops every picture, as when another agent is picked. A screen that
+    /// still shows one gets it anew.
+    pub fn forget_pictures(&mut self) {
+        self.pictures.forget();
+        for screen in self.screens.values_mut().filter(|s| s.micro.pictures()) {
+            screen.micro.set_pictures(false);
+            screen.micro.set_pictures(true);
+            self.repaint = true;
+        }
+    }
+
+    /// A picture is on its way: a host that calls [`Self::tick`] only while
+    /// something animates goes on calling it.
+    pub fn loading(&self) -> bool {
+        self.pictures.loading()
     }
 
     /// The number of the last frame sent to `arc` (0 = none): what a tap
@@ -382,11 +490,11 @@ impl Display {
 
     /// What a tap changed on the screen.
     pub fn after_tap(&mut self, arc: &[u8; 32]) -> Vec<Vec<u8>> {
-        let t = self.t_ms();
-        self.screens
-            .get_mut(arc)
-            .filter(|s| s.shown)
-            .map_or_else(Vec::new, |s| s.paint(t))
+        if self.screens.get(arc).is_some_and(|s| s.shown) {
+            self.paint(arc)
+        } else {
+            Vec::new()
+        }
     }
 
     /// `display.close`: the person left `surface`; it is over for this ARC
@@ -398,6 +506,9 @@ impl Display {
         if !kept.closed && kept.ids.contains(&surface) {
             kept.closed = true;
             self.screens.remove(arc);
+            if self.screens.is_empty() {
+                self.pictures.forget();
+            }
             self.persist_kept();
         }
     }
@@ -409,6 +520,9 @@ impl Display {
         self.input.remove(arc);
         if let Some(s) = self.screens.get_mut(arc) {
             s.shown = false;
+        }
+        if self.pictures.over(arc) {
+            self.forget_pictures();
         }
     }
 
@@ -432,11 +546,10 @@ impl Display {
         if shows != self.shows || missed {
             return Some(self.keyframe(arc)).filter(|k| !k.is_empty());
         }
-        let t = self.t_ms();
         Some(match self.screens.get_mut(&arc).filter(|_| shown) {
             Some(s) => {
                 s.shown = true;
-                s.paint(t)
+                self.paint(&arc)
             }
             None => Vec::new(),
         })
@@ -465,28 +578,31 @@ impl Display {
             return Ok(Some(Vec::new()));
         }
         latest.data = surface.data.clone();
+        // The new values are the app's, whoever drew the screen.
+        self.origin = Origin::default();
         self.persist();
-        let t = self.t_ms();
-        let mut out = Vec::new();
-        for (arc, screen) in self.screens.iter_mut() {
+        for screen in self.screens.values_mut() {
             screen.micro.surface_mut().set_data_all(writes.clone())?;
-            if screen.shown {
-                let messages = screen.paint(t);
-                if !messages.is_empty() {
-                    out.push((*arc, messages));
-                }
+        }
+        let shown: Vec<[u8; 32]> = self.screens.iter().filter(|(_, s)| s.shown).map(|(arc, _)| *arc).collect();
+        let mut out = Vec::new();
+        for arc in shown {
+            let messages = self.paint(&arc);
+            if !messages.is_empty() {
+                out.push((arc, messages));
             }
         }
         Ok(Some(out))
     }
 
-    /// The diffs of animating screens (call ≈ 15 times a second).
+    /// The diffs of animating screens, and of those whose pictures came or
+    /// didn't (call ≈ 15 times a second).
     pub fn tick(&mut self) -> Vec<([u8; 32], Vec<Vec<u8>>)> {
-        let t = self.t_ms();
-        self.screens
-            .iter_mut()
-            .filter(|(_, s)| s.shown && s.micro.animates())
-            .map(|(arc, s)| (*arc, s.paint(t)))
+        let pictures = self.pictures.poll(std::time::Instant::now()) | std::mem::take(&mut self.repaint);
+        let moves = |s: &Screen| s.shown && (s.micro.animates() || (pictures && s.micro.pictures()));
+        let arcs: Vec<[u8; 32]> = self.screens.iter().filter(|(_, s)| moves(s)).map(|(arc, _)| *arc).collect();
+        arcs.into_iter()
+            .map(|arc| (arc, self.paint(&arc)))
             .filter(|(_, m)| !m.is_empty())
             .collect()
     }
