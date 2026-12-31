@@ -14,9 +14,9 @@
 //!
 //! Who is open: each holds [`OPEN_FILE`] locked ([`open`]), so a crash lets
 //! go too. A service that is Off and alone for [`GRACE`] ends once none of
-//! its sessions works ([`watch`]): that covers a crash, a logout and "Keep
-//! running until they finish"; the app's own close stops it at once
-//! ([`close`]).
+//! its sessions has worked for [`QUIET`] ([`watch`]): that covers a crash, a
+//! logout and "Keep running until they finish"; the app's own close stops it
+//! at once ([`close`]).
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,10 @@ const WORKING_DIR: &str = "working";
 /// How long the service stays without an app: an app that restarts onto an
 /// update is gone for seconds.
 const GRACE: Duration = Duration::from_secs(30);
+/// How long nothing may work before such a service ends. An update pauses the
+/// sessions and starts their worker anew: they come back within a minute, and
+/// until then none counts. Where no session ever worked it ends at once.
+const QUIET: Duration = Duration::from_secs(180);
 const LOOK: Duration = Duration::from_secs(5);
 /// An app that is on its way up itself has this many looks.
 const APP_LOOKS: u32 = 2;
@@ -460,6 +464,11 @@ pub fn working(machine_dir: &Path) -> usize {
     working_by(machine_dir, is_live)
 }
 
+/// [`working`]; `None` = no session ever worked on this computer.
+fn worked(machine_dir: &Path) -> Option<usize> {
+    machine_dir.join(WORKING_DIR).exists().then(|| working(machine_dir))
+}
+
 /// Whether the backend `id` works now.
 pub fn works(machine_dir: &Path, id: &str) -> bool {
     told(&machine_dir.join(WORKING_DIR).join(id), is_live).is_some()
@@ -481,13 +490,15 @@ fn working_by(machine_dir: &Path, live: impl Fn(u32) -> bool) -> usize {
 #[derive(Default)]
 struct Alone {
     since: Option<Instant>,
+    /// Nothing has worked since.
+    quiet: Option<Instant>,
     /// The switch was on when it was asked: not again before an app opened
     /// (only an open app turns it).
     stays: bool,
 }
 
 impl Alone {
-    fn ends(&mut self, now: Instant, open: bool, off: impl FnOnce() -> bool, working: impl FnOnce() -> usize) -> bool {
+    fn ends(&mut self, now: Instant, open: bool, off: impl FnOnce() -> bool, working: impl FnOnce() -> Option<usize>) -> bool {
         if open {
             *self = Self::default();
             return false;
@@ -500,7 +511,14 @@ impl Alone {
             self.stays = true;
             return false;
         }
-        working() == 0
+        match working() {
+            None => true,
+            Some(0) => now.duration_since(*self.quiet.get_or_insert(now)) >= QUIET,
+            Some(_) => {
+                self.quiet = None;
+                false
+            }
+        }
     }
 }
 
@@ -524,7 +542,7 @@ pub fn watch(machine_dir: &Path) {
             if looks == APP_LOOKS && !any_open(&machine_dir) && is_on() == Some(true) {
                 crate::app_start::start(&machine_dir);
             }
-            if alone.ends(Instant::now(), open, || leaves() || is_on() == Some(false), || working(&machine_dir)) {
+            if alone.ends(Instant::now(), open, || leaves() || is_on() == Some(false), || worked(&machine_dir)) {
                 log::info!("the app is closed and nothing works: the service ends");
                 let _ = std::fs::remove_file(machine_dir.join(LEAVE_FILE));
                 if let Err(err) = stop() {
@@ -603,6 +621,7 @@ mod tests {
     fn the_working_sessions_of_every_backend_count() {
         let dir = dir("working");
         assert_eq!(working_by(&dir, |_| true), 0);
+        assert_eq!(worked(&dir), None);
         let (mut me, mut local) = (Working::new(&dir, "me"), Working::new(&dir, "local"));
         me.set(2);
         local.set(1);
@@ -610,7 +629,7 @@ mod tests {
         assert_eq!(working_by(&dir, |_| false), 0, "their workers were killed");
         me.set(0);
         drop(local);
-        assert_eq!(working_by(&dir, |_| true), 0);
+        assert_eq!(worked(&dir), Some(0), "an update may have paused them");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -618,14 +637,22 @@ mod tests {
     fn a_service_alone_ends_once_nothing_works() {
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);
-        let (off, idle) = (|| true, || 0);
+        let (off, idle) = (|| true, || Some(0));
         let mut alone = Alone::default();
         assert!(!alone.ends(at(0), true, off, idle), "the app is open");
         assert!(!alone.ends(at(5), false, off, idle));
         assert!(!alone.ends(at(20), true, off, idle), "it restarted onto an update");
         assert!(!alone.ends(at(40), false, off, idle), "the grace starts over");
-        assert!(!alone.ends(at(75), false, off, || 2), "two sessions work: they finish first");
-        assert!(alone.ends(at(300), false, off, idle));
+        assert!(!alone.ends(at(75), false, off, || Some(2)), "two sessions work: they finish first");
+        assert!(!alone.ends(at(300), false, off, idle), "an update may have paused them");
+        assert!(!alone.ends(at(330), false, off, || Some(2)), "they are back");
+        assert!(!alone.ends(at(600), false, off, idle));
+        assert!(!alone.ends(at(775), false, off, idle));
+        assert!(alone.ends(at(780), false, off, idle), "they finished");
+
+        let mut alone = Alone::default();
+        assert!(!alone.ends(at(0), false, off, || None));
+        assert!(alone.ends(at(30), false, off, || None), "nothing ever worked here: nothing is paused");
 
         let mut alone = Alone::default();
         assert!(!alone.ends(at(0), false, || false, idle));
