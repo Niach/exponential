@@ -911,7 +911,8 @@ impl HostPlugin for Host {
         }
         // #EDE-255: the taskbar List's `move` {id, before | after} is an
         // event: its payload reaches the context, the function takes it.
-        if event.name == "ede_taskbar_move" {
+        // #AOS-15: a KeyRecorder sets its own `recording` only beside an event.
+        if event.name == "ede_taskbar_move" || event.name == "ede_shortcut" {
             let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args: event.context.clone() };
             self.on_function_call(&call, cx);
             return;
