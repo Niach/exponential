@@ -25,9 +25,18 @@ A2UI 1.0 messages, as a list: `[{"version": "1.0", "updateComponents": {"surface
 | `Progress` | `value` 0 to 100, `tone`. `"style": {"width": 150}` |
 | `Ring` | `value` 0 to 1, `tone`. `"style": {"width": 90, "height": 90}` |
 | `Badge` | `text`, `variant` `secondary`. `"style": {"alignSelf": "center"}` |
+| `Image` | `src`, `alt`. See Pictures |
 | `Button` | `label`, `variant` `default` or `secondary`. `"style": {"width": 140}` |
 
 **Taps.** `"on": {"press": {"event": {"name": "reply", "context": {"text": "Book 7 pm"}}}}` makes a Button or a Row tappable. The tap comes back as a turn with that text. Show the result with a new screen. For a plain yes or no, ask with the ask tool instead.
+
+**Pictures.** An `Image` is a photo or a drawing, cropped to fill its place. Use one only when the picture is the point: a face, a dish, a place, a map, a chart. Simple ones with strong contrast work best; fine lines and small letters in a picture can't be read.
+
+- `alt` is needed every time: a few words that say what is in it. They take its place where the picture can't be shown or loaded. You aren't told when that happens, so they have to make sense by themselves.
+- `src` is an `https` address of a PNG, JPEG or WebP file that everyone can open without signing in. It has at most 10 MB.
+- With the `show` tool of the `arc` MCP server, `src` can also be the full path of such a file on this computer.
+- Two shapes work well. A square with room for nothing else: `"style": {"width": 164, "height": 164, "borderRadius": 12}`. Or the whole round screen: the `Image` is the `root` itself, with `"aspectRatio": 1` and no `style`.
+- Smaller ones go with text, such as 110 × 110 over one line. The size is always in `style`. A screen has at most four.
 
 **Icons.** activity, alarm-clock, arrow-down, arrow-left, arrow-right, arrow-up, arrow-up-right, battery-full, battery-low, battery-medium, bell, bike, book-open, briefcase, bus, calendar, camera, car, check, clock, cloud, cloud-fog, cloud-lightning, cloud-rain, cloud-sun, coffee, corner-up-left, corner-up-right, credit-card, droplet, dumbbell, flag, flame, gift, globe, headphones, heart, house, image, info, lightbulb, lock, mail, map-pin, message-circle, mic, moon, music, newspaper, package, pause, phone, pill, plane, play, plus, rocket, search, shopping-cart, snowflake, star, stethoscope, sun, thermometer, thumbs-down, thumbs-up, timer, train-front, tree-pine, trending-up, triangle-alert, trophy, truck, umbrella, undo-2, user, users, utensils, volume-2, wallet, wifi, wind, x, zap.
 
@@ -95,4 +104,20 @@ How far along:
   {"id": "t", "component": "Heading", "text": "8,412", "level": "h1"},
   {"id": "p", "component": "Progress", "value": 84, "tone": "success", "style": {"width": 140}},
   {"id": "n", "component": "Text", "text": "of 10,000", "variant": "muted"}]}}]
+```
+
+A picture with its name:
+
+```json
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["p", "t"]},
+  {"id": "p", "component": "Image", "src": "https://example.com/bridge.jpg", "alt": "A red bridge in the fog", "style": {"width": 110, "height": 110, "borderRadius": 12}},
+  {"id": "t", "component": "Text", "text": "Golden Gate", "variant": "title"}]}}]
+```
+
+A picture on the whole screen:
+
+```json
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Image", "src": "https://example.com/moon.jpg", "alt": "The full moon", "aspectRatio": 1}]}}]
 ```

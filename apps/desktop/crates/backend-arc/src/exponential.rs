@@ -1098,7 +1098,7 @@ fn refuses_via(e: &CallError) -> bool {
 }
 
 /// #ARC-66: the newest `exponential_show` surface of the answer that the
-/// round ARC can show (`Display::check_drawing`); a misfit is only spoken.
+/// round ARC can show (`Display::check_drawing_from`); a misfit is only spoken.
 fn drawing(answer: &[&Message]) -> Option<arc_core::bridge::Surface> {
     let card = answer.iter().rev().find_map(|m| {
         let card = m.card.as_ref()?;
@@ -1111,7 +1111,7 @@ fn drawing(answer: &[&Message]) -> Option<arc_core::bridge::Surface> {
             return None;
         }
     };
-    match arc_display::Display::check_drawing(&surface) {
+    match arc_display::Display::check_drawing_from(&surface, arc_display::Origin::Elsewhere) {
         Ok(()) => Some(surface),
         Err(e) => {
             log::info!("arc: the answer's card doesn't fit the ARC, only its words go out: {e}");

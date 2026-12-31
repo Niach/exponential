@@ -29,6 +29,7 @@
 
 mod away;
 pub mod listen;
+mod pictures;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -53,7 +54,7 @@ use crate::session::{hex, ArcSession, Me, SessionError, Step, Trust};
 use crate::speech::{SpeakAs, Speech, SpeechEvent, VoiceRef};
 use crate::trouble::Trouble;
 use away::{Answer, Missed, Question, Stamp};
-use arc_display::{tap_text, Display};
+use arc_display::{tap_text, Display, Origin};
 use arc_voice::{Lang, Setting};
 
 /// How long speech may take after `talk.end` until it heard the whole question
@@ -150,6 +151,8 @@ pub enum Input {
     /// `reply` (the tool's text, or why not).
     Show {
         surface: Option<Surface>,
+        /// Who drew it: what its pictures may name.
+        origin: Origin,
         reply: Option<flume::Sender<Result<String, String>>>,
     },
     /// A module changed (`tasks` | `ci`): send its glance.
@@ -396,6 +399,8 @@ pub struct Hub {
     speech: Box<dyn Speech>,
     agent: Box<dyn Agent>,
     display: Display,
+    /// The parts of pictures still to be sent ([`pictures`]).
+    parts: pictures::Held,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
     /// Not the user's phones, but they wrote: in the log already.
@@ -469,6 +474,7 @@ impl Hub {
             speech,
             agent,
             display,
+            parts: Default::default(),
             modules,
             publisher: Publisher::default(),
             ignored: HashSet::new(),
@@ -535,7 +541,10 @@ impl Hub {
         }
     }
 
-    fn ask_answers(&self, ask: crate::answers::Ask) {
+    fn ask_answers(&mut self, ask: crate::answers::Ask) {
+        if matches!(ask, crate::answers::Ask::Use { .. }) {
+            self.display.forget_pictures();
+        }
         if let Some(answers) = &self.answers {
             let _ = answers.send(ask);
         }
@@ -664,8 +673,8 @@ impl Hub {
             Input::Unchecked { from } => self.drop_kept(&from),
             Input::Speech(e) => self.on_speech(e, now),
             Input::Agent(e) => self.on_agent(e, now),
-            Input::Show { surface, reply } => {
-                let answer = self.on_show(surface);
+            Input::Show { surface, origin, reply } => {
+                let answer = self.on_show(surface, origin);
                 if let Some(reply) = reply {
                     let _ = reply.send(answer);
                 }
@@ -900,8 +909,10 @@ impl Hub {
         self.send_glance(arc, "tasks");
         self.send_glance(arc, "ci");
         self.send_voices(arc);
+        self.parts.remove(&arc);
         self.ask_apps(crate::apps::Ask::Here { arc });
-        let key = self.display.established(arc);
+        let pictures = self.arcs.get(&arc).is_some_and(|c| c.session.paints_pictures());
+        let key = self.display.established_with(arc, pictures);
         self.send_display(arc, key);
     }
 
@@ -1350,6 +1361,10 @@ impl Hub {
     // ---- a turn ----
 
     fn on_sealed(&mut self, arc: [u8; 32], msg: Sealed, now: Instant) {
+        if matches!(msg, Sealed::Command(Command::TalkStart { .. })) {
+            // Parts of a picture not sent yet: the ARC asks again later.
+            self.parts.remove(&arc);
+        }
         match msg {
             Sealed::Command(Command::Ping) => self.event(arc, Event::Pong),
             Sealed::Command(Command::TalkStart { turn }) if self.app_on.contains(&arc) => {
@@ -1497,6 +1512,8 @@ impl Hub {
                     self.ask_apps(crate::apps::Ask::Back { arc });
                 }
             }
+            Sealed::Command(Command::PicGet { id, off, n }) => self.on_pic_get(arc, id, off, n, now),
+            Sealed::Command(Command::PicBad { id }) => self.on_pic_bad(arc, id),
             // talk.end follows, or came first, and closes the turn.
             Sealed::AudioEnd {
                 stream: TALK_STREAM,
@@ -2033,7 +2050,8 @@ impl Hub {
             }
             AgentEvent::AskDone { ask } => self.ask_over(&ask, now),
             AgentEvent::Show(surface) => {
-                if let Err(e) = self.on_show(Some(surface)) {
+                // Perhaps an agent on another computer.
+                if let Err(e) = self.on_show(Some(surface), Origin::Elsewhere) {
                     log::warn!("arc: the answer's screen was not shown: {e}");
                 }
             }
@@ -2171,7 +2189,7 @@ impl Hub {
         self.speech.speak(turn, &text, &how);
     }
 
-    fn on_show(&mut self, surface: Option<Surface>) -> Result<String, String> {
+    fn on_show(&mut self, surface: Option<Surface>, origin: Origin) -> Result<String, String> {
         if !self.app_on.is_empty() {
             // The agent's screen replaces the app's.
             self.app_on.clear();
@@ -2180,7 +2198,7 @@ impl Hub {
         match surface {
             Some(surface) => {
                 let arcs = self.sealed_arcs();
-                let frames = self.display.show(surface, &arcs)?;
+                let frames = self.display.show_from(surface, origin, &arcs)?;
                 let shown = frames.len();
                 log::debug!("arc: show: {shown} ARC(s) get a surface");
                 for (arc, messages) in frames {
@@ -2316,6 +2334,7 @@ impl Hub {
         if self.turn.as_ref().is_some_and(|t| t.phase == Phase::Speaking) {
             self.pump_tts(now);
         }
+        self.send_held_parts(now);
         for (arc, messages) in self.display.tick() {
             self.send_display(arc, messages);
         }

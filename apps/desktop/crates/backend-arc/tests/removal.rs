@@ -60,6 +60,7 @@ async fn a_removal_reaches_the_hub() {
         cert: Some(arc_cert.encode()),
         waits_for: arc_proto::noise::WaitsFor::Unsaid,
         sealed_screens: false,
+        pictures: false,
         whole_asks: false,
     };
     let (this, that) = (phone.endpoint_id().to_string(), other.endpoint_id().to_string());

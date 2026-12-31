@@ -232,6 +232,13 @@ pub enum Command {
     DisplayTap { surface: u32, frame: Option<u16>, el: u16, n: Option<u32> },
     /// `display.close {surface}`: the person left the surface.
     DisplayClose { surface: u32 },
+    /// `pic.get {id, off, n}` (amendments 34, #ARC-134): up to `n` parts of
+    /// picture `id` from byte `off` on; `id` = the IMAGE op's `pic`. As sent:
+    /// a missing `n` is read as 1, [`pic_parts`] says how many it gets.
+    PicGet { id: u32, off: u32, n: u32 },
+    /// `pic.bad {id}` (amendments 34): the picture didn't work there. The
+    /// description takes its place, for the rest of the session.
+    PicBad { id: u32 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
@@ -243,6 +250,11 @@ pub const TALK_STREAM: u8 = 0x00;
 /// The most packets in one `listen.audio` (1 s), and a packet's size.
 pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;
+/// The most parts one `pic.get` gets (amendments 34).
+pub const MAX_PIC_PARTS: u32 = 8;
+/// The most bytes in one `pic.part`, and in a whole picture (amendments 34).
+pub const MAX_PIC_PART: usize = 960;
+pub const MAX_PIC: usize = 48 * 1024;
 /// The most options in one `agent.info`.
 pub const MAX_AGENT_OPTIONS: usize = 8;
 /// The most apps in one `apps.info`.
@@ -492,6 +504,11 @@ pub enum Event {
         ok: bool,
         n: Option<u32>,
     },
+    /// `pic.part {id, size, off, d}` (amendments 34): bytes `off..` of a
+    /// picture of `size` bytes, the answer to a `pic.get`.
+    PicPart { id: u32, size: u32, off: u32, d: Vec<u8> },
+    /// `pic.none {id}` (amendments 34): there is no such picture (any more).
+    PicNone { id: u32 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
@@ -582,6 +599,8 @@ impl Command {
             Command::AppsOpen { .. } => "apps.open",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
+            Command::PicGet { .. } => "pic.get",
+            Command::PicBad { .. } => "pic.bad",
             Command::Unknown(t) => t,
         }
     }
@@ -673,6 +692,12 @@ impl Command {
                 }
             }
             Command::DisplayClose { surface } => m.push(entry("surface", uint(*surface as u64))),
+            Command::PicGet { id, off, n } => {
+                m.push(entry("id", uint(*id as u64)));
+                m.push(entry("off", uint(*off as u64)));
+                m.push(entry("n", uint(*n as u64)));
+            }
+            Command::PicBad { id } => m.push(entry("id", uint(*id as u64))),
             Command::Unknown(_) => return Err(Error::Malformed("unknown command")),
         }
         Ok(Value::Map(m))
@@ -811,6 +836,15 @@ impl Command {
             "display.close" => Command::DisplayClose {
                 surface: u32_field(m, "surface", W)?,
             },
+            "pic.get" => Command::PicGet {
+                id: u32_field(m, "id", W)?,
+                off: u32_field(m, "off", W)?,
+                // Any larger number means the most there is.
+                n: cbor::opt_uint(m, "n", W)?.map_or(1, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+            },
+            "pic.bad" => Command::PicBad {
+                id: u32_field(m, "id", W)?,
+            },
             t => Command::Unknown(t.to_owned()),
         })
     }
@@ -860,6 +894,8 @@ impl Event {
             Event::AppsInfo { .. } => "apps.info",
             Event::AppsOn { .. } => "apps.on",
             Event::DisplayAck { .. } => "display.ack",
+            Event::PicPart { .. } => "pic.part",
+            Event::PicNone { .. } => "pic.none",
             Event::Unknown(t) => t,
         }
     }
@@ -1103,6 +1139,14 @@ impl Event {
                     m.push(entry("n", uint(*n as u64)));
                 }
             }
+            Event::PicPart { id, size, off, d } => {
+                pic_part(*size, *off, d.len())?;
+                m.push(entry("id", uint(*id as u64)));
+                m.push(entry("size", uint(*size as u64)));
+                m.push(entry("off", uint(*off as u64)));
+                m.push(entry("d", Value::Bytes(d.clone())));
+            }
+            Event::PicNone { id } => m.push(entry("id", uint(*id as u64))),
             Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
         }
         Ok(Value::Map(m))
@@ -1336,9 +1380,46 @@ impl Event {
                 ok: cbor::req_bool(m, "ok", W)?,
                 n: tap_number(m, W)?,
             },
+            "pic.part" => {
+                let (size, off) = (u32_field(m, "size", W)?, u32_field(m, "off", W)?);
+                let Some(Value::Bytes(d)) = cbor::get(m, "d") else {
+                    return Err(Error::Malformed(W));
+                };
+                pic_part(size, off, d.len())?;
+                Event::PicPart {
+                    id: u32_field(m, "id", W)?,
+                    size,
+                    off,
+                    d: d.clone(),
+                }
+            }
+            "pic.none" => Event::PicNone {
+                id: u32_field(m, "id", W)?,
+            },
             t => Event::Unknown(t.to_owned()),
         })
     }
+}
+
+/// How many parts a `pic.get` with this `n` gets: 1 to [`MAX_PIC_PARTS`].
+pub fn pic_parts(n: u32) -> u32 {
+    n.clamp(1, MAX_PIC_PARTS)
+}
+
+/// Checks a `pic.part`: inside its picture, and exactly 960 B unless it is the
+/// picture's last one.
+fn pic_part(size: u32, off: u32, len: usize) -> Result<()> {
+    if len > MAX_PIC_PART {
+        return Err(Error::TooLarge(len));
+    }
+    if size as usize > MAX_PIC {
+        return Err(Error::TooLarge(size as usize));
+    }
+    let end = u64::from(off) + len as u64;
+    if len == 0 || end > u64::from(size) || (len < MAX_PIC_PART && end < u64::from(size)) {
+        return Err(Error::Malformed("pic.part"));
+    }
+    Ok(())
 }
 
 /// Checks the packets of a `listen.audio` by their sizes.
@@ -1387,6 +1468,61 @@ fn capped_field(m: &[(Value, Value)], k: &str, max: usize, what: &'static str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Amendments 34: `n` may be missing, 0 or too large, never something else.
+    #[test]
+    fn how_many_parts_a_pic_get_gets() {
+        let get = |n: Option<Value>| {
+            let mut m = vec![entry("t", text("pic.get")), entry("id", uint(1)), entry("off", uint(960))];
+            m.extend(n.map(|n| entry("n", n)));
+            Command::from_value(&Value::Map(m)).map(|c| match c {
+                Command::PicGet { id: 1, off: 960, n } => pic_parts(n),
+                c => panic!("{c:?}"),
+            })
+        };
+        for (n, parts) in [(None, 1), (Some(0), 1), (Some(1), 1), (Some(8), 8), (Some(9), 8), (Some(u64::MAX), 8)] {
+            assert_eq!(get(n.map(uint)).unwrap(), parts, "{n:?}");
+        }
+        assert!(get(Some(text("8"))).is_err());
+        assert!(get(Some(Value::Integer((-1).into()))).is_err());
+    }
+
+    /// Amendments 34: a part is never empty, larger than 960 B, shorter unless
+    /// it is the last one, outside its picture, or of a picture over 48 KB.
+    #[test]
+    fn a_part_stays_inside_its_picture() {
+        let part = |size: u32, off: u32, len: usize| Event::PicPart {
+            id: 1,
+            size,
+            off,
+            d: vec![7; len],
+        };
+        for ok in [part(1, 0, 1), part(960, 0, 960), part(MAX_PIC as u32, MAX_PIC as u32 - 5, 5)] {
+            let bytes = Sealed::Event(ok.clone()).encode().unwrap();
+            assert_eq!(Sealed::decode(&bytes).unwrap(), Sealed::Event(ok));
+        }
+        for (size, off, len) in [
+            (10, 0, 0),
+            (10, 10, 1),
+            (10, 8, 3),
+            // Short, and not the last one.
+            (10, 0, 9),
+            (2000, 960, 959),
+            (10, u32::MAX, 1),
+            (2000, 0, 961),
+            (MAX_PIC as u32 + 1, 0, 960),
+        ] {
+            assert!(part(size, off, len).to_value().is_err());
+            let m = vec![
+                entry("t", text("pic.part")),
+                entry("id", uint(1)),
+                entry("size", uint(size.into())),
+                entry("off", uint(off.into())),
+                entry("d", Value::Bytes(vec![7; len])),
+            ];
+            assert!(Event::from_value(&Value::Map(m)).is_err());
+        }
+    }
 
     /// Amendments 17: only `frame` may be missing, and a bad one is an error.
     #[test]
