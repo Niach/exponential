@@ -162,3 +162,30 @@ fn a_frame_button_is_highlighted_while_the_pointer_is_on_it() {
     h.with(move |ede| ede.pointer_motion_to((x as f64 - 200.0, (py + 7) as f64).into(), 0));
     wait_for(&mut app, "the highlight stayed", |_| h.capture(0).at(px - 28, py) == rgb(colour::CARD));
 }
+
+/// #AOS-8: a frame button acts when the mouse button comes up on it, as
+/// everywhere; sliding off it before that calls it off.
+#[test]
+fn a_frame_button_acts_on_release_and_only_on_it() {
+    use smithay::backend::input::ButtonState;
+    const LEFT: u32 = 0x110;
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    tooltip_shown(&h, &mut app);
+    let press = |state: ButtonState| h.with(move |ede| ede.pointer_button(LEFT, state, 0));
+    let at = h.with(|ede| ede.desk.seat.get_pointer().unwrap().current_location());
+    let to = |x: f64| h.with(move |ede| ede.pointer_motion_to((x, at.y).into(), 0));
+
+    press(ButtonState::Pressed);
+    app.roundtrip();
+    assert!(!app.state.toplevels[0].closed, "still held down");
+    to(at.x - 200.0);
+    press(ButtonState::Released);
+    app.roundtrip();
+    assert!(!app.state.toplevels[0].closed, "let go beside it");
+
+    to(at.x);
+    press(ButtonState::Pressed);
+    press(ButtonState::Released);
+    wait_for(&mut app, "closed", |c| c.state.toplevels[0].closed);
+}

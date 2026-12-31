@@ -162,12 +162,12 @@ impl TextureCache {
     /// renderer changed) at `at` (physical px), `size` logical px whatever
     /// resolution the canvas was drawn at (#EDE-109: a fractional output
     /// scale draws it at a size no whole buffer scale divides back).
-    pub fn element<R>(&mut self, renderer: &mut R, key: u64, size: smithay::utils::Size<i32, smithay::utils::Logical>, at: smithay::utils::Point<f64, smithay::utils::Physical>, draw: impl FnOnce() -> Canvas) -> Option<smithay::backend::renderer::element::texture::TextureRenderElement<R::TextureId>>
+    pub fn element<R>(&mut self, renderer: &mut R, key: u64, size: smithay::utils::Size<i32, smithay::utils::Logical>, at: smithay::utils::Point<f64, smithay::utils::Physical>, scale: f64, draw: impl FnOnce() -> Canvas) -> Option<crate::motion::Piece<R::TextureId>>
     where
         R: smithay::backend::renderer::Renderer + smithay::backend::renderer::ImportMem,
         R::TextureId: Clone + 'static,
     {
-        use smithay::backend::renderer::element::{texture::TextureRenderElement, Id, Kind};
+        use smithay::backend::renderer::element::Id;
         let context = format!("{:?}", renderer.context_id());
         // A key whose import failed (#EDE-103: too big for the renderer)
         // stays without a texture until the key or the renderer changes,
@@ -190,9 +190,11 @@ impl TextureCache {
             self.texture = Some(Box::new(texture));
         }
         let texture = self.texture.as_ref()?.downcast_ref::<R::TextureId>()?.clone();
-        // The whole canvas (at buffer scale 1, its pixels) shown at `size`.
+        // The whole canvas shown at `size`, at the output's scale.
         let src = smithay::utils::Rectangle::from_size((self.size.0 as f64, self.size.1 as f64).into());
-        Some(TextureRenderElement::from_static_texture(self.id.clone(), renderer.context_id(), at, texture, 1, smithay::utils::Transform::Normal, None, Some(src), Some(size), None, Kind::Unspecified))
+        let end = at + size.to_f64().to_physical(scale).to_point();
+        let dst = smithay::utils::Rectangle::from_extremities(at.to_i32_round::<i32>(), end.to_i32_round::<i32>());
+        Some(crate::motion::Piece { id: self.id.clone(), context: renderer.context_id(), texture, src, dst, transform: smithay::utils::Transform::Normal, alpha: 1.0 })
     }
 }
 
@@ -290,7 +292,7 @@ mod tests {
             let mut cache = TextureCache::default();
             let (w, h) = ((520.0 * scale).round() as u32, (150.0 * scale).round() as u32);
             let at = smithay::utils::Point::<i32, smithay::utils::Logical>::from((140, 225)).to_f64().to_physical(scale);
-            let element = cache.element(&mut renderer, 1, (520, 150).into(), at, || Canvas::new(w, h)).unwrap();
+            let element = cache.element(&mut renderer, 1, (520, 150).into(), at, scale, || Canvas::new(w, h)).unwrap();
             let geometry = element.geometry(scale.into());
             assert_eq!((geometry.loc.x, geometry.loc.y), ((140.0 * scale) as i32, (225.0 * scale).round() as i32), "scale {scale}");
             assert_eq!((geometry.size.w, geometry.size.h), (w as i32, h as i32), "scale {scale}: the whole canvas, pixel for pixel");

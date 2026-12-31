@@ -1,23 +1,29 @@
 # arcOS's factory notification centre (#EDE-12): the taskbar's bell opens it as a popup
 # surface with every notification the shell has heard this session and (#EDE-65) every signed-in
 # account's unread Exponential inbox entries (the IDE's grouping, all teams; `app` = the team), merged
-# newest first (/notifications/list). A press on a row opens it (ede_notify_open: a desktop
+# newest first (/notifications/list), each like its toast: the app, the time, the summary and two lines of the text.
+# A press on a row opens it (ede_notify_open: a desktop
 # notification's default action when the app gave one, then it closes, #EDE-196; an inbox entry marks
 # read and hands off to the Exponential app on its issue or session); its close removes a desktop
 # notification and marks an inbox entry read (the inbox has no archive); Clear all does both for every
 # row (ede_notify_clear).
-surface("notification-center", extensions={ede: {popup: {parent: "taskbar", anchor: "bell", placement: "top-end", size: {width: 380, height: 480}}, functions: ["ede_notify_open", "ede_notify_close", "ede_notify_action", "ede_notify_clear"]}})
+surface("notification-center", extensions={ede: {popup: {parent: "taskbar", anchor: "bell", placement: "top-end", size: {width: 452, height: 480}}, functions: ["ede_notify_open", "ede_notify_close", "ede_notify_action", "ede_notify_clear"]}})
 $/notifications/count = 0
 $/notifications/list = []
 $/notifications/toasts = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[center_head, center_scroll])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.md", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[center_head, center_scroll])
 center_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[center_title, center_clear])
 center_title = Heading(text="Notifications", level="h4")
 center_clear = Button(label="Clear all", variant="ghost", size="sm", on={press: ede_notify_clear()}, visible=not(value=eq(a=$/notifications/count, b=0)))
-center_scroll = ScrollArea(maxHeight=410, children=[center_list, entry, center_empty])
+center_scroll = ScrollArea(maxHeight=408, children=[center_list, entry, center_empty])
 center_list = List(gap="none", divided=true, children=_template($/notifications/list, entry, key="id"))
-entry = Row(title=$summary, subtitle=$body, meta=$at, density="compact", pressable=true, slots={leading: "entry_icon", trailing: "entry_close_tip"}, on={press: ede_notify_open(id=$id)})
-entry_icon = Image(src=$icon, alt=$app, fit="contain", width=24, height=24, fallback="nav-notifications")
+entry = Box(style={display: "flex", flexDirection: "column", gap: 4, paddingTop: 6, paddingBottom: 10}, pressable=true, children=[entry_head, entry_title, entry_text], on={press: ede_notify_open(id=$id)})
+entry_head = Stack(direction="horizontal", gap="sm", align="center", children=[entry_icon, entry_app, entry_time, entry_close_tip])
+entry_app = Text(text=$app, variant="muted", lines=1, style={flexGrow: 1, minWidth: 0})
+entry_time = Text(text=$at, variant="muted", style={flexShrink: 0})
+entry_title = Text(text=$summary, variant="label", lines=2)
+entry_text = Text(text=$body, lines=2, visible=not(value=eq(a=$body, b="")))
+entry_icon = Image(src=$icon, alt=$app, fit="contain", width=20, height=20, fallback="nav-notifications")
 entry_close_tip = Tooltip(content="Close", children=[entry_close])
 entry_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_notify_close(id=$id)})
 center_empty = Text(text="No notifications", variant="muted", align="center", visible=eq(a=$/notifications/count, b=0))

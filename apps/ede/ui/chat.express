@@ -89,7 +89,7 @@
 # drawn` on the same indent; their `gap` is 8. A frame's inner events go out like a show card's
 # (ede_chat card {messageId: its row id, name, context}); the host posts EVERY one as the person's
 # message with THE action card (a reply's text as its body), a too-large one is the toast.
-surface("chat", extensions={ede: {window: {title: "Assistant", appId: "at.exponential.page", size: {width: 960, height: 620}}, functions: ["ede_chat"]}})
+surface("chat", extensions={ede: {window: {title: "Assistant", appId: "at.exponential.page", size: {width: 880, height: 820}}, functions: ["ede_chat"]}})
 $/chat/draft = ""
 $/chatFind/query = ""
 $/chatMenu/open = false
@@ -170,7 +170,7 @@ chat_find_next = Button(label="Next match", icon="ui-chevron-down", variant="gho
 chat_find_close_tip = Tooltip(content="Close search", children=[chat_find_close])
 chat_find_close = Button(label="Close search", icon="ui-close", variant="ghost", size="icon", on={press: ede_chat(action="findClose")})
 chat_find_status = Text(text=$/chatting/find/status, style={color: "$color.mutedForeground", paddingLeft: 20, paddingTop: 8}, visible=not(value=eq(a=$/chatting/find/status, b="")))
-chat_scroll = List(gap="none", style={flexGrow: 1, minHeight: 0, width: "100%", maxWidth: 996, alignSelf: "center", paddingLeft: 20, paddingRight: 20, paddingTop: 16, paddingBottom: 16, overflowY: "auto"}, children=_template($/chatting/rows, chat_row, key="id"))
+chat_scroll = List(gap="none", style={flexGrow: 1, minHeight: 0, width: "100%", maxWidth: 880, alignSelf: "center", paddingLeft: 20, paddingRight: 20, paddingTop: 16, paddingBottom: 16, overflowY: "auto"}, children=_template($/chatting/rows, chat_row, key="id"))
 chat_row = Box(style={display: "flex", flexDirection: "column"}, children=[chat_gap_3, chat_gap_8, chat_gap_12, chat_gap_16, chat_row_user, chat_row_agent, chat_row_line, chat_row_marker, chat_row_pill, chat_row_card, chat_row_surface, chat_row_question, chat_row_picture, chat_row_host])
 chat_gap_3 = Box(style={height: 3, flexShrink: 0}, visible=eq(a=$gap, b=3))
 chat_gap_8 = Box(style={height: 8, flexShrink: 0}, visible=eq(a=$gap, b=8))
@@ -238,7 +238,7 @@ chat_row_picture = Stack(direction="horizontal", gap="sm", align="center", child
 chat_picture_icon = Icon(name="image", size="sm", style={color: "$color.mutedForeground"})
 chat_picture_text = Text(text=$text, variant="caption", style={color: "$color.mutedForeground"})
 chat_row_host = Embed(surface=$surface, visible=eq(a=$kind, b="host"))
-chat_footer = Box(style={display: "flex", flexDirection: "column", alignItems: "stretch", gap: 7, width: "100%", maxWidth: 996, alignSelf: "center", paddingLeft: 20, paddingRight: 20, paddingBottom: 16}, children=[chat_slash_popover, chat_replies, chat_composer])
+chat_footer = Box(style={display: "flex", flexDirection: "column", alignItems: "stretch", gap: 7, width: "100%", maxWidth: 880, alignSelf: "center", paddingLeft: 20, paddingRight: 20, paddingBottom: 16}, children=[chat_slash_popover, chat_replies, chat_composer])
 chat_slash_popover = Popover(open=$/chatMenu/open, side="top", align="start", anchor=chat_composer, matchAnchorWidth=true, children=[chat_slash])
 chat_slash = Box(style={display: "flex", flexDirection: "column", gap: 1.75, margin: -12}, children=[chat_slash_rows, chat_slash_row])
 chat_slash_rows = List(gap="none", children=_template($/chatMenu/rows, chat_slash_row, key="key"))

@@ -494,6 +494,10 @@ struct Shell {
     popups_opened: HashMap<String, i64>,
     /// #EDE-168: the height each open taskbar popup was drawn to fit in.
     popup_rooms: HashMap<String, (u32, u32)>,
+    /// #AOS-32: where the panel's window buttons are, as last told to the
+    /// compositor; `buttons_due` = the panel drew something since.
+    window_buttons: Vec<ede_protocol::WindowButton>,
+    buttons_due: bool,
     /// Bumped by every fresh Alt+Tab: a delay timer of an earlier one shows nothing.
     switcher_generation: u64,
     notifications: Notifications,
@@ -1713,6 +1717,38 @@ fn history_refresh(shell: &SharedShell) {
     shell.borrow_mut().feed.set("/history", json!({"entries": entries}));
 }
 
+/// A workspace with more windows than this lists them by name in Expo.
+const EXPO_PREVIEWS: usize = 4;
+/// As much of a title as every overview shows.
+const TITLE_START: usize = 24;
+
+/// The titles as the overviews label them, with room for about `room`
+/// characters: one that does not fit and starts like another for long keeps
+/// its first word and goes on at what tells them apart.
+fn told_apart(titles: &[&str], room: usize) -> Vec<String> {
+    let common = |a: &str, b: &str| a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    titles
+        .iter()
+        .enumerate()
+        .map(|(i, title)| {
+            let same = titles.iter().enumerate().filter(|(j, other)| *j != i && *other != title).map(|(_, other)| common(title, other)).max().unwrap_or(0);
+            if same < TITLE_START || title.chars().count() <= room {
+                return title.to_string();
+            }
+            let chars: Vec<char> = title.chars().collect();
+            // Back to the start of the word that differs, and the one before.
+            let word = |to: usize| chars[..to].iter().rposition(|c| c.is_whitespace() || matches!(c, '/' | '-' | '_')).map_or(0, |p| p + 1);
+            let differs = word(same.min(chars.len()));
+            let from = if differs > 1 { word(differs - 1) } else { differs };
+            let first: String = title.split_whitespace().next().unwrap_or_default().chars().take(TITLE_START / 2).collect();
+            if from <= first.chars().count() + 2 {
+                return title.to_string();
+            }
+            format!("{first} … {}", chars[from..].iter().collect::<String>())
+        })
+        .collect()
+}
+
 /// `/expo` and `/scale`: the workspaces with their windows and the active
 /// workspace's windows, each with its thumbnail (#EDE-49).
 fn overlays_refresh(shell: &SharedShell) {
@@ -1721,12 +1757,19 @@ fn overlays_refresh(shell: &SharedShell) {
     let workspaces: Vec<Value> = uicore_model::workspace_badges(&s.model)
         .into_iter()
         .map(|b| {
-            let windows: Vec<Value> = s.model.windows.iter().filter(|w| w.workspace == b.index).map(|w| json!({"id": w.id, "title": w.title, "focused": w.focused, "thumbnail": thumb(&s, &w.id)})).collect();
-            json!({"index": b.index, "label": format!("Workspace {}", b.index + 1), "active": b.active, "count": b.count, "countText": if b.count == 0 { String::new() } else { b.count.to_string() }, "windows": windows})
+            let windows: Vec<&uicore_model::ShellWindow> = s.model.windows.iter().filter(|w| w.workspace == b.index).collect();
+            let titles: Vec<&str> = windows.iter().map(|w| w.title.as_str()).collect();
+            let few = windows.len() <= EXPO_PREVIEWS;
+            let shown: Vec<Value> = windows.iter().zip(told_apart(&titles, if few { 34 } else { 60 })).map(|(w, label)| json!({"id": w.id, "title": w.title, "label": label, "focused": w.focused, "thumbnail": thumb(&s, &w.id)})).collect();
+            // A few windows show their pictures, more of them their names.
+            let (previews, rows) = if few { (shown, Vec::new()) } else { (Vec::new(), shown) };
+            json!({"index": b.index, "label": format!("Workspace {}", b.index + 1), "active": b.active, "count": b.count, "countText": if b.count == 0 { String::new() } else { b.count.to_string() }, "previews": previews, "rows": rows})
         })
         .collect();
     let active = s.model.workspaces.active;
-    let scale_windows: Vec<Value> = s.model.windows.iter().filter(|w| w.workspace == active).map(|w| json!({"id": w.id, "title": w.title, "focused": w.focused, "thumbnail": thumb(&s, &w.id)})).collect();
+    let windows: Vec<&uicore_model::ShellWindow> = s.model.windows.iter().filter(|w| w.workspace == active).collect();
+    let titles: Vec<&str> = windows.iter().map(|w| w.title.as_str()).collect();
+    let scale_windows: Vec<Value> = windows.iter().zip(told_apart(&titles, 34)).map(|(w, label)| json!({"id": w.id, "title": w.title, "label": label, "focused": w.focused, "thumbnail": thumb(&s, &w.id)})).collect();
     s.feed.set("/expo", json!({"workspaces": workspaces}));
     s.feed.set("/scale", json!({"label": format!("Workspace {}", active + 1), "windows": scale_windows}));
 }
@@ -3291,9 +3334,14 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "switcher", &mut header) {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
-    // #AOS-28: Expo is as tall as its rows of workspaces, two to a row.
+    // #AOS-28: the overviews fit the output they open on.
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "expo", &mut header) {
-        size.height = Some(expo_height(uicore_model::workspace_badges(&shell.model).len(), out.1));
+        let (width, height) = expo_size(uicore_model::workspace_badges(&shell.model).len(), out);
+        (size.width, size.height) = (Some(width), Some(height));
+    }
+    if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "scale", &mut header) {
+        let (width, height) = scale_size(shell.model.windows.iter().filter(|w| w.workspace == shell.model.workspaces.active).count(), out);
+        (size.width, size.height) = (Some(width), Some(height));
     }
     // #EDE-369: the Agent spaces window opens at the size spaces.json gives
     // it on the display; a window the person moves and resizes from there.
@@ -3399,6 +3447,32 @@ fn woken_flume<T: Send + 'static>(rx: flume::Receiver<T>, wake: &flume::Sender<(
 fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
     let layout = shell_layout();
     out_h.saturating_sub(layout.taskbar_height + layout.panel_margin).max(1) as f32
+}
+
+/// #AOS-32: tells the compositor where the panel shows each window's button
+/// (a window minimizes towards its own), when that changed.
+fn tell_window_buttons(shell: &SharedShell, cx: &mut App) {
+    let buttons = {
+        let s = shell.borrow();
+        let (Some(output), Some(region)) = (primary_output_json(&s), s.surfaces.region("taskbar")) else { return };
+        let at = |key: &str| output[key].as_i64().unwrap_or_default() as i32;
+        let (left, top) = (at("x"), at("y") + at("height") - shell_layout().taskbar_height as i32);
+        let view = region.view.read(cx);
+        let mut buttons = Vec::new();
+        for b in uicore_model::taskbar_buttons(&s.model) {
+            let Some(bounds) = view.painted_bounds(&format!("button.{}", b.key)) else { continue };
+            let px = |p: gpui::Pixels| f32::from(p).round() as i32;
+            for window in b.windows.iter().filter_map(|w| ede_protocol::WindowId::new(w.as_str()).ok()) {
+                buttons.push(ede_protocol::WindowButton { window, x: left + px(bounds.origin.x), y: top + px(bounds.origin.y), width: px(bounds.size.width), height: px(bounds.size.height) });
+            }
+        }
+        if buttons == s.window_buttons || s.ede.is_none() {
+            return;
+        }
+        buttons
+    };
+    shell.borrow_mut().window_buttons = buttons.clone();
+    with_ede(shell, |ede| ede.call(ede_protocol::Request::SetWindowButtons { buttons }));
 }
 
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
@@ -3523,7 +3597,16 @@ fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
 
 /// [`as_drawn`] on the output of now.
 fn drawn_now(shell: &Shell, doc: &Document) -> Document {
-    let mut drawn = as_drawn(doc, header_for(shell, doc));
+    let header = header_for(shell, doc);
+    let expo = match &header {
+        SurfaceHeader::Layer { size, .. } if doc.name == "expo" => size.height,
+        _ => None,
+    };
+    let mut drawn = as_drawn(doc, header);
+    if let Some(height) = expo {
+        let tile = expo_tile(uicore_model::workspace_badges(&shell.model).len(), height);
+        uicore_gpui::inline::set_style(&mut drawn, "tile", "height", json!(tile));
+    }
     designed(shell, &mut drawn);
     drawn
 }
@@ -5264,11 +5347,39 @@ fn switcher_page(n: usize, selected: usize, fits: usize) -> usize {
     (selected / fits * fits).min(n.saturating_sub(fits))
 }
 
-/// Expo's height for `n` workspaces: its heading and padding, and rows of
-/// two tiles (`tile` in expo.express), never past the output.
-fn expo_height(n: usize, output_height: u32) -> u32 {
+/// The room an overview has on an output: the work area less 16 px a side.
+fn overview_room((width, height): (u32, u32)) -> (u32, u32) {
+    (width.saturating_sub(32), height.saturating_sub(shell_layout().taskbar_height + 32))
+}
+
+/// Expo above its tiles, a tile's gap, and what a tile wants to be tall
+/// (`root`, `tiles` and `tile` in expo.express: two rows of previews).
+const EXPO_HEAD: u32 = 82;
+const EXPO_GAP: u32 = 16;
+const EXPO_TILE: u32 = 365;
+
+/// Expo's size for `n` workspaces, two to a row: all of them show, three
+/// rows and more in smaller tiles.
+fn expo_size(n: usize, output: (u32, u32)) -> (u32, u32) {
     let rows = n.max(1).div_ceil(2) as u32;
-    (64 + 228 * rows).min(output_height.saturating_sub(2 * shell_layout().panel_margin))
+    let (width, height) = overview_room(output);
+    (width.min(1200), (EXPO_HEAD + rows.min(2) * (EXPO_TILE + EXPO_GAP)).min(height))
+}
+
+/// How tall each of `n` workspaces' tiles is in an Expo `height` tall.
+fn expo_tile(n: usize, height: u32) -> u32 {
+    let rows = n.max(1).div_ceil(2) as u32;
+    (height.saturating_sub(EXPO_HEAD) / rows).saturating_sub(EXPO_GAP).clamp(1, EXPO_TILE)
+}
+
+/// Scale's size for `n` windows (`scale_window` in scale.express, 296 px
+/// wide and 206 tall), up to four to a row; more rows than fit scroll.
+fn scale_size(n: usize, output: (u32, u32)) -> (u32, u32) {
+    let (width, height) = overview_room(output);
+    let fits = ((width.saturating_sub(42) + 16) / 312).clamp(1, 4) as usize;
+    let columns = if n > fits && n <= 2 * fits { n.div_ceil(2) } else { n.clamp(1, fits) };
+    let rows = n.max(1).div_ceil(columns) as u32;
+    ((26 + 312 * columns as u32).max(480).min(width), (66 + 222 * rows).max(320).min(height))
 }
 
 /// The windows the capture loop photographs: the switcher's while it is
@@ -6328,6 +6439,14 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         refresh(shell, cx);
         return;
     }
+    // #AOS-32: the animations switch counts at once, on what is open too.
+    if kind == ede_protocol::events::CONFIG_RELOADED {
+        let still = !settings::animations();
+        if cx.reduce_motion() != still {
+            shell.borrow_mut().surfaces.set_reduced_motion(still, cx);
+        }
+        return;
+    }
     // #AOS-34: a right click on the bare desktop.
     if kind == ede_protocol::events::DESKTOP_MENU {
         let Ok(point) = serde_json::from_value::<ede_protocol::DesktopMenu>(data) else { return };
@@ -6744,7 +6863,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -6916,7 +7035,7 @@ fn main() {
         gpui_component::init(cx);
         // A golden never moves: a spinner or a shimmer caught at another
         // phase is another picture.
-        if demo {
+        if demo || !settings::animations() {
             cx.set_reduce_motion(true);
         }
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
@@ -7111,6 +7230,8 @@ fn main() {
             favourites,
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
+            window_buttons: Vec::new(),
+            buttons_due: false,
             switcher_generation: 0,
             notifications: Notifications {
                 // The goldens: two desktop notifications (the first toasting) between the demo inbox's entries.
@@ -7605,8 +7726,13 @@ fn main() {
                 // #EXP-2024: the capture targets follow what is open (a hosted
                 // list, a layer, the lock); the loop wakes only when they moved.
                 thumbnails_retarget(&s);
+                if std::mem::take(&mut s.borrow_mut().buttons_due) {
+                    cx.update(|cx| tell_window_buttons(&s, cx));
+                }
                 if dirty {
                     cx.update(|cx| refresh(&s, cx));
+                    // Told on the next beat, once the panel is drawn.
+                    s.borrow_mut().buttons_due = true;
                 }
                 cx.update(|cx| fit_popups(&s, cx));
                 // #EXP-2555: what is time-driven keeps the 100 ms beat while it
@@ -7616,7 +7742,7 @@ fn main() {
                 // wakes it, the next minute, or the installs' 1 s look.
                 let beat = {
                     let sh = s.borrow();
-                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || !sh.popup_rooms.is_empty()
+                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || sh.buttons_due || !sh.popup_rooms.is_empty()
                 };
                 let wait = if beat {
                     Duration::from_millis(100)
@@ -8178,9 +8304,32 @@ mod switcher {
     }
 
     #[test]
-    fn expo_is_as_tall_as_its_rows() {
-        assert_eq!((expo_height(2, 1080), expo_height(4, 1080), expo_height(3, 1080)), (292, 520, 520));
-        assert_eq!(expo_height(12, 1080), 1060);
+    fn the_overviews_fit_their_output() {
+        assert_eq!((expo_size(4, (2560, 1440)), expo_tile(4, 844)), ((1200, 844), 365));
+        assert_eq!(expo_size(4, (1920, 1080)), (1200, 844));
+        // A small screen and nine workspaces: smaller tiles, all of them.
+        for (n, out) in [(4, (1280, 800)), (9, (1920, 1080)), (4, (854, 534))] {
+            let (width, height) = expo_size(n, out);
+            assert!(width <= out.0 - 32 && height <= out.1 - 72, "{out:?}: {width}×{height}");
+            let rows = n.div_ceil(2) as u32;
+            assert!(EXPO_HEAD + rows * (expo_tile(n, height) + EXPO_GAP) <= height, "{n} on {out:?}");
+        }
+        assert_eq!(scale_size(1, (1920, 1080)), (480, 320));
+        assert_eq!(scale_size(4, (1920, 1080)), (1274, 320));
+        assert_eq!(scale_size(6, (1920, 1080)), (962, 510));
+        assert_eq!(scale_size(40, (1920, 1080)), (1274, 1008));
+        assert_eq!(scale_size(3, (854, 534)).0, 650);
+    }
+
+    #[test]
+    fn titles_that_start_alike_are_told_apart() {
+        let of = |titles: &[&str]| told_apart(titles, 30);
+        assert_eq!(of(&["Summer exhibition floor plan revision 1.txt", "Summer exhibition floor plan revision 2.txt", "Notes"]), ["Summer … revision 1.txt", "Summer … revision 2.txt", "Notes"]);
+        // A short start stays, and so do two of the same name.
+        assert_eq!(of(&["Home", "Home folder"]), ["Home", "Home folder"]);
+        assert_eq!(of(&["The very same long window title", "The very same long window title"]), ["The very same long window title", "The very same long window title"]);
+        assert_eq!(of(&["Überlänge im Titel für alle Fenster eins", "Überlänge im Titel für alle Fenster zwei"]), ["Überlänge … Fenster eins", "Überlänge … Fenster zwei"]);
+        assert!(of(&[]).is_empty());
     }
 
     /// #EDE-225: the switcher opens on the output with most of the focused
@@ -8241,8 +8390,8 @@ mod layer_sizes {
     fn the_bars_take_the_outputs_size() {
         let (taskbar, sidebar, ground) = (factory("taskbar"), factory("sidebar"), factory("ground"));
         for out in [(1280, 720), (1920, 1080)] {
-            assert_eq!(size(&layer_header(&taskbar, out)), (Some(out.0), Some(48), 48), "{out:?}");
-            assert_eq!(size(&layer_header(&sidebar, out)), (Some(56), Some(out.1 - 48), 56), "{out:?}");
+            assert_eq!(size(&layer_header(&taskbar, out)), (Some(out.0), Some(40), 40), "{out:?}");
+            assert_eq!(size(&layer_header(&sidebar, out)), (Some(56), Some(out.1 - 40), 56), "{out:?}");
             assert_eq!(size(&layer_header(&ground, out)), (Some(out.0), Some(out.1), -1), "{out:?}");
         }
         assert_ne!(layer_header(&taskbar, (1280, 720)), layer_header(&taskbar, (1920, 1080)), "a new size is a relayout");
@@ -8266,7 +8415,7 @@ mod layer_sizes {
 
     #[test]
     fn a_taskbar_popup_never_leaves_the_work_area() {
-        let room = 534 - 48 - shell_layout().panel_margin;
+        let room = 534 - 40 - shell_layout().panel_margin;
         let popup_height = |name: &str, out_h: u32| {
             let doc = factory(name);
             let mut header = doc.surface.clone();
@@ -8316,7 +8465,7 @@ mod layer_sizes {
             }
             (popup.size.width, popup.size.height)
         };
-        assert_eq!(sized("start-menu", (854, 534)), (800, 534 - 48 - margin));
+        assert_eq!(sized("start-menu", (854, 534)), (800, 534 - 40 - margin));
         assert_eq!(sized("start-menu", (720, 534)).0, 720 - 2 * margin, "a narrow one");
         assert_eq!(sized("start-menu", (1280, 720)), (800, 638), "1280×720 has room for all of it");
         assert_eq!(sized("sessions-panel", (854, 534)).0, 460, "a popup that fits keeps its width");
@@ -8324,7 +8473,7 @@ mod layer_sizes {
             let doc = factory(d.name);
             if matches!(&doc.surface, SurfaceHeader::Popup { popup, .. } if popup.parent == "taskbar") {
                 let (w, h) = sized(d.name, (854, 534));
-                assert!(w <= 854 - 2 * margin && h <= 534 - 48 - margin, "{}: {w}×{h}", d.name);
+                assert!(w <= 854 - 2 * margin && h <= 534 - 40 - margin, "{}: {w}×{h}", d.name);
             }
         }
     }

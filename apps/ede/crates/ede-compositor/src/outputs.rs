@@ -292,7 +292,7 @@ impl Ede {
         let mut lost = Vec::new();
         for w in self.desk.space.elements().cloned().collect::<Vec<_>>() {
             let Some(geo) = self.desk.space.element_geometry(&w) else { continue };
-            let Some((output, delta)) = self.output_before(before, geo) else {
+            let Some((output, from)) = self.output_before(before, geo) else {
                 lost.push(w);
                 continue;
             };
@@ -305,7 +305,7 @@ impl Ede {
             } else if let Some(tile) = st.tile {
                 self.tile_on(&w, tile, &output);
             } else {
-                let to = self.moved_along(&w, geo, delta, &output);
+                let to = self.moved_along(&w, geo, from, &output);
                 if to.loc != geo.loc {
                     self.relocate_window(&w, to.loc);
                 }
@@ -323,13 +323,13 @@ impl Ede {
             let mut st = window_state(&w);
             let Some(at) = st.parked_at else { continue };
             let was = Rectangle::new(at, w.geometry().size);
-            st.parked_at = self.output_before(before, was).and_then(|(output, delta)| {
+            st.parked_at = self.output_before(before, was).and_then(|(output, from)| {
                 st.restore = st.restore.map(|r| self.place_after(&w, r, before, &output));
                 st.fullscreen = st.fullscreen.map(|r| self.place_after(&w, r, before, &output));
                 if st.tile.is_some() || st.fullscreen.is_some() {
                     return self.desk.space.output_geometry(&output).map(|g| g.loc);
                 }
-                let to = self.moved_along(&w, was, delta, &output);
+                let to = self.moved_along(&w, was, from, &output);
                 if to.size != was.size {
                     self.resize_floating(&w, to);
                 }
@@ -344,14 +344,14 @@ impl Ede {
     }
 
     /// The output `r`'s centre was on before the change, when it is still
-    /// there, and how far it moved.
-    fn output_before(&self, before: &[(Output, Rect)], r: Rect) -> Option<(Output, Point<i32, Logical>)> {
+    /// there, and where that was.
+    fn output_before(&self, before: &[(Output, Rect)], r: Rect) -> Option<(Output, Option<Rect>)> {
         let center = r.loc.to_f64() + r.size.to_f64().to_point().downscale(2.0);
         match before.iter().find(|(_, g)| g.to_f64().contains(center)) {
-            Some((output, was)) => Some((output.clone(), self.desk.space.output_geometry(output)?.loc - was.loc)),
+            Some((output, was)) => self.desk.space.output_geometry(output).map(|_| (output.clone(), Some(*was))),
             // On no output as they were laid out (a backend resized one
             // and never said so): the one it is on now.
-            None => self.desk.space.output_under(center).next().map(|o| (o.clone(), (0, 0).into())),
+            None => self.desk.space.output_under(center).next().map(|o| (o.clone(), None)),
         }
     }
 
@@ -360,7 +360,7 @@ impl Ede {
     /// free spot on `home` (the window's output) when that one went away.
     fn place_after(&self, window: &Window, r: Rect, before: &[(Output, Rect)], home: &Output) -> Rect {
         match self.output_before(before, r) {
-            Some((output, delta)) => self.moved_along(window, r, delta, &output),
+            Some((output, from)) => self.moved_along(window, r, from, &output),
             None => self.reopened(window, r, home),
         }
     }

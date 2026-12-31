@@ -1425,8 +1425,12 @@ impl Ede {
             // #EXP-2898: the computer-use tray's rows and their Stop, and
             // Settings' screen permission: the shell the compositor started,
             // by connection.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
-                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one or switches the screen permission"))
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
+                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one, switches the screen permission or places the window buttons"))
+            }
+            Request::SetWindowButtons { buttons } => {
+                self.motion.buttons = buttons.into_iter().map(|b| (b.window, smithay::utils::Rectangle::new((b.x, b.y).into(), (b.width.max(1), b.height.max(1)).into()))).collect();
+                json(serde_json::Value::Null)
             }
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_runs()).unwrap()),
             Request::TakeBackScreen { session } => {
@@ -1570,7 +1574,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-340: the shell's tray and Settings alone.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };

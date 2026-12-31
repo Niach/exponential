@@ -723,6 +723,20 @@ impl Surfaces {
     /// #EDE-235: the theme every surface paints in from now on: the open
     /// ones redraw in it (their hosted popups share their view), the next
     /// ones open in it.
+    /// Colours and overlays change at once (`on`) or softly, on what is open
+    /// and what opens later.
+    pub fn set_reduced_motion(&mut self, on: bool, cx: &mut App) {
+        cx.set_reduce_motion(on);
+        for region in self.open.values() {
+            let _ = region.handle.update(cx, |_, window, cx| {
+                region.view.update(cx, |v, cx| {
+                    let settings = SurfaceSettings { reduced_motion: on, ..v.surface().settings().clone() };
+                    v.set_settings(settings, window, cx);
+                })
+            });
+        }
+    }
+
     pub fn set_theme(&mut self, theme: std::sync::Arc<ResolvedTheme>, cx: &mut App) {
         self.theme = theme.clone();
         for region in self.open.values() {
@@ -820,7 +834,7 @@ impl Surfaces {
                     });
                 }
                 let view = cx.new(|cx| {
-                    // #EDE-297: a panel's tooltips open off its edge (a 48 px taskbar has no room for them inside).
+                    // #EDE-297: a panel's tooltips open off its edge (a 40 px taskbar has no room for them inside).
                     let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, hosted_tooltips, reduced_motion: cx.reduce_motion(), ..SurfaceSettings::default() };
                     let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: name.clone(), theme: Some(theme), mode: Mode::Dark, host: plugin, settings: Some(settings), ..Default::default() }, window, cx);
                     v.record_bounds(true);
@@ -1329,12 +1343,12 @@ mod tests {
         Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) }
     }
 
-    /// #EDE-252: the factory taskbar is a bottom panel 48 px thick.
+    /// #EDE-252: the factory taskbar is a bottom panel 40 px thick.
     #[test]
     fn the_taskbar_is_a_bottom_panel() {
         let taskbar = uicore_docs::DOCS.iter().find(|d| d.name == "taskbar").unwrap();
         let header = ede_ui::surface::normalize_surface(&taskbar.json()["surface"]).expect("the taskbar's header");
-        assert_eq!(panel_of(&header), Some((Edge::Bottom, 48.0)));
+        assert_eq!(panel_of(&header), Some((Edge::Bottom, 40.0)));
     }
 
     /// #EDE-252: a context menu opened at the pointer in a bottom panel

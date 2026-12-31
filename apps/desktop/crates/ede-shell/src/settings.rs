@@ -46,6 +46,11 @@ pub(crate) fn read_table() -> toml::Table {
     std::fs::read_to_string(config_path()).ok().and_then(|t| t.parse::<toml::Table>().ok()).unwrap_or_default()
 }
 
+/// `[effects] animations` (#AOS-32): on unless the person turned it off.
+pub fn animations() -> bool {
+    !matches!(table().get("effects").and_then(|e| e.get("animations")), Some(toml::Value::Boolean(false)))
+}
+
 /// The table a write starts from (#EDE-69): a file that does not read or
 /// parse is the person's to mend, so the write is refused and it stays as
 /// it is; no file = an empty table.

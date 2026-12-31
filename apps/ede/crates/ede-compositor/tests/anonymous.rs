@@ -80,6 +80,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
         Request::ListScreenRuns,
         Request::ScreenPermission { allowed: None },
+        Request::SetWindowButtons { buttons: vec![] },
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
@@ -122,7 +123,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => {}
-        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => {}
+        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } => {}
         Request::StopApp { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }

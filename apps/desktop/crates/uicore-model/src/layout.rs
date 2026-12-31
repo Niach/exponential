@@ -61,7 +61,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_fixtures() {
         let l = shell_layout();
-        assert_eq!((l.rail_width, l.settings_width, l.taskbar_height), (56, 272, 48));
+        assert_eq!((l.rail_width, l.settings_width, l.taskbar_height), (56, 272, 40));
         assert_eq!((l.panel_margin, l.panel_radius), (10, 12));
         assert_eq!(l.start_menu, Size { width: 760, height: 620 });
         assert_eq!(l.widgets.size_px("s"), Size { width: 160, height: 160 });

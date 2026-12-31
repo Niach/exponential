@@ -70,6 +70,8 @@ pub struct Ede {
 
     /// Set by a backend that owns a seat session: switch to VT n.
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
+    /// What is on its way in or out on the monitors (#AOS-32).
+    pub motion: crate::motion::Motion,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -353,11 +355,13 @@ impl Ede {
                 minimized: Vec::new(),
                 workspaces: crate::workspaces::Workspaces::default(),
                 title_click: None,
+                frame_press: None,
                 swallowed_button: None,
                 tile_preview: Default::default(),
             },
             spaces: Default::default(),
             vt_switch: None,
+            motion: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
@@ -677,7 +681,22 @@ impl Ede {
     /// `r` moved by `delta` along with `output`; one `output` no longer
     /// holds (it shrank) gets a free spot on it instead. A size its work
     /// area has no room for is cut to it.
-    pub(crate) fn moved_along(&self, window: &Window, r: Rect, delta: Point<i32, Logical>, output: &Output) -> Rect {
+    ///
+    /// #AOS-28: on an output `was` another size (its mode or scale changed)
+    /// it keeps its share of the way across the work area, so one in the
+    /// middle stays in the middle.
+    pub(crate) fn moved_along(&self, window: &Window, r: Rect, was: Option<Rect>, output: &Output) -> Rect {
+        let now = self.desk.space.output_geometry(output);
+        let delta = was.zip(now).map_or_else(Point::default, |(was, now)| now.loc - was.loc);
+        if let (Some(was), Some(now), Some(area)) = (was, now, self.work_area(output)) {
+            if was.size != now.size {
+                // What the panel and the margins take is the same as before.
+                let before = Rectangle::new(was.loc + (area.loc - now.loc), was.size - (now.size - area.size));
+                let (before, area) = (self.without_frame(window, before), self.without_frame(window, area));
+                let size = self.fitted(window, r.size, self.work_area(output).unwrap_or(area));
+                return Rectangle::new(layout::same_share(r, before, size, area), size);
+            }
+        }
         let r = Rectangle::new(r.loc + delta, r.size);
         let center = r.loc.to_f64() + r.size.to_f64().to_point().downscale(2.0);
         if self.desk.space.output_geometry(output).is_some_and(|g| g.to_f64().contains(center)) {

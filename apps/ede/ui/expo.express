@@ -1,20 +1,26 @@
 # arcOS's factory Expo (#EDE-49): Ctrl+Alt+Up opens it as an overlay in the middle of
 # the screen (onDemand: the shell opens and closes it on the compositor's expo.toggle hotkey), one
-# tile per workspace (/expo: the label, the window count, the active one outlined, each window as a
-# live thumbnail captured over ede-protocol while it is open); a press on a tile switches to that
+# tile per workspace (/expo: the label, the window count, the active one outlined, up to four
+# windows as live thumbnails captured over ede-protocol while it is open (`previews`), more of them as
+# rows with a small one and the name (`rows`), scrolling in the tile; the shell sizes it to the screen); a press on a tile switches to that
 # workspace (ede_workspace) and closes the overlay, a press on a thumbnail focuses that window.
-surface("expo", extensions={ede: {layer: "overlay", size: {width: 960, height: 520}, onDemand: true, functions: ["ede_workspace", "ede_focus"]}})
+surface("expo", extensions={ede: {layer: "overlay", size: {width: 1200, height: 844}, onDemand: true, functions: ["ede_workspace", "ede_focus"]}})
 $/expo/workspaces = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 960, height: 520, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[expo_title, tiles])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 1200, height: 844, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[expo_title, tiles])
 expo_title = Heading(text="Workspaces", level="h4")
 tiles = Grid(columns=2, gap="md", children=_template($/expo/workspaces, tile, key="index"))
-tile = Box(style={position: "relative", display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", minHeight: 200, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.muted"}, pressable=true, children=[tile_active, tile_head, tile_windows, tile_empty], on={press: ede_workspace(index=$index)})
+tile = Box(style={position: "relative", display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", height: 365, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.muted"}, pressable=true, children=[tile_active, tile_head, tile_windows, tile_rows_scroll, tile_empty], on={press: ede_workspace(index=$index)})
 tile_active = Box(style={position: "absolute", inset: 0, borderRadius: "$radius.md", borderWidth: 2, borderColor: "$color.strokeActive"}, visible=cond(if=$active, then=true, else=false))
 tile_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[tile_label, tile_count])
 tile_label = Text(text=$label, variant="label")
 tile_count = Text(text=$countText, variant="muted")
-tile_windows = Stack(direction="horizontal", gap="xs", align="start", wrap=true, children=_template($windows, tile_window, key="id"))
-tile_window = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs", width: 99}, pressable=true, children=[tile_thumb, tile_window_title], on={press: ede_focus(window=$id)})
-tile_thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=99, height=58, fallback="ede-window")
-tile_window_title = Text(text=$title, variant="caption", lines=1)
-tile_empty = Text(text="No windows", variant="muted", visible=eq(a=len(value=$windows), b=0))
+tile_windows = Stack(direction="horizontal", gap="sm", align="start", wrap=true, style={overflow: "hidden"}, children=_template($previews, tile_window, key="id"), visible=not(value=eq(a=len(value=$previews), b=0)))
+tile_window = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs", width: 232}, pressable=true, children=[tile_thumb, tile_window_title], on={press: ede_focus(window=$id)})
+tile_thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=232, height=130, fallback="ede-window")
+tile_window_title = Text(text=$label, variant="caption", lines=1)
+tile_rows_scroll = ScrollArea(style={flexGrow: 1, minHeight: 0}, children=[tile_rows, tile_row], visible=not(value=eq(a=len(value=$rows), b=0)))
+tile_rows = Stack(direction="vertical", gap="none", align="stretch", children=_template($rows, tile_row, key="id"))
+tile_row = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 34, flexShrink: 0, paddingLeft: 6, paddingRight: 6, borderRadius: "$radius.sm", ":hover": {backgroundColor: "$color.accent"}}, pressable=true, children=[tile_row_thumb, tile_row_title], on={press: ede_focus(window=$id)})
+tile_row_thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=44, height=28, fallback="ede-window")
+tile_row_title = Text(text=$label, variant="label", lines=1, style={minWidth: 0, flexGrow: 1})
+tile_empty = Text(text="No windows", variant="muted", visible=eq(a=$count, b=0))
