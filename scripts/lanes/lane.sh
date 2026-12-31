@@ -144,6 +144,8 @@ lane_end_job() {
 }
 ot_dir=
 tg_target=
+# Set when a lane job this one runs in holds the target's guard.
+tg_nested=
 se_run=
 trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; [ -n "$tg_target" ] && target_guard_end "$tg_target"; lane_wait_end; [ -n "$se_run" ] && rm -rf "$se_run"; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
 trap 'exit 130' INT
@@ -294,11 +296,21 @@ if [ "${max_hold:-0}" -gt 0 ] 2>/dev/null; then
   watchdog=$!
 fi
 [ -n "$own_target" ] && echo "lane.sh: building into $CARGO_TARGET_DIR (own target of $ot_top; swept when idle, scripts/lanes/own-target.sh)" >&2
+# #EXP-2883 (target-guard.sh): on the shared cargo target, this checkout's
+# workspace crates, never another worktree's build of them. Every lane but
+# light (it runs no cargo) and --own-target (a target of this checkout's own).
+if [ "$lane" != light ] && [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "${LANE_TARGET_GUARD:-1}" != 0 ] \
+  && tg_top=$(git rev-parse --show-toplevel 2>/dev/null); then
+  [ "${EXP_TARGET_GUARD_HELD:-}" = "$CARGO_TARGET_DIR" ] && tg_nested=1
+  target_guard_begin "$CARGO_TARGET_DIR" "$tg_top"
+  tg_target=$CARGO_TARGET_DIR
+fi
 # #EXP-1865: the slot is ours; before its build, sweep stale output from the
-# shared cargo target if its disk is low (a no-op otherwise; sweep.sh finds
+# shared cargo target if its disk is low (under the guard's lock: never beside
+# another lane's job, #EXP-2995; a no-op otherwise; sweep.sh finds
 # a CLI that knows `sweep-target` and says so when there is none). Never a
 # failure.
-if [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$lane" != light ]; then
+if [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$lane" != light ] && [ -z "$tg_nested" ]; then
   lane_sweep "$CARGO_TARGET_DIR"
 fi
 # #EXP-2150: a private target this job creates goes with its session (the
@@ -318,14 +330,6 @@ if [ "$min_free" -gt 0 ] 2>/dev/null; then
     lane_log "$dir" "refused-disk owner=$owner session=$(lane_session) free=${free}GB"
     exit 75
   fi
-fi
-# #EXP-2883 (target-guard.sh): on the shared cargo target, this checkout's
-# workspace crates, never another worktree's build of them. Every lane but
-# light (it runs no cargo) and --own-target (a target of this checkout's own).
-if [ "$lane" != light ] && [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "${LANE_TARGET_GUARD:-1}" != 0 ] \
-  && tg_top=$(git rev-parse --show-toplevel 2>/dev/null); then
-  target_guard_begin "$CARGO_TARGET_DIR" "$tg_top"
-  tg_target=$CARGO_TARGET_DIR
 fi
 # PERF-4: a lane's build is the machine's background work: nice 19 and, on
 # Linux, idle IO, so the desktop keeps its cores and disk while it runs

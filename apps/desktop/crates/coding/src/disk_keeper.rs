@@ -482,9 +482,13 @@ fn shallow_mtime(dir: &Path) -> Option<SystemTime> {
 }
 
 /// Every cargo lock of the triple's profiles, held until dropped; `None` =
-/// a build holds one.
+/// a build or a lane job holds one.
 fn lock_triple(triple: &Path) -> Option<Vec<HeldLock>> {
     let mut held = Vec::new();
+    // The target's own, a lane job's (#EXP-2995).
+    if let Some(target) = triple.parent() {
+        held.extend(cargo_target_gc::lane_guard(target)?);
+    }
     for profile in profiles_of(triple) {
         held.extend(cargo_target_gc::try_lock_profile(&profile)?);
     }
