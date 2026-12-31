@@ -1,5 +1,5 @@
 import type { Device, Session } from "@/db/schema"
-import { deviceRowIsOnline } from "./steer-devices"
+import { deviceIsReachable } from "./steer-devices"
 
 // EXP-549/550/1291: how a session names its host machine, and whether that
 // machine is currently offline. The session row carries `device_id` (the
@@ -20,7 +20,7 @@ export interface SessionDevice {
 }
 
 type SessionDeviceRow = Pick<Session, `deviceId` | `userId`>
-type DeviceLike = Pick<Device, `deviceId` | `label` | `userId` | `lastSeenAt`> & {
+type DeviceLike = Pick<Device, `deviceId` | `label` | `userId` | `lastSeenAt`> & Partial<Pick<Device, `signedOut`>> & {
   caps?: unknown
 }
 
@@ -36,7 +36,7 @@ export function resolveSessionDevice(
   if (!row) return { label: null, online: null }
   return {
     label: row.label || null,
-    online: deviceRowIsOnline(row.lastSeenAt, now),
+    online: deviceIsReachable(row, now),
     ...(Array.isArray(row.caps)
       ? { caps: row.caps.filter((cap): cap is string => typeof cap === `string`) }
       : {}),

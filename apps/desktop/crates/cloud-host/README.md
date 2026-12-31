@@ -26,7 +26,7 @@ v1.18 microVM and dials out to apps/web. The guest side is in
 - **Reset:** a new disk and a new install token, nothing kept.
 - **Metering:** running seconds, cgroup CPU time, the nft egress counter.
 - **Backups (#EXP-2368, `backup.rs`):** the scheduler sends `backup` nightly
-  with the device key; restic, one repository per device
+  with the device key (the first one soon after the first use of the disk); restic, one repository per device
   (`<target>/<vmId>`), the password derived from the key (HMAC, never
   stored), the overlay uploaded as its LUKS ciphertext, `forget --keep-last 7
   --prune`. A suspended overlay is copied sparse under the VM's lock; a
@@ -38,7 +38,7 @@ v1.18 microVM and dials out to apps/web. The guest side is in
   disk is closed and its files and backups are gone; otherwise it reports the
   error and can be sent again. **Host lost:** `restoreBackup`
   places the device on this host from its newest snapshot and boots it
-  without an install token; no backup = an error (the scheduler resets).
+  without an install token; no backup = an error.
 
 All hosts of one server share one backup target, because any of them may be the
 one that deletes or restores a device. Two servers never share one: the folders

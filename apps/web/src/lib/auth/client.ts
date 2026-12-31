@@ -47,8 +47,30 @@ const LAST_SESSION_KEY = `exp.session.last`
 /** The cached session came from disk and the server has not answered yet. */
 let restored = false
 
+// #EXP-2873: the server ended the session this browser had. The login page
+// says so until somebody signs in; a deliberate sign-out never sets it (it
+// has removed the last known session by then).
+const SESSION_ENDED_KEY = `exp.session.ended`
+
+function noteSessionEnded(): void {
+  try {
+    if (window.localStorage.getItem(LAST_SESSION_KEY)) window.localStorage.setItem(SESSION_ENDED_KEY, `1`)
+  } catch {
+    // storage blocked: the login page gives no reason
+  }
+}
+
+export function sessionHasEnded(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_ENDED_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
 function storeLastSession(data: SessionData | null): void {
   try {
+    if (data) window.localStorage.removeItem(SESSION_ENDED_KEY)
     if (!data) window.localStorage.removeItem(LAST_SESSION_KEY)
     else window.localStorage.setItem(LAST_SESSION_KEY, JSON.stringify({ ...data, session: { ...data.session, token: `` } }))
   } catch {
@@ -156,6 +178,7 @@ export async function fetchSessionOnce(): Promise<SessionData | null> {
       // lets the auth guard redirect instead of resurrecting a dead session
       // whose tRPC calls all 401.
       restored = false
+      noteSessionEnded()
       setSession(null)
       cacheTimestamp = Date.now()
       storeLastSession(null)
@@ -186,7 +209,14 @@ export function invalidateSessionCache() {
   // itself (`signOutSyncStore`), an expiry clears it on the server's answer.
   cachedSession = null
   restored = false
-  if (typeof window !== `undefined`) storeLastSession(null)
+  if (typeof window !== `undefined`) {
+    storeLastSession(null)
+    try {
+      window.localStorage.removeItem(SESSION_ENDED_KEY)
+    } catch {
+      // nothing stored
+    }
+  }
   cacheTimestamp = 0
   // Also drop the in-flight request: handing it to a later caller (or letting
   // its resolution write the cache) would resurrect the pre-sign-out session

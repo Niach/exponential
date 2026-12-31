@@ -948,7 +948,8 @@ enum AppHostStore {
             let inputs = rows.map { row in
                 AppHostSources.DeviceInput(
                     id: row.id, deviceId: row.deviceId, label: row.label, kind: row.kind, platform: row.platform,
-                    version: row.version, icon: DeviceIconDisplay.iconName(for: row), lastSeenAt: row.lastSeenAt
+                    version: row.version, icon: DeviceIconDisplay.iconName(for: row), lastSeenAt: row.lastSeenAt,
+                    signedOut: row.signedOut
                 )
             }
             let json = AppHostSources.json(AppHostSources.devicesValue(inputs, now: Date()))

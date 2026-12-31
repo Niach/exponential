@@ -27,6 +27,10 @@ class AuthRepository @Inject constructor(
     private val _token = MutableStateFlow(accountStore.defaultAccount?.token)
     val token: StateFlow<String?> = _token.asStateFlow()
 
+    /** #EXP-2873: the server ended the default account's session. */
+    private val _sessionEnded = MutableStateFlow(accountStore.defaultAccount?.sessionEnded ?: false)
+    val sessionEnded: StateFlow<Boolean> = _sessionEnded.asStateFlow()
+
     private val _userEmail = MutableStateFlow(accountStore.defaultAccount?.userEmail)
     val userEmail: StateFlow<String?> = _userEmail.asStateFlow()
 
@@ -215,6 +219,7 @@ class AuthRepository @Inject constructor(
         val active = accountStore.defaultAccount
         _instanceUrl.value = active?.instanceUrl
         _token.value = active?.token
+        _sessionEnded.value = active?.sessionEnded ?: false
         _userEmail.value = active?.userEmail
         _userId.value = active?.userId
         _isAdmin.value = active?.isAdmin ?: false

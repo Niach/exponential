@@ -148,7 +148,7 @@ object MemberSpace {
                     deviceId = it.deviceId,
                     userId = it.userId,
                     label = it.label,
-                    online = DeviceLiveness.isOnline(it.lastSeenAt, nowMs),
+                    online = DeviceLiveness.isOnline(it, nowMs),
                     assistantTeamIds = it.assistantTeamIds,
                     spaceHostId = it.spaceHostId,
                 )
@@ -170,7 +170,7 @@ object MemberSpace {
                     ownerId = host?.userId.orEmpty(),
                     selected = row.selected,
                     disabled = row.disabled,
-                    online = host?.let { DeviceLiveness.isOnline(it.lastSeenAt, nowMs) } == true,
+                    online = host?.let { DeviceLiveness.isOnline(it, nowMs) } == true,
                 )
             }
         }

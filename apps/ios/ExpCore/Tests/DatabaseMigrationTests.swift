@@ -156,7 +156,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app"]
+             "v134_notification_app", "v135_device_signed_out"]
         )
     }
 
@@ -234,7 +234,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app"]
+             "v134_notification_app", "v135_device_signed_out"]
         )
     }
 
@@ -784,7 +784,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app"]
+             "v134_notification_app", "v135_device_signed_out"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -910,7 +910,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
              "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
-             "v134_notification_app"]
+             "v134_notification_app", "v135_device_signed_out"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4466,9 +4466,41 @@ final class DatabaseMigrationTests: XCTestCase {
         }
         let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","runner_team_ids":"{t1,t2}"}"#.utf8))
         XCTAssertEqual(wire.runnerTeamIds, ["t1", "t2"])
+        // The entity carries every later column too.
+        try migrator.migrate(pool)
         try pool.write { db in try wire.insert(db) }
         let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
         XCTAssertEqual(stored.runnerTeamIds, ["t1", "t2"])
+    }
+
+    // #EXP-2873: v135 adds `devices.signed_out`, resetting ONLY the
+    // devices cursor.
+    func testDeviceSignedOutAdded() throws {
+        let pool = try makePool("exp2873-device-signed-out")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v134_notification_app")
+        try pool.write { db in
+            for shape in ["devices", "sessions"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "devices").contains("signed_out"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v135_device_signed_out"))
+        XCTAssertTrue(try columnNames(pool, "devices").contains("signed_out"))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["devices"])
+        }
+        let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","signed_out":true}"#.utf8))
+        try pool.write { db in try wire.insert(db) }
+        let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
+        XCTAssertTrue(stored.signedOut)
     }
 
     // #VAPP-356: v134 adds `notifications.app_id` / `app_screen` /

@@ -993,6 +993,33 @@
       }
     ]
   },
+  "signedOut": {
+    "$comment": "#EXP-2873 A DEVICE WHOSE SIGN-IN WAS ENDED \u00d74 (`devices.signed_out`: a password reset, or a removed way to sign in; false again once the device is back on a sign-in that stands). It reads OFFLINE everywhere (group, pickers), and its status line (device cards, the device page's header, the onboarding list) says `copy.own` on the viewer's own device, `copy.team` on a teammate's, in WARNING TONE, instead of Online / Last seen / a cloud state; the sandbox and Saturated badges are left out while it is signed out. The viewer's OWN device page leads with ONE genUI Alert in the warning look (as the cloud device's limit alert): `copy.alert.title`, then the body by kind: `server` with `copy.alert.command` ({origin} = this server) as THE copyable command line of the Add device block, `cloud` (Reset wipes the disk: always said; a small outline button cloud-device.json `resetConfirm` under it opens the gear's own Reset question, disabled where the gear's Reset is), every other kind `app`. THE SIGN-IN PAGE says `copy.session` in its error line when the server ended this app's session (never after a sign-out by hand) until somebody signs in. A send, move or account sign-in that would wake a signed-out cloud device is refused with `copy.refused` (server only). `lineCases` and `alertCases` lock it.",
+    "copy": {
+      "own": "Sign in again",
+      "refused": "This device is signed out.",
+      "team": "Signed out",
+      "session": "Your session expired. Please sign in again.",
+      "alert": {
+        "title": "This device was signed out",
+        "server": "Run this on the device to sign in again:",
+        "app": "Open Exponential on the device and sign in again.",
+        "cloud": "Reset signs it in again, but everything on its disk is lost.",
+        "command": "exponential login --instance {origin}"
+      }
+    },
+    "lineCases": [
+      {"name": "signed in", "signedOut": false, "mine": true, "expect": null},
+      {"name": "my device", "signedOut": true, "mine": true, "expect": "Sign in again"},
+      {"name": "a teammate's device", "signedOut": true, "mine": false, "expect": "Signed out"}
+    ],
+    "alertCases": [
+      {"name": "a server", "kind": "server", "origin": "https://app.exponential.at", "expect": {"title": "This device was signed out", "body": "Run this on the device to sign in again:", "command": "exponential login --instance https://app.exponential.at"}},
+      {"name": "a desktop app", "kind": "desktop", "expect": {"title": "This device was signed out", "body": "Open Exponential on the device and sign in again.", "command": null}},
+      {"name": "a phone", "kind": "phone", "expect": {"title": "This device was signed out", "body": "Open Exponential on the device and sign in again.", "command": null}},
+      {"name": "a cloud device", "kind": "cloud", "expect": {"title": "This device was signed out", "body": "Reset signs it in again, but everything on its disk is lost.", "command": null}}
+    ]
+  },
   "dangerZone": {
     "$comment": "#EXP-2519 (4/4) REMOVE DEVICE on the device SETTINGS page ×4 (web `device-settings-dialog.tsx` incl. web-mobile's dialog, desktop `device_settings.rs` `render_remove_section`, iOS `DeviceSettingsSheet.swift` `removeSection`, Android `DeviceSettingsSheet.kt` via `DangerZoneSection`): the page's LAST section, the app's ONE Danger zone look (team General's Delete team, Account's Delete account): the section band `band` with its label in the danger red, then ONE row of its group = the muted sentence `text` (flex, wraps) + THE small destructive button `button` trailing (the `destructive` fill, white label, leading `ui-delete` glyph, hugging its label; web `Button variant=destructive size=xs`). Never a full-width red text row. Pressing it opens the `remove-device` prompt (prompts.json) unchanged; while the remove runs the button is disabled. #EXP-2934: a cloud device (cloud-device.json) has no Danger zone: it is deleted, never removed.",
     "band": "Danger zone",

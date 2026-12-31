@@ -19,7 +19,7 @@ import {
 
 import { hasDesktopApp } from "@exp/domain-contract/desktop-app"
 import type { DeviceDoctor } from "@/db/schema"
-import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { deviceIsReachable } from "@/lib/steer-devices"
 
 /** A device's doctor row `speech` (group voice) as a caller reads it
  *  (voice-call.json `speechCases`; no row = null). */
@@ -44,6 +44,7 @@ export interface CallDeviceRowLike {
   caps?: readonly string[] | null
   label: string
   lastSeenAt: Date | string
+  signedOut?: boolean | null
   doctor?: DeviceDoctor | null
 }
 
@@ -65,7 +66,7 @@ export function webCallInput(
           .map((row) => ({
             id: row.deviceId,
             name: row.label,
-            online: deviceRowIsOnline(row.lastSeenAt, now),
+            online: deviceIsReachable(row, now),
             speech: callSpeechOf(row.doctor),
             meeting: Boolean(settings.meetingStartedAt) && row.deviceId === settings.voiceDeviceId,
           }))

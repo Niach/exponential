@@ -378,6 +378,9 @@ public struct SteerDevice: Sendable, Identifiable {
     public let icon: String?
     public let platform: String?
     public let online: Bool?
+    /// #EXP-2873 (devices-list.json `signedOut`): its sign-in was ended; it
+    /// reads offline until somebody signs in on it again.
+    public let signedOut: Bool
     /// ISO timestamp of the last register/heartbeat.
     public let lastSeenAt: String?
     /// Whether a durable registry row backs this machine — true on every
@@ -455,6 +458,7 @@ public struct SteerDevice: Sendable, Identifiable {
         icon: String? = nil,
         platform: String? = nil,
         online: Bool? = nil,
+        signedOut: Bool = false,
         lastSeenAt: String? = nil,
         registered: Bool? = nil,
         version: String? = nil,
@@ -486,6 +490,7 @@ public struct SteerDevice: Sendable, Identifiable {
         self.icon = icon
         self.platform = platform
         self.online = online
+        self.signedOut = signedOut
         self.lastSeenAt = lastSeenAt
         self.registered = registered
         self.version = version

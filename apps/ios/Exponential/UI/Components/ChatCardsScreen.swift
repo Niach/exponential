@@ -14,7 +14,7 @@ struct ChatCardsScreen: View {
 
     @Environment(AppDependencies.self) private var deps
 
-    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "relay-ask", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "inline-refs", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-run-queue", "ci-run-log", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "cloud-device", "cloud-device-page", "device-saturated", "device-lanes", "composer-scope-select", "session-composer", "composer-attachments", "board-scope-select", "issue-status-select", "issue-priority-select", "issue-estimate-select", "issue-menu", "annotate"]
+    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "relay-ask", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "inline-refs", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-run-queue", "ci-run-log", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "cloud-device", "cloud-device-page", "device-signed-out", "device-saturated", "device-lanes", "composer-scope-select", "session-composer", "composer-attachments", "board-scope-select", "issue-status-select", "issue-priority-select", "issue-estimate-select", "issue-menu", "annotate"]
 
     var body: some View {
         if kind == "voice-meeting" || kind == "voice-meeting-consent" {
@@ -36,6 +36,11 @@ struct ChatCardsScreen: View {
         } else if kind == "cloud-device" || kind == "cloud-device-page" {
             // #EXP-2369: the cloud device's specimen views (cloud-device.json).
             CloudDeviceSpecimens(page: kind == "cloud-device-page")
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("chat-cards-screen")
+        } else if kind == "device-signed-out" {
+            // #EXP-2873: a signed-out device (devices-list.json `signedOut`).
+            DeviceSignedOutSpecimens()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "settings-mcp" {

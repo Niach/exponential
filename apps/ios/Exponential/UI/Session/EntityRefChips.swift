@@ -561,7 +561,7 @@ enum EntityRefResolver {
             .filter(Column("id") == ref.id || Column("device_id") == ref.id)
             .fetchOne(db)
         else { return nil }
-        let online = DeviceLiveness.isOnline(lastSeenAt: device.lastSeenAt)
+        let online = DeviceLiveness.isOnline(device)
         return EntityPreviewModel(
             icon: .glyph(DeviceIconDisplay.iconName(for: device), nil),
             eyebrow: "Device",

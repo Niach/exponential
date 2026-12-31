@@ -5,6 +5,8 @@ import SwiftUI
 // The device settings sheet (EXP-481) — the settings gear on a device row
 // opens it, the iOS twin of the web/IDE device-settings dialog. Seven sections,
 // no Save buttons above the last two (EXP-490):
+//   Signed out — #EXP-2873 (devices-list.json `signedOut`): while the
+//              device's sign-in is ended, `DeviceSignedOutNotice` leads.
 //   Name     — devices.rename (registry-authoritative, works offline),
 //              debounced while typing and flushed on blur/submit/close.
 //              EXP-924: the icon picker shares the row (the board form's
@@ -222,6 +224,7 @@ struct DeviceSettingsSheet: View {
 
     private func form(_ device: SteerDevice) -> some View {
                 Form {
+                    if device.signedOut { signedOutSection(device) }
                     nameSection(device)
                     defaultDeviceSection(device)
                     // #EXP-2305: Sessions, CI and Members' Assistants.
@@ -279,6 +282,19 @@ struct DeviceSettingsSheet: View {
                 // grouped list; rows carry the glass fill.
                 .scrollContentBackground(.hidden)
                 .listSectionSpacing(8)
+    }
+
+    /// #EXP-2873 (devices-list.json `signedOut`): the notice leads where the
+    /// viewer's own device opens.
+    private func signedOutSection(_ device: SteerDevice) -> some View {
+        let cloud = device.rowId.flatMap(cloudSource.view)
+        // The header, not a row: the list clips rows to its own rounder corners.
+        return Section {
+        } header: {
+            DeviceSignedOutNotice(kind: cloud == nil ? device.kind ?? "desktop" : "cloud", cloud: cloud)
+                .textCase(nil)
+                .listRowInsets(EdgeInsets())
+        }
     }
 
     private func content(_ device: SteerDevice) -> some View {

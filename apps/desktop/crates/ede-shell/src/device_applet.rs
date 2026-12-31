@@ -32,13 +32,15 @@ pub struct Device {
     pub label: String,
     /// `last_seen_at` as epoch ms.
     pub last_seen_ms: Option<i64>,
+    /// #EXP-2873: its sign-in was ended: offline.
+    pub signed_out: bool,
 }
 
 impl Device {
     /// The server's rule: a beat within the online window (a stamp ahead of
     /// this clock reads online; none reads offline).
     pub fn online(&self, now_ms: i64) -> bool {
-        self.last_seen_ms.is_some_and(|seen| now_ms - seen < domain::contract::DEVICE_ONLINE_WINDOW_MS)
+        !self.signed_out && self.last_seen_ms.is_some_and(|seen| now_ms - seen < domain::contract::DEVICE_ONLINE_WINDOW_MS)
     }
 }
 
@@ -50,7 +52,8 @@ pub fn from_rows(rows: &[Map<String, Value>], device_id: &str) -> Device {
     };
     let label = row.get("label").and_then(Value::as_str).unwrap_or_default().to_string();
     let last_seen_ms = row.get("last_seen_at").and_then(Value::as_str).and_then(parse_ms);
-    Device { known: true, label, last_seen_ms }
+    let signed_out = row.get("signed_out").is_some_and(|out| out.as_bool() == Some(true) || matches!(out.as_str(), Some("t" | "true")));
+    Device { known: true, label, last_seen_ms, signed_out }
 }
 
 /// A Postgres or RFC 3339 timestamp (`2026-12-15 01:11:08.123+00`) as epoch ms.
@@ -179,7 +182,7 @@ pub fn demo(now_ms: i64) -> Device {
     if crate::computer_rows::demo_arc_only() {
         return Device::default();
     }
-    Device { known: true, label: "mint".into(), last_seen_ms: Some(seen) }
+    Device { known: true, label: "mint".into(), last_seen_ms: Some(seen), signed_out: false }
 }
 
 #[cfg(test)]
@@ -214,6 +217,9 @@ mod tests {
         assert!(!from_rows(&rows, "missing").known, "no own row: the applet is hidden");
         assert!(!from_rows(&[row("mine", "mint", None)], "mine").online(NOW), "never seen: offline");
         assert!(from_rows(&[row("mine", "mint", Some(&stamp(NOW + 5_000)))], "mine").online(NOW), "a stamp ahead of this clock reads online");
+        let mut ended = row("mine", "mint", Some(&stamp(NOW)));
+        ended.insert("signed_out".into(), json!("true"));
+        assert!(!from_rows(&[ended], "mine").online(NOW), "signed out: offline");
     }
 
     #[test]
@@ -226,7 +232,7 @@ mod tests {
 
     #[test]
     fn the_feed_says_offline_with_its_age_and_the_icon_follows() {
-        let device = Device { known: true, label: "mint".into(), last_seen_ms: Some(NOW - 4 * 60_000) };
+        let device = Device { known: true, label: "mint".into(), last_seen_ms: Some(NOW - 4 * 60_000), signed_out: false };
         let feed = feed(&device, NOW, true, false);
         assert_eq!((feed["status"].as_str(), feed["seen"].as_str(), feed["icon"].as_str()), (Some("Offline"), Some("4 min ago"), Some("ui-device-offline")));
         assert_eq!(feed["pending"], true);

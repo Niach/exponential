@@ -159,6 +159,7 @@ mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;
+mod device_signed_out;
 mod new_item_page;
 
 mod device_setup;

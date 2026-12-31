@@ -313,7 +313,7 @@ impl SwitchContext {
         devices
             .iter()
             .filter(|row| row.device_id.as_deref() == Some(device_id))
-            .any(|row| crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms))
+            .any(|row| crate::device_settings::device_is_online(row, now_ms))
     }
 
     /// EXP-863 — the switch decision for this run: every account its host

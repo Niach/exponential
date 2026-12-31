@@ -18,10 +18,10 @@
   ],
   "default": "dark",
   "available": {
-    "web": false,
-    "desktop": false,
-    "ios": false,
-    "android": false
+    "web": true,
+    "desktop": true,
+    "ios": true,
+    "android": true
   },
   "testIds": {
     "row": "appearance",

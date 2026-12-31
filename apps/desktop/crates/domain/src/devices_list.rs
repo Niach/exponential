@@ -37,6 +37,43 @@ pub fn open_device_account<'a>(
     }
 }
 
+// --- #EXP-2873: A SIGNED-OUT DEVICE (`signedOut`) ---
+
+/// `signedOut.copy.own` / `.team`: the status line.
+pub const SIGNED_OUT_OWN: &str = "Sign in again";
+pub const SIGNED_OUT_TEAM: &str = "Signed out";
+/// `signedOut.copy.session`: the sign-in page's line.
+pub const SIGNED_OUT_SESSION: &str = "Your session expired. Please sign in again.";
+/// `signedOut.copy.alert`.
+pub const SIGNED_OUT_TITLE: &str = "This device was signed out";
+pub const SIGNED_OUT_SERVER: &str = "Run this on the device to sign in again:";
+pub const SIGNED_OUT_APP: &str = "Open Exponential on the device and sign in again.";
+pub const SIGNED_OUT_CLOUD: &str = "Reset signs it in again, but everything on its disk is lost.";
+pub const SIGNED_OUT_COMMAND: &str = "exponential login --instance {origin}";
+
+/// The status line of a signed-out device (`None` = the usual line).
+pub fn signed_out_line(signed_out: bool, mine: bool) -> Option<&'static str> {
+    signed_out.then_some(if mine { SIGNED_OUT_OWN } else { SIGNED_OUT_TEAM })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedOutAlert {
+    pub title: &'static str,
+    pub body: &'static str,
+    /// To run on the device, with a copy button.
+    pub command: Option<String>,
+}
+
+/// The own device page's alert, by the device's kind (`cloud` = a cloud device).
+pub fn signed_out_alert(kind: &str, origin: &str) -> SignedOutAlert {
+    let (body, command) = match kind {
+        "server" => (SIGNED_OUT_SERVER, Some(SIGNED_OUT_COMMAND.replace("{origin}", origin))),
+        "cloud" => (SIGNED_OUT_CLOUD, None),
+        _ => (SIGNED_OUT_APP, None),
+    };
+    SignedOutAlert { title: SIGNED_OUT_TITLE, body, command }
+}
+
 // --- #EXP-2582: THE SATURATED BADGE and THE LANES SECTION (`saturated`, `lanes`) ---
 
 /// `saturated.doctorKey`: the doctor row that makes a card Saturated.
@@ -236,6 +273,26 @@ mod tests {
 
     /// #EXP-2582: `saturated.cases` and `lanes.cases` replay whole, and the
     /// copy above is the fixture's.
+    #[test]
+    fn devices_list_signed_out_replays_the_fixture() {
+        let fixture = fixture();
+        let signed_out = &fixture["signedOut"];
+        assert_eq!(signed_out["copy"]["session"], SIGNED_OUT_SESSION);
+        assert_eq!(signed_out["copy"]["alert"]["command"], SIGNED_OUT_COMMAND);
+        let lines = signed_out["lineCases"].as_array().expect("lineCases");
+        let alerts = signed_out["alertCases"].as_array().expect("alertCases");
+        assert!(!lines.is_empty() && !alerts.is_empty());
+        for case in lines {
+            let line = signed_out_line(case["signedOut"].as_bool().unwrap(), case["mine"].as_bool().unwrap());
+            assert_eq!(line, case["expect"].as_str(), "{}", case["name"]);
+        }
+        for case in alerts {
+            let alert = signed_out_alert(case["kind"].as_str().unwrap(), case["origin"].as_str().unwrap_or_default());
+            let got = serde_json::json!({"title": alert.title, "body": alert.body, "command": alert.command});
+            assert_eq!(got, case["expect"], "{}", case["name"]);
+        }
+    }
+
     #[test]
     fn devices_list_saturated_and_lanes_replay_the_fixture() {
         let fixture = fixture();

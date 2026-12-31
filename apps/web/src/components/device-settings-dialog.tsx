@@ -66,7 +66,7 @@ import {
   type AgentLaunchDefaults,
 } from "@/lib/coding-launch-prefs"
 import {
-  deviceRowIsOnline,
+  deviceIsReachable,
   deviceUpdateAvailable,
   showDeviceUpdateButton,
   type SteerDevice,
@@ -255,7 +255,7 @@ export function DeviceSettingsBody({
   )
 
   const now = useNow(30_000)
-  const online = row ? deviceRowIsOnline(row.lastSeenAt, now) : false
+  const online = row ? deviceIsReachable(row, now) : false
   const kind = row?.kind ?? device?.kind
   // #EXP-2746 (phone-runner.json): a phone runs its on-device model: no
   // coding agents, logins, computer use, genUI, lanes, CI runner or member

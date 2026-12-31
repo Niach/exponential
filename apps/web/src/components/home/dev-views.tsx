@@ -38,6 +38,7 @@ import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
 import { RunnerSettingsSpecimen } from "@/components/ci/runner-section"
 import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox-specimen"
 import { CloudDeviceSpecimen } from "@/components/devices/cloud-device-specimen"
+import { DeviceSignedOutSpecimen } from "@/components/devices/device-signed-out-specimen"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import type { DevView } from "@/lib/home-dev-views"
 
@@ -90,6 +91,8 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <DeviceSandboxSpecimen />
       ) : dev === `cloud-device` ? (
         <CloudDeviceSpecimen />
+      ) : dev === `device-signed-out` ? (
+        <DeviceSignedOutSpecimen />
       ) : dev === `results-tab` ? (
         <ResultsTabSpecimen size={isMobile ? `phone` : `wide`} />
       ) : dev === `needs-you` ? (

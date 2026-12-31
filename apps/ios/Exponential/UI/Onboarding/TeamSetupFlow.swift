@@ -248,6 +248,8 @@ private struct TeamSetupRow<Trailing: View>: View {
     var leading: AnyView?
     let title: String
     var subtitle: String?
+    /// The subtitle in warning tone (a signed-out device).
+    var warning = false
     /// Replaces the title line (a device's name + sandbox badge).
     var titleLine: AnyView?
     @ViewBuilder let trailing: () -> Trailing
@@ -273,7 +275,7 @@ private struct TeamSetupRow<Trailing: View>: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.ink(TextOpacity.tertiary))
+                        .foregroundStyle(warning ? DesignTokens.Semantic.yellow : .ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -649,7 +651,8 @@ struct TeamSetupDevicesStep: View {
         TeamSetupRow(
             icon: DeviceIconDisplay.iconName(for: device),
             title: device.deviceLabel,
-            subtitle: subtitle(device),
+            subtitle: DevicesList.signedOutLine(signedOut: device.signedOut, mine: device.isMine) ?? subtitle(device),
+            warning: device.signedOut,
             titleLine: row.badge.map { AnyView(SetupDeviceNameLine(deviceId: row.deviceId, name: device.deviceLabel, badge: $0)) }
         ) {
             GlassToggleRow(nil, isOn: Binding(

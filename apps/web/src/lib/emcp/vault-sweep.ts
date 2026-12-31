@@ -13,7 +13,7 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import { accounts } from "@/db/auth-schema"
-import { appHooks, ciSecrets, cloudDevices, eventWebhookSubscriptions, mcpCredentials, mcpEventSubscriptions, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
+import { appHooks, ciSecrets, cloudDevices, cloudRetiredDiskKeys, eventWebhookSubscriptions, mcpCredentials, mcpEventSubscriptions, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import {
@@ -203,6 +203,30 @@ export async function sweepCloudDiskKeys(database: Db = db): Promise<VaultSweepR
   )
 }
 
+/** The disk keys a reset replaced: stored as they were, for the device's slot. */
+export async function sweepRetiredDiskKeys(database: Db = db): Promise<VaultSweepResult> {
+  return sweepTable(
+    (after) =>
+      database
+        .select({ id: cloudRetiredDiskKeys.id, deviceId: cloudRetiredDiskKeys.deviceId, secret: cloudRetiredDiskKeys.ciphertext })
+        .from(cloudRetiredDiskKeys)
+        .where(and(staleCondition(cloudRetiredDiskKeys.ciphertext), sql`${cloudRetiredDiskKeys.id}::text > ${after}`))
+        .orderBy(sql`${cloudRetiredDiskKeys.id}::text`)
+        .limit(BATCH),
+    async (row) => {
+      const plain = isSealed(row.secret) ? openSecret(row.secret, cloudDiskKeySlot(row.deviceId)) : null
+      const next = plain === null ? null : sealSecret(plain, cloudDiskKeySlot(row.deviceId))
+      if (next !== null) {
+        await database
+          .update(cloudRetiredDiskKeys)
+          .set({ ciphertext: next })
+          .where(and(eq(cloudRetiredDiskKeys.id, row.id), eq(cloudRetiredDiskKeys.ciphertext, row.secret)))
+      }
+      return tally(next)
+    }
+  )
+}
+
 /** #VAPP-237: the apps' webhook secrets (always `ev1`, no legacy form). */
 export async function sweepAppHooks(database: Db = db): Promise<VaultSweepResult> {
   return sweepTable(
@@ -367,6 +391,7 @@ export async function runVaultSweep(database: Db = db): Promise<VaultSweepResult
     ci_secrets: await sweepCiSecrets(database),
     repositories: await sweepSyncTokens(database),
     cloud_devices: await sweepCloudDiskKeys(database),
+    cloud_retired_disk_keys: await sweepRetiredDiskKeys(database),
     event_webhook_subscriptions: await sweepEventWebhookSecrets(database),
   }
   const values = Object.values(byTable)

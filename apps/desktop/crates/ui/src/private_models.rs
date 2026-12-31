@@ -98,7 +98,7 @@ pub(crate) fn peers(except: Option<&str>, cx: &App) -> Vec<Peer> {
         .map(|row| Peer {
             device_id: row.device_id.clone().unwrap_or_default(),
             device: row.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| row.device_id.clone().unwrap_or_default()),
-            online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now),
+            online: crate::device_settings::device_is_online(row, now),
             models: merged(row, true, cx),
         })
         .collect();

@@ -417,4 +417,6 @@ export const selectSyncedCloudDeviceSchema = row(cloudDevicesColumns).omit({
   restorePending: true,
   lastBackupAt: true,
   backupDeferred: true,
+  firstUseAt: true,
+  backupRetryAt: true,
 })

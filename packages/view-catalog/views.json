@@ -4107,6 +4107,42 @@
       }
     },
     {
+      "id": "device-signed-out",
+      "group": "coding",
+      "title": "Signed-out device",
+      "blurb": "#EXP-2873: a device whose sign-in was ended (devices-list.json `signedOut`): the alert on its page by kind, and its card.",
+      "order": 127,
+      "web": {
+        "route": "/home?dev=device-signed-out",
+        "anchor": {
+          "testId": "device-signed-out-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_device-signed-out",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_device-signed-out",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:device-signed-out"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "desktop": "The DEV-ONLY EXP_DEV_SCREEN=specimen:device-signed-out: the web specimen in the same order.",
+        "ios": "The notice by kind (live: the device's settings sheet, a cloud device's card), then the card of an own and a teammate's server.",
+        "android": "The specimen in StyleguideScreenshotsTest, shot sg_device-signed-out."
+      }
+    },
+    {
       "id": "device-attention",
       "group": "coding",
       "title": "Device attention",
