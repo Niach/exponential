@@ -1,4 +1,4 @@
-//! What an ARC shows of a question in full (#ARC-63). It keeps a few bytes
+//! What an ARC shows of a question in full (#ARC-63, #ARC-135). It keeps a few bytes
 //! of each text and cuts the rest, without telling anybody, so a question
 //! that doesn't fit is left to the apps: nobody should agree to words they
 //! didn't see.

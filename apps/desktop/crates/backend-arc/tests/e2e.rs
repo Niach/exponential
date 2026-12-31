@@ -191,6 +191,9 @@ impl Agent for ScriptedAgent {
         }));
     }
     fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn refuse(&mut self, ask: &str) {
+        self.prompts.lock().unwrap().push(format!("(refused {ask})"));
+    }
     fn interrupt(&mut self) {
         self.interrupts.fetch_add(1, Ordering::SeqCst);
     }
@@ -1649,6 +1652,7 @@ fn a_question_is_waited_for() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        partial: false,
     }));
     let got = r.tick(SILENCE * 2);
     assert_eq!(got.events, vec![Event::State { s: State::Thinking }]);
@@ -1988,6 +1992,7 @@ fn a_question_to_the_person_waits_for_the_phone() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        partial: false,
     }));
     r.tick(30 * MINUTE);
     assert_eq!(prompts.lock().unwrap().len(), 1);
@@ -1999,6 +2004,52 @@ fn a_question_to_the_person_waits_for_the_phone() {
     }));
     gone(&mut r);
     assert!(!ping(&mut r).events.contains(&ask), "answered");
+}
+
+/// #ARC-135: whoever asks, a question the ARC would cut never gets there, nor
+/// after a reconnect: it is declined, and the turn goes on.
+#[test]
+fn a_question_the_arc_would_cut_is_declined() {
+    let long = "Delete the old branch and everything that was never pushed from it?";
+    let four = ["A", "B", "C", "D"];
+    let cases: [(&str, &[&str], bool); 4] = [
+        (long, &["Yes", "No"], false),
+        ("Which one?", &four, false),
+        ("Delete it?", &["Yes, and never ask me again about it", "No"], false),
+        ("Delete it?", &["Yes", "No"], true),
+    ];
+    for (text, options, partial) in cases {
+        let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+        talk(&mut r, 5, 60);
+        let asks = |got: &Got| got.events.iter().filter(|e| matches!(e, Event::Ask { .. })).count();
+        let ask = |ask: &str, text: &str, options: &[&str], partial| {
+            Input::Agent(AgentEvent::Ask {
+                ask: ask.into(),
+                text: text.into(),
+                options: options.iter().map(|o| o.to_string()).collect(),
+                partial,
+            })
+        };
+        assert_eq!(asks(&r.run(ask("q1", text, options, partial))), 0, "{text}");
+        assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)");
+        gone(&mut r);
+        assert_eq!(asks(&ping(&mut r)), 0, "{text}");
+        // Asked again in fewer words, or said in the answer.
+        assert_eq!(asks(&r.run(ask("q2", "Delete the branch?", &["Yes", "No"], false))), 1);
+        assert_eq!(prompts.lock().unwrap().last().unwrap(), "(refused q1)", "asked, not refused");
+        assert!(r.run(answer(5)).events.contains(&reply(5)));
+    }
+    // Nobody is waited for: an agent that goes quiet then is given up.
+    let (_, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    r.run(Input::Agent(AgentEvent::Ask {
+        ask: "q1".into(),
+        text: long.into(),
+        options: vec!["Yes".into()],
+        partial: false,
+    }));
+    let got = r.tick(SILENCE);
+    assert!(got.events.iter().any(|e| matches!(e, Event::Reply { turn: 5, .. })), "{:?}", got.events);
 }
 
 fn revoke_arc(r: &Rig, chain: &Value) {
@@ -2126,6 +2177,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        partial: false,
     }));
     for _ in 0..2 {
         let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
@@ -2237,6 +2289,7 @@ fn a_taps_question_survives_a_new_handshake() {
         ask: "q1".into(),
         text: "Merge it?".into(),
         options: vec!["Yes".into(), "No".into()],
+        partial: false,
     }));
     assert!(got.events.contains(&ask), "{:?}", got.events);
     let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(9));
@@ -2260,6 +2313,7 @@ fn a_new_handshake_never_stops_the_agent() {
             ask: "q1".into(),
             text: "Merge it?".into(),
             options: vec!["Yes".into(), "No".into()],
+            partial: false,
         }));
         for _ in 0..2 {
             let got = reconnect_for(&mut r, &chain, waits_for);

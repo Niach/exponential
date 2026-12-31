@@ -85,6 +85,7 @@ impl Agent for NoAgent {
         panic!("a listened turn reached this computer's agent");
     }
     fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn refuse(&mut self, _ask: &str) {}
     fn interrupt(&mut self) {}
 }
 

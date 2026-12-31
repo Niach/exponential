@@ -48,7 +48,6 @@ pub mod tools;
 pub mod trouble;
 pub mod voice_cli;
 pub mod voices;
-mod whole;
 pub mod worker;
 
 pub use kind::ArcKind;

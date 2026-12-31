@@ -30,6 +30,7 @@ struct NoAgent;
 impl Agent for NoAgent {
     fn prompt(&mut self, _turn: u32, _text: &str) {}
     fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn refuse(&mut self, _ask: &str) {}
     fn interrupt(&mut self) {}
 }
 
