@@ -131,7 +131,7 @@ final class VoiceSettingsModel {
         let context = Voice.WakeDetailContext(
             wakeWord: armed && settings.wakeWord,
             agent: settings.agentId != nil,
-            online: DeviceLiveness.isOnline(lastSeenAt: device?.lastSeenAt, now: Date()),
+            online: device.map { DeviceLiveness.isOnline($0) } ?? false,
             device: device?.label ?? "",
             state: nil
         )

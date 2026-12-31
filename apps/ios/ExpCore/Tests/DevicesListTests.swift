@@ -180,6 +180,37 @@ final class DevicesListTests: XCTestCase {
         }
     }
 
+    /// #EXP-2873: a signed-out device's line and alert (`signedOut`).
+    func testSignedOutReplaysTheFixture() throws {
+        let signedOut = try XCTUnwrap(try fixture()["signedOut"] as? [String: Any])
+        let copy = try XCTUnwrap(signedOut["copy"] as? [String: Any])
+        XCTAssertEqual(copy["session"] as? String, DevicesList.SignedOut.session)
+        let lines = try XCTUnwrap(signedOut["lineCases"] as? [[String: Any]])
+        XCTAssertFalse(lines.isEmpty)
+        for entry in lines {
+            let name = try XCTUnwrap(entry["name"] as? String)
+            XCTAssertEqual(
+                DevicesList.signedOutLine(
+                    signedOut: try XCTUnwrap(entry["signedOut"] as? Bool, name),
+                    mine: try XCTUnwrap(entry["mine"] as? Bool, name)
+                ),
+                entry["expect"] as? String, name
+            )
+        }
+        let alerts = try XCTUnwrap(signedOut["alertCases"] as? [[String: Any]])
+        XCTAssertFalse(alerts.isEmpty)
+        for entry in alerts {
+            let name = try XCTUnwrap(entry["name"] as? String)
+            let expect = try XCTUnwrap(entry["expect"] as? [String: Any], name)
+            let got = DevicesList.signedOutAlert(
+                kind: try XCTUnwrap(entry["kind"] as? String, name), origin: entry["origin"] as? String ?? ""
+            )
+            XCTAssertEqual(got.title, expect["title"] as? String, name)
+            XCTAssertEqual(got.body, expect["body"] as? String, name)
+            XCTAssertEqual(got.command, expect["command"] as? String, name)
+        }
+    }
+
     /// #EXP-2582: the card's Saturated badge (`saturated.cases`).
     func testSaturatedBadgeReplaysTheFixture() throws {
         let saturated = try XCTUnwrap(try fixture()["saturated"] as? [String: Any])

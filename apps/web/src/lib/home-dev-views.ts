@@ -50,6 +50,8 @@ export const DEV_VIEWS = [
   `runner-settings`,
   `device-sandbox`,
   `cloud-device`,
+  // #EXP-2873: a device whose sign-in was ended (devices-list.json `signedOut`).
+  `device-signed-out`,
   `results-tab`,
   `needs-you`,
   `mention-pill`,

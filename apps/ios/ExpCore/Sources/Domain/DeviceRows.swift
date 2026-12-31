@@ -23,6 +23,12 @@ public enum DeviceLiveness {
         if age < 0 { return true }
         return age * 1000 < Double(DomainContract.deviceOnlineWindowMs)
     }
+
+    /// A synced row: #EXP-2873 a device whose sign-in was ended is offline
+    /// whatever its heartbeat says, nothing runs on it.
+    public static func isOnline(_ device: DeviceEntity, now: Date = Date()) -> Bool {
+        !device.signedOut && isOnline(lastSeenAt: device.lastSeenAt, now: now)
+    }
 }
 
 // MARK: - DeviceFreshness
@@ -81,7 +87,8 @@ public extension SteerDevice {
             // resolver (`DeviceIconDisplay`), not in the mapping.
             icon: entity.icon,
             platform: entity.platform,
-            online: DeviceLiveness.isOnline(lastSeenAt: entity.lastSeenAt, now: now),
+            online: DeviceLiveness.isOnline(entity, now: now),
+            signedOut: entity.signedOut,
             lastSeenAt: entity.lastSeenAt,
             registered: true,
             version: entity.version,
@@ -292,8 +299,8 @@ public enum DeviceQueries {
             )
         }
         func stableOrder(_ a: DeviceEntity, _ b: DeviceEntity) -> Bool {
-            let aOnline = DeviceLiveness.isOnline(lastSeenAt: a.lastSeenAt, now: now)
-            let bOnline = DeviceLiveness.isOnline(lastSeenAt: b.lastSeenAt, now: now)
+            let aOnline = DeviceLiveness.isOnline(a, now: now)
+            let bOnline = DeviceLiveness.isOnline(b, now: now)
             if aOnline != bOnline { return aOnline }
             if !aOnline, a.lastSeenAt != b.lastSeenAt {
                 // ISO stamps order lexicographically — desc = most recent first.

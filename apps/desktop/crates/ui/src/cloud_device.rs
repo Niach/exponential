@@ -27,7 +27,7 @@ use gpui::{
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _,
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 
 pub(crate) use domain::cloud_device::{CloudDeviceView, CreateCard, CLOUD_DEVICE};
@@ -189,8 +189,11 @@ impl CloudDeviceSource {
     }
 
     /// The live `cloud_devices` state of a synced device row (`None` = not a
-    /// cloud device): `login_reachable`'s `cloudState`.
+    /// cloud device, or signed out, #EXP-2873): `login_reachable`'s `cloudState`.
     pub(crate) fn state_of(row: &DeviceRow, cx: &App) -> Option<String> {
+        if row.is_signed_out() {
+            return None;
+        }
         let store = sync::Store::try_global(cx)?;
         let rows = store.collections().cloud_devices.read(cx);
         rows.iter()
@@ -616,9 +619,9 @@ fn tone_color(tone: &str, cx: &App) -> gpui::Hsla {
 
 /// The header's badges after the title: the tier (`tiers[tier].label`),
 /// then the state (`stateBadge`, its tone as the dot).
-pub(crate) fn header_badges(view: &CloudDeviceView, cx: &App) -> Vec<AnyElement> {
+pub(crate) fn header_badges(view: &CloudDeviceView, signed_out: bool, cx: &App) -> Vec<AnyElement> {
     let mut out = vec![crate::device_sandbox::tag_frame(cx).font_weight(gpui::FontWeight::SEMIBOLD).child(view.tier_label()).into_any_element()];
-    if let Some(badge) = view.state_badge() {
+    if let Some(badge) = view.state_badge().filter(|_| !signed_out) {
         out.push(presence_badge(&badge, cx).into_any_element());
     }
     out
@@ -690,6 +693,18 @@ pub(crate) fn gear_button(id: &str, view: &CloudDeviceView, settings: Option<Str
             menu
         },
     )
+}
+
+/// #EXP-2873: the signed-out notice's way to Reset, behind the gear's own
+/// question.
+pub(crate) fn reset_button(id: &str, view: &CloudDeviceView) -> Button {
+    let enabled = view.menu_items().iter().any(|item| item.key == "reset" && item.enabled);
+    Button::new(SharedString::from(id.to_string()))
+        .outline()
+        .web_sm()
+        .label(CLOUD_DEVICE.copy.reset_confirm.clone())
+        .disabled(!enabled)
+        .on_click(|_, window, cx| confirm("reset", window, cx))
 }
 
 /// The menu's rows drawn statically (the specimen's open menu).
@@ -838,8 +853,12 @@ pub(crate) fn session_send_disabled(session_id: &str, device_id: Option<&str>, c
 
 /// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS", `devicePresence`): how a
 /// device row in a list or sidebar draws, `online` = its heartbeat. A cloud
-/// device that is not running = no live dot, not muted, its state badge.
+/// device that is not running = no live dot, not muted, its state badge. A
+/// signed-out one is plain offline (#EXP-2873).
 pub(crate) fn presence(row: &DeviceRow, online: bool, cx: &App) -> model::DevicePresence {
+    if row.is_signed_out() {
+        return model::device_presence(false, None);
+    }
     let view = CloudDeviceSource::view(row, cx);
     model::device_presence(online, view.as_ref().map(|view| (view.state.as_str(), view.queued)))
 }

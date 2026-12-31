@@ -9,6 +9,9 @@ data class ServerAccount(
     val id: String,
     val instanceUrl: String,
     val token: String? = null,
+    // #EXP-2873: the server ended this account's session (never a sign-out by
+    // hand); the sign-in screen says so until somebody signs in.
+    val sessionEnded: Boolean = false,
     val userEmail: String? = null,
     val userName: String? = null,
     val userId: String? = null,

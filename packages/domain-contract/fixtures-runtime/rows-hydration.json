@@ -82,6 +82,7 @@
       "space_team_id": null,
       "is_default": "f",
       "update_requested_at": null,
+      "signed_out": "f",
       "runner": null,
       "runner_team_ids": "{}",
       "sandbox": "f",

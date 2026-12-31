@@ -3622,13 +3622,15 @@ impl DaemonHost {
             self.reconcile_rows(rows, messages);
         }
         let excluded = self.pickup.excluded();
+        let forwarded = live.forwarded_issues(&self.pickup.device_id, rows, messages);
+        coding::forwarded_issues::ask(live, &self.pickup.ctx.work(), &self.pickup.device_id, forwarded.asks);
         let views = live.live_views();
         let revive_held = live.revive_held();
         let wall_due = live.wall_due(&self.pickup.ctx.data_dir);
         let mut actions = coding::pickup::plan(coding::pickup::PickupInput {
             device_id: &self.pickup.device_id,
             sessions: rows,
-            messages,
+            messages: &forwarded.messages,
             live: &views,
             in_flight: &excluded,
             revive_held: &revive_held,

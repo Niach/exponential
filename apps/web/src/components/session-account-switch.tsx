@@ -29,7 +29,7 @@ import {
   switchBlockedReason,
   WALL_SWITCH_LABEL,
 } from "@/lib/session-account-switch"
-import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { deviceIsReachable } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 
 const SwapIcon = conceptIcon(`ui-swap`)
@@ -63,7 +63,7 @@ export function useSessionAccountSwitch(session: SwitchSession | null) {
     () => (session ? sessionAccountSwitchOptions(device, session) : []),
     [device, session?.cli, session?.account]
   )
-  const deviceOnline = device ? deviceRowIsOnline(device.lastSeenAt, now) : false
+  const deviceOnline = device ? deviceIsReachable(device, now) : false
   const canSteer = session !== null && canSteerSession(session, auth?.user.id)
   const blocked = session
     ? switchBlockedReason({

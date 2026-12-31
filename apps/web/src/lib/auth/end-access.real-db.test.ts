@@ -26,6 +26,7 @@ const { mintRepoToken, verifyRepoToken } = await import(`@/lib/ecode/repo-token`
 const { assertLinkStands, assertSignInStands } = await import(`./end-access-plugin`)
 const { runEndAccessRetry } = await import(`./end-access-retry`)
 const endAccessModule = await import(`./end-access`)
+const { noteSignedInAgain } = await import(`./device-sign-ins`)
 const { handleGitRequest } = await import(`@/lib/ecode/git-routes`)
 const { invalidateSessionCache, resolveSession } = await import(`./resolve-bearer`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
@@ -160,6 +161,38 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     expect(await w.stands()).toEqual({ ...NOTHING, here: true, installs: 1 })
     expect((await post(`/revoke-sessions`, {}, all.here)).status).toBe(200)
     expect(await all.stands()).toEqual(NOTHING)
+  })
+
+  it(`a computer that was signed out says so until it is back on a sign-in that stands`, async () => {
+    const [w, other] = [await world(), await world()]
+    await db.execute(sql`INSERT INTO devices (user_id, device_id, label, kind)
+      VALUES (${w.userId}, 'pc', 'pc', 'server'), (${w.userId}, 'laptop', 'laptop', 'desktop'), (${other.userId}, 'pc', 'pc', 'server')`)
+    const out = async (userId = w.userId) =>
+      (await db.execute<{ id: string }>(sql`SELECT device_id AS id FROM devices WHERE user_id = ${userId} AND signed_out ORDER BY 1`)).rows.map((row) => row.id)
+    // The computer of the sign-in that stays is known by its link, or by its install alone.
+    const [me] = (await db.execute<{ id: string }>(sql`SELECT id FROM auth_sessions WHERE user_id = ${w.userId} ORDER BY created_at LIMIT 1`)).rows
+    await endAccessModule.endAccess(db, w.userId, me!.id)
+    expect(await out()).toEqual([`laptop`])
+    await db.execute(sql`UPDATE installs SET device_id = (SELECT id FROM devices WHERE user_id = ${w.userId} AND device_id = 'laptop') WHERE sign_in_id = ${me!.id}`)
+    await db.execute(sql`UPDATE devices SET signed_out = false WHERE user_id = ${w.userId}`)
+    await endAccessModule.endAccess(db, w.userId, me!.id)
+    expect(await out()).toEqual([])
+
+    await endAccessModule.endAccess(db, w.userId)
+    expect(await out()).toEqual([`laptop`, `pc`])
+    expect(await out(other.userId)).toEqual([])
+
+    const again = await w.signIn()
+    const beat = await mutate(`devices.heartbeat`, { deviceId: `pc`, activeSessions: 0, defaultsSyncedAt: null }, { cookie: again.cookie })
+    expect(beat.status).toBe(200)
+    expect(await out()).toEqual([`laptop`])
+    const registered = await mutate(`devices.register`, { deviceId: `laptop`, label: `laptop`, agents: [], kind: `desktop`, doctor: { checkedAt: new Date().toISOString(), items: [] }, launch: true }, { cookie: again.cookie })
+    expect(registered.status).toBe(200)
+    expect(await out()).toEqual([])
+    // A beat that began on a sign-in that has ended changes nothing.
+    await endAccessModule.endAccess(db, w.userId)
+    await noteSignedInAgain(db, { userId: w.userId, deviceId: `pc` }, me!.id)
+    expect(await out()).toEqual([`laptop`, `pc`])
   })
 
   it(`a team whose computer was signed out is told: its owners and the member, not the others`, async () => {

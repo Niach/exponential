@@ -7,7 +7,7 @@ import { useDevicePresence } from "@/components/devices/cloud-device"
 import { sidebarDeviceRows, type SidebarDeviceRow, type SidebarSessionInput } from "@exp/domain-contract/sidebar-tree"
 import type { Device, IssueDraft } from "@/db/schema"
 import { deviceCollection, issueDraftCollection, pullRequestCollection } from "@/lib/collections"
-import { deviceRowIsOnline, listedDevices } from "@/lib/steer-devices"
+import { deviceIsReachable, listedDevices } from "@/lib/steer-devices"
 import { resolveDraftEntries } from "@/lib/issue-drafts"
 import type { PullRequestRow } from "@/lib/session-tree"
 import { useBoardsForTeams } from "@/hooks/use-team-data"
@@ -154,7 +154,7 @@ export function useSidebarDevices(me: string | null | undefined, viewerTeamIds: 
       id: row.deviceId,
       name: row.label || row.deviceId,
       mine: row.userId === me,
-      online: deviceRowIsOnline(row.lastSeenAt, now),
+      online: deviceIsReachable(row, now),
       sharedTeamIds: row.sharedTeamIds ?? [],
     }))
     const names = new Map(devices.map((device) => [device.id, device.name]))
@@ -162,7 +162,7 @@ export function useSidebarDevices(me: string | null | undefined, viewerTeamIds: 
     return sidebarDeviceRows({ devices, viewerTeamIds }).flatMap((row) => {
       const device = byId.get(row.id)
       if (!device) return []
-      const presence = presenceOf(row.id, online.get(row.id) ?? false)
+      const presence = presenceOf(row.id, online.get(row.id) ?? false, device.signedOut)
       return [{ ...row, muted: presence.muted, name: names.get(row.id) ?? row.id, device, badge: presence.badge }]
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for viewerTeamIds

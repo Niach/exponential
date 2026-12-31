@@ -9,7 +9,7 @@ import type { Device, User } from "@/db/schema"
 import { deviceCollection, userCollection } from "@/lib/collections"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { memberSpacePickPrompt, promptActions } from "@/lib/prompts"
-import { deviceIsOnline, deviceRowIsOnline, steerDeviceFromRow, type SteerDevice } from "@/lib/steer-devices"
+import { deviceIsOnline, deviceIsReachable, steerDeviceFromRow, type SteerDevice } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useNow } from "@/hooks/use-now"
@@ -55,7 +55,7 @@ export function spacePicks(
       deviceId: row.deviceId,
       userId: row.userId,
       label: row.label,
-      online: deviceRowIsOnline(row.lastSeenAt, now),
+      online: deviceIsReachable(row, now),
       assistantTeamIds: row.assistantTeamIds ?? [],
       spaceHostId: row.spaceHostId ?? null,
     })),
@@ -68,7 +68,7 @@ export function spacePicks(
       const host = rows.find(
         (device) => device.deviceId === row.id && device.userId !== me && (device.assistantTeamIds ?? []).includes(section.teamId)
       )
-      const online = host ? deviceRowIsOnline(host.lastSeenAt, now) : false
+      const online = host ? deviceIsReachable(host, now) : false
       return {
         id: `${section.teamId}:${row.id}`,
         name: row.label || row.id,
@@ -242,7 +242,7 @@ export function runsOnPickerRows(
   presenceOf?: PresenceOf
 ): DevicePickerDevice[] {
   const byId = new Map(all.map((device) => [device.deviceId, device]))
-  const presence = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device)) ?? null
+  const presence = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device), device.signedOut) ?? null
   const badge = (device: SteerDevice) => presence(device)?.badge ?? null
   return runsOnRows(
     all.map((device) => ({ deviceId: device.deviceId, kind: asDesktop(device).kind, online: presence(device)?.pickable ?? deviceIsOnline(device) })),

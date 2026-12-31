@@ -1078,7 +1078,7 @@ pub(crate) fn session_device_presentation<'a>(
 ) -> SessionDevicePresentation {
     match session_device_row(session, devices) {
         Some(row) => {
-            let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms);
+            let online = crate::device_settings::device_is_online(row, now_ms);
             SessionDevicePresentation {
                 label: row.label.clone().filter(|label| !label.trim().is_empty()),
                 offline: !online,
@@ -1241,7 +1241,7 @@ pub(crate) fn remote_launch_devices<'a>(
             // #EXP-2473: by `devicePresence.pickable`: the heartbeat (unknown =
             // online), a cloud device while a send can wake it.
             let online = now_ms.is_none_or(|now_ms| {
-                crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms)
+                crate::device_settings::device_is_online(row, now_ms)
             });
             let presence = presence(row, online);
             if !presence.pickable {
@@ -1719,7 +1719,7 @@ pub(crate) fn requested_device_note<'a>(
         Some(label) => label.to_string(),
         None => requested.to_string(),
     };
-    if !crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms) {
+    if !crate::device_settings::device_is_online(row, now_ms) {
         return Some(format!("{label} is offline."));
     }
     if row.agent_ids().is_empty() {

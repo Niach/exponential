@@ -8,7 +8,7 @@ import { carriedAccountOption, flattenAccounts } from "@/lib/accounts/account-op
 import { sessionDeviceOwner } from "@/lib/sessions/host"
 import { effectiveCli, resolveSessionDevice } from "@/lib/sessions/send"
 import { visibilityMove } from "@/lib/session-device-move"
-import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { deviceIsReachable } from "@/lib/steer-devices"
 import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
 import { cloudDeviceOf } from "@/lib/cloud/wake"
 import { emitEventInTx } from "@/lib/events"
@@ -39,6 +39,7 @@ type DeviceRow = Pick<
   | `label`
   | `userId`
   | `lastSeenAt`
+  | `signedOut`
   | `version`
   | `agentAccounts`
   | `agentUsage`
@@ -53,6 +54,7 @@ export async function loadDeviceRow(deviceId: string, ownerId: string): Promise<
       label: devices.label,
       userId: devices.userId,
       lastSeenAt: devices.lastSeenAt,
+      signedOut: devices.signedOut,
       version: devices.version,
       agentAccounts: devices.agentAccounts,
       agentUsage: devices.agentUsage,
@@ -146,7 +148,7 @@ export async function resolveMoveTarget(
   if (!row) {
     throw new TRPCError({ code: `PRECONDITION_FAILED`, message: MOVE_COPY.offline })
   }
-  if (opts.requireOnline && !deviceRowIsOnline(row.lastSeenAt, opts.now ?? new Date()) && !(await cloudWakeable(deviceId))) {
+  if (opts.requireOnline && !deviceIsReachable(row, opts.now ?? new Date()) && !(await cloudWakeable(deviceId))) {
     throw new TRPCError({ code: `PRECONDITION_FAILED`, message: MOVE_COPY.offline })
   }
   const agent = await sessionAgent(session)
@@ -409,5 +411,5 @@ export async function recordHandOff(
  *  send's own wake (`wakeCloudDeviceForSend`) has already run or refused. */
 async function cloudWakeable(deviceId: string): Promise<boolean> {
   const cloud = await cloudDeviceOf(deviceId)
-  return cloud !== null && CLOUD_DEVICE.actions.wake.includes(cloud.state)
+  return cloud !== null && !cloud.signedOut && CLOUD_DEVICE.actions.wake.includes(cloud.state)
 }

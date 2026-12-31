@@ -41,6 +41,7 @@ internal fun resolveAccounts(
         id = resolvedId,
         instanceUrl = instanceUrl,
         token = token,
+        sessionEnded = false,
         userEmail = email,
         userName = name,
         userId = userId,
@@ -53,6 +54,7 @@ internal fun resolveAccounts(
     // Keep every other account; replace the (possibly pre-existing) resolved
     // record and drop the pending URL-only one this login consumed.
     val kept = accounts.filter { it.id != resolvedId && it.id != pendingId }
+        .map { if (it.instanceUrl == instanceUrl) it.copy(sessionEnded = false) else it }
     return AccountResolution(accounts = kept + merged, activeId = resolvedId)
 }
 

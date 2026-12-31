@@ -53,6 +53,8 @@ export interface SteerDevice {
   /** The machine's OS as of its last register; null for old builds. */
   platform?: string | null
   online?: boolean
+  /** #EXP-2873 (devices-list.json `signedOut`): its sign-in was ended. */
+  signedOut?: boolean
   /** ISO timestamp of the last register/heartbeat; null for relay-only rows. */
   lastSeenAt?: string | null
   registered?: boolean
@@ -406,6 +408,11 @@ export function deviceRowIsOnline(
   return age <= contract.device.onlineWindowSeconds * 1000
 }
 
+/** #EXP-2873 (devices-list.json `signedOut`): online, and still signed in. */
+export function deviceIsReachable(row: { lastSeenAt: Date | string; signedOut?: boolean | null }, now: Date): boolean {
+  return !row.signedOut && deviceRowIsOnline(row.lastSeenAt, now)
+}
+
 /** EXP-481: a synced devices row → the shared `SteerDevice` shape every
  * picker/list consumer already speaks. `online` is stamped from
  * `last_seen_at` freshness; `owner` is set iff the row belongs to someone
@@ -439,7 +446,8 @@ export function steerDeviceFromRow(
       : null,
     doctor: row.doctor ?? null,
     ...(row.kind === PHONE_KIND ? { models: (row.models ?? null) as DeviceModelsReport | null } : {}),
-    online: deviceRowIsOnline(row.lastSeenAt, opts.now),
+    online: deviceIsReachable(row, opts.now),
+    signedOut: row.signedOut,
     lastSeenAt: new Date(row.lastSeenAt).toISOString(),
     registered: true,
     version: row.version,
@@ -486,8 +494,8 @@ export function composeDeviceList(
     teamId === undefined ? [] : typeof teamId === `string` ? [teamId] : teamId
   )
   const stableOrder = (a: Device, b: Device) => {
-    const aOnline = deviceRowIsOnline(a.lastSeenAt, now)
-    const bOnline = deviceRowIsOnline(b.lastSeenAt, now)
+    const aOnline = deviceIsReachable(a, now)
+    const bOnline = deviceIsReachable(b, now)
     if (aOnline !== bOnline) return aOnline ? -1 : 1
     if (!aOnline) {
       const byLastSeen =

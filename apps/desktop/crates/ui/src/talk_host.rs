@@ -378,7 +378,7 @@ fn own_devices(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64, kind: i
             let id = row.device_id.clone().unwrap_or_default();
             TalkDesktop {
                 name: row.label.clone().filter(|label| !label.is_empty()).unwrap_or_else(|| id.clone()),
-                online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+                online: crate::device_settings::device_is_online(row, now_ms),
                 speech: doctor_speech(row.doctor.as_ref()),
                 id,
             }
@@ -808,7 +808,7 @@ impl TalkHost for ExponentialHost {
         let row = devices.iter().find(|row| row.device_id.as_deref() == Some(device_id))?;
         Some(TalkDevice {
             label: row.label.clone(),
-            online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), chrono::Utc::now().timestamp_millis()),
+            online: crate::device_settings::device_is_online(row, chrono::Utc::now().timestamp_millis()),
         })
     }
 
