@@ -1,5 +1,6 @@
 package com.exponential.app.domain
 
+import at.exponential.domain.ffi.DcFast.checksFirstText
 import com.exponential.app.data.db.PullRequestCheckEntity
 
 /**
@@ -19,8 +20,6 @@ object PrChecks {
         const val SUMMARY_FAILING = "{count} failing"
         const val SUMMARY_RUNNING = "{count} running"
         const val SUMMARY_PASSED = "{count} passed"
-        const val FIRST = "First"
-        const val FIRST_BY = "First · {name}"
     }
 
     /** pr-checks.json `testIds`. */
@@ -34,7 +33,7 @@ object PrChecks {
 
     /** `First · Ann`, the name when known: the Checks submenu's leading line,
      *  the run page's chip, a waiting run's list meta. */
-    fun firstText(by: String?): String = if (by.isNullOrEmpty()) Copy.FIRST else Copy.FIRST_BY.replace("{name}", by)
+    fun firstText(by: String?): String = checksFirstText(by)
 
     /** One synced check row, projected ([status] contract prCheckStatus,
      *  [conclusion] contract prCheckConclusion or null while running). */

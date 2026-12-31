@@ -218,7 +218,7 @@ class CiRunViewModel @Inject constructor(
         run.map { it?.teamId }.distinctUntilChanged().flatMapLatest { team ->
             if (team == null) flowOf(emptyList()) else dbFlow.scopedQuery(emptyList<TeamMemberEntity>()) { it.teamMemberDao().observeByTeam(team) }
         },
-        com.exponential.app.data.auth.screenUserId(auth, savedStateHandle),
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId),
         run.map { it?.state == "pending" }.distinctUntilChanged(),
     ) { pr, members, user, pending ->
         pr != null && (pr.checksFirstAt != null || pending) && members.any { it.userId == user && it.role == "owner" }

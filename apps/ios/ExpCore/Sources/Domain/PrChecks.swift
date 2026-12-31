@@ -15,8 +15,6 @@ public enum PrChecks {
         public static let summaryFailing = "{count} failing"
         public static let summaryRunning = "{count} running"
         public static let summaryPassed = "{count} passed"
-        public static let first = "First"
-        public static let firstBy = "First · {name}"
     }
 
     public enum TestIds {
@@ -36,8 +34,7 @@ public enum PrChecks {
     /// `First · Ann`, the name when known: the Checks submenu's leading line,
     /// the run page's chip, a waiting run's list meta.
     public static func firstText(_ by: String?) -> String {
-        guard let by, !by.isEmpty else { return Copy.first }
-        return Copy.firstBy.replacingOccurrences(of: "{name}", with: by)
+        dc("") { try checksFirstText(by: by) }
     }
 
     // MARK: - Rows

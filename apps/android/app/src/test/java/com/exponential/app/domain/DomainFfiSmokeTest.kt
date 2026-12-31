@@ -21,6 +21,7 @@ import at.exponential.domain.ffi.DcFast.agentWakeListeners
 import at.exponential.domain.ffi.DcFast.agentWakeRow
 import at.exponential.domain.ffi.DcFast.agentWakeToggle
 import at.exponential.domain.ffi.DcFast.agentWithCheckIn
+import at.exponential.domain.ffi.DcFast.checksFirstText
 import at.exponential.domain.ffi.DcFast.ciPageCopy
 import at.exponential.domain.ffi.DcFast.ciPageRepoName
 import at.exponential.domain.ffi.DcFast.ciPageRunContext
@@ -372,6 +373,7 @@ class DomainFfiSmokeTest {
             assertFalse(promptsDestructiveTool("exponential_sessions_send", "endless"))
         },
         // ── ci_page ──
+        "checks_first_text" to { assertEquals("First · Ann", checksFirstText("Ann")) },
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
         "ci_page_test_id" to { assertEquals("ci-page", ciPageTestId("page")) },
         "ci_page_source" to { assertEquals(DcCiSource.GITHUB, ciPageSource("github")) },

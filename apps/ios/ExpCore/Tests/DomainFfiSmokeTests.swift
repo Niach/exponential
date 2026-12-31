@@ -99,6 +99,7 @@ final class DomainFfiSmokeTests: XCTestCase {
     func smokes() -> [String: () throws -> Void] {
         [
             // ── ci_page ──
+            "checks_first_text": { XCTAssertEqual(try checksFirstText(by: "Ann"), "First · Ann") },
             "ci_page_copy": { XCTAssertEqual(try ciPageCopy(path: "title"), "CI") },
             "ci_page_test_id": { XCTAssertEqual(try ciPageTestId(key: "page"), "ci-page") },
             "ci_page_source": { XCTAssertEqual(try ciPageSource(provider: "github"), .github) },
