@@ -46,6 +46,8 @@ pub struct PillCopy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuCopy {
+    pub run_first: String,
+    pub stop_first: String,
     pub merge_now: String,
     pub hold: String,
     pub resume: String,
@@ -332,6 +334,9 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergeMenuEntry {
     Checks,
+    /// #EXP-2994: its checks go first.
+    RunFirst,
+    StopFirst,
     MergeNow,
     Hold,
     Resume,
@@ -342,6 +347,8 @@ impl MergeMenuEntry {
     pub fn id(self) -> &'static str {
         match self {
             Self::Checks => "checks",
+            Self::RunFirst => "run-first",
+            Self::StopFirst => "stop-first",
             Self::MergeNow => "merge-now",
             Self::Hold => "hold",
             Self::Resume => "resume",
@@ -351,7 +358,9 @@ impl MergeMenuEntry {
 }
 
 /// `mergeMenuEntries` (the chat header's `…`): the
-/// Checks submenu (any viewer, the PR has rows), Merge now (owners; a live
+/// Checks submenu (any viewer, the PR has rows), Run checks first | Stop
+/// running first (#EXP-2994; owners, while `first` or our own CI is `waiting`
+/// on it), Merge now (owners; a live
 /// PR not draft, merged or conflict), Hold | Resume auto-merge (members; a
 /// live PR not draft or merged: Resume while held), Close PR (members, live
 /// PR). `state` = contract `prState`, None = no PR.
@@ -361,6 +370,8 @@ pub fn merge_menu_entries(
     owner: bool,
     checks: usize,
     merge_state: Option<&str>,
+    first: bool,
+    waiting: bool,
 ) -> Vec<MergeMenuEntry> {
     let Some(state) = state else {
         return Vec::new();
@@ -375,6 +386,9 @@ pub fn merge_menu_entries(
     }
     let ms = merge_state.unwrap_or(contract::PR_MERGE_STATE_CHECKS);
     let settled = ms == contract::PR_MERGE_STATE_DRAFT || ms == contract::PR_MERGE_STATE_MERGED;
+    if owner && (first || waiting) {
+        entries.push(if first { MergeMenuEntry::StopFirst } else { MergeMenuEntry::RunFirst });
+    }
     if owner && !settled && ms != contract::PR_MERGE_STATE_CONFLICT {
         entries.push(MergeMenuEntry::MergeNow);
     }
@@ -772,6 +786,8 @@ mod tests {
                 input["owner"].as_bool().unwrap(),
                 input["checks"].as_u64().unwrap() as usize,
                 input["mergeState"].as_str(),
+                input["first"] == true,
+                input["waiting"] == true,
             )
             .into_iter()
             .map(MergeMenuEntry::id)

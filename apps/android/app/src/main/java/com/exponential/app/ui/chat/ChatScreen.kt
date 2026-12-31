@@ -365,7 +365,9 @@ fun ChatScreen(
     val appLinkHandler = rememberAppLinkHandler(root?.teamId, chatTeamIds)
     // #EXP-1804 (ci-run.json): our own CI's Details link opens THE run page
     // in the app; any other check's logs open in the browser.
-    val guideChecksItem = prChecksMenuItem(guideChecks, checksNow) { url ->
+    val guideFirst by viewModel.guideFirst.collectAsStateWithLifecycle()
+    val guideWaiting by viewModel.guideWaiting.collectAsStateWithLifecycle()
+    val guideChecksItem = prChecksMenuItem(guideChecks, checksNow, guideFirst) { url ->
         val links = appLinkHandler
         if (links != null && com.exponential.app.domain.isCiRunLink(url, links.origin)) {
             links.openHref(url)
@@ -380,9 +382,22 @@ fun ChatScreen(
             owner = isOwner,
             checks = guideChecks.size,
             mergeState = com.exponential.app.domain.MergeTrain.prMergeState(pr.state, pr.mergeState),
+            first = guideFirst != null,
+            waiting = guideWaiting,
         ).mapNotNull { entry ->
             when (entry) {
                 com.exponential.app.domain.MergeTrain.MenuEntry.Checks -> guideChecksItem
+                com.exponential.app.domain.MergeTrain.MenuEntry.RunFirst,
+                com.exponential.app.domain.MergeTrain.MenuEntry.StopFirst,
+                -> {
+                    val on = entry == com.exponential.app.domain.MergeTrain.MenuEntry.RunFirst
+                    com.exponential.app.ui.components.ChatMenuItem(
+                        label = with(com.exponential.app.domain.MergeTrain.Copy.Menu) { if (on) RUN_FIRST else STOP_FIRST },
+                        icon = ExpIcons.uiArrowUp,
+                        onClick = { viewModel.runChecksFirst(pr.id, on) },
+                        testTag = com.exponential.app.domain.MergeTrain.TestIds.RUN_FIRST,
+                    )
+                }
                 com.exponential.app.domain.MergeTrain.MenuEntry.MergeNow -> com.exponential.app.ui.components.ChatMenuItem(
                     label = com.exponential.app.domain.MergeTrain.Copy.Menu.MERGE_NOW,
                     icon = ExpIcons.prMerged,

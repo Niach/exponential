@@ -348,6 +348,28 @@ export function registerPullRequestTools(scope: ToolScope) {
     }
   )
 
+  // #EXP-2994 (pr-checks.json FIRST): an op of the `repositories` noun, beside
+  // the run ops it belongs to.
+  server.registerTool(
+    `exponential_repositories_run_first`,
+    {
+      description: `Put a PR's checks first in the CI queue: its waiting jobs start before all others, merge trains too, until they pass (running jobs go on); first: false ends it. Team owners, and only when a person says so. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({ ...prSelector, first: z.boolean().optional() }),
+    },
+    async ({ first, ...selector }) => {
+      try {
+        const { pr } = await selectPr(selector)
+        if (!(await mayMergeNow(pr.teamId))) throw new Error(`Only a team owner decides which checks go first. Nothing was changed.`)
+        const { checksFirst, setChecksFirst } = await import(`@/lib/ci/first`)
+        const { refused } = await setChecksFirst(pr.id, first ?? true, user.id)
+        if (refused) throw new Error(`${refused} Nothing was changed.`)
+        return ok({ ...prRef(pr), checksFirst: await checksFirst(pr.id), checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   server.registerTool(
     `exponential_pr_unlink`,
     {
@@ -412,7 +434,9 @@ export function registerPullRequestTools(scope: ToolScope) {
         // #FEED-400: why a live PR waits (`wait`, `waitingOn`, `missingPictures`).
         const live = pr.state !== `closed` && pr.state !== `merged`
         const mergeQueue = live ? await (await import(`@/lib/merge-train/worker`)).queueReport(pr.id) : null
-        return ok({ ...out, ...(mergeQueue ? { mergeQueue } : {}), checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
+        // #EXP-2994: who put its checks first, while somebody did.
+        const first = live ? await (await import(`@/lib/ci/first`)).checksFirst(pr.id) : null
+        return ok({ ...out, ...(mergeQueue ? { mergeQueue } : {}), ...(first ? { checksFirst: first } : {}), checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
       } catch (e) {
         return err(e)
       }

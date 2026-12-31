@@ -116,6 +116,8 @@ final class MergeTrainTests: XCTestCase {
             "mergeNow": MergeTrain.Copy.Menu.mergeNow,
             "hold": MergeTrain.Copy.Menu.hold,
             "resume": MergeTrain.Copy.Menu.resume,
+            "runFirst": MergeTrain.Copy.Menu.runFirst,
+            "stopFirst": MergeTrain.Copy.Menu.stopFirst,
         ])
         XCTAssertEqual(copy["needsYou"], [
             "title": MergeTrain.Copy.NeedsYou.title,
@@ -148,6 +150,7 @@ final class MergeTrainTests: XCTestCase {
             "mergeNow": MergeTrain.TestIds.mergeNow,
             "hold": MergeTrain.TestIds.hold,
             "resume": MergeTrain.TestIds.resume,
+            "runFirst": MergeTrain.TestIds.runFirst,
             "stuckRow": MergeTrain.TestIds.stuckRow,
             "settingsRow": MergeTrain.TestIds.settingsRow,
         ])
@@ -238,7 +241,9 @@ final class MergeTrainTests: XCTestCase {
                 member: try XCTUnwrap(input["member"] as? Bool, name),
                 owner: try XCTUnwrap(input["owner"] as? Bool, name),
                 checks: try XCTUnwrap(input["checks"] as? Int, name),
-                mergeState: input["mergeState"] as? String
+                mergeState: input["mergeState"] as? String,
+                first: input["first"] as? Bool ?? false,
+                waiting: input["waiting"] as? Bool ?? false
             )
             XCTAssertEqual(entries.map(\.rawValue), try XCTUnwrap(item["expected"] as? [String], name), name)
         }

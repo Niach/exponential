@@ -2,6 +2,7 @@ import type * as React from "react"
 import prChecksFixture from "@exp/domain-contract/fixtures-runtime/pr-checks.json"
 import mergeTrainFixture from "@exp/domain-contract/fixtures-runtime/merge-train.json"
 import {
+  checksFirstText,
   checksList,
   checksSummary,
   PR_CHECKS_COPY,
@@ -68,6 +69,18 @@ export function PrCheckGlyph({
   return <Glyph aria-hidden data-glyph={glyph} className={cn(PR_CHECK_TONE_CLASS[tone], className)} />
 }
 
+const FirstIcon = conceptIcon(`ui-arrow-up`)
+
+const firstEntry = (by: string | null): MenuEntry => ({
+  kind: `item`,
+  id: `checks-first`,
+  "data-testid": PR_CHECKS_TEST_IDS.first,
+  icon: FirstIcon,
+  label: checksFirstText(by),
+  disabled: true,
+  onSelect: () => undefined,
+})
+
 /** The `…` menu's leading Checks submenu (`checksSummary` + `checksList`);
  *  null = no rows (no entry). A pick opens the check's logs. */
 export function prChecksMenuEntry(
@@ -75,7 +88,9 @@ export function prChecksMenuEntry(
   now: Date | string,
   onOpen: (url: string) => void = (url) => {
     window.open(url, `_blank`, `noopener`)
-  }
+  },
+  /** #EXP-2994: the pull request goes first; `by` = who chose it. */
+  first: { by: string | null } | null = null
 ): MenuSubmenuEntry | null {
   const summary = checksSummary(checks)
   if (!summary) return null
@@ -87,8 +102,9 @@ export function prChecksMenuEntry(
     label: PR_CHECKS_COPY.checks,
     value: summary.value,
     contentClassName: `w-64`,
-    entries: checksList(checks, now).map(
-      (row, index): MenuEntry => ({
+    entries: [
+      ...(first ? [firstEntry(first.by)] : []),
+      ...checksList(checks, now).map((row, index): MenuEntry => ({
         kind: `item`,
         id: `check-${index}-${row.name}`,
         "data-testid": PR_CHECKS_TEST_IDS.checkRow,
@@ -99,8 +115,8 @@ export function prChecksMenuEntry(
         onSelect: () => {
           if (row.url) onOpen(row.url)
         },
-      })
-    ),
+      })),
+    ],
   }
 }
 

@@ -318,6 +318,29 @@ export function registerTeamTools(scope: ToolScope) {
     }
   )
 
+  // #EXP-2994: a merge train's run is not an agent's to stop: its pull
+  // requests would go back as failed. Holding the pull request takes it out.
+  server.registerTool(
+    `exponential_repositories_cancel_run`,
+    {
+      description: `Stop a CI run that waits or runs, all its jobs (your own PR's, else only when a person says so). It reads cancelled, never failed; rerun brings its jobs back. Not a merge train's: hold its PR instead.`,
+      inputSchema: strictInput({ runId: uuidString }),
+    },
+    async ({ runId }) => {
+      try {
+        const [run] = await db.select({ teamId: ciRuns.teamId, state: ciRuns.state, trigger: ciRuns.trigger, trainId: ciRuns.mergeTrainId }).from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
+        if (!run) throw new Error(`Run not found`)
+        assertTeamFullyGranted(access, run.teamId)
+        if (run.trigger === `merge_train` || run.trainId) throw new Error(`This run tests a merge train: hold its pull request instead (exponential_pr_write update {hold: true}).`)
+        await caller(user, request).ci.cancel({ runId })
+        const [after] = await db.select({ state: ciRuns.state, conclusion: ciRuns.conclusion }).from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
+        return ok({ runId, link: `~/ci/${runId}`, state: after?.state ?? null, conclusion: after?.conclusion ?? null })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   // #EXP-2377 (the repo-home cutover): a hosted repository's sync with
   // another git host, the same owner-only `repositories.setSync` as its
   // Settings tab (import once into an empty repo, mirror on every change,

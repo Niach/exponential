@@ -790,6 +790,8 @@ public struct PullRequestEntity: Codable, FetchableRecord, PersistableRecord, Id
     public let mergeNow: Bool
     public let mergePosition: Int?
     public let mergeTrainId: String?
+    public let checksFirstAt: String?
+    public let checksFirstBy: String?
     public let createdAt: String
     public let updatedAt: String
 
@@ -816,6 +818,8 @@ public struct PullRequestEntity: Codable, FetchableRecord, PersistableRecord, Id
         mergeNow: Bool = false,
         mergePosition: Int? = nil,
         mergeTrainId: String? = nil,
+        checksFirstAt: String? = nil,
+        checksFirstBy: String? = nil,
         createdAt: String,
         updatedAt: String
     ) {
@@ -841,6 +845,8 @@ public struct PullRequestEntity: Codable, FetchableRecord, PersistableRecord, Id
         self.mergeNow = mergeNow
         self.mergePosition = mergePosition
         self.mergeTrainId = mergeTrainId
+        self.checksFirstAt = checksFirstAt
+        self.checksFirstBy = checksFirstBy
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -868,6 +874,8 @@ public struct PullRequestEntity: Codable, FetchableRecord, PersistableRecord, Id
         case mergeNow = "merge_now"
         case mergePosition = "merge_position"
         case mergeTrainId = "merge_train_id"
+        case checksFirstAt = "checks_first_at"
+        case checksFirstBy = "checks_first_by"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -896,6 +904,8 @@ public struct PullRequestEntity: Codable, FetchableRecord, PersistableRecord, Id
         mergeNow = c.decodeWireBool(forKey: .mergeNow, default: false)
         mergePosition = try c.decodeWireInt(forKey: .mergePosition)
         mergeTrainId = try c.decodeIfPresent(String.self, forKey: .mergeTrainId)
+        checksFirstAt = try c.decodeIfPresent(String.self, forKey: .checksFirstAt)
+        checksFirstBy = try c.decodeIfPresent(String.self, forKey: .checksFirstBy)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
@@ -3925,6 +3935,8 @@ public enum SyncedSchema {
             Column("merge_now", "BOOLEAN", notNull: true, default: "0"),
             Column("merge_position", "INTEGER", notNull: false, default: nil),
             Column("merge_train_id", "TEXT", notNull: false, default: nil),
+            Column("checks_first_at", "TEXT", notNull: false, default: nil),
+            Column("checks_first_by", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

@@ -612,6 +612,16 @@ private struct PullRequestIdInput: Encodable {
     let pullRequestId: String
 }
 
+/// #EXP-2994: `pullRequests.runFirst`.
+private struct RunFirstInput: Encodable {
+    let pullRequestId: String
+    let first: Bool
+}
+
+private struct RunFirstResult: Decodable {
+    let refused: String?
+}
+
 /// #EXP-1709: `pullRequests.hold` (hold = false: Resume auto-merge / Retry).
 private struct HoldPullRequestInput: Encodable {
     let pullRequestId: String
@@ -666,6 +676,17 @@ public final class PullRequestsApi: Sendable {
             path: "pullRequests.hold",
             input: HoldPullRequestInput(pullRequestId: pullRequestId, hold: hold)
         )
+    }
+
+    /// #EXP-2994 (pr-checks.json FIRST): an owner's Run checks first (`first`)
+    /// or Stop running first; the server's words when it refuses.
+    public func runFirst(accountId: String, pullRequestId: String, first: Bool) async throws -> String? {
+        let result: RunFirstResult = try await trpc.mutation(
+            accountId: accountId,
+            path: "pullRequests.runFirst",
+            input: RunFirstInput(pullRequestId: pullRequestId, first: first)
+        )
+        return result.refused
     }
 
     /// The PR's changed files, with this account's viewed marks.

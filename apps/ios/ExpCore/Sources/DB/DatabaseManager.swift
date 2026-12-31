@@ -3829,6 +3829,27 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v136 (#EXP-2994, pr-checks.json FIRST): `pull_requests.checks_first_at`
+        // + `checks_first_by` (its checks go first, who chose it); the
+        // pull_requests cursor resets only when a column was added, so synced
+        // rows re-arrive carrying them.
+        migrator.registerMigration("v136_pull_request_checks_first") { db in
+            guard try db.tableExists("pull_requests") else { return }
+            let existing = Set(try db.columns(in: "pull_requests").map(\.name))
+            let missing = ["checks_first_at", "checks_first_by"].filter { !existing.contains($0) }
+            guard !missing.isEmpty else { return }
+            try db.alter(table: "pull_requests") { t in
+                for column in missing { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'pull_requests'
+                    """)
+            }
+        }
+
         return migrator
     }
 

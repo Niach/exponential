@@ -7,6 +7,8 @@
     "noJobMatches": "No job matches",
     "rerunFailed": "Re-run failed",
     "cancel": "Cancel",
+    "runFirst": "Run checks first",
+    "stopFirst": "Stop running first",
     "rerunAll": "Re-run all jobs",
     "openExternal": "Open on GitHub",
     "breadcrumbRoot": "CI",
@@ -659,7 +661,9 @@
           "openExternal"
         ]
       }
-    }
+    },
+    {"name": "pending, an owner: its pull request may go first", "state": "pending", "error": null, "provider": "exponential", "externalAccess": null, "externalUrl": null, "first": false, "expected": {"primary": "cancel", "menu": ["runFirst", "rerunAll"]}},
+    {"name": "pending, goes first: an owner may stop that", "state": "pending", "error": null, "provider": "exponential", "externalAccess": null, "externalUrl": null, "first": true, "expected": {"primary": "cancel", "menu": ["stopFirst", "rerunAll"]}}
   ],
   "specimen": {
     "$comment": "The page every platform renders for its shot (no server): run #12 of `ci` on mint, one job failed, `test (linux)` selected.",
@@ -1290,7 +1294,8 @@
           "dot": null
         }
       ]
-    }
+    },
+    {"name": "queued, its pull request goes first: who chose it", "run": {"id": "r12", "number": 12, "name": "ci", "state": "pending", "error": null, "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a", "startedAt": null, "completedAt": null, "ref": "exp/APP-33", "provider": "exponential", "externalUrl": null, "externalAccess": null, "title": "Mirror prunes deleted branches", "createdAt": "2026-11-13T09:59:50.000Z"}, "jobs": [{"id": "j1", "check": "build", "position": 0, "status": "queued", "conclusion": null, "reason": null, "runnerLabel": null, "startedAt": "2026-11-13T10:00:00.000Z", "completedAt": "2026-11-13T10:04:10.000Z", "steps": [], "key": "build", "needs": []}, {"id": "j2", "check": "test (linux)", "position": 1, "status": "queued", "conclusion": null, "reason": null, "runnerLabel": null, "startedAt": "2026-11-13T10:04:15.000Z", "completedAt": "2026-11-13T10:12:40.000Z", "steps": [{"name": "Checkout", "status": "completed", "conclusion": "success", "startedAt": 1794564255000, "completedAt": 1794564259000}, {"name": "Install", "status": "completed", "conclusion": "success", "startedAt": 1794564259000, "completedAt": 1794564301000}, {"name": "Unit tests", "status": "completed", "conclusion": "failure", "startedAt": 1794564301000, "completedAt": 1794564760000}, {"name": "Upload report", "status": "completed", "conclusion": "skipped", "startedAt": null, "completedAt": null}], "key": "test", "needs": ["build"]}, {"id": "j3", "check": "deploy", "position": 2, "status": "queued", "conclusion": null, "reason": "needs", "runnerLabel": null, "startedAt": null, "completedAt": "2026-11-13T10:12:40.000Z", "steps": [], "key": "deploy", "needs": ["test"]}], "pullRequest": null, "author": null, "now": "2026-11-13T10:14:00.000Z", "first": {"by": "Mara Lind"}, "expected": [{"id": "status", "label": "Queued", "icon": null, "dot": "$color.mutedForeground"}, {"id": "first", "label": "First · Mara Lind", "icon": "arrow-up", "dot": null}, {"id": "ref", "label": "exp/APP-33", "icon": "git-branch", "dot": null}, {"id": "sha", "label": "8f3c2a9", "icon": "hash", "dot": null}]}
   ],
   "diagnostics": {
     "$comment": "#EXP-2997 (round 3 of #EXP-2972, item 3): which line of a failed step's log IS the diagnostic. `failureSummary` replays them. The lines = the log's content lines as LogView numbers them, timestamps and ANSI removed; the scope = the step of the FIRST `##[error]` line, up to and including it. Per line, top down: `fileHead` (bun's `path:`) names the file of what follows; a `markers` hit names the failed test (`file` / `test` = regex groups) for the next `markerReach` lines; the first `messages` hit is the diagnostic: `needsMarker` = only under such a marker (a passing test may log errors), `nextLine` = the message is the next line that is not blank, `location` = only when `location` names its file within `locationReach` lines (so never `could not compile`), `closed` = only when a `closing` line names the failed test within `closingReach` lines. No hit = the first error line, as before: never a guessed cause. `exitCode` reads the code off an error line. Patterns: the syntax JavaScript and Rust's regex crate share.",

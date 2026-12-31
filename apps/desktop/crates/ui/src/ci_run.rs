@@ -212,6 +212,10 @@ pub(crate) struct PageInput<'a> {
     pub pull_request: Option<(i64, &'a str)>,
     /// The author's name, when known.
     pub author: Option<&'a str>,
+    /// #EXP-2994: its pull request goes first (`by` = who chose it); an owner
+    /// `may_first` change that.
+    pub first: Option<&'a domain::pr_checks::ChecksFirst>,
+    pub may_first: bool,
     /// Phones: drilled into the selected job (the tree is its Card alone).
     pub job_open: bool,
     /// #EXP-2439: the jobs filter field's text (empty = every job).
@@ -377,7 +381,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         .map(|context| json!({"id": format!("{}.kind", id("chips")), "component": "Badge", "props": {"text": context.badge, "variant": "outline"}}));
     let chips: Vec<Value> = kind
         .into_iter()
-        .chain(model::ci_run_chips(run, input.jobs, input.runner_label, input.pull_request, input.author, input.now_ms).iter().map(|chip| {
+        .chain(model::ci_run_chips(run, input.jobs, input.runner_label, input.pull_request, input.author, input.first, input.now_ms).iter().map(|chip| {
             let mut props = json!({"label": chip.label});
             if let Some(icon) = chip.icon {
                 props["icon"] = json!(icon);
@@ -389,7 +393,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         }))
         .collect();
     let chips = json!({"id": id("chips"), "component": "Stack", "props": {"direction": "horizontal", "gap": "xs", "align": "center", "wrap": true}, "children": chips});
-    let actions = model::ci_run_actions(run);
+    let actions = model::ci_run_actions(run, input.may_first.then_some(input.first.is_some()));
     let busy = input.busy.is_some();
     let button = |key: &str, label: &str, event: &str, busy_key: Option<&str>, extra: Value| -> Value {
         let mut props = json!({"label": label, "size": "sm"});
@@ -415,7 +419,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         let items: Vec<Value> = actions
             .menu
             .iter()
-            .map(|item| json!({"label": if *item == "rerunAll" { model::copy("rerunAll") } else { model::copy("openExternal") }, "value": item}))
+            .map(|item| json!({"label": model::copy(item), "value": item}))
             .collect();
         buttons.push(json!({
             "id": id("more"),
@@ -696,6 +700,7 @@ impl CiRunView {
                 let collections = store.collections().clone();
                 subscriptions.push(cx.observe(&collections.ci_runs, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.ci_jobs, |_, _, cx| cx.notify()));
+                subscriptions.push(cx.observe(&collections.pull_requests, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.devices, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.merge_trains, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
@@ -762,6 +767,12 @@ impl CiRunView {
             EVENT_CANCEL if self.busy.is_none() => self.cancel(cx),
             EVENT_MENU => match event.payload.as_ref().and_then(|payload| payload["value"].as_str()) {
                 Some("rerunAll") if self.busy.is_none() => self.rerun(false, cx),
+                // #EXP-2994: its pull request goes first, or stops that.
+                Some(value @ ("runFirst" | "stopFirst")) => {
+                    if let Some(id) = self.live_run(cx).and_then(|run| run.pull_request_id) {
+                        crate::pr_merge::run_train_op(id, crate::pr_merge::TrainOp::First(value == "runFirst"), cx);
+                    }
+                }
                 Some("openExternal") => {
                     if let Some(url) = self.live_run(cx).and_then(|run| run.external_url).filter(|url| !url.is_empty()) {
                         cx.open_url(&url);
@@ -941,6 +952,8 @@ impl CiRunView {
                     repository: specimen["repository"].as_str(),
                     pull_request: specimen["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
                     author: specimen["author"].as_str(),
+                    first: None,
+                    may_first: false,
                     job_open: false,
                     filter: &self.filter,
                     anchor: self.anchor_of(selected.as_deref()),
@@ -964,6 +977,16 @@ impl CiRunView {
                     .pull_request_id
                     .as_deref()
                     .and_then(|id| collections.pull_requests.read(cx).get(id).and_then(|pr| Some((pr.number?, pr.base.clone().unwrap_or_default()))));
+                // #EXP-2994: only our own runners' order can be changed.
+                let live = run
+                    .pull_request_id
+                    .as_deref()
+                    .filter(|_| run.provider.as_deref() != Some("github"))
+                    .and_then(|id| collections.pull_requests.read(cx).get(id))
+                    .filter(|pr| pr.is_open() || pr.is_draft());
+                let first = live.and_then(|pr| crate::pr_checks::checks_first_of(pr, cx));
+                let may_first = live.and_then(|pr| pr.team_id.as_deref()).is_some_and(|team_id| crate::settings::is_owner(cx, team_id))
+                    && (first.is_some() || run.state == "pending");
                 let author: Option<String> = run
                     .created_by_user_id
                     .as_deref()
@@ -987,6 +1010,8 @@ impl CiRunView {
                     repository: repository.as_deref(),
                     pull_request: pull_request.as_ref().map(|(number, base)| (*number, base.as_str())),
                     author: author.as_deref(),
+                    first: first.as_ref(),
+                    may_first,
                     job_open: false,
                     filter: &self.filter,
                     anchor: self.anchor_of(selected.as_deref()),
@@ -1505,6 +1530,8 @@ mod tests {
             repository: model_json["repository"].as_str(),
             pull_request: model_json["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
             author: model_json["author"].as_str(),
+            first: serde_json::from_value::<Option<domain::pr_checks::ChecksFirst>>(model_json["first"].clone()).unwrap().as_ref(),
+            may_first: model_json["mayFirst"] == true,
             job_open: case["jobOpen"].as_bool() == Some(true),
             filter: case["filter"].as_str().unwrap_or_default(),
             anchor: case["anchor"].as_str(),

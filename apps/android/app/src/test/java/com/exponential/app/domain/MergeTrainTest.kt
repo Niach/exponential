@@ -64,6 +64,8 @@ class MergeTrainTest {
                 "mergeNow" to MergeTrain.Copy.Menu.MERGE_NOW,
                 "hold" to MergeTrain.Copy.Menu.HOLD,
                 "resume" to MergeTrain.Copy.Menu.RESUME,
+                "runFirst" to MergeTrain.Copy.Menu.RUN_FIRST,
+                "stopFirst" to MergeTrain.Copy.Menu.STOP_FIRST,
             ),
         )
         assertEquals(
@@ -83,6 +85,7 @@ class MergeTrainTest {
                 "mergeNow" to MergeTrain.TestIds.MERGE_NOW,
                 "hold" to MergeTrain.TestIds.HOLD,
                 "resume" to MergeTrain.TestIds.RESUME,
+                "runFirst" to MergeTrain.TestIds.RUN_FIRST,
                 "settingsRow" to MergeTrain.TestIds.SETTINGS_ROW,
             ),
         )
@@ -165,6 +168,8 @@ class MergeTrainTest {
                 owner = input.getValue("owner").jsonPrimitive.boolean,
                 checks = input.getValue("checks").jsonPrimitive.int,
                 mergeState = input.str("mergeState"),
+                first = input["first"]?.jsonPrimitive?.boolean ?: false,
+                waiting = input["waiting"]?.jsonPrimitive?.boolean ?: false,
             )
             assertEquals(
                 case.str("name"),

@@ -418,6 +418,8 @@ pub const PULL_REQUESTS: &[&str] = &[
     "merge_now",
     "merge_position",
     "merge_train_id",
+    "checks_first_at",
+    "checks_first_by",
     "created_at",
     "updated_at",
 ];

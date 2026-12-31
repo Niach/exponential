@@ -16,6 +16,7 @@ import com.exponential.app.data.db.perAccountQuery
 import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
+import com.exponential.app.domain.PrChecks
 import com.exponential.app.domain.NavBadges
 import java.time.Instant
 import java.time.ZoneOffset
@@ -222,6 +223,7 @@ internal fun PullRequestEntity.toPagePr(): CiPage.Pr = CiPage.Pr(
     mergeAttempts = mergeAttempts ?: 0,
     mergePosition = mergePosition,
     mergeTrainId = mergeTrainId,
+    first = checksFirstAt?.let { PrChecks.First(checksFirstBy) },
 )
 
 private val lenient = Json { ignoreUnknownKeys = true }

@@ -1,7 +1,7 @@
 import fixture from "../fixtures-runtime/ci-run.json" with { type: "json" }
 import runnerFixture from "../fixtures-runtime/runner-settings.json" with { type: "json" }
 import pageFixture from "../fixtures-runtime/ci-page.json" with { type: "json" }
-import { checkDuration, checkGlyph, formatCheckDuration, isFailingCheck, type CheckGlyph, type CheckTone } from "./pr-checks"
+import { checkDuration, checkGlyph, checksFirstText, formatCheckDuration, isFailingCheck, type CheckGlyph, type CheckTone } from "./pr-checks"
 
 // #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, fixtures/runner-settings.json):
 // the pure half of the CI run page and of a device's CI runner section. The
@@ -208,7 +208,7 @@ export interface CiRunActions {
   primary: `rerunFailed` | `rerunAll` | `cancel` | null
   /** The ⋯ menu, in order: Re-run all jobs (when it is not the primary),
    *  Open on GitHub. Empty = no menu. */
-  menu: Array<`rerunAll` | `openExternal`>
+  menu: Array<`runFirst` | `stopFirst` | `rerunAll` | `openExternal`>
 }
 
 /** Which actions the run offers (#EXP-2172, the approved redesign; a
@@ -220,18 +220,22 @@ export function ciRunActions(run: {
   provider?: string | null
   externalAccess?: string | null
   externalUrl?: string | null
+  /** #EXP-2994 (pr-checks.json FIRST): whether its pull request goes first,
+   *  for a team owner; null = nobody may change that here. */
+  first?: boolean | null
 }): CiRunActions {
   const github = run.provider === `github`
   const writable = !github || run.externalAccess === `write`
   const primary = !writable ? null : run.state === `pending` ? `cancel` : run.state === `failure` ? `rerunFailed` : `rerunAll`
   const menu: CiRunActions[`menu`] = []
+  if (!github && run.first != null) menu.push(run.first ? `stopFirst` : `runFirst`)
   if (writable && primary !== `rerunAll`) menu.push(`rerunAll`)
   if (github && run.externalUrl) menu.push(`openExternal`)
   return { primary, menu }
 }
 
 export interface CiRunChip {
-  id: `status` | `ref` | `sha` | `pr` | `author` | `duration` | `runner`
+  id: `status` | `first` | `ref` | `sha` | `pr` | `author` | `duration` | `runner`
   label: string
   icon: string | null
   /** The status chip's dot (a colour token), else null. */
@@ -252,6 +256,8 @@ export function ciRunChips(input: {
   jobs: ReadonlyArray<CiJobLike & { runnerLabel: string | null }>
   pullRequest: { number: number; base: string } | null
   author: string | null
+  /** #EXP-2994: its pull request goes first; `by` = who chose it. */
+  first?: { by: string | null } | null
   now: Date | string
 }): CiRunChip[] {
   const { status, tone } = ciRunStatus(input.run.state, input.jobs, input.run.conclusion)
@@ -259,6 +265,7 @@ export function ciRunChips(input: {
   const end = msOf(input.run.completedAt) ?? (typeof input.now === `string` ? Date.parse(input.now) : input.now.getTime())
   const runners = [...new Set(input.jobs.flatMap((job) => (job.runnerLabel ? [job.runnerLabel] : [])))]
   const chips: CiRunChip[] = [{ id: `status`, label: CI_RUN_COPY.status[status], icon: null, dot: DOT[tone] }]
+  if (input.first) chips.push({ id: `first`, label: checksFirstText(input.first.by), icon: `arrow-up`, dot: null })
   if (input.run.ref) {
     chips.push({ id: `ref`, label: input.pullRequest ? `${input.run.ref} → ${input.pullRequest.base}` : input.run.ref, icon: `git-branch`, dot: null })
   }

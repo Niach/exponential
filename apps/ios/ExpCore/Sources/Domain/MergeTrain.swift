@@ -127,6 +127,8 @@ public enum MergeTrain {
             public static let mergeNow = "Merge now"
             public static let hold = "Hold auto-merge"
             public static let resume = "Resume auto-merge"
+            public static let runFirst = "Run checks first"
+            public static let stopFirst = "Stop running first"
         }
 
         public enum NeedsYou {
@@ -166,6 +168,7 @@ public enum MergeTrain {
         public static let mergeNow = "pr-merge-now"
         public static let hold = "pr-merge-hold"
         public static let resume = "pr-merge-resume"
+        public static let runFirst = "pr-run-first"
         public static let stuckRow = "needs-you-merge-stuck"
         public static let settingsRow = "settings-merge-mode"
     }
@@ -381,6 +384,8 @@ public enum MergeTrain {
 
     public enum MenuEntry: String, Sendable, Equatable {
         case checks
+        case runFirst = "run-first"
+        case stopFirst = "stop-first"
         case mergeNow = "merge-now"
         case hold
         case resume
@@ -388,12 +393,15 @@ public enum MergeTrain {
     }
 
     /// The header `…` (the chat menu): checks
-    /// (any viewer, rows), Merge now (owners; a live PR not draft, merged or
+    /// (any viewer, rows), Run checks first | Stop running first (#EXP-2994,
+    /// owners: `first` = it goes first, `waiting` = a run of our own CI is
+    /// still pending), Merge now (owners; a live PR not draft, merged or
     /// conflict), Hold | Resume auto-merge (members; a live PR not draft or
     /// merged), Close PR (members, live PR). `state` = contract prState of
     /// the PR, nil = none.
     public static func mergeMenuEntries(
-        state: String?, member: Bool, owner: Bool, checks: Int, mergeState: String?
+        state: String?, member: Bool, owner: Bool, checks: Int, mergeState: String?,
+        first: Bool = false, waiting: Bool = false
     ) -> [MenuEntry] {
         guard let state else { return [] }
         var entries: [MenuEntry] = checks > 0 ? [.checks] : []
@@ -402,6 +410,7 @@ public enum MergeTrain {
         let ms = mergeState ?? DomainContract.prMergeStateChecks
         let draft = ms == DomainContract.prMergeStateDraft
         let merged = ms == DomainContract.prMergeStateMerged
+        if owner && (first || waiting) { entries.append(first ? .stopFirst : .runFirst) }
         if owner && !draft && !merged && ms != DomainContract.prMergeStateConflict { entries.append(.mergeNow) }
         if !draft && !merged { entries.append(ms == DomainContract.prMergeStateHeld ? .resume : .hold) }
         entries.append(.closePr)

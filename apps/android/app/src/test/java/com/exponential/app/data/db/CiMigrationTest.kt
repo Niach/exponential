@@ -1,6 +1,7 @@
 package com.exponential.app.data.db
 
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.exponential.app.data.ci.toPagePr
 import com.exponential.app.data.ci.toPageRun
 import com.exponential.app.data.ci.toPageTrain
 import com.exponential.app.data.ci.toPageTrainEvent
@@ -184,6 +185,20 @@ class CiMigrationTest {
         val run = json.decodeFromString(CiRunEntity.serializer(), """{"id": "r7", "state": "failure", "conclusion": "cancelled"}""")
         assertEquals("cancelled", run.conclusion)
         assertEquals("cancelled", run.toPageRun().conclusion)
+    }
+
+    @Test
+    fun `v156 refetches only pull_requests, and who goes first reaches the runs list`() {
+        val statements = mutableListOf<String>()
+        RefetchPullRequests().onPostMigrate(recording(statements))
+        assertEquals(1, statements.size)
+        assertTrue(statements.single().endsWith("WHERE `shape` = 'pull_requests'"))
+        val pr = json.decodeFromString(
+            PullRequestEntity.serializer(),
+            """{"id": "p1", "checks_first_at": "2026-12-31 08:00:00+00", "checks_first_by": "u1"}""",
+        )
+        assertEquals("u1", pr.toPagePr().first?.by)
+        assertEquals(null, pr.copy(checksFirstAt = null).toPagePr().first)
     }
 
     @Test

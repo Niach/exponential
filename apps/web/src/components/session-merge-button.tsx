@@ -16,7 +16,7 @@ import {
 import { closePrBody } from "@/components/close-pr-dialog"
 import { StackMergeConfirmDialog } from "@/components/stack-merge-choice-dialog"
 import { usePullRequestStackConfirm } from "@/hooks/use-stack-merge-choice"
-import { usePullRequestChecks } from "@/hooks/use-pull-request-checks"
+import { usePullRequestChecks, usePullRequestFirst } from "@/hooks/use-pull-request-checks"
 import { usePrHeld } from "@/hooks/use-pr-held"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { pullRequestCollection, pullRequestIssueCollection } from "@/lib/collections"
@@ -222,6 +222,7 @@ export function PullRequestStatusPill({
   const approval = open && member && state === `checks` && pr.mergeWait === `approval`
   const approve = usePullRequestApproval(approval ? pr : null, onLook)
   const checks = usePullRequestChecks(pr.id)
+  const checksFirst = usePullRequestFirst(pr)
   const batchSize = useTrainSize(state === `testing` ? (pr.mergeTrainId ?? null) : null)
   const held = usePrHeld(pr, open ? state : `closed`)
   const computed = statusPill({
@@ -261,7 +262,7 @@ export function PullRequestStatusPill({
   )
 
   if (view.tap === `checks`) {
-    const entry = prChecksMenuEntry(checks, new Date())
+    const entry = prChecksMenuEntry(checks, new Date(), undefined, checksFirst.first)
     return (
       <span className="contents" onClick={(event) => event.stopPropagation()}>
         <Menu

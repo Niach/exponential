@@ -674,6 +674,9 @@ pub(crate) enum TrainOp {
     /// `pullRequests.hold({hold})`: Hold auto-merge (`true`), Resume
     /// auto-merge / Needs you Retry (`false`).
     Hold(bool),
+    /// #EXP-2994 `pullRequests.runFirst({first})` (owners): Run checks first,
+    /// Stop running first.
+    First(bool),
 }
 
 impl TrainOp {
@@ -682,6 +685,7 @@ impl TrainOp {
         match self {
             TrainOp::MergeNow => ("merge", "the PR"),
             TrainOp::Hold(_) => ("update", "auto-merge"),
+            TrainOp::First(_) => ("update", "the order of the checks"),
         }
     }
 }
@@ -700,11 +704,17 @@ pub(crate) fn run_train_op(pull_request_id: String, op: TrainOp, cx: &mut App) {
             .background_executor()
             .spawn(async move {
                 match op {
-                    TrainOp::MergeNow => api::sessions::pr_merge_now(&trpc, &id).map(|_| ()),
-                    TrainOp::Hold(hold) => api::sessions::pr_hold(&trpc, &id, hold).map(|_| ()),
+                    TrainOp::MergeNow => api::sessions::pr_merge_now(&trpc, &id).map(|_| None),
+                    TrainOp::Hold(hold) => api::sessions::pr_hold(&trpc, &id, hold).map(|_| None),
+                    TrainOp::First(first) => api::sessions::pr_run_first(&trpc, &id, first),
                 }
             })
             .await;
+        // The server said why not: no Retry, it would say so again.
+        if let Ok(Some(refused)) = &result {
+            let refused = refused.clone();
+            let _ = cx.update(|cx| crate::action_error::failed_action(verb, thing, Some(refused), cx));
+        }
         if let Err(err) = result {
             log::warn!("[ui] merge train {op:?} on {pull_request_id} failed: {err}");
             let _ = cx.update(|cx| {

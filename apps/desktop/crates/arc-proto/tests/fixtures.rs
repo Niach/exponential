@@ -248,6 +248,7 @@ fn handshake() -> Handshake {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                whole_asks: false,
             }
             .encode(),
             &mut buf,
@@ -262,6 +263,7 @@ fn handshake() -> Handshake {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                whole_asks: false,
             }
             .encode(),
             &mut buf,
@@ -299,6 +301,7 @@ fn handshake() -> Handshake {
         cert: None,
         waits_for: WaitsFor::Turn(7),
         sealed_screens: false,
+        whole_asks: false,
     }
     .encode();
     let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
@@ -310,6 +313,7 @@ fn handshake() -> Handshake {
         cert: None,
         waits_for: WaitsFor::Nothing,
         sealed_screens: false,
+        whole_asks: false,
     }
     .encode();
     // One more key than a decoder knows: `5: "a"`.
@@ -335,6 +339,7 @@ fn handshake() -> Handshake {
             cert: None,
             waits_for: WaitsFor::Unsaid,
             sealed_screens: true,
+            whole_asks: false,
         }
         .encode())
     };
@@ -360,9 +365,9 @@ fn handshake() -> Handshake {
             "ephemeral_sk": h(ep_e),
         },
         "msg1": h(&msg1),
-        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
+        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, whole_asks: false }.encode()),
         "msg2": h(&msg2),
-        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, whole_asks: false }.encode()),
         "msg3": h(&msg3),
         "msg3_variants": {
             "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 5) is ignored. k1 and k2 stay the same.",
@@ -639,6 +644,23 @@ fn cbor() -> Value {
                 text: "Ship it?".into(),
                 options: vec!["Yes".into(), "Not now".into()],
             }),
+        ),
+        sealed(
+            "ask_done",
+            json!({"t": "ask.done", "ask": "a-7"}),
+            Sealed::Event(Event::AskDone { ask: "a-7".into() }),
+        ),
+        sealed(
+            "asks_open",
+            json!({"t": "asks.open", "asks": ["a-7", "a-8"]}),
+            Sealed::Event(Event::AsksOpen {
+                asks: vec!["a-7".into(), "a-8".into()],
+            }),
+        ),
+        sealed(
+            "asks_open_none",
+            json!({"t": "asks.open", "asks": []}),
+            Sealed::Event(Event::AsksOpen { asks: vec![] }),
         ),
         sealed(
             "notify",
@@ -1369,10 +1391,11 @@ fn cbor() -> Value {
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
         assert_eq!(HandshakePayload::decode(&b).unwrap(), p);
-        with_key_3(
-            json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "sealed_screens": p.sealed_screens, "payload": h(b) }),
-            p.waits_for,
-        )
+        let mut vector = json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "sealed_screens": p.sealed_screens, "payload": h(b) });
+        if p.whole_asks {
+            vector["whole_asks"] = json!(true);
+        }
+        with_key_3(vector, p.waits_for)
     };
     let payloads = vec![
         payload(
@@ -1382,6 +1405,7 @@ fn cbor() -> Value {
                 cert: None,
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                whole_asks: false,
             },
         ),
         payload(
@@ -1391,6 +1415,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: false,
+                whole_asks: false,
             },
         ),
         payload(
@@ -1400,6 +1425,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Turn(300),
                 sealed_screens: false,
+                whole_asks: false,
             },
         ),
         payload(
@@ -1409,6 +1435,17 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Unsaid,
                 sealed_screens: true,
+                whole_asks: false,
+            },
+        ),
+        payload(
+            "whole_asks",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                whole_asks: true,
             },
         ),
         payload(
@@ -1418,6 +1455,7 @@ fn cbor() -> Value {
                 cert: Some(b"cert".to_vec()),
                 waits_for: WaitsFor::Nothing,
                 sealed_screens: false,
+                whole_asks: false,
             },
         ),
     ];

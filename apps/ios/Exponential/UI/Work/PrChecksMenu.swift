@@ -44,14 +44,21 @@ struct PrChecksMenuEntryLabel: View {
     }
 }
 
-/// The submenu's rows, in `checksList` order.
+/// The submenu's rows, in `checksList` order, led by who put them first
+/// (`first`, #EXP-2994).
 struct PrChecksMenuRows: View {
     let rows: [PrChecks.ListRow]
+    var first: PrChecks.First?
     @Environment(\.openURL) private var openURL
     @Environment(AppDependencies.self) private var deps: AppDependencies?
 
     var body: some View {
         VStack(spacing: 0) {
+            if let first {
+                GlassMenuItemLabel(PrChecks.firstText(first.by), icon: AppIcons.uiArrowUp, enabled: false)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(PrChecks.TestIds.first)
+            }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 let url = row.url.flatMap(URL.init(string:))
                 Button {

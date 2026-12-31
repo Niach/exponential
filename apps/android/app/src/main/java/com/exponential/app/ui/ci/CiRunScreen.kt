@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.CiRunView
+import com.exponential.app.domain.PrChecks
 import com.exponential.app.ui.components.ClaimedFailedActionToast
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -55,6 +56,8 @@ fun CiRunScreen(
     val author by viewModel.author.collectAsStateWithLifecycle()
     val jobOpen by viewModel.jobOpen.collectAsStateWithLifecycle()
     val context by viewModel.context.collectAsStateWithLifecycle()
+    val first by viewModel.first.collectAsStateWithLifecycle()
+    val mayFirst by viewModel.mayFirst.collectAsStateWithLifecycle()
     // Phones drill into a job; Back returns to the run first.
     BackHandler(enabled = jobOpen) { viewModel.closeJob() }
     val uriHandler = LocalUriHandler.current
@@ -74,11 +77,14 @@ fun CiRunScreen(
         author = author,
         jobOpen = jobOpen,
         context = context,
+        first = first,
+        mayFirst = mayFirst,
         onSelectJob = viewModel::openJob,
         onOpenPullRequest = { id -> viewModel.pullRequestTarget(id)?.let(onOpenPullRequest) },
         onRerunFailed = viewModel::rerunFailed,
         onRerunAll = viewModel::rerunAll,
         onCancel = viewModel::cancel,
+        onFirst = viewModel::runFirst,
         onOpenExternal = { run?.externalUrl?.takeIf { it.isNotEmpty() }?.let { runCatching { uriHandler.openUri(it) } } },
         onBack = { if (jobOpen) viewModel.closeJob() else onBack() },
     )
@@ -106,6 +112,10 @@ fun CiRunPage(
     onOpenExternal: () -> Unit = {},
     context: CiPage.RunContext? = null,
     onOpenPullRequest: (String) -> Unit = {},
+    /** #EXP-2994: its pull request goes first; an owner [mayFirst] change that. */
+    first: PrChecks.First? = null,
+    mayFirst: Boolean = false,
+    onFirst: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // #EXP-2169 ("one look"): the pushed page's frame (the repo page's, the
@@ -133,10 +143,11 @@ fun CiRunPage(
         // #EXP-2997: the log line asked for, of one job.
         var asked by remember { mutableStateOf<Pair<String, String>?>(null) }
         val anchor = asked?.takeIf { it.first == selectedJobId }?.second
-        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context, filter, anchor) {
+        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context, filter, anchor, first, mayFirst) {
             CiRunView.ciRunTree(
                 run, jobs, selectedJobId, log, nowMs, phone = true, busy = busy,
                 repository = repository, pullRequest = pullRequest, author = author, jobOpen = jobOpen, context = context, filter = filter, anchor = anchor,
+                first = first, mayFirst = mayFirst,
             )
         }
         Column(
@@ -169,6 +180,8 @@ fun CiRunPage(
                     // #EXP-2665: a JobGraph node (wide only) picks its job.
                     CiRunView.Events.GRAPH -> (payload?.get("id") as? JsonPrimitive)?.contentOrNull?.let(onSelectJob)
                     CiRunView.Events.MENU -> when ((payload?.get("value") as? JsonPrimitive)?.contentOrNull) {
+                        "runFirst" -> onFirst(true)
+                        "stopFirst" -> onFirst(false)
                         "rerunAll" -> onRerunAll()
                         "openExternal" -> onOpenExternal()
                     }

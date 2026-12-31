@@ -17,7 +17,7 @@ use crate::ci_run::{ci_run_status_of, CiRunStatus};
 use crate::merge_train::MERGE_TRAIN;
 
 use crate::nav_badges::{CountBadgeTone, CountBadgeValue};
-use crate::pr_checks::format_check_duration;
+use crate::pr_checks::{checks_first_text, format_check_duration, ChecksFirst};
 
 runtime_fixture! { const CI_PAGE_JSON = "ci-page.json"; }
 
@@ -142,6 +142,9 @@ pub struct CiPagePr {
     pub merge_hold: Option<String>,
     #[serde(default)]
     pub merge_now: bool,
+    /// #EXP-2994: its checks go first; `by` = the user who chose it.
+    #[serde(default)]
+    pub first: Option<ChecksFirst>,
     #[serde(default)]
     pub merge_attempts: i64,
     #[serde(default)]
@@ -510,16 +513,17 @@ fn run_row_of(run: &CiPageRun, input: &CiPageInput, status: CiRunStatus) -> CiRu
         .or_else(|| pr.map(|pr| pr.title.clone()))
         .unwrap_or_else(|| run.name.clone());
     let subtitle = identifier.iter().cloned().chain([repo.clone(), kind_word, workflow.clone()]).collect::<Vec<_>>().join(" · ");
+    let status_label = crate::repo_ci::copy(&format!("status.{}", status.id())).to_string();
     let phone_subtitle = identifier
         .iter()
         .cloned()
-        .chain([repo.clone(), duration.clone().unwrap_or_else(|| copy("waitingForRunner").to_string())])
+        .chain([repo.clone(), duration.clone().unwrap_or_else(|| if live { copy("waitingForRunner").to_string() } else { status_label.clone() })])
         .collect::<Vec<_>>()
         .join(" · ");
     CiRunListRow {
         id: run.id.clone(),
         status: status.id(),
-        status_label: crate::repo_ci::copy(&format!("status.{}", status.id())).to_string(),
+        status_label,
         glyph,
         tone,
         title,
@@ -764,7 +768,7 @@ pub struct CiRunsRow {
     pub detail: String,
     /// Phones: `repo · ref` (the age follows, drawn relative).
     pub phone_detail: String,
-    /// The duration, else copy.runs.queued.
+    /// The duration, else its status label.
     pub meta: String,
 }
 
@@ -778,22 +782,32 @@ fn live_rank(status: CiRunStatus) -> u8 {
 
 /// The runs of the window (live always; finished within `recentDays`), each
 /// with its status from ONE jobs-by-run index, in list order: running,
-/// queued, then finished, newest first within each, ties by id.
+/// queued (a pull request that goes first leads, #EXP-2994), then finished,
+/// newest first within each, ties by id.
 fn runs_in_window(input: &CiPageInput) -> Vec<(&CiPageRun, CiRunStatus)> {
     let now = ms_of(Some(&input.now)).unwrap_or(0);
     let since = now - limit("recentDays") * 86_400_000;
     let jobs = JobIndex::new(&input.jobs);
-    let mut out: Vec<(&CiPageRun, CiRunStatus, i64)> = Vec::new();
+    let mut out: Vec<(&CiPageRun, CiRunStatus, i64, bool)> = Vec::new();
     for run in &input.runs {
         let status = jobs.status(run);
         let at = run_at(run);
         if live_rank(status) == 2 && at < since {
             continue;
         }
-        out.push((run, status, at));
+        out.push((run, status, at, status == CiRunStatus::Queued && first_of(run, input).is_some()));
     }
-    out.sort_by(|a, b| live_rank(a.1).cmp(&live_rank(b.1)).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.id.cmp(&b.0.id)));
-    out.into_iter().map(|(run, status, _)| (run, status)).collect()
+    out.sort_by(|a, b| live_rank(a.1).cmp(&live_rank(b.1)).then_with(|| b.3.cmp(&a.3)).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.id.cmp(&b.0.id)));
+    out.into_iter().map(|(run, status, ..)| (run, status)).collect()
+}
+
+/// #EXP-2994: how its pull request goes first (our own runs only).
+fn first_of<'a>(run: &CiPageRun, input: &'a CiPageInput) -> Option<&'a ChecksFirst> {
+    if ci_source(&run.provider) == CiSource::Github {
+        return None;
+    }
+    let id = run.pull_request_id.as_deref()?;
+    input.pull_requests.iter().find(|pr| pr.id == id)?.first.as_ref()
 }
 
 /// `ciRuns`: THE runs list (ci-page.json `runsCases`), at most
@@ -817,7 +831,15 @@ pub fn ci_runs(input: &CiPageInput, filter: &CiRunsFilter) -> Vec<CiRunsRow> {
         let row = run_row_of(run, input, status);
         let detail = [row.repo.as_str(), row.r#ref.as_str(), row.trigger.as_str(), row.workflow.as_str()].join(" · ");
         let phone_detail = [row.repo.as_str(), row.r#ref.as_str()].join(" · ");
-        let meta = row.duration.clone().unwrap_or_else(|| copy("runs.queued").to_string());
+        // #EXP-2994: a waiting run whose pull request goes first says so.
+        let first = first_of(run, input).filter(|_| status == CiRunStatus::Queued);
+        let meta = row.duration.clone().unwrap_or_else(|| match first {
+            Some(first) => {
+                let by = first.by.as_deref().and_then(|id| input.users.iter().find(|user| user.id == id));
+                checks_first_text(by.map(|user| user.name.as_str()))
+            }
+            None => row.status_label.clone(),
+        });
         rows.push(CiRunsRow { row, detail, phone_detail, meta });
         if rows.len() >= max {
             break;

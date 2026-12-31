@@ -367,6 +367,30 @@ struct MergeTrainActions {
         }
     }
 
+    /// #EXP-2994: Run checks first (`first`) or Stop running first (owners);
+    /// a refusal toasts the server's words, a failure offers Retry.
+    func runFirst(pullRequestId: String, first: Bool) {
+        let api = deps.pullRequestsApi
+        let accountId = accountId
+        let toaster = toaster
+        let title = FeedbackStates.Errors.title(verb: "update", thing: "the order of the checks")
+        Task {
+            do {
+                if let refused = try await api.runFirst(accountId: accountId, pullRequestId: pullRequestId, first: first) {
+                    toaster.error(title, description: refused)
+                }
+            } catch {
+                toaster.error(
+                    title,
+                    description: error.userFacingMessage,
+                    action: ToastAction(label: FeedbackStates.Errors.retry) {
+                        Task { @MainActor in runFirst(pullRequestId: pullRequestId, first: first) }
+                    }
+                )
+            }
+        }
+    }
+
     /// `hold` = Hold auto-merge; false = Resume auto-merge / Retry.
     func hold(pullRequestId: String, hold: Bool) {
         let api = deps.pullRequestsApi

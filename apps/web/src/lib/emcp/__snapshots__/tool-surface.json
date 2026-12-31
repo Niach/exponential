@@ -2464,6 +2464,38 @@
       }
     },
     {
+      "name": "exponential_repositories_run_first",
+      "title": null,
+      "description": "Put a PR's checks first in the CI queue: its waiting jobs start before all others, merge trains too, until they pass (running jobs go on); first: false ends it. Team owners, and only when a person says so. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "pullRequestId": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositoryId": {
+            "type": "string"
+          },
+          "prNumber": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "first": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_pr_unlink",
       "title": null,
       "description": "Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.",
@@ -3505,6 +3537,26 @@
           },
           "failedOnly": {
             "type": "boolean"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_repositories_cancel_run",
+      "title": null,
+      "description": "Stop a CI run that waits or runs, all its jobs (your own PR's, else only when a person says so). It reads cancelled, never failed; rerun brings its jobs back. Not a merge train's: hold its PR instead.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
           }
         },
         "required": [
@@ -6664,6 +6716,7 @@
         "exponential_pr_close",
         "exponential_pr_retarget",
         "exponential_pr_update",
+        "exponential_repositories_run_first",
         "exponential_pr_unlink",
         "exponential_pr_files",
         "exponential_pr_get",
@@ -6697,6 +6750,7 @@
         "exponential_repositories_runs",
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
+        "exponential_repositories_cancel_run",
         "exponential_repositories_sync",
         "exponential_repositories_rename",
         "exponential_repositories_restore",
@@ -6999,6 +7053,7 @@
         "exponential_pr_close",
         "exponential_pr_retarget",
         "exponential_pr_update",
+        "exponential_repositories_run_first",
         "exponential_pr_unlink",
         "exponential_pr_files",
         "exponential_pr_get",
@@ -7032,6 +7087,7 @@
         "exponential_repositories_runs",
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
+        "exponential_repositories_cancel_run",
         "exponential_repositories_sync",
         "exponential_repositories_rename",
         "exponential_repositories_restore",
@@ -7393,6 +7449,8 @@
         "runs": "repositories_runs",
         "run_log": "repositories_run_log",
         "rerun": "repositories_rerun",
+        "cancel_run": "repositories_cancel_run",
+        "run_first": "repositories_run_first",
         "restore": "repositories_restore",
         "sync": "repositories_sync",
         "rename": "repositories_rename"
@@ -8457,7 +8515,7 @@
     {
       "name": "exponential_repositories",
       "title": "Read repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, flakes?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name; run_first = a PR's waiting checks before all others (owners), cancel_run = stop a run: both only when a person says so, but for your own PR's run. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, flakes?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
       "annotations": {
         "title": "Read repositories",
         "readOnlyHint": true
@@ -8477,6 +8535,8 @@
               "runs",
               "run_log",
               "rerun",
+              "cancel_run",
+              "run_first",
               "restore",
               "sync",
               "rename"
@@ -8492,7 +8552,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?, maxRunning?, lightChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name; run_first = a PR's waiting checks before all others (owners), cancel_run = stop a run: both only when a person says so, but for your own PR's run. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?, maxRunning?, lightChecks?} | rerun{runId, failedOnly?} | cancel_run{runId} | run_first{pullRequestId?, issueId?, repositoryId?, prNumber?, first?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,
@@ -8510,6 +8570,8 @@
               "credentials",
               "configure_ci",
               "rerun",
+              "cancel_run",
+              "run_first",
               "restore",
               "sync",
               "rename"

@@ -234,6 +234,38 @@ class ChatViewModel @Inject constructor(
             }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** #EXP-2994 (pr-checks.json FIRST): who put the live Guide PR's checks
+     *  first (null = they go in turn). */
+    val guideFirst: StateFlow<com.exponential.app.domain.PrChecks.First?> =
+        combine(dbFlow, pullRequests.map(::liveGuidePr).distinctUntilChanged()) { db, pr -> db to pr }
+            .flatMapLatest { (db, pr) ->
+                val by = pr?.checksFirstBy
+                when {
+                    pr?.checksFirstAt == null -> flowOf(null)
+                    db == null || by == null -> flowOf(com.exponential.app.domain.PrChecks.First(null))
+                    else -> db.userDao().observeById(by).map { com.exponential.app.domain.PrChecks.First(it?.name?.takeIf(String::isNotBlank)) }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** #EXP-2994: a run of our own CI of the live Guide PR is still pending. */
+    val guideWaiting: StateFlow<Boolean> =
+        combine(dbFlow, pullRequests.map { liveGuidePr(it)?.id }.distinctUntilChanged()) { db, id -> db to id }
+            .flatMapLatest { (db, id) ->
+                if (db == null || id == null) {
+                    flowOf(false)
+                } else {
+                    db.ciRunDao().observeForPullRequest(id, null)
+                        .map { runs -> runs.any { it.state == "pending" && it.provider == "exponential" } }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private fun liveGuidePr(rows: List<PullRequestEntity>): PullRequestEntity? =
+        SessionTree.guidePullRequest(rows)?.takeIf { it.state == "open" || it.state == "draft" }
+
     /** #EXP-2512 (pr-checks.json `prHeld`): the Guide PR's wait on a runner
      *  that declined its job, off the synced CI runs + jobs (null = none). */
     val guideHeld: StateFlow<com.exponential.app.domain.PrChecks.Held?> =
@@ -1001,6 +1033,13 @@ class ChatViewModel @Inject constructor(
     /** #EXP-1710: Hold auto-merge ([hold] true) / Resume auto-merge. */
     fun holdPullRequest(pullRequestId: String, hold: Boolean) =
         run(if (hold) "hold" else "resume", "auto-merge") { pullRequestsApi.hold(it, pullRequestId, hold) }
+
+    /** #EXP-2994: an owner's Run checks first ([first] true) / Stop running
+     *  first; the server's refusal toasts too. */
+    fun runChecksFirst(pullRequestId: String, first: Boolean) = run("update", "the order of the checks") { accountId ->
+        pullRequestsApi.runFirst(accountId, pullRequestId, first)
+            ?.let { _failure.value = FailedAction("update", "the order of the checks", it) }
+    }
 
     /** #EXP-2079: the chat teams' boards, team by team in order. */
     private val teamBoards: Flow<List<BoardEntity>> =

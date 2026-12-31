@@ -233,6 +233,36 @@
     },
     {
       "fields": {
+        "ask": "a-7",
+        "t": "ask.done"
+      },
+      "link_kind": 3,
+      "name": "ask_done",
+      "plaintext": "11a261746861736b2e646f6e656361736b63612d37"
+    },
+    {
+      "fields": {
+        "asks": [
+          "a-7",
+          "a-8"
+        ],
+        "t": "asks.open"
+      },
+      "link_kind": 3,
+      "name": "asks_open",
+      "plaintext": "11a261746961736b732e6f70656e6461736b738263612d3763612d38"
+    },
+    {
+      "fields": {
+        "asks": [],
+        "t": "asks.open"
+      },
+      "link_kind": 3,
+      "name": "asks_open_none",
+      "plaintext": "11a261746961736b732e6f70656e6461736b7380"
+    },
+    {
+      "fields": {
         "priority": 2,
         "t": "notify",
         "text": "Build failed",
@@ -500,6 +530,14 @@
       "name": "sealed_screens",
       "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740401",
       "sealed_screens": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "whole_asks",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740405",
+      "sealed_screens": true,
+      "whole_asks": true
     },
     {
       "cert": "63657274",

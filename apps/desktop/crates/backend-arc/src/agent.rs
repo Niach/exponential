@@ -13,6 +13,8 @@ use eagent::accounts::AccountStore;
 use eagent::agent::CodingAgent;
 use eagent::local::{LocalRun, RunRequest};
 use eagent::mcp::{McpServerWire, McpWireTransport};
+use eagent::wire::activity::{ID_MAX, QUESTION_HEADER_MAX};
+use eagent::wire::frames::QuestionOption;
 use eagent::wire::{ActivityEvent, TurnState};
 
 use crate::accounts::{self, Choice, Moved};
@@ -48,9 +50,15 @@ pub enum AgentEvent {
         ask: String,
         text: String,
         options: Vec<String>,
+        /// What is said about each option, empty for nothing: only an ARC that
+        /// shows every question in full has a place for it.
+        about: Vec<String>,
         /// There is more to it than this, which the ARC has no place for.
         partial: bool,
     },
+    /// That question needs no answer any more: it was answered elsewhere, or
+    /// withdrawn.
+    AskDone { ask: String },
     /// The run spends another login than the chosen one: said once, with the
     /// next answer.
     Moved(Moved),
@@ -122,6 +130,12 @@ struct Turn {
     /// What the agent reported since the last prompt that kept it from
     /// answering, and its words.
     trouble: Option<(Trouble, String)>,
+    /// The forms of which a question was asked.
+    forms: Vec<String>,
+    /// A question was dismissed, and the agent hears of it in a message of its
+    /// own: that one is answered next, so a turn that ends without words
+    /// because of the dismissal isn't the answer.
+    told: bool,
     /// Counts the resets ([`Agent::reset`]): nothing from before one is
     /// emitted or run.
     epoch: u64,
@@ -141,6 +155,8 @@ struct Asked {
     keys: Vec<String>,
     /// Its free-text row takes words instead of an option.
     words: Option<String>,
+    /// The form it belongs to.
+    form: Option<String>,
 }
 
 enum Job {
@@ -261,7 +277,9 @@ impl Runner {
                     let mut t = self.current.lock().unwrap();
                     let Some(at) = t.asks.iter().position(|a| a.id == ask) else { return };
                     // Declined for good: no tap answers it any more.
-                    t.asks.remove(at).words
+                    let words = t.asks.remove(at).words;
+                    t.told |= words.is_none();
+                    words
                 };
                 let Some(live) = &self.run else { return };
                 match words {
@@ -421,7 +439,8 @@ impl Runner {
                         }
                     }
                     let signed_out = || weak.upgrade().is_some_and(|r| r.session().signed_out());
-                    if let Some((id, key)) = submits(&event) {
+                    let submit = submits(&event, &current.lock().unwrap().forms);
+                    if let Some((id, key)) = submit {
                         if let Some(run) = weak.upgrade() {
                             run.answer(id, vec![key], None);
                         }
@@ -450,24 +469,25 @@ pub(crate) fn spoken(agent: CodingAgent) -> &'static str {
     }
 }
 
-/// The end of a form whose every question was asked and answered by itself:
-/// its id and the option that hands it in. Nothing in it is new, so it goes
-/// in like in Exponential's own chat.
-fn submits(event: &ActivityEvent) -> Option<(String, String)> {
+/// The end of a form whose every question was asked and answered by itself
+/// (`forms`: those of which one was): its id and the option that hands it in.
+/// Nothing in it is new, so it goes in like in Exponential's own chat.
+fn submits(event: &ActivityEvent, forms: &[String]) -> Option<(String, String)> {
     match event {
         ActivityEvent::Question {
             id,
             options,
-            ask_id: Some(_),
+            ask_id: Some(form),
             index: None,
             ..
-        } => Some((id.clone(), options.first()?.key.clone())),
+        } if forms.contains(form) => Some((id.clone(), options.first()?.key.clone())),
         _ => None,
     }
 }
 
-/// The question as the ARC gets it, and whether something is missing there.
-/// Its free-text row is no loss: words can be said.
+/// The question as the ARC gets it, and whether something is missing there
+/// beside what is said about its options. Its free-text row is no loss: words
+/// can be said.
 fn shown(event: &ActivityEvent) -> (String, bool) {
     let ActivityEvent::Question {
         text,
@@ -475,6 +495,8 @@ fn shown(event: &ActivityEvent) -> (String, bool) {
         multi_select,
         plan_mode,
         id,
+        ask_id,
+        index,
         header,
         ..
     } = event
@@ -489,13 +511,23 @@ fn shown(event: &ActivityEvent) -> (String, bool) {
     } else {
         format!("{header}: {text}")
     };
-    let described = options
-        .iter()
-        .any(|o| o.description.as_ref().is_some_and(|d| !d.trim().is_empty() && d.trim() != o.label.trim()));
+    // Cut on the way here without a mark: a header, and a key, which is what the
+    // agent gets for an answer.
+    let cut = |s: &str, max: usize| s.len() + 3 >= max;
+    let cut = cut(header, QUESTION_HEADER_MAX) || options.iter().any(|o| cut(&o.key, ID_MAX));
     // A tool server's form: its fields are only in Exponential's card.
     let form = id.ends_with("#submit");
-    let partial = described || form || *multi_select == Some(true) || *plan_mode == Some(true);
+    // An approval's card names the kind of thing, not all it is about; the end
+    // of a form of which nothing was asked says nothing at all.
+    let bare = ask_id.is_none() || index.is_none();
+    let partial = cut || form || bare || *multi_select == Some(true) || *plan_mode == Some(true);
     (text, partial)
+}
+
+/// What `option` says beside its label.
+fn about(option: &QuestionOption) -> String {
+    let words = option.description.as_deref().unwrap_or_default().trim();
+    if words == option.label.trim() { String::new() } else { words.into() }
 }
 
 fn on_event(
@@ -551,23 +583,42 @@ fn on_event(
             }
             t.text.push_str(text.trim());
         }
-        ActivityEvent::Question { id, options, .. } => {
+        ActivityEvent::Question { id, options, ask_id, .. } => {
             let (text, partial) = shown(&event);
             let choices = || options.iter().filter(|o| !o.free_text);
             let mut t = current.lock().unwrap();
             t.asks.retain(|a| a.id != *id);
+            if let Some(form) = ask_id.as_ref().filter(|form| !t.forms.contains(form)) {
+                t.forms.push(form.clone());
+            }
             t.asks.push(Asked {
                 id: id.clone(),
                 keys: choices().map(|o| o.key.clone()).collect(),
                 words: options.iter().find(|o| o.free_text).map(|o| o.key.clone()),
+                form: ask_id.clone(),
             });
             drop(t);
             emit(AgentEvent::Ask {
                 ask: id.clone(),
                 text,
                 options: choices().map(|o| o.label.clone()).collect(),
+                about: choices().map(about).collect(),
                 partial,
             });
+        }
+        // Without an id: every question of that form.
+        ActivityEvent::QuestionResolved { id, ask_id, .. } => {
+            let over = |a: &Asked| match id {
+                Some(id) => a.id == *id,
+                None => a.form.is_some() && a.form == *ask_id,
+            };
+            let mut t = current.lock().unwrap();
+            let (done, open) = std::mem::take(&mut t.asks).into_iter().partition::<Vec<_>, _>(over);
+            t.asks = open;
+            drop(t);
+            for a in done {
+                emit(AgentEvent::AskDone { ask: a.id });
+            }
         }
         ActivityEvent::Turn {
             state: TurnState::Started,
@@ -579,7 +630,10 @@ fn on_event(
         } => {
             let reply = {
                 let mut t = current.lock().unwrap();
-                std::mem::take(&mut t.started).then(|| (t.turn, std::mem::take(&mut t.text), t.trouble.take()))
+                let ended = std::mem::take(&mut t.started);
+                let told = ended && std::mem::take(&mut t.told);
+                let waits = told && t.text.trim().is_empty() && t.trouble.is_none() && !signed_out();
+                (ended && !waits).then(|| (t.turn, std::mem::take(&mut t.text), t.trouble.take()))
             };
             if let Some((turn, text, trouble)) = reply {
                 let trouble = if signed_out() {
@@ -605,6 +659,7 @@ impl Agent for EagentAgent {
             t.turn = turn;
             t.text.clear();
             t.started = false;
+            t.told = false;
             t.trouble = None;
             t.epoch
         };
@@ -723,15 +778,23 @@ mod tests {
         let plain = question("a#0", "Drink", "Tea or coffee?", &[("Tea", ""), ("Coffee", "Coffee")]);
         assert_eq!(shown(&plain), ("Drink: Tea or coffee?".into(), false));
         let asked = outcome(vec![plain], false).remove(0);
-        let AgentEvent::Ask { options, partial, .. } = asked else { panic!("{asked:?}") };
+        let AgentEvent::Ask { options, about, partial, .. } = asked else { panic!("{asked:?}") };
         assert_eq!((options, partial), (vec!["Tea".to_string(), "Coffee".into()], false), "words can be said");
+        assert_eq!(about, ["", ""]);
         let within = question("a#0", "drink", "Which drink?", &[("Tea", "")]);
         assert_eq!(shown(&within).0, "Which drink?");
         // Codex puts the question into the header.
         let codex = question("a#0", "Which drink?", "Drink of the day", &[("Tea", "")]);
         assert_eq!(shown(&codex).0, "Which drink? Drink of the day");
 
-        assert!(shown(&question("a#0", "", "Go on?", &[("Yes", "Deletes the branch"), ("No", "")])).1);
+        let described = question("a#0", "", "Go on?", &[("Yes", " Deletes the branch "), ("No", "")]);
+        let asked = outcome(vec![described], false).remove(0);
+        let AgentEvent::Ask { options, about, partial, .. } = asked else { panic!("{asked:?}") };
+        assert_eq!((options, partial), (vec!["Yes".to_string(), "No".into()], false));
+        assert_eq!(about, ["Deletes the branch", ""]);
+        let long = "x".repeat(ID_MAX);
+        assert!(shown(&question("a#0", "", "Go on?", &[(&long, "")])).1, "its key may be cut");
+        assert!(shown(&question("a#0", &"x".repeat(QUESTION_HEADER_MAX), "Go on?", &[("Yes", "")])).1);
         assert!(shown(&question("a#submit", "", "Go on?", &[("Submit", "")])).1, "a form");
         for (field, on) in [("multiSelect", true), ("planMode", true)] {
             let mut v = serde_json::to_value(question("a#0", "", "Go on?", &[("Yes", "")])).unwrap();
@@ -740,11 +803,36 @@ mod tests {
         }
     }
 
+    /// #ARC-135: it goes away on the ARC too, by itself or with its form.
+    #[test]
+    fn a_question_that_is_over_is_told() {
+        let question = |id: &str, form: Option<&str>| {
+            serde_json::from_value::<ActivityEvent>(
+                json!({ "kind": "question", "id": id, "askId": form, "text": "Which?", "options": [{ "label": "A", "key": "a", "freeText": false }] }),
+            )
+            .unwrap()
+        };
+        let over = |id: Option<&str>, form: Option<&str>| {
+            let events = [question("f#0", Some("f")), question("f#1", Some("f")), question("g", None)];
+            let done = serde_json::from_value(json!({ "kind": "question_resolved", "id": id, "askId": form })).unwrap();
+            let told = outcome(events.into_iter().chain([done]).collect(), false).into_iter();
+            told.filter_map(|e| match e {
+                AgentEvent::AskDone { ask } => Some(ask),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(over(Some("f#1"), Some("f")), ["f#1"]);
+        assert_eq!(over(None, Some("f")), ["f#0", "f#1"]);
+        assert!(over(Some("x"), None).is_empty() && over(None, None).is_empty());
+    }
+
     /// Only the end of a form goes in by itself, never a question.
     #[test]
     fn only_an_answered_form_is_handed_in() {
         let one = question("a#0", "", "Go on?", &[("Yes", "")]);
-        assert_eq!(submits(&one), None);
+        let forms = ["a".to_string()];
+        assert_eq!(submits(&one, &forms), None);
         let end = |ask: Option<&str>| {
             let mut v = json!({ "kind": "question", "id": "a#submit", "text": "Go on?",
                 "options": [{ "label": "Submit", "key": "submit", "freeText": false }] });
@@ -753,8 +841,40 @@ mod tests {
             }
             serde_json::from_value::<ActivityEvent>(v).unwrap()
         };
-        assert_eq!(submits(&end(Some("a"))), Some(("a#submit".into(), "submit".into())));
-        assert_eq!(submits(&end(None)), None, "an approval");
+        assert_eq!(submits(&end(Some("a")), &forms), Some(("a#submit".into(), "submit".into())));
+        assert_eq!(submits(&end(Some("a")), &[]), None, "nothing of it was asked");
+        assert!(shown(&end(Some("a"))).1);
+        assert_eq!(submits(&end(None), &forms), None, "an approval");
+        assert!(shown(&end(None)).1, "an approval says too little on the ARC");
+    }
+
+    /// A dismissed question can end the turn before the agent hears why: the
+    /// ARC then waits for what it says to that, and never gets "Done.".
+    #[test]
+    fn a_turn_that_ended_by_a_dismissal_is_not_the_answer() {
+        let replies = |told: bool, first: &[&str]| {
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let sink = got.clone();
+            let emit: Emit<AgentEvent> = Arc::new(move |e| {
+                if let AgentEvent::Reply { text, .. } = e {
+                    sink.lock().unwrap().push(text);
+                }
+            });
+            let current = Mutex::new(Turn { told, ..Turn::default() });
+            for words in [first, &["Shall I?"]] {
+                let mut turn = vec![ActivityEvent::turn(TurnState::Started)];
+                turn.extend(words.iter().map(|w| narration(w)));
+                turn.push(ActivityEvent::turn(TurnState::Ended));
+                for e in turn {
+                    on_event(&emit, &current, e, "Codex", &|| false);
+                }
+            }
+            let got = got.lock().unwrap().clone();
+            got
+        };
+        assert_eq!(replies(true, &[]), ["Shall I?"]);
+        assert_eq!(replies(false, &[]), ["", "Shall I?"]);
+        assert_eq!(replies(true, &["Then not."]), ["Then not.", "Shall I?"]);
     }
 
     /// #ARC-40: a turn the agent could not answer says why, never "Done.".

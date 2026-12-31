@@ -8,6 +8,7 @@ import { pageFrameClass } from "@/components/page-frame"
 import { useCiLog, useCiRun } from "@/hooks/use-ci-run"
 import { failedAction } from "@/lib/action-error"
 import { pageTitle } from "@/lib/page-title"
+import { setChecksFirst } from "@/lib/checks-first"
 import { trpc } from "@/lib/trpc-client"
 import { ciRunHeader, type CiRunBusy } from "@/lib/ci-run-view"
 import { PushedTitle } from "@/components/team/mobile-page-header"
@@ -104,6 +105,7 @@ function CiRunRoute() {
             onRerun={() => void rerun(true)}
             onRerunAll={() => void rerun(false)}
             onCancel={() => void cancel()}
+            onFirst={(first) => model.pullRequest?.id && void setChecksFirst(model.pullRequest.id, first)}
             onOpenExternal={() => model.run.externalUrl && window.open(model.run.externalUrl, `_blank`, `noopener`)}
           />
         ) : ready ? (
