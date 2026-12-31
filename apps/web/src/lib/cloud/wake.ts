@@ -8,7 +8,7 @@
 // it actually wakes a suspended device, then kicks the scheduler (the
 // host's `resume` goes out at once, not on the next minute).
 import { TRPCError } from "@trpc/server"
-import { and, eq, ne } from "drizzle-orm"
+import { and, eq, ne, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { cloudDevices, devices } from "@/db/schema"
 import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
@@ -36,8 +36,14 @@ export type WakeOutcome = `none` | `active` | `woken`
 
 /** Wake (or mark active) the cloud device a send targets; throws the
  *  spec's refusal when the send cannot run there. `none` = not a cloud
- *  device. */
-export async function wakeCloudDeviceForSend(callerId: string, deviceId: string | null | undefined, now: Date = new Date()): Promise<WakeOutcome> {
+ *  device. `use` = work comes to its disk (a send; a sign-in is none): the
+ *  first backup counts from there. */
+export async function wakeCloudDeviceForSend(
+  callerId: string,
+  deviceId: string | null | undefined,
+  now: Date = new Date(),
+  use = true
+): Promise<WakeOutcome> {
   if (!deviceId) return `none`
   const device = await cloudDeviceOf(deviceId)
   if (!device) return `none`
@@ -64,7 +70,10 @@ export async function wakeCloudDeviceForSend(callerId: string, deviceId: string 
       throw err
     }
   }
-  await db.update(cloudDevices).set({ lastActiveAt: now }).where(eq(cloudDevices.id, device.id))
+  await db
+    .update(cloudDevices)
+    .set({ lastActiveAt: now, ...(use ? { firstUseAt: sql`coalesce(${cloudDevices.firstUseAt}, ${now})` } : {}) })
+    .where(eq(cloudDevices.id, device.id))
   if (woken) kickCloudScheduler()
   return woken ? `woken` : `active`
 }

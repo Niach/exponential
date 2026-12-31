@@ -258,6 +258,8 @@ export const cloudDevicesColumns = {
   restorePending: z.boolean(),
   lastBackupAt: z.date().nullable(),
   backupDeferred: z.boolean(),
+  firstUseAt: z.date().nullable(),
+  backupRetryAt: z.date().nullable(),
   retryAt: z.date().nullable(),
   restoreFailures: z.number().min(-2147483648).max(2147483647).int(),
   busySent: z.boolean().nullable(),

@@ -26,6 +26,7 @@ import {
   type CloudTier,
 } from "@exp/domain-contract/cloud-device"
 import { CAPACITY_ALERT_FRACTION, firstFit, fleetRam, type PlacedVm, type PlacementHost } from "./placement"
+import type { DiskKey } from "./disk-keys"
 import type { VmState } from "./protocol"
 
 export type HostView = PlacementHost & {
@@ -54,6 +55,12 @@ export type DeviceView = {
   restoreFailures: number
   lastBackupAt: Date | null
   backupDeferred: boolean
+  /** The last backup failed: no new one before this time. */
+  backupRetryAt: Date | null
+  /** The stored disk key (disk-keys.ts): only `ok` opens a disk or a backup. */
+  diskKey: DiskKey[`kind`]
+  /** When its current disk was first used (a session send). */
+  firstUseAt: Date | null
   /** Sessions on the device with a running turn, background tasks, or a
    *  start waiting for its claim. */
   busySessions: number
@@ -62,7 +69,14 @@ export type DeviceView = {
   createdAt: Date
 }
 
-export type PendingEvent = { id: string; deviceId: string; name: string; createdAt: Date }
+export type PendingEvent = {
+  id: string
+  deviceId: string
+  name: string
+  createdAt: Date
+  /** How many resets went out for it whose answers were lost. */
+  resetsLost?: number
+}
 
 export type ReconcileInput = {
   now: Date
@@ -94,8 +108,8 @@ export type DevicePatch = Partial<{
   restorePending: boolean
   restoreFailures: number
   retryAt: Date | null
-  /** null = clear the disk key (a delete, a reset onto a new disk). */
-  diskKey: null
+  /** null = the backups are no longer the device's (a reset). */
+  lastBackupAt: null
 }>
 
 export type EventRow = {
@@ -110,7 +124,7 @@ export type EventRow = {
 type SimpleCommand = `resume` | `suspend` | `backup` | `newPeriod`
 
 /** A command to send; the scheduler fills in the secrets (disk key,
- *  install token) and the image. `newKey` = a new disk under a new key. */
+ *  install token) and the image. */
 export type PlannedCommand =
   | { type: `create`; deviceId: string; hostId: string }
   /** `eventId` = the request it answers: open until the host's result. */
@@ -130,6 +144,11 @@ export type ReconcileOutput = {
   commands: PlannedCommand[]
   /** Devices whose last restore try failed without a result (an alert). */
   restoresFailed: FailedRestore[]
+  /** Devices that wait because their disk key can't be used (an alert). */
+  keyless: Array<{ deviceId: string; why: `unreadable` | `missing` }>
+  /** Devices whose host was lost before any backup, started on an empty disk
+   *  (an alert: the lost host may still have the one with their work). */
+  startedEmpty: string[]
   lostHosts: string[]
   fleet: { usedMb: number; totalMb: number; fraction: number; alert: boolean }
 }
@@ -139,6 +158,12 @@ const MIN = 60_000
 export const BACKUP_WINDOW_UTC = { fromHour: 2, toHour: 6 }
 /** A backup is due once the last one is this old (and the disk was used since). */
 export const BACKUP_EVERY_MS = 20 * 60 * MIN
+
+/** The FIRST backup of a disk does not wait for the night: it is due once the
+ *  device suspends after its first use, at the latest this long into it. */
+export const FIRST_BACKUP_AFTER_MS = 30 * MIN
+/** A failed backup is not tried again sooner. */
+export const BACKUP_RETRY_MS = 30 * MIN
 
 export function inBackupWindow(now: Date): boolean {
   const h = now.getUTCHours()
@@ -163,6 +188,8 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     deletions: [],
     commands: [],
     restoresFailed: [],
+    keyless: [],
+    startedEmpty: [],
     lostHosts: [],
     fleet: { usedMb: 0, totalMb: 0, fraction: 0, alert: false },
   }
@@ -228,17 +255,27 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         out.handled.push(...input.events.filter((e) => e.deviceId === device.id).map((e) => e.id))
         break tick
       }
+      // ── its key doesn't open ─────────────────────────────────────────
+      // The key is there, the server just can't read it: whatever it did now
+      // could cost the disk or the backups. The device stays as it is (a
+      // running one runs on: suspended, it could not come back).
+      if (device.diskKey === `unreadable`) {
+        out.keyless.push({ deviceId: device.id, why: `unreadable` })
+        break tick
+      }
       // ── the host was lost ────────────────────────────────────────────
       if (device.hostId && lost.has(device.hostId)) {
         if (device.state === `running`) system(`hostLost`, { hostId: device.hostId })
         else if (device.state === `creating` || device.state === `resetting`) system(`failed`, { hostLost: device.hostId })
         else event(`system`, `hostLost`, null, { hostId: device.hostId })
-        // Its disk is gone with the host: the next wake restores the newest
-        // backup elsewhere (a creating/resetting disk had nothing to keep).
+        // Its disk is out of reach with the host: the next wake restores the
+        // newest backup elsewhere (a creating/resetting disk had nothing to
+        // keep; a crashed one has what was backed up).
         setPatch({
           hostId: null,
           vmState: null,
-          restorePending: device.state === `running` || device.state === `suspended`,
+          restorePending:
+            device.state === `running` || device.state === `suspended` || (device.state === `failed` && device.lastBackupAt !== null),
         })
         break tick
       }
@@ -269,9 +306,11 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       // ── what only an action event can say ────────────────────────────
       const pending = firstEvent.get(device.id)
       if (pending) {
-        // It takes the disk and the backups away: a running backup ends first
-        // (the host would only wait for it).
-        if (pending.name === `reset` && device.hostId && input.backingUp.has(device.id)) break tick
+        // A reset takes the disk and the backups away: a running backup ends
+        // first (the host would only wait for it, and its result is about the
+        // old key).
+        const resets = pending.name === `reset` || (pending.name === `restart` && device.vmState === `failed` && !restoreLost)
+        if (resets && device.hostId && input.backingUp.has(device.id)) break tick
         // A person's restart or reset starts the restore count over.
         if ((pending.name === `restart` || pending.name === `reset`) && device.restoreFailures > 0) {
           setPatch({ restoreFailures: 0, retryAt: null })
@@ -282,10 +321,19 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
             // What failed is a restore: the backup is all there is, and a
             // reset would take it. Placed anew, it restores again (below).
             setPatch({ hostId: null, vmState: null })
-          } else if (device.vmState === `failed`) {
+          } else if (
+            device.vmState === `failed` ||
+            ((pending.resetsLost ?? 0) > 1 && (device.vmState === `running` || device.vmState === `suspended`))
+          ) {
             // Only a reset brings a failed VM back (the host cannot boot it
-            // again).
+            // again). Up after several of them, any one may be the one that
+            // ran, so the disk's key is unknown: once more. Nobody uses that
+            // disk (the guest's sign-in would have settled the request).
             sendReset(pending.id, device.hostId)
+            break tick
+          } else if (pending.resetsLost && device.vmState !== null) {
+            // No longer failed: that reset runs, or ran. The scheduler takes
+            // it as answered once the VM is up (`handleRanResets`).
             break tick
           }
           out.handled.push(pending.id)
@@ -300,8 +348,9 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
           sendReset(pending.id, device.hostId)
           break tick
         } else {
-          // An unplaced reset is a create on a new disk (the level rule).
-          if (pending.name === `reset`) setPatch({ diskKey: null, restorePending: false })
+          // An unplaced reset is a create on a new disk (the level rule). The
+          // key stays: a disk on the lost host and the backups still need it.
+          if (pending.name === `reset`) setPatch({ restorePending: false, lastBackupAt: null })
           out.handled.push(pending.id)
         }
       }
@@ -337,15 +386,21 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         }
         case `running`: {
           if (!d.hostId) {
+            if (d.restorePending && d.lastBackupAt && d.diskKey === `none`) {
+              out.keyless.push({ deviceId: device.id, why: `missing` })
+              break tick
+            }
             const target = place()
             if (!target) break tick
             if (d.restorePending && d.lastBackupAt) {
               setPatch({ ...fresh(target.id), lastActiveAt: now })
               send(`restoreBackup`, target.id)
             } else {
-              // Nothing to restore (no backup yet): a reset, a new disk.
+              // Nothing to restore (no backup yet): a new disk, under the same
+              // key (the lost host may still have the old one).
               event(`system`, `reset`, `resetting`, { reason: `noBackup` })
-              setPatch({ state: `resetting`, step: `booting`, restorePending: false, diskKey: null, ...fresh(target.id) })
+              if (d.restorePending) out.startedEmpty.push(device.id)
+              setPatch({ state: `resetting`, step: `booting`, restorePending: false, lastBackupAt: null, ...fresh(target.id) })
               send(`create`, target.id)
             }
             break tick
@@ -371,6 +426,10 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
             break tick
           }
           if (d.vmState === `suspended`) {
+            if (d.diskKey === `none`) {
+              out.keyless.push({ deviceId: device.id, why: `missing` })
+              break tick
+            }
             setPatch({ lastActiveAt: now })
             send(`resume`, d.hostId)
             break tick
@@ -414,7 +473,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
           break tick
       }
 
-      // ── the host's period, then the nightly backup ───────────────────
+      // ── the host's period, then the backup (the first, the nightly) ──
       const after = cur()
       if (!command && after.hostId && connected && after.vmState && after.vmState !== `failed`) {
         if (after.hostPeriodStart?.getTime() !== after.periodStart.getTime()) {
@@ -428,18 +487,29 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         // (an older copy's backup would push out the ones to restore)
         !after.restorePending &&
         !input.backingUp.has(device.id) &&
+        !(device.backupRetryAt && device.backupRetryAt > now) &&
+        // (a deferred one waits for the suspend)
+        !(device.backupDeferred && after.vmState === `running`) &&
         (after.vmState === `running` || after.vmState === `suspended`) &&
         (backupsPerHost.get(after.hostId) ?? 0) === 0
       ) {
         const deferred = device.backupDeferred && after.vmState === `suspended`
+        const first =
+          !after.lastBackupAt &&
+          after.firstUseAt !== null &&
+          (after.vmState === `suspended` || now.getTime() - after.firstUseAt.getTime() >= FIRST_BACKUP_AFTER_MS)
         const nightly =
           inBackupWindow(now) &&
-          (!after.lastBackupAt ||
-            (now.getTime() - after.lastBackupAt.getTime() >= BACKUP_EVERY_MS &&
-              (after.lastActiveAt ?? after.createdAt) > after.lastBackupAt))
-        if (deferred || nightly) {
-          backupsPerHost.set(after.hostId, 1)
-          out.commands.push({ type: `backup`, deviceId: device.id, hostId: after.hostId })
+          after.lastBackupAt !== null &&
+          now.getTime() - after.lastBackupAt.getTime() >= BACKUP_EVERY_MS &&
+          (after.lastActiveAt ?? after.createdAt) > after.lastBackupAt
+        if (deferred || first || nightly) {
+          if (after.diskKey === `none`) {
+            out.keyless.push({ deviceId: device.id, why: `missing` })
+          } else {
+            backupsPerHost.set(after.hostId, 1)
+            out.commands.push({ type: `backup`, deviceId: device.id, hostId: after.hostId })
+          }
         }
       }
     }
