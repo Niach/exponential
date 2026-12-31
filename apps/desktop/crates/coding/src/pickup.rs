@@ -5043,7 +5043,7 @@ fn row_from_record(record: &RunRecord, device_id: &str) -> WorkItem {
         account: record.account(),
         model: some(&record.model),
         effort: some(&record.effort),
-        repository_id: record.repository_id.clone(),
+        repository_id: record.followed_repository().map(str::to_string).or_else(|| record.repository_id.clone()),
         branch: record.branch.clone(),
         status: Some(SESSION_STATUS_IDLE.to_string()),
         title: record.title.clone(),

@@ -739,6 +739,11 @@ fn save_unrestored(worktree: &Path, branch: &str, snapshot: &str) -> Result<(), 
     if !here.trim().is_empty() || !holds_more_than_head(worktree, snapshot) {
         return Ok(());
     }
+    save_for_session(worktree, branch, snapshot)
+}
+
+fn save_for_session(worktree: &Path, branch: &str, snapshot: &str) -> Result<(), String> {
+    let prefix = format!("{SAVED_REF_PREFIX}{branch}/");
     let saved = format!("{prefix}{}-{}", crate::run_registry::now_secs(), &snapshot[..8.min(snapshot.len())]);
     git(worktree, &["update-ref", &saved, snapshot], "git update-ref (saved work)")?;
     log::info!("auto-push: {branch}: the last device's snapshot is kept as {saved}");
@@ -1337,6 +1342,118 @@ pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&Tok
         }
     }
     cleared(restored)
+}
+
+/// Saved work on its way from one `origin` to another ([`set_aside`]).
+const ASIDE_REF_PREFIX: &str = "refs/exp-wip-aside/";
+
+/// #EXP-2863: a branch's saved work while its worktree changes `origin`.
+#[derive(Debug)]
+pub struct Aside {
+    pub branch: String,
+    /// The snapshot the changes standing in the worktree grew from: nothing
+    /// is lost when that one is not put back.
+    grown_from: Option<String>,
+}
+
+fn aside_ref(branch: &str) -> String {
+    format!("{ASIDE_REF_PREFIX}{branch}")
+}
+
+/// Whether a change of `origin` that was cut short left work of `branch` aside.
+pub(crate) fn is_aside(clone: &Path, branch: &str) -> bool {
+    rev(clone, &aside_ref(branch)).is_some()
+}
+
+/// `refs/exp-wip/<branch>` says what `origin` holds, and work parked there may
+/// exist nowhere else on this device. Before a worktree's `origin` changes it
+/// goes to a name no pass drops or replaces, until [`carry_wip`] or
+/// [`restore_aside`] put it back. One a cut short change left is taken first.
+pub(crate) fn set_aside(clone: &Path, worktree: &Path, branch: &str) -> Result<Aside, String> {
+    let (wip, aside) = (wip_ref(branch), aside_ref(branch));
+    let known = rev(clone, &wip);
+    let standing = current_branch(worktree).as_deref() == Some(branch) && has_changes(worktree);
+    let grown_from = if standing { unrestored(worktree, branch).or_else(|| known.clone()) } else { None };
+    if let Some(known) = &known {
+        // What a cut short change left, and newer work since: both stay.
+        if let Some(left) = rev(clone, &aside).filter(|left| left != known) {
+            save_for_session(clone, branch, &left)?;
+        }
+        git(clone, &["update-ref", &aside, known], "git update-ref (saved work aside)")?;
+        git(clone, &["update-ref", "-d", &wip, known], "git update-ref -d (wip)")?;
+    }
+    Ok(Aside { branch: branch.to_string(), grown_from })
+}
+
+/// What a change of `origin` that was cut short left of `branch`, for a
+/// worktree that goes on without one.
+pub fn left_aside(clone: &Path, branch: &str) -> Option<Aside> {
+    is_aside(clone, branch).then(|| Aside { branch: branch.to_string(), grown_from: None })
+}
+
+/// `origin` stays what it was: the ref is what [`set_aside`] found.
+pub(crate) fn put_aside_back(clone: &Path, aside: &Aside) -> Result<(), String> {
+    let (wip, name) = (wip_ref(&aside.branch), aside_ref(&aside.branch));
+    let Some(commit) = rev(clone, &name) else { return Ok(()) };
+    if rev(clone, &wip).is_none() {
+        git(clone, &["update-ref", &wip, &commit], "git update-ref (wip)")?;
+    }
+    git(clone, &["update-ref", "-d", &name, &commit], "git update-ref -d (saved work aside)").map(|_| ())
+}
+
+/// The work [`set_aside`] took, back in `worktree`; what cannot be put back is
+/// kept and the session told ([`save_unrestored`]).
+pub(crate) fn restore_aside(worktree: &Path, aside: &Aside) -> Result<WipRestore, String> {
+    let (branch, name) = (aside.branch.as_str(), aside_ref(&aside.branch));
+    let Some(snapshot) = rev(worktree, &name) else { return Ok(WipRestore::None) };
+    let _lock = guard::lock(worktree, guard::LONG_WAIT)?;
+    let restored = if current_branch(worktree).as_deref() == Some(branch) {
+        put_back(worktree, branch, &snapshot)
+    } else {
+        WipRestore::Skipped("not on the branch".into())
+    };
+    let back = matches!(restored, WipRestore::Restored { .. } | WipRestore::FastForwarded);
+    if !back && aside.grown_from.as_ref() != Some(&snapshot) {
+        save_unrestored(worktree, branch, &snapshot)?;
+    }
+    git(worktree, &["update-ref", "-d", &name, &snapshot], "git update-ref -d (saved work aside)")?;
+    Ok(restored)
+}
+
+/// #EXP-2863: [`restore_wip`] for a worktree whose `origin` was just
+/// redirected to another address of the project
+/// ([`crate::follow_repository`]): the new origin's snapshot when it has one,
+/// then the previous one's (asked through `clone`, whose origin is unchanged;
+/// what this device knew of it when it does not answer). Err = not done, the
+/// work is still set aside.
+pub(crate) fn carry_wip(clone: &Path, worktree: &Path, url: &TokenUrl, previous: Option<&TokenUrl>, aside: &Aside) -> Result<WipRestore, String> {
+    let wip = wip_ref(&aside.branch);
+    let Some(there) = origin_has_ref(worktree, &wip, Some(url)) else {
+        // It may hold another device's: no pass replaces it unseen.
+        mark_unrestored(worktree, &aside.branch)?;
+        return Err("origin did not answer".into());
+    };
+    if there {
+        let restored = restore_wip(worktree, worktree, &aside.branch, Some(url));
+        if matches!(restored, WipRestore::Failed(_)) {
+            return Err(format!("{restored:?}"));
+        }
+        restore_aside(worktree, aside)?;
+        return Ok(restored);
+    }
+    if origin_has_ref(clone, &wip, previous) != Some(false) {
+        if let Err(err) = run_git(
+            Some(clone),
+            &["fetch", "--quiet", "--no-tags", "origin", &format!("+{wip}:{}", aside_ref(&aside.branch))],
+            previous,
+            &format!("git fetch origin {wip}"),
+        ) {
+            log::warn!("{}: the previous origin was not read for saved work, only this device's is used: {err}", aside.branch);
+        }
+    }
+    let restored = restore_aside(worktree, aside)?;
+    clear_unrestored(worktree, &aside.branch)?;
+    Ok(restored)
 }
 
 /// [`restore_wip`] once `snapshot` is here, under the worktree's lock.
