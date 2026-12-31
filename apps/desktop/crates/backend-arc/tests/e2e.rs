@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use arc_display::Display;
+use arc_display::{Display, Load, Loader, NoPicture, Origin};
 use arc_proto::frame::{fragment, Fragmenter, Kind, Reassembler};
 use arc_proto::local::{Local, Screen};
 use arc_proto::noise::{HandshakePayload, Initiator, WaitsFor};
@@ -278,6 +278,19 @@ impl PhoneRelay {
     }
 }
 
+/// One picture at every https address, and in a file for who may name one.
+struct TestPictures;
+
+impl Loader for TestPictures {
+    fn load(&self, load: Load) {
+        let ok = load.src().starts_with("https://") || (load.src() == "/a.png" && load.origin() == Origin::ThisComputer);
+        let mut png = std::io::Cursor::new(Vec::new());
+        let picture = image::RgbImage::from_fn(300, 300, |x, y| image::Rgb([(x * y % 251) as u8, (x * 7 % 256) as u8, (y * 3 % 256) as u8]));
+        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        load.done(if ok { Ok(png.into_inner()) } else { Err(NoPicture) });
+    }
+}
+
 /// The device list, changed while the hub runs.
 struct TestTrust {
     registry: Mutex<Registry>,
@@ -501,12 +514,14 @@ fn rig_with(
         .unwrap()
         .add_task("Ship ARC-6", Some("doing"), None)
         .unwrap();
+    let mut display = Display::new(None);
+    display.set_loader(Box::new(TestPictures));
     let hub = Hub::new(
         me,
         trust.clone(),
         Box::new(speech),
         Box::new(agent),
-        Display::new(None),
+        display,
         modules,
     );
     let hub = match voice {
@@ -671,6 +686,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
     let (tx, rx) = flume::bounded(1);
     let shown = r.run(Input::Show {
         surface: Some(surface),
+        origin: Origin::Elsewhere,
         reply: Some(tx),
     });
     assert_eq!(
@@ -695,6 +711,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
     let (tx, rx) = flume::bounded(1);
     let cleared = r.run(Input::Show {
         surface: None,
+        origin: Origin::Elsewhere,
         reply: Some(tx),
     });
     assert!(rx.recv().unwrap().is_ok());
@@ -771,6 +788,7 @@ fn show(r: &mut Rig, root: Value) -> Got {
     let surface = serde_json::from_value(json!({"version": "1.0", "root": root, "data": {"on": false}})).unwrap();
     r.run(Input::Show {
         surface: Some(surface),
+        origin: Origin::Elsewhere,
         reply: None,
     })
 }
@@ -805,6 +823,7 @@ fn screens_go_inside_the_session() {
         let out = r.hub.handle(
             Input::Show {
                 surface: Some(surface),
+                origin: Origin::Elsewhere,
                 reply: None,
             },
             r.now,
@@ -815,6 +834,319 @@ fn screens_go_inside_the_session() {
         all(&ping(&mut r));
         assert!(ping(&mut r).display.is_empty(), "once");
     }
+}
+
+/// The IMAGE op's `pic` and the texts of what the ARC got.
+fn picture_of(got: &Got) -> (Option<u32>, Vec<String>) {
+    use eui_micro::display::Op;
+    use eui_micro::wire::WireOp;
+    let (mut pic, mut texts) = (None, Vec::new());
+    for op in got.display.iter().flat_map(|m| &m.patches).flat_map(|p| &p.ops) {
+        match op {
+            WireOp::Draw(Op::Image { pic: id, .. }) => pic = Some(*id),
+            WireOp::Draw(Op::Text { text, .. }) => texts.push(text.clone()),
+            _ => {}
+        }
+    }
+    (pic, texts)
+}
+
+fn cat(src: &str) -> Value {
+    json!({"id": "p", "component": "Image", "props": {"src": src, "alt": "A cat"}, "style": {"width": 150, "height": 150}})
+}
+
+/// A rig whose ARC paints pictures.
+fn picture_rig(extra: Value) -> (Value, Rig) {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &quick_script(extra), false);
+    handshake_msg3(&mut r, &chain, init.pictures(), &msg1, None);
+    (chain, r)
+}
+
+const TICK: Duration = Duration::from_millis(50);
+
+/// Amendments 34 (#ARC-134): the screen comes at once, the picture with a
+/// diff, its file part by part.
+#[test]
+fn an_arc_fetches_the_pictures_on_its_screen() {
+    let (_, mut r) = picture_rig(json!({}));
+    let first = show(&mut r, cat("https://example.com/cat.png"));
+    assert!(first.display[0].key);
+    assert_eq!(picture_of(&first), (None, vec![]));
+    let diff = r.tick(TICK);
+    assert!(!diff.display[0].key && diff.sealed_screens == diff.display.len());
+    let id = picture_of(&diff).0.expect("the IMAGE op");
+
+    let mut file: Vec<u8> = Vec::new();
+    loop {
+        let off = file.len() as u32;
+        let got = r.seal(&Sealed::Command(Command::PicGet { id, off, n: 1 }));
+        let [Event::PicPart { id: of, size, off: at, d }] = &got.events[..] else { panic!("{:?}", got.events) };
+        assert_eq!((*of, *at), (id, off));
+        file.extend(d);
+        assert!(d.len() == 960 || file.len() == *size as usize);
+        if file.len() == *size as usize {
+            break;
+        }
+    }
+    assert!(file.len() > 960 && file[..2] == [0xff, 0xd8]);
+    // Asked again, the same part again.
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 960, n: 1 }));
+    assert!(matches!(&got.events[..], [Event::PicPart { d, .. }] if d[..] == file[960..(1920).min(file.len())]));
+
+    // In plain, as anyone on the way could: nothing.
+    let plain = Sealed::Command(Command::PicGet { id, off: 0, n: 1 }).encode().unwrap()[1..].to_vec();
+    let env = Envelope { arc_pk: r.link.arc_pk, kind: Kind::Local, bytes: plain, screen: false };
+    let got = r.run(Input::Relay { from: PHONE.into(), bytes: env.encode().unwrap() });
+    assert!(got.events.is_empty() && got.local.is_empty());
+
+    // One that isn't on the screen; the screen keeps its picture.
+    let got = r.seal(&Sealed::Command(Command::PicGet { id: id ^ 1, off: 0, n: 1 }));
+    assert_eq!(got.events, vec![Event::PicNone { id: id ^ 1 }]);
+    assert!(got.display.is_empty());
+
+    // It didn't work there: words, and no such picture any more.
+    let got = r.seal(&Sealed::Command(Command::PicBad { id }));
+    assert_eq!(picture_of(&got), (None, vec!["A cat".into()]));
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    assert_eq!(got.events, vec![Event::PicNone { id }]);
+    // Nor with the next show; in the next session again.
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)), (None, vec!["A cat".into()]));
+}
+
+#[test]
+fn past_the_end_of_a_picture_is_nothing() {
+    let (_, mut r) = picture_rig(json!({}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: u32::MAX, n: 1 }));
+    assert_eq!(got.events, vec![Event::PicNone { id }]);
+    assert_eq!(picture_of(&got), (None, vec!["A cat".into()]), "the description by itself");
+}
+
+/// The ARC asks for the next parts while another screen is on its way: the
+/// picture isn't there now, but nothing is wrong with it.
+#[test]
+fn a_late_request_doesnt_spoil_a_picture() {
+    let (_, mut r) = picture_rig(json!({}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    show(&mut r, words());
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 960, n: 1 }));
+    assert_eq!(got.events, vec![Event::PicNone { id }]);
+    assert!(got.display.is_empty(), "the new screen stays");
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)).0, Some(id));
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    assert!(matches!(&got.events[..], [Event::PicPart { off: 0, .. }]));
+}
+
+#[test]
+fn an_older_arc_gets_the_description() {
+    let chain = fixture("fixtures/registry/chain.json");
+    for sealed in [true, false] {
+        let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+        if sealed {
+            handshake_msg3(&mut r, &chain, init.sealed_screens(), &msg1, None);
+        } else {
+            handshake(&mut r, &chain, init, &msg1);
+        }
+        let got = show(&mut r, cat("https://example.com/cat.png"));
+        assert_eq!(picture_of(&got), (None, vec!["A cat".into()]));
+        assert!(r.tick(TICK).display.is_empty());
+    }
+}
+
+/// Only the tool of an agent on this computer names files here.
+#[test]
+fn a_file_only_from_the_tool_never_from_a_chat() {
+    let (_, mut r) = picture_rig(json!({}));
+    let surface = || serde_json::from_value(json!({"version": "1.0", "root": cat("/a.png")})).unwrap();
+    r.run(Input::Show { surface: Some(surface()), origin: Origin::ThisComputer, reply: None });
+    assert!(picture_of(&r.tick(TICK)).0.is_some());
+    r.run(Input::Agent(AgentEvent::Show(surface())));
+    assert_eq!(picture_of(&r.tick(TICK)), (None, vec!["A cat".into()]));
+}
+
+/// An app's screen shows descriptions: at once, with new data, and also when
+/// it goes on with what a chat drew.
+#[test]
+fn an_apps_screen_shows_descriptions() {
+    use backend_arc::apps::Told;
+    use eui_core::catalog::{A2UI_VERSION, CORE_MICRO_CATALOG_ID};
+
+    let (chain, mut r) = picture_rig(json!({}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let screen = |alt: &str, fresh: bool| {
+        let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID,
+            "components": [{"id": "root", "component": "Image", "src": "https://example.com/cat.png", "alt": {"@path": "/alt"},
+                "style": {"width": 150, "height": 150}}],
+            "dataModel": {"alt": alt}}})];
+        Input::Apps(Told::Screen { arc, messages, fresh, repeat: Vec::new() })
+    };
+    for _ in 0..2 {
+        assert_eq!(picture_of(&r.run(screen("A cat", true))), (None, vec!["A cat".into()]));
+        assert_eq!(picture_of(&r.run(screen("A dog", false))), (None, vec!["A dog".into()]));
+        assert!(r.tick(TICK).display.is_empty());
+        show(&mut r, cat("https://example.com/cat.png"));
+        assert!(picture_of(&r.tick(TICK)).0.is_some(), "a chat's has its picture");
+    }
+}
+
+/// The parts among the events: `(off, length)`, and the picture's size.
+fn parts(got: &Got) -> (Vec<(u32, usize)>, u32) {
+    let mut whole = 0;
+    let parts = got.events.iter().filter_map(|e| match e {
+        Event::PicPart { size, off, d, .. } => {
+            whole = *size;
+            Some((*off, d.len()))
+        }
+        _ => None,
+    });
+    (parts.collect(), whole)
+}
+
+/// A screen without a picture.
+fn words() -> Value {
+    json!({"id": "t", "component": "Text", "props": {"text": "Hello"}})
+}
+
+/// One request gets up to eight parts, one per tick, each 960 B but the last,
+/// and nothing past the end.
+#[test]
+fn one_request_gets_several_parts() {
+    let (_, mut r) = picture_rig(json!({}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    // What one request gets, over more ticks than it may take.
+    let ask = |r: &mut Rig, off: u32, n: u32| {
+        let first = r.seal(&Sealed::Command(Command::PicGet { id, off, n }));
+        let (mut all, size) = parts(&first);
+        assert_eq!(all.len(), 1, "the first at once");
+        for _ in 0..12 {
+            let (more, _) = parts(&r.tick(TICK));
+            assert!(more.len() <= 1, "never a burst");
+            all.extend(more);
+        }
+        (all, size)
+    };
+    let (_, size) = ask(&mut r, 0, 1);
+    assert!(size > 9 * 960, "the test needs a larger picture: {size}");
+    for (n, count) in [(0, 1), (1, 1), (3, 3), (8, 8), (9, 8), (u32::MAX, 8)] {
+        let (got, _) = ask(&mut r, 960, n);
+        assert_eq!(got, (1..=count).map(|i| (i * 960, 960)).collect::<Vec<_>>(), "n = {n}");
+    }
+    // Stops at the end.
+    let last = (size - 1) / 960 * 960;
+    let (got, _) = ask(&mut r, last - 960, 8);
+    assert_eq!(got, [(last - 960, 960), (last, (size - last) as usize)]);
+
+    // A new request replaces what is left of the one before.
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 8 }));
+    assert_eq!(ask(&mut r, 1920, 1).0, [(1920, 960)]);
+
+    // Another screen in between: the rest just doesn't come, and the picture
+    // still works when it is shown again.
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 8 }));
+    show(&mut r, words());
+    for _ in 0..3 {
+        let got = r.tick(TICK);
+        assert!(!got.events.iter().any(|e| matches!(e, Event::PicPart { .. } | Event::PicNone { .. })));
+    }
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)).0, Some(id));
+}
+
+/// The person starts to talk: what hasn't gone out never does, until the ARC
+/// asks again.
+#[test]
+fn talking_drops_the_parts_on_their_way() {
+    let (_, mut r) = picture_rig(json!({"agent": "silent"}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 8 }));
+    assert_eq!(parts(&got).0, [(0, 960)]);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    assert!(parts(&got).0.is_empty());
+    for _ in 0..10 {
+        assert!(parts(&r.tick(TICK)).0.is_empty());
+    }
+    // Asked for in the turn: it comes, further apart.
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 960, n: 2 }));
+    let got: Vec<usize> = (0..8).map(|_| parts(&r.tick(TICK)).0.len()).collect();
+    assert_eq!(got, [0, 0, 1, 0, 0, 1, 0, 0]);
+}
+
+/// Several parts asked for during an answer: speech that is due goes out
+/// between them.
+#[test]
+fn speech_goes_between_the_parts_of_one_request() {
+    let (_, mut r) = picture_rig(json!({"agent": "silent", "tts_ms": 8000}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    talk(&mut r, 5, 60);
+    r.run(answer(5));
+    r.tick(TICK);
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 8 }));
+    let (mut got, mut speech) = (0, 0);
+    // Four parts take two seconds.
+    for _ in 0..60 {
+        r.now += TICK;
+        let outs = r.hub.handle(Input::Tick, r.now);
+        speech += outs.iter().filter(|Output::Send { channel, .. }| *channel == arc_proto::relay::Channel::Call).count();
+        let (now, _) = parts(&r.deliver(outs));
+        assert!(now.len() <= 1);
+        if !now.is_empty() {
+            assert!(speech > 0, "speech before part {got}");
+            (got, speech) = (got + 1, 0);
+        }
+    }
+    assert!((4..=6).contains(&got), "{got}");
+}
+
+/// While the ARC gets an answer spoken, a part waits a moment and goes out
+/// behind the speech that is due.
+#[test]
+fn a_part_never_overtakes_speech() {
+    let (_, mut r) = picture_rig(json!({"agent": "silent", "tts_ms": 8000}));
+    show(&mut r, cat("https://example.com/cat.png"));
+    let id = picture_of(&r.tick(TICK)).0.unwrap();
+    talk(&mut r, 5, 60);
+    r.run(answer(5));
+    r.tick(TICK);
+    let is_part = |e: &Event| matches!(e, Event::PicPart { .. });
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    assert!(!got.events.iter().any(is_part));
+    let (mut waited, mut speech) = (Duration::ZERO, 0);
+    loop {
+        waited += TICK;
+        r.now += TICK;
+        let outs = r.hub.handle(Input::Tick, r.now);
+        let audio: Vec<bool> = outs
+            .iter()
+            .map(|Output::Send { channel, .. }| *channel == arc_proto::relay::Channel::Call)
+            .collect();
+        speech += audio.iter().filter(|a| **a).count();
+        let got = r.deliver(outs);
+        if got.events.iter().any(is_part) {
+            assert_eq!(audio.last(), Some(&false), "behind the speech");
+            assert!(audio[..audio.len() - 1].iter().all(|a| *a));
+            break;
+        }
+    }
+    assert!(waited >= Duration::from_millis(500) && waited <= Duration::from_secs(1), "{waited:?}");
+    assert!(speech > 0);
+    // The phone goes to sleep with a request open: it is dropped, not refused.
+    r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    gone(&mut r);
+    r.tick(Duration::from_secs(1));
+    ping(&mut r);
+    let got = r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 }));
+    let all = hear_out(&mut r, got);
+    assert!(all.events.iter().any(is_part), "{:?}", all.events);
 }
 
 /// Amendments 15: `display.refresh` is always answered, and the surface's
@@ -2686,6 +3018,7 @@ fn a_screen_shown_meanwhile_comes_with_the_phone() {
     gone(&mut r);
     let got = r.run(Input::Show {
         surface: None,
+        origin: Origin::Elsewhere,
         reply: None,
     });
     assert!(got.local.is_empty());
@@ -3000,7 +3333,7 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
         components.push(json!({"id": "root", "component": "Stack", "children": children}));
         let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
             "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh: true })
+        Input::Apps(Told::Screen { arc, messages, fresh: true, repeat: Vec::new() })
     };
     let pressed = || match asks.try_recv() {
         Ok(Ask::Press { arc: from, press, .. }) => {

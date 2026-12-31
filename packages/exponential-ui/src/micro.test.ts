@@ -10,7 +10,7 @@ import { coreMicroSchema } from "./schema"
 import type { NestedNode } from "./types"
 import specimens from "../fixtures/micro-specimens.json" with { type: "json" }
 
-const PROFILE = [`Stack`, `Text`, `Heading`, `Icon`, `Badge`, `Progress`, `Ring`, `Row`, `List`, `Button`, `Spinner`, `VoiceWave`]
+const PROFILE = [`Stack`, `Text`, `Heading`, `Icon`, `Badge`, `Progress`, `Ring`, `Row`, `List`, `Button`, `Spinner`, `VoiceWave`, `Image`]
 
 describe(`core-micro`, () => {
   test(`the profile the issue names, generated alike`, () => {
@@ -28,6 +28,7 @@ describe(`core-micro`, () => {
     expect(Object.keys(schema.components.Button.properties)).not.toContain(`icon`)
     expect(Object.keys(schema.components.VoiceWave.properties)).not.toContain(`variant`)
     expect(Object.keys(schema.components.Button.properties)).toContain(`label`)
+    expect(Object.keys(schema.components.Image.properties)).toEqual([`component`, `src`, `alt`, `aspectRatio`, `style`, `visible`])
   })
 
   test(`every micro specimen reduces on core-micro`, () => {

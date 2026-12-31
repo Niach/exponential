@@ -30,7 +30,7 @@ fn a_real_app_reads_and_its_save_runs_without_landing() {
         let data = r.screen().data();
         println!("{}: {:?}, today {}, left {}", app.name, r.screen().phase(), data["hours"], data["remaining"]);
         // The save's writes, never committed.
-        let rows = io.rows(&app, &face.kinds()).expect("rows");
+        let rows = io.rows(&app, &me, &face.kinds()).expect("rows");
         let envelope = io.envelope(&app).expect("package");
         let today = clock.today();
         let i = Inputs { rows: &rows, me: &me, today: &today, now_ms: clock.now_ms() as f64 };

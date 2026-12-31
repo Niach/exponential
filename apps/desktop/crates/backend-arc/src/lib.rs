@@ -39,6 +39,7 @@ pub mod modules;
 pub mod net;
 pub mod outbox;
 pub mod pair;
+pub mod pictures;
 pub mod publisher;
 pub mod save_app;
 pub mod session;

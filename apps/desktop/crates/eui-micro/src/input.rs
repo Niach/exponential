@@ -11,7 +11,8 @@ use crate::wire::{Element, InputTable};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Painted {
     Item(Item),
-    /// An animation (a Spinner, a moving VoiceWave) whatever its phase.
+    /// An animation (a Spinner, a moving VoiceWave) whatever its phase, or a
+    /// picture whether it is there yet or not.
     Animation { rect: Rect, clip: Option<Rect>, color: Color, what: String },
 }
 

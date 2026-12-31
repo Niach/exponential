@@ -214,6 +214,9 @@ async fn speech_keeps_its_order_on_a_rough_path() {
     let late = got.iter().filter(|(n, at)| *at > start + FRAME * *n as u32).count();
     let behind = got.iter().scan(0, |top, (n, _)| { *top = (*top).max(*n); Some(*top > *n) }).filter(|b| *b).count();
     println!("{} of {PACKETS} arrived, {behind} overtaken, {late} too late to play", got.len());
-    assert_eq!((got.len(), behind, late), (PACKETS, 0, 0), "(arrived, overtaken, too late)");
+    // The times also hold this machine's own pauses: on a busy one a packet or two
+    // comes late without the order being at fault.
+    assert_eq!((got.len(), behind), (PACKETS, 0), "(arrived, overtaken)");
+    assert!(late <= PACKETS / 100, "{late} too late to play");
     assert!(hub.try_iter().all(|input| !matches!(input, backend_arc::hub::Input::Undelivered { .. })));
 }

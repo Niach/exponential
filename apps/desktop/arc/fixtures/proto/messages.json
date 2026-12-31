@@ -185,6 +185,26 @@
       "link_kind": 3,
       "name": "display.close",
       "plaintext": "10a261746d646973706c61792e636c6f736567737572666163651aee6b2801"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "n": 8,
+        "off": 960,
+        "t": "pic.get"
+      },
+      "link_kind": 3,
+      "name": "pic.get",
+      "plaintext": "10a46174677069632e6765746269641aefbeadde636f66661903c0616e08"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "t": "pic.bad"
+      },
+      "link_kind": 3,
+      "name": "pic.bad",
+      "plaintext": "10a26174677069632e6261646269641aefbeadde"
     }
   ],
   "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored. `local` `app.begin` also says what was signed (`order`) and with which key (`user`).",
@@ -463,6 +483,27 @@
       "link_kind": 3,
       "name": "display.ack_stale",
       "plaintext": "11a561746b646973706c61792e61636b677375726661636507656672616d650062656c00626f6bf4"
+    },
+    {
+      "fields": {
+        "d": "01020304",
+        "id": 4022250974,
+        "off": 960,
+        "size": 964,
+        "t": "pic.part"
+      },
+      "link_kind": 3,
+      "name": "pic.part",
+      "plaintext": "11a56174687069632e706172746269641aefbeadde6473697a651903c4636f66661903c061644401020304"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "t": "pic.none"
+      },
+      "link_kind": 3,
+      "name": "pic.none",
+      "plaintext": "11a26174687069632e6e6f6e656269641aefbeadde"
     }
   ],
   "handshake_payloads": [
@@ -498,8 +539,25 @@
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "pictures",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740403",
+      "pictures": true,
+      "sealed_screens": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "whole_asks",
       "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740405",
+      "sealed_screens": true,
+      "whole_asks": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "all_abilities",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740407",
+      "pictures": true,
       "sealed_screens": true,
       "whole_asks": true
     },

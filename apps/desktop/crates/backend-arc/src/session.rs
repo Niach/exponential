@@ -134,6 +134,11 @@ impl ArcSession {
         matches!(&self.hs, Hs::Sealed(_, peer) if peer.sealed_screens)
     }
 
+    /// Whether this session's ARC paints pictures (amendments 34).
+    pub fn paints_pictures(&self) -> bool {
+        matches!(&self.hs, Hs::Sealed(_, peer) if peer.pictures)
+    }
+
     /// Whether this session's ARC shows every question in full (amendments 37).
     pub fn whole_asks(&self) -> bool {
         matches!(&self.hs, Hs::Sealed(_, peer) if peer.whole_asks)

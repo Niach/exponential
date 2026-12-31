@@ -7,6 +7,8 @@
 //! sRGB, antialiased shapes, glyph and icon masks blended at their alpha ×
 //! the op colour's, everything clipped to the patch ∩ the current clip.
 
+use std::collections::HashMap;
+
 use tiny_skia::{FillRule, LineCap, Mask, Paint, PathBuilder, Pixmap, Rect as SkRect, Stroke, Transform};
 
 use crate::assets::Assets;
@@ -17,6 +19,7 @@ use crate::wire::{Message, WireOp};
 pub struct Screen {
     pub pixmap: Pixmap,
     spec: ScreenSpec,
+    pictures: HashMap<u32, image::RgbImage>,
 }
 
 impl Default for Screen {
@@ -96,7 +99,37 @@ impl Screen {
     pub fn new(spec: ScreenSpec) -> Screen {
         let mut pixmap = Pixmap::new(spec.width() as u32, spec.height() as u32).expect("pixmap");
         pixmap.fill(tiny_skia::Color::BLACK);
-        Screen { pixmap, spec }
+        Screen { pixmap, spec, pictures: HashMap::new() }
+    }
+
+    /// The picture an IMAGE op names `pic` from now on. A device fetches its
+    /// file and decodes it; without one the op paints nothing.
+    pub fn set_picture(&mut self, pic: u32, picture: image::RgbImage) {
+        self.pictures.insert(pic, picture);
+    }
+
+    /// `picture` unscaled in the rounded rectangle, its edge antialiased.
+    fn picture(&mut self, rect: Rect, r: i32, pic: u32, clip: Rect) {
+        let Some(picture) = self.pictures.get(&pic).filter(|p| (p.width() as i32, p.height() as i32) == (rect.w, rect.h)) else { return };
+        let area = rect.intersect(&clip);
+        let (Some(mut shape), false) = (Mask::new(self.pixmap.width(), self.pixmap.height()), area.is_empty()) else { return };
+        let mut pb = PathBuilder::new();
+        rrect(&mut pb, rect, r as f32);
+        if let Some(path) = pb.finish() {
+            shape.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        }
+        let edge = self.pixmap.width() as i32;
+        let data = self.pixmap.data_mut();
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                let at = (y * edge + x) as usize;
+                let a = shape.data()[at] as u32;
+                let px = picture.get_pixel((x - rect.x) as u32, (y - rect.y) as u32).0;
+                for (k, c) in px.into_iter().chain([255]).enumerate() {
+                    data[at * 4 + k] = ((c as u32 * a + data[at * 4 + k] as u32 * (255 - a)) / 255) as u8;
+                }
+            }
+        }
     }
 
     /// Paint one message.
@@ -188,6 +221,7 @@ impl Screen {
                     }
                 }
             }
+            Op::Image { rect, r, pic } => self.picture(*rect, *r, *pic, clip),
             Op::Icon { x, y, icon, size, color } => {
                 if let Some(m) = assets.icon_mask(*icon, *size) {
                     blit(&mut self.pixmap, &m, *size as i32, *size as i32, *x, *y, *color, clip);

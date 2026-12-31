@@ -40,7 +40,8 @@ pub(crate) fn call(args: &Value) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
-/// Whether the ARC draws it as meant: `show`'s own check.
+/// Whether the ARC draws it as meant: `show`'s own check, but an app's
+/// pictures are only their descriptions there, so they don't count.
 fn on_arc(components: &Value, data: &Value) -> bool {
     let messages = [
         json!({ "version": SURFACE_VERSION, "updateComponents": { "surfaceId": "arc", "components": components } }),
