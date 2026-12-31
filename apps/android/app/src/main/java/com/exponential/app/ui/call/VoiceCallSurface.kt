@@ -601,7 +601,7 @@ class AgentCallViewModel @Inject constructor(
                         VoiceCall.TargetDevice(
                             id = row.deviceId,
                             name = row.label.ifBlank { row.deviceId },
-                            online = DeviceLiveness.isOnline(row.lastSeenAt, now),
+                            online = DeviceLiveness.isOnline(row, now),
                             speech = VoiceCall.callSpeech(parseDeviceDoctor(row.doctor)),
                             meeting = settings.meetingStartedAt != null && row.deviceId == settings.voiceDeviceId,
                         )

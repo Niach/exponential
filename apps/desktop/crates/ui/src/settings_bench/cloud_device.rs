@@ -27,7 +27,7 @@ impl Render for Page {
     }
 }
 
-fn shoot<V: Render + 'static>(name: &str, size_px: (f32, f32), build: impl FnOnce() -> V + 'static) {
+pub(super) fn shoot<V: Render + 'static>(name: &str, size_px: (f32, f32), build: impl FnOnce() -> V + 'static) {
     let Some(dir) = std::env::var_os("EXP_SETTINGS_SHOTS") else { return };
     let mut cx = headless();
     cx.update(|cx| {

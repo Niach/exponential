@@ -41,7 +41,9 @@ class AccountStore @Inject constructor(
             val updated = if (existing != null) {
                 _accounts.value.map { if (it.id == id) it.copy(instanceUrl = instanceUrl, lastUsedAt = now) else it }
             } else {
-                _accounts.value + ServerAccount(id = id, instanceUrl = instanceUrl, lastUsedAt = now)
+                // Signing in again on a server that ended the session keeps saying so.
+                val ended = _accounts.value.any { it.instanceUrl == instanceUrl && it.token == null && it.sessionEnded }
+                _accounts.value + ServerAccount(id = id, instanceUrl = instanceUrl, sessionEnded = ended, lastUsedAt = now)
             }
             _accounts.value = updated
             _defaultAccountId.value = id
@@ -120,12 +122,16 @@ class AccountStore @Inject constructor(
     //
     // [expected] non-null = compare-and-clear: the token is dropped only while
     // the account still holds exactly that one (a 401 answering an OLD bearer
-    // must not sign out a login that happened since).
+    // must not sign out a login that happened since). #EXP-2873: only that one
+    // is the server ending the session; a sign-out by hand takes the note back.
     fun clearToken(id: String, expected: String? = null) {
         synchronized(lock) {
-            if (_accounts.value.none { it.id == id && it.token != null && (expected == null || it.token == expected) }) return
+            val account = _accounts.value.firstOrNull { it.id == id } ?: return
+            if (expected != null && account.token != expected) return
+            val ended = expected != null
+            if (account.token == null && account.sessionEnded == ended) return
             _accounts.value = _accounts.value.map {
-                if (it.id == id) it.copy(token = null) else it
+                if (it.id == id) it.copy(token = null, sessionEnded = ended) else it
             }
             persistLocked()
         }

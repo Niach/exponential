@@ -311,14 +311,16 @@ const TONE_DOT: Record<CloudTone, string> = {
 }
 const TAG = `border-border/60 text-muted-foreground`
 
-/** The header's tier badge ("S") + state badge ("Running"). */
-export function CloudDeviceBadges({ view }: { view: CloudDeviceView }) {
-  const state = stateBadge(view.state, view.queued)
+/** The header's tier badge ("S") + state badge ("Running"), or the
+ *  signed-out line. */
+export function CloudDeviceBadges({ view, signedOut = null }: { view: CloudDeviceView; signedOut?: string | null }) {
+  const state = signedOut ? null : stateBadge(view.state, view.queued)
   return (
     <>
       <span data-testid="cloud-device-tier" className={cn(DEVICE_TAG_CLASS, TAG, `font-medium text-foreground`)}>
         {CLOUD_TIERS[view.tier].label}
       </span>
+      {signedOut && <span data-testid="device-signed-out" className="shrink-0 text-xs text-yellow-400">{signedOut}</span>}
       {state && (
         <span data-testid="cloud-device-state" data-tone={state.tone} className={cn(DEVICE_TAG_CLASS, TAG)}>
           <span aria-hidden className={cn(`size-1.5 shrink-0 rounded-full`, TONE_DOT[state.tone])} />
@@ -445,8 +447,9 @@ export function useSessionLimitAlert(
 export function useDevicePresence() {
   const source = useCloudDeviceSource()
   return useCallback(
-    (deviceId: string, online: boolean) => {
-      const view = source.machine(deviceId)
+    (deviceId: string, online: boolean, signedOut = false) => {
+      // #EXP-2873: signed out it is offline, and nothing wakes it.
+      const view = signedOut ? null : source.machine(deviceId)
       return devicePresence({ online, cloud: view ? { state: view.state, queued: view.queued } : null })
     },
     [source]
@@ -457,14 +460,14 @@ export function useDevicePresence() {
  *  a cloud device that is not running counted as online while a send wakes
  *  it (`online` = pickable), its badge label as `wakeLabel` (the row's line,
  *  never Offline). Other devices pass through unchanged. */
-export function useWakeableDevices<T extends { deviceId: string; online?: boolean }>(
+export function useWakeableDevices<T extends { deviceId: string; online?: boolean; signedOut?: boolean }>(
   devices: readonly T[] | null | undefined
 ): Array<T & { wakeLabel?: string }> | null {
   const presenceOf = useDevicePresence()
   return useMemo(() => {
     if (!devices) return null
     return devices.map((device) => {
-      const presence = presenceOf(device.deviceId, device.online !== false)
+      const presence = presenceOf(device.deviceId, device.online !== false, device.signedOut)
       return presence.badge ? { ...device, online: presence.pickable, wakeLabel: presence.badge.label } : device
     })
   }, [devices, presenceOf])
@@ -524,10 +527,6 @@ export function CloudDeviceMenu({ view, onSettings }: { view: CloudDeviceView; o
     if (key === `reset` || key === `delete`) setTimeout(() => setConfirm(key), 0)
     else void runAction(source, key)
   }
-  const copy =
-    confirm === `reset`
-      ? { title: COPY.resetTitle, body: COPY.resetBody, confirm: COPY.resetConfirm }
-      : { title: COPY.deleteTitle, body: COPY.deleteBody, confirm: COPY.deleteConfirm }
   return (
     <>
       <Menu
@@ -541,25 +540,51 @@ export function CloudDeviceMenu({ view, onSettings }: { view: CloudDeviceView; o
           </HeaderAction>
         }
       />
-      <Prompt
-        open={confirm !== null}
-        onOpenChange={(open) => !open && setConfirm(null)}
-        title={copy.title}
-        body={copy.body}
-        data-testid="cloud-device-confirm"
-        actions={[
-          { label: `Cancel`, role: `cancel` },
-          {
-            label: copy.confirm,
-            role: `destructive`,
-            onSelect: () => {
-              const action = confirm
-              setConfirm(null)
-              if (action) void runAction(source, action)
-            },
+      <CloudConfirmPrompt confirm={confirm} onClose={() => setConfirm(null)} />
+    </>
+  )
+}
+
+/** Reset and Delete always ask first. */
+function CloudConfirmPrompt({ confirm, onClose }: { confirm: Confirm; onClose: () => void }) {
+  const source = useCloudDeviceSource()
+  const copy =
+    confirm === `reset`
+      ? { title: COPY.resetTitle, body: COPY.resetBody, confirm: COPY.resetConfirm }
+      : { title: COPY.deleteTitle, body: COPY.deleteBody, confirm: COPY.deleteConfirm }
+  return (
+    <Prompt
+      open={confirm !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={copy.title}
+      body={copy.body}
+      data-testid="cloud-device-confirm"
+      actions={[
+        { label: `Cancel`, role: `cancel` },
+        {
+          label: copy.confirm,
+          role: `destructive`,
+          onSelect: () => {
+            onClose()
+            if (confirm) void runAction(source, confirm)
           },
-        ]}
-      />
+        },
+      ]}
+    />
+  )
+}
+
+/** #EXP-2873 (devices-list.json `signedOut`): the signed-out notice's way to
+ *  Reset, behind the same question as the gear's. */
+export function CloudResetButton({ view }: { view: CloudDeviceView }) {
+  const [asking, setAsking] = useState(false)
+  const enabled = menuItems(view.state).some((item) => item.key === `reset` && item.enabled)
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={!enabled} data-testid="cloud-device-signed-out-reset" onClick={() => setAsking(true)}>
+        {COPY.resetConfirm}
+      </Button>
+      <CloudConfirmPrompt confirm={asking ? `reset` : null} onClose={() => setAsking(false)} />
     </>
   )
 }

@@ -3811,6 +3811,24 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v135 (#EXP-2873, devices-list.json `signedOut`):
+        // `devices.signed_out`; the devices cursor resets only when the
+        // column was added, so synced rows re-arrive carrying it.
+        migrator.registerMigration("v135_device_signed_out") { db in
+            guard try db.tableExists("devices") else { return }
+            guard try db.columns(in: "devices").contains(where: { $0.name == "signed_out" }) == false else { return }
+            try db.alter(table: "devices") { t in
+                t.add(column: "signed_out", .boolean).notNull().defaults(to: false)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'devices'
+                    """)
+            }
+        }
+
         return migrator
     }
 

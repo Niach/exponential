@@ -2636,6 +2636,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
     public let sandboxHosts: [String]
     public let isDefault: Bool
     public let updateRequestedAt: String?
+    public let signedOut: Bool
     public let createdAt: String?
     public let updatedAt: String?
 
@@ -2671,6 +2672,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         sandboxHosts: [String] = [],
         isDefault: Bool = false,
         updateRequestedAt: String? = nil,
+        signedOut: Bool = false,
         createdAt: String? = nil,
         updatedAt: String? = nil
     ) {
@@ -2705,6 +2707,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         self.sandboxHosts = sandboxHosts
         self.isDefault = isDefault
         self.updateRequestedAt = updateRequestedAt
+        self.signedOut = signedOut
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -2741,6 +2744,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         case sandboxHosts = "sandbox_hosts"
         case isDefault = "is_default"
         case updateRequestedAt = "update_requested_at"
+        case signedOut = "signed_out"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -2778,6 +2782,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         sandboxHosts = c.decodeWireStringList(forKey: .sandboxHosts)
         isDefault = c.decodeWireBool(forKey: .isDefault, default: false)
         updateRequestedAt = try c.decodeIfPresent(String.self, forKey: .updateRequestedAt)
+        signedOut = c.decodeWireBool(forKey: .signedOut, default: false)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }
@@ -4254,6 +4259,7 @@ public enum SyncedSchema {
             Column("space_team_id", "TEXT", notNull: false, default: nil),
             Column("is_default", "BOOLEAN", notNull: true, default: "0"),
             Column("update_requested_at", "TEXT", notNull: false, default: nil),
+            Column("signed_out", "BOOLEAN", notNull: true, default: "0"),
             Column("runner", "TEXT", notNull: false, default: nil),
             Column("runner_team_ids", "TEXT", notNull: false, default: nil),
             Column("sandbox", "BOOLEAN", notNull: true, default: "0"),

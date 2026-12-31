@@ -61,7 +61,10 @@ struct LoginView: View {
         }
         .onAppear {
             if viewModel == nil {
-                viewModel = LoginViewModel(authApi: deps.authApi, auth: deps.auth)
+                let vm = LoginViewModel(authApi: deps.authApi, auth: deps.auth)
+                // #EXP-2873: the reason, until the first attempt clears it.
+                if deps.auth.sessionHasEnded { vm.error = DevicesList.SignedOut.session }
+                viewModel = vm
             }
             Task {
                 await viewModel?.loadConfig()

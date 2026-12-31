@@ -472,12 +472,12 @@ impl AuthStore {
     /// 401 at the same instant; only the first caller finds a token to
     /// clear). The account metadata stays so login can prefill.
     pub fn handle_unauthorized(&self, account_id: &str) {
-        let had_token = {
-            let mut state = self.state.write().unwrap();
-            state.tokens.remove(account_id).is_some()
-        };
-        if had_token {
-            self.token_store.delete(account_id, SecretKind::SessionToken);
+        let refused = self.state.write().unwrap().tokens.remove(account_id);
+        if let Some(refused) = refused {
+            // Another process may have signed in again meanwhile (#EXP-2873).
+            if self.token_store.get(account_id, SecretKind::SessionToken).is_none_or(|stored| stored == refused) {
+                self.token_store.delete(account_id, SecretKind::SessionToken);
+            }
             let _ = self.events_tx.send(AuthEvent::Unauthorized {
                 account_id: account_id.to_string(),
             });
@@ -1107,6 +1107,17 @@ mod tests {
             store.account(&account_id).unwrap().email,
             "danny@example.com"
         );
+    }
+
+    #[test]
+    fn a_refused_token_leaves_a_newer_stored_one() {
+        let dir = TempDir::new("unauth-newer");
+        let store = test_store(&dir);
+        let account = store.sign_in("app.exponential.at", "tok-A", &user()).unwrap();
+        store.token_store().set(&account.id, SecretKind::SessionToken, "tok-B").unwrap();
+        store.handle_unauthorized(&account.id);
+        assert_eq!(store.token(&account.id), None);
+        assert_eq!(store.token_store().get(&account.id, SecretKind::SessionToken).as_deref(), Some("tok-B"));
     }
 
     #[test]

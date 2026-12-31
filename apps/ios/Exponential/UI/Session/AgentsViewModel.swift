@@ -224,7 +224,7 @@ final class AgentsViewModel {
         accountRows = AgentAccountsRows.profileRows(
             devices: scoped,
             currentUserId: userId,
-            isOnline: { DeviceLiveness.isOnline(lastSeenAt: $0, now: now) }
+            isOnline: { DeviceLiveness.isOnline($0, now: now) }
         )
         pruneRefreshing(accountRows, now: now)
         autoRefreshLogins(accountRows, now: now)

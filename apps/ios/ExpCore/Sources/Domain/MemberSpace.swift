@@ -181,7 +181,7 @@ public extension MemberSpace {
             devices: rows.map { row in
                 Device(
                     rowId: row.id, deviceId: row.deviceId, userId: row.userId, label: row.label,
-                    online: DeviceLiveness.isOnline(lastSeenAt: row.lastSeenAt, now: now),
+                    online: DeviceLiveness.isOnline(row, now: now),
                     assistantTeamIds: row.assistantTeamIds, spaceHostId: row.spaceHostId
                 )
             },
@@ -194,7 +194,7 @@ public extension MemberSpace {
                     value: "\(section.teamId):\(row.id)", teamId: section.teamId, title: section.title, hostDeviceId: row.id,
                     ownerId: host?.userId ?? "", label: row.label.isEmpty ? row.id : row.label, icon: host?.icon,
                     kind: host?.kind ?? "server",
-                    online: host.map { DeviceLiveness.isOnline(lastSeenAt: $0.lastSeenAt, now: now) } ?? false,
+                    online: host.map { DeviceLiveness.isOnline($0, now: now) } ?? false,
                     disabled: row.disabled, selected: row.selected
                 )
             }

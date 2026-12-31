@@ -69,7 +69,7 @@ fun resolveSessionDevice(
     if (row == null) {
         return SessionDevicePresentation(label = null, online = null)
     }
-    val live = DeviceLiveness.isOnline(row.lastSeenAt, nowMs)
+    val live = DeviceLiveness.isOnline(row, nowMs)
     return SessionDevicePresentation(
         label = row.label.takeIf { it.isNotBlank() },
         // A fresh heartbeat is online whatever our cursor did; only the

@@ -822,7 +822,7 @@ internal fun DeviceCard(
     // #EXP-2372 (`loginReachable`): a sign-in queues on a suspended own
     // cloud device too (the `agent_login` queue wakes it).
     val cloudState = device.rowId?.let { LocalCloudDeviceSource.current.view(it) }?.state
-    val canAdd = mine && CloudDevice.loginReachable(online, cloudState) && AgentAccountsRows.addableAgents(device).isNotEmpty()
+    val canAdd = mine && !device.signedOut && CloudDevice.loginReachable(online, cloudState) && AgentAccountsRows.addableAgents(device).isNotEmpty()
     val updateItem = listRow.attention.firstOrNull {
         it.kind == DevicesList.Kind.Update || it.kind == DevicesList.Kind.UpdateQueued
     }
@@ -918,9 +918,13 @@ internal fun DeviceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // #EXP-2873: a signed-out device's line wins over every other state.
+                    val signedOutLine = DevicesList.signedOutLine(device.signedOut, mine)
                     // A pending update outranks the presence caption: the daemon is
                     // about to restart, so "Online" would only read as a lie.
-                    if (device.updateRequested && !device.updateBlocked) {
+                    if (signedOutLine != null) {
+                        // No spinner, no dot.
+                    } else if (device.updateRequested && !device.updateBlocked) {
                         InlineSpinner(
                             size = 10.dp,
                             strokeWidth = 1.5.dp,
@@ -930,7 +934,9 @@ internal fun DeviceCard(
                         StaticDot(if (blockedCaption != null) NeedsInputAmber else ReviewGreen, size = 6.dp)
                     }
                     val cloudBadge = presence.badge
-                    if (cloudBadge != null && !device.updateQueued && !device.updateRequested) {
+                    if (signedOutLine != null) {
+                        com.exponential.app.ui.components.DeviceSignedOutLine(signedOutLine, Modifier.weight(1f, fill = false))
+                    } else if (cloudBadge != null && !device.updateQueued && !device.updateRequested) {
                         com.exponential.app.ui.components.CloudPresenceBadge(cloudBadge)
                     } else Text(
                         when {
@@ -953,7 +959,7 @@ internal fun DeviceCard(
                     // #EXP-2231: THE sandbox badge of a shared device (mine
                     // or a teammate's), beside the Shared tag.
                     com.exponential.app.ui.components.DeviceSandboxBadge(
-                        com.exponential.app.domain.DeviceSandbox.badge(device),
+                        com.exponential.app.domain.DeviceSandbox.badge(device).takeUnless { device.signedOut },
                     )
                     // #EXP-2582: THE Saturated badge (an online device
                     // whose doctor holds the `saturated` row).

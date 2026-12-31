@@ -111,7 +111,7 @@ fn remote_wake_detail(settings: &VoiceSettings, device_name: &str, cx: &App) -> 
     let row = sync::Store::try_global(cx)
         .and_then(|store| store.collections().devices.read(cx).iter().find(|row| row.device_id.as_deref() == Some(id)).cloned());
     let online = row.as_ref().is_some_and(|row| {
-        crate::device_settings::row_is_online(row.last_seen_at.as_deref(), chrono::Utc::now().timestamp_millis())
+        crate::device_settings::device_is_online(row, chrono::Utc::now().timestamp_millis())
     });
     let reported = row
         .as_ref()

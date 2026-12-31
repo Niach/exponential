@@ -116,12 +116,10 @@ export async function endWayInTx(tx: Tx, userId: string, way: SignInWay, keepSig
     .select({ id: authSessions.id })
     .from(authSessions)
     .where(and(eq(authSessions.userId, userId), eq(authSessions.signedInWith, way), keepSignInId ? ne(authSessions.id, keepSignInId) : undefined))
-  await endSignInsInTx(tx, userId, ids.map((row) => row.id))
-  await endSignIns(tx, await tx.select().from(mcpSignIns).where(and(eq(mcpSignIns.userId, userId), eq(mcpSignIns.signedInWith, way))))
-  await terminateWebhooksInTx(tx, userId, new Date(), way)
   // A key outlives the sign-in that made it.
-  await tx
-    .delete(apikeys)
+  const keys = await tx
+    .select({ id: apikeys.id })
+    .from(apikeys)
     .where(
       and(
         eq(apikeys.referenceId, userId),
@@ -129,6 +127,9 @@ export async function endWayInTx(tx: Tx, userId: string, way: SignInWay, keepSig
         keepSignInId ? sql`${apikeys.mintedBySignInId} IS DISTINCT FROM ${keepSignInId}` : undefined
       )
     )
+  await endSignInsInTx(tx, userId, [...ids, ...keys].map((row) => row.id))
+  await endSignIns(tx, await tx.select().from(mcpSignIns).where(and(eq(mcpSignIns.userId, userId), eq(mcpSignIns.signedInWith, way))))
+  await terminateWebhooksInTx(tx, userId, new Date(), way)
   await tx.delete(cliInstallTokens).where(and(eq(cliInstallTokens.userId, userId), eq(cliInstallTokens.signedInWith, way)))
   await tx.delete(deviceCodes).where(and(eq(deviceCodes.userId, userId), eq(deviceCodes.signedInWith, way)))
 }
