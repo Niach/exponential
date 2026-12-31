@@ -227,12 +227,17 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 let apps = crate::apps::watch(machine_dir_apps, move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
+                let mut display = Display::new(Some(store.file("surface.json")));
+                match crate::pictures::Pictures::start() {
+                    Ok(pictures) => display.set_loader(Box::new(pictures)),
+                    Err(e) => log::warn!("arc: no pictures on the ARC: {e}"),
+                }
                 let mut hub = Hub::new(
                     me,
                     Arc::new(RegistryTrust(registry)),
                     speech,
                     Box::new(agent),
-                    Display::new(Some(store.file("surface.json"))),
+                    display,
                     modules,
                 )
                 .with_voice(crate::hub::VoiceSetup {

@@ -134,6 +134,11 @@ impl ArcSession {
         matches!(&self.hs, Hs::Sealed(_, peer) if peer.sealed_screens)
     }
 
+    /// Whether this session's ARC paints pictures (amendments 34).
+    pub fn paints_pictures(&self) -> bool {
+        matches!(&self.hs, Hs::Sealed(_, peer) if peer.pictures)
+    }
+
     /// Whether the ARC of a sealed session is still the user's; `Ok` without one.
     pub fn trusted(&self, trust: &dyn Trust) -> Result<(), String> {
         match &self.hs {

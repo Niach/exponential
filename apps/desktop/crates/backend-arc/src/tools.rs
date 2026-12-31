@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arc_core::bridge::{CORE_MICRO_CATALOG, CORE_MICRO_COMPONENTS, SURFACE_VERSION};
+use arc_display::Origin;
 use emcp::{Caller, ToolProvider};
 use serde_json::{json, Value};
 
@@ -82,7 +83,7 @@ impl ArcTools {
                 "name": "show",
                 "title": "Show on the ARC",
                 "description": format!(
-                    "Draw on the ARC's small round screen. The surface is laid out and centred for you with room for 164 x 164 px, and nothing scrolls: add no padding and keep it short. target is `arc`. surface is a list of A2UI 1.0 messages on the catalog {}: [{{version: \"1.0\", updateComponents: {{surfaceId: \"arc\", components: [...]}}}}], each component flat {{id, component, ...props, style?, on?, children?: [ids]}}, the one with id \"root\" drawn; updateDataModel fills {{\"@path\": \"/x\"}} bindings (genUI's nested {{version, root, data}} is still taken). Components: {}. The latest surface stays on the ARC until the next show; surface null clears it. A node with on: {{press: {{event: {{name, context?}}}}}} can be tapped: the tap comes back to you as a message; answer it with another show. If it doesn't fit, or an icon doesn't exist, nothing is shown and the answer says what to change.",
+                    "Draw on the ARC's small round screen. The surface is laid out and centred for you with room for 164 x 164 px, and nothing scrolls: add no padding and keep it short. target is `arc`. surface is a list of A2UI 1.0 messages on the catalog {}: [{{version: \"1.0\", updateComponents: {{surfaceId: \"arc\", components: [...]}}}}], each component flat {{id, component, ...props, style?, on?, children?: [ids]}}, the one with id \"root\" drawn; updateDataModel fills {{\"@path\": \"/x\"}} bindings (genUI's nested {{version, root, data}} is still taken). Components: {}. The latest surface stays on the ARC until the next show; surface null clears it. A node with on: {{press: {{event: {{name, context?}}}}}} can be tapped: the tap comes back to you as a message; answer it with another show. An Image is a picture: src (an https address or the full path of a PNG, JPEG or WebP file on this computer), always alt, and its size in style. If it doesn't fit, or an icon doesn't exist, nothing is shown and the answer says what to change.",
                     CORE_MICRO_CATALOG,
                     CORE_MICRO_COMPONENTS.join(", ")
                 ),
@@ -216,7 +217,7 @@ impl ArcTools {
             None => return text_result("surface is required (null clears the screen)", true),
             Some(v) => match arc_core::a2ui::surface_arg(v) {
                 Ok(None) => None,
-                Ok(Some(s)) => match arc_display::Display::check_drawing(&s) {
+                Ok(Some(s)) => match arc_display::Display::check_drawing_from(&s, Origin::ThisComputer) {
                     Ok(()) => Some(s),
                     Err(e) => return text_result(e, true),
                 },
@@ -228,6 +229,8 @@ impl ArcTools {
             .hub
             .send(Input::Show {
                 surface,
+                // The agent behind this tool runs here: only its screens may name files.
+                origin: Origin::ThisComputer,
                 reply: Some(tx),
             })
             .is_err()
