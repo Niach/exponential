@@ -127,6 +127,20 @@ pub fn persist_portal_accent(tone: Option<&str>) -> Result<(), String> {
     write_text(&path, &toml::to_string(&t).map_err(|e| e.to_string())?)
 }
 
+/// The layout the compositor takes while `compositor.toml` names none: the
+/// system's (its `config::SYSTEM_KEYBOARD`). Not in the goldens.
+fn system_layout() -> Option<String> {
+    if crate::clipboard::demo() {
+        return None;
+    }
+    xkb_layout(&std::fs::read_to_string("/etc/default/keyboard").ok()?)
+}
+
+fn xkb_layout(text: &str) -> Option<String> {
+    let value = text.lines().find_map(|l| l.trim().strip_prefix("XKBLAYOUT="))?;
+    Some(value.trim().trim_matches(|c| c == '"' || c == '\'').to_string()).filter(|l| !l.is_empty())
+}
+
 /// What the Input and Theme pages bind, with the compositor's defaults.
 pub fn config_json() -> Value {
     let t = read_table();
@@ -136,7 +150,7 @@ pub fn config_json() -> Value {
     let display = display_flags(&t);
     json!({
         "keyboard": {
-            "layout": kb.get("layout").and_then(|v| v.as_str()).filter(|l| !l.is_empty()).unwrap_or("us"),
+            "layout": kb.get("layout").and_then(|v| v.as_str()).filter(|l| !l.is_empty()).map(String::from).or_else(system_layout).unwrap_or_else(|| "us".into()),
             "repeat_rate": kb.get("repeat_rate").and_then(|v| v.as_integer()).unwrap_or(30),
             "repeat_delay": kb.get("repeat_delay").and_then(|v| v.as_integer()).unwrap_or(400),
         },
@@ -523,6 +537,12 @@ mod tests {
 
     /// #EDE-256: the demo's display follows the headless output's size
     /// (the shell's layers are as wide and high as `/outputs` says).
+    #[test]
+    fn the_systems_keyboard_layout() {
+        assert_eq!(xkb_layout("# KEYBOARD\nXKBMODEL=\"pc105\"\nXKBLAYOUT=\"de\"\nXKBVARIANT=\"\"\n"), Some("de".into()));
+        assert_eq!(xkb_layout("XKBLAYOUT=\"\"\n"), None);
+    }
+
     #[test]
     fn the_demo_display_is_the_outputs_size() {
         let at = |size| demo_outputs(size)[0].clone();
