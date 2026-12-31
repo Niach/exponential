@@ -466,6 +466,10 @@ impl Agent for Chosen {
         self.now().answer(ask, option);
     }
 
+    fn refuse(&mut self, ask: &str) {
+        self.now().refuse(ask);
+    }
+
     fn interrupt(&mut self) {
         self.now().interrupt();
     }
@@ -563,6 +567,7 @@ mod tests {
             self.0.lock().unwrap().push(format!("{} {turn} {text}", self.1));
         }
         fn answer(&mut self, _ask: &str, _option: u32) {}
+        fn refuse(&mut self, _ask: &str) {}
         fn interrupt(&mut self) {
             self.0.lock().unwrap().push(format!("{} stop", self.1));
         }

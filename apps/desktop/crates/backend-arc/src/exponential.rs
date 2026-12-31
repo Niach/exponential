@@ -495,6 +495,7 @@ impl Waiting {
 enum Job {
     Prompt { epoch: u64, turn: u32, text: String },
     Answer { ask: String, option: u32 },
+    Refuse { ask: String },
     Interrupt,
     Reset,
 }
@@ -548,6 +549,10 @@ impl Agent for ExponentialAgent {
     fn answer(&mut self, ask: &str, option: u32) {
         let ask = ask.to_string();
         self.send(Job::Answer { ask, option });
+    }
+
+    fn refuse(&mut self, ask: &str) {
+        self.send(Job::Refuse { ask: ask.to_string() });
     }
 
     fn interrupt(&mut self) {
@@ -606,6 +611,7 @@ impl Runner {
                     }
                 }
                 Some(Job::Answer { ask, option }) => self.answer(&ask, option),
+                Some(Job::Refuse { ask }) => self.refuse(&ask),
                 Some(Job::Interrupt) => self.interrupt(),
                 Some(Job::Reset) => self.waiting = None,
                 None => self.look(),
@@ -865,6 +871,7 @@ impl Runner {
                 ask: ask.clone(),
                 text: plain(&shown.text),
                 options: shown.options.clone(),
+                partial: false,
             });
             w.asked = Some(Asked {
                 ask,
@@ -941,6 +948,15 @@ impl Runner {
             Ok(()) => self.waiting = Some(w),
             Err(failure) => self.settle(w.turn, Err(failure)),
         }
+    }
+
+    /// The ARC doesn't show the question: the card stays open for the apps.
+    fn refuse(&mut self, ask: &str) {
+        let Some(w) = self.waiting.as_ref().filter(|w| w.asked.as_ref().is_some_and(|a| a.ask == ask)) else {
+            return;
+        };
+        let turn = w.turn;
+        self.settle(turn, Err((Trouble::AssistantAsks, "the ARC can't show the whole question".into())));
     }
 
     /// The person picked an option of the question at hand. The first answer
@@ -1153,7 +1169,7 @@ fn question(card: &Value) -> Result<Question, String> {
         })
         .collect();
     let options = options.ok_or("the ARC can't show the card's options")?;
-    if hides || !crate::whole::whole(&plain(&text), &options) {
+    if hides || !arc_core::whole::whole(&plain(&text), &options) {
         return Err("the ARC can't show the whole question".into());
     }
     Ok(Question { text, options })
@@ -1483,7 +1499,7 @@ mod tests {
                 json!({ "kind": "question", "question": "Which day?", "options": [{ "label": "Monday" }, { "label": "Friday" }] }),
             );
         }
-        let AgentEvent::Ask { ask, text, options } = next(&rx) else {
+        let AgentEvent::Ask { ask, text, options, .. } = next(&rx) else {
             panic!()
         };
         assert_eq!((text.as_str(), options.len()), ("Which day?", 2));
@@ -2091,7 +2107,7 @@ mod tests {
         let next = || rx.recv_timeout(Duration::from_secs(90)).expect("an event");
         for (turn, (option, label)) in [(0, "Monday"), (1, "Friday")].into_iter().enumerate() {
             agent.prompt(turn as u32, "Please ask me");
-            let AgentEvent::Ask { ask, text, options } = next() else {
+            let AgentEvent::Ask { ask, text, options, .. } = next() else {
                 panic!("a question")
             };
             assert_eq!((text.as_str(), options), ("Which day?", vec!["Monday".into(), "Friday".into()]));

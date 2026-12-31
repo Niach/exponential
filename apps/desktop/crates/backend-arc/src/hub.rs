@@ -1957,11 +1957,22 @@ impl Hub {
                 self.publish("note", json!({ "text": moved.say(arc_voice::lang::FALLBACK) }));
                 self.moved = Some(moved);
             }
-            AgentEvent::Ask { ask, text, options } => {
-                let (text, options): (String, Vec<String>) = (
-                    clip(&text, MAX_TEXT),
-                    options.iter().map(|o| clip(o, MAX_TEXT)).collect(),
-                );
+            AgentEvent::Ask {
+                ask,
+                text,
+                options,
+                partial,
+            } => {
+                // Whoever asks, nobody should agree to words they didn't see
+                // (#ARC-135): no other way leads to [`Self::ask`].
+                if partial || !arc_core::whole::whole(&text, &options) {
+                    log::info!("arc: the ARC can't show all of a question; it is declined there");
+                    if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                        (w.sign, w.seen) = (now, true);
+                    }
+                    self.agent.refuse(&ask);
+                    return;
+                }
                 self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
                 if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
                     (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));

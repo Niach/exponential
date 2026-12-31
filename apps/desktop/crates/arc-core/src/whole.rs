@@ -1,7 +1,15 @@
-//! What an ARC shows of a question in full (#ARC-63). It keeps a few bytes
+//! What an ARC shows of a question in full (#ARC-63, #ARC-135). It keeps a few bytes
 //! of each text and cuts the rest, without telling anybody, so a question
 //! that doesn't fit is left to the apps: nobody should agree to words they
 //! didn't see.
+
+/// What an assistant gets as the reply to a question that isn't [`whole`] and
+/// was declined for that. Computer and phone say the same, and any chat
+/// assistant should understand it.
+pub const NOT_SEEN: &str = "[ARC, not the user] The user has not seen this question and has not answered or approved anything: \
+it does not fit on the ARC's small screen. \
+Don't go on as if they had agreed. Ask again in your reply, in one short sentence without a list of options, and wait for the answer; \
+the user answers by voice.";
 
 /// Options on one page.
 const OPTIONS: usize = 3;

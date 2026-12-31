@@ -25,6 +25,10 @@ pub trait Agent: Send {
     fn prompt(&mut self, turn: u32, text: &str);
     /// The user picked `option` of the ask `ask`.
     fn answer(&mut self, ask: &str, option: u32);
+    /// The ARC can't show all of the ask `ask`, so nobody was asked: it is
+    /// declined, never approved, and the agent told why, or left to where the
+    /// person can read it. Nothing may keep waiting for it.
+    fn refuse(&mut self, ask: &str);
     /// Stop the running turn (a cancel).
     fn interrupt(&mut self);
     /// Give the run up: nothing more comes of it, and the next prompt starts
@@ -44,6 +48,8 @@ pub enum AgentEvent {
         ask: String,
         text: String,
         options: Vec<String>,
+        /// There is more to it than this, which the ARC has no place for.
+        partial: bool,
     },
     /// The run spends another login than the chosen one: said once, with the
     /// next answer.
@@ -67,7 +73,10 @@ Ask before anything that costs money, sends something to someone, deletes someth
 To show something on the ARC's screen, call the `show` tool of the `arc` MCP server with target `arc`. Show only what is better seen than heard: a number, a short list, a status, a choice. \
 Don't put the spoken sentence on the screen and don't read the screen aloud. It stays until the next `show`, so show only what stays true for a while. \
 When the user taps something you showed, you get a message that says what; answer it with another `show`, since text alone does not appear on the screen then. \
-Use its `tasks_*` tools for the user's task list.";
+Use its `tasks_*` tools for the user's task list. \
+Ask questions in your reply; the user answers by voice. \
+Your question tool works only for very short ones: at most 30 characters, one choice out of two or three options of at most 15 characters, \
+the header a word of the question and no descriptions.";
 
 fn voice_prompt() -> String {
     format!("{VOICE_PROMPT}\n\n{}", arc_core::skill::DRAWING)
@@ -103,8 +112,8 @@ pub struct AgentConfig {
 struct Turn {
     turn: u32,
     text: String,
-    /// Question id → option keys, for [`Agent::answer`].
-    asks: Vec<(String, Vec<String>)>,
+    /// The questions asked, for [`Agent::answer`] and [`Agent::refuse`].
+    asks: Vec<Asked>,
     /// The agent opened a turn since the last prompt. eagent seeds a fresh
     /// run with an `ended` turn before the first prompt is even sent: taken
     /// as the reply, it answered the ARC's first turn with an empty "Done."
@@ -126,6 +135,14 @@ impl Turn {
     }
 }
 
+struct Asked {
+    id: String,
+    /// The keys of the options the ARC got.
+    keys: Vec<String>,
+    /// Its free-text row takes words instead of an option.
+    words: Option<String>,
+}
+
 enum Job {
     /// A prompt, and the epoch it belongs to.
     Prompt {
@@ -136,6 +153,9 @@ enum Job {
     Answer {
         ask: String,
         option: u32,
+    },
+    Refuse {
+        ask: String,
     },
     Interrupt,
     /// The epoch changed: stop the run.
@@ -229,11 +249,27 @@ impl Runner {
                     let t = self.current.lock().unwrap();
                     t.asks
                         .iter()
-                        .find(|(id, _)| *id == ask)
-                        .and_then(|(_, keys)| keys.get(option as usize).cloned())
+                        .find(|a| a.id == ask)
+                        .and_then(|a| a.keys.get(option as usize).cloned())
                 };
                 if let (Some(live), Some(key)) = (&self.run, keys) {
                     live.run.answer(ask, vec![key], None);
+                }
+            }
+            Job::Refuse { ask } => {
+                let words = {
+                    let mut t = self.current.lock().unwrap();
+                    let Some(at) = t.asks.iter().position(|a| a.id == ask) else { return };
+                    // Declined for good: no tap answers it any more.
+                    t.asks.remove(at).words
+                };
+                let Some(live) = &self.run else { return };
+                match words {
+                    Some(key) => live.run.answer(ask, vec![key], Some(arc_core::whole::NOT_SEEN.into())),
+                    None => {
+                        live.run.session().answer_card(&ask, &serde_json::json!({ "dismissed": true }));
+                        live.run.send(arc_core::whole::NOT_SEEN);
+                    }
                 }
             }
             Job::Interrupt => {
@@ -385,6 +421,12 @@ impl Runner {
                         }
                     }
                     let signed_out = || weak.upgrade().is_some_and(|r| r.session().signed_out());
+                    if let Some((id, key)) = submits(&event) {
+                        if let Some(run) = weak.upgrade() {
+                            run.answer(id, vec![key], None);
+                        }
+                        continue;
+                    }
                     on_event(&emit, &current, event, name, &signed_out);
                 }
                 let mut t = current.lock().unwrap();
@@ -406,6 +448,54 @@ pub(crate) fn spoken(agent: CodingAgent) -> &'static str {
         CodingAgent::Codex => "Codex",
         _ => "Claude",
     }
+}
+
+/// The end of a form whose every question was asked and answered by itself:
+/// its id and the option that hands it in. Nothing in it is new, so it goes
+/// in like in Exponential's own chat.
+fn submits(event: &ActivityEvent) -> Option<(String, String)> {
+    match event {
+        ActivityEvent::Question {
+            id,
+            options,
+            ask_id: Some(_),
+            index: None,
+            ..
+        } => Some((id.clone(), options.first()?.key.clone())),
+        _ => None,
+    }
+}
+
+/// The question as the ARC gets it, and whether something is missing there.
+/// Its free-text row is no loss: words can be said.
+fn shown(event: &ActivityEvent) -> (String, bool) {
+    let ActivityEvent::Question {
+        text,
+        options,
+        multi_select,
+        plan_mode,
+        id,
+        header,
+        ..
+    } = event
+    else {
+        return (String::new(), true);
+    };
+    let (text, header) = (text.trim(), header.as_deref().unwrap_or_default().trim());
+    let text = if text.to_lowercase().contains(&header.to_lowercase()) {
+        text.to_string()
+    } else if header.ends_with(['?', '.', '!', ':']) {
+        format!("{header} {text}")
+    } else {
+        format!("{header}: {text}")
+    };
+    let described = options
+        .iter()
+        .any(|o| o.description.as_ref().is_some_and(|d| !d.trim().is_empty() && d.trim() != o.label.trim()));
+    // A tool server's form: its fields are only in Exponential's card.
+    let form = id.ends_with("#submit");
+    let partial = described || form || *multi_select == Some(true) || *plan_mode == Some(true);
+    (text, partial)
 }
 
 fn on_event(
@@ -461,16 +551,22 @@ fn on_event(
             }
             t.text.push_str(text.trim());
         }
-        ActivityEvent::Question { text, options, id, .. } => {
-            current
-                .lock()
-                .unwrap()
-                .asks
-                .push((id.clone(), options.iter().map(|o| o.key.clone()).collect()));
+        ActivityEvent::Question { id, options, .. } => {
+            let (text, partial) = shown(&event);
+            let choices = || options.iter().filter(|o| !o.free_text);
+            let mut t = current.lock().unwrap();
+            t.asks.retain(|a| a.id != *id);
+            t.asks.push(Asked {
+                id: id.clone(),
+                keys: choices().map(|o| o.key.clone()).collect(),
+                words: options.iter().find(|o| o.free_text).map(|o| o.key.clone()),
+            });
+            drop(t);
             emit(AgentEvent::Ask {
                 ask: id.clone(),
-                text: text.clone(),
-                options: options.iter().map(|o| o.label.clone()).collect(),
+                text,
+                options: choices().map(|o| o.label.clone()).collect(),
+                partial,
             });
         }
         ActivityEvent::Turn {
@@ -526,6 +622,10 @@ impl Agent for EagentAgent {
         });
     }
 
+    fn refuse(&mut self, ask: &str) {
+        self.send(Job::Refuse { ask: ask.into() });
+    }
+
     fn interrupt(&mut self) {
         self.send(Job::Interrupt);
     }
@@ -555,6 +655,7 @@ impl Drop for EagentAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn narration(text: &str) -> ActivityEvent {
         ActivityEvent::Narration {
@@ -598,6 +699,62 @@ mod tests {
         );
         let got = got.lock().unwrap().clone();
         got
+    }
+
+    fn question(id: &str, header: &str, text: &str, options: &[(&str, &str)]) -> ActivityEvent {
+        let mut options: Vec<_> = options
+            .iter()
+            .map(|(label, about)| {
+                json!({ "label": label, "key": label.to_lowercase(), "description": about, "freeText": false })
+            })
+            .collect();
+        options.push(json!({ "label": "Type something.", "key": "text", "freeText": true }));
+        serde_json::from_value(json!({
+            "kind": "question", "id": id, "askId": "a", "index": 1, "total": 1,
+            "header": header, "text": text, "options": options,
+        }))
+        .unwrap()
+    }
+
+    /// #ARC-135: what the CLI's question says beside its text and options
+    /// goes to the ARC too, or is known to be missing there.
+    #[test]
+    fn nothing_of_a_question_is_left_out_silently() {
+        let plain = question("a#0", "Drink", "Tea or coffee?", &[("Tea", ""), ("Coffee", "Coffee")]);
+        assert_eq!(shown(&plain), ("Drink: Tea or coffee?".into(), false));
+        let asked = outcome(vec![plain], false).remove(0);
+        let AgentEvent::Ask { options, partial, .. } = asked else { panic!("{asked:?}") };
+        assert_eq!((options, partial), (vec!["Tea".to_string(), "Coffee".into()], false), "words can be said");
+        let within = question("a#0", "drink", "Which drink?", &[("Tea", "")]);
+        assert_eq!(shown(&within).0, "Which drink?");
+        // Codex puts the question into the header.
+        let codex = question("a#0", "Which drink?", "Drink of the day", &[("Tea", "")]);
+        assert_eq!(shown(&codex).0, "Which drink? Drink of the day");
+
+        assert!(shown(&question("a#0", "", "Go on?", &[("Yes", "Deletes the branch"), ("No", "")])).1);
+        assert!(shown(&question("a#submit", "", "Go on?", &[("Submit", "")])).1, "a form");
+        for (field, on) in [("multiSelect", true), ("planMode", true)] {
+            let mut v = serde_json::to_value(question("a#0", "", "Go on?", &[("Yes", "")])).unwrap();
+            v[field] = json!(on);
+            assert!(shown(&serde_json::from_value(v).unwrap()).1, "{field}");
+        }
+    }
+
+    /// Only the end of a form goes in by itself, never a question.
+    #[test]
+    fn only_an_answered_form_is_handed_in() {
+        let one = question("a#0", "", "Go on?", &[("Yes", "")]);
+        assert_eq!(submits(&one), None);
+        let end = |ask: Option<&str>| {
+            let mut v = json!({ "kind": "question", "id": "a#submit", "text": "Go on?",
+                "options": [{ "label": "Submit", "key": "submit", "freeText": false }] });
+            if let Some(ask) = ask {
+                v["askId"] = json!(ask);
+            }
+            serde_json::from_value::<ActivityEvent>(v).unwrap()
+        };
+        assert_eq!(submits(&end(Some("a"))), Some(("a#submit".into(), "submit".into())));
+        assert_eq!(submits(&end(None)), None, "an approval");
     }
 
     /// #ARC-40: a turn the agent could not answer says why, never "Done.".
