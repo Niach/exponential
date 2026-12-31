@@ -980,7 +980,7 @@ fn an_apps_screen_shows_descriptions() {
             "components": [{"id": "root", "component": "Image", "src": "https://example.com/cat.png", "alt": {"@path": "/alt"},
                 "style": {"width": 150, "height": 150}}],
             "dataModel": {"alt": alt}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh })
+        Input::Apps(Told::Screen { arc, messages, fresh, repeat: Vec::new() })
     };
     for _ in 0..2 {
         assert_eq!(picture_of(&r.run(screen("A cat", true))), (None, vec!["A cat".into()]));
