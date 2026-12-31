@@ -51,8 +51,9 @@ fn sockets() -> HashSet<i32> {
 }
 
 /// `socket` takes nothing but what comes from `port`: the two find each other
-/// on this computer without the slow path otherwise.
-fn only_from(socket: i32, port: u16) {
+/// on this computer without the slow path otherwise. The port it is bound to
+/// itself; `None` = it was closed since it was listed.
+fn only_from(socket: i32, port: u16) -> Option<u16> {
     let step = |code: u32, k: u32, jf: u8| libc::sock_filter { code: code as u16, jt: 0, jf, k };
     let mut steps = [
         // The first field of the UDP header: the sender's port.
@@ -64,7 +65,16 @@ fn only_from(socket: i32, port: u16) {
     let filter = libc::sock_fprog { len: steps.len() as u16, filter: steps.as_mut_ptr() };
     let size = std::mem::size_of_val(&filter) as u32;
     let done = unsafe { libc::setsockopt(socket, libc::SOL_SOCKET, libc::SO_ATTACH_FILTER, (&raw const filter).cast(), size) };
-    assert_eq!(done, 0, "{}", std::io::Error::last_os_error());
+    if done != 0 {
+        let why = std::io::Error::last_os_error();
+        // Its number may be a file's by now.
+        assert!(matches!(why.raw_os_error(), Some(libc::EBADF | libc::ENOTSOCK)), "{why}");
+        return None;
+    }
+    // Family, then the port, for IPv4 and IPv6.
+    let (mut bound, mut len): (libc::sockaddr_storage, _) = (unsafe { std::mem::zeroed() }, size_of::<libc::sockaddr_storage>() as u32);
+    let ok = unsafe { libc::getsockname(socket, (&raw mut bound).cast(), &mut len) };
+    (ok == 0).then(|| u16::from_be(unsafe { (&raw const bound).cast::<u16>().add(1).read() }))
 }
 
 /// A slow path between `runner` and, from its socket `far`, the phone at
@@ -125,9 +135,11 @@ async fn speech_keeps_its_order_on_a_rough_path() {
     let far = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let before = sockets();
     let phone = node([5; 32]).await;
-    for socket in sockets().difference(&before) {
-        only_from(*socket, far.local_addr().unwrap().port());
-    }
+    let port = far.local_addr().unwrap().port();
+    let filtered: HashSet<u16> = sockets().difference(&before).filter_map(|socket| only_from(*socket, port)).collect();
+    // Without this the fast path could go unnoticed.
+    let used: HashSet<u16> = phone.ticket().addrs.iter().map(SocketAddr::port).collect();
+    assert!(!used.is_empty() && used.is_subset(&filtered), "the node uses {used:?}, filtered are {filtered:?}");
     let runner = node([6; 32]).await;
     let mut list = Registry::new(approver.user());
     for (n, kind, caps) in [(&phone, DeviceKind::Phone, Caps::NONE), (&runner, DeviceKind::Runner, Caps::RUNNER)] {

@@ -213,7 +213,7 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     if !tmux_dir.exists() {
         leftovers.push(tmux_dir.clone());
     }
-    let run = Run { dir: dir.clone(), socket_dir: socket_dir.clone(), guard, slice, runtime_dirs: vec![test_dir.clone(), spaces_dir.clone(), snap_dir.clone()], leftovers, polkit_files: [&rule, &action].into_iter().filter(|p| !p.exists()).cloned().collect() };
+    let mut run = Run { dir: dir.clone(), socket_dir: socket_dir.clone(), guard, slice, runtime_dirs: vec![test_dir.clone(), spaces_dir.clone(), snap_dir.clone()], leftovers, polkit_files: [&rule, &action].into_iter().filter(|p| !p.exists()).cloned().collect() };
     std::fs::create_dir_all(test_dir.join("pulse")).unwrap();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&tmux_dir).unwrap();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(space_tmux.parent().unwrap()).unwrap();
@@ -229,8 +229,13 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     let reached = vec![person(&spaces_dir.join("space-1/bus")), person(&space_tmux), person(&space_wayland), person(&snap_dir.join("wayland-0")), "/run/systemd/journal/stdout".to_string()];
     assert!(refused.contains(&person(&person_wayland)) && refused.contains(&person(&snap_dir.join(&display))), "{refused:?}");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "the guard never listened");
+    // The file is there from bind on, a moment before the guard listens:
+    // only a connection says it is up (#AOS-69).
+    while let Err(e) = std::os::unix::net::UnixStream::connect(&socket) {
+        if let Some(status) = run.guard.try_wait().unwrap() {
+            panic!("the guard ended before it listened: {status}");
+        }
+        assert!(Instant::now() < deadline, "the guard never listened: {e}");
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(ede_space_guard::client::ask(&socket, &Request::Probe), Ok(()), "this kernel does not load the device program");

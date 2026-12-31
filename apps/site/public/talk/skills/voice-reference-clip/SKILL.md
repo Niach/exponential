@@ -15,8 +15,9 @@ clip, without training. A clip you pick in the settings is uploaded to your
 Exponential server with its transcript, and the voice device fetches it from
 there. Without a clip, each language uses its built-in one.
 
-Speech out runs on the voice device's GPU only (at least 4 GB). Without one,
-replies are shown, not spoken, in either language.
+Speech out runs on the voice device's GPU only (a graphics card with at least
+6 GB, or a Mac with Apple silicon). Without one, replies are shown, not spoken,
+in either language.
 
 Human version: https://exponential.at/docs/sdk/voice/guides/your-voice/
 

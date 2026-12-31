@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 use etalk::{Event, ListenFailure};
 use etalk_engine::capture::{offer, read_wav, Resampler, CAPACITY};
 use etalk_engine::listen::RATE;
-use etalk_engine::listener::{self, Ears, Engines, Hearing, Job, Links, Listening, Mic, SileroVad};
+use etalk_engine::listener::{self, Ears, Engines, Hearing, Job, Links, Listening, Mic, SharedEngines, SileroVad};
 use etalk_engine::wake::{scan, Listener, SetDetector, WakeScanner};
 
 /// A quiet room: low-passed noise at about -55 dBFS, at `rate`.
@@ -141,7 +141,7 @@ struct FileEars {
 }
 
 impl Hearing for FileEars {
-    type Engines = Engines;
+    type Engines = SharedEngines;
     type Vad = SileroVad;
     type Mic = FileMic;
 
@@ -166,7 +166,7 @@ impl Hearing for FileEars {
         Ok(FileMic::open(self.audio.clone(), self.rate, self.chunk))
     }
 
-    fn engines(&mut self) -> &mut Engines {
+    fn engines(&mut self) -> &mut SharedEngines {
         self.ears.engines()
     }
 
@@ -337,6 +337,10 @@ fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, 
 }
 
 fn main() {
+    // #ARC-46: this program is also the process with the models.
+    if etalk::requested() {
+        etalk_engine::run_and_exit();
+    }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |name: &str| -> Option<String> {
         let index = args.iter().position(|arg| arg == name)?;

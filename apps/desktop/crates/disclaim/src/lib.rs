@@ -179,11 +179,12 @@ fn same_file(path: &std::path::Path, other: Option<&std::path::Path>) -> bool {
 /// job: then it is its own responsible process, with the app's grants, and
 /// would run what the stranger chose (a CI job against a server of theirs,
 /// a code-mode script reading folders on the app's permissions).
-pub const SELF_ONLY_MODES: [&str; 13] = [
+pub const SELF_ONLY_MODES: [&str; 14] = [
     "__ecode-job",
     "__ci-sandbox",
     "__codemode-worker",
     "__speech-worker",
+    "__speech-engine",
     "__exp-crash-monitor",
     "__member-space",
     "__member-space-init",

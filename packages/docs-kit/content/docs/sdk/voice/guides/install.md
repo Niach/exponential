@@ -37,7 +37,7 @@ On macOS the runtime ships inside the app, so only the models download. The firs
 | macOS | Apple silicon (Metal). |
 | Windows | x86_64. A Vulkan driver. |
 
-Speech out needs a GPU with at least 4 GB that passes a speed test on one sentence. Without one, replies are shown and stay silent. A GPU that fails the test is tried again after 30 days or a driver change.
+Speech out needs a Mac with Apple silicon or a graphics card with at least 6 GB that passes a speed test on one sentence. Without one, replies are shown and stay silent. A GPU that fails the test is tried again after 30 days or a driver change.
 
 Speech in also runs on the CPU, slower and without words while you speak. On Windows the CPU path needs the Visual C++ runtime.
 
