@@ -194,11 +194,23 @@ pub fn problems_from(surface: &Surface, origin: Origin) -> Result<Vec<String>, S
         out.push(format!("The ARC can't draw these characters: {}", list.join(" ")));
     }
 
+    // Where the painter puts them: a root smaller than the screen sits in its
+    // middle (`render::display_list`).
+    let root = nodes.iter().find(|n| n.parent.is_none() && n.layer == 0);
+    let root = root.and_then(|n| layout.frames.iter().find(|f| f.index == n.index));
+    let (dx, dy) = root.map_or((0.0, 0.0), |root| {
+        let (w, h) = spec.logical();
+        let middle = |at: f32, len: f32, edge: f32| if len < edge { (edge - len) / 2.0 - at } else { 0.0 };
+        (middle(root.x, root.w, w), middle(root.y, root.h, h))
+    });
     let images: Vec<(&PlacedNode, Rect)> = nodes
         .iter()
         .filter(live)
         .filter(|n| n.component == "Image")
-        .filter_map(|n| Some((n, device(layout.frames.iter().find(|f| f.index == n.index)?))))
+        .filter_map(|n| {
+            let f = layout.frames.iter().find(|f| f.index == n.index)?;
+            Some((n, device(&PlacedFrame { x: f.x + dx, y: f.y + dy, ..*f })))
+        })
         .collect();
     // An app's pictures are never loaded, so they are nothing to refuse.
     let loads = origin != Origin::App;
