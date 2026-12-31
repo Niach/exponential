@@ -504,7 +504,7 @@ struct Shell {
     /// #AOS-32: where the panel's window buttons are, as last told to the
     /// compositor; `buttons_due` = the panel drew something since.
     window_buttons: Vec<ede_protocol::WindowButton>,
-    buttons_due: bool,
+    buttons_due: u8,
     /// Bumped by every fresh Alt+Tab: a delay timer of an earlier one shows nothing.
     switcher_generation: u64,
     notifications: Notifications,
@@ -903,6 +903,19 @@ impl HostPlugin for Host {
             let app = button_key(&event.context).map(String::from);
             let open = event.context["open"].as_bool().unwrap_or(app.is_some());
             cx.defer(move |cx| previews_changed(&shell, app, open, cx));
+            return;
+        }
+        // A button's menu opened or closed: the model knows, so the next
+        // feed of the buttons (a title, a thumbnail) leaves it open.
+        if let (true, Some(open)) = (event.name == "ede_taskbar_menu" && allowed(&self.shell.borrow(), &event.surface_id, "ede_taskbar_menu"), event.context["open"].as_bool()) {
+            let (shell, key) = (self.shell.clone(), button_key(&event.context).map(String::from));
+            cx.defer(move |cx| {
+                let current = shell.borrow().model.taskbar.menu.clone();
+                if open || current == key {
+                    dispatch(&shell, ShellEvent::TaskbarMenu { key: key.filter(|_| open) }, cx);
+                    refresh(&shell, cx);
+                }
+            });
             return;
         }
         let popups = popups_of(&self.shell.borrow(), &event.surface_id, &event.component_id);
@@ -3105,9 +3118,7 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
             // (the goldens: lit for good).
             let since = shell.urgent_since.get(&key);
             b["urgentLit"] = json!(since.is_some_and(|t| demo() || uicore_model::urgent_lit(t.elapsed().as_millis() as u64)));
-            if demo() && std::env::var("EDE_SHELL_DEMO_TASKBAR_MENU").is_ok_and(|open| open == key) {
-                b["menuOpen"] = json!(true);
-            }
+            b["menuOpen"] = json!(shell.model.taskbar.menu.as_deref() == Some(key.as_str()) || (demo() && std::env::var("EDE_SHELL_DEMO_TASKBAR_MENU").is_ok_and(|open| open == key)));
         }
     }
     // Settings' Workspaces page lists them.
@@ -3457,29 +3468,35 @@ fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
 }
 
 /// #AOS-32: tells the compositor where the panel shows each window's button
-/// (a window minimizes towards its own), when that changed.
-fn tell_window_buttons(shell: &SharedShell, cx: &mut App) {
+/// (a window minimizes towards its own), when that changed. `false`: one is
+/// not drawn yet.
+fn tell_window_buttons(shell: &SharedShell, cx: &mut App) -> bool {
+    let mut all = true;
     let buttons = {
         let s = shell.borrow();
-        let (Some(output), Some(region)) = (primary_output_json(&s), s.surfaces.region("taskbar")) else { return };
+        let (Some(output), Some(region)) = (primary_output_json(&s), s.surfaces.region("taskbar")) else { return true };
         let at = |key: &str| output[key].as_i64().unwrap_or_default() as i32;
         let (left, top) = (at("x"), at("y") + at("height") - shell_layout().taskbar_height as i32);
         let view = region.view.read(cx);
         let mut buttons = Vec::new();
         for b in uicore_model::taskbar_buttons(&s.model) {
-            let Some(bounds) = view.painted_bounds(&format!("button.{}", b.key)) else { continue };
+            let Some(bounds) = view.painted_bounds(&format!("button.{}", eui_core::list::instance_segment(&b.key))) else {
+                all = false;
+                continue;
+            };
             let px = |p: gpui::Pixels| f32::from(p).round() as i32;
             for window in b.windows.iter().filter_map(|w| ede_protocol::WindowId::new(w.as_str()).ok()) {
                 buttons.push(ede_protocol::WindowButton { window, x: left + px(bounds.origin.x), y: top + px(bounds.origin.y), width: px(bounds.size.width), height: px(bounds.size.height) });
             }
         }
         if buttons == s.window_buttons || s.ede.is_none() {
-            return;
+            return all;
         }
         buttons
     };
     shell.borrow_mut().window_buttons = buttons.clone();
     with_ede(shell, |ede| ede.call(ede_protocol::Request::SetWindowButtons { buttons }));
+    all
 }
 
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
@@ -3755,6 +3772,8 @@ fn model_changed(shell: &SharedShell, cx: &mut App) {
         let value = uicore_data::shell_feed(&s.model, &s.menu_apps, favourites_of(&s));
         let value = decorate_shell(&s, value);
         s.feed.set("/shell", value);
+        // Told on the next beat, once the panel is drawn.
+        s.buttons_due = 10;
         // #EDE-239: the taskbar's session area over the holder's sessions.
         let sessions = sessions_area::feed(&s.holder_feeds, popup_output_size(&s).0);
         s.feed.set("/sessions", sessions);
@@ -4027,6 +4046,10 @@ const PREVIEWS_PRESSED: Duration = Duration::from_secs(1);
 /// them unless another app's already show.
 fn previews_changed(shell: &SharedShell, app: Option<String>, open: bool, cx: &mut App) {
     let current = shell.borrow().model.taskbar.previews.clone();
+    // A menu that shows stays the only popup of the panel.
+    if open && shell.borrow().model.taskbar.menu.is_some() {
+        return;
+    }
     if open && shell.borrow().previews_pressed.as_ref().is_some_and(|(key, at)| Some(key) == app.as_ref() && at.elapsed() < PREVIEWS_PRESSED) {
         return;
     }
@@ -7260,7 +7283,7 @@ fn main() {
             popup_rooms: HashMap::new(),
             window_buttons: Vec::new(),
             previews_pressed: None,
-            buttons_due: false,
+            buttons_due: 0,
             switcher_generation: 0,
             notifications: Notifications {
                 // The goldens: two desktop notifications (the first toasting) between the demo inbox's entries.
@@ -7759,13 +7782,14 @@ fn main() {
                 // #EXP-2024: the capture targets follow what is open (a hosted
                 // list, a layer, the lock); the loop wakes only when they moved.
                 thumbnails_retarget(&s);
-                if std::mem::take(&mut s.borrow_mut().buttons_due) {
-                    cx.update(|cx| tell_window_buttons(&s, cx));
+                let due = s.borrow().buttons_due;
+                if due > 0 {
+                    // One not drawn yet is looked for again a few beats long.
+                    let all = cx.update(|cx| tell_window_buttons(&s, cx));
+                    s.borrow_mut().buttons_due = if all { 0 } else { due - 1 };
                 }
                 if dirty {
                     cx.update(|cx| refresh(&s, cx));
-                    // Told on the next beat, once the panel is drawn.
-                    s.borrow_mut().buttons_due = true;
                 }
                 cx.update(|cx| fit_popups(&s, cx));
                 // #EXP-2555: what is time-driven keeps the 100 ms beat while it
@@ -7775,7 +7799,7 @@ fn main() {
                 // wakes it, the next minute, or the installs' 1 s look.
                 let beat = {
                     let sh = s.borrow();
-                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || sh.buttons_due || !sh.popup_rooms.is_empty()
+                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || sh.buttons_due > 0 || !sh.popup_rooms.is_empty()
                 };
                 let wait = if beat {
                     Duration::from_millis(100)
