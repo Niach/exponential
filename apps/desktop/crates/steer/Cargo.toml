@@ -81,3 +81,5 @@ image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 [dev-dependencies]
 # EXP-1457: verifies the install-register signature independently of enet-core.
 ring = "0.17"
+# #EXP-3034: the pacing test stops tokio's clock.
+tokio = { workspace = true, features = ["test-util"] }

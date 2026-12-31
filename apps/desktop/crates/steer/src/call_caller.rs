@@ -713,7 +713,9 @@ mod tests {
     }
 
     /// EXP-1859: a backlog handed over at once leaves complete, in order and
-    /// inside the relay's frame limit (replayed here as its bucket).
+    /// inside the relay's frame limit (replayed here as its bucket). On a
+    /// stopped clock, which moves only once every task waits: a machine that
+    /// holds the test up between a send and its read adds nothing.
     #[tokio::test]
     async fn a_backlog_is_paced_inside_the_relays_limit() {
         let fixture: Value = serde_json::from_str(etalk::call::VOICE_CALL_JSON).unwrap();
@@ -721,7 +723,7 @@ mod tests {
         assert!(FRAME_RATE < limit && FRAME_BURST < limit);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}/", listener.local_addr().unwrap());
-        let (said, heard) = flume::unbounded::<(std::time::Instant, u16)>();
+        let (said, heard) = flume::unbounded::<(tokio::time::Instant, u16)>();
         tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
@@ -730,7 +732,7 @@ mod tests {
                 if let Message::Binary(frame) = frame {
                     let (kind, seq, _) = parse_audio_frame(&frame).unwrap();
                     assert_eq!(kind, KIND_UP);
-                    let _ = said.send((std::time::Instant::now(), seq));
+                    let _ = said.send((tokio::time::Instant::now(), seq));
                 }
             }
         });
@@ -740,6 +742,7 @@ mod tests {
             let _ = run(&url, &rx, &move |event| { if event == CallCallerEvent::Ready { let _ = ready_tx.send(()); } }, TEST_TIMING, None).await;
         });
         ready_rx.recv_async().await.unwrap();
+        tokio::time::pause();
         // 2.4 s at once, then live blocks behind it.
         tx.send(Outbound::Audio(vec![100; 120 * 320])).unwrap();
         for _ in 0..20 {
@@ -749,7 +752,7 @@ mod tests {
         for expected in 0..140u16 {
             let (now, seq) = tokio::time::timeout(Duration::from_secs(10), heard.recv_async()).await.expect("every frame leaves").unwrap();
             assert_eq!(seq, expected, "in order, no gap");
-            let passed = at.map_or(0., |at: std::time::Instant| (now - at).as_secs_f64());
+            let passed = at.map_or(0., |at: tokio::time::Instant| (now - at).as_secs_f64());
             tokens = (tokens + passed * limit).min(limit) - 1.;
             at = Some(now);
             assert!(tokens >= 0., "frame {seq}: the relay would drop it");
