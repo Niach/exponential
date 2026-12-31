@@ -401,7 +401,6 @@ impl SurfaceView {
     pub(crate) fn press_cancel(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.pressed.as_deref() == Some(id) {
             self.pressed = None;
-            self.tooltip_pressed.clear();
         }
         if self.set_interaction(id, |s| s.pressed = false) {
             cx.notify();
@@ -540,15 +539,12 @@ impl SurfaceView {
     /// for 300 ms, and the next trigger's wait cancelled the last one's.
     pub(crate) fn trigger_hover(&mut self, id: &str, target: &str, hovered: bool, cx: &mut Context<Self>) {
         self.hover_timers.remove(id);
-        // gpui takes the hover away while the button is down and gives it
-        // back after: neither is the pointer's own coming or going.
+        // gpui takes the hover away around a press and gives it back: neither
+        // is the pointer's own coming or going ([`Self::pointer_left`]).
         if self.tooltip_pressed.contains(id) {
             if self.set_interaction(id, |s| (s.hover, s.hover_pending, s.hover_hold) = (hovered, hovered, false)) {
                 self.host.on_hover(id, hovered, cx);
                 cx.notify();
-            }
-            if !hovered && self.pressed.is_none() {
-                self.tooltip_pressed.remove(id);
             }
             return;
         }
@@ -606,6 +602,19 @@ impl SurfaceView {
                 self.set_interaction(&id, |s| (s.hover_pending, s.hover_hold) = (true, false));
                 self.tooltip_pressed.insert(id);
             }
+        }
+    }
+
+    /// The hover of `id` ended: with the pointer really off it, its tooltip
+    /// may open again.
+    pub(crate) fn pointer_left(&mut self, id: &str, window: &Window) {
+        let at = window.mouse_position() - self.origin();
+        let on = self.cache.index_of(id).and_then(|i| self.frame(i)).is_some_and(|f| {
+            let (x, y) = (f32::from(at.x), f32::from(at.y));
+            x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h
+        });
+        if !on {
+            self.tooltip_pressed.remove(id);
         }
     }
 
