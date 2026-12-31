@@ -842,6 +842,7 @@ fn tap(r: &mut Rig, surface: u32, frame: u16, el: u16) -> Got {
         surface,
         frame: Some(frame),
         el,
+        n: None,
     }))
 }
 
@@ -849,7 +850,7 @@ fn acks(got: &Got) -> Vec<(u32, u16, u16, bool)> {
     got.events
         .iter()
         .filter_map(|e| match e {
-            Event::DisplayAck { surface, frame, el, ok } => Some((*surface, *frame, *el, *ok)),
+            Event::DisplayAck { surface, frame, el, ok, .. } => Some((*surface, *frame, *el, *ok)),
             _ => None,
         })
         .collect()
@@ -871,6 +872,46 @@ fn two_buttons() -> Value {
         {"id": "merge", "component": "Button", "props": {"label": "Merge"},
          "on": {"press": {"event": {"name": "merge", "context": {"pr": 31}}}}}
     ]})
+}
+
+/// Amendments 36: a numbered tap runs once, also when it comes again after a
+/// new session; another number is another press, in whatever order.
+#[test]
+fn a_numbered_tap_runs_once() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    show(&mut r, two_buttons());
+    let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+    let press = |r: &mut Rig, surface: u32, frame: u16, n: u32| {
+        let got = r.seal(&Sealed::Command(Command::DisplayTap { surface, frame: Some(frame), el: els[1], n: Some(n) }));
+        let ack = got.events.iter().find(|e| matches!(e, Event::DisplayAck { .. })).cloned();
+        ack.expect("an ack")
+    };
+    let ack = |surface: u32, frame: u16, ok: bool, n: u32| Event::DisplayAck { surface, frame, el: els[1], ok, n: Some(n) };
+    let count = || prompts.lock().unwrap().len();
+    assert_eq!(press(&mut r, surface, frame, 4_000_000_000), ack(surface, frame, true, 4_000_000_000));
+    assert_eq!(count(), 1);
+    assert_eq!(press(&mut r, surface, frame, 4_000_000_000), ack(surface, frame, true, 4_000_000_000));
+    assert_eq!(count(), 1, "the same ack, nothing run");
+    press(&mut r, surface, frame, 7);
+    assert_eq!(count(), 2);
+
+    // The connection dropped before the ack came.
+    reconnect(&mut r, &chain);
+    let (same, _, _) = table(&refresh(&mut r, Some(1)));
+    assert_eq!(same, surface);
+    assert_eq!(press(&mut r, surface, frame, 7), ack(surface, frame, true, 7));
+    assert_eq!(count(), 2);
+    press(&mut r, surface, frame, 8);
+    assert_eq!(count(), 3, "pressed before it dropped, never arrived: runs now");
+
+    // Another surface: its own numbers, and the old one's are over.
+    let (next, _, frame) = table(&show(&mut r, two_buttons()));
+    assert_eq!(press(&mut r, surface, frame, 9), ack(surface, frame, false, 9));
+    assert_eq!(press(&mut r, next, frame, 7), ack(next, frame, true, 7));
+    assert_eq!(count(), 4);
 }
 
 /// Amendments 15 (#ARC-34): tables only after `input`, a tap's ack and
@@ -1007,6 +1048,7 @@ fn the_arc_reports_its_screen() {
             surface,
             frame: None,
             el,
+            n: None,
         }))
     };
     assert_eq!(
@@ -1071,6 +1113,7 @@ fn a_tap_is_answered_fast() {
             surface,
             frame: Some(frame),
             el: els[0],
+            n: None,
         });
         let body = r.arc.transport.as_mut().unwrap().seal(&msg.encode().unwrap()).unwrap();
         let bytes = arc_proto::relay::Envelope {
@@ -2740,7 +2783,7 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
         components.push(json!({"id": "root", "component": "Stack", "children": children}));
         let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
             "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh: true })
+        Input::Apps(Told::Screen { arc, messages, fresh: true, repeat: Vec::new() })
     };
     let pressed = || match asks.try_recv() {
         Ok(Ask::Press { arc: from, press, .. }) => {

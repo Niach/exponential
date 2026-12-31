@@ -616,8 +616,7 @@ fn a_second_snapshot_uploads_only_what_is_new() {
         let tree = run(&work, &["write-tree"]);
         let sha = run(&work, &["commit-tree", &tree, "-p", &head, "-m", "snapshot"]);
         run(&work, &["push", "-q", "--force", "origin", &format!("{sha}:refs/exp-wip/film")]);
-        let key = server.state.lock().unwrap().packs.last().unwrap().2.clone();
-        (sha, std::fs::metadata(server.bucket.join(key.replace('/', "__"))).unwrap().len())
+        (sha, last_pack_size(&server))
     };
     (0..10).for_each(&mut frame);
     let (_, first) = snapshot();
@@ -653,6 +652,12 @@ fn noise(seed: u64, len: usize) -> Vec<u8> {
             x as u8
         })
         .collect()
+}
+
+/// The bytes of the newest pack on the server.
+fn last_pack_size(server: &Server) -> u64 {
+    let key = server.state.lock().unwrap().packs.last().unwrap().2.clone();
+    std::fs::metadata(server.bucket.join(key.replace('/', "__"))).unwrap().len()
 }
 
 /// A clone drops what its own refs do not reach (git prunes it after two
@@ -694,8 +699,26 @@ fn a_push_never_relies_on_files_only_other_refs_hold() {
     run(&work, &["commit", "-q", "-m", "both files land"]);
     let landed = run(&work, &["rev-parse", "HEAD"]);
     run(&work, &["push", "-q", "origin", "main"]);
+    // The pack itself, since a fetch finds a missing file in an older one.
+    let sent = last_pack_size(&server);
+    assert!(sent > 40_000, "both files: {sent}");
     run(&clone, &["fetch", "-q", "origin"]);
     assert_eq!(run(&clone, &["rev-parse", "origin/main"]), landed);
+    run(&clone, &["fsck", "--full", "--strict"]);
+
+    // The same from a bare repository with a bitmap (a job's squash).
+    push_file("late.bin", 5, "refs/heads/late");
+    run(&clone, &["fetch", "-q", "origin"]);
+    run(&clone, &["gc", "-q", "--prune=now"]);
+    let bare = root.join("bare.git");
+    run(&root, &["clone", "-q", "--bare", "exp://acme/app", bare.to_str().unwrap()]);
+    run(&bare, &["repack", "-adbq"]);
+    let squash = run(&bare, &["commit-tree", "late^{tree}", "-p", "main", "-m", "squash"]);
+    run(&bare, &["push", "-q", "origin", &format!("{squash}:refs/heads/main")]);
+    let sent = last_pack_size(&server);
+    assert!(sent > 20_000, "the file with it: {sent}");
+    run(&clone, &["fetch", "-q", "origin"]);
+    assert_eq!(run(&clone, &["rev-parse", "origin/main"]), squash);
     run(&clone, &["fsck", "--full", "--strict"]);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -740,12 +763,43 @@ fn a_branch_push_brings_a_commit_a_snapshot_already_holds() {
     let head = run(&work, &["rev-parse", "HEAD"]);
     run(&work, &["push", "-q", "--force", "origin", &format!("{head}:refs/exp-wip/x")]);
     run(&work, &["push", "-q", "origin", "main:topic"]);
+    let sent = last_pack_size(&server);
+    assert!(sent > 20_000, "the commit with its file: {sent}");
 
     run(&clone, &["fetch", "-q", "origin"]);
     assert_eq!(run(&clone, &["rev-parse", "origin/topic"]), head);
     run(&clone, &["fsck", "--full", "--strict"]);
-    // The mirror reads the head, prunes it after the job, and reads it again.
-    for _ in 0..2 {
+    // The next snapshot leaves out f, which the one before had; the clone
+    // pruned it and is past its pack, and restores the snapshot all the same.
+    std::fs::write(work.join("g.bin"), noise(4, 20_000)).unwrap();
+    run(&work, &["add", "g.bin"]);
+    let tree = run(&work, &["write-tree"]);
+    let next = run(&work, &["commit-tree", &tree, "-p", &base, "-m", "snapshot 2"]);
+    run(&work, &["push", "-q", "--force", "origin", &format!("{snapshot}:refs/exp-wip/y")]);
+    run(&work, &["push", "-q", "--force", "origin", &format!("{next}:refs/exp-wip/y")]);
+    // A mirror that pruned the first snapshot reads the second one whole.
+    drop(remote.fetch_wanted(&mirror, &[&snapshot]).unwrap());
+    run(&mirror, &["gc", "-q", "--prune=now"]);
+    let kept = remote.fetch_wanted(&mirror, &[&next]).unwrap();
+    run(&mirror, &["rev-list", "--objects", "--quiet", &next]);
+    drop(kept);
+    run(&mirror, &["gc", "-q", "--prune=now"]);
+
+    let restorer = root.join("restorer");
+    run(&root, &["clone", "-q", "exp://acme/app", restorer.to_str().unwrap()]);
+    run(&restorer, &["update-ref", "-d", "refs/remotes/origin/topic"]);
+    run(&restorer, &["gc", "-q", "--prune=now"]);
+    run(&restorer, &["fetch", "-q", "origin", "+refs/exp-wip/y:refs/exp-wip/y"]);
+    assert_eq!(run(&restorer, &["rev-parse", "refs/exp-wip/y"]), next);
+    run(&restorer, &["fsck", "--full", "--strict"]);
+
+    // The mirror reads the head, prunes it after the job, and reads it again;
+    // also once a repack put the snapshots' packs above the branch's.
+    for round in 0..3 {
+        if round == 2 {
+            server.state.lock().unwrap().real_sizes = true;
+            ecode::exp_jobs::run_job(&remote, &root.join("cache.git"), &json!({ "op": "repack" })).unwrap();
+        }
         let kept = remote.fetch_wanted(&mirror, &[&head]).unwrap();
         run(&mirror, &["update-ref", "refs/ecode/jobs/1", &head]);
         drop(kept);

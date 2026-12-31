@@ -1,0 +1,5 @@
+- The new Exponential logo
+- Talking to a chat over the ARC no longer makes the open chat jump or go empty; only your spoken words are shown
+- Approving a pull request counts for the commit you looked at; newer commits ask again
+- Import CSV keeps the text you pasted when you close it without Cancel
+- Removing a device names the other devices it signs out

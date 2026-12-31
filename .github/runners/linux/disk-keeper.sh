@@ -11,6 +11,8 @@
 #
 #   disk-keeper.sh            below DISK_KEEPER_TARGET_GB clean stale build output until above it
 #   disk-keeper.sh --dry-run  list what a cleanup would delete, delete nothing
+#   disk-keeper.sh --urgent   the disk falls fast (disk-watch.sh): only the steps that
+#                             free much at once, 0a and 0d, beside a running keeper
 #   disk-keeper.sh --trim-target <target>  only that shared target, by the same caps;
 #                             the caller holds its `<target>.lane-guard.lock` (lane.sh)
 #
@@ -18,6 +20,11 @@
 # the 30 GB lane floor with 74 GB in the runner's git caches, 27 GB of them the
 # pre-cutover GitHub mirror nobody fetched since 12-09, and 57 GB in one day of
 # ARC's CI target):
+#   0a. what ended CI jobs left (#EXP-3018): the runner's own temp entries
+#      `/tmp/exp-ci-<pid>-<n>` and `/tmp/ecode-<pid>-<n>-<what>` whose process is
+#      gone, unchanged for 10 minutes (2026-12-31: 6 GB of half-sent packs), and job
+#      checkouts ~/.cache/exponential-ci/jobs/<id> no process works in and nothing
+#      wrote to for an hour (a runner that was killed never removed them).
 #   0. the CI runner's git caches (~/.cache/exponential-ci/{mirrors,ecode}/*.git)
 #      nothing fetched into for DISK_KEEPER_CI_CACHE_DAYS (3); a CI job's cargo
 #      target (any cargo target one or two levels under ~/.cache/*-ci/: a
@@ -76,7 +83,9 @@
 #      (cargo targets only: a CACHEDIR.TAG cargo wrote, .rustc_info.json or an own
 #      target's marker): every own target `~/.cache/exp-targets/<16 hex>`, every
 #      worktree's `<repos>/*/*.worktrees/*/apps/desktop/target` and `…/*/target`, and
-#      `~/.cache/exp-<8 hex>[-…]/target` (session rigs). LIVE, never touched: its
+#      every cargo target inside `~/.cache/exp-<8 hex>[-…]` (session rigs), whatever
+#      its name, up to four levels down (#EXP-3018: 99 GB sat in one session's
+#      `<name>-target` dirs that the old `/target` rule never saw). LIVE, never touched: its
 #      marker's lane_pid runs; a process has its cwd or an open fd in it; a
 #      process's CARGO_TARGET_DIR names it (or a dir in it); a build holds one of
 #      its profile locks; anything in it was written in the last
@@ -169,21 +178,24 @@ LOG="$LOG_DIR/disk-keeper.log"
 ME="$(id -un)"
 MODE=clean
 TRIM=""
+URGENT=""
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
+  --urgent) URGENT=1 ;;
   --trim-target)
     TRIM="$(realpath -- "${2:-}" 2>/dev/null)"
     [ -d "$TRIM" ] || { echo "usage: $0 --trim-target <target>" >&2; exit 2; } ;;
   -h|--help) sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) echo "usage: $0 [--dry-run | --trim-target <target>]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--dry-run | --urgent | --trim-target <target>]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Linux" ] || { echo "disk-keeper: Linux only" >&2; exit 0; }
 
 mkdir -p "$LOG_DIR"
 # One run at a time: a slow du on a full disk must not stack up runs. (A lane
 # job's trim has its target's own lock: the running keeper leaves that target.)
-LOCK="$LOG_DIR/disk-keeper.lock"
+# (An urgent run has its own: the timer's may be minutes into a du.)
+LOCK="$LOG_DIR/disk-keeper${URGENT:+-urgent}.lock"
 if [ -z "$TRIM" ]; then
   if ! mkdir "$LOCK" 2>/dev/null; then
     if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then rm -rf "$LOCK"; mkdir "$LOCK"; else exit 0; fi
@@ -357,7 +369,22 @@ ci_caps() {
     [ $? -eq 75 ] && log "skipped CI target $d ($(human "$kb")): a job works in it"
   done < <(ci_targets)
 }
-[ -n "$TRIM" ] || ci_caps
+# 0a. What ended CI jobs left (see the header).
+ci_leftovers() {
+  local e n pid
+  while IFS= read -r -d '' e; do
+    n="${e##*/}"
+    [[ "$n" =~ ^exp-ci-([0-9]+)-[0-9]+$ || "$n" =~ ^ecode-([0-9]+)-[0-9]+-.+$ ]] || continue
+    pid="${BASH_REMATCH[1]}"
+    [ -d "/proc/$pid" ] && continue
+    remove "$e"
+  done < <(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 -user "$ME" \( -name 'exp-ci-*' -o -name 'ecode-*' \) -mmin +10 -print0 2>/dev/null)
+  while IFS= read -r -d '' e; do
+    [ -n "$(find "$e" -mmin -60 -print -quit 2>/dev/null)" ] && continue
+    busy_now "$e" && continue
+    remove "$e"
+  done < <(find "$HOME/.cache/exponential-ci/jobs" -mindepth 1 -maxdepth 1 -type d -user "$ME" -print0 2>/dev/null)
+}
 
 # 0b. The lanes' own targets, every run (see the header). The installed copy
 # sits beside this script; a run from the checkout finds the repo's.
@@ -369,14 +396,16 @@ own_target_script() {
   done
   return 1
 }
-if [ -n "$TRIM" ]; then :
-elif ot="$(own_target_script)"; then
-  while IFS= read -r line; do
-    case "$line" in "own-target: keeps "*) [ "$MODE" = "dry-run" ] && log "$line" ;; "") ;; *) log "$line" ;; esac
-  done < <(sh "$ot" sweep $([ "$MODE" = "dry-run" ] && echo --dry-run) 2>&1)
-else
-  log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
-fi
+own_sweep() {
+  local ot line
+  if ot="$(own_target_script)"; then
+    while IFS= read -r line; do
+      case "$line" in "own-target: keeps "*) [ "$MODE" = "dry-run" ] && log "$line" ;; "") ;; *) log "$line" ;; esac
+    done < <(sh "$ot" sweep $([ "$MODE" = "dry-run" ] && echo --dry-run) 2>&1)
+  else
+    log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
+  fi
+}
 
 # 0c. The size caps (see the header), every run, oldest output first.
 gb_kb() { awk -v g="$1" 'BEGIN { printf "%d", g * 1048576 }'; }
@@ -510,12 +539,6 @@ cap_shared() {
   if [ $? -eq 75 ]; then leave_to_lane cap "$t"; return 0; fi
   cargo_units "$t" | cap_pool "$t" "$cap" "$total" "" shared
 }
-size_caps
-if [ -n "$TRIM" ]; then
-  if low; then clean_cargo_target "$TRIM"; fi
-  exit 0
-fi
-
 # 0d. The pressure sweep (see the header): whole build targets, oldest first.
 # Is some entry of the newline list <list> <path> itself or below it?
 listed_under() { printf '%s\n' "$2" | awk -v p="$1" '$0 == p || index($0, p "/") == 1 { f = 1 } END { exit !f }'; }
@@ -530,10 +553,35 @@ pressure_candidates() {
   for d in "$REPOS"/*/*.worktrees/*/apps/desktop/target "$REPOS"/*/*.worktrees/*/target; do
     [ -d "$d" ] && [ ! -L "$d" ] && printf '%s\n' "$d"
   done
-  for d in "$HOME"/.cache/exp-*/target; do
-    n="${d%/target}"; n="${n##*/}"
-    [[ "$n" =~ ^exp-[0-9a-f]{8}(-.*)?$ ]] && [ -d "$d" ] && [ ! -L "$d" ] && printf '%s\n' "$d"
+  for d in "$HOME"/.cache/exp-*; do
+    n="${d##*/}"
+    [[ "$n" =~ ^exp-[0-9a-f]{8}(-.*)?$ ]] && [ -d "$d" ] && [ ! -L "$d" ] && rig_targets "$d"
   done
+}
+# The cargo targets inside a session rig, by content; only the outermost of
+# nested ones (<target>/<triple> has a tag of its own), and only what holds
+# nothing but build output (only_build_output).
+# Cargo tags only a dir it made itself; `.rustc_info.json` it writes into any dir
+# CARGO_TARGET_DIR names, so that alone counts only for one called target. And no
+# checkout or package in it (our own tests unpack crates there), no file of someone else's beside cargo's.
+only_build_output() {
+  local n="${1##*/}"
+  case "$n" in target | target-* | *-target) ;; *) grep -qs 'created by cargo' "$1/CACHEDIR.TAG" || return 1 ;; esac
+  [ -z "$(find "$1" -xdev -mindepth 1 -maxdepth 1 ! -type d ! -name CACHEDIR.TAG ! -name '.rustc_info.json' ! -name '.future-incompat-report.json' ! -name exp-target -print -quit 2>/dev/null)" ] || return 1
+  [ -z "$(find "$1" -xdev -mindepth 1 -maxdepth 4 \( -name deps -o -name build -o -name incremental -o -name .fingerprint -o -name package -o -name doc -o -name trybuild -o -name etalk-wakeword-fixtures \) -prune \
+    -o \( -name .git -o -name Cargo.toml \) -print -quit 2>/dev/null)" ]
+}
+rig_targets() {
+  local t k
+  local -a kept=()
+  while IFS= read -r t; do
+    for k in ${kept[@]+"${kept[@]}"}; do case "$t" in "$k"/*) continue 2 ;; esac; done
+    is_cargo_target "$t" || continue
+    # One that stays keeps its triples too: what guards it names it, not them.
+    kept+=("$t")
+    only_build_output "$t" && printf '%s\n' "$t"
+  done < <(find "$1" -xdev -mindepth 2 -maxdepth 5 \( -type d \( -name node_modules -o -name .git -o -name deps -o -name build -o -name incremental \) -prune \) \
+    -o -type f \( -name CACHEDIR.TAG -o -name .rustc_info.json \) -printf '%h\n' 2>/dev/null | LC_ALL=C sort -u)
 }
 target_owner() {
   local t="$1" o s
@@ -542,7 +590,7 @@ target_owner() {
     printf 'own target of %s (owner %s, session %s)' "$(sed -n 's/^worktree=//p' "$t/exp-target" | head -n 1)" "${o:--}" "${s:--}"
   else
     case "$t" in
-      "$HOME"/.cache/exp-*) o="${t%/target}"; printf 'session rig %s' "${o##*/}" ;;
+      "$HOME"/.cache/exp-*) o="${t#"$HOME"/.cache/}"; printf 'session rig %s' "${o%%/*}" ;;
       *) o="${t%/target}"; o="${o%/apps/desktop}"; printf 'worktree %s' "${o##*/}" ;;
     esac
   fi
@@ -553,9 +601,9 @@ pressure_sweep() {
   sweep_kb="$(gb_kb "$SWEEP_GB")"; until_kb="$(gb_kb "$SWEEP_UNTIL_GB")"
   [ "$free_kb" -lt "$sweep_kb" ] || return 0
   log "pressure sweep: $(human "$free_kb") free, under $(human "$sweep_kb"): whole targets, oldest first, until $(human "$until_kb")"
-  # Every process's cwd and open files, and every CARGO_TARGET_DIR, once.
+  # Every process's cwd, program and open files, and every CARGO_TARGET_DIR, once.
   local open envs
-  open="$(for p in /proc/[0-9]*; do readlink "$p/cwd" 2>/dev/null; ls -l "$p/fd" 2>/dev/null | sed -n 's/.* -> \(\/.*\)/\1/p'; done | sort -u)"
+  open="$(for p in /proc/[0-9]*; do readlink "$p/cwd" "$p/exe" 2>/dev/null; ls -l "$p/fd" 2>/dev/null | sed -n 's/.* -> \(\/.*\)/\1/p'; done | sort -u)"
   envs="$(for p in /proc/[0-9]*; do { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | sed -n 's/^CARGO_TARGET_DIR=//p'; done | sort -u)"
   fresh_cut=$(( $(date +%s) - SWEEP_FRESH_MIN * 60 ))
   local -a list=()
@@ -593,8 +641,12 @@ pressure_sweep() {
     if [ "$MODE" = dry-run ]; then
       log "pressure sweep: would remove $(human "$kb") $t ($who)"
     else
+      # The earlier ones took minutes: is it still idle?
+      if busy_now "$t" || [ -n "$(find "$t" -type f -newermt "@$fresh_cut" -print -quit 2>/dev/null)" ]; then
+        log "pressure sweep: live by now, kept $t"; continue
+      fi
       g="$(dirname "$t")/.gone-$(basename "$t")-$$"
-      mv "$t" "$g" 2>/dev/null || continue
+      with_job_lock "$t" mv "$t" "$g" 2>/dev/null || continue
       rm -rf "$g"
       log "pressure sweep: removed $(human "$kb") $t ($who)"
     fi
@@ -602,6 +654,18 @@ pressure_sweep() {
   done < <(printf '%s\n' ${list[@]+"${list[@]}"} | sort -n)
   log "pressure sweep: $n targets, $(human "$freed") $([ "$MODE" = dry-run ] && echo "would go" || echo freed), $(human "$free_kb") free"
 }
+
+# The order: an urgent run does only what frees much at once.
+if [ -n "$TRIM" ]; then
+  size_caps
+  if low; then clean_cargo_target "$TRIM"; fi
+  exit 0
+fi
+ci_leftovers
+if [ -n "$URGENT" ]; then pressure_sweep; exit 0; fi
+ci_caps
+own_sweep
+size_caps
 pressure_sweep
 
 start="$(free_gb)"

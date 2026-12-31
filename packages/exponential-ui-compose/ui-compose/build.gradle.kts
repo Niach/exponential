@@ -158,6 +158,10 @@ android {
             // last, so plain-JVM and Robolectric-sandbox classes must never
             // share a JVM ("UniffiHandleMap.get: Invalid handle").
             it.forkEvery = 1
+            // Compose rules come from `androidx.compose.ui.test.junit4.v2` (#EXP-3031): the
+            // v1 rule resumes effects on whatever thread woke them, so a picture finishing
+            // on the IO dispatcher could run a frame's layout there while the test thread
+            // measured ("performMeasureAndLayout called during measure layout").
             it.maxParallelForks = 2
             // A CI failure prints its whole stack (the short format names only the
             // test method's frame, never the coroutine body's failing line).

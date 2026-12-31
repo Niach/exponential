@@ -89,3 +89,9 @@
 - Boards and issues show a waiting question or failing checks, one tap away
 - Questions that arrive while you read collect in one row
 - Missing pictures and files say so
+- The new Exponential logo
+- Talking to a chat over the ARC no longer makes the open chat jump or go empty; only your spoken words are shown
+- Approving a pull request counts for the commit you looked at; newer commits ask again
+- Back stays beside long titles, and tab labels fit at large text sizes
+- Import CSV keeps the text you pasted when you close it without Cancel
+- Removing a device names the other devices it signs out

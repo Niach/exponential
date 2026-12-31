@@ -25,6 +25,25 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-31-release-0-14-230`,
+    date: `2026-12-31`,
+    title: `Exponential 0.14.230 for Mac, Windows and Linux, iPhone 0.14.166 and Android 0.14.194`,
+    summary: `A new logo, code reviews that remember which files you read, and a calmer voice on your ARC.`,
+    body: `- **New logo**: every app has the new Exponential logo.
+- **Code review**: the changes of a pull request remember which files you viewed and take you to the next unread one.
+- **Approving a pull request**: your approval counts for the commit you looked at. Newer commits ask again.
+- **Questions on your ARC**: questions from your Assistant can be answered on the ARC. Long questions are left to the app.
+- **Voice on your ARC**: answers no longer overdrive.
+- **Talking over the ARC**: the open chat no longer jumps or goes empty, and only your spoken words are shown.
+- **Speech on your computer**: the app and every paired ARC share one copy on Windows and Linux, which takes less graphics memory.
+- **Updates**: updating the command line tool no longer interrupts sessions running in the background.
+- **Hosted repositories**: automatic saves upload only what changed, and take less storage.
+- **Agents**: the list shows what starts each agent and its device.
+- **Apps**: publishing names the version that goes live.
+- **Import CSV**: keeps the text you pasted when you close it without Cancel.
+- **Devices**: removing a device names the other devices it signs out.`,
+  },
+  {
     id: `2026-12-30-desktop-0-14-229`,
     date: `2026-12-30`,
     title: `Exponential 0.14.229 for Mac, Windows and Linux`,

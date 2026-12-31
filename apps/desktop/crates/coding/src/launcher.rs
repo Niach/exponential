@@ -42,6 +42,7 @@ use crate::argv::{
 };
 use crate::context_layout::{self, CarriedBase, ContextLayers};
 use crate::doctor::{run_doctor, ToolCheck};
+use crate::follow_repository::{FollowRequest, Followed};
 use crate::git_credentials;
 use crate::git_worktree::{
     branch_name, carried_branch, clone_path, create_worktree_noted, ensure_clone, fetch_base, CreatedWorktree,
@@ -67,7 +68,7 @@ pub const STEER_IMAGES_DIR: &str = ".exp-steer-images";
 /// secret-carrying `.exp-mcp.json` has its own HARD, verified guard at the
 /// write site ([`wire_agent_mcp`] via [`crate::git_worktree::ensure_ignored`],
 /// EXP-474).
-const LOCAL_EXCLUDES: &[&str] = &[
+pub(crate) const LOCAL_EXCLUDES: &[&str] = &[
     crate::mcp_json::MCP_JSON_FILE,
     crate::worktree_agents::AGENTS_FILE,
     STEER_IMAGES_DIR,
@@ -560,6 +561,14 @@ pub trait WorktreeProvider: Send + Sync {
         true
     }
 
+    /// #EXP-2863: the resumed chat's own worktree, working against the
+    /// repository its row names now instead of the recorded one
+    /// ([`crate::follow_repository`]). `Err` = nothing changed and the
+    /// resume goes on as recorded. The default follows nothing.
+    fn follow(&self, _req: &FollowRequest) -> Result<Followed, GitError> {
+        Err(GitError { op: "follow the board's repository".to_string(), detail: "not supported here".to_string() })
+    }
+
     /// FEED-170: the first of `candidates` (most wanted first, never empty)
     /// a child can cut from. The default trusts the first.
     fn pick_base(
@@ -741,6 +750,8 @@ impl WorktreeProvider for GitWorktrees {
         if !seeded {
             let _ = fetch_base(&clone, default_branch, url);
         }
+        // No background save of the worktree until its saved work is back.
+        let preparing = crate::auto_push::preparing(&clone, branch);
         let worktree =
             create_worktree_noted(&clone, branch, &format!("origin/{default_branch}"), url, parked)?;
         // Best-effort exclude coverage for the launcher's local-only files
@@ -760,6 +771,7 @@ impl WorktreeProvider for GitWorktrees {
             crate::auto_push::WipRestore::None => {}
             restored => log::info!("auto-push: {branch} prepared in {}: {restored:?}", worktree.path.display()),
         }
+        preparing.done();
         Ok(worktree)
     }
 
@@ -778,6 +790,10 @@ impl WorktreeProvider for GitWorktrees {
             Ok(clone) => crate::git_worktree::continue_branch(&clone, branch, url, wait, CONTINUE_POLL),
             Err(_) => false,
         }
+    }
+
+    fn follow(&self, req: &FollowRequest) -> Result<Followed, GitError> {
+        crate::follow_repository::follow(req)
     }
 
     fn pick_base(
@@ -960,12 +976,13 @@ impl std::fmt::Debug for McpSecrets {
 /// always explain). None of these panic and none are transport errors.
 #[derive(Clone, Debug)]
 pub enum DisabledReason {
-    /// The GitHub App is not installed on the repo (server 412) — install is
+    /// The GitHub App is not installed on the repo (a server 412 that says so) — install is
     /// web-only (§7.9); link out.
     GithubAppMissing { full_name: String, message: String },
     /// The agent CLI or `git` failed the doctor (§7.7) — names which tool.
     DoctorFailed(ToolCheck),
-    /// The server refused to mint the installation token (401/403).
+    /// The server refused to mint the repository's token (401/403, or a 412
+    /// that is not about the GitHub App: an archived repository, …).
     TokenDenied { message: String },
     /// EXP-773: the picked agent cannot run on the ACP engine — the doctor's
     /// `acp` check said no (a too-old CLI) or this HOST
@@ -1989,9 +2006,12 @@ fn apply_mcp_server_env(spawn: SpawnSpec, resolved: &ResolvedMcp) -> SpawnSpec {
 /// The shared 412/401/403 mapping for `repositories.installationToken`.
 fn token_error_reason(err: ApiError, full_name: &str) -> Result<DisabledReason, CodingError> {
     match err {
-        ApiError::Http { status: 412, message } => {
+        // The server answers 412 for every repository it has no credentials
+        // for right now; only its GitHub App answers are about the App.
+        ApiError::Http { status: 412, message } if message.contains("GitHub App") => {
             Ok(DisabledReason::GithubAppMissing { full_name: full_name.to_string(), message })
         }
+        ApiError::Http { status: 412, message } => Ok(DisabledReason::TokenDenied { message }),
         ApiError::Http { status: status @ (401 | 403), message } => {
             Ok(DisabledReason::TokenDenied {
                 message: format!("{message} (HTTP {status})"),
@@ -3131,52 +3151,146 @@ fn prepare_resume(
     let mut workspace_note: Option<String> = None;
     // The base the reclaimed note compares against (`origin/<base>..HEAD`).
     let mut default_branch = record.base_branch.clone().unwrap_or_default();
+    // #EXP-2863: the repository the worktree follows its board to.
+    let mut followed: Option<String> = None;
     if let (Some(clone), Some(repository_id)) = (&record.clone, &record.repository_id) {
-        let minted = match crate::token_cache::token_cache().get_or_mint_with_margin(
-            &deps.trpc,
-            repository_id,
-            None,
-            crate::token_refresh::REFRESH_LEAD,
-        ) {
-            Ok(minted) => minted,
-            Err(err) => {
-                return map_token_error(err, record.repo.as_deref().unwrap_or("repository"))
+        let mint = |repository_id: &str| {
+            crate::token_cache::token_cache().get_or_mint_with_margin(
+                &deps.trpc,
+                repository_id,
+                None,
+                crate::token_refresh::REFRESH_LEAD,
+            )
+        };
+        // #EXP-2863: the repositories the worktree may follow its board to,
+        // instead of the recorded one: the row's, then the one it follows
+        // already. A sandbox's git signs in with its checkout's own token, so
+        // its sessions stay.
+        let row_repository = row.repository_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+        let moved_back = row_repository == Some(repository_id.as_str());
+        let follows = record
+            .followed_repository()
+            .or_else(|| row_repository.filter(|_| crate::follow_repository::followed_address(&cwd).is_some()))
+            .filter(|_| !moved_back);
+        let mut targets: Vec<(&str, Result<crate::token_cache::MintedToken, ApiError>)> = Vec::new();
+        if record.branch.is_some() && sandbox.is_none() && !moved_back {
+            for id in [row_repository, follows].into_iter().flatten() {
+                if !targets.iter().any(|(known, _)| *known == id) {
+                    targets.push((id, mint(id)));
+                }
             }
+        }
+        let recorded_repo = record.repo.as_deref().unwrap_or("repository");
+        let recorded = match mint(repository_id) {
+            // Not needed while the chat can follow its board.
+            Err(err) if !targets.iter().any(|(_, minted)| minted.is_ok()) => return map_token_error(err, recorded_repo),
+            minted => minted,
         };
         // §7.2 — the personal key, raced against the git work like a fresh
         // launch's.
         key_handle = Some(spawn_session_key(deps, row, &key_scope));
-        let url = minted.url.clone();
-        if default_branch.is_empty() {
-            default_branch = minted.default_branch.clone();
-        }
         // EXP-1542 (review): a session that moved BACK here (its old run's
         // worktree still stands) waits for the other device's hand-off too,
         // outside the launch gate.
         let moved = moved_here(&req.brief, deps.device_id.as_deref())
             .map(|moved| await_hand_off(&*deps.work, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
         launch_hold = Some(crate::launch_gate::hold(clone));
-        // A reclaimed worktree is cut from the CURRENT base: the parent's
-        // branch while the brief still names one, else the repo default (a
-        // recorded parent branch may be long merged and gone).
-        if workspace_reclaimed {
-            let current = req
-                .brief
-                .parent_branch
-                .as_deref()
-                .map(str::trim)
-                .filter(|parent| !parent.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| minted.default_branch.clone());
-            crate::git_worktree::validate_branch_arg(&current, "resume base")?;
-            if current != default_branch {
-                log::info!(
-                    "resume {}: re-cutting the reclaimed worktree from {current} (recorded base {default_branch})",
+        // What the worktree is cut from, `repo_default` being the default
+        // branch of the repository it works against.
+        let resume_base = |repo_default: &str| -> Result<String, CodingError> {
+            let recorded = record.base_branch.clone().filter(|base| !base.is_empty());
+            let mut base = recorded.unwrap_or_else(|| repo_default.to_string());
+            // A reclaimed worktree is cut from the CURRENT base: the parent's
+            // branch while the brief still names one, else the repo default (a
+            // recorded parent branch may be long merged and gone).
+            if workspace_reclaimed {
+                let current = req
+                    .brief
+                    .parent_branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|parent| !parent.is_empty())
+                    .unwrap_or(repo_default);
+                crate::git_worktree::validate_branch_arg(current, "resume base")?;
+                if current != base {
+                    log::info!(
+                        "resume {}: re-cutting the reclaimed worktree from {current} (recorded base {base})",
+                        record.session_id,
+                    );
+                    base = current.to_string();
+                }
+            }
+            Ok(base)
+        };
+        let mut continued: Option<Followed> = None;
+        for (id, minted) in targets {
+            let Some(branch) = &record.branch else { break };
+            // A chat that follows already never goes back by an error: its
+            // work is there.
+            let already = follows == Some(id);
+            let minted = match minted {
+                Ok(minted) if minted.url.bare().starts_with("exp://") => minted,
+                Ok(_) => {
+                    log::info!("resume {}: its board's repository is elsewhere, not followed", record.session_id);
+                    continue;
+                }
+                Err(err) if already => return map_token_error(err, recorded_repo),
+                Err(err) => {
+                    log::warn!("resume {}: no credentials for its board's repository, going on as before: {err}", record.session_id);
+                    continue;
+                }
+            };
+            crate::git_worktree::validate_branch_arg(branch, "resume run")?;
+            let base = resume_base(&minted.default_branch)?;
+            let address = minted.url.bare();
+            match deps.worktrees.follow(&FollowRequest {
+                clone,
+                worktree: &cwd,
+                recorded_repo: record.repo.as_deref(),
+                branch,
+                base: &base,
+                default_branch: &minted.default_branch,
+                address: &address,
+                url: &minted.url,
+                previous: recorded.as_ref().ok().map(|old| (&old.url, old.expires_at.as_deref())),
+                again: record.followed_repository() == Some(id),
+                catch_up: moved.is_some(),
+            }) {
+                Ok(done) => {
+                    log::info!("resume {}: its worktree works against {address}, like its board", record.session_id);
+                    followed = Some(id.to_string());
+                    default_branch = base;
+                    continued = Some(done);
+                    break;
+                }
+                Err(err) if already => return Err(err.into()),
+                Err(err) => log::warn!(
+                    "resume {}: its worktree cannot follow its board to {address}, going on as before: {err}",
                     record.session_id,
-                );
-                default_branch = current;
+                ),
             }
         }
+        // Not followed (`Err`: the recorded repository's credentials): as
+        // recorded, also once a board moved back.
+        let mut asides = Vec::new();
+        let workspace = match continued {
+            Some(done) => Ok(done),
+            None => {
+                match recorded {
+                    Ok(minted) => {
+                        default_branch = resume_base(&minted.default_branch)?;
+                        let followed_before =
+                            record.followed_repository().is_some() || crate::follow_repository::followed_address(&cwd).is_some();
+                        if let (true, true, Some(branch)) = (moved_back, followed_before, &record.branch) {
+                            crate::git_worktree::validate_branch_arg(branch, "resume run")?;
+                            asides = crate::follow_repository::undo(clone, &cwd, branch, &default_branch)?;
+                        }
+                        Err(minted)
+                    }
+                    Err(err) => return map_token_error(err, recorded_repo),
+                }
+            }
+        };
         match &record.branch {
             Some(branch) => {
                 crate::git_worktree::validate_branch_arg(branch, "resume run")?;
@@ -3187,29 +3301,52 @@ fn prepare_resume(
                 // EXP-1536 A: an earlier run's folder the device may not
                 // touch (a broken gitlink, unverified files) moves the run to
                 // a sibling path; its question opens the first turn.
-                let created = deps.worktrees.prepare_noted(
-                    &repos_root,
-                    url.full_name(),
-                    &default_branch,
-                    branch,
-                    &url,
-                    minted.expires_at.as_deref(),
-                    Parked::Keep,
-                )?;
+                if workspace.is_err() && asides.is_empty() {
+                    asides.extend(crate::auto_push::left_aside(clone, branch));
+                }
+                let put_back = |worktree: &Path| {
+                    for aside in &asides {
+                        match crate::auto_push::restore_aside(worktree, aside) {
+                            Ok(crate::auto_push::WipRestore::None) => {}
+                            Ok(restored) => log::info!("resume {}: work that was set aside: {restored:?}", record.session_id),
+                            Err(err) => log::warn!("resume {}: work is still set aside: {err}", record.session_id),
+                        }
+                    }
+                };
+                // Newer than anything `origin` saved: first, where it can be.
+                if !workspace_reclaimed {
+                    put_back(&cwd);
+                }
+                let created = match &workspace {
+                    Ok(done) => done.created.clone(),
+                    Err(minted) => deps.worktrees.prepare_noted(
+                        &repos_root,
+                        minted.url.full_name(),
+                        &default_branch,
+                        branch,
+                        &minted.url,
+                        minted.expires_at.as_deref(),
+                        Parked::Keep,
+                    )?,
+                };
                 workspace_note = created.note;
                 let worktree = created.path;
+                put_back(&worktree);
                 // EXP-1542: the standing worktree catches up with what the
                 // other device handed off (a fast-forward of a clean tree,
                 // never a reset); else the first turn says it may be behind.
                 if let Some(moved) = &moved {
-                    let fetched = deps.worktrees.continue_branch(
-                        &repos_root,
-                        url.full_name(),
-                        &url,
-                        minted.expires_at.as_deref(),
-                        branch,
-                        std::time::Duration::ZERO,
-                    );
+                    let fetched = match &workspace {
+                        Ok(done) => done.fetched,
+                        Err(minted) => deps.worktrees.continue_branch(
+                            &repos_root,
+                            minted.url.full_name(),
+                            &minted.url,
+                            minted.expires_at.as_deref(),
+                            branch,
+                            std::time::Duration::ZERO,
+                        ),
+                    };
                     let caught_up = fetched && crate::git_worktree::fast_forward_worktree(&worktree, branch);
                     let note = match &moved.handed_off {
                         None if hand_off_fresh(moved, chrono::Utc::now().timestamp_millis()) => {
@@ -3255,7 +3392,11 @@ fn prepare_resume(
             }
             // A branch-less repo-backed record still needs its ambient auth
             // reinstalled.
-            None => git_credentials::ensure(clone, &url, minted.expires_at.as_deref())?,
+            None => {
+                if let Err(minted) = &workspace {
+                    git_credentials::ensure(clone, &minted.url, minted.expires_at.as_deref())?;
+                }
+            }
         }
     }
 
@@ -3554,6 +3695,7 @@ fn prepare_resume(
     // not the recorded one — the next resume must re-enter the login that
     // now holds the transcript.
     resumed_record.set_account(options.account.as_deref());
+    resumed_record.set_followed_repository(followed.as_deref());
     // EXP-849: the row's account this resume honors — a later person's
     // switch is a row that moves past it.
     resumed_record.set_honored_row_account(row.account.as_deref());
@@ -3626,7 +3768,9 @@ fn prepare_resume(
         issue_identifier: label.clone(),
         worktree: cwd.clone(),
         clone: record.clone.clone().unwrap_or_else(|| cwd.clone()),
-        repository_id: record.repository_id.clone(),
+        // The refreshers put this repository's address and token into the
+        // SHARED checkout: neither is a followed worktree's.
+        repository_id: record.repository_id.clone().filter(|_| followed.is_none()),
         branch: record.branch.clone().unwrap_or_default(),
         base_branch: run_cleanup.as_ref().map(|cleanup| cleanup.base_branch.clone()),
         base_ref: (!default_branch.is_empty()).then(|| format!("origin/{default_branch}")),
