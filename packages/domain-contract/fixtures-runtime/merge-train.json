@@ -26,7 +26,9 @@
     "menu": {
       "mergeNow": "Merge now",
       "hold": "Hold auto-merge",
-      "resume": "Resume auto-merge"
+      "resume": "Resume auto-merge",
+      "runFirst": "Run checks first",
+      "stopFirst": "Stop running first"
     },
     "needsYou": {
       "title": "Auto-merge stuck on #{number}",
@@ -57,6 +59,7 @@
     "mergeNow": "pr-merge-now",
     "hold": "pr-merge-hold",
     "resume": "pr-merge-resume",
+    "runFirst": "pr-run-first",
     "stuckRow": "needs-you-merge-stuck",
     "settingsRow": "settings-merge-mode"
   },
@@ -8098,6 +8101,61 @@
       },
       "expected": [
         "checks"
+      ]
+    },
+    {
+      "name": "owner, our CI still pending: Run checks first",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "checks",
+        "first": false,
+        "waiting": true
+      },
+      "expected": [
+        "checks",
+        "run-first",
+        "merge-now",
+        "hold",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "owner, already first: Stop running first",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "checks",
+        "first": true,
+        "waiting": false
+      },
+      "expected": [
+        "checks",
+        "stop-first",
+        "merge-now",
+        "hold",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "member, our CI pending: no Run checks first",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": false,
+        "checks": 2,
+        "mergeState": "checks",
+        "first": false,
+        "waiting": true
+      },
+      "expected": [
+        "checks",
+        "hold",
+        "close-pr"
       ]
     }
   ]

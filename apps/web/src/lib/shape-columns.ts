@@ -676,6 +676,9 @@ export const PULL_REQUEST_COLUMNS = [
   `merge_now`,
   `merge_position`,
   `merge_train_id`,
+  // #EXP-2994 (pr-checks.json FIRST): since when its checks go first, by whom.
+  `checks_first_at`,
+  `checks_first_by`,
   `created_at`,
   `updated_at`,
 ]

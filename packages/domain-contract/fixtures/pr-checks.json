@@ -374,6 +374,8 @@
   },
   "copy": {
     "checks": "Checks",
+    "first": "First",
+    "firstBy": "First · {name}",
     "summary": {
       "failed": "{name} failed",
       "failing": "{count} failing",
@@ -394,6 +396,7 @@
     }
   },
   "testIds": {
+    "first": "pr-checks-first",
     "checksMenu": "pr-checks-menu",
     "checkRow": "pr-check-row"
   },

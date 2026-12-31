@@ -1360,7 +1360,7 @@ export function statusPill(input: StatusPillInput): StatusPillView {
 
 // ── THE `…` MENU ───────────────────────────────────────────────────────────
 
-export type MenuEntryId = `checks` | `merge-now` | `hold` | `resume` | `close-pr`
+export type MenuEntryId = `checks` | `run-first` | `stop-first` | `merge-now` | `hold` | `resume` | `close-pr`
 
 export interface MenuInput {
   /** contract prState of the guide PR, null = none. */
@@ -1369,6 +1369,10 @@ export interface MenuInput {
   owner: boolean
   checks: number
   mergeState: PrMergeState | null
+  /** #EXP-2994 (pr-checks.json FIRST): it goes first / its checks wait on our
+   *  own CI, so an owner may put it first. */
+  first?: boolean
+  waiting?: boolean
 }
 
 /** The header `…` (the chat menu): checks
@@ -1382,6 +1386,7 @@ export function mergeMenuEntries(input: MenuInput): MenuEntryId[] {
   const live = input.state === `open` || input.state === `draft`
   if (!live || !input.member) return entries
   const ms = input.mergeState ?? `checks`
+  if (input.owner && (input.first || input.waiting)) entries.push(input.first ? `stop-first` : `run-first`)
   if (input.owner && ms !== `draft` && ms !== `merged` && ms !== `conflict`) entries.push(`merge-now`)
   if (ms !== `draft` && ms !== `merged`) entries.push(ms === `held` ? `resume` : `hold`)
   entries.push(`close-pr`)

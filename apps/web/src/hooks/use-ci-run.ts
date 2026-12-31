@@ -12,6 +12,7 @@ import {
   userCollection,
 } from "@/lib/collections"
 import { toCiPageJob, toCiPagePr, toCiPageRun, toCiPageTrain, toCiPageTrainEvent, useCiRepos } from "@/hooks/use-ci-page"
+import { useIsTeamOwner } from "@/hooks/use-team-permissions"
 import { useTeamRepos } from "@/hooks/use-team-repos"
 import { appendLogChunk, EMPTY_LOG, type CiLogState, type CiRunModel } from "@/lib/ci-run-view"
 import { trpc } from "@/lib/trpc-client"
@@ -86,6 +87,12 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
   const { data: repoPrs } = useLiveQuery(
     (query) => (trainId && repositoryId ? query.from({ p: pullRequestCollection }).where(({ p }) => eq(p.repositoryId, repositoryId)) : undefined)
   )
+  const pr0 = prs?.[0]
+  const firstById = pr0?.checksFirstAt ? (pr0.checksFirstBy ?? null) : null
+  const { data: choosers } = useLiveQuery(
+    (query) => (firstById ? query.from({ u: userCollection }).where(({ u }) => eq(u.id, firstById)) : undefined)
+  )
+  const isOwner = useIsTeamOwner(run0?.teamId)
   const authorId = run0?.createdByUserId ?? null
   const { data: authors } = useLiveQuery(
     (query) => (authorId ? query.from({ u: userCollection }).where(({ u }) => eq(u.id, authorId)) : undefined)
@@ -93,6 +100,9 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
   const model = useMemo<CiRunModel | null>(() => {
     const run = runs?.[0]
     if (!run) return null
+    // #EXP-2994: only our own runners' order can be changed.
+    const live = pr0 && (pr0.state === `open` || pr0.state === `draft`) && (run.provider ?? `exponential`) === `exponential` ? pr0 : null
+    const first = live?.checksFirstAt ? { by: choosers?.[0]?.name ?? null } : null
     const labels = new Map((devices ?? []).map((device) => [device.id, device.label]))
     return {
       run: {
@@ -113,8 +123,10 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
         externalAccess: run.externalAccess ?? null,
       },
       repository: repos?.find((repo) => repo.id === run.repositoryId)?.fullName ?? null,
-      pullRequest: prs?.[0] ? { number: prs[0].number, base: prs[0].base } : null,
+      pullRequest: prs?.[0] ? { id: prs[0].id, number: prs[0].number, base: prs[0].base } : null,
       author: authors?.[0]?.name ?? null,
+      first,
+      mayFirst: isOwner && live !== null && (first !== null || run.state === `pending`),
       context: ciRunContext(toCiPageRun(run), {
         repos: ciRepos,
         pullRequests: [...(repoPrs ?? prs ?? [])].map(toCiPagePr),
@@ -138,7 +150,7 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
         steps: job.steps ?? [],
       })),
     }
-  }, [runs, jobs, devices, repos, prs, authors, ciRepos, trains, trainEvents, repoPrs])
+  }, [runs, jobs, devices, repos, prs, pr0, choosers, isOwner, authors, ciRepos, trains, trainEvents, repoPrs])
   return { model, ready: Boolean(isReady) }
 }
 

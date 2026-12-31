@@ -15,11 +15,21 @@ import type { PullRequestRow } from "@/lib/session-tree"
 
 vi.mock(`@tanstack/react-router`, () => ({ useNavigate: () => vi.fn() }))
 vi.mock(`@/lib/trpc-client`, () => ({ trpc: {} }))
-const checks = vi.hoisted(() => ({ rows: [] as unknown[] }))
-vi.mock(`@/lib/collections`, () => ({ pullRequestCheckCollection: {} }))
+const checks = vi.hoisted(() => ({ rows: [] as unknown[], runs: [] as unknown[] }))
+const runFirst = vi.hoisted(() => vi.fn())
+vi.mock(`@/lib/checks-first`, () => ({ setChecksFirst: runFirst }))
+vi.mock(`@/lib/collections`, () => ({
+  pullRequestCheckCollection: { rows: () => checks.rows },
+  ciRunCollection: { rows: () => checks.runs },
+  userCollection: { rows: () => [{ id: `u1`, name: `Mara Lind` }] },
+}))
+type Rows = { rows: () => unknown[] }
 vi.mock(`@tanstack/react-db`, async (importOriginal) => ({
   ...((await importOriginal()) as object),
-  useLiveQuery: () => ({ data: checks.rows }),
+  // The query's own collection answers (no filter).
+  useLiveQuery: (build: (q: unknown) => Rows | undefined) => ({
+    data: build({ from: (source: Record<string, Rows>) => ({ where: () => Object.values(source)[0] }) })?.rows() ?? [],
+  }),
 }))
 const item = (id: string, label: string) => ({ kind: `item`, id, label, onSelect: () => {}, "data-testid": id })
 vi.mock(`@/components/session-merge-button`, () => ({
@@ -38,13 +48,13 @@ vi.mock(`@/components/session-merge-button`, () => ({
 
 import { ChatGuideMenu } from "@/components/chat/chat-guide"
 
-const pr = (state: string, mergeState = `checks`) =>
-  ({ id: `p1`, number: 54, state, mergeState, url: `https://github.com/a/b/pull/54` }) as PullRequestRow
+const pr = (state: string, mergeState = `checks`, first = false) =>
+  ({ id: `p1`, number: 54, state, mergeState, checksFirstAt: first ? new Date() : null, checksFirstBy: first ? `u1` : null, url: `https://github.com/a/b/pull/54` }) as PullRequestRow
 
-function openMenu(state: string, canClose: boolean, isOwner = false, mergeState = `checks`) {
+function openMenu(state: string, canClose: boolean, isOwner = false, mergeState = `checks`, first = false) {
   render(
     <TooltipProvider>
-      <ChatGuideMenu pr={pr(state, mergeState)} canClose={canClose} isOwner={isOwner} />
+      <ChatGuideMenu pr={pr(state, mergeState, first)} canClose={canClose} isOwner={isOwner} />
     </TooltipProvider>
   )
   fireEvent.pointerDown(screen.getByTestId(`chat-guide-menu`), {
@@ -57,6 +67,7 @@ function openMenu(state: string, canClose: boolean, isOwner = false, mergeState 
 beforeEach(() => {
   vi.restoreAllMocks()
   checks.rows = []
+  checks.runs = []
 })
 
 afterEach(() => {
@@ -67,15 +78,27 @@ describe(`ChatGuideMenu`, () => {
   for (const c of mergeTrain.menu.filter((c) => c.input.state !== null)) {
     it(`merge-train menu: ${c.name}`, () => {
       checks.rows = prChecks.specimen.checks.slice(0, c.input.checks)
-      const { state, member, owner, mergeState } = c.input as { state: string; member: boolean; owner: boolean; mergeState: string }
+      const { state, member, owner, mergeState, first, waiting } = c.input as { state: string; member: boolean; owner: boolean; mergeState: string; first?: boolean; waiting?: boolean }
+      checks.runs = waiting ? [{ id: `r1` }] : []
       if (c.expected.length === 0) return
-      openMenu(state, member, owner, mergeState)
+      openMenu(state, member, owner, mergeState, first)
       const ids = screen
         .getAllByRole(`menuitem`)
-        .map((node) => (node.getAttribute(`data-testid`) === prChecks.testIds.checksMenu ? `checks` : node.getAttribute(`data-testid`)))
+        .map((node) => {
+          const id = node.getAttribute(`data-testid`)
+          if (id === prChecks.testIds.checksMenu) return `checks`
+          return id === mergeTrain.testIds.runFirst ? (node.textContent === mergeTrain.copy.menu.stopFirst ? `stop-first` : `run-first`) : id
+        })
       expect(ids).toEqual(c.expected)
     })
   }
+
+  it.each([false, true])(`#EXP-2994: a press puts it first, or stops that (first: %s)`, (first) => {
+    checks.runs = [{ id: `r1` }]
+    openMenu(`open`, true, true, `checks`, first)
+    fireEvent.click(screen.getByTestId(mergeTrain.testIds.runFirst))
+    expect(runFirst).toHaveBeenLastCalledWith(`p1`, !first)
+  })
 
   it(`a member's open PR: Hold, then Close`, () => {
     expect(openMenu(`open`, true)).toEqual([`Hold auto-merge`, closePrCopy.menuItem])

@@ -74,3 +74,11 @@ export function useTeamPermissions(
     }
   }, [currentUserId, isAdmin, isAuthed, members])
 }
+
+/** Whether the viewer owns this team (false until known). */
+export function useIsTeamOwner(teamId: string | null | undefined): boolean {
+  const { data: session } = useSession()
+  const { members } = useTeamUsers(teamId ?? undefined)
+  const me = session?.user?.id
+  return Boolean(me) && members.some((m) => m.userId === me && m.role === `owner`)
+}

@@ -1,6 +1,6 @@
 import fixture from "../fixtures-runtime/ci-page.json" with { type: "json" }
 import { ciRunStatus, type CiRunStatus } from "./ci-run"
-import { formatCheckDuration, type CheckGlyph } from "./pr-checks"
+import { checksFirstText, formatCheckDuration, type CheckGlyph } from "./pr-checks"
 import { MERGE_TRAIN_LIMITS } from "./merge-train"
 import { REPO_CI_COPY } from "./repo-ci"
 export { CI_KIND_FILTERS, CI_RUNS_STATUSES } from "./ci-page-search"
@@ -80,6 +80,8 @@ export interface CiPagePr {
   /** person | bounces | timeout | no_checks | conflict. */
   mergeHold: string | null
   mergeNow: boolean
+  /** #EXP-2994: its checks go first; `by` = the user who chose it. */
+  first?: { by: string | null } | null
   mergeAttempts: number
   mergePosition: number | null
   mergeTrainId: string | null
@@ -470,7 +472,9 @@ export function ciRuns(input: CiPageInput, filter: CiRunsFilter): CiRunsRow[] {
     if (filter.branch && run.ref !== filter.branch) continue
     if (filter.event !== `all` && ciRunKind(run, input.repos) !== filter.event) continue
     const row = ciRunRow(run, input, status)
-    const meta = row.duration ?? CI_PAGE_COPY.runs.queued
+    // #EXP-2994: a waiting run whose pull request goes first says so.
+    const first = status === `queued` && ciSource(run.provider) !== `github` && run.pullRequestId ? input.pullRequests.find((pr) => pr.id === run.pullRequestId)?.first : null
+    const meta = row.duration ?? (first ? checksFirstText(input.users.find((user) => user.id === first.by)?.name ?? null) : CI_PAGE_COPY.runs.queued)
     rows.push({
       ...row,
       detail: [row.repo, row.ref, row.trigger, row.workflow].join(` · `),

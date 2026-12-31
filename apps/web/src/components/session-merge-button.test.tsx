@@ -21,6 +21,7 @@ vi.mock(`@/lib/collections`, () => ({
 vi.mock(`@/hooks/use-pull-request-checks`, async (importOriginal) => ({
   ...((await importOriginal()) as object),
   usePullRequestChecks: () => checks.rows,
+  usePullRequestFirst: () => ({ first: null, waiting: false }),
 }))
 vi.mock(`@/lib/action-error`, () => ({ failedAction, SKIP_ERROR_TOAST: {} }))
 vi.mock(`@/hooks/use-stack-merge-choice`, () => ({
