@@ -614,15 +614,17 @@ pub struct Legacy {
 }
 
 /// What a computer chose before #AOS-4, or nothing when it never chose: the
-/// old files write their defaults out too, so a default is no choice.
+/// old files write their defaults out too, so a default is no choice; the
+/// default fallback goes along only with a local interface model.
 /// `email` = the login those models ran on.
 pub fn from_legacy(old: &Legacy, email: Option<&str>) -> ModelJobs {
     let LegacySpec { model: haiku, small_local } = &SPEC.legacy;
     let set = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+    let is_local = |value: &str| value == "local" || value.starts_with("local:");
     let pick = |value: &str| {
         if value == "off" {
             serde_json::json!({ "kind": "off" })
-        } else if value == "local" || value.starts_with("local:") {
+        } else if is_local(value) {
             let small = small_local.iter().any(|suffix| value.ends_with(suffix.as_str()));
             let low = &SPEC.local_low_ram;
             serde_json::json!({ "kind": "local", "id": if small { &low.model } else { &low.instead_of } })
@@ -633,7 +635,7 @@ pub fn from_legacy(old: &Legacy, email: Option<&str>) -> ModelJobs {
     let (model, computer) = (set(&old.genui_model), set(&old.computer_use_model));
     let fallback = set(&old.genui_fallback).unwrap_or_else(|| haiku.clone());
     let mut jobs = serde_json::Map::new();
-    if model.as_deref().is_some_and(|model| model != "off") || fallback != *haiku {
+    if model.as_deref().is_some_and(is_local) || fallback != *haiku {
         jobs.insert("fallback".into(), pick(&fallback));
     }
     if let Some(model) = &model {
