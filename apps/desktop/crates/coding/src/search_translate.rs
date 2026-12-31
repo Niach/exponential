@@ -240,14 +240,12 @@ pub(crate) fn run_capped(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::test_support::temp_dir;
+    use crate::test_support::{temp_dir, write_stub};
 
     /// A stand-in `claude`: an executable shell script.
     fn stub(dir: &Path, body: &str) -> Translator {
-        use std::os::unix::fs::PermissionsExt as _;
         let program = dir.join("claude");
-        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_stub(&program, body);
         Translator {
             program: program.to_string_lossy().into_owned(),
             path_env: std::env::var("PATH").unwrap_or_default(),
@@ -255,6 +253,11 @@ mod tests {
             token: None,
             scratch: dir.join("scratch"),
         }
+    }
+
+    /// [`run_until`] with the reason there is no answer.
+    fn answer(translator: &Translator, args: &[String], prompt: &str, cancel: &Cancel, timeout: Duration) -> Result<String, String> {
+        run_capped(translator, args, prompt, cancel, timeout, MAX_OUTPUT_BYTES)
     }
 
     #[test]
@@ -277,7 +280,7 @@ mod tests {
         let dir = temp_dir("search-translate-echo");
         // The stub prints its env, its argv and its stdin.
         let translator = stub(&dir.0, r#"echo "$CLAUDE_CONFIG_DIR|$PWD|$*"; cat"#);
-        let out = run_until(&translator, &["-p".into(), "--model".into(), "haiku".into()], "the prompt", &Cancel::new(), Duration::from_secs(10))
+        let out = answer(&translator, &["-p".into(), "--model".into(), "haiku".into()], "the prompt", &Cancel::new(), Duration::from_secs(10))
             .expect("the stub answers");
         let (head, body) = out.split_once('\n').unwrap();
         let fields: Vec<&str> = head.split('|').collect();
@@ -292,7 +295,7 @@ mod tests {
         let dir = temp_dir("search-translate-env");
         let mut translator = stub(&dir.0, r#"echo "$CLAUDE_CODE_OAUTH_TOKEN|${ANTHROPIC_API_KEY:-none}""#);
         translator.token = Some(("CLAUDE_CODE_OAUTH_TOKEN".into(), "tok".into()));
-        let out = run_until(&translator, &[], "", &Cancel::new(), Duration::from_secs(10)).unwrap();
+        let out = answer(&translator, &[], "", &Cancel::new(), Duration::from_secs(10)).unwrap();
         assert!(out.starts_with("tok|"), "{out}");
     }
 
@@ -300,8 +303,11 @@ mod tests {
     fn a_failed_cli_is_no_answer() {
         let dir = temp_dir("search-translate-fail");
         let translator = stub(&dir.0, "echo nope; exit 1");
-        assert_eq!(run_until(&translator, &[], "x", &Cancel::new(), Duration::from_secs(10)), None);
+        let failed = answer(&translator, &[], "x", &Cancel::new(), Duration::from_secs(10)).unwrap_err();
+        assert!(failed.starts_with("claude exited with"), "{failed}");
         let missing = Translator { program: dir.0.join("absent").to_string_lossy().into_owned(), ..translator };
+        let failed = answer(&missing, &[], "x", &Cancel::new(), Duration::from_secs(10)).unwrap_err();
+        assert!(failed.starts_with("claude did not start"), "{failed}");
         assert_eq!(run_until(&missing, &[], "x", &Cancel::new(), Duration::from_secs(10)), None);
     }
 
@@ -310,7 +316,8 @@ mod tests {
         let dir = temp_dir("search-translate-hang");
         let translator = stub(&dir.0, "sleep 30");
         let started = Instant::now();
-        assert_eq!(run_until(&translator, &[], "x", &Cancel::new(), Duration::from_millis(300)), None);
+        let failed = answer(&translator, &[], "x", &Cancel::new(), Duration::from_millis(300)).unwrap_err();
+        assert!(failed.starts_with("no answer within"), "{failed}");
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
@@ -325,7 +332,8 @@ mod tests {
             drop(guard);
         });
         let started = Instant::now();
-        assert_eq!(run_until(&translator, &[], "x", &cancel, Duration::from_secs(20)), None);
+        let failed = answer(&translator, &[], "x", &cancel, Duration::from_secs(20)).unwrap_err();
+        assert_eq!(failed, "cancelled");
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         stopper.join().unwrap();
     }
@@ -334,7 +342,7 @@ mod tests {
     fn the_answer_is_capped() {
         let dir = temp_dir("search-translate-cap");
         let translator = stub(&dir.0, "yes abcdefghij | head -c 200000");
-        let out = run_until(&translator, &[], "x", &Cancel::new(), Duration::from_secs(10)).unwrap();
+        let out = answer(&translator, &[], "x", &Cancel::new(), Duration::from_secs(10)).unwrap();
         assert_eq!(out.len() as u64, MAX_OUTPUT_BYTES);
     }
 }
