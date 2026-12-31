@@ -52,5 +52,5 @@ rm "$slice/memory.stat"
 scope run-big.scope max $((9 * gib)) 0
 [ -z "$(run 60)" ] || fail "no slice, no wait"
 
-grep -q 'flock 9\\n[^"]*bash scripts/ci/wait-big-run.sh \\"$SECONDS\\"' "$root/.exponential/ci.json" || fail "desktop-touched waits once it has its lock"
+grep -q '^bash scripts/ci/wait-big-run.sh "$((${EXP_CI_WARM_WAITED:-0} + SECONDS))"$' "$root/scripts/ci/desktop-touched.sh" && grep -q 'warm-build.sh desktop-touched [0-9]* bash scripts/ci/desktop-touched.sh' "$root/.exponential/ci.json" || fail "desktop-touched waits once it has its lock"
 echo "wait-big-run: ok"

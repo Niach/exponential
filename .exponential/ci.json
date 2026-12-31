@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, the other Rust legs and Android (next), Mac and Windows. #EXP-2787 (#196 passed every hosted check, then broke three trains on `nav_badges.rs`): `desktop-domain` = test.yml desktop's step \"Domain core, its facade + slim fixture replays\" (the domain crate replays every packages/domain-contract fixture the desktop and the phones' slim copies read), behind the paths it compiles and reads, so a fixture edit its Rust replay missed reds the PR itself. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04). #EXP-2803 (#312 moved chat-store-ffi's UniFFI checksum with a doc comment and left the Swift binding stale: every iOS build crashed at launch): `ffi-bindings` regenerates the committed Swift + Kotlin bindings of chat-store-ffi, domain-ffi, eengine-ffi and phone-runner-ffi (scripts/ci/ffi-bindings.sh, a debug build: the bindings come from the library's metadata) and fails on any diff, behind the ffi crates, the crates they wrap and the lock; ecode only (a warm target on mint keeps it inside the gate's budget; a cold hosted release build would not). #EXP-2917 (`mcp-surface` was OOM-killed at the runner's 8 GiB job limit, signal 9 and no failing test): a vitest job over more than a few files names `--maxWorkers`, or it starts a worker per core (31 on mint; 41 files peaked at 7.1 GB uncapped, 2.7 GB with 4). It picks `--project unit`: vitest ignores a CLI `--exclude` for the projects in apps/web/vitest.config.ts, and the real-DB suites came along.",
+  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, the other Rust legs and Android (next), Mac and Windows. #EXP-2787 (#196 passed every hosted check, then broke three trains on `nav_badges.rs`): `desktop-domain` = test.yml desktop's step \"Domain core, its facade + slim fixture replays\" (the domain crate replays every packages/domain-contract fixture the desktop and the phones' slim copies read), behind the paths it compiles and reads, so a fixture edit its Rust replay missed reds the PR itself. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04). #EXP-2803 (#312 moved chat-store-ffi's UniFFI checksum with a doc comment and left the Swift binding stale: every iOS build crashed at launch): `ffi-bindings` regenerates the committed Swift + Kotlin bindings of chat-store-ffi, domain-ffi, eengine-ffi and phone-runner-ffi (scripts/ci/ffi-bindings.sh, a debug build: the bindings come from the library's metadata) and fails on any diff, behind the ffi crates, the crates they wrap and the lock; ecode only (a warm target on mint keeps it inside the gate's budget; a cold hosted release build would not). #EXP-2917 (`mcp-surface` was OOM-killed at the runner's 8 GiB job limit, signal 9 and no failing test): a vitest job over more than a few files names `--maxWorkers`, or it starts a worker per core (31 on mint; 41 files peaked at 7.1 GB uncapped, 2.7 GB with 4). It picks `--project unit`: vitest ignores a CLI `--exclude` for the projects in apps/web/vitest.config.ts, and the real-DB suites came along. #EXP-3033: the cargo jobs run through `scripts/ci/warm-build.sh`: one warm target AND one source folder per check, so cargo compiles what differs from the check's last run instead of every workspace crate (a job's checkout has a folder of its own); `desktop-domain` built cold every time before.",
   "version": 1,
   "name": "ecode",
   "on": {
@@ -89,18 +89,17 @@
         "packages/uicore/**",
         "apps/desktop/crates/ecode-core/**",
         ".exponential/merge-train.json",
+        "scripts/ci/warm-build.sh",
         ".exponential/ci.json"
       ],
       "steps": [
         {
           "name": "Domain core, its facade + slim fixture replays",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\ncargo test --locked -p domain-ffi\ncargo test --locked -p domain --lib --tests\nDOMAIN_SLIM_FIXTURES=1 cargo test --locked -p domain --lib -- ci_page ci_run code_view diff merge_train repo_ci",
-          "workingDirectory": "apps/desktop"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\nbash scripts/ci/warm-build.sh desktop-domain 15 bash -euo pipefail -c 'cd apps/desktop\ncargo test --locked -p domain-ffi\ncargo test --locked -p domain --lib --tests\nDOMAIN_SLIM_FIXTURES=1 cargo test --locked -p domain --lib -- ci_page ci_run code_view diff merge_train repo_ci'"
         },
         {
           "name": "eCode train policy replay",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\ncargo test --locked -p ecode-core --test train",
-          "workingDirectory": "apps/desktop"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\nbash scripts/ci/warm-build.sh desktop-domain 15 bash -euo pipefail -c 'cd apps/desktop && cargo test --locked -p ecode-core --test train'"
         }
       ]
     },
@@ -125,12 +124,13 @@
         "apps/desktop/Cargo.lock",
         "apps/desktop/Cargo.toml",
         "scripts/ci/ffi-bindings.sh",
+        "scripts/ci/warm-build.sh",
         ".exponential/ci.json"
       ],
       "steps": [
         {
           "name": "Committed UniFFI bindings match generate-bindings.sh",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One warm target for this check across runs, one job at a time, wiped above 20 GB (desktop-touched's pattern).\nexport CARGO_TARGET_DIR=\"${EXP_CI_FFI_BINDINGS_TARGET:-$HOME/.cache/exp-ci/ffi-bindings-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 20 ]; then echo \"target over 20 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\n# #EXP-2883: a job that built while this one waited for the lock left artifacts newer than this checkout,\n# and cargo would take another branch's workspace crates for ours. Our sources must be the newest.\ngit ls-files -z | xargs -0 touch -c -h --\nbash scripts/ci/ffi-bindings.sh"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\nbash scripts/ci/warm-build.sh ffi-bindings 20 bash scripts/ci/ffi-bindings.sh"
         }
       ]
     },
@@ -378,11 +378,11 @@
       "steps": [
         {
           "name": "Scope script tests",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 scripts/ci/desktop-touched.test.ts\nbash scripts/ci/wait-big-run.test.sh"
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 scripts/ci/desktop-touched.test.ts\nbash scripts/ci/wait-big-run.test.sh\nbash scripts/ci/warm-build.test.sh"
         },
         {
           "name": "test.yml desktop nextest step, touched crates only",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One target for this check across runs (a cold one per job rebuilt gpui every time), one job at a time,\n# wiped above 25 GB so it never grows unbounded on the shared runner.\nexport CARGO_TARGET_DIR=\"${EXP_CI_DESKTOP_TARGET:-$HOME/.cache/exp-ci/desktop-touched-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\n# #EXP-2892: the link peaks near this job's memory limit, so it does not start beside a big run (30 min at most, the lock wait included).\nbash scripts/ci/wait-big-run.sh \"$SECONDS\"\n# Test binaries are about half of it and the next job relinks them anyway (our sources are always newer):\n# they go before and after each run, or one busy hour leaves 48 GB (2026-12-16).\ndrop_binaries() { find \"$CARGO_TARGET_DIR\"/*/deps -maxdepth 1 -type f ! -name '*.*' -delete 2>/dev/null || true; }\ntrap drop_binaries EXIT\ndrop_binaries\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 25 ]; then echo \"target over 25 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\n# Cargo compares mtimes: a job that built while this one waited for the lock left artifacts newer than this\n# checkout, and cargo took another branch's crate for ours. Our sources must be the newest.\ngit ls-files -z | xargs -0 touch -c -h --\nbash scripts/ci/changed-files.sh | bun scripts/ci/desktop-touched.ts"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\nbash scripts/ci/warm-build.sh desktop-touched 25 bash scripts/ci/desktop-touched.sh"
         }
       ]
     },
