@@ -53,7 +53,7 @@ public struct SegmentedTrack: View {
     /// the rail itself (the `free` legend row's swatch).
     public static func tone(_ tone: String) -> Color {
         switch tone {
-        case "neutral": .white.opacity(0.3)
+        case "neutral": .ink(0.3)
         case "track": GlassTokens.strokeStrong
         case "red": DesignTokens.Avatar.red
         case "orange": DesignTokens.Avatar.orange
@@ -64,7 +64,7 @@ public struct SegmentedTrack: View {
         case "violet": DesignTokens.Avatar.violet
         case "pink": DesignTokens.Avatar.pink
         // A tone a newer contract added: the neutral fill, never nothing.
-        default: .white.opacity(0.3)
+        default: .ink(0.3)
         }
     }
 }

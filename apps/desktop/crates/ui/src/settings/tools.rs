@@ -134,18 +134,20 @@ impl ToolsPane {
             }
             binding
         });
-        let theme = cx.theme();
-        let chrome = Chrome {
-            radius: f32::from(theme.radius),
-            danger: hex(theme.danger),
-            primary: hex(theme.button_primary),
-            primary_fg: hex(theme.button_primary_foreground),
-            primary_hover: hex(theme.button_primary_hover),
-            danger_bg: hex(theme.button_danger),
-            danger_fg: hex(theme.button_danger_foreground),
-            danger_hover: hex(theme.button_danger_hover),
-        };
-        let view = super::doc::mount_with("settings-tools", document(&Ink::of(cx), &Paint::of(cx), &chrome), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
+        let view = super::doc::mount_with("settings-tools", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = Chrome {
+                radius: f32::from(theme.radius),
+                danger: hex(theme.danger),
+                primary: hex(theme.button_primary),
+                primary_fg: hex(theme.button_primary_foreground),
+                primary_hover: hex(theme.button_primary_hover),
+                danger_bg: hex(theme.button_danger),
+                danger_fg: hex(theme.button_danger_foreground),
+                danger_hover: hex(theme.button_danger_hover),
+            };
+            document(&Ink::of(cx), &Paint::of(cx), &chrome)
+        }), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
         let mut this = Self {
             typed: Fields::default(),
             shown: Fields::default(),

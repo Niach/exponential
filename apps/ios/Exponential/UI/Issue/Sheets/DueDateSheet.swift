@@ -25,7 +25,6 @@ struct DueDateSheet: View {
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .tint(DesignTokens.Palette.primary)
-                .colorScheme(.dark)
                 // No date yet: the calendar previews today until a tap
                 // commits — dim it slightly so "unset" stays legible.
                 .opacity(date == nil ? 0.75 : 1)

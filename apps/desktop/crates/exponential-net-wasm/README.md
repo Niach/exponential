@@ -31,6 +31,16 @@ value)`, `getRecord`, `records`, `blobAdd(bytes)` → `{hash, size, ticket}`,
 `peerRefused`); bytes are `Uint8Array`. Calls are not exposed yet (the core
 supports them on wasm).
 
+Sealed files (EXP-2969, `packages/domain-contract/fixtures/sealed-file.json`):
+`new FileSealer()` → `update(chunk)`…, `finish()` → `{parts, fileId, key,
+size}`; `new FileOpener(fileId, key, size, storedBytes)` → `update(chunk)`…,
+`finish()` → `Uint8Array[]`, given only when the whole file verified
+(`free()` an opener whose download is abandoned). The
+wasm memory holds a few blocks, never the file. Messages and cards with files:
+`sealMessage`, `openMessage`, `sealFileCard`, `openFileCard`, `clearFileCard`,
+`sessionSender`, `shownFiles`, `senderMayForget`; also `sealedFileBytes`,
+`fileDisplay`, `cleanFileName`. A refusal throws an `Error` with a `code`.
+
 ## Build
 
 The web app's build: `scripts/build-enet-wasm.sh` (repo root) → `apps/web/public/enet/`,

@@ -6,7 +6,7 @@
 
 use runner_core::run::RunSink;
 use runner_core::work::{
-    AnswerInput, ListenerTree, MemoryArchive, MemoryResult, MemoryWrite, ReplyExtras, ReplyResult, ReportReply,
+    AnswerInput, ForwardedIssues, ListenerTree, MemoryArchive, MemoryResult, MemoryWrite, ReplyExtras, ReplyResult, ReportReply,
     ResealTarget, SessionBrief, SessionMove, SessionReport, WorkError, WorkSink,
 };
 
@@ -110,8 +110,17 @@ impl WorkSink for TrpcClient {
         Ok(session_device::claim(self, session_id, device_id, branch)?)
     }
 
-    fn brief(&self, session_id: &str) -> Result<SessionBrief, WorkError> {
-        Ok(session_device::brief(self, session_id)?)
+    fn brief(&self, session_id: &str, device_id: &str) -> Result<SessionBrief, WorkError> {
+        Ok(session_device::brief(self, session_id, device_id)?)
+    }
+
+    fn forwarded_issues(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        message_ids: &[String],
+    ) -> Result<Vec<ForwardedIssues>, WorkError> {
+        Ok(session_device::forwarded_issues(self, session_id, device_id, message_ids)?)
     }
 
     fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), WorkError> {

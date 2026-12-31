@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { fromPullFile, type DiffFile } from "@exp/domain-contract/diff"
 import { allViewed, resolveViewed, viewedLabel, type ViewedFile } from "@exp/domain-contract/diff-viewed"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { noteChangesLoaded, onSeenChanges, seenChanges } from "@/lib/seen-head"
 import { trpc } from "@/lib/trpc-client"
 
 // EXP-706 / EXP-1293: a pull request's changed files, fetched by the caller
@@ -12,7 +13,7 @@ import { trpc } from "@/lib/trpc-client"
 
 export type ReviewFilesState =
   | { kind: `loading` }
-  | { kind: `files`; files: DiffFile[]; rows: ViewedFile[]; complete: boolean }
+  | { kind: `files`; files: DiffFile[]; rows: ViewedFile[]; complete: boolean; headSha: string | null }
   | { kind: `none` }
   | { kind: `error`; message: string }
 
@@ -61,6 +62,8 @@ export function usePullRequestFiles(
       .query({ pullRequestId: key })
       .then((res) => {
         if (cancelled) return
+        const headSha = res.headSha ?? null
+        noteChangesLoaded(key, headSha, res.files.length)
         const files = res.files.map((file) =>
           fromPullFile({
             filename: file.path,
@@ -87,6 +90,7 @@ export function usePullRequestFiles(
             files: files.map((file, index) => (rows[index]?.key && before.get(rows[index].key)) || file),
             rows,
             complete: res.complete,
+            headSha,
           }
         })
       })
@@ -104,7 +108,29 @@ export function usePullRequestFiles(
     }
   }, [key, attempt, revision])
 
-  const reload = useCallback(() => setAttempt((value) => value + 1), [])
+  const reload = useCallback(() => {
+    setState((prev) => (prev.kind === `error` ? { kind: `loading` } : prev))
+    setAttempt((value) => value + 1)
+  }, [])
+  const latest = useRef(state)
+  latest.current = state
+  // Old by now (an approval was refused, another view showed another
+  // commit), or asked for again after a failed load.
+  useEffect(
+    () =>
+      onSeenChanges((id, change) => {
+        if (id !== key) return
+        const shown = latest.current
+        // A refused commit's files don't stay on show until the answer.
+        if (change === `refused`) setState({ kind: `loading` })
+        const old =
+          change === `refused` ||
+          (change === `look` && shown.kind === `error`) ||
+          (change === `shown` && shown.kind === `files` && shown.headSha !== null && shown.headSha !== seenChanges(id).changes)
+        if (old) reload()
+      }),
+    [key, reload]
+  )
 
   // One write at a time, so a mark and its undo land in the order pressed.
   const writes = useRef<Promise<void>>(Promise.resolve())

@@ -70,7 +70,7 @@ final class AppMarkdownHost: HostPlugin {
         origin = base.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
         model = try SurfaceModel(
             id: "app-markdown-\(Self.hosts.count)",
-            options: SurfaceOptions(theme: Self.theme(planCard: planCard), mode: .dark),
+            options: SurfaceOptions(theme: Self.theme(planCard: planCard), mode: .app),
             host: nil
         )
         model.host = self
@@ -101,6 +101,12 @@ final class AppMarkdownHost: HostPlugin {
         }
         host.adopt(context, deps: deps)
         return host
+    }
+
+    /// The hosts outlive the texts that draw them: a light/dark switch
+    /// (`AppNavigator`) reaches each one.
+    static func setMode(_ mode: Mode) {
+        for host in hosts.values where host.model.mode != mode { host.model.setMode(mode) }
     }
 
     private func adopt(_ context: AgentMarkdownContext?, deps: AppDependencies?) {
@@ -395,7 +401,7 @@ final class AppMarkdownHost: HostPlugin {
         case .violet: DesignTokens.Avatar.violet
         case .red: DesignTokens.Semantic.red
         case .blue: DesignTokens.Semantic.blue
-        case .muted: .white.opacity(TextOpacity.tertiary)
+        case .muted: .ink(TextOpacity.tertiary)
         }
     }
 

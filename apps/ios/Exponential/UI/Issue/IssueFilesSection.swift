@@ -102,10 +102,10 @@ struct IssueFilesSection: View {
             subtitle: formatSize(attachment.sizeBytes)
         ) {
             if isDownloading || isDeleting {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             } else {
                 AppIcon(isMarkdown ? AppIcons.uiWatch : AppIcons.uiDownload, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             GlassMenu {
                 GlassMenuItem("Preview", icon: AppIcons.uiWatch) {
@@ -139,11 +139,11 @@ struct IssueFilesSection: View {
             title: pending.filename,
             subtitle: pending.failure ?? formatSize(pending.sizeBytes),
             subtitleTint: pending.failure == nil
-                ? .white.opacity(TextOpacity.tertiary)
+                ? .ink(TextOpacity.tertiary)
                 : DesignTokens.Semantic.red
         ) {
             if pending.failure == nil {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             } else {
                 HStack(spacing: 6) {
                     Button("Retry") {
@@ -151,13 +151,13 @@ struct IssueFilesSection: View {
                     }
                     .font(.expCaption)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     Button("Dismiss") {
                         viewModel.cancelPendingUpload(pendingId: pending.id)
                     }
                     .font(.expCaption)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         }
@@ -167,7 +167,7 @@ struct IssueFilesSection: View {
         symbol: String,
         title: String,
         subtitle: String,
-        subtitleTint: Color = .white.opacity(TextOpacity.tertiary),
+        subtitleTint: Color = .ink(TextOpacity.tertiary),
         @ViewBuilder trailing: () -> some View
     ) -> some View {
         IssueFileRow(
@@ -212,7 +212,7 @@ struct IssueFilesHeader: View {
         HStack {
             Text("Files")
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .accessibilityIdentifier("issue-files-header")
             Spacer()
         }
@@ -225,19 +225,19 @@ struct IssueFileRow<Trailing: View>: View {
     let symbol: String
     let title: String
     let subtitle: String
-    var subtitleTint: Color = .white.opacity(TextOpacity.tertiary)
+    var subtitleTint: Color = .ink(TextOpacity.tertiary)
     let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.exp(size: 15))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.expCallout)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(subtitle)

@@ -43,6 +43,7 @@ mod assistant_fab;
 // THE ask dock (waiting question/plan cards in the composer's slot), ask-dock.json ×4.
 mod dock;
 mod app_badge;
+pub mod appearance;
 mod app_title_bar;
 mod attachment_markdown_preview;
 mod attachments_row;
@@ -158,6 +159,7 @@ mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;
+mod device_signed_out;
 mod new_item_page;
 
 mod device_setup;
@@ -238,6 +240,7 @@ mod inbox_popover;
 mod pr_diff;
 mod pr_graph;
 mod pr_merge;
+mod seen_head;
 // #EXP-1611: CI on the chat's PR (Checks submenu, failing-merge confirm).
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).

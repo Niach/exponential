@@ -235,7 +235,7 @@ pub fn glass_row_card(chrome: &Chrome) -> Div {
         .rounded(px(chrome.radius_md))
         .border_1()
         .border_color(chrome.stroke_row)
-        .bg(chrome.fill_row)
+        .bg(chrome.fill_group)
 }
 
 /// EXP-694 — the inset-grouped card STACK, the reference look on every client
@@ -252,7 +252,8 @@ pub fn glass_group(chrome: &Chrome) -> Div {
     v_flex()
         .w_full()
         .rounded(px(chrome.radius_lg))
-        .bg(chrome.fill_row)
+        .bg(chrome.fill_group)
+        .when_some(chrome.stroke_group, |group, stroke| group.border_1().border_color(stroke))
         .overflow_hidden()
 }
 

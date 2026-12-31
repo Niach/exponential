@@ -283,9 +283,10 @@ enum DirectShareDonations {
     private static func iconData(glyph: String, color: String?) -> Data? {
         let side: CGFloat = 120
         guard let icon = AppIcons.uiImage(glyph, pointSize: side / 2) else { return nil }
-        let tint = color.flatMap { UIColor(Color(hex: $0) ?? .white) } ?? .white
+        let tint = color.flatMap { UIColor(Color(storedHex: $0) ?? .white) } ?? .white
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            UIColor(DesignTokens.Palette.muted).setFill()
+            // iOS shows it on its own surfaces: one icon for both looks.
+            UIColor(DesignTokens.Palette.muted).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).setFill()
             context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: side, height: side))
             icon.withTintColor(tint, renderingMode: .alwaysOriginal)
                 .draw(in: CGRect(x: side / 4, y: side / 4, width: side / 2, height: side / 2))

@@ -51,10 +51,11 @@ import com.exponential.app.domain.SessionTree
 import com.exponential.app.ui.apps.AppGlyph
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.NeedsInputAmber
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 // Session 58cb32df (fixtures/chats.json): the CHATS pieces Android draws on the
@@ -65,7 +66,7 @@ import com.exponential.app.ui.theme.TextEmphasis
 // `chat-list`, `chat-menus`, `chat-transcript`).
 
 /** The lead disc's fill (`bg muted`). */
-private val DiscFill: Color = DesignTokens.Palette.Muted
+private val DiscFill: Color get() = DesignTokens.Palette.Muted
 
 /** The 52 lead DISC of a chat row (`lead`): S-3 needs_you = the chat glyph
  *  (`shell.chatLead`) with the amber badge, working = the working mark, open
@@ -481,7 +482,7 @@ private fun DiscChatRow(
 private val ChatRowEdge: Dp = 16.dp
 
 /** The selected row's ground: the screen under the `fillActive` tint. */
-private val SelectedRowGround: Color = GlassTokens.RowFillActive.compositeOver(DesignTokens.Palette.Background)
+private val SelectedRowGround: Color get() = GlassTokens.RowFillActive.compositeOver(DesignTokens.Palette.Background)
 
 /**
  * #EXP-1388 THE SELECT BADGE (styleguide `chat-selection`): THE checkbox
@@ -717,7 +718,7 @@ fun AgentBubbleDisc(
     modifier: Modifier = Modifier,
     busy: Boolean = false,
 ) {
-    val tint = remember(color) { parseColor(color ?: SessionTree.ListCopy.AGENT_DEFAULT_COLOR) }
+    val tint = inkColor(color ?: SessionTree.ListCopy.AGENT_DEFAULT_COLOR)
     val vector = icon?.let { ExpIcons.byName(it) }
         ?: ExpIcons.byName(SessionTree.ListCopy.AGENT_DEFAULT_ICON)
         ?: ExpIcons.settingsAgents
@@ -810,7 +811,7 @@ fun ChatMenuRows(items: List<ChatMenuItem>) {
                 GlassSheetRow(
                     label = item.label,
                     onClick = item.onClick,
-                    labelColor = if (item.destructive) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.9f),
+                    labelColor = if (item.destructive) MaterialTheme.colorScheme.error else Ink.copy(alpha = 0.9f),
                     leading = { Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp)) },
                     trailing = item.meta?.let { meta ->
                         {

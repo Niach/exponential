@@ -676,7 +676,7 @@ struct ChatLeadMark: View {
         switch lead {
         case .needsYou:
             AppIcon(Self.chatGlyph, size: size)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .needsYouBadge()
         case .working:
             AgentWorkingMark(agent: cli)
@@ -689,7 +689,7 @@ struct ChatLeadMark: View {
                 .foregroundStyle(DesignTokens.Avatar.violet)
         case .waiting:
             AppIcon(Self.chatGlyph, size: size)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
         }
     }
 }
@@ -708,14 +708,14 @@ struct AgentChatLead: View {
 
     init(row: Chats.AgentChatRow) {
         icon = BoardTypeDisplay.iconName(for: row.icon) ?? SessionTree.ListCopy.agentDefaultIcon
-        color = Color(hex: row.color) ?? Color(hex: SessionTree.ListCopy.agentDefaultColor) ?? .white
+        color = Color(hex: row.color) ?? Color(hex: SessionTree.ListCopy.agentDefaultColor) ?? .ink
         assistant = row.assistant
         needsYou = row.needsYou
     }
 
     init(app row: Chats.AppChatRow) {
         icon = BoardTypeDisplay.iconName(for: row.icon) ?? AppIcons.navApps
-        color = Color(hex: row.color ?? AppGlyph.neutralColor) ?? .white
+        color = Color(hex: row.color ?? AppGlyph.neutralColor) ?? .ink
         assistant = false
         needsYou = row.needsYou
     }
@@ -723,7 +723,7 @@ struct AgentChatLead: View {
     var body: some View {
         Group {
             if assistant {
-                ExpLogoMark(size: 26, color: .white)
+                ExpLogoMark(size: 26, color: .ink)
             } else {
                 AppIcon(icon, size: 26, weight: .medium)
                     .foregroundStyle(color)

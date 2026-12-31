@@ -21,7 +21,7 @@ public struct InlineSpinner: View {
 
     public init(
         size: CGFloat = CGFloat(FeedbackStates.Inline.spinner),
-        color: Color = .white.opacity(TextOpacity.tertiary)
+        color: Color = .ink(TextOpacity.tertiary)
     ) {
         self.size = size
         self.color = color
@@ -79,7 +79,7 @@ public struct InlineStatus: View {
             if busy { InlineSpinner() }
             Text(word)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
         .accessibilityElement(children: .combine)
     }
@@ -131,7 +131,7 @@ public struct PendingLabel<Icon: View>: View {
         _ label: String,
         pendingWord: String? = nil,
         pending: Bool,
-        spinnerColor: Color = .white.opacity(TextOpacity.secondary),
+        spinnerColor: Color = .ink(TextOpacity.secondary),
         @ViewBuilder icon: () -> Icon
     ) {
         self.label = label
@@ -173,7 +173,7 @@ extension PendingLabel where Icon == EmptyView {
         _ label: String,
         pendingWord: String? = nil,
         pending: Bool,
-        spinnerColor: Color = .white.opacity(TextOpacity.secondary)
+        spinnerColor: Color = .ink(TextOpacity.secondary)
     ) {
         self.init(label, pendingWord: pendingWord, pending: pending, spinnerColor: spinnerColor) { EmptyView() }
     }

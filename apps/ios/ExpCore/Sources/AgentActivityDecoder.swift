@@ -224,7 +224,9 @@ public enum AgentActivityDecoder {
             let diff = event["diff"] as? String
             return .diff((diff?.isEmpty == false) ? diff : nil)
         case "user_message":
-            guard let text = event["text"] as? String, !blank(text) else { return nil }
+            // #EXP-3020: the ARC skill after a spoken message is the agent's alone.
+            guard let text = (event["text"] as? String).map(TranscriptGrouping.spokenWords),
+                  !blank(text) else { return nil }
             return .userMessage(
                 text: text,
                 subagentId: string(event["subagentId"]),

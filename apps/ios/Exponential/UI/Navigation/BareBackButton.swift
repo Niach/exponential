@@ -24,6 +24,8 @@ struct PushedTitleKey: PreferenceKey {
         var glyph: PageHeaderGlyphKind?
         /// Caps the text (`pageHeader(titleWidth:)`); nil = its own width.
         var maxWidth: CGFloat?
+        /// The page's circles on the right.
+        var trailing = 0
         /// `detailHeaderTitle`'s own view.
         var custom: Custom?
     }
@@ -64,7 +66,7 @@ private struct BareBackButton: ViewModifier {
                             dismiss()
                         }
                         if let pushedTitle {
-                            PageHeaderDetailTitle(title: pushedTitle, maxWidth: PageHeaderDetailTitle.plainMaxWidth(page: pageWidth))
+                            PageHeaderDetailTitle(title: pushedTitle, page: pageWidth)
                         }
                     }
                 }

@@ -2290,15 +2290,19 @@ async function unapprovedOf(ids: string[]): Promise<{ asks: number[]; others: st
 /** `approval` mode: a person's Needs approval (then it queues). `stack` =
  *  their stack confirm: it and every PR beneath it land together; the PRs
  *  above stay open (#FEED-307, stack-merge-choice.json `staysOpen`). */
-export async function approvePullRequest(pullRequestId: string, opts: { stack?: boolean; headSha?: string; now?: Date } = {}): Promise<void> {
+export async function approvePullRequest(pullRequestId: string, opts: { stack?: boolean; headSha?: string; heads?: Record<string, string>; onMoved?: OnMoved; now?: Date } = {}): Promise<void> {
   const ids = opts.stack ? (await stackLine(pullRequestId)).map((pr) => pr.id) : [pullRequestId]
-  await approve(ids, opts.stack === true, opts.now ?? new Date(), opts.headSha ? { id: pullRequestId, headSha: opts.headSha } : null)
+  await approve(ids, opts.stack === true, opts.now ?? new Date(), { ...opts.heads, ...(opts.headSha ? { [pullRequestId]: opts.headSha } : {}) }, opts.onMoved)
   mergeTrainEdge({ pullRequestId })
 }
 
+/** Told the commit a PR has now when an approval named another. */
+type OnMoved = (pullRequestId: string, headSha: string | null) => Promise<void>
+
 /** Each PR's approval is for the head it has now (`merge_approved_head`);
- *  `seen` = the commit the person looked at, refused when it is another. */
-async function approve(ids: string[], withStack: boolean, now: Date, seen: { id: string; headSha: string } | null = null): Promise<void> {
+ *  `seen` = the commits the person looked at, by PR id, refused when one is
+ *  another. An `auto` team asks nobody: nothing is read or compared there. */
+async function approve(ids: string[], withStack: boolean, now: Date, seen: Record<string, string> = {}, onMoved?: OnMoved): Promise<void> {
   const rows = await db
     .select({ id: pullRequests.id, number: pullRequests.number, repositoryId: pullRequests.repositoryId, parentId: pullRequests.basePullRequestId, mode: teams.mergeMode })
     .from(pullRequests)
@@ -2315,11 +2319,13 @@ async function approve(ids: string[], withStack: boolean, now: Date, seen: { id:
     // One that landed already has no say: its branch may hold more by now.
     const parentLive = parent ? await readLive(parent.number) : null
     const parentHead = parentLive?.state === `open` ? parentLive.headSha : null
-    // An `auto` team never reads it.
-    const read = row.mode === `approval` || seen?.id === row.id
+    const read = row.mode === `approval`
     const head = read ? ((await readLive(row.number))?.headSha ?? null) : null
     if (read && !head) throw new TRPCError({ code: `BAD_GATEWAY`, message: approvalUnreadText(row.number) })
-    if (seen?.id === row.id && !approvalStands({ approvedHead: seen.headSha, head })) throw new TRPCError({ code: `CONFLICT`, message: approvalMovedText(row.number) })
+    if (read && seen[row.id] && !approvalStands({ approvedHead: seen[row.id]!, head })) {
+      await onMoved?.(row.id, head)
+      throw new TRPCError({ code: `CONFLICT`, message: approvalMovedText(row.number) })
+    }
     heads.set(row.id, { head, parentHead })
   }
   if (withStack) await db.update(pullRequests).set({ mergeWithStack: true }).where(inArray(pullRequests.id, ids))

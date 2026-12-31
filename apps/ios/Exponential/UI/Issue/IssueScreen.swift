@@ -113,10 +113,10 @@ struct IssueScreen: View {
         VStack(spacing: 12) {
             Text("This issue isn't available yet")
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text("It may still be syncing, or you may not have access to it.")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .multilineTextAlignment(.center)
             GlassPill("Try again", size: .md, mode: .action { vm.retryLoad() })
         }
@@ -152,7 +152,7 @@ struct IssueScreen: View {
                 }
             }
             // #EXP-2168: the title LEFT, after THE round back.
-            .detailHeaderTitle("\(issue?.identifier ?? "")|\(issue?.title ?? "")|\(titleScrolledAway)") {
+            .detailHeaderTitle("\(issue?.identifier ?? "")|\(issue?.title ?? "")|\(titleScrolledAway)", trailing: issue == nil ? 0 : 1) {
                 WorkTitle(
                     text: issue?.identifier ?? "",
                     issueTitle: issue?.title,

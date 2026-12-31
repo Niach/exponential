@@ -748,7 +748,7 @@ impl TeamSetupView {
                 label: d.label.clone().unwrap_or_default(),
                 kind: d.kind.clone().unwrap_or_default(),
                 platform: d.platform.clone(),
-                online: crate::device_settings::row_is_online(d.last_seen_at.as_deref(), now_ms),
+                online: crate::device_settings::device_is_online(&d, now_ms),
                 // `sandbox_decided_at` is server-only: a device already
                 // shared somewhere, or sandboxed, has been decided.
                 sandbox_decided: !d.shared_team_ids.is_empty() || d.sandbox,
@@ -1005,13 +1005,16 @@ impl TeamSetupView {
                 .filter_map(|d| Some((d.device_id.clone().unwrap_or_else(|| d.id.clone()), crate::cloud_device::presence(d, false, cx).badge?.label)))
                 .collect()
         };
+        // #EXP-2873 (devices-list.json `signedOut`): these are the person's own.
+        let signed_out: Vec<String> = self.own_devices(cx).into_iter().filter(|d| d.is_signed_out()).map(|d| d.device_id.unwrap_or(d.id)).collect();
+        let ended = |id: &str| domain::devices_list::signed_out_line(signed_out.iter().any(|device| device == id), true);
         let status = |id: &str| {
-            let badge = cloud.iter().find(|(device, _)| device == id).map(|(_, label)| label.as_str());
+            let badge = ended(id).or_else(|| cloud.iter().find(|(device, _)| device == id).map(|(_, label)| label.as_str()));
             own.iter().find(|d| d.device_id == id).map(|d| device_status(d, badge)).unwrap_or_default()
         };
         let devices: Vec<Value> = rows
             .iter()
-            .map(|r| json!({"status": status(&r.device_id), "checked": r.checked, "shield": r.badge.is_some_and(|b| !b.warning()), "warning": r.badge.is_some_and(SandboxBadge::warning), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default()}))
+            .map(|r| json!({"status": status(&r.device_id), "signedIn": ended(&r.device_id).is_none(), "signedOut": ended(&r.device_id).is_some(), "checked": r.checked, "shield": r.badge.is_some_and(|b| !b.warning()), "warning": r.badge.is_some_and(SandboxBadge::warning), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default()}))
             .collect();
         let people: Vec<Value> = self
             .people
@@ -1123,7 +1126,7 @@ const BRAND_MARK_PX: u32 = 56;
 const ICON_XL_PX: f32 = 24.;
 
 /// A device row's muted line ×4: `Linux server · Online`. `badge` = a cloud
-/// device's state badge label (#EXP-2369), in place of Online / Offline.
+/// device's state badge label (#EXP-2369), in place of Online / Offline (#EXP-2873: or the signed-out line).
 fn device_status(device: &SetupDevice, badge: Option<&str>) -> String {
     let platform = match device.platform.as_deref() {
         Some("macos") => "macOS",
@@ -1315,7 +1318,8 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                                     {"id": format!("device_{i}_badge"), "component": "Badge", "visible": path(&format!("devices/{i}/shield")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": "outline", "icon": "shield-check"}, "style": {"flexShrink": 0}},
                                     {"id": format!("device_{i}_badge_warning"), "component": "Badge", "visible": path(&format!("devices/{i}/warning")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": "outline", "icon": "ui-warning"}, "style": {"flexShrink": 0}}
                                 ]},
-                                {"id": format!("device_{i}_status"), "component": "Text", "props": {"text": path(&format!("devices/{i}/status")), "variant": "muted", "lines": 1}}
+                                {"id": format!("device_{i}_status"), "component": "Text", "visible": path(&format!("devices/{i}/signedIn")), "props": {"text": path(&format!("devices/{i}/status")), "variant": "muted", "lines": 1}},
+                                {"id": format!("device_{i}_signed_out"), "component": "Text", "visible": path(&format!("devices/{i}/signedOut")), "props": {"text": path(&format!("devices/{i}/status")), "variant": "muted", "tone": "warning", "lines": 1}}
                             ]},
                             {"id": format!("device_{i}_switch"), "component": "Switch", "props": {"label": "", "name": format!("device_{i}"), "checked": path(&format!("devices/{i}/checked"))}, "on": {"change": event_with("device", device_id)}}
                         ]})

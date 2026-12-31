@@ -277,6 +277,21 @@ impl Approver {
     pub fn revoke(&self, device: &DeviceKey, now: u64) -> Revocation {
         Revocation::issue(&self.key, *device, now)
     }
+
+    /// The order that makes `arc` keep an app file: LOCAL `app.begin`'s `m`
+    /// and `sig` (amendments 32). `arc_proto::app` checks id and size.
+    #[cfg(feature = "arc-proto")]
+    pub fn sign_app(
+        &self,
+        arc: &DeviceKey,
+        id: &str,
+        version: u32,
+        file: &[u8],
+    ) -> arc_proto::Result<(Vec<u8>, [u8; 64])> {
+        let m = arc_proto::app::install(arc, id, version, file)?;
+        let sig = self.key.sign(&arc_proto::app::signed_bytes(&m));
+        Ok((m, sig))
+    }
 }
 
 /// What the new device does after a message.

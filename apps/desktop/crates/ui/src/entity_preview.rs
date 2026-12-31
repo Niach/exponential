@@ -593,7 +593,7 @@ fn status_card(status_id: &str, cx: &mut App) -> Option<AnyElement> {
 fn device_card(device_id: &str, cx: &mut App) -> Option<AnyElement> {
     let device = find_device(device_id, cx)?;
     let now_ms = now_epoch() * 1_000;
-    let online = crate::device_settings::row_is_online(device.last_seen_at.as_deref(), now_ms);
+    let online = crate::device_settings::device_is_online(&device, now_ms);
     let label = device
         .label
         .clone()

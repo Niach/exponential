@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 import ExpCore
 import ExponentialUIPrimitives
@@ -69,9 +70,12 @@ final class PrimitivesConvergenceTests: XCTestCase {
         XCTAssertEqual(drawn.thumbSize, 27)
         XCTAssertEqual((drawn.trackHeight - drawn.thumbSize) / 2, 2)
         XCTAssertEqual(drawn.trackOn, DesignTokens.Palette.primary)
-        XCTAssertEqual(drawn.trackOff, GlassTokens.fillCard)
+        XCTAssertEqual(UIColor(drawn.trackOff).inDark, UIColor(GlassTokens.fillCard).inDark)
         XCTAssertEqual(drawn.thumbOn, DesignTokens.Palette.primaryForeground)
-        XCTAssertEqual(drawn.thumb, DesignTokens.Palette.foreground)
+        XCTAssertEqual(UIColor(drawn.thumb).inDark, UIColor(DesignTokens.Palette.foreground).inDark)
+        // #EXP-2976: web's white thumb on the grey track in light.
+        XCTAssertEqual(UIColor(drawn.trackOff).inLight, UIColor(DesignTokens.Palette.input).inLight)
+        XCTAssertEqual(UIColor(drawn.thumb).inLight, UIColor(DesignTokens.Palette.background).inLight)
         XCTAssertEqual(drawn.trackStroke, GlassTokens.strokeCard)
         XCTAssertNil(drawn.trackStrokeOn)
         XCTAssertNil(drawn.animation)

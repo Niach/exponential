@@ -154,7 +154,7 @@ struct IssueMoveChanges: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(IssueMove.whatChanges)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 if let rows {
                     ForEach(rows) { change in
                         row(label: change.label, value: change.value)
@@ -182,11 +182,11 @@ struct IssueMoveChanges: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer(minLength: 8)
             Text(value)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
         }

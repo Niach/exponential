@@ -200,6 +200,13 @@ function marker(key: FeedMarkerKey): FeedInput {
   return { kind: `marker`, key, label: MARKERS[key]! }
 }
 
+/** #EXP-3020 (`spokenInputCases`): a message spoken on an ARC without the
+ *  skill the device adds for the agent; any other text as it is. */
+export function spokenWords(text: string): string {
+  const at = text.indexOf(fixture.spoken.lead)
+  return at < 0 ? text : text.slice(0, at)
+}
+
 /** A feed input: the device's tagged system line = a marker, another
  *  session's input = a relay, a member's line in a group chat = a member
  *  (#EXP-1990), else null (a person's prompt). */

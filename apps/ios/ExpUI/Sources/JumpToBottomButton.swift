@@ -33,7 +33,7 @@ public struct JumpToBottomButton: View {
     public var body: some View {
         Button(action: action) {
             AppIcon(AppIcons.uiArrowDown, size: Self.glyph, weight: .medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: Self.size, height: Self.size)
                 .background(GlassTokens.opaqueCardFill, in: Circle())
                 .overlay(

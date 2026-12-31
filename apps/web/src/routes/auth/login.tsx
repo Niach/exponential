@@ -1,6 +1,7 @@
 import * as React from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { authClient } from "@/lib/auth/client"
+import { authClient, sessionHasEnded } from "@/lib/auth/client"
+import { DEVICE_SIGNED_OUT } from "@exp/domain-contract/devices-list"
 import { type AuthConfig, getAuthConfig } from "@/lib/auth/config"
 import { captureOAuthResumeUrl } from "@/lib/auth/oauth-resume"
 import { withFirstTouchParams } from "@/lib/conversion/first-touch"
@@ -13,6 +14,7 @@ import {
   SIGN_UP_NAME_COPY,
   TOO_MANY_CODES_CODE,
 } from "@/lib/auth/sign-up-copy"
+import { SIGN_IN_COPY } from "@exp/domain-contract/step-up"
 import { oauthErrorMessage } from "@/lib/deep-link"
 import {
   loginErrorFromSearch,
@@ -154,6 +156,7 @@ function LoginPage() {
   // of showing a blank form; any later sign-in attempt clears it as usual.
   React.useEffect(() => {
     if (errorParam) setError(oauthErrorMessage(errorParam))
+    else if (sessionHasEnded()) setError(DEVICE_SIGNED_OUT.session)
   }, [errorParam, setError])
 
   const finishLogin = React.useCallback(async () => {
@@ -394,7 +397,7 @@ function LoginPage() {
     step === `name`
       ? SIGN_UP_NAME_COPY.body
       : step === `code`
-        ? `We sent a code to ${sentTo}.`
+        ? SIGN_IN_COPY.sent.replace(`{email}`, sentTo)
         : nativeHandoff
           ? `You'll be sent back to the app once you continue.`
           : undefined

@@ -82,7 +82,7 @@ public struct WorkCardView<Footer: View>: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
         .background(GlassTokens.opaqueCardFill)
         .clipShape(RoundedRectangle(cornerRadius: GlassTokens.groupRadius))
         .overlay(
@@ -136,7 +136,7 @@ public struct WorkCardView<Footer: View>: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(GlassTokens.fillActive)
                         Capsule()
-                            .fill(segment.state == .failed ? DesignTokens.Semantic.red : Color.white)
+                            .fill(segment.state == .failed ? DesignTokens.Semantic.red : Color.ink)
                             .frame(width: proxy.size.width * CGFloat(min(max(segment.fill, 0), 1)))
                     }
                 }
@@ -248,7 +248,7 @@ public struct WorkCardView<Footer: View>: View {
             HStack(spacing: 8) {
                 stateGlyph(state)
                 Text(title)
-                    .foregroundStyle(state == .pending ? muted : .white)
+                    .foregroundStyle(state == .pending ? muted : .ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let detail {
@@ -300,7 +300,7 @@ public struct WorkCardView<Footer: View>: View {
                 Text(duration).monospacedDigit().foregroundStyle(muted)
             }
         }
-        .foregroundStyle(lane.state == "error" ? DesignTokens.Semantic.red : .white)
+        .foregroundStyle(lane.state == "error" ? DesignTokens.Semantic.red : .ink)
         .padding(.leading, G.laneIndent)
         .padding(.trailing, 12)
         .frame(height: G.lane)
@@ -334,11 +334,11 @@ public struct WorkCardView<Footer: View>: View {
         case .failed: AppIcon(AppIcons.uiClose, size: 12).foregroundStyle(DesignTokens.Semantic.red)
         case .pending:
             AppIcon(AppIcons.statusBacklog, size: 12)
-                .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                .foregroundStyle(.ink(TextOpacity.quaternary))
         }
     }
 
-    private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+    private var muted: Color { .ink(TextOpacity.tertiary) }
 }
 
 extension WorkCardView where Footer == EmptyView {
@@ -362,10 +362,10 @@ extension WorkCardView where Footer == EmptyView {
 /// card draws it at its top; EXP-1295's session card IS this row alone.
 public struct WorkCardHeaderRow: View {
     let icon: String
-    var iconTint: Color = .white.opacity(TextOpacity.tertiary)
+    var iconTint: Color = .ink(TextOpacity.tertiary)
     let name: String
     var kindWord: String?
-    var kindTint: Color = .white.opacity(TextOpacity.tertiary)
+    var kindTint: Color = .ink(TextOpacity.tertiary)
     var trailing: String?
     var running = false
     /// A chevron at the trailing edge: the row opens something.
@@ -375,10 +375,10 @@ public struct WorkCardHeaderRow: View {
 
     public init(
         icon: String,
-        iconTint: Color = .white.opacity(TextOpacity.tertiary),
+        iconTint: Color = .ink(TextOpacity.tertiary),
         name: String,
         kindWord: String?,
-        kindTint: Color = .white.opacity(TextOpacity.tertiary),
+        kindTint: Color = .ink(TextOpacity.tertiary),
         trailing: String?,
         running: Bool,
         chevron: Bool = false,
@@ -432,7 +432,7 @@ public struct WorkCardHeaderRow: View {
         .frame(height: WorkCards.Geometry.header)
     }
 
-    private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+    private var muted: Color { .ink(TextOpacity.tertiary) }
 }
 
 /// EXP-1295: THE session card (fixtures/session-card.json) — a session inside
@@ -479,7 +479,7 @@ public struct SessionCardView: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
         .background(bare ? Color.clear : GlassTokens.opaqueCardFill)
         .clipShape(RoundedRectangle(cornerRadius: bare ? 0 : GlassTokens.groupRadius))
         .overlay(
@@ -500,7 +500,7 @@ public struct SessionCardView: View {
             // text: the pure prose, never a block.
             if let caption = card.caption.map(ChatExpress.plainProse), !caption.isEmpty {
                 Text(caption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(2)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
@@ -528,7 +528,7 @@ public struct SessionCardView: View {
             // #EXP-1466 session-card.json: the word stays muted unless amber.
             kindTint: tone == "amber"
                 ? Self.tint(tone)
-                : .white.opacity(TextOpacity.tertiary),
+                : .ink(TextOpacity.tertiary),
             trailing: card.elapsed,
             running: card.running,
             chevron: onOpen != nil,
@@ -549,10 +549,10 @@ public struct SessionCardView: View {
     /// The fixture's `tones`: muted | foreground | amber | rose.
     static func tint(_ tone: String) -> Color {
         switch tone {
-        case "foreground": .white
+        case "foreground": .ink
         case "amber": DesignTokens.Semantic.yellow
         case "rose": DesignTokens.Semantic.red
-        default: .white.opacity(TextOpacity.tertiary)
+        default: .ink(TextOpacity.tertiary)
         }
     }
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2143 follow-up (Danny, 2026-11-26): NO 'SIGN IN AGAIN' ERROR. An action behind Better Auth's fresh-session gate (`session.freshAge`, default one day since the session's `createdAt`) that is refused with SESSION_NOT_FRESH opens ONE step-up sheet, 'Confirm it's you', in place: the person proves it is them with a way in the account already has, the server marks the SAME session fresh, and the refused action runs again by itself. Never a sign-out, never a new session, never a lost draft (the sheet sits over the form; the form's state is untouched). GATES (`gates`): the endpoints that add or change a way in: the passkey registration pair, the email change pair and linking a provider that signs people in here (GitHub only while its login is on; the natives' `users.mintSignInLinkTicket` refuses with FORBIDDEN and `copy.notFresh`); removals and unlinks ride tRPC without the gate (users.ts), `/list-sessions` and `/delete-user` have no client. A sign-in made from another one (a device code, an install link) is not fresh until a proof (lib/auth/fresh-sign-in.ts). A client without the sheet on one of these actions shows the server's message, `copy.notFresh`. SERVER (`server`, a Better Auth plugin, lib/auth/step-up.ts): every endpoint needs a real session (an `expu_` key is refused like the identity paths) and never mints a session: on proof it sets the CURRENT session's `createdAt` to now (the value the gate reads) and rewrites the cookie cache. `methods` answers the account's ways in, in this order: `passkey` (the account has one and passkeys are on), `email` (a code to the account's own address; the instance sends mail), `password` (a credential row with a password and passwords are on); empty = nothing to prove with (a provider-only account on an instance without mail): the action fails with `copy.notFresh` as before. PROOF: passkey = the plugin's own `generate-authenticate-options` (its challenge cookie, allowCredentials = the account's passkeys) then `POST /step-up/passkey {response}`: the assertion must verify against a passkey OF THE SESSION'S USER (another account's passkey is refused); email = `POST /step-up/email/send` mails a 6-digit code (hashed at rest, 10 minutes, 5 tries, bound to the session) and `POST /step-up/email/verify {code}`; password = `POST /step-up/password {password}`. Errors carry a code (`errors`). CLIENTS x4 (web lib/step-up + StepUpDialog, desktop domain::step_up, iOS ExpCore StepUp + StepUpSheet, Android domain/StepUp + StepUpSheet): the pure reducer `stepUpReduce(state, event)` replays `flows`. Events: `refused {code, methods}` (the action came back refused; the client reads `methods` once at that moment), `choose {method}`, `submit` (the proof is in flight), `proved`, `rejected {code}` (`CANCELLED` = the person dismissed the system passkey prompt: no error, the sheet stays), `cancel` (the sheet is closed: the action is dropped quietly, no toast, the draft stays), `done` (the resumed action finished). A second SESSION_NOT_FRESH after a proof is never a loop: the action fails with `copy.notFresh`. The sheet opens on `methods[0]`; choosing `email` mails a code at once (a client effect, again on `copy.resend`). Layout x4: the platform's sheet/dialog (web Dialog, iOS sheet, Android ModalBottomSheet), title, the method's one-line description, the method's field (none for passkey), the inline error under it, the other methods as link buttons (`copy.switch`, plus `copy.resend` on the email method), then the one primary button (`copy.confirm`, or `copy.passkey` for the passkey method), pending while `sheet` = busy. Cancel = the platform's own dismissal (web Dialog: Cancel button + Esc/outside; phones: swipe down or back, as on every sheet) = event `cancel`.",
+  "$comment": "#EXP-2143 follow-up (Danny, 2026-11-26): NO 'SIGN IN AGAIN' ERROR. An action behind Better Auth's fresh-session gate (`session.freshAge`, default one day since the session's `createdAt`) that is refused with SESSION_NOT_FRESH opens ONE step-up sheet, 'Confirm it's you', in place: the person proves it is them with a way in the account already has, the server marks the SAME session fresh, and the refused action runs again by itself. Never a sign-out, never a new session, never a lost draft (the sheet sits over the form; the form's state is untouched). GATES (`gates`): the endpoints that add or change a way in: the passkey registration pair, the email change pair and linking a provider that signs people in here (GitHub only while its login is on; the natives' `users.mintSignInLinkTicket` refuses with FORBIDDEN and `copy.notFresh`); removals and unlinks ride tRPC without the gate (users.ts), `/list-sessions` and `/delete-user` have no client. A sign-in made from another one (a device code, an install link) is not fresh until a proof (lib/auth/fresh-sign-in.ts). CLIENT ACTIONS x4 behind the sheet: adding a passkey, both steps of the email change (what was typed stays) and linking a provider (natives: the refused ticket call; the browser opens only once it is minted). A client without the sheet on one of these actions shows the server's message, `copy.notFresh`. SERVER (`server`, a Better Auth plugin, lib/auth/step-up.ts): every endpoint needs a real session (an `expu_` key is refused like the identity paths) and never mints a session: on proof it sets the CURRENT session's `createdAt` to now (the value the gate reads) and rewrites the cookie cache. `methods` answers the account's ways in, in this order: `passkey` (the account has one and passkeys are on), `email` (a code to the account's own address; the instance sends mail), `password` (a credential row with a password and passwords are on); empty = nothing to prove with (a provider-only account on an instance without mail): the action fails with `copy.notFresh` as before. PROOF: passkey = the plugin's own `generate-authenticate-options` (its challenge cookie, allowCredentials = the account's passkeys) then `POST /step-up/passkey {response}`: the assertion must verify against a passkey OF THE SESSION'S USER (another account's passkey is refused); email = `POST /step-up/email/send` mails a code (hashed at rest, 10 minutes, 5 tries, bound to the session) and `POST /step-up/email/verify {code}`; password = `POST /step-up/password {password}`. Errors carry a code (`errors`); for the codes in `serverMessage` the client shows the message the server sent, which names the minutes to wait, and `errors.default` only when it sent none. CLIENTS x4 (web lib/step-up + StepUpDialog, desktop domain::step_up, iOS ExpCore StepUp + StepUpSheet, Android domain/StepUp + StepUpSheet): the pure reducer `stepUpReduce(state, event)` replays `flows`. Events: `refused {code, methods}` (the action came back refused; the client reads `methods` once at that moment), `choose {method}`, `submit` (the proof is in flight), `proved`, `rejected {code, message?}` (`message` = the server's; `CANCELLED` = the person dismissed the system passkey prompt: no error, the sheet stays), `cancel` (the sheet is closed: the action is dropped quietly, no toast, the draft stays), `done` (the resumed action finished). A second SESSION_NOT_FRESH after a proof is never a loop: the action fails with `copy.notFresh`. The sheet opens on `methods[0]`; choosing `email` mails a code at once (a client effect, again on `copy.resend`). Layout x4: the platform's sheet/dialog (web Dialog, iOS sheet, Android ModalBottomSheet), title, the method's one-line description, the method's field (none for passkey), the inline error under it, the other methods as link buttons (`copy.switch`, plus `copy.resend` on the email method), then the one primary button (`copy.confirm`, or `copy.passkey` for the passkey method), pending while `sheet` = busy. Cancel = the platform's own dismissal (web Dialog: Cancel button + Esc/outside; phones: swipe down or back, as on every sheet) = event `cancel`. CODE FIELDS x4: no field for a mailed code cuts it off at six characters (a sign-in code can have more); the texts never name a length. `changeEmail`: the code step of the Change email dialog says `sent`, then `ends` (what the new address ends) above the code field. `signIn`: the sign-in screen's code step says `sent`; a refused send with the code `tooManyCodes` shows the server's message AND goes on to the code field, because the latest mailed code still works; a provider sign-in that ends with `account_not_linked` shows `accountNotLinked`.",
   "gates": [
     { "path": "/passkey/generate-register-options", "action": "passkey.add" },
     { "path": "/passkey/verify-registration", "action": "passkey.add" },
@@ -35,6 +35,16 @@
     "INVALID_PASSWORD": "That password is not right.",
     "PASSKEY_FAILED": "Couldn't confirm it with that passkey.",
     "default": "Couldn't confirm it's you. Try again."
+  },
+  "serverMessage": ["TOO_MANY_TRIES", "TOO_MANY_CODES"],
+  "changeEmail": {
+    "sent": "Enter the code we sent to {email}. It expires in 10 minutes.",
+    "ends": "All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again."
+  },
+  "signIn": {
+    "sent": "We sent a code to {email}.",
+    "tooManyCodes": "TOO_MANY_CODES",
+    "accountNotLinked": "An account with this email already exists but couldn't be linked to that sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin."
   },
   "initial": { "sheet": "closed", "method": null, "methods": [], "error": null, "action": "idle", "retried": false },
   "methodCases": [
@@ -176,6 +186,61 @@
         { "on": "submit" }
       ],
       "expect": { "sheet": "busy", "method": "email", "methods": ["email"], "error": null, "action": "waiting", "retried": false }
+    },
+    {
+      "name": "confirming the email change, proved by password, the change runs again and finishes",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["password"] },
+        { "on": "submit" },
+        { "on": "proved" },
+        { "on": "done" }
+      ],
+      "expect": { "sheet": "closed", "method": "password", "methods": ["password"], "error": null, "action": "idle", "retried": false }
+    },
+    {
+      "name": "linking a provider, proved by code, the link runs again",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["email"] },
+        { "on": "submit" },
+        { "on": "proved" }
+      ],
+      "expect": { "sheet": "closed", "method": "email", "methods": ["email"], "error": null, "action": "resume", "retried": true }
+    },
+    {
+      "name": "too many password tries read the server's message",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["password"] },
+        { "on": "submit" },
+        { "on": "rejected", "code": "TOO_MANY_TRIES", "message": "Too many attempts. Try again in 12 minutes." }
+      ],
+      "expect": { "sheet": "open", "method": "password", "methods": ["password"], "error": "Too many attempts. Try again in 12 minutes.", "action": "waiting", "retried": false }
+    },
+    {
+      "name": "too many codes read the server's message",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["email"] },
+        { "on": "submit" },
+        { "on": "rejected", "code": "TOO_MANY_CODES", "message": "Too many codes. Try again in 1 minute." }
+      ],
+      "expect": { "sheet": "open", "method": "email", "methods": ["email"], "error": "Too many codes. Try again in 1 minute.", "action": "waiting", "retried": false }
+    },
+    {
+      "name": "too many tries without a message read the default",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["password"] },
+        { "on": "submit" },
+        { "on": "rejected", "code": "TOO_MANY_TRIES" }
+      ],
+      "expect": { "sheet": "open", "method": "password", "methods": ["password"], "error": "Couldn't confirm it's you. Try again.", "action": "waiting", "retried": false }
+    },
+    {
+      "name": "a known code keeps its own sentence",
+      "events": [
+        { "on": "refused", "code": "SESSION_NOT_FRESH", "methods": ["password"] },
+        { "on": "submit" },
+        { "on": "rejected", "code": "INVALID_PASSWORD", "message": "Invalid password" }
+      ],
+      "expect": { "sheet": "open", "method": "password", "methods": ["password"], "error": "That password is not right.", "action": "waiting", "retried": false }
     }
   ]
 }

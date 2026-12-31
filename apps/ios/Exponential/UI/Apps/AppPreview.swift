@@ -330,7 +330,7 @@ private struct AppPackageSurface: View {
                         upstreamBanner(banner)
                     }
                     if let surfaceId {
-                        HostSurface(host: appHost.host, surfaceId: surfaceId)
+                        AppHostSurface(host: appHost.host, surfaceId: surfaceId)
                     }
                 }
                 .onChange(of: surfaceId, initial: true) { _, _ in syncViewport() }

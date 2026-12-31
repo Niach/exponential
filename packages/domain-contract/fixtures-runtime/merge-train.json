@@ -1645,6 +1645,483 @@
       "expected": false
     }
   ],
+  "approvalChanges": [
+    {
+      "name": "nothing loaded",
+      "events": [],
+      "expected": {
+        "changes": null,
+        "refused": false
+      }
+    },
+    {
+      "name": "the first load counts",
+      "events": [
+        {
+          "type": "loaded",
+          "headSha": "a1",
+          "files": 2
+        }
+      ],
+      "expected": {
+        "changes": "a1",
+        "refused": false
+      }
+    },
+    {
+      "name": "a later load that was not on screen does not",
+      "events": [
+        {
+          "type": "loaded",
+          "headSha": "a1",
+          "files": 2
+        },
+        {
+          "type": "loaded",
+          "headSha": "b2",
+          "files": 2
+        }
+      ],
+      "expected": {
+        "changes": "a1",
+        "refused": false
+      }
+    },
+    {
+      "name": "changes on screen count",
+      "events": [
+        {
+          "type": "loaded",
+          "headSha": "a1",
+          "files": 2
+        },
+        {
+          "type": "loaded",
+          "headSha": "b2",
+          "files": 2
+        },
+        {
+          "type": "shown",
+          "headSha": "b2"
+        }
+      ],
+      "expected": {
+        "changes": "b2",
+        "refused": false
+      }
+    },
+    {
+      "name": "a load that names no commit changes nothing",
+      "events": [
+        {
+          "type": "loaded",
+          "headSha": "a1",
+          "files": 2
+        },
+        {
+          "type": "loaded",
+          "headSha": null,
+          "files": 2
+        },
+        {
+          "type": "shown",
+          "headSha": null
+        }
+      ],
+      "expected": {
+        "changes": "a1",
+        "refused": false
+      }
+    },
+    {
+      "name": "refused: the old commit is forgotten",
+      "events": [
+        {
+          "type": "shown",
+          "headSha": "a1"
+        },
+        {
+          "type": "refused"
+        }
+      ],
+      "expected": {
+        "changes": null,
+        "refused": true
+      }
+    },
+    {
+      "name": "refused: loading again is not enough",
+      "events": [
+        {
+          "type": "shown",
+          "headSha": "a1"
+        },
+        {
+          "type": "refused"
+        },
+        {
+          "type": "loaded",
+          "headSha": "b2",
+          "files": 2
+        }
+      ],
+      "expected": {
+        "changes": null,
+        "refused": true
+      }
+    },
+    {
+      "name": "refused: a load without a commit on screen is not enough",
+      "events": [
+        {
+          "type": "refused"
+        },
+        {
+          "type": "shown",
+          "headSha": null
+        }
+      ],
+      "expected": {
+        "changes": null,
+        "refused": true
+      }
+    },
+    {
+      "name": "refused, then the new changes on screen",
+      "events": [
+        {
+          "type": "shown",
+          "headSha": "a1"
+        },
+        {
+          "type": "refused"
+        },
+        {
+          "type": "loaded",
+          "headSha": "b2",
+          "files": 2
+        },
+        {
+          "type": "shown",
+          "headSha": "b2"
+        }
+      ],
+      "expected": {
+        "changes": "b2",
+        "refused": false
+      }
+    },
+    {
+      "name": "refused, and the newest commit changes no files: its load is all there is to show",
+      "events": [
+        {
+          "type": "refused"
+        },
+        {
+          "type": "loaded",
+          "headSha": "b2",
+          "files": 0
+        }
+      ],
+      "expected": {
+        "changes": "b2",
+        "refused": false
+      }
+    }
+  ],
+  "approvalSeen": [
+    {
+      "name": "the changes on screen",
+      "input": {
+        "changes": "a1",
+        "refused": false,
+        "checks": [
+          "a1",
+          "a1"
+        ]
+      },
+      "expected": {
+        "headSha": "a1",
+        "look": false
+      }
+    },
+    {
+      "name": "a push after the changes were shown: still the commit they show",
+      "input": {
+        "changes": "a1",
+        "refused": false,
+        "checks": [
+          "b2"
+        ]
+      },
+      "expected": {
+        "headSha": "a1",
+        "look": false
+      }
+    },
+    {
+      "name": "no changes loaded: the commit of the checks",
+      "input": {
+        "changes": null,
+        "refused": false,
+        "checks": [
+          "b2",
+          "b2"
+        ]
+      },
+      "expected": {
+        "headSha": "b2",
+        "look": false
+      }
+    },
+    {
+      "name": "checks of two commits say nothing",
+      "input": {
+        "changes": null,
+        "refused": false,
+        "checks": [
+          "a1",
+          "b2"
+        ]
+      },
+      "expected": {
+        "headSha": null,
+        "look": false
+      }
+    },
+    {
+      "name": "nothing seen",
+      "input": {
+        "changes": null,
+        "refused": false,
+        "checks": []
+      },
+      "expected": {
+        "headSha": null,
+        "look": false
+      }
+    },
+    {
+      "name": "refused: the checks don't stand in",
+      "input": {
+        "changes": null,
+        "refused": true,
+        "checks": [
+          "b2"
+        ]
+      },
+      "expected": {
+        "headSha": null,
+        "look": true
+      }
+    },
+    {
+      "name": "refused, no checks either",
+      "input": {
+        "changes": null,
+        "refused": true,
+        "checks": []
+      },
+      "expected": {
+        "headSha": null,
+        "look": true
+      }
+    }
+  ],
+  "approvalCall": [
+    {
+      "name": "one PR",
+      "input": {
+        "stack": false,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": "a1",
+            "refused": false,
+            "checks": [
+              "b2"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "look": null,
+        "headSha": "a1",
+        "heads": null
+      }
+    },
+    {
+      "name": "one PR, nothing seen",
+      "input": {
+        "stack": false,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": null,
+            "refused": false,
+            "checks": []
+          }
+        ]
+      },
+      "expected": {
+        "look": null,
+        "headSha": null,
+        "heads": null
+      }
+    },
+    {
+      "name": "one PR, refused",
+      "input": {
+        "stack": false,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": null,
+            "refused": true,
+            "checks": [
+              "b2"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "look": "p1",
+        "headSha": null,
+        "heads": null
+      }
+    },
+    {
+      "name": "a stack: every PR by its own rule",
+      "input": {
+        "stack": true,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": "a1",
+            "refused": false,
+            "checks": [
+              "b2"
+            ]
+          },
+          {
+            "id": "p2",
+            "changes": null,
+            "refused": false,
+            "checks": [
+              "c3"
+            ]
+          },
+          {
+            "id": "p3",
+            "changes": null,
+            "refused": false,
+            "checks": []
+          }
+        ]
+      },
+      "expected": {
+        "look": null,
+        "headSha": null,
+        "heads": {
+          "p1": "a1",
+          "p2": "c3"
+        }
+      }
+    },
+    {
+      "name": "a stack, nothing seen",
+      "input": {
+        "stack": true,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": null,
+            "refused": false,
+            "checks": []
+          }
+        ]
+      },
+      "expected": {
+        "look": null,
+        "headSha": null,
+        "heads": null
+      }
+    },
+    {
+      "name": "a stack with refused PRs: the lowest one first",
+      "input": {
+        "stack": true,
+        "prs": [
+          {
+            "id": "p1",
+            "changes": "a1",
+            "refused": false,
+            "checks": []
+          },
+          {
+            "id": "p2",
+            "changes": null,
+            "refused": true,
+            "checks": [
+              "c3"
+            ]
+          },
+          {
+            "id": "p3",
+            "changes": null,
+            "refused": true,
+            "checks": []
+          }
+        ]
+      },
+      "expected": {
+        "look": "p2",
+        "headSha": null,
+        "heads": null
+      }
+    }
+  ],
+  "approvalRefused": [
+    {
+      "name": "the PR the message names",
+      "input": {
+        "message": "#12 has new commits. Look at them, then approve again.",
+        "prs": [
+          {
+            "id": "p1",
+            "number": 1
+          },
+          {
+            "id": "p12",
+            "number": 12
+          }
+        ]
+      },
+      "expected": [
+        "p12"
+      ]
+    },
+    {
+      "name": "a message that names none: all of them",
+      "input": {
+        "message": "Something else changed.",
+        "prs": [
+          {
+            "id": "p1",
+            "number": 1
+          },
+          {
+            "id": "p12",
+            "number": 12
+          }
+        ]
+      },
+      "expected": [
+        "p1",
+        "p12"
+      ]
+    }
+  ],
   "noChecks": [
     {
       "name": "a repo without required checks lands as before",

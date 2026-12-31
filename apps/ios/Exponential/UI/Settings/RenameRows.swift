@@ -19,11 +19,11 @@ struct SlugSettingsRow<Field: Hashable>: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             GlassTextField(
                 label, text: $text, bordered: false, accessibilityIdentifier: accessibilityIdentifier,
-                foreground: .white.opacity(TextOpacity.secondary)
+                foreground: .ink(TextOpacity.secondary)
             ) {
                 EmptyView()
             } trailing: {

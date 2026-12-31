@@ -177,10 +177,10 @@ struct GettingStartedListFace: View {
                 DisclosureHeader(isExpanded: $completedOpen) {
                     Text(GettingStarted.completed(completed.count))
                         .font(.expBody)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .frame(minHeight: CGFloat(GettingStarted.Row.heightPhone))
                 }
-                .primitiveTokens(PrimitiveTokens(mutedForeground: .white.opacity(TextOpacity.tertiary)))
+                .primitiveTokens(PrimitiveTokens(mutedForeground: .ink(TextOpacity.tertiary)))
                 .padding(.horizontal, CGFloat(GettingStarted.Row.padding))
                 .accessibilityIdentifier(GettingStarted.TestId.completed)
                 if completedOpen {
@@ -215,7 +215,7 @@ struct GettingStartedListFace: View {
                 if state.total > 0 {
                     Text(state.progress)
                         .font(.expSubheadline.monospacedDigit())
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize()
                     meter
                 }
@@ -237,7 +237,7 @@ struct GettingStartedListFace: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(GlassTokens.fillActive)
                 Capsule()
-                    .fill(.white.opacity(TextOpacity.secondary))
+                    .fill(.ink(TextOpacity.secondary))
                     .frame(width: proxy.size.width * fraction)
             }
         }
@@ -263,12 +263,12 @@ struct GettingStartedWorkRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title ?? work.label)
                     .font(.expBody.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 if title != nil {
                     Text(work.label)
                         .font(.exp(size: 13))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 GlassSubmitButton(work.cta, small: true, outline: true, action: action)
                     .accessibilityIdentifier(GettingStarted.TestId.cta)
@@ -300,10 +300,10 @@ struct GettingStartedRow: View {
             Button(action: action) {
                 HStack(spacing: 12) {
                     AppIcon(Self.icon(entry.key), size: Self.iconSize)
-                        .foregroundStyle(.white.opacity(entry.done ? TextOpacity.tertiary : TextOpacity.secondary))
+                        .foregroundStyle(.ink(entry.done ? TextOpacity.tertiary : TextOpacity.secondary))
                     Text(GettingStarted.title(entry.key))
                         .font(.expBody)
-                        .foregroundStyle(.white.opacity(entry.done ? TextOpacity.tertiary : TextOpacity.primary))
+                        .foregroundStyle(.ink(entry.done ? TextOpacity.tertiary : TextOpacity.primary))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if entry.done {
@@ -313,7 +313,7 @@ struct GettingStartedRow: View {
                     } else {
                         // The quiet chevron: muted at 45%.
                         AppIcon(AppIcons.uiChevronRight, size: 14)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary * 0.45))
+                            .foregroundStyle(.ink(TextOpacity.secondary * 0.45))
                     }
                 }
                 .padding(.horizontal, CGFloat(GettingStarted.Row.padding))
@@ -332,20 +332,20 @@ struct GettingStartedRow: View {
     private var expanded: some View {
         HStack(alignment: .top, spacing: 12) {
             AppIcon(Self.icon(entry.key), size: Self.iconSize)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(GettingStarted.title(entry.key))
                         .font(.expBody.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     GlassPill(GettingStarted.nextLabel)
                 }
                 Text(GettingStarted.why(entry.key))
                     .font(.exp(size: 13))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize(horizontal: false, vertical: true)
                 // EXP-1676: web's `Button size="sm"`, the text button's shape.
                 // #EXP-2429: outline; the screen's one primary is its own.

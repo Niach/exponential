@@ -51,7 +51,7 @@ struct InviteLinkCreator: View {
             if let inviteURL {
                 Text(inviteURL.absoluteString)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .truncationMode(.middle)

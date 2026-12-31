@@ -11231,7 +11231,8 @@ sealed class DcPromptRequest {
     }
     
     data class RemoveDevice(
-        val `name`: kotlin.String) : DcPromptRequest()
+        val `name`: kotlin.String, 
+        val `devices`: kotlin.String?) : DcPromptRequest()
         
     {
         
@@ -11449,6 +11450,7 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
                 )
             13 -> DcPromptRequest.RemoveDevice(
                 FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
                 )
             14 -> DcPromptRequest.RemoveDeviceShare(
                 FfiConverterString.read(buf),
@@ -11598,6 +11600,7 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`name`)
+                + FfiConverterOptionalString.allocationSize(value.`devices`)
             )
         }
         is DcPromptRequest.RemoveDeviceShare -> {
@@ -11794,6 +11797,7 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
             is DcPromptRequest.RemoveDevice -> {
                 buf.putInt(13)
                 FfiConverterString.write(value.`name`, buf)
+                FfiConverterOptionalString.write(value.`devices`, buf)
                 Unit
             }
             is DcPromptRequest.RemoveDeviceShare -> {

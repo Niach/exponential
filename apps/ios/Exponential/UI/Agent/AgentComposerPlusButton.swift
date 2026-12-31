@@ -264,7 +264,7 @@ struct ComposerStartingRow: View {
             FeedbackMark(size: CGFloat(FeedbackStates.Mark.inlineSize))
             Text(FeedbackStates.Starting.label(device: starting.deviceLabel))
                 .font(.expSubheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 8)
@@ -283,7 +283,7 @@ struct ComposerStartingRow: View {
     private func elapsedText(_ seconds: TimeInterval) -> some View {
         Text(Self.elapsed(seconds))
             .font(.expCaption.monospacedDigit())
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 
     /// "1.4 s" (web `startingElapsed`).

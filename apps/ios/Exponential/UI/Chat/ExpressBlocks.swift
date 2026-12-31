@@ -158,7 +158,7 @@ final class ExpressRowStore {
     }
 
     #if canImport(ExponentialUI)
-    /// One block's renderer: its own host (theme exponential, dark) fed the
+    /// One block's renderer: its own host (theme exponential) fed the
     /// block's messages in order; a restarted stream (`generation`) starts
     /// a fresh one.
     @MainActor
@@ -171,7 +171,7 @@ final class ExpressRowStore {
         init(plugin: PlanCardSurfaceHost, generation: Int) {
             self.plugin = plugin
             self.generation = generation
-            host = ExponentialHost(HostOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark, plugin: plugin))
+            host = ExponentialHost(HostOptions(theme: ThemeHandle.builtin("exponential"), mode: .app, plugin: plugin))
         }
     }
 
@@ -254,7 +254,7 @@ struct ExpressBlockView: View {
         ForEach(block.surfaces, id: \.self) { surfaceId in
             SurfaceCardFrame(title: nil, animate: store.enters(rowKey: rowKey, block: block.key, surfaceId: surfaceId)) {
                 if let held {
-                    HostSurface(host: held.host, surfaceId: surfaceId)
+                    AppHostSurface(host: held.host, surfaceId: surfaceId)
                         .allowsHitTesting(onAction != nil)
                 } else {
                     Color.clear.frame(height: 1)

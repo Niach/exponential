@@ -85,13 +85,19 @@ public final class IssueRefTitleAttachment: NSTextAttachment {
         textContainer: NSTextContainer?,
         characterIndex charIndex: Int
     ) -> PlatformImage? {
-        let key = CacheKey(title: title, width: imageBounds.width.rounded(), height: imageBounds.height.rounded())
+        // Baked in one look's colour: a switch needs the other's.
+        let look = UITraitCollection.current
+        let key = CacheKey(
+            title: title, width: imageBounds.width.rounded(), height: imageBounds.height.rounded(),
+            style: look.userInterfaceStyle
+        )
         if let cached = Self.cache.object(forKey: key) { return cached }
 
         let attributes = textAttributes
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         var drawAttributes = attributes
+        drawAttributes[.foregroundColor] = MarkdownStyle.textColor.resolvedColor(with: look)
         drawAttributes[.paragraphStyle] = paragraph
 
         let renderer = UIGraphicsImageRenderer(size: imageBounds.size)
@@ -115,20 +121,23 @@ public final class IssueRefTitleAttachment: NSTextAttachment {
         let title: String
         let width: CGFloat
         let height: CGFloat
-        init(title: String, width: CGFloat, height: CGFloat) {
+        let style: UIUserInterfaceStyle
+        init(title: String, width: CGFloat, height: CGFloat, style: UIUserInterfaceStyle) {
             self.title = title
             self.width = width
             self.height = height
+            self.style = style
         }
         override func isEqual(_ object: Any?) -> Bool {
             guard let other = object as? CacheKey else { return false }
-            return other.title == title && other.width == width && other.height == height
+            return other.title == title && other.width == width && other.height == height && other.style == style
         }
         override var hash: Int {
             var hasher = Hasher()
             hasher.combine(title)
             hasher.combine(width)
             hasher.combine(height)
+            hasher.combine(style)
             return hasher.finalize()
         }
     }

@@ -71,7 +71,7 @@ impl SessionsPane {
             });
             binding
         });
-        let view = mount("settings-sessions", document(&Ink::of(cx)), &binding, window, cx);
+        let view = mount("settings-sessions", super::doc::live(|cx| document(&Ink::of(cx))), &binding, window, cx);
         Self { loaded_for: None, days: None, binding, view }
     }
 

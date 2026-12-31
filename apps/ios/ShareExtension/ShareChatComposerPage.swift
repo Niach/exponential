@@ -108,7 +108,7 @@ struct ShareChatComposerPage: View {
             }
             .padding(16)
         }
-        .background(DesignTokens.Palette.background)
+        .background(GlassTokens.listGround)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPlus) {
@@ -131,7 +131,7 @@ struct ShareChatComposerPage: View {
         GlassComposer {
             TextField(HomeGreeting.placeholder, text: $strip.draft, axis: .vertical)
                 .lineLimit(3...8)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
                 .padding(.bottom, 6)
@@ -181,7 +181,7 @@ struct ShareChatComposerPage: View {
                     .scaledToFill()
             } else {
                 AppIcon(AppIcons.uiFile, size: 20)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GlassTokens.fillCard)
             }
@@ -317,12 +317,12 @@ private struct ShareComposerPlusSheet: View {
                 } label: {
                     HStack(spacing: 12) {
                         AppIcon(AppIcons.conceptOrName(ComposerMenu.row(.device).icon) ?? AppIcons.uiDevice, size: 17)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                         Text(ComposerMenu.row(.device).label)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         Spacer(minLength: 8)
                         Text(current?.label ?? "")
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                     }
                 }
@@ -330,12 +330,11 @@ private struct ShareComposerPlusSheet: View {
                 .listRowBackground(GlassTokens.opaqueCardFill)
             }
             .scrollContentBackground(.hidden)
-            .background(DesignTokens.Palette.background)
+            .background(GlassTokens.listGround)
             .navigationTitle(ComposerMenu.plusLabel)
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
-        .preferredColorScheme(.dark)
     }
 
     private var picker: some View {
@@ -346,20 +345,20 @@ private struct ShareComposerPlusSheet: View {
             } label: {
                 HStack(spacing: 12) {
                     AppIcon(device.glyph, size: 17)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(device.label)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Spacer(minLength: 8)
                     if device.deviceId == current?.deviceId {
                         AppIcon(AppIcons.uiCheck, size: 15)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                     }
                 }
             }
             .listRowBackground(GlassTokens.opaqueCardFill)
         }
         .scrollContentBackground(.hidden)
-        .background(DesignTokens.Palette.background)
+        .background(GlassTokens.listGround)
         .navigationTitle(ComposerMenu.row(.device).label)
         .navigationBarTitleDisplayMode(.inline)
     }

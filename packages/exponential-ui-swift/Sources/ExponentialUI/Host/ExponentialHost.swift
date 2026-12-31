@@ -230,6 +230,8 @@ public final class ExponentialHost {
 
     public func setMode(_ mode: Mode) {
         self.mode = mode
+        // A surface created after the switch starts from these.
+        settings?.mode = mode == .dark ? .dark : .light
         for m in surfaces.values { m.setMode(mode) }
     }
 

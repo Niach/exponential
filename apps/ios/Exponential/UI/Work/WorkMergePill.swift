@@ -30,6 +30,9 @@ struct WorkMergePill: View {
     var held: PrChecks.Held?
     /// A member may approve; a viewer sees the status only.
     var canApprove = true
+    /// Opens a PR's changes (this one's, or one's beneath it in its stack):
+    /// the person looks before they approve.
+    var onLook: ((String) -> Void)?
     /// The tap of a status pill: the host opens its Checks submenu.
     var onChecks: (() -> Void)?
     /// The merge in flight is the HOST's: every mounted capsule spins together.
@@ -44,6 +47,10 @@ struct WorkMergePill: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
     @State private var showMergeConfirm = false
+    /// The commits seen when the confirm opened (`MergeTrain.approvalCall`).
+    @State private var seen = MergeTrain.ApprovalCall()
+    /// The PRs that confirm lands; it closes when they change.
+    @State private var asked: [PullRequestStack.Landed] = []
 
     private var merging: Bool { state.merging }
 
@@ -75,11 +82,37 @@ struct WorkMergePill: View {
         return MergeTrain.viewerPill(pill, canApprove: canApprove, checks: checks)
     }
 
+    /// The PR the approve call names: the stack's top, else this one.
+    private var approvedId: String { stackConfirm?.throughId ?? pullRequest.id }
+
+    /// The PRs it lands, bottom first.
+    private var landing: [PullRequestStack.Landed] {
+        stackConfirm?.landing ?? [PullRequestStack.Landed(id: pullRequest.id, number: pullRequest.number)]
+    }
+
+    /// The open confirm lands other PRs than now: they changed under it, or
+    /// while the commits were read, before it opened.
+    private var confirmMoved: Bool { showMergeConfirm && landing != asked }
+
     private var action: (() -> Void)? {
         switch view.tap {
         case .approve:
             guard canApprove, !merging else { return nil }
-            return { showMergeConfirm = true }
+            return {
+                let lands = landing
+                Task {
+                    let call = await ApprovalHead.call(
+                        lands, stack: stackConfirm != nil, accountId: accountId, db: deps.db
+                    )
+                    if let look = call.look {
+                        onLook?(look)
+                    } else {
+                        seen = call
+                        asked = lands
+                        showMergeConfirm = true
+                    }
+                }
+            }
         case .checks:
             return onChecks
         case nil:
@@ -138,6 +171,10 @@ struct WorkMergePill: View {
                 .allowsHitTesting(false)
                 .glassAlert(isPresented: $showMergeConfirm) { confirmCard }
         }
+        // A PR joined or left the stack: the next tap asks anew.
+        .onChange(of: confirmMoved) { _, moved in
+            if moved { showMergeConfirm = false }
+        }
     }
 
     private var pill: some View {
@@ -146,7 +183,7 @@ struct WorkMergePill: View {
             enabled: action != nil,
             action: { action?() }
         ) {
-            glyph(size: FloatingBarTokens.glyph, spinnerTint: .black.opacity(0.6), glyphColor: nil)
+            glyph(size: FloatingBarTokens.glyph, spinnerTint: .onInk.opacity(0.6), glyphColor: nil)
             Text(view.label)
                 .font(.expSubheadline.weight(.medium))
                 .lineLimit(1)
@@ -161,7 +198,7 @@ struct WorkMergePill: View {
             enabled: action != nil,
             action: { action?() }
         ) {
-            glyph(size: FloatingBarTokens.glyph, spinnerTint: .white, glyphColor: .white.opacity(TextOpacity.primary))
+            glyph(size: FloatingBarTokens.glyph, spinnerTint: .ink, glyphColor: .ink(TextOpacity.primary))
         }
         .accessibilityIdentifier(identifier)
     }
@@ -176,10 +213,13 @@ struct WorkMergePill: View {
     /// Needs approval: `pullRequests.merge` QUEUES it (the train is on). No
     /// local surgery on success: the train columns sync back.
     private func merge() {
+        guard landing == asked else { return }
         state.merging = true
         MergeTrainActions(deps: deps, accountId: accountId, toaster: toaster).approve(
-            pullRequestId: stackConfirm?.throughId ?? pullRequest.id,
+            pullRequestId: approvedId,
             stack: stackConfirm != nil,
+            landing: landing,
+            seen: seen,
             onStart: { state.merging = true },
             onSettled: { state.merging = false }
         )
@@ -208,7 +248,7 @@ struct MergeStatusPill: View {
         ) {
             MergeStatusGlyph(
                 view: view, merging: merging, size: GlassPillSize.md.glyphSize, weight: nil,
-                spinnerTint: view.primary && !merging ? .black.opacity(0.6) : nil, glyphColor: nil
+                spinnerTint: view.primary && !merging ? .onInk.opacity(0.6) : nil, glyphColor: nil
             )
         }
         .fixedSize()
@@ -231,7 +271,7 @@ struct MergeStatusGlyph: View {
         if merging || view.glyph == .spinner {
             // THE spinner, dark on the white primary paint (a default-tinted
             // one vanished into it).
-            InlineSpinner(size: size, color: spinnerTint ?? .white.opacity(TextOpacity.tertiary))
+            InlineSpinner(size: size, color: spinnerTint ?? .ink(TextOpacity.tertiary))
         } else {
             let icon = AppIcons.conceptOrName(view.glyph.rawValue) ?? AppIcons.prMerged
             if view.tone == .red {
@@ -266,9 +306,11 @@ struct MergeTrainActions {
 
     /// Needs approval (the pill, the Needs you ready row): `pullRequests.merge`
     /// QUEUES it (the stack's top when `stack`); a refusal toasts the
-    /// server's words, a failure offers Retry.
+    /// server's words, a failure offers Retry. Another newest commit by now
+    /// has none: the changes load again, the person looks first. `landing` =
+    /// the PRs it lands, `seen` = the commits it names.
     func approve(
-        pullRequestId: String, stack: Bool,
+        pullRequestId: String, stack: Bool, landing: [PullRequestStack.Landed], seen: MergeTrain.ApprovalCall,
         onStart: @escaping @MainActor () -> Void = {}, onSettled: @escaping @MainActor () -> Void = {}
     ) {
         let api = deps.pullRequestsApi
@@ -280,11 +322,16 @@ struct MergeTrainActions {
                 let result = try await api.merge(
                     accountId: accountId,
                     pullRequestId: pullRequestId,
-                    stack: stack ? true : nil
+                    stack: stack ? true : nil,
+                    headSha: seen.headSha,
+                    heads: seen.heads
                 )
                 if !result.merged, result.queued != true {
                     toaster.error(title, description: result.error)
                 }
+            } catch where error.trpcErrorCode == "CONFLICT" {
+                ApprovalHead.refused(error.userFacingMessage, landing: landing)
+                toaster.error(title, description: error.userFacingMessage)
             } catch {
                 toaster.error(
                     title,
@@ -292,7 +339,10 @@ struct MergeTrainActions {
                     action: ToastAction(label: FeedbackStates.Errors.retry) {
                         Task { @MainActor in
                             onStart()
-                            approve(pullRequestId: pullRequestId, stack: stack, onStart: onStart, onSettled: onSettled)
+                            approve(
+                                pullRequestId: pullRequestId, stack: stack, landing: landing, seen: seen,
+                                onStart: onStart, onSettled: onSettled
+                            )
                         }
                     }
                 )

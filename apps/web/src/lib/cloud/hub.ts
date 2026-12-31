@@ -13,6 +13,11 @@
 // closes settles its claimed rows (`disconnected`): the reducer is
 // level-based, the next tick re-derives what is still to do.
 //
+// ONE HELLO OR GOODBYE of a host at a time (`inTurn`, #EXP-3021): both are
+// several writes, and `connected_to` names the process, not the connection.
+// Interleaved, an old connection's goodbye cleared the mark of the host's
+// new connection to the same process.
+//
 // The hub talks to the database through `HubStore` (the SQL one is in
 // scheduler.ts) so the protocol is testable over a real socket without one.
 import { randomUUID } from "node:crypto"
@@ -74,7 +79,9 @@ export interface HubStore {
    *  nobody's (unless another process took it meanwhile). */
   disconnect(hostId: string, processId: string, now: Date): Promise<void>
   seen(hostId: string, now: Date): Promise<void>
-  meters(hostId: string, reports: MeterReport[], now: Date): Promise<StaleVm[]>
+  /** Also takes the host back when it is nobody's: another process's late
+   *  goodbye may have cleared this one's mark. */
+  meters(hostId: string, processId: string, reports: MeterReport[], now: Date): Promise<StaleVm[]>
   /** Queue commands (a duplicate of an open one is dropped); wakes the
    *  process holding the host (NOTIFY). Returns how many were queued. */
   enqueue(commands: CommandRequest[], now: Date): Promise<number>
@@ -126,6 +133,8 @@ export class CloudHostHub {
   readonly processId: string
   private readonly conns = new Map<HostSocket, Conn>()
   private readonly byHost = new Map<string, Conn>()
+  /** The last hello or goodbye of each host, until it is written. */
+  private readonly turns = new Map<string, Promise<void>>()
   private pumping: Promise<void> | null = null
   private pumpAgain = false
   private timer: ReturnType<typeof setInterval> | null = null
@@ -195,8 +204,26 @@ export class CloudHostHub {
     this.byHost.delete(hostId)
     // After its frames: a result already on the way settles first.
     void conn.queue
-      .then(() => (this.byHost.has(hostId) ? undefined : this.store.disconnect(hostId, this.processId, this.now())))
+      .then(() =>
+        this.inTurn(hostId, async () => {
+          if (!this.byHost.has(hostId)) await this.store.disconnect(hostId, this.processId, this.now())
+        })
+      )
       .catch((err: unknown) => this.log(`disconnect of ${hostId} failed: ${String(err)}`))
+  }
+
+  /** Run after the host's earlier hellos and goodbyes are written. */
+  private inTurn<T>(hostId: string, run: () => Promise<T>): Promise<T> {
+    const result = (this.turns.get(hostId) ?? Promise.resolve()).then(run)
+    const done = result.then(
+      () => {},
+      () => {}
+    )
+    this.turns.set(hostId, done)
+    void done.then(() => {
+      if (this.turns.get(hostId) === done) this.turns.delete(hostId)
+    })
+    return result
   }
 
   connected(hostId: string): boolean {
@@ -273,24 +300,30 @@ export class CloudHostHub {
       if (host.publicKey.toLowerCase() !== frame.publicKey.toLowerCase()) return this.reject(conn, `wrong key`)
       if (!verifyEnvelope(host.publicKey, env)) return this.reject(conn, `bad signature`)
       if (!freshTs(env.ts, now.getTime(), null)) return this.reject(conn, `stale frame`)
-      const previous = this.byHost.get(host.id)
-      if (previous && previous !== conn) {
-        previous.socket.close(CLOSE_REPLACED, `replaced`)
-        this.conns.delete(previous.socket)
-        this.byHost.delete(host.id)
-      }
-      const stale = await this.store.hello(host.id, frame, now, this.processId)
-      // Connected only once the hello is written, and only if the socket
-      // is still open (it may have closed while the store wrote).
-      if (this.conns.get(conn.socket) !== conn) {
-        await this.store.disconnect(host.id, this.processId, this.now())
-        return
-      }
-      conn.hostId = host.id
-      conn.publicKey = host.publicKey
-      conn.lastTs = env.ts
-      conn.nonce = frame.nonce.toLowerCase()
-      this.byHost.set(host.id, conn)
+      const stale = await this.inTurn(host.id, async () => {
+        // Closed while it waited: nothing was written for it.
+        if (this.conns.get(conn.socket) !== conn) return null
+        const previous = this.byHost.get(host.id)
+        if (previous) {
+          previous.socket.close(CLOSE_REPLACED, `replaced`)
+          this.conns.delete(previous.socket)
+          this.byHost.delete(host.id)
+        }
+        const vms = await this.store.hello(host.id, frame, now, this.processId)
+        // Connected only once the hello is written, and only if the socket
+        // is still open (it may have closed while the store wrote).
+        if (this.conns.get(conn.socket) !== conn) {
+          await this.store.disconnect(host.id, this.processId, this.now())
+          return null
+        }
+        conn.hostId = host.id
+        conn.publicKey = host.publicKey
+        conn.lastTs = env.ts
+        conn.nonce = frame.nonce.toLowerCase()
+        this.byHost.set(host.id, conn)
+        return vms
+      })
+      if (!stale) return
       this.start()
       await this.enqueueStale(host.id, stale)
       await this.pump()
@@ -301,6 +334,10 @@ export class CloudHostHub {
     if (!freshTs(env.ts, now.getTime(), conn.lastTs)) return this.reject(conn, `stale frame`)
     conn.lastTs = env.ts
     const hostId = conn.hostId
+    // A newer connection's hello said what the host has now; what the old
+    // one still had queued is older than that.
+    const current = this.byHost.get(hostId)
+    if (current && current !== conn) return
     switch (frame.type) {
       case `hello`:
         return this.reject(conn, `second hello`)
@@ -313,7 +350,7 @@ export class CloudHostHub {
         return
       }
       case `meters`: {
-        const stale = await this.store.meters(hostId, frame.reports, now)
+        const stale = await this.store.meters(hostId, this.processId, frame.reports, now)
         await this.enqueueStale(hostId, stale)
         return
       }

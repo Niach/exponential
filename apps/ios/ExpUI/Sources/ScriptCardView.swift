@@ -96,8 +96,8 @@ public struct ScriptCardView<FileRow: View>: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white)
-        .background(GlassTokens.fillRow)
+        .foregroundStyle(.ink)
+        .background(GlassTokens.fillGroup)
         .clipShape(RoundedRectangle(cornerRadius: GlassTokens.groupRadius))
         .overlay(
             RoundedRectangle(cornerRadius: GlassTokens.groupRadius)
@@ -113,7 +113,7 @@ public struct ScriptCardView<FileRow: View>: View {
                 .foregroundStyle(failed ? DesignTokens.Semantic.red : muted)
             Text(card.title)
                 .fontWeight(.medium)
-                .foregroundStyle(failed ? DesignTokens.Semantic.red : .white)
+                .foregroundStyle(failed ? DesignTokens.Semantic.red : .ink)
                 .fixedSize()
             if running { InlineSpinner(size: 12) }
             if let meta = card.meta {
@@ -191,7 +191,7 @@ public struct ScriptCardView<FileRow: View>: View {
         }
     }
 
-    private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+    private var muted: Color { .ink(TextOpacity.tertiary) }
 }
 
 public extension ScriptCardView where FileRow == EmptyView {

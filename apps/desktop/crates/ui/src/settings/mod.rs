@@ -76,6 +76,7 @@ pub(crate) mod local_repos;
 pub(crate) mod members;
 pub(crate) mod all_boards;
 pub(crate) mod change_email_dialog;
+pub(crate) mod step_up_dialog;
 pub(crate) mod sign_in_methods;
 pub(crate) mod notifications_prefs;
 // NEW-67: Settings → Personal → Voice (`fixtures/voice.json`).
@@ -1144,8 +1145,20 @@ pub(crate) fn settings_skeleton(id: impl Into<gpui::ElementId>, cx: &App) -> gpu
     crate::feedback::skeleton_rows(id, crate::feedback::SKELETON_ROWS, SETTINGS_ROW_H, cx)
 }
 
-/// `#rrggbb` → Hsla (label/board colors are stored as hex strings).
+/// `#rrggbb` → the Hsla a stored colour (label, board, status, app) is DRAWN
+/// in: itself in dark, readable on white in light (#EXP-2976, appearance.json
+/// INK). A colour picker's swatches show the stored one: [`stored_hex_color`].
 pub(crate) fn parse_hex_color(hex: &str) -> Option<gpui::Hsla> {
+    if !theme::is_light() {
+        return stored_hex_color(hex);
+    }
+    let hex = hex.trim();
+    stored_hex_color(hex)?;
+    Some(domain::appearance::ink_on_light(hex).and_then(|ink| stored_hex_color(&ink)).unwrap_or_else(|| theme::tokens::FOREGROUND.to_hsla()))
+}
+
+/// `#rrggbb` → Hsla, exactly as stored.
+pub(crate) fn stored_hex_color(hex: &str) -> Option<gpui::Hsla> {
     let hex = hex.trim().strip_prefix('#')?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;

@@ -54,7 +54,7 @@ struct DraftsListContent: View {
             Text(untitled ? IssueDraftPage.untitled : row.draft.title)
                 .font(.exp(size: 14))
                 .italic(untitled)
-                .foregroundStyle(.white.opacity(untitled ? TextOpacity.secondary : TextOpacity.primary))
+                .foregroundStyle(.ink(untitled ? TextOpacity.secondary : TextOpacity.primary))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -64,7 +64,7 @@ struct DraftsListContent: View {
                     .foregroundStyle(Color(hex: row.board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
                 Text(row.board.name)
                     .font(.exp(size: 12))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
             .frame(maxWidth: 140, alignment: .trailing)
@@ -72,7 +72,7 @@ struct DraftsListContent: View {
 
             Text(relativeWireDate(row.draft.updatedAt))
                 .font(.exp(size: 12).monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
         }
         .padding(12)

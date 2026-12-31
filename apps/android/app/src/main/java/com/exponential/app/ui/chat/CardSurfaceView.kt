@@ -1,5 +1,7 @@
 package com.exponential.app.ui.chat
 
+import com.exponential.app.ui.theme.AppSurface
+import com.exponential.app.ui.theme.AppSurfaceMode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
@@ -18,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.host.HostPlugin
 import at.exponential.ui.host.ImageTarget
 import at.exponential.ui.primitives.ImageSource
@@ -185,7 +186,7 @@ internal fun rememberCardSurfaceModel(
     surface: CardSurface,
     /** #EXP-2329: the options the model STARTS with (theme, mode, settings);
      *  the themed render switches them in place afterwards ([ThemedSurface]). */
-    options: SurfaceOptions = SurfaceOptions(),
+    options: SurfaceOptions = SurfaceOptions(mode = AppSurfaceMode),
     onAction: ((name: String, context: JsonObject?, userMessage: String?) -> Unit)? = null,
 ): SurfaceModel? {
     val host = rememberCardHostFactory(onAction)
@@ -278,7 +279,7 @@ fun CardSurfaceView(
     val ready = pinned as? CardThemes.Load.Ready
     val theme = remember(ready?.themeJson) { ready?.themeJson?.let { ThemeHandle.loadOrDefault(it) } }
     val options = remember(theme, ready?.density) {
-        if (theme == null) SurfaceOptions() else SurfaceOptions(theme = theme, settings = SurfaceSettings(density = ready?.density ?: "default"))
+        if (theme == null) SurfaceOptions(mode = AppSurfaceMode) else SurfaceOptions(theme = theme, mode = AppSurfaceMode, settings = SurfaceSettings(density = ready?.density ?: "default"))
     }
     val model = rememberCardSurfaceModel(surface, options = options)
     if (handle.model !== model) handle.model = model
@@ -295,7 +296,7 @@ fun CardSurfaceView(
                 .fillMaxWidth()
                 .then(if (inert) Modifier.blockTouches() else Modifier),
         ) {
-            if (model != null) ExponentialSurface(model)
+            if (model != null) AppSurface(model)
         }
     }
 }

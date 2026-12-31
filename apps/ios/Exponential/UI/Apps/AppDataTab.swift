@@ -41,6 +41,7 @@ struct AppDataTab: View {
     @State private var deleting: AppDataRowTarget?
     /// VAPP-228: the CSV import's kind (nil = closed).
     @State private var importing: AppCsvImportTarget?
+    @State private var csvDrafts = AppCsvDrafts()
 
     /// The head package (its manifest carries `records`; eApps V1: the
     /// draft, else the published one); nil = a draft. #VAPP-324: the head
@@ -75,6 +76,7 @@ struct AppDataTab: View {
         }
         .onChange(of: app.id) { _, next in
             picked = nil
+            csvDrafts.texts = [:]
             model.bind(accountId: accountId, appId: next, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: next, trpc: deps.trpc)
         }
@@ -92,7 +94,8 @@ struct AppDataTab: View {
                 .sheet(item: $importing) { target in
                     AppCsvImportSheet(
                         appId: app.id, target: target, me: model.viewer,
-                        members: model.role == "owner" ? model.csvMembers : nil
+                        members: model.role == "owner" ? model.csvMembers : nil,
+                        drafts: csvDrafts
                     )
                 }
         }
@@ -212,12 +215,12 @@ struct AppDataTab: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(first.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
+                    .foregroundStyle(first.isEmpty ? Color.ink(TextOpacity.secondary) : Color.ink)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                 }
             }
@@ -225,13 +228,13 @@ struct AppDataTab: View {
             Text(RelativeTime.long(wire: row.updatedAt))
                 .font(.expCaption)
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Button {
                 UIApplication.endEditing()
                 menuTarget = target
             } label: {
                 AppIcon(AppIcons.uiMore, size: AppIcon.Size.small, weight: .medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
@@ -495,12 +498,12 @@ struct AppRecordFormSheet: View {
         HStack(spacing: 6) {
             Text(name)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             if !required {
                 Text(AppRecords.DataTab.Copy.optional)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
         .padding(.horizontal, 4)
@@ -612,12 +615,12 @@ struct AppRecordFormSheet: View {
             // The field's label sits above (`label(_:)`), the row reads the value.
             HStack(spacing: 8) {
                 Text(shown)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
                 .font(.expSubheadline)
                 .padding(.horizontal, 14)
@@ -658,11 +661,11 @@ struct AppRecordFormSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.label)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(when.isEmpty ? row.who : "\(row.who)\(UserMessageCaption.separator)\(when)")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -671,7 +674,7 @@ struct AppRecordFormSheet: View {
                 Button { restore(recordId: recordId, eventId: row.id) } label: {
                     Text(AppRecords.History.Copy.restore)
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .padding(.horizontal, GlassPillTokens.horizontalPaddingSm)
                         .frame(height: GlassPillTokens.heightSm)
                         .contentShape(Capsule())

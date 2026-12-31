@@ -32,7 +32,7 @@ import com.exponential.app.ui.components.ColorPicker
 import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.components.IconPicker
 import com.exponential.app.ui.components.TextFieldRow
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassGroup
 
@@ -141,7 +141,7 @@ fun CreateBoardForm(
             IconPicker(
                 selected = form.iconName,
                 onSelect = { form.iconName = it },
-                accentColor = parseColor(form.color),
+                accentColor = inkColor(form.color),
             )
             ColorPicker(selected = form.color, onSelect = { form.color = it })
             // Every field is a GLASS ROW with its label inside it — no caption

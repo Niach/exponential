@@ -59,7 +59,7 @@ export function StepUpDialog({ stepUp }: { stepUp: StepUp }) {
                 type={method === `password` ? `password` : `text`}
                 inputMode={method === `email` ? `numeric` : undefined}
                 autoComplete={method === `email` ? `one-time-code` : `current-password`}
-                maxLength={method === `email` ? 6 : 512}
+                maxLength={method === `email` ? 12 : 512}
                 value={secret}
                 aria-invalid={state.error ? true : undefined}
                 onChange={(e) => setSecret(e.target.value)}

@@ -70,7 +70,7 @@ struct AppRunScreen: View {
                     if hasMenu(app) { HeaderToolbarItem { menuButton } }
                 }
                 // #EXP-2168: the title LEFT, after THE round back.
-                .detailHeaderTitle("\(app.name)|\(app.glyph)|\(app.color ?? "")") { title(app) }
+                .detailHeaderTitle("\(app.name)|\(app.glyph)|\(app.color ?? "")", trailing: hasMenu(app) ? 1 : 0) { title(app) }
             } else if model.missing {
                 ZStack {
                     AppBackground()
@@ -171,7 +171,7 @@ struct AppRunScreen: View {
             AgentRowIcon(icon: app.glyph, color: app.color ?? AppGlyph.neutralColor)
             Text(app.name)
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)

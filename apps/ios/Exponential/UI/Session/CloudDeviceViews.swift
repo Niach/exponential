@@ -276,10 +276,10 @@ struct CloudDeviceCreateCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiCloud, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(CloudDevice.Copy.title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
             }
@@ -297,15 +297,15 @@ struct CloudDeviceCreateCard: View {
                     HStack(spacing: 10) {
                         Text(row.label)
                             .font(.expSubheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         Text(row.spec)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if row.selected {
                             AppIcon(AppIcons.uiCheck, size: AppIcon.Size.small)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                         }
                     }
                     .padding(.horizontal, 10)
@@ -334,10 +334,10 @@ struct CloudDeviceCreateCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiRepository, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(remote)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
@@ -370,13 +370,13 @@ struct CloudDeviceCreateCard: View {
                         .frame(width: 16, height: 16)
                     Text(step.label)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(step.status == "pending" ? TextOpacity.tertiary : TextOpacity.primary))
+                        .foregroundStyle(.ink(step.status == "pending" ? TextOpacity.tertiary : TextOpacity.primary))
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if let detail = step.detail {
                         Text(detail)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                     }
                 }
@@ -402,7 +402,7 @@ struct CloudDeviceCreateCard: View {
                 .foregroundStyle(DesignTokens.Semantic.red)
         default:
             AppIcon(AppIcons.ciQueued, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
         }
     }
 }
@@ -432,11 +432,15 @@ struct CloudPlanStep: View {
 /// kind's `cloud` icon and the version): the tier and the state badge.
 struct CloudDeviceBadges: View {
     let view: CloudDevice.View
+    /// #EXP-2873: the device is signed out, said in place of its state.
+    var signedOut = false
 
     var body: some View {
         HStack(spacing: 6) {
             DeviceTag(CloudDevice.tiers[view.tier]?.label ?? view.tier.uppercased())
-            if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
+            if let line = DevicesList.signedOutLine(signedOut: signedOut, mine: true) {
+                DeviceSignedOutLine(line)
+            } else if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
                 CloudStateBadge(badge: badge)
             }
         }
@@ -457,7 +461,7 @@ struct CloudStateBadge: View {
             Text(badge.label)
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
         .accessibilityIdentifier("cloud-device-state")
     }
 }
@@ -472,7 +476,8 @@ extension CloudDeviceSource {
     }
 
     func presence(_ device: SteerDevice) -> CloudDevice.Presence {
-        presence(rowId: device.rowId, online: device.isOnline)
+        // #EXP-2873: signed out = offline, whatever its cloud state.
+        presence(rowId: device.signedOut ? nil : device.rowId, online: device.isOnline)
     }
 }
 

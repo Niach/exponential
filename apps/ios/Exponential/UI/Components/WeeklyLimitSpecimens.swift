@@ -40,7 +40,6 @@ struct WeeklyLimitSpecimens: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
         .sheet(isPresented: .constant(kind == "weekly-limit-s-sheet")) {
             AgentUsageSheet(
                 agent: "claude", runAccount: nil, account: AgentAccount(signedIn: true, email: "alex@acme.dev", plan: "Max"),
@@ -54,7 +53,7 @@ struct WeeklyLimitSpecimens: View {
     private var header: some View {
         Text("#APP-5 Reduce cold start")
             .font(.expHeadline)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -73,7 +72,7 @@ struct WeeklyLimitSpecimens: View {
     private func bubble(_ text: String, own: Bool) -> some View {
         Text(text)
             .font(.expSubheadline)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(own ? DesignTokens.Palette.secondary : GlassTokens.opaqueCardFill, in: RoundedRectangle(cornerRadius: 14))

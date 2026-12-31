@@ -58,7 +58,7 @@ struct VideoPosterTile: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                Color.white.opacity(0.06)
+                Color.ink(0.06)
             }
             MediaPlayGlyph()
                 .opacity(dimmed ? 0.35 : 1)
@@ -189,9 +189,9 @@ struct InlineAudioPlayerView: View {
             } label: {
                 Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                     .font(.exp(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .frame(width: 32, height: 32)
-                    .background(Color.white.opacity(0.12), in: Circle())
+                    .background(Color.ink(0.12), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
@@ -200,10 +200,10 @@ struct InlineAudioPlayerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform")
                         .font(.exp(size: 11))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     Text(label)
                         .font(.expCaption)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -214,13 +214,13 @@ struct InlineAudioPlayerView: View {
                     ),
                     in: 0...Double(max(totalMs, 1))
                 )
-                .tint(.white.opacity(0.8))
+                .tint(.ink(0.8))
                 .disabled(controller.player == nil)
             }
 
             Text("\(MediaDuration.format(ms: controller.currentMs)) / \(MediaDuration.format(ms: totalMs))")
                 .font(.expCaption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .fixedSize()
         }

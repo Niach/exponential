@@ -205,13 +205,13 @@ struct AgentTriggersSection: View {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(sentence)
-                            .foregroundStyle(.white.opacity(trigger.enabled ? TextOpacity.primary : TextOpacity.tertiary))
+                            .foregroundStyle(.ink(trigger.enabled ? TextOpacity.primary : TextOpacity.tertiary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                         if let detail {
                             Text(detail)
                                 .font(.expCaption)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }

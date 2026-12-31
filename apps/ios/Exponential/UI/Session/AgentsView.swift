@@ -561,7 +561,7 @@ struct AgentsView: View {
             if !offline.isEmpty {
                 Text(DevicesList.Copy.offline)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .padding(.horizontal, 4)
                 LazyVGrid(columns: columns, alignment: .leading, spacing: DevicesList.Card.gap) {
                     ForEach(offline) { deviceCard(vm, $0) }
@@ -601,7 +601,7 @@ struct AgentsView: View {
                 accessibilityId: "device-row-\(device.deviceId)"
             ) {
                 if let cloud {
-                    CloudDeviceBadges(view: cloud)
+                    CloudDeviceBadges(view: cloud, signedOut: device.signedOut)
                 } else {
                 HStack(spacing: 6) {
                     deviceStatusLine(device)
@@ -616,7 +616,7 @@ struct AgentsView: View {
                     }
                     // #EXP-2231 (device-sandbox.json): THE sandbox badge of
                     // a shared device, mine or a teammate's.
-                    SandboxBadgeTag(device: device)
+                    if !device.signedOut { SandboxBadgeTag(device: device) }
                     // #EXP-2582 (devices-list.json `saturated`): an online
                     // device whose doctor holds the `saturated` row.
                     if let badge = DevicesList.saturatedBadge(
@@ -666,6 +666,12 @@ struct AgentsView: View {
                     Color.clear
                         .frame(width: DevicesList.Card.iconSize, height: DevicesList.Card.iconSize)
                 }
+            }
+
+            // #EXP-2873 (devices-list.json `signedOut`): this card is the
+            // cloud device's page.
+            if let cloud, device.signedOut {
+                DeviceSignedOutNotice(kind: "cloud", cloud: cloud)
             }
 
             // #EXP-2369: the limit Alert and the Usage section.
@@ -762,10 +768,13 @@ struct AgentsView: View {
     @ViewBuilder
     private func deviceStatusLine(_ device: SteerDevice) -> some View {
         HStack(spacing: 5) {
-            if isUpdateQueued(device) {
+            if let line = DevicesList.signedOutLine(signedOut: device.signedOut, mine: device.isMine) {
+                // #EXP-2873: wins over every other state.
+                DeviceSignedOutLine(line)
+            } else if isUpdateQueued(device) {
                 Text("Update queued")
             } else if isUpdating(device) {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
                 Text("Updating…")
             } else if let badge = cloudSource.presence(device).badge {
                 // #EXP-2369: a cloud device that is not running.
@@ -777,7 +786,7 @@ struct AgentsView: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 
     private func deviceName(_ device: SteerDevice) -> String {

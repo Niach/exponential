@@ -302,8 +302,15 @@ fn private_bus(dir: &Path) -> (Kill, String) {
     let policy = r#"<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>"#;
     std::fs::write(&config, format!("<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n<busconfig><type>session</type><listen>unix:path={}</listen><auth>EXTERNAL</auth>{policy}</busconfig>\n", socket.display())).unwrap();
     let daemon = Command::new("dbus-daemon").arg(format!("--config-file={}", config.display())).args(["--nofork", "--nopidfile"]).stdout(Stdio::null()).spawn().expect("dbus-daemon (the dbus package)");
-    let daemon = Kill(daemon);
-    wait("the private bus never listened", || socket.exists());
+    let mut daemon = Kill(daemon);
+    // The file is there from bind on, a moment before the daemon listens:
+    // only a connection says it is up (#AOS-69).
+    wait("the private bus never listened", || {
+        if let Some(status) = daemon.0.try_wait().unwrap() {
+            panic!("the private dbus-daemon ended before it listened: {status}");
+        }
+        std::os::unix::net::UnixStream::connect(&socket).is_ok()
+    });
     (daemon, format!("unix:path={}", socket.display()))
 }
 

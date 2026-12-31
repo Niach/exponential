@@ -370,13 +370,13 @@ private struct RepoBranchesTab: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name)
                     .font(.expMono(.subheadline))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if !row.sha.isEmpty {
                     Text(row.sha)
                         .font(.expMono(.caption))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -384,7 +384,7 @@ private struct RepoBranchesTab: View {
             if let number = row.prNumber {
                 Text("#\(number)")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize()
             }
             if row.isDefault {
@@ -510,7 +510,7 @@ private struct RepoSettingsTab: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(RepoPage.Copy.Settings.provider)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Spacer(minLength: 8)
                 RepoProviderPill(provider: repo.provider)
             }
@@ -536,12 +536,12 @@ private struct RepoSettingsTab: View {
             if let remoteUrl = settings?.remoteUrl, !remoteUrl.isEmpty {
                 HStack(spacing: 12) {
                     Text(RepoPage.Copy.Settings.cloneUrl)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .fixedSize()
                     Spacer(minLength: 8)
                     Text(remoteUrl)
                         .font(.expMono(.caption))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -563,12 +563,12 @@ private struct RepoSettingsTab: View {
                         ForEach(settings.backups) { backup in
                             HStack(spacing: 12) {
                                 Text(Self.when(backup.createdAt))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.ink)
                                     .lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(Self.bytes(backup.bytes))
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                    .foregroundStyle(.ink(TextOpacity.tertiary))
                                     .fixedSize()
                                 if isOwner {
                                     GlassPill(
@@ -727,11 +727,11 @@ struct RepoSyncSection: View {
                 if sync.mode != .none {
                     HStack(spacing: 12) {
                         Text(C.Settings.lastSynced)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         Spacer(minLength: 8)
                         Text(sync.lastSyncedAt.map { RelativeTime.compact(wire: $0) } ?? C.Sync.never)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .fixedSize()
                     }
                     .settingsRowPadding()
@@ -770,11 +770,11 @@ struct RepoSyncSection: View {
     ) -> some View {
         HStack(spacing: 12) {
             Text(label)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .fixedSize()
             GlassTextField(
                 placeholder, text: text, isSecure: secure, bordered: false, accessibilityIdentifier: id,
-                foreground: .white.opacity(TextOpacity.secondary)
+                foreground: .ink(TextOpacity.secondary)
             )
             .multilineTextAlignment(.trailing)
             .textInputAutocapitalization(.never)

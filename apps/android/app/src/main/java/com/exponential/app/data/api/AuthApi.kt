@@ -168,7 +168,7 @@ class AuthApi @Inject constructor(
 
     /**
      * EXP-857 step 1 of the one-time code login: ask the server to mail a
-     * 6-digit code. The server answers 200 even for an unknown address (it
+     * one-time code. The server answers 200 even for an unknown address (it
      * never leaks account existence), so a success here only means "sent if it
      * could be". Failure carries the server's own `message` — it is rendered on
      * the login screen.
@@ -183,11 +183,12 @@ class AuthApi @Inject constructor(
                 setBody(EmailOtpSendRequest(email = email))
             }
             if (!response.status.isSuccess()) {
+                val text = response.bodyAsText()
                 val message = AuthWire.sendCodeErrorMessage(
                     status = response.status.value,
-                    message = authErrorMessage(response.bodyAsText()),
+                    message = authErrorMessage(text),
                 )
-                return Result.failure(IllegalStateException(message))
+                return Result.failure(SendCodeRefusedException(message, authErrorCode(text)))
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -455,7 +456,10 @@ class AuthApi @Inject constructor(
         if (response.status.isSuccess()) {
             Result.success(Unit)
         } else {
-            Result.failure(StepUpRefusedException(authErrorCode(response.bodyAsText()) ?: "HTTP_${response.status.value}"))
+            val text = response.bodyAsText()
+            Result.failure(
+                StepUpRefusedException(authErrorCode(text) ?: "HTTP_${response.status.value}", authErrorMessage(text)),
+            )
         }
     } catch (e: Exception) {
         Result.failure(StepUpRefusedException("NETWORK"))
@@ -519,8 +523,13 @@ class AuthApi @Inject constructor(
             Result.success(Unit)
         } else {
             val text = response.bodyAsText()
+            val code = authErrorCode(text)
             Result.failure(
-                IllegalStateException(AuthWire.otpErrorMessage(authErrorCode(text), authErrorMessage(text))),
+                if (code == StepUp.NOT_FRESH) {
+                    SessionNotFreshException()
+                } else {
+                    IllegalStateException(AuthWire.otpErrorMessage(code, authErrorMessage(text)))
+                },
             )
         }
     } catch (e: Exception) {
@@ -754,8 +763,12 @@ class AuthApi @Inject constructor(
 /** #EXP-2143 follow-up: the fresh-session gate refused (SESSION_NOT_FRESH); the step-up sheet answers it. */
 class SessionNotFreshException : IllegalStateException(StepUp.NOT_FRESH)
 
-/** A refused step-up call; [code] is the server's (fixtures/step-up.json `errors`). */
-class StepUpRefusedException(val code: String) : IllegalStateException(code)
+/** A refused step-up call; [code] and [serverMessage] are the server's
+ *  (fixtures/step-up.json `errors`, `serverMessage`). */
+class StepUpRefusedException(val code: String, val serverMessage: String? = null) : IllegalStateException(code)
+
+/** A refused sign-in code request: its sentence, and the server's [code]. */
+class SendCodeRefusedException(message: String, val code: String?) : IllegalStateException(message)
 
 /** The account's ways to prove it is them, in the server's order. */
 data class StepUpMethods(val methods: List<StepUp.Method>, val email: String)

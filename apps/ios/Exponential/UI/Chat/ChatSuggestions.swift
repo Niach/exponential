@@ -44,7 +44,7 @@ struct ChatSuggestionsCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 AppIcon(AppIcons.uiChecklist, size: 13)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 Text(header)
                     .fontWeight(.medium)
                     .lineLimit(1)
@@ -70,7 +70,7 @@ struct ChatSuggestionsCard: View {
             )
         }
         .font(.expCaption)
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
         // N-12: ONE gray ×4: THE card composite under the card hairline.
         .background(GlassTokens.opaqueCardFill)
         .clipShape(RoundedRectangle(cornerRadius: GlassTokens.groupRadius))
@@ -105,7 +105,7 @@ struct ChatSuggestionsSheet: View {
                 onOpenSession: onOpenSession, onOpenIssue: onOpenIssue
             )
             .font(.expCaption)
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             // The rows pad themselves (web `px-1` + the rows' `px-3`).
             .padding(.horizontal, -12)
             .accessibilityIdentifier("chat-suggestions-sheet")
@@ -144,7 +144,7 @@ struct ChatSuggestionItems: View {
     @State private var inlineItemId: String?
 
     private typealias Copy = SessionTree.SuggestionsCopy
-    private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+    private var muted: Color { .ink(TextOpacity.tertiary) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -247,7 +247,7 @@ struct ChatSuggestionItems: View {
                     .truncationMode(.tail)
                 if !item.text.isEmpty {
                     Text(item.text)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

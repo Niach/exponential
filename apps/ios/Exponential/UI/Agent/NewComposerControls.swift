@@ -155,6 +155,7 @@ struct ComposerTabsSurface: View {
         ) { picked in
             if !picked.isEmpty, picked != selected { onPick(picked) }
         }
+        .tabTextSize()
     }
 }
 
@@ -362,7 +363,7 @@ struct ComposerPlaceLabel: View {
     let selected: Bool
     let chevron: Bool
 
-    /// Scales as the surface scales its own text.
+    /// Scales as the surface scales its own text (`tabTextSize`).
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// A target that is gone has no glyph of its own: its kind's.
@@ -382,7 +383,7 @@ struct ComposerPlaceLabel: View {
                     .foregroundStyle(iconColor.flatMap { Color(hex: $0) } ?? tint)
             }
             Text(label)
-                .font(.exp(size: 14 * PlatformTraits.fontScale(typeSize), weight: .medium))
+                .font(.exp(size: 14 * PlatformTraits.fontScale(min(typeSize, .xxxLarge)), weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.tail)
             if chevron {
@@ -390,13 +391,14 @@ struct ComposerPlaceLabel: View {
             }
         }
         .foregroundStyle(tint)
+        .tabTextSize()
         .padding(.horizontal, 10)
         .frame(height: Self.height)
-        .background(.white.opacity(selected ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(.ink(selected ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(Rectangle())
     }
 
-    private var tint: Color { selected ? .white : .white.opacity(TextOpacity.secondary) }
+    private var tint: Color { selected ? .ink : .ink(TextOpacity.secondary) }
 }
 
 /// The grouped row's widths (`NewComposer.pickerWidths`): Issue keeps its

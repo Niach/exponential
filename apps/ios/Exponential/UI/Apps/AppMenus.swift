@@ -56,7 +56,7 @@ struct AppMenuSheet: View {
                             .overlay(alignment: .trailing) {
                                 Text(String(versionsCount))
                                     .font(.exp(size: DesignTokens.Typography.Size.sm).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                                     .padding(.trailing, GlassMenuTokens.itemHPadding)
                             }
                     }

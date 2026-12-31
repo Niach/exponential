@@ -126,6 +126,7 @@ const BODY_CASES: Record<string, Record<string, () => PromptCopy>> = {
     bodyOne: () => mergeIssuePrPrompt({ number: 1, count: 1 }),
     bodyMany: () => mergeIssuePrPrompt({ number: 1, count: 2 }),
   },
+  "remove-device": { bodySignsOut: () => removeDevicePrompt(`{name}`, `{devices}`) },
 }
 
 describe(`prompts (contract fixture)`, () => {

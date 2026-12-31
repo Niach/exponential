@@ -93,6 +93,7 @@ fn list_card(view: &CloudDeviceView, cx: &App) -> gpui::AnyElement {
         server: true,
         icon: Some(crate::cloud_device::kind_glyph_name().to_string()),
         online: presence.online,
+        signed_out: false,
         cloud_badge: presence.badge,
         own: false,
         mine: true,

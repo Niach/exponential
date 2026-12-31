@@ -68,7 +68,7 @@ struct AttachmentMarkdownPreviewSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(AttachmentFiles.markdownPreviewSubtitle(sizeBytes: attachment.sizeBytes))
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, GlassSheetTokens.headerHPadding)
@@ -111,13 +111,13 @@ struct AttachmentMarkdownPreviewSheet: View {
         case .tooLarge:
             Text("This file is too large to preview here. Download it to read it.")
                 .font(.expCallout)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .padding(.vertical, 24)
         case .failed:
             // Web's line for the same state (no toast: the load ran on open).
             Text("No preview. Download it to read it.")
                 .font(.expCallout)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .padding(.vertical, 24)
         }
     }

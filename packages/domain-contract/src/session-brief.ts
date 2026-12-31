@@ -77,21 +77,25 @@ function cutToBytes(text: string, maxBytes: number): string {
 
 /** The Issues section's body: the `- <identifier> <title>` lines, then
  *  (EXP-1584) one `### <identifier>` block per issue with a description. */
-function issuesBody(issues: BriefIssue[]): string {
+function issuesBody(issues: BriefIssue[], unavailable = 0): string {
   const lines = issues.map((issue) => `- ${issue.identifier} ${issue.title}`).join(`\n`)
+  const { one, many } = fixture.unavailableIssues
+  const gone = unavailable === 0 ? `` : unavailable === 1 ? one : many.replace(`{count}`, String(unavailable))
   const details = issues.flatMap((issue) => {
     const description = issue.description?.trim()
     return description ? [`### ${issue.identifier}\n\n${description}`] : []
   })
-  return [lines, ...details].filter(Boolean).join(`\n\n`)
+  return [lines, gone, ...details].filter(Boolean).join(`\n\n`)
 }
 
 /** EXP-1584 (`issueBriefCases`): the Issues section a message forwarding
  *  `issues` into a session already under way carries (`issue_brief`); the
- *  device appends it to what the agent reads. No issues = null. */
-export function composeIssueBrief(issues: BriefIssue[]): string | null {
-  if (issues.length === 0) return null
-  return cutToBytes(`## ${fixture.headings.issues}\n\n${issuesBody(issues)}`, contractJson.sessionsSend.briefMaxBytes)
+ *  device appends it to what the agent reads. No issues = null.
+ *  `unavailable` (`forwardedIssuesCases`) = how many forwarded issues are
+ *  gone or out of reach: said in one line, never dropped silently. */
+export function composeIssueBrief(issues: BriefIssue[], unavailable = 0): string | null {
+  if (issues.length === 0 && unavailable === 0) return null
+  return cutToBytes(`## ${fixture.headings.issues}\n\n${issuesBody(issues, unavailable)}`, contractJson.sessionsSend.briefMaxBytes)
 }
 
 /** EXP-1584 (`deliveryCases`): the text the agent reads for a message with

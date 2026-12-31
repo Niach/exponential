@@ -35,6 +35,9 @@ pub struct SettingsModule {
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opens: Option<String>,
+    /// #AOS-4: not there at all (no tile, no page) until the host lists it.
+    #[serde(default, rename = "whenInstalled", skip_serializing_if = "std::ops::Not::not")]
+    pub when_installed: bool,
     /// #EDE-274: the module's stack switcher (its pages, in order).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<SettingsTab>,
@@ -147,6 +150,12 @@ fn match_of(m: &SettingsModule, q: &str) -> String {
     m.keywords.split(',').map(str::trim).find(|k| k.to_lowercase().contains(q)).unwrap_or_default().to_string()
 }
 
+impl SettingsModule {
+    fn here(&self, installed: &[String]) -> bool {
+        !self.when_installed || installed.contains(&self.id)
+    }
+}
+
 /// The grid for `query`; `installed` = the launch modules whose tool the host finds.
 pub fn settings_grid(query: &str, installed: &[String]) -> Vec<SettingsCategory> {
     let q = query.trim().to_lowercase();
@@ -159,7 +168,7 @@ pub fn settings_grid(query: &str, installed: &[String]) -> Vec<SettingsCategory>
             modules: c
                 .modules
                 .iter()
-                .filter(|m| m.category == cat.id && (q.is_empty() || matches(m, &q)))
+                .filter(|m| m.category == cat.id && m.here(installed) && (q.is_empty() || matches(m, &q)))
                 .map(|m| SettingsTile {
                     id: m.id.clone(),
                     name: m.name.clone(),
@@ -193,7 +202,7 @@ fn result(state: SettingsState, launch: Option<String>) -> SettingsNavigation {
 }
 
 fn open(state: SettingsState, id: &str, installed: &[String]) -> SettingsNavigation {
-    let Some(m) = resolve(id) else { return result(state, None) };
+    let Some(m) = resolve(id).filter(|m| m.here(installed)) else { return result(state, None) };
     if m.kind == SettingsKind::Launch && installed.contains(&m.id) {
         return result(state, m.command.clone());
     }
@@ -250,7 +259,7 @@ pub fn settings_navigate(state: &SettingsState, event: &SettingsEvent, installed
                 return result(SettingsState { module: m.id.clone(), tab: t.to_string(), ..grid }, None);
             }
             let t = catalogue().aliases.get(t).map(String::as_str).unwrap_or(t);
-            let Some(m) = (!t.is_empty()).then(|| resolve(t)).flatten() else { return result(grid, None) };
+            let Some(m) = (!t.is_empty()).then(|| resolve(t)).flatten().filter(|m| m.here(installed)) else { return result(grid, None) };
             if m.kind == SettingsKind::Launch && installed.contains(&m.id) {
                 return result(grid, m.command.clone());
             }

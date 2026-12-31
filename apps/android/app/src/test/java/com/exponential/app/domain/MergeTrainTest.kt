@@ -175,6 +175,73 @@ class MergeTrainTest {
     }
 
     @Test
+    fun `every approvalSeen case matches the fixture`() {
+        for (case in cases("approvalSeen")) {
+            val input = case.getValue("input").jsonObject
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(
+                case.str("name"),
+                MergeTrain.ApprovalSeen(expected.str("headSha"), expected.getValue("look").jsonPrimitive.boolean),
+                MergeTrain.approvalSeen(changes(input), checks(input)),
+            )
+        }
+    }
+
+    private fun changes(input: JsonObject) =
+        MergeTrain.ApprovalChanges(input.str("changes"), input.getValue("refused").jsonPrimitive.boolean)
+
+    private fun checks(input: JsonObject): List<String> = input.getValue("checks").jsonArray.map { it.jsonPrimitive.content }
+
+    @Test
+    fun `every approvalChanges case matches the fixture`() {
+        for (case in cases("approvalChanges")) {
+            val events = case.getValue("events").jsonArray.map { it.jsonObject }.map { event ->
+                when (val type = event.str("type")) {
+                    "loaded" -> MergeTrain.ApprovalEvent.Loaded(event.str("headSha"), event.intOrNull("files")!!)
+                    "shown" -> MergeTrain.ApprovalEvent.Shown(event.str("headSha"))
+                    "refused" -> MergeTrain.ApprovalEvent.Refused
+                    else -> error("unknown event $type")
+                }
+            }
+            val state = events.fold(MergeTrain.ApprovalChanges()) { at, event -> MergeTrain.approvalChanges(at, event) }
+            assertEquals(case.str("name"), changes(case.getValue("expected").jsonObject), state)
+        }
+    }
+
+    @Test
+    fun `every approvalCall case matches the fixture`() {
+        for (case in cases("approvalCall")) {
+            val input = case.getValue("input").jsonObject
+            val prs = input.getValue("prs").jsonArray.map { it.jsonObject }
+                .map { MergeTrain.ApprovalPr(it.str("id")!!, changes(it), checks(it)) }
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(
+                case.str("name"),
+                MergeTrain.ApprovalCall(
+                    look = expected.str("look"),
+                    headSha = expected.str("headSha"),
+                    heads = expected["heads"]?.takeIf { it !is JsonNull }?.strings(),
+                ),
+                MergeTrain.approvalCall(prs, stack = input.getValue("stack").jsonPrimitive.boolean),
+            )
+        }
+    }
+
+    @Test
+    fun `every approvalRefused case matches the fixture`() {
+        for (case in cases("approvalRefused")) {
+            val input = case.getValue("input").jsonObject
+            val prs = input.getValue("prs").jsonArray.map { it.jsonObject }
+                .map { MergeTrain.LandingPr(it.str("id")!!, it.intOrNull("number")) }
+            assertEquals(
+                case.str("name"),
+                case.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                MergeTrain.approvalRefused(input.str("message")!!, prs),
+            )
+        }
+    }
+
+    @Test
     fun `the pr_merge event copy reads by outcome, unknown = fallback`() {
         assertEquals("Merged PR {pr}", MergeTrain.eventTemplate("merged"))
         assertEquals("Auto-merge stopped on PR {pr}", MergeTrain.eventTemplate("held"))

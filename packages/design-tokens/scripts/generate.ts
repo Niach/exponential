@@ -171,12 +171,32 @@ function swiftColor(input: string): string {
   return `Color(red: ${f(r)}, green: ${f(g)}, blue: ${f(b)}, opacity: ${f(a)})`
 }
 
-// Rust `Srgb8` literal (explicit named bytes — sidesteps gpui's
-// rgb(0xRRGGBB) vs rgba(0xRRGGBBAA) byte-order hazard; the hand-written
-// struct lives in apps/desktop/crates/theme/src/lib.rs).
-function rustSrgb8(name: string, input: string): string {
-  const { r, g, b, a } = parseColor(input)
-  return `pub const ${screamingSnake(name)}: Srgb8 = Srgb8 { r: ${r}, g: ${g}, b: ${b}, a: ${a} };`
+// #EXP-2976: one Swift colour with both values; the trait it is drawn under
+// picks (`Color(dark:light:)`, ExpUI Ink.swift).
+function swiftColors(group: ColorGroup): string {
+  return entries(tokens[group] as Record<string, string>)
+    .map(([k, v]) => `        public static let ${k}: Color = Color(dark: ${swiftColor(v)}, light: ${swiftColor(lightOf(group, k))})`)
+    .join(`\n`)
+}
+
+type ColorGroup = `palette` | `semantic` | `avatar` | `glass` | `diff`
+
+/** The light value of a colour token (#EXP-2976): the same key under `light`. */
+function lightOf(group: ColorGroup, name: string): string {
+  const value = (tokens.light[group] as Record<string, string>)[name]
+  if (!value) throw new Error(`tokens.json light.${group} has no ${name}`)
+  return value
+}
+
+// Rust `Token` literal: one `Srgb8` per appearance (explicit named bytes —
+// sidesteps gpui's rgb(0xRRGGBB) vs rgba(0xRRGGBBAA) byte-order hazard; the
+// hand-written structs live in apps/desktop/crates/theme/src/lib.rs).
+function rustToken(group: ColorGroup, name: string, input: string): string {
+  const srgb8 = (color: string) => {
+    const { r, g, b, a } = parseColor(color)
+    return `Srgb8 { r: ${r}, g: ${g}, b: ${b}, a: ${a} }`
+  }
+  return `pub const ${screamingSnake(name)}: Token = Token { dark: ${srgb8(input)}, light: ${srgb8(lightOf(group, name))} };`
 }
 
 function rustF32(name: string, v: number): string {
@@ -275,30 +295,34 @@ const swatchLists = () =>
   )
 const quoted = (list: string[]) => list.map((c) => `"${c}"`).join(`, `)
 
+// #EXP-2976: a colour is read, never kept: each getter picks the value of the
+// mode the app draws in (ui/theme/AppMode.kt, snapshot state, so a reader
+// recomposes on a switch).
+function kotlinColors(group: ColorGroup): string {
+  return entries(tokens[group] as Record<string, string>)
+    .map(([k, v]) => `        val ${pascalCase(k)}: Color get() = if (AppMode.light) ${kotlinColor(lightOf(group, k))} else ${kotlinColor(v)}`)
+    .join(`\n`)
+}
+
+/** What a home screen widget keeps in both modes (it sits on the launcher, not in the app). */
+const KOTLIN_WIDGET_INK: [ColorGroup, string][] = [
+  [`palette`, `foreground`],
+  [`palette`, `mutedForeground`],
+  [`palette`, `primaryForeground`],
+  [`palette`, `secondaryForeground`],
+  [`semantic`, `yellow`],
+]
+
 function emitKotlin(): string {
-  const palette = Object.entries(tokens.palette)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        val ${pascalCase(k)}: Color = ${kotlinColor(v)}`)
-    .join(`\n`)
-  const semantic = Object.entries(tokens.semantic)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        val ${pascalCase(k)}: Color = ${kotlinColor(v)}`)
-    .join(`\n`)
+  const palette = kotlinColors(`palette`)
+  const semantic = kotlinColors(`semantic`)
   const avatarEntries = Object.entries(tokens.avatar).filter(
     ([k]) => !k.startsWith(`$`)
   )
-  const avatar = avatarEntries
-    .map(([k, v]) => `        val ${pascalCase(k)}: Color = ${kotlinColor(v)}`)
-    .join(`\n`)
+  const avatar = kotlinColors(`avatar`)
   const avatarList = avatarEntries.map(([k]) => pascalCase(k)).join(`, `)
-  const glass = Object.entries(tokens.glass)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        val ${pascalCase(k)}: Color = ${kotlinColor(v)}`)
-    .join(`\n`)
-  const diff = Object.entries(tokens.diff)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        val ${pascalCase(k)}: Color = ${kotlinColor(v)}`)
-    .join(`\n`)
+  const glass = kotlinColors(`glass`)
+  const diff = kotlinColors(`diff`)
   const radius = Object.entries(tokens.radius)
     .filter(([k]) => !k.startsWith(`$`))
     .map(([k, v]) => `        val ${pascalCase(k)}: Dp = ${v}.dp`)
@@ -366,9 +390,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 object DesignTokens {
-    // Forced-dark surface palette, derived from the web OKLCH theme.
+    // The surface palette of the mode the app draws in, derived from the web OKLCH theme.
     object Palette {
 ${palette}
+    }
+
+    // The home screen widgets' inks: the dark values, whatever the app's mode.
+    object WidgetInk {
+${KOTLIN_WIDGET_INK.map(([group, k]) => `        val ${pascalCase(k)}: Color = ${kotlinColor((tokens[group] as Record<string, string>)[k])}`).join(`\n`)}
     }
 
     // Fixed brand accents (status / priority / due-date).
@@ -380,7 +409,7 @@ ${semantic}
     // see ui/components/Avatars.kt. Order is the contract; never reorder.
     object Avatar {
 ${avatar}
-        val Hues: List<Color> = listOf(${avatarList})
+        val Hues: List<Color> get() = listOf(${avatarList})
     }
 
     // #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
@@ -497,29 +526,12 @@ const HEADER_SWIFT = `// AUTO-GENERATED by packages/design-tokens/scripts/genera
 function emitSwift(): string {
   // Swift keeps the raw lowerCamel token keys (so call sites read
   // DesignTokens.Semantic.green); Android pascal-cases them for Compose.
-  const palette = Object.entries(tokens.palette)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        public static let ${k}: Color = ${swiftColor(v)}`)
-    .join(`\n`)
-  const semantic = Object.entries(tokens.semantic)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        public static let ${k}: Color = ${swiftColor(v)}`)
-    .join(`\n`)
-  const avatarEntries = Object.entries(tokens.avatar).filter(
-    ([k]) => !k.startsWith(`$`)
-  )
-  const avatar = avatarEntries
-    .map(([k, v]) => `        public static let ${k}: Color = ${swiftColor(v)}`)
-    .join(`\n`)
-  const avatarList = avatarEntries.map(([k]) => k).join(`, `)
-  const glass = Object.entries(tokens.glass)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        public static let ${k}: Color = ${swiftColor(v)}`)
-    .join(`\n`)
-  const diff = Object.entries(tokens.diff)
-    .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `        public static let ${k}: Color = ${swiftColor(v)}`)
-    .join(`\n`)
+  const palette = swiftColors(`palette`)
+  const semantic = swiftColors(`semantic`)
+  const avatar = swiftColors(`avatar`)
+  const avatarList = entries(tokens.avatar).map(([k]) => k).join(`, `)
+  const glass = swiftColors(`glass`)
+  const diff = swiftColors(`diff`)
   const radius = Object.entries(tokens.radius)
     .filter(([k]) => !k.startsWith(`$`))
     .map(([k, v]) => `        public static let ${k}: CGFloat = ${v}`)
@@ -577,7 +589,7 @@ function emitSwift(): string {
 import SwiftUI
 
 public enum DesignTokens {
-    // Forced-dark surface palette, derived from the web OKLCH theme.
+    // The surface palette of both looks, derived from the web OKLCH theme.
     public enum Palette {
 ${palette}
     }
@@ -712,26 +724,26 @@ const HEADER_RUST = `// AUTO-GENERATED by packages/design-tokens/scripts/generat
 function emitRust(): string {
   const palette = Object.entries(tokens.palette)
     .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => rustSrgb8(k, v))
+    .map(([k, v]) => rustToken(`palette`, k, v))
     .join(`\n`)
   const semantic = Object.entries(tokens.semantic)
     .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => rustSrgb8(k, v))
+    .map(([k, v]) => rustToken(`semantic`, k, v))
     .join(`\n`)
   const avatarEntries = Object.entries(tokens.avatar).filter(
     ([k]) => !k.startsWith(`$`)
   )
   const avatar = avatarEntries
-    .map(([k, v]) => `    ${rustSrgb8(k, v)}`)
+    .map(([k, v]) => `    ${rustToken(`avatar`, k, v)}`)
     .join(`\n`)
   const avatarList = avatarEntries.map(([k]) => screamingSnake(k)).join(`, `)
   const glass = Object.entries(tokens.glass)
     .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `    ${rustSrgb8(k, v)}`)
+    .map(([k, v]) => `    ${rustToken(`glass`, k, v)}`)
     .join(`\n`)
   const diff = Object.entries(tokens.diff)
     .filter(([k]) => !k.startsWith(`$`))
-    .map(([k, v]) => `    ${rustSrgb8(k, v)}`)
+    .map(([k, v]) => `    ${rustToken(`diff`, k, v)}`)
     .join(`\n`)
   const radius = Object.entries(tokens.radius)
     .filter(([k]) => !k.startsWith(`$`))
@@ -787,9 +799,9 @@ function emitRust(): string {
     .map(([k, v]) => `        pub const ${screamingSnake(k)}: f32 = ${rustFloat(v)};`)
     .join(`\n`)
 
-  return `${HEADER_RUST}use crate::Srgb8;
+  return `${HEADER_RUST}use crate::{Srgb8, Token};
 
-// Forced-dark surface palette, derived from the web OKLCH theme.
+// Surface palette, derived from the web OKLCH theme.
 ${palette}
 
 // Fixed brand accents (status / priority / due-date).
@@ -798,9 +810,9 @@ ${semantic}
 // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(user_id) % HUES.len(),
 // see crates/ui/src/user_avatar.rs. Order is the contract; never reorder.
 pub mod avatar {
-    use crate::Srgb8;
+    use crate::{Srgb8, Token};
 ${avatar}
-    pub const HUES: [Srgb8; ${avatarEntries.length}] = [${avatarList}];
+    pub const HUES: [Token; ${avatarEntries.length}] = [${avatarList}];
 }
 
 // #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
@@ -817,7 +829,7 @@ ${swatchLists()
 // Glass surfaces (EXP-269) — the mobile GlassTheme transcription. The nested
 // module keeps the short fill/stroke keys from colliding with palette names.
 pub mod glass {
-    use crate::Srgb8;
+    use crate::{Srgb8, Token};
 ${glass}
 }
 
@@ -825,7 +837,7 @@ ${glass}
 // are the line foregrounds, ADD/DEL_BG the row wash, HUNK_* the \`@@\` separator
 // band, GUTTER_FG the line-number column. Nested for the same reason \`glass\` is.
 pub mod diff {
-    use crate::Srgb8;
+    use crate::{Srgb8, Token};
 ${diff}
 }
 

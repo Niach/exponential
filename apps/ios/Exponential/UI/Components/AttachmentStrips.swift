@@ -269,14 +269,14 @@ struct SteerFileLinkRow: View {
             HStack(spacing: 8) {
                 Image(systemName: AttachmentFiles.sfSymbolName(forContentType: contentType))
                     .font(.exp(size: 13))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(file.name)
                     .font(.expCaption)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if downloading {
-                    InlineSpinner(size: InlineSpinner.compact, color: .white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .ink)
                 }
             }
             .padding(.horizontal, 10)
@@ -385,7 +385,7 @@ struct PendingAttachmentStrip<Item: PendingAttachmentItem>: View {
                         .resizable()
                         .scaledToFill()
                 } else {
-                    Color.white.opacity(0.06)
+                    Color.ink(0.06)
                 }
                 MediaPlayGlyph(size: 26)
             }
@@ -420,19 +420,19 @@ struct AttachmentFileTile: View {
         VStack(spacing: 4) {
             Image(systemName: AttachmentFiles.sfSymbolName(forContentType: contentType))
                 .font(.exp(size: 18))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text(filename)
                 .font(.exp(size: 9))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 4)
         }
         .frame(width: 64, height: 64)
-        .background(Color.white.opacity(0.06))
+        .background(Color.ink(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(
-            RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.1), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 8).stroke(Color.ink(0.1), lineWidth: 0.5)
         )
     }
 }
@@ -570,17 +570,17 @@ struct CommentAttachmentsStrip: View {
                 HStack(spacing: 8) {
                     Image(systemName: AttachmentFiles.sfSymbolName(forContentType: attachment.contentType))
                         .font(.exp(size: 13))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(attachment.filename)
                         .font(.expCaption)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Int64(attachment.sizeBytes).formatted(.byteCount(style: .file)))
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     if downloadingId == attachment.id {
-                        InlineSpinner(size: InlineSpinner.compact, color: .white)
+                        InlineSpinner(size: InlineSpinner.compact, color: .ink)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -594,7 +594,7 @@ struct CommentAttachmentsStrip: View {
                     onRemove?(attachment.id)
                 } label: {
                     AppIcon(AppIcons.uiClose, size: 11, weight: .semibold)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -688,7 +688,7 @@ private struct LargeAttachmentImage: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Color.white.opacity(0.06)
+                Color.ink(0.06)
                     .aspectRatio(aspectRatio, contentMode: .fit)
             }
         }

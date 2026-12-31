@@ -113,8 +113,8 @@ erase_simulator(false)
 # The Simulator.app window is not needed (and stock snapshot would kill it).
 headless(true)
 
-# The app forces dark mode; keep the simulator chrome consistent with it.
-dark_mode(true)
+# The simulator chrome wears the look of the run (`SHOTS_APPEARANCE`).
+dark_mode(ENV["SHOTS_APPEARANCE"].to_s.strip != "light")
 
 stop_after_first_error(true)
 skip_open_summary(true)

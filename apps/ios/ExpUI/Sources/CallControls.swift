@@ -62,11 +62,19 @@ private struct CallButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let inverted = tone == .neutral && (toggled || configuration.isPressed)
         configuration.label
-            .foregroundStyle(inverted ? DesignTokens.Palette.background : DesignTokens.Palette.foreground)
+            .foregroundStyle(glyph(inverted: inverted))
             .frame(width: size, height: size)
             .background(Circle().fill(fill(inverted: inverted)))
             .opacity(tone == .destructive && configuration.isPressed ? 0.85 : 1)
             .contentShape(Circle())
+    }
+
+    private func glyph(inverted: Bool) -> Color {
+        switch tone {
+        // On the red: white in both looks.
+        case .destructive: Color(dark: DesignTokens.Palette.foreground, light: .white)
+        case .neutral: inverted ? DesignTokens.Palette.background : DesignTokens.Palette.foreground
+        }
     }
 
     private func fill(inverted: Bool) -> Color {

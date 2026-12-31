@@ -495,9 +495,9 @@ impl ComposerDoc {
         let doc = document();
         let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
         let view = cx.new(|cx| {
-            let settings = eui_core::surface::SurfaceSettings { locale: "en-US".into(), mode: eui_core::theme::ModeSetting::Dark, ..Default::default() };
+            let settings = eui_core::surface::SurfaceSettings { locale: "en-US".into(), mode: crate::exponential_ui_host::mode_setting(), ..Default::default() };
             // The "+" Menu opens above the composer, out of the footer's box.
-            let options = SurfaceViewOptions { surface_id: doc.name.clone(), theme: Some(theme), mode: eui_core::theme::Mode::Dark, host, settings: Some(settings), lift_layers: true, ..Default::default() };
+            let options = SurfaceViewOptions { surface_id: doc.name.clone(), theme: Some(theme), mode: theme::mode(), host, settings: Some(settings), lift_layers: true, ..Default::default() };
             let mut view = SurfaceView::new(options, window, cx);
             view.record_bounds(true);
             uicore_gpui::load(&mut view, &doc, &uicore_data::Feed::new(), cx);

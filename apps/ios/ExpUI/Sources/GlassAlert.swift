@@ -436,7 +436,7 @@ private struct GlassAlertHost<C: View>: View {
                 Rectangle().fill(.ultraThinMaterial)
                 Color.black.opacity(GlassAlertMetrics.scrimOpacity)
             }
-            .environment(\.colorScheme, .dark)
+            .darkStatusBarGround()
             .contentShape(Rectangle())
             .onTapGesture { dismiss() }
             .accessibilityAddTraits(.isButton)

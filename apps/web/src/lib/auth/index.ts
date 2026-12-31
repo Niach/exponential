@@ -4,6 +4,8 @@ import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
 import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
 import { assertProven, beforeFirstProof, resetProof } from "@/lib/auth/first-proof"
+import { sendRemainingWaysIn } from "@/lib/auth/remaining-ways-in"
+import { signedInWithPlugin, assertAskerStands, assertWayStands, wayOfRequest, withMarkedCodes } from "@/lib/auth/signed-in-with"
 import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { codeLimitsPlugin, countCodeTry, EMAIL_CODE_TRIES, longerCode } from "@/lib/auth/code-limits"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
@@ -206,13 +208,16 @@ export const auth = betterAuth({
   // adapter (lib/emcp/account-vault.ts); better-auth reads plaintext.
   database: withAuthDbFailureSignal(
     withAccessEnds(db, (on) =>
-      withAccountTokenVault(
-        withRefreshFamilies(
-          drizzleAdapter(on, {
-            provider: `pg`,
-            usePlural: true,
-            schema,
-          })
+      withMarkedCodes(
+        on,
+        withAccountTokenVault(
+          withRefreshFamilies(
+            drizzleAdapter(on, {
+              provider: `pg`,
+              usePlural: true,
+              schema,
+            })
+          )
         )
       )
     )
@@ -232,7 +237,11 @@ export const auth = betterAuth({
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    onPasswordReset: async ({ user }) => resetProof(db, user, () => endAccessNow(db, user.id)),
+    onPasswordReset: async ({ user }) => {
+      await resetProof(db, user, () => endAccessNow(db, user.id))
+      // The answer doesn't wait for the mail server.
+      void sendRemainingWaysIn(db, user.id)
+    },
     sendResetPassword: async ({ user, url, token }) => {
       if (!(await resetLinkStands(user, token))) return
       const result = await sendPasswordResetEmail({ to: user.email, url })
@@ -283,6 +292,10 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 60,
     updateAge: 60 * 60 * 24,
+    additionalFields: {
+      // lib/auth/signed-in-with.ts; never client-settable, never sent.
+      signedInWith: { type: `string`, required: false, input: false, returned: false },
+    },
     freshAge: FRESH_SIGN_IN_SECONDS,
     cookieCache: {
       enabled: true,
@@ -468,9 +481,15 @@ export const auth = betterAuth({
     },
     session: {
       create: {
+        before: async (session, ctx) => {
+          const way = await wayOfRequest(db, ctx)
+          return way ? { data: { ...session, signedInWith: way } } : undefined
+        },
         after: async (session, ctx) => {
           await assertSignInStands(db, session, startOf(ctx))
           await assertProven(db, session, ctx)
+          await assertWayStands(db, session as { id: string; userId: string; signedInWith?: string | null })
+          await assertAskerStands(db, session, ctx)
           if (ctx?.path === `/device/token`) {
             await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
@@ -636,7 +655,7 @@ export const auth = betterAuth({
   },
   plugins: [
     bearer(),
-    // EXP-857 passwordless "Continue with email": a 6-digit code mailed by the
+    // EXP-857 passwordless "Continue with email": a code mailed by the
     // ONE transactional sender, valid 10 minutes, burned after a few wrong tries
     // (lib/auth/code-limits.ts).
     // Sign-up through the code follows the same public-signup switch as the
@@ -903,6 +922,7 @@ export const auth = betterAuth({
       }
     }),
     endAccessPlugin(db),
+    signedInWithPlugin(db),
     // Must be last so it can capture Set-Cookie from any plugin's hooks.after.
     tanstackStartCookies(),
   ],

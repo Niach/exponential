@@ -111,7 +111,7 @@ fn remote_wake_detail(settings: &VoiceSettings, device_name: &str, cx: &App) -> 
     let row = sync::Store::try_global(cx)
         .and_then(|store| store.collections().devices.read(cx).iter().find(|row| row.device_id.as_deref() == Some(id)).cloned());
     let online = row.as_ref().is_some_and(|row| {
-        crate::device_settings::row_is_online(row.last_seen_at.as_deref(), chrono::Utc::now().timestamp_millis())
+        crate::device_settings::device_is_online(row, chrono::Utc::now().timestamp_millis())
     });
     let reported = row
         .as_ref()
@@ -975,6 +975,8 @@ pub struct VoicePrefsPane {
     binding: Entity<Binding<Voice>>,
     /// What the mounted tree was built over.
     options: Options,
+    /// #EXP-2976: the look `root` is written in.
+    light: bool,
     _subscriptions: Vec<Subscription>,
     /// The bench's presses (node ids), each two painted frames after the last.
     #[cfg(test)]
@@ -1063,6 +1065,7 @@ impl VoicePrefsPane {
             root,
             binding,
             options,
+            light: theme::is_light(),
             _subscriptions: subscriptions,
             #[cfg(test)]
             shot_presses: Default::default(),
@@ -1235,7 +1238,8 @@ impl VoicePrefsPane {
         // The menus and the wake placeholder are the tree's: a new device,
         // agent or app rebuilds it.
         let now = options(self.binding.read(cx).state(), cx);
-        if now != self.options {
+        if now != self.options || self.light != theme::is_light() {
+            self.light = theme::is_light();
             self.root = document(&Inks::of(cx), &now);
             if let Some(view) = self.view.clone() {
                 let tree: eui_core::NestedNode = serde_json::from_value(self.root.clone()).expect("the voice document parses");

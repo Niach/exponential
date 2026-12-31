@@ -25,6 +25,7 @@ fn card(index: usize, label: &str, mine: bool, shared: bool, sandbox: Option<San
         server: true,
         icon: Some("server".into()),
         online: true,
+        signed_out: false,
         cloud_badge: None,
         own: false,
         mine,

@@ -369,7 +369,7 @@ function DeviceGroups({
 }) {
   // #EXP-2369: a cloud device that is not running is never Offline.
   const presenceOf = useDevicePresence()
-  const muted = (device: SteerDevice) => presenceOf(device.deviceId, deviceIsOnline(device)).muted
+  const muted = (device: SteerDevice) => presenceOf(device.deviceId, deviceIsOnline(device), device.signedOut).muted
   const online = devices.filter((device) => !muted(device))
   const offline = devices.filter(muted)
   const grid = {
@@ -399,7 +399,7 @@ function DeviceGroups({
 
 /** EXP-1560: ONE device card — name + version + status, the ⋯ overflow, the
  *  account icons. */
-function DeviceCard({
+export function DeviceCard({
   device,
   now,
   latestVersions,
@@ -430,7 +430,7 @@ function DeviceCard({
 }) {
   const [updating, setUpdating] = useState(false)
   const online = deviceIsOnline(device)
-  const presence = useDevicePresence()(device.deviceId, online)
+  const presence = useDevicePresence()(device.deviceId, online, device.signedOut)
   const mine = deviceIsMine(device)
   // EXP-409: a device with nothing runnable greys out; EXP-1196: the doctor
   // report decides when the device sends one.
@@ -570,7 +570,7 @@ function DeviceCard({
             )}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <DeviceStatusLine online={online} lastSeenAt={device.lastSeenAt} deviceId={device.deviceId} />
+            <DeviceStatusLine online={online} lastSeenAt={device.lastSeenAt} deviceId={device.deviceId} signedOut={device.signedOut} mine={mine} />
             {shared && (
               <span
                 className={cn(DEVICE_TAG_CLASS, `border-border/60 text-muted-foreground`)}
@@ -585,7 +585,7 @@ function DeviceCard({
             )}
             {/* #EXP-2231: THE sandbox badge of a shared device (mine or a
                 teammate's), beside the Shared tag. */}
-            <DeviceSandboxBadge device={device} />
+            {!device.signedOut && <DeviceSandboxBadge device={device} />}
             {/* #EXP-2582: THE Saturated badge (new session starts held). */}
             <DeviceSaturatedBadge online={online} doctor={device.doctor} />
           </div>

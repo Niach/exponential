@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.ContextBarSlice
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 
 // EXP-1051: the STACKED sibling of [UsageTrack] — one track, many slices, and
 // the tick marks that say where the compaction floor and the two usage
@@ -56,7 +57,7 @@ fun SegmentedTrack(
     ticks: List<Int>,
     modifier: Modifier = Modifier,
     height: Dp = UsageTrackHeight,
-    tickColor: Color = Color.White.copy(alpha = 0.35f),
+    tickColor: Color = Ink.copy(alpha = 0.35f),
 ) {
     Box(
         modifier = modifier

@@ -259,7 +259,7 @@ struct AppImportStep: View {
                         HStack(spacing: 10) {
                             Text(upstream.name)
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.ink)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             UpstreamPickerPill(
@@ -305,11 +305,11 @@ struct AppImportStep: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(template.name)
                                     .font(.expSubheadline.weight(.medium))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.ink)
                                     .lineLimit(1)
                                 Text(template.description)
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 0)

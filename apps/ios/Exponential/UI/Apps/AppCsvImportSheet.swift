@@ -15,6 +15,13 @@ struct AppCsvImportTarget: Identifiable {
     var id: String { kind }
 }
 
+/// #EXP-3004 (`csvImport` CLOSING KEEPS THE TEXT): the text per kind of a
+/// sheet closed any way but Cancel, as long as the Data tab stays open. A
+/// plain class: typing redraws nothing behind the sheet.
+final class AppCsvDrafts {
+    var texts: [String: String] = [:]
+}
+
 /// VAPP-228 (fixtures/app-records.json `csvImport`, PHONES): the Data tab's
 /// spreadsheet import, the app import sheet's pattern (`AppImportStep`):
 /// paste a CSV or choose a file (.csv/.tsv/.txt), then map the columns onto
@@ -34,6 +41,7 @@ struct AppCsvImportSheet: View {
     let me: String?
     /// A team OWNER's members (nil = no Author picker, every row is mine).
     let members: [AppRecords.CsvMember]?
+    let drafts: AppCsvDrafts
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -76,7 +84,10 @@ struct AppCsvImportSheet: View {
         let counts = AppRecords.csvCounts(records)
         return ScrollViewReader { scroller in
             GlassSheetChrome(title: csvFill(AppRecords.CsvImport.Copy.title, "{kind}", target.kind), headerTrailing: {
-                GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action { dismiss() })
+                GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action {
+                    drafts.texts[target.kind] = nil
+                    dismiss()
+                })
                     .disabled(submitting)
                     .accessibilityIdentifier("app-csv-cancel")
             }) {
@@ -112,7 +123,7 @@ struct AppCsvImportSheet: View {
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, records.isEmpty {
                         Text(AppRecords.CsvImport.Copy.noRows)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .padding(.horizontal, 4)
                     }
                     if !records.isEmpty {
@@ -134,7 +145,7 @@ struct AppCsvImportSheet: View {
                         Text(skipped)
                             .font(.expCaption)
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .fixedSize()
                             .accessibilityIdentifier(AppRecords.CsvImport.TestIds.skippedCount)
                     }
@@ -148,7 +159,11 @@ struct AppCsvImportSheet: View {
         .interactiveDismissDisabled(submitting)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppRecords.CsvImport.TestIds.dialog)
+        .onAppear {
+            if text.isEmpty, let held = drafts.texts[target.kind] { text = held }
+        }
         .onChange(of: text) { _, next in
+            drafts.texts[target.kind] = next
             error = nil
             let parsed = AppRecords.csvParse(next)
             // A new header = a new first pick.
@@ -184,7 +199,7 @@ struct AppCsvImportSheet: View {
                 Button { mappingFold = !open } label: {
                     GlassSectionBand(AppRecords.CsvImport.Copy.mapping, count: fields.count) {
                         AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: 11, weight: .medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .frame(width: 12)
                     } trailing: {
                         EmptyView()
@@ -196,17 +211,15 @@ struct AppCsvImportSheet: View {
                 .accessibilityIdentifier("app-csv-mapping")
                 if open {
                     ForEach(fields, id: \.self) { name in
-                        VStack(alignment: .leading, spacing: 6) {
-                            label(name, required: required.contains(name))
-                            columnPicker(
-                                title: name,
-                                value: mapping[name],
-                                none: AppRecords.CsvImport.Copy.skip,
-                                noneFirst: false,
-                                identifier: "app-csv-field-\(name)"
-                            ) { next in
-                                mapping[name] = next
-                            }
+                        columnPicker(
+                            title: name,
+                            hint: required.contains(name) ? nil : AppRecords.DataTab.Copy.optional,
+                            value: mapping[name],
+                            none: AppRecords.CsvImport.Copy.skip,
+                            noneFirst: false,
+                            identifier: "app-csv-field-\(name)"
+                        ) { next in
+                            mapping[name] = next
                         }
                     }
                 }
@@ -228,25 +241,11 @@ struct AppCsvImportSheet: View {
         .accessibilityIdentifier(AppRecords.CsvImport.TestIds.map)
     }
 
-    private func label(_ name: String, required: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(name)
-                .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-            if !required {
-                Text(AppRecords.DataTab.Copy.optional)
-                    .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
-            }
-        }
-        .padding(.horizontal, 4)
-    }
-
     /// THE select control (the record form's): the header's columns, `none`
     /// (= nil) last, or first for the Author picker.
     private func columnPicker(
         title: String,
+        hint: String? = nil,
         value: Int?,
         none: String,
         noneFirst: Bool,
@@ -268,7 +267,7 @@ struct AppCsvImportSheet: View {
             },
             title: title
         ) {
-            GlassPickerRowLabel(title, value: shown)
+            GlassPickerRowLabel(title, titleHint: hint, value: shown)
                 .font(.expSubheadline)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -289,7 +288,7 @@ struct AppCsvImportSheet: View {
             HStack(spacing: 8) {
                 Text(counts.rows)
                     .fontWeight(.medium)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(counts.ready)
                     .foregroundStyle(DesignTokens.Semantic.green)
@@ -339,12 +338,12 @@ struct AppCsvImportSheet: View {
                     .foregroundStyle(DesignTokens.Semantic.red)
                 Text(title.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(csvFill(AppRecords.CsvImport.Copy.row, "{n}", String(record.row)))
                     .font(.expCaption)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .fixedSize()
                 Spacer(minLength: 0)
                 GlassSubmitButton(AppRecords.CsvImport.Copy.editRow, small: true, outline: true) { onEditRow(record.row) }
@@ -354,11 +353,11 @@ struct AppCsvImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(record.issues.prefix(shown).enumerated()), id: \.offset) { _, issue in
                     Text(AppRecords.csvIssueText(row: record.row, issue: issue))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                 }
                 if record.issues.count > shown {
                     Text(csvFill(AppRecords.CsvImport.Copy.moreIssues, "{n}", String(record.issues.count - shown)))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
             }
             .font(.expSubheadline)
@@ -372,7 +371,7 @@ struct AppCsvImportSheet: View {
                     Text(csvFill(csvFill(AppRecords.CsvImport.Copy.step, "{n}", String(step + 1)), "{total}", String(total)))
                         .font(.expCaption)
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     stepButton(AppIcons.uiChevronRight, label: AppRecords.CsvImport.Copy.next, enabled: step < total - 1) {
                         skippedAt = step + 1
                     }
@@ -428,12 +427,12 @@ struct AppCsvImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(first.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : first)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(first.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
+                    .foregroundStyle(first.isEmpty ? Color.ink(TextOpacity.secondary) : Color.ink)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                 }
             }
@@ -521,6 +520,7 @@ struct AppCsvImportSheet: View {
             defer { submitting = false }
             do {
                 let result = try await api.recordsBatch(accountId: account, appId: appId, writes: writes, via: "import")
+                drafts.texts[kind] = nil
                 dismiss()
                 AppRecordUndo.toast(
                     .batch, appId: appId, eventIds: result.eventIds ?? [], via: "editor",

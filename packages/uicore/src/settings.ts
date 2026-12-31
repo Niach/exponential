@@ -15,6 +15,8 @@ export interface SettingsModule {
   kind: SettingsKind
   command?: string
   opens?: string
+  /** #AOS-4: not there at all (no tile, no page) until the host lists it. */
+  whenInstalled?: boolean
   /** #EDE-274: the module's stack switcher (its pages, in order). */
   tabs?: { value: string; label: string }[]
 }
@@ -57,6 +59,8 @@ export const SETTINGS_CATEGORIES = fixture.categories as { id: string; title: st
 export const SETTINGS_MODULES = fixture.modules as SettingsModule[]
 export const SETTINGS_ALIASES = fixture.aliases as Record<string, string>
 
+const here = (m: SettingsModule, installed: string[]): boolean => !m.whenInstalled || installed.includes(m.id)
+
 const matches = (m: SettingsModule, q: string): boolean => m.name.toLowerCase().includes(q) || m.keywords.toLowerCase().includes(q)
 
 /** #EDE-301: the keyword `q` found, when the name does not hold it. */
@@ -69,7 +73,7 @@ export function settingsGrid(query: string, installed: string[]): SettingsCatego
   return SETTINGS_CATEGORIES.map((c) => ({
     id: c.id,
     title: c.title,
-    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `holder` ? installed.includes(m.id) : true, match: matchOf(m, q) })),
+    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && here(m, installed) && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `holder` ? installed.includes(m.id) : true, match: matchOf(m, q) })),
   })).filter((c) => c.modules.length > 0)
 }
 
@@ -84,7 +88,7 @@ const result = (state: SettingsState, launch: string | null = null): SettingsNav
 
 function open(state: SettingsState, id: string, installed: string[]): SettingsNavigation {
   const m = resolve(id)
-  if (!m) return result(state)
+  if (!m || !here(m, installed)) return result(state)
   if (m.kind === `launch` && installed.includes(m.id)) return result(state, m.command ?? null)
   return result({ module: m.id, query: state.query, tab: firstTab(m), category: state.category })
 }
@@ -122,7 +126,7 @@ export function settingsNavigate(state: SettingsState, event: SettingsEvent, ins
       if (stack) return result({ ...grid, module: stack.id, tab: t })
       t = SETTINGS_ALIASES[t] ?? t
       const m = t ? resolve(t) : undefined
-      if (!m) return result(grid)
+      if (!m || !here(m, installed)) return result(grid)
       if (m.kind === `launch` && installed.includes(m.id)) return result(grid, m.command ?? null)
       return result({ module: m.id, query: ``, tab: firstTab(m), category: `` })
     }

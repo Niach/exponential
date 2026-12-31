@@ -146,7 +146,7 @@ struct CodingReadinessSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(readiness.summary)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: ReadinessSheetTokens.segmentGap) {
                 ForEach(readiness.steps, id: \.key) { step in
@@ -168,7 +168,7 @@ struct CodingReadinessSheet: View {
         switch state {
         case .met: ReadinessSheetTokens.green
         case .current: ReadinessSheetTokens.amber
-        case .pending: .white.opacity(0.10)
+        case .pending: .ink(0.10)
         }
     }
 
@@ -201,13 +201,13 @@ struct CodingReadinessSheet: View {
                 }
             Text(step.title)
                 .font(.expCallout)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
             Spacer(minLength: 8)
             if let detail = step.detail {
                 Text(detail)
                     .font(.expFootnote)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.trailing)
@@ -222,12 +222,12 @@ struct CodingReadinessSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(step.title)
                     .font(.expCallout.weight(current ? .medium : .regular))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let body = step.body {
                     Text(body)
                         .font(.exp(size: 14))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 let fixes = visibleFixes(step)
@@ -251,12 +251,12 @@ struct CodingReadinessSheet: View {
                 Circle().stroke(ReadinessSheetTokens.amber, lineWidth: 1.5)
             } else {
                 Circle().stroke(
-                    Color.white.opacity(0.30),
+                    Color.ink(0.30),
                     style: StrokeStyle(lineWidth: 1, dash: FloatingBarTokens.dashPattern)
                 )
             }
             AppIcon(Self.icon(step.key), size: ReadinessSheetTokens.stepGlyph)
-                .foregroundStyle(current ? ReadinessSheetTokens.amber : .white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(current ? ReadinessSheetTokens.amber : .ink(TextOpacity.tertiary))
         }
         .frame(width: ReadinessSheetTokens.iconSize, height: ReadinessSheetTokens.iconSize)
         // Top-aligned with the title's first line.
@@ -293,13 +293,13 @@ struct CodingReadinessSheet: View {
         } label: {
             Text(fix.label)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(primary ? Color.black : Color.white)
+                .foregroundStyle(primary ? Color.onInk : Color.ink)
                 .lineLimit(1)
                 .padding(.horizontal, ReadinessSheetTokens.fixHPadding)
                 .frame(height: ReadinessSheetTokens.fixHeight)
                 .background(
                     RoundedRectangle(cornerRadius: ReadinessSheetTokens.fixRadius)
-                        .fill(primary ? Color.white : GlassTokens.fillCard)
+                        .fill(primary ? Color.ink : GlassTokens.fillCard)
                 )
                 .overlay {
                     if !primary {
@@ -350,14 +350,14 @@ struct CodingReadinessSheet: View {
                 Text(CodingReadiness.Copy.start)
                     .font(.expBody.weight(.medium))
             }
-            .foregroundStyle(ready ? Color.black : Color.white.opacity(TextOpacity.quaternary))
+            .foregroundStyle(ready ? Color.onInk : Color.ink(TextOpacity.quaternary))
             .frame(maxWidth: .infinity)
             .frame(height: ReadinessSheetTokens.startHeight)
             // EXP-1176: a text button is the row-radius rectangle on every
             // client (GlassSubmitButton's shape), never a capsule.
             .background(
                 RoundedRectangle(cornerRadius: GlassTokens.rowRadius)
-                    .fill(ready ? Color.white : GlassTokens.fillCard)
+                    .fill(ready ? Color.ink : GlassTokens.fillCard)
             )
             .overlay {
                 if !ready {
@@ -412,7 +412,7 @@ struct CodingReadinessRepoPickerSheet: View {
                 } else if rows.isEmpty && query.isEmpty {
                     Text(CodingReadiness.Copy.pickerEmpty)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
                 } else {
@@ -459,7 +459,7 @@ struct CodingReadinessRepoPickerSheet: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .contentShape(Rectangle())

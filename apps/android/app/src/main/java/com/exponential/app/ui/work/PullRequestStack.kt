@@ -5,6 +5,7 @@ import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.PullRequestIssueEntity
 import com.exponential.app.domain.DomainContract
+import com.exponential.app.domain.MergeTrain
 import com.exponential.app.ui.components.GlassAlert
 import com.exponential.app.ui.components.GlassAlertAction
 
@@ -17,8 +18,13 @@ import com.exponential.app.ui.components.GlassAlertAction
  */
 object PullRequestStack {
     /** The confirm: [title] IS the primary button, [throughId] the PR merged
-     *  with `stack = true`. */
-    data class Confirm(val title: String, val body: String, val throughId: String)
+     *  with `stack = true`, [landing] = every PR that lands, bottom first. */
+    data class Confirm(
+        val title: String,
+        val body: String,
+        val throughId: String,
+        val landing: List<MergeTrain.LandingPr> = emptyList(),
+    )
 
     private fun PullRequestEntity.isOpen() = state == DomainContract.prStateOpen
 
@@ -98,6 +104,7 @@ object PullRequestStack {
             title = if (through == null) DomainContract.diffUiMergeStack else DomainContract.diffUiMergeThrough,
             body = lands + open,
             throughId = chain[index].id,
+            landing = chain.subList(0, index + 1).map { MergeTrain.LandingPr(it.id, it.number) },
         )
     }
 

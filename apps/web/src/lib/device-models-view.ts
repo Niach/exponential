@@ -1,5 +1,5 @@
 import type { NestedNode } from "@exponential_app/eui"
-import { deviceRowIsOnline } from "./steer-devices"
+import { deviceIsReachable } from "./steer-devices"
 import {
   DEVICE_MODELS_COPY,
   DEVICE_MODELS_TEST_IDS,
@@ -166,6 +166,7 @@ export interface PeerSourceRow {
   label: string
   userId: string
   lastSeenAt: Date | string
+  signedOut?: boolean | null
   models: DeviceModels | null
   spaceHostId?: string | null
 }
@@ -187,7 +188,7 @@ export function ownModelPeers(
     .map((row) => ({
       deviceId: row.deviceId,
       device: row.label || row.deviceId,
-      online: deviceRowIsOnline(row.lastSeenAt, now),
+      online: deviceIsReachable(row, now),
       models: withPrivateModels(row.models, itemsOf(row.deviceId)),
     }))
     .sort((a, b) => a.device.localeCompare(b.device) || a.deviceId.localeCompare(b.deviceId))

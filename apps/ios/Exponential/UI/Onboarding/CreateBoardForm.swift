@@ -162,12 +162,12 @@ struct CreateBoardForm: View {
                 HStack(spacing: 8) {
                     Text("Prefix")
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                     Spacer(minLength: 8)
                     GlassTextField("API", text: Binding(
                         get: { draft.prefix },
                         set: { draft.onPrefixChange($0) }
-                    ), bordered: false, foreground: .white.opacity(TextOpacity.secondary))
+                    ), bordered: false, foreground: .ink(TextOpacity.secondary))
                     .font(.expMono(.subheadline))
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()

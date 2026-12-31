@@ -934,11 +934,11 @@ fn new_surface(id: &SharedString, host: Rc<AppMarkdownHost>, text: &str, highlig
     let options = SurfaceViewOptions {
         surface_id: format!("md-{id}"),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
+        mode: theme::mode(),
         host,
         width: None,
         settings: theme::motion::reduce_motion().then(|| eui_core::surface::SurfaceSettings {
-            mode: eui_core::theme::ModeSetting::Dark,
+            mode: crate::exponential_ui_host::mode_setting(),
             reduced_motion: true,
             ..Default::default()
         }),

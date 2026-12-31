@@ -34,6 +34,7 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.media.DurationChip
 import com.exponential.app.ui.markdown.media.PlayGlyph
 import com.exponential.app.ui.markdown.model.PendingImage
+import com.exponential.app.ui.theme.Ink
 import kotlinx.coroutines.launch
 
 /**
@@ -158,7 +159,7 @@ private fun AudioEditTile(label: String, durationMs: Long?) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(Ink.copy(alpha = 0.06f))
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

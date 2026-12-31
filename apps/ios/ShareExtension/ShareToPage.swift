@@ -54,7 +54,7 @@ struct ShareToPage: View {
             Section {
                 row(id: ShareTargets.Ids.newIssue, title: ShareTargets.Copy.newIssue, subtitle: nil, route: .newIssue) {
                     AppIcon(AppIcons.conceptOrName(ShareTargets.Icons.newIssue) ?? AppIcons.uiAdd, size: 20)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 row(
                     id: ShareTargets.Ids.newChat,
@@ -63,7 +63,7 @@ struct ShareToPage: View {
                     route: .compose(pick: ComposerAgentRow.temporaryPick)
                 ) {
                     AppIcon(AppIcons.conceptOrName(ShareTargets.Icons.newChat) ?? AppIcons.uiAdd, size: 20)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
             }
             .listRowBackground(GlassTokens.opaqueCardFill)
@@ -87,7 +87,7 @@ struct ShareToPage: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DesignTokens.Palette.background)
+        .background(GlassTokens.listGround)
         .accessibilityIdentifier(ShareTargets.TestIds.page)
     }
 
@@ -106,7 +106,7 @@ struct ShareToPage: View {
             }
             Text(ShareTargets.Copy.images(images.count))
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -121,11 +121,11 @@ struct ShareToPage: View {
                 lead().frame(width: Self.bubble, height: Self.bubble)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     if let subtitle {
                         Text(subtitle)
                             .font(.expFootnote)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                 }
             }
@@ -138,6 +138,6 @@ extension MirroredAgent {
     /// The chats.json agent bubble: the viewer's Assistant wears the brand
     /// mark, every other agent its glyph in its colour.
     var bubbleGlyph: AgentBubbleCircle.Glyph {
-        AgentOrdering.isAssistant(role: role) ? .brand : .icon(glyph, Color(hex: color) ?? .white)
+        AgentOrdering.isAssistant(role: role) ? .brand : .icon(glyph, Color(hex: color) ?? .ink)
     }
 }

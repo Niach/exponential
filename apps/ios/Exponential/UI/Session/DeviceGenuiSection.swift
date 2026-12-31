@@ -37,7 +37,7 @@ struct DeviceGenuiSection: View {
         } header: {
             GlassSectionBand(view.title) {
                 AppIcon(view.icon, size: 14)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.ink(0.85))
             } trailing: {
                 EmptyView()
             }

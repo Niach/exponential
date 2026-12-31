@@ -21,7 +21,7 @@ export const RESEAL_REFUSED_MESSAGE = `This message cannot be re-sealed`
 const refused = () => new TRPCError({ code: `BAD_REQUEST`, message: RESEAL_REFUSED_MESSAGE })
 
 /** The executing device only (the claim's rule). */
-function assertExecutingDevice(session: Pick<Session, `deviceId`>, deviceId: string) {
+export function assertExecutingDevice(session: Pick<Session, `deviceId`>, deviceId: string) {
   if (session.deviceId !== deviceId) {
     throw new TRPCError({ code: `CONFLICT`, message: `This session runs on another device` })
   }

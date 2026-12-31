@@ -1,3 +1,5 @@
+import { lockRemovals } from "@/lib/auth/access-ends"
+import { endWayInTx, passkeyWay, providerWay } from "@/lib/auth/signed-in-with"
 import { assertOutsideSpace, SPACE_KEY_MESSAGE } from "@/lib/spaces/context"
 import { loadSpaceGrant } from "@/lib/spaces/grant"
 import { deleteSpaceKeys, endAccountSpacesInTx, finishEndedSpaces, type EndedSpace } from "@/lib/spaces/end"
@@ -385,7 +387,13 @@ export const usersRouter = router({
       const tokens = (await captureOAuthTokens(ctx.db, userId)).filter(
         (t) => t.providerId === input.providerId
       )
-      await ctx.db.delete(accounts).where(eq(accounts.id, row.id))
+      await ctx.db.transaction(async (tx) => {
+        await lockRemovals(tx, userId)
+        await tx.delete(accounts).where(eq(accounts.id, row.id))
+        await endWayInTx(tx, userId, providerWay(input.providerId), ctx.session.session.id)
+      })
+      invalidateSessionCache()
+      void relayDisconnect(userId)
       await revokeOAuthTokensBestEffort(tokens)
       return { ok: true }
     }),
@@ -402,7 +410,13 @@ export const usersRouter = router({
         .limit(1)
       if (!row) throw new TRPCError({ code: `NOT_FOUND` })
       await assertNotLastWayIn(ctx.db, userId, { passkeyId: input.id })
-      await ctx.db.delete(passkeys).where(eq(passkeys.id, row.id))
+      await ctx.db.transaction(async (tx) => {
+        await lockRemovals(tx, userId)
+        await tx.delete(passkeys).where(eq(passkeys.id, row.id))
+        await endWayInTx(tx, userId, passkeyWay(row.id), ctx.session.session.id)
+      })
+      invalidateSessionCache()
+      void relayDisconnect(userId)
       return { ok: true }
     }),
 
@@ -565,6 +579,7 @@ export const usersRouter = router({
       const userId = ctx.session.user.id
       // With the keys made under it and the installs that registered on them.
       await ctx.db.transaction(async (tx) => {
+        await lockRemovals(tx, userId)
         const [key] = await tx
           .select({ id: apikeys.id })
           .from(apikeys)

@@ -20,6 +20,15 @@ pub const FRAME: usize = (RATE * etalk_codec::FRAME_MS / 1000) as usize;
 pub const TTS_BITRATE: i32 = 24_000;
 /// How far ahead of real time TTS is sent (the ARC buffers 10 s).
 pub const TTS_LEAD: Duration = Duration::from_secs(3);
+/// #ARC-46: when speech is made too slowly, it is gathered before the ARC goes
+/// on: one longer pause instead of many. At least and at most this much of it,
+/// twice as much after each time the ARC ran dry.
+pub const MIN_HEAD: Duration = Duration::from_millis(600);
+pub const MAX_HEAD: Duration = Duration::from_millis(2400);
+/// But no longer than this, however slowly it comes.
+const LONGEST_HOLD: Duration = Duration::from_secs(4);
+/// The fade of an answer that breaks off.
+const FADE: usize = RATE as usize * 60 / 1000;
 /// The first TTS stream id.
 pub const TTS_STREAM_BASE: u8 = 0x80;
 
@@ -342,11 +351,18 @@ fn to_rate(r: &mut Option<Resampler>, pcm: &[i16], rate: u32) -> Vec<i16> {
 
 /// The level a spoken reply is brought to: RMS of its speech (the 20 ms
 /// blocks above [`ACTIVE_DBFS`]), dBFS. Unadjusted, a reply plays at about
-/// −24.5 dBFS RMS (−21 over speech): too quiet on the ARC's speaker.
-pub const TTS_TARGET_DBFS: f32 = -14.0;
-/// The ceiling no sample goes over after the gain, dBFS (−1.5 dBFS of sample
-/// peak keeps the 16 kHz signal's true peak near −1 dBTP).
-pub const TTS_CEILING_DBFS: f32 = -1.5;
+/// −24.5 dBFS RMS (−21 over speech): too quiet on the ARC's speaker. Measured
+/// (18 sentences): the loudest at which the limiter leaves every sentence
+/// 25 dB over its own distortion.
+pub const TTS_TARGET_DBFS: f32 = -19.0;
+/// The ceiling no sample goes over after the gain, dBFS. It is this low
+/// because the ARC adds 3.5 dB after its decoder (at 100 % volume it writes
+/// 0xC6 to the codec's volume register, 0 dB is 0xBF) and has no limiter: all
+/// over −3.5 dBFS clips there. Opus adds up to another 1 dB to a peak.
+pub const TTS_CEILING_DBFS: f32 = -5.0;
+/// The usual level of a voice over speech, dBFS. One second of it counts
+/// along in the measurement: a quiet first word is not the voice's level.
+const USUAL_DBFS: f32 = -23.0;
 /// A 20 ms block counts as speech above this RMS, dBFS.
 pub const ACTIVE_DBFS: f32 = -45.0;
 /// Audio held before the first packet, to measure the voice's level first.
@@ -361,6 +377,10 @@ const MIN_GAIN_DB: f32 = -24.0;
 
 fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
+}
+
+fn to_db(x: f32) -> f32 {
+    20.0 * x.max(1e-6).log10()
 }
 
 /// A biquad (RBJ cookbook), direct form I.
@@ -395,10 +415,76 @@ impl Biquad {
     }
 }
 
+/// Keeps every sample under [`TTS_CEILING_DBFS`] without a step in the gain:
+/// it sees a peak [`Limiter::AHEAD`] samples before it goes out, comes down
+/// for it along a smooth curve and goes back up the same way.
+struct Limiter {
+    /// Samples waiting to go out.
+    wait: VecDeque<f32>,
+    /// The gain each of the last samples needs, and the lowest within reach.
+    need: VecDeque<f32>,
+    low: VecDeque<f32>,
+    curve: Vec<f32>,
+    /// Samples since the last one that needed less than 1.
+    calm: usize,
+    /// The lowest gain and the highest sample so far, for the log.
+    least: f32,
+    peak: f32,
+}
+
+impl Limiter {
+    /// 10 ms.
+    const AHEAD: usize = RATE as usize / 100;
+
+    fn new() -> Self {
+        let n = Self::AHEAD + 1;
+        let curve = (1..=n).map(|i| 1.0 - (std::f32::consts::TAU * i as f32 / (n + 1) as f32).cos());
+        let sum: f32 = curve.clone().sum();
+        Limiter {
+            wait: VecDeque::with_capacity(n),
+            need: vec![1.0; n].into(),
+            low: vec![1.0; n].into(),
+            curve: curve.map(|c| c / sum).collect(),
+            calm: 2 * n,
+            least: 1.0,
+            peak: 0.0,
+        }
+    }
+
+    /// One sample in, the one from [`Limiter::AHEAD`] before out.
+    fn push(&mut self, y: f32) -> Option<f32> {
+        let ceiling = 32768.0 * db(TTS_CEILING_DBFS);
+        let need = if y.abs() > ceiling { ceiling / y.abs() } else { 1.0 };
+        self.calm = if need < 1.0 { 0 } else { self.calm.saturating_add(1) };
+        let calm = self.calm >= 2 * self.need.len();
+        self.need.pop_front();
+        self.need.push_back(need);
+        self.low.pop_front();
+        self.low.push_back(if calm { 1.0 } else { self.need.iter().copied().fold(1.0, f32::min) });
+        self.wait.push_back(y);
+        if self.wait.len() <= Self::AHEAD {
+            return None;
+        }
+        let y = self.wait.pop_front()?;
+        let gain = if calm { 1.0 } else { self.low.iter().zip(&self.curve).map(|(l, c)| l * c).sum() };
+        self.least = self.least.min(gain);
+        let y = (y * gain).clamp(-ceiling, ceiling);
+        self.peak = self.peak.max(y.abs());
+        Some(y)
+    }
+
+    /// The samples still waiting.
+    fn flush(&mut self) -> Vec<f32> {
+        let left = self.wait.len();
+        let mut out: Vec<f32> = (0..Self::AHEAD).filter_map(|_| self.push(0.0)).collect();
+        self.wait.clear();
+        out.split_off(out.len() - left)
+    }
+}
+
 /// Loudness of one TTS utterance, streaming: its speech is measured
 /// (cumulatively, from [`LEVEL_PRIME`] held back at the start) and brought to
-/// [`TTS_TARGET_DBFS`]; a limiter (instant attack, ~50 ms release) keeps every
-/// sample under [`TTS_CEILING_DBFS`].
+/// [`TTS_TARGET_DBFS`]; the [`Limiter`] holds back the peaks.
 pub struct Leveler {
     hp: Biquad,
     held: Vec<f32>,
@@ -406,10 +492,9 @@ pub struct Leveler {
     /// Sum of squares and count of the speech samples measured so far.
     sum: f64,
     n: u64,
-    /// Smoothed gain (linear) and the limiter's gain.
+    /// Smoothed gain (linear).
     gain: f32,
-    limit: f32,
-    block: Vec<f32>,
+    limiter: Limiter,
 }
 
 impl Default for Leveler {
@@ -424,11 +509,10 @@ impl Leveler {
             hp: Biquad::highpass(TTS_HIGHPASS_HZ, RATE as f32),
             held: Vec::new(),
             primed: false,
-            sum: 0.0,
-            n: 0,
+            sum: f64::from(RATE) * f64::from(32768.0 * db(USUAL_DBFS)).powi(2),
+            n: u64::from(RATE),
             gain: 1.0,
-            limit: 1.0,
-            block: Vec::new(),
+            limiter: Limiter::new(),
         }
     }
 
@@ -445,7 +529,9 @@ impl Leveler {
 
     /// The utterance ended: everything still held.
     pub fn flush(&mut self) -> Vec<i16> {
-        self.drain()
+        let mut out = self.drain();
+        out.extend(self.limiter.flush().into_iter().map(sample));
+        out
     }
 
     fn drain(&mut self) -> Vec<i16> {
@@ -466,7 +552,7 @@ impl Leveler {
             let n = b.len() as f32;
             for (i, &x) in b.iter().enumerate() {
                 let g = from + (to - from) * (i as f32 / n);
-                out.push(self.limited(x * g));
+                out.extend(self.limiter.push(x * g).map(sample));
             }
         }
         out
@@ -482,22 +568,13 @@ impl Leveler {
     }
 
     fn target(&self) -> f32 {
-        if self.n == 0 {
-            return self.gain;
-        }
         let rms = (self.sum / self.n as f64).sqrt() as f32;
         (32768.0 * db(TTS_TARGET_DBFS) / rms).clamp(db(MIN_GAIN_DB), db(MAX_GAIN_DB))
     }
+}
 
-    fn limited(&mut self, y: f32) -> i16 {
-        const RELEASE: f32 = 1.0 / (0.050 * RATE as f32);
-        let ceiling = 32768.0 * db(TTS_CEILING_DBFS);
-        self.limit += (1.0 - self.limit) * RELEASE;
-        if y.abs() * self.limit > ceiling {
-            self.limit = ceiling / y.abs();
-        }
-        (y * self.limit).round().clamp(-32768.0, 32767.0) as i16
-    }
+fn sample(y: f32) -> i16 {
+    y.round() as i16
 }
 
 /// One TTS utterance toward the ARC: PCM in (any rate), levelled
@@ -517,6 +594,11 @@ pub struct TtsOut {
     /// Audio handed out so far.
     sent: Duration,
     ended: bool,
+    /// Gathered before playing starts, or starts again; since when it is.
+    head: Duration,
+    holds: Option<Instant>,
+    /// The last [`FADE`] samples, for an end that must not click.
+    tail: Vec<i16>,
     /// For the log: times the ARC ran dry while the voice still had more
     /// to say, how long in all, and the most it was ahead.
     gaps: u32,
@@ -525,13 +607,18 @@ pub struct TtsOut {
 }
 
 /// How an utterance went out ([`TtsOut::stats`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TtsStats {
     pub packets: u16,
     pub audio: Duration,
     pub gaps: u32,
     pub dry: Duration,
     pub max_lead: Duration,
+    /// The gain on the voice in the end and the most the limiter took off
+    /// again, dB; the highest sample sent, dBFS.
+    pub gain: f32,
+    pub limited: f32,
+    pub peak: f32,
 }
 
 impl TtsOut {
@@ -547,6 +634,9 @@ impl TtsOut {
             first: None,
             sent: Duration::ZERO,
             ended: false,
+            head: Duration::ZERO,
+            holds: None,
+            tail: Vec::new(),
             gaps: 0,
             dry: Duration::ZERO,
             max_lead: Duration::ZERO,
@@ -557,6 +647,20 @@ impl TtsOut {
         self.stream
     }
 
+    /// Gather `head` of speech before it plays ([`TtsOut::next_head`] of the
+    /// answer before).
+    pub fn with_head(mut self, head: Duration) -> Self {
+        self.head = head.min(MAX_HEAD);
+        self
+    }
+
+    /// What the next answer should gather: as much as this one had to in the
+    /// end, or half of it when the ARC never ran dry.
+    pub fn next_head(&self) -> Duration {
+        let head = if self.gaps > 0 { self.head } else { self.head / 2 };
+        if head < MIN_HEAD { Duration::ZERO } else { head }
+    }
+
     /// Speech audio at `rate` (after the end it is dropped: nothing may
     /// follow AUDIO_END).
     pub fn push(&mut self, pcm: &[i16], rate: u32) {
@@ -564,8 +668,14 @@ impl TtsOut {
             return;
         }
         let levelled = self.level.push(&to_rate(&mut self.resampler, pcm, rate));
-        self.pending.extend(levelled);
+        self.add(&levelled);
         self.frame_out();
+    }
+
+    fn add(&mut self, levelled: &[i16]) {
+        self.pending.extend_from_slice(levelled);
+        self.tail.extend_from_slice(&levelled[levelled.len().saturating_sub(FADE)..]);
+        self.tail.drain(..self.tail.len().saturating_sub(FADE));
     }
 
     fn frame_out(&mut self) {
@@ -595,10 +705,33 @@ impl TtsOut {
         if self.ended {
             return;
         }
-        if let Some(mut r) = self.resampler.take() {
-            self.pending.extend(self.level.push(&r.flush()));
+        self.flush();
+        self.close();
+    }
+
+    /// The voice broke off in the middle: what there is of it fades out.
+    pub fn cut(&mut self) {
+        if self.ended {
+            return;
         }
-        self.pending.extend(self.level.flush());
+        self.flush();
+        // Backwards from where it broke off, so that nothing jumps.
+        let all = self.tail.len() as i32;
+        let fade: Vec<i16> = self.tail.iter().rev().zip(1..).map(|(s, i)| (i32::from(*s) * (all - i) / all) as i16).collect();
+        self.pending.extend(fade);
+        self.close();
+    }
+
+    fn flush(&mut self) {
+        if let Some(mut r) = self.resampler.take() {
+            let last = self.level.push(&r.flush());
+            self.add(&last);
+        }
+        let last = self.level.flush();
+        self.add(&last);
+    }
+
+    fn close(&mut self) {
         self.frame_out();
         if !self.pending.is_empty() {
             let mut frame = std::mem::take(&mut self.pending);
@@ -616,14 +749,23 @@ impl TtsOut {
     pub fn due(&mut self, now: Instant) -> Vec<Sealed> {
         // Time the ARC had nothing to play is no lead: the clock waits for audio.
         if matches!(self.queue.front(), Some(Sealed::Audio { .. })) {
+            let frame = Duration::from_millis(etalk_codec::FRAME_MS as u64);
             let dry = now.checked_sub(self.sent).unwrap_or(now);
-            if let Some(t) = self.first.filter(|t| dry > *t) {
-                // The ARC had nothing to play since `t + sent`: a gap.
-                if dry - t >= Duration::from_millis(etalk_codec::FRAME_MS as u64) {
+            // How long the ARC has had nothing to play; `None` = it never had.
+            let gap = self.first.map(|t| dry.saturating_duration_since(t));
+            if gap.is_none_or(|gap| gap >= frame) {
+                if gap.is_some() && self.holds.is_none() {
                     self.gaps += 1;
+                    self.head = (self.head * 2).clamp(MIN_HEAD, MAX_HEAD);
                 }
-                self.dry += dry - t;
+                let since = *self.holds.get_or_insert(now);
+                let ready = frame * self.queue.len() as u32;
+                if ready < self.head && !self.ended && now.saturating_duration_since(since) < LONGEST_HOLD {
+                    return Vec::new();
+                }
+                self.holds = None;
             }
+            self.dry += gap.unwrap_or_default();
             self.first = Some(self.first.map_or(now, |t| t.max(dry)));
         }
         let budget = self.first.map_or(Duration::ZERO, |t| now.saturating_duration_since(t)) + TTS_LEAD;
@@ -653,6 +795,9 @@ impl TtsOut {
             gaps: self.gaps,
             dry: self.dry,
             max_lead: self.max_lead,
+            gain: to_db(self.level.gain),
+            limited: -to_db(self.level.limiter.least),
+            peak: to_db(self.level.limiter.peak / 32768.0),
         }
     }
 
@@ -829,7 +974,8 @@ mod tests {
         // At 16 kHz: the resampler holds nothing back over the pause.
         out.push(&tone(RATE, 80_000), RATE);
         assert_eq!(out.due(t0).len(), 150);
-        assert_eq!(out.due(t0 + Duration::from_secs(2)).len(), 100);
+        // The limiter keeps the last 10 ms until more sound (or the end) comes.
+        assert_eq!(out.due(t0 + Duration::from_secs(2)).len(), 99);
         assert!(out.runs_dry(t0 + Duration::from_secs(5), Duration::ZERO));
         let back = t0 + Duration::from_secs(20);
         out.push(&tone(RATE, 320_000), RATE);
@@ -859,6 +1005,78 @@ mod tests {
         assert_eq!(s.dry, Duration::from_millis(15_020));
         assert_eq!(s.audio, Duration::from_millis(6_980));
         assert_eq!(s.max_lead, TTS_LEAD);
+    }
+
+    /// #ARC-46: a voice slower than real time (a game on the same card): a few
+    /// longer pauses instead of one after every piece, and the next answer
+    /// starts with a head.
+    #[test]
+    fn a_slow_voice_is_gathered() {
+        let run = |mut out: TtsOut, slow: f32| {
+            let t0 = Instant::now();
+            let ms = |n: u64| t0 + Duration::from_millis(n);
+            // Pieces of 0.64 s, each made in 0.64 s * slow.
+            let piece = tone(RATE, RATE as usize * 64 / 100);
+            let every = (640.0 * slow) as u64;
+            for n in 0..30u64 {
+                out.push(&piece, RATE);
+                (0..every / 50).for_each(|i| drop(out.due(ms(n * every + i * 50))));
+            }
+            out.end();
+            (0..400).for_each(|i| drop(out.due(ms(30 * every + i * 50))));
+            assert!(out.done());
+            out
+        };
+        let slow = run(TtsOut::new(0x80).unwrap(), 1.25);
+        assert!((1..=4).contains(&slow.stats().gaps), "{:?}", slow.stats());
+        let head = slow.next_head();
+        assert!(head >= MIN_HEAD * 2);
+        let again = run(TtsOut::new(0x81).unwrap().with_head(head), 1.25);
+        assert!(again.stats().gaps < slow.stats().gaps, "{:?}", again.stats());
+
+        let fast = run(TtsOut::new(0x82).unwrap(), 0.3);
+        assert_eq!((fast.stats().gaps, fast.next_head()), (0, Duration::ZERO));
+        let calm = run(TtsOut::new(0x83).unwrap().with_head(MAX_HEAD), 0.3);
+        assert_eq!((calm.stats().gaps, calm.next_head()), (0, MAX_HEAD / 2));
+    }
+
+    /// The head is waited for only so long, and never after the end.
+    #[test]
+    fn a_short_answer_does_not_wait_for_the_head() {
+        let t0 = Instant::now();
+        let mut out = TtsOut::new(0x80).unwrap().with_head(MAX_HEAD);
+        out.push(&tone(RATE, RATE as usize), RATE);
+        assert!(out.due(t0).is_empty());
+        out.end();
+        assert_eq!(out.due(t0).len(), 51, "1 s and its end");
+        let mut out = TtsOut::new(0x80).unwrap().with_head(MAX_HEAD);
+        out.push(&tone(RATE, RATE as usize), RATE);
+        assert!(out.due(t0).is_empty());
+        assert!(!out.due(t0 + LONGEST_HOLD).is_empty());
+    }
+
+    #[test]
+    fn a_voice_that_breaks_off_fades_out() {
+        let end_of = |cut: bool| {
+            let mut out = TtsOut::new(0x80).unwrap();
+            // Broken off at the top of the wave.
+            out.push(&vec![8000; RATE as usize], RATE);
+            out.push(&tone(RATE, RATE as usize / 2), RATE);
+            if cut { out.cut() } else { out.end() }
+            let mut decoder = MicIn::new().unwrap();
+            let mut pcm = Vec::new();
+            for sealed in out.due(Instant::now()) {
+                if let Sealed::Audio { seq, opus, .. } = sealed {
+                    pcm.extend(decoder.push(seq, &opus));
+                }
+            }
+            pcm
+        };
+        let (plain, faded) = (end_of(false), end_of(true));
+        assert!(faded.len() > plain.len());
+        let loud = |pcm: &[i16]| pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        let body = loud(&faded[faded.len() / 2..]);
+        assert!(loud(&faded[faded.len() - 160..]) < body / 4, "it ends quietly");
     }
 
     #[test]
@@ -1037,16 +1255,12 @@ mod tests {
 
     #[test]
     fn a_quiet_voice_is_brought_up_to_the_target() {
-        // The real watch's level: about −21 dBFS over speech.
-        let quiet = bursts(32768.0 * db(-21.0) * std::f32::consts::SQRT_2, 4);
-        assert!((speech_dbfs(&quiet) - -21.0).abs() < 0.5);
+        let quiet = bursts(32768.0 * db(-27.0) * std::f32::consts::SQRT_2, 20);
+        assert!((speech_dbfs(&quiet) - -27.0).abs() < 0.5);
         let out = level(&quiet, 480);
         assert_eq!(out.len(), quiet.len(), "nothing lost or added");
-        assert!(
-            (speech_dbfs(&out) - TTS_TARGET_DBFS).abs() < 0.7,
-            "{} dBFS",
-            speech_dbfs(&out)
-        );
+        let late = speech_dbfs(&out[out.len() / 2..]);
+        assert!((late - TTS_TARGET_DBFS).abs() < 1.0, "{late} dBFS");
         assert!(peak_dbfs(&out) <= TTS_CEILING_DBFS + 0.01);
         // The pauses stay silent.
         assert!(out[RATE as usize * 400 / 1000..RATE as usize * 450 / 1000]
@@ -1056,14 +1270,11 @@ mod tests {
 
     #[test]
     fn a_hot_voice_is_brought_down_and_never_clips() {
-        let mut hot = bursts(32000.0, 3);
+        let mut hot = bursts(32000.0, 12);
         hot[5000] = i16::MAX; // a spike
         let out = level(&hot, 4000);
-        assert!(
-            (speech_dbfs(&out) - TTS_TARGET_DBFS).abs() < 0.7,
-            "{} dBFS",
-            speech_dbfs(&out)
-        );
+        let late = speech_dbfs(&out[out.len() / 2..]);
+        assert!((late - TTS_TARGET_DBFS).abs() < 1.0, "{late} dBFS");
         assert!(peak_dbfs(&out) <= TTS_CEILING_DBFS + 0.01);
     }
 
@@ -1078,6 +1289,35 @@ mod tests {
         }
         let out = level(&v, 320);
         assert!(peak_dbfs(&out) <= TTS_CEILING_DBFS + 0.01, "{} dBFS", peak_dbfs(&out));
+    }
+
+    /// #ARC-46: the gain comes down before the peak and goes back up without
+    /// a step: a step is what sounds overdriven.
+    #[test]
+    fn the_limiter_moves_smoothly() {
+        let ceiling = 32768.0 * db(TTS_CEILING_DBFS);
+        let y: Vec<f32> = (0..3000).map(|i| if (1000..1005).contains(&i) { 60_000.0 } else { 9_000.0 }).collect();
+        let mut l = Limiter::new();
+        let mut out: Vec<f32> = y.iter().filter_map(|&y| l.push(y)).collect();
+        out.extend(l.flush());
+        assert_eq!(out.len(), y.len());
+        assert!(out.iter().all(|&o| o <= ceiling));
+        let gain: Vec<f32> = out.iter().zip(&y).map(|(o, y)| o / y).collect();
+        assert!(gain.windows(2).all(|g| (g[0] - g[1]).abs() < 0.01));
+        assert!(gain[1000 - 200..1000 + 200].iter().any(|&g| g < 0.4));
+        assert!(gain[..800].iter().chain(&gain[1200..]).all(|&g| g == 1.0));
+        assert!((l.least - ceiling / 60_000.0).abs() < 0.01);
+    }
+
+    /// #ARC-46: a quiet first word does not make the rest too loud.
+    #[test]
+    fn a_quiet_first_word_is_not_the_level() {
+        let word = |dbfs: f32, secs| bursts(32768.0 * db(dbfs) * std::f32::consts::SQRT_2, secs);
+        let mut v = word(-35.0, 1);
+        v.extend(word(-21.0, 2));
+        let out = level(&v, 480);
+        let next = speech_dbfs(&out[RATE as usize..RATE as usize * 3 / 2]);
+        assert!(next < TTS_TARGET_DBFS + 4.0, "{next} dBFS");
     }
 
     #[test]
@@ -1104,7 +1344,7 @@ mod tests {
         out.end();
         out.push(&tone(16_000, 16_000), 16_000);
         let last = out.due(t0 + Duration::from_secs(20));
-        assert!(matches!(last[..], [Sealed::AudioEnd { frames: 250, .. }]), "{last:?}");
+        assert!(matches!(last[..], [Sealed::Audio { .. }, Sealed::AudioEnd { frames: 250, .. }]), "{last:?}");
     }
 
     #[test]

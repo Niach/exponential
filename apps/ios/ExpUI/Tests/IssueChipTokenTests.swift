@@ -44,9 +44,9 @@ final class IssueChipTokenTests: XCTestCase {
     // The three colours are the markdown chip's, stated as UIColors so a
     // change to either side shows up here.
     func testThePaintIsTheMarkdownChipPaint() {
-        XCTAssertEqual(MarkdownStyle.chipBackground, PlatformColor.white.withAlphaComponent(0.08))
-        XCTAssertEqual(MarkdownStyle.chipBorder, PlatformColor.white.withAlphaComponent(0.16))
-        XCTAssertEqual(MarkdownStyle.chipTokenColor, PlatformColor.white.withAlphaComponent(0.55))
+        XCTAssertEqual(MarkdownStyle.chipBackground.inDark, PlatformColor.white.withAlphaComponent(0.08))
+        XCTAssertEqual(MarkdownStyle.chipBorder.inDark, PlatformColor.white.withAlphaComponent(0.16))
+        XCTAssertEqual(MarkdownStyle.chipTokenColor.inDark, PlatformColor.white.withAlphaComponent(0.55))
     }
 
     // MARK: - Geometry the view owns

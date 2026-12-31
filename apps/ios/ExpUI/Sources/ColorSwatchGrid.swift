@@ -29,7 +29,7 @@ public struct ColorSwatchPicker: View {
             isPresented = true
         } label: {
             Circle()
-                .fill(Color(hex: selection) ?? .gray)
+                .fill(Color(storedHex: selection) ?? .gray)
                 .frame(width: 18, height: 18)
                 .frame(width: 36, height: 36)
                 .background(GlassTokens.fillCard)
@@ -55,7 +55,6 @@ public struct ColorSwatchPicker: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
             }
-            .preferredColorScheme(.dark)
         }
     }
 }
@@ -81,7 +80,7 @@ public struct ColorSwatchGrid: View {
                     selection = color
                 } label: {
                     Circle()
-                        .fill(Color(hex: color) ?? .gray)
+                        .fill(Color(storedHex: color) ?? .gray)
                         .frame(width: 20, height: 20)
                         .frame(width: 28, height: 28)
                         .overlay(

@@ -73,7 +73,7 @@ struct DeviceSaturatedSpecimens: View {
             HStack(spacing: 6) {
                 DeviceOnlineStatus()
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 DeviceTag("Shared")
                 if let badge = DevicesList.saturatedBadge(online: true, doctorKeys: doctorKeys) {
                     CatalogBadge(text: badge.text, icon: badge.icon, variant: badge.variant)

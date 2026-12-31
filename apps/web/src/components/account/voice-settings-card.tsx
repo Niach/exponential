@@ -73,7 +73,7 @@ import { useSession } from "@/hooks/use-session"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { agentCollection, deviceCollection, teamCollection } from "@/lib/collections"
 import { asDesktop } from "@exp/domain-contract/desktop-app"
-import { deviceRowIsOnline, listedDevices } from "@/lib/steer-devices"
+import { deviceIsReachable, listedDevices } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 
 export type VoiceSettings = Awaited<ReturnType<typeof trpc.voice.get.query>>
@@ -531,7 +531,7 @@ export function useVoiceDeviceRows(): VoiceDeviceRow[] {
           caps: device.caps,
           icon: device.icon,
           desktopAudio: device.doctor?.desktopAudio ?? null,
-          online: deviceRowIsOnline(device.lastSeenAt, now),
+          online: deviceIsReachable(device, now),
           wakeDetail:
             device.doctor?.items.find((item) => item.key === `wake` && item.group === `voice`)?.detail ?? null,
         })),

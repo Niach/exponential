@@ -8,7 +8,7 @@
 
 use std::sync::RwLock;
 
-use eui_core::theme::{Mode, ResolvedTheme};
+use eui_core::theme::ResolvedTheme;
 use eui_gpui::controls::{count_badge, BadgeTone};
 use gpui::{div, prelude::*, px, AnyElement, App, Div, Hsla, SharedString};
 
@@ -23,15 +23,15 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The IDE's palette (`theme::exponential_dark`).
+    /// The IDE's palette in the app's mode (`theme::exponential`).
     pub fn ide() -> Self {
-        let p = theme::exponential_dark();
+        let p = theme::exponential(theme::mode());
         Self { success: p.success, muted: p.muted, muted_foreground: p.muted_foreground }
     }
 
-    /// The dark colours of an eUI theme; a role it lacks keeps the IDE's.
+    /// The colours (in the app's mode) of an eUI theme; a role it lacks keeps the IDE's.
     pub fn of(theme: &ResolvedTheme) -> Self {
-        let colors = &theme.modes.get(Mode::Dark).color;
+        let colors = &theme.modes.get(theme::mode()).color;
         let ide = Self::ide();
         let pick = |role: &str, or: Hsla| colors.get(role).and_then(|c| eui_gpui::paint::color::parse_hex(c)).unwrap_or(or);
         Self { success: pick("success", ide.success), muted: pick("muted", ide.muted), muted_foreground: pick("mutedForeground", ide.muted_foreground) }
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn the_tones_are_the_ides() {
-        let palette = theme::exponential_dark();
+        let palette = theme::exponential(theme::mode());
         assert_eq!(Palette::ide().success, palette.success);
         assert_eq!(dot_color("red"), None);
     }

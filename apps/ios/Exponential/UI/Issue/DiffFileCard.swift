@@ -111,7 +111,7 @@ struct DiffFileCard: View {
             if let previous = file.previousPath, !previous.isEmpty, state == .ready {
                 Text("\u{2190} \(previous)")
                     .font(Font.expMono(compact ? .caption2 : .caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -158,7 +158,7 @@ struct DiffFileCard: View {
         Button(action: onMarkUnread) {
             Text(DomainContract.diffUiViewed)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .padding(.vertical, 10)
                 .contentShape(Rectangle())
         }
@@ -171,7 +171,7 @@ struct DiffFileCard: View {
 
     private func chevron(opacity: Double) -> some View {
         AppIcon(AppIcons.uiChevronDown, size: 11)
-            .foregroundStyle(.white.opacity(opacity))
+            .foregroundStyle(.ink(opacity))
             .rotationEffect(.degrees(expanded ? 180 : 0))
             .animation(motion.standard, value: expanded)
     }
@@ -202,7 +202,7 @@ struct DiffViewedFooter: View {
                 Text(position)
                     .font(.expCaption)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Spacer(minLength: 8)
                 GlassPill(
                     label,
@@ -240,7 +240,7 @@ struct DiffStatusLetter: View {
         switch status {
         case .added: DesignTokens.Diff.addFg
         case .removed: DesignTokens.Diff.delFg
-        case .modified, .renamed, .copied: .white.opacity(TextOpacity.secondary)
+        case .modified, .renamed, .copied: .ink(TextOpacity.secondary)
         }
     }
 }
@@ -293,13 +293,13 @@ struct DiffPathLabel: View {
                     .foregroundStyle(
                         failed
                             ? DesignTokens.Semantic.red.opacity(TextOpacity.secondary)
-                            : Color.white.opacity(TextOpacity.tertiary)
+                            : Color.ink(TextOpacity.tertiary)
                     )
                     .lineLimit(1)
                     .fixedSize()
             }
             Text(base)
-                .foregroundStyle(failed ? DesignTokens.Semantic.red : Color.white)
+                .foregroundStyle(failed ? DesignTokens.Semantic.red : Color.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

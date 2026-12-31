@@ -48,10 +48,11 @@ struct CiSurface: View {
     var focus: String? = nil
     /// #EXP-2329: the theme, mode and settings the surface paints with (a
     /// design system's stamped theme, `DesignSystemSurface`); nil = the
-    /// built-in `exponential` theme in dark, the default settings. Read once
-    /// when the model is built: a host changing them re-keys the view.
+    /// built-in `exponential` theme in the app's look, the default settings.
+    /// Read once when the model is built: a host changing them re-keys the
+    /// view; without a `mode` the surface follows the look.
     var theme: ThemeHandle? = nil
-    var mode: Mode = .dark
+    var mode: Mode? = nil
     var settings: SurfaceSettings? = nil
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
@@ -67,7 +68,7 @@ struct CiSurface: View {
         let _ = { box.onAction = onAction }()
         Group {
             if let model {
-                ExponentialSurface(model: model)
+                if mode == nil { AppSurface(model: model) } else { ExponentialSurface(model: model) }
             } else {
                 Color.clear.frame(height: 1)
             }
@@ -116,7 +117,7 @@ struct CiSurface: View {
         }
         guard let next = try? SurfaceModel(
             id: surfaceId,
-            options: SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode, settings: settings),
+            options: SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode ?? .app, settings: settings),
             host: host
         ) else { return }
         _ = try? next.setNested(json: tree.compactString)

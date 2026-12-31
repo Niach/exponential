@@ -110,7 +110,7 @@ import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.onboarding.CreateBoardSheet
 import com.exponential.app.ui.onboarding.GithubRepoPickerSheet
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LabelPalette
 import com.exponential.app.ui.theme.TextEmphasis
@@ -613,7 +613,7 @@ private fun PutAwayRow(
             Icon(
                 checkNotNull(ExpIcons.byName(name)),
                 contentDescription = null,
-                tint = parseColor(color ?: DesignTokens.Swatch.BoardFallback),
+                tint = inkColor(color ?: DesignTokens.Swatch.BoardFallback),
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -1011,6 +1011,7 @@ private fun RepositoriesSection(
             },
             onDisconnect = { onConfirm(SettingsConfirm.DisconnectGithub) },
         )
+        StepUpHost(viewModel.stepUp)
 
         // EXP-721: one self-bordered glass row per repository. EXP-1275: the
         // first load = skeleton rows in the repository row's geometry.
@@ -1626,7 +1627,7 @@ private fun LabelRow(
             .clickable { editing = true }
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
-        Box(Modifier.size(16.dp).background(parseColor(label.color), CircleShape))
+        Box(Modifier.size(16.dp).background(inkColor(label.color), CircleShape))
         Text(
             label.name,
             style = MaterialTheme.typography.bodyMedium,

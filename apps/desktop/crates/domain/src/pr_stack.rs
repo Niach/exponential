@@ -398,6 +398,8 @@ pub struct StackMergeConfirm {
     pub title: String,
     /// What lands, bottom first; a PR closing several issues = `EXP-874 +2`.
     pub landing: Vec<String>,
+    /// The pull requests of `landing`, in its order.
+    pub landing_ids: Vec<String>,
     /// What stays open above it (GitHub retargets it).
     pub stays_open: Vec<String>,
     pub body: String,
@@ -443,6 +445,7 @@ pub fn stack_merge_confirm(
             StackConfirmMode::Through => MERGE_THROUGH_LABEL.to_string(),
         },
         landing,
+        landing_ids: chain[..=through].iter().map(|row| row.id.clone()).collect(),
         stays_open,
         body: format!("{lands}{open}"),
         pull_request_id: chain[through].id.clone(),
@@ -808,23 +811,25 @@ pub(crate) mod tests {
                 "through" => StackConfirmMode::Through,
                 other => panic!("{}: unknown mode {other}", case.name),
             };
-            let expected = case.confirm.map(|confirm| {
-                assert!(confirm.input.merge_stack, "{}", case.name);
+            let subject = set.issue_pull_request(&case.issue);
+            let confirm = subject.and_then(|pr| stack_merge_confirm(pr, &set, mode));
+            let expected = case.confirm.map(|expected| {
+                assert!(expected.input.merge_stack, "{}", case.name);
+                let through = world.pr_of(&expected.input.issue_id).unwrap().id.clone();
+                // One id per landing line, the merged one last.
+                let landing_ids = confirm.as_ref().map(|confirm| confirm.landing_ids.clone()).unwrap_or_default();
+                assert_eq!(landing_ids.len(), expected.landing.len(), "{}", case.name);
+                assert_eq!(landing_ids.last(), Some(&through), "{}", case.name);
                 StackMergeConfirm {
-                    title: confirm.title,
-                    landing: confirm.landing,
-                    stays_open: confirm.stays_open,
-                    body: confirm.body,
-                    pull_request_id: world.pr_of(&confirm.input.issue_id).unwrap().id.clone(),
+                    title: expected.title,
+                    landing: expected.landing,
+                    landing_ids,
+                    stays_open: expected.stays_open,
+                    body: expected.body,
+                    pull_request_id: through,
                 }
             });
-            let subject = set.issue_pull_request(&case.issue);
-            assert_eq!(
-                subject.and_then(|pr| stack_merge_confirm(pr, &set, mode)),
-                expected,
-                "{}",
-                case.name
-            );
+            assert_eq!(confirm, expected, "{}", case.name);
         }
     }
 }

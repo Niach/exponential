@@ -80,21 +80,21 @@ public struct RepositoryPickerRowBody: View {
         HStack(spacing: 8) {
             Text(row.fullName)
                 .font(.expMono(.subheadline))
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if row.isPrivate {
                 AppIcon(AppIcons.uiPrivate, size: 11)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityLabel("Private")
             }
             Spacer(minLength: 8)
             if busy {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             } else if let tag = row.tag {
                 Text(tag)
                     .font(.expCaption)
-                    .foregroundStyle(row.emphasis ? DesignTokens.Semantic.green : .white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(row.emphasis ? DesignTokens.Semantic.green : .ink(TextOpacity.tertiary))
                     .lineLimit(1)
             }
         }
@@ -219,7 +219,7 @@ public struct RepositoryPickerList: View {
                     } label: {
                         HStack(spacing: 10) {
                             AppIcon(AppIcons.uiGithub, size: AppIcon.Size.medium)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .frame(width: GlassPickerTokens.markWidth)
                             RepositoryPickerRowBody(row: row, busy: busyId == row.id)
                         }
@@ -317,7 +317,7 @@ public struct BranchPicker<Trigger: View>: View {
                     if let errorText, !errorText.isEmpty {
                         Text(errorText)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                     if let onRetry {
                         GlassPill("Retry", icon: AppIcons.uiRefresh, mode: .action(onRetry))
@@ -360,13 +360,13 @@ public struct BranchPicker<Trigger: View>: View {
                     HStack(spacing: 8) {
                         Text(item.label)
                             .font(.expMono(.subheadline))
-                            .foregroundStyle(.white.opacity(TextOpacity.primary))
+                            .foregroundStyle(.ink(TextOpacity.primary))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if let tag = item.description {
                             Text(tag)
                                 .font(.expCaption)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                         }
                     }
                 )

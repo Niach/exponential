@@ -56,6 +56,7 @@ import com.exponential.app.ui.markdown.media.PlayGlyph
 import com.exponential.app.ui.markdown.media.VideoBlockView
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 
 /** The square side every attachment thumbnail uses, on every composer. */
@@ -381,13 +382,13 @@ internal fun FileTile(
             ExpIcons.uiFile,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
-            tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+            tint = Ink.copy(alpha = TextEmphasis.Secondary),
         )
         Spacer(Modifier.size(4.dp))
         Text(
             filename,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = TextEmphasis.Secondary),
+            color = Ink.copy(alpha = TextEmphasis.Secondary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -395,7 +396,7 @@ internal fun FileTile(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                color = Ink.copy(alpha = TextEmphasis.Tertiary),
                 maxLines = 1,
             )
         }

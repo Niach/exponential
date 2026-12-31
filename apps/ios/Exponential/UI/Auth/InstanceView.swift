@@ -60,7 +60,7 @@ struct InstanceView: View {
                             } label: {
                                 Text("Cancel")
                                     .font(.expBody)
-                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .foregroundStyle(.ink(TextOpacity.secondary))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
                                     // Full-width hit target — .plain hit-tests only opaque pixels.
@@ -169,7 +169,7 @@ struct InstanceView: View {
             } label: {
                 Text("Use a self-hosted instance")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                     // Full-width hit target — .plain hit-tests only opaque pixels.
@@ -187,7 +187,7 @@ struct InstanceView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Server URL")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
 
             GlassTextField(
                 "https://exp.example.com",

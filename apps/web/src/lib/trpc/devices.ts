@@ -118,7 +118,8 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayDisconnect, relayPostNudge } from "@/lib/steer"
-import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
+import { admitDeviceInTx, alsoSignedOut, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx, noteSignedInAgain, signedOutText } from "@/lib/auth/device-sign-ins"
+import { wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
 import { appStandsUnder, assertMergeSigned, followLookInTx, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
@@ -1252,6 +1253,7 @@ export const devicesRouter = router({
       // older one ends here.
       const signInId = ctx.session.session?.id
       const admission = await ctx.db.transaction(async (tx) => {
+        await lockRemovals(tx, userId)
         await lockDeviceShares(tx, input.deviceId)
         return admitDeviceInTx(tx, { userId, deviceId: input.deviceId }, signInId, input.launch ?? false)
       })
@@ -1348,7 +1350,9 @@ export const devicesRouter = router({
           caps: devices.caps,
           sharedTeamIds: devices.sharedTeamIds,
           sandboxDecidedAt: devices.sandboxDecidedAt,
+          signedOut: devices.signedOut,
         })
+      if (row?.signedOut) await noteSignedInAgain(ctx.db, { userId, deviceId: input.deviceId }, ctx.session.session?.id)
       // #EXP-2363: the guest's row IS the cloud device's machine.
       if (cloudDeviceId && row) {
         await linkCloudDevice(ctx.db, cloudDeviceId, row.id)
@@ -1536,13 +1540,16 @@ export const devicesRouter = router({
           updateRequestedAt: devices.updateRequestedAt,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
+          signedOut: devices.signedOut,
         })
       const row = updated[0]
+      if (row?.signedOut) await noteSignedInAgain(ctx.db, { userId: ctx.session.user.id, deviceId: input.deviceId }, ctx.session.session?.id)
       if (row) await notifySettled(ctx.session.user.id, settled)
       if (!row) {
         // EXP-1417: removed by its owner: the device stops re-registering
         // until its next launch (only a launch register brings it back).
         const admission = await ctx.db.transaction(async (tx) => {
+          await lockRemovals(tx, ctx.session.user.id)
           await lockDeviceShares(tx, input.deviceId)
           return admitDeviceInTx(tx, { userId: ctx.session.user.id, deviceId: input.deviceId }, ctx.session.session?.id, null)
         })
@@ -2946,6 +2953,24 @@ export const devicesRouter = router({
       return result
     }),
 
+  /** What the Remove confirm adds (prompts.json `remove-device`): the other
+   *  listed devices this Remove signs out, in words; null = none. */
+  removeSignsOut: authedProcedure
+    .input(z.object({ deviceId: deviceIdInput }))
+    .query(async ({ ctx, input }): Promise<{ devices: string | null }> => {
+      const userId = ctx.session.user.id
+      assertOutsideSpace()
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot remove a device`)
+      const [row] = await ctx.db
+        .select({ label: devices.label, spaceHostId: devices.spaceHostId, lastSeenAt: devices.lastSeenAt })
+        .from(devices)
+        .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId)))
+        .limit(1)
+      if (!row || row.spaceHostId) return { devices: null }
+      const labels = await alsoSignedOut(ctx.db, { userId, deviceId: input.deviceId, lastSeenAt: row.lastSeenAt }, ctx.session.session?.id ?? null)
+      return { devices: signedOutText(row.label, labels) }
+    }),
+
   // Drops the registry row; worktrees + queued commands go with it (FK
   // cascade). FEED-155: Remove is an UNSHARE first: the runs the row
   // hosted for teammates end (read under the machine's lock, before the
@@ -3094,7 +3119,7 @@ export const devicesRouter = router({
     }
     const { token, expiresAt } = await ctx.db.transaction(async (tx) => {
       if (!(await holdSignInInTx(tx, userId, ctx.session.session.id))) throw new TRPCError({ code: `UNAUTHORIZED` })
-      return createInstallToken(tx, userId)
+      return createInstallToken(tx, userId, await wayOfSignIn(tx, ctx.session.session.id))
     })
     logSignInEvent({ kind: `install-token-created`, userId, bySessionId: ctx.session.session?.id ?? null })
     return { token, expiresAt: expiresAt.toISOString() }

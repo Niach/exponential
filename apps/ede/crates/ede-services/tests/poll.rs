@@ -68,9 +68,13 @@ fn start(services: Vec<Box<dyn Service>>) -> (tempfile::TempDir, std::path::Path
     let path = dir.path().join("services.sock");
     let registry = Arc::new(Registry::new(services));
     let p = path.clone();
-    thread::spawn(move || serve(&p, registry));
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !path.exists() && Instant::now() < deadline {
+    let server = thread::spawn(move || serve(&p, registry));
+    // The file is there from bind on, a moment before the server listens:
+    // only a connection says it is up (#AOS-69).
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Err(e) = std::os::unix::net::UnixStream::connect(&path) {
+        assert!(!server.is_finished(), "the server ended before it listened: {:?}", server.join());
+        assert!(Instant::now() < deadline, "the server never listened on {}: {e}", path.display());
         thread::sleep(Duration::from_millis(20));
     }
     (dir, path)

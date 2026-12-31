@@ -84,11 +84,11 @@ struct RelationPickerSheet: View {
                 } label: {
                     HStack(spacing: 10) {
                         AppIcon(entry.iconName, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: GlassPickerTokens.markWidth)
                         Text(entry.title)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, GlassPickerTokens.rowHPadding)

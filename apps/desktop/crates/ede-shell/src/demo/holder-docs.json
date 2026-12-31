@@ -2263,6 +2263,135 @@
     "toast": null,
     "dialog": null
   },
+  "settings:local-ai": {
+    "surfaceId": "settings-local-ai",
+    "root": {
+      "id": "local_ai_section",
+      "component": "Section",
+      "props": {
+        "title": "Local AI",
+        "icon": "settings-models"
+      },
+      "children": [
+        {
+          "id": "device-model-qwen3.5-4b",
+          "component": "Row",
+          "props": {
+            "title": "Qwen3.5 4B",
+            "subtitle": "Q4_K_M · 2.7 GB · RAM 4 GB",
+            "icon": "layout-grid"
+          },
+          "slots": {
+            "trailing": {
+              "id": "device-model-qwen3.5-4b.trailing",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "gap": "sm",
+                "align": "center"
+              },
+              "children": [
+                {
+                  "id": "device-model-qwen3.5-4b.badge",
+                  "component": "Badge",
+                  "props": {
+                    "text": "Installed",
+                    "variant": "secondary"
+                  }
+                },
+                {
+                  "id": "device-model-menu-qwen3.5-4b",
+                  "component": "Menu",
+                  "props": {
+                    "label": "Models",
+                    "align": "end",
+                    "items": [
+                      {
+                        "label": "Remove",
+                        "value": "remove",
+                        "icon": "trash-2",
+                        "destructive": true
+                      }
+                    ]
+                  },
+                  "on": {
+                    "select": {
+                      "event": {
+                        "name": "device-model-menu",
+                        "context": {
+                          "id": "qwen3.5-4b"
+                        }
+                      }
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "device-model-menu-qwen3.5-4b.button",
+                      "component": "Button",
+                      "props": {
+                        "icon": "ellipsis",
+                        "variant": "ghost",
+                        "size": "icon-xs",
+                        "label": "Qwen3.5 4B"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "device-model-qwen3.5-2b",
+          "component": "Row",
+          "props": {
+            "title": "Qwen3.5 2B",
+            "subtitle": "Q4_K_M · 1.3 GB · RAM 2 GB",
+            "icon": "layout-grid"
+          },
+          "slots": {
+            "trailing": {
+              "id": "device-model-qwen3.5-2b.trailing",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "gap": "sm",
+                "align": "center"
+              },
+              "children": [
+                {
+                  "id": "device-model-button-qwen3.5-2b",
+                  "component": "Button",
+                  "props": {
+                    "label": "Download",
+                    "icon": "download",
+                    "variant": "outline",
+                    "size": "sm"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "device-model-action",
+                        "context": {
+                          "action": "download",
+                          "id": "qwen3.5-2b",
+                          "from": null
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "data": {},
+    "go": null,
+    "toast": null,
+    "dialog": null
+  },
   "settings:account": {
     "surfaceId": "settings-account",
     "root": {

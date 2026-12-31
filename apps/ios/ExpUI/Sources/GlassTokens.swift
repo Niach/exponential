@@ -6,7 +6,7 @@ import UIKit
 /// Every glass fill, stroke and radius on iOS resolves through here, and every
 /// member below is a plain read of `DesignTokens` — generated from
 /// `packages/design-tokens/tokens.json`, the same file Android, web and the
-/// desktop generate from. A literal `Color.white.opacity(…)` or a bare `12`
+/// desktop generate from. A literal `Color.ink(…)` or a bare `12`
 /// corner in ExpUI is a drift bug: it is how iOS ended up with a hand-typed
 /// `Zinc` palette and nine slightly different whites. (The app target still
 /// carries a handful of literals, migrating surface by surface; the only one
@@ -23,6 +23,9 @@ public enum GlassTokens {
     public static let fillSection: Color = DesignTokens.Glass.fillSection
     /// A list row, and the borderless group container (`.glassSection()`).
     public static let fillRow: Color = DesignTokens.Glass.fillRow
+    /// A group's or a gapped row's ground: the row wash in dark, a white card
+    /// with its hairline (`strokeGroup`) in light.
+    public static let fillGroup: Color = Color(dark: DesignTokens.Glass.fillRow, light: DesignTokens.Glass.fillCard)
     /// A bordered panel, a pill, a circle button, a chip.
     public static let fillCard: Color = DesignTokens.Glass.fillCard
     /// The cutout main panel's wash over the page gradient (EXP-723; web +
@@ -38,6 +41,8 @@ public enum GlassTokens {
 
     /// Row hairline — also every divider (`GlassDivider`).
     public static let strokeRow: Color = DesignTokens.Glass.strokeRow
+    /// The borderless group's edge: none in dark, the row hairline in light.
+    public static let strokeGroup: Color = Color(dark: .clear, light: DesignTokens.Glass.strokeRow)
     public static let strokeSection: Color = DesignTokens.Glass.strokeSection
     /// The bordered-panel / pill hairline.
     public static let strokeCard: Color = DesignTokens.Glass.strokeCard
@@ -57,7 +62,7 @@ public enum GlassTokens {
     /// in, without becoming a semantic tone: a normal window is not a warning.
     /// Deliberately NOT one of the fill rungs above, which are surface tints
     /// and far too dim to read as a filled bar.
-    public static let usageFill: Color = Color.white.opacity(0.30)
+    public static let usageFill: Color = Color.ink(0.30)
 
     // MARK: - Radii
 
@@ -89,31 +94,40 @@ public enum GlassTokens {
     /// and `GlassMenuSurface`'s two-layer background composite to.
     public static let opaqueCardFill: Color = composite(fillCard, over: DesignTokens.Palette.card)
 
-    /// Source-over composite of two opaque-background token colors.
+    /// The page under borderless `opaqueCardFill` rows (the share extension's
+    /// lists): in light both are white, so the page takes the grey one.
+    public static let listGround = Color(dark: DesignTokens.Palette.background, light: DesignTokens.Palette.secondary)
+
+    /// Source-over composite of two opaque-background token colors, per look.
     static func composite(_ top: Color, over base: Color) -> Color {
-        let t = channels(of: top)
-        let b = channels(of: base)
-        return Color(
-            red: b.red * (1 - t.alpha) + t.red * t.alpha,
-            green: b.green * (1 - t.alpha) + t.green * t.alpha,
-            blue: b.blue * (1 - t.alpha) + t.blue * t.alpha,
-            opacity: b.alpha
-        )
+        func over(_ style: UIUserInterfaceStyle) -> Color {
+            let t = channels(of: top, style)
+            let b = channels(of: base, style)
+            return Color(
+                red: b.red * (1 - t.alpha) + t.red * t.alpha,
+                green: b.green * (1 - t.alpha) + t.green * t.alpha,
+                blue: b.blue * (1 - t.alpha) + t.blue * t.alpha,
+                opacity: b.alpha
+            )
+        }
+        return Color(dark: over(.dark), light: over(.light))
     }
 
     private static func channels(
-        of color: Color
+        of color: Color, _ style: UIUserInterfaceStyle
     ) -> (red: Double, green: Double, blue: Double, alpha: Double) {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         return (Double(red), Double(green), Double(blue), Double(alpha))
     }
 }
 
-/// The text emphasis ladder — tokens.json `type.emphasis` (SLOP-18).
+/// The text emphasis ladder — tokens.json `type.emphasis` (SLOP-18). Painted
+/// through `.ink(…)`, which lifts the two dim rungs in light.
 public enum TextOpacity {
     public static let primary: Double = DesignTokens.Typography.Emphasis.primary
     public static let secondary: Double = DesignTokens.Typography.Emphasis.secondary

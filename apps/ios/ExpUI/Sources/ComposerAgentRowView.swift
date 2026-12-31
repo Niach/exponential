@@ -71,7 +71,7 @@ public struct ComposerAgentRowView: View {
         VStack(alignment: .leading, spacing: CGFloat(ComposerAgentRow.labelToRow)) {
             Text(label)
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .padding(.horizontal, 4)
                 .accessibilityIdentifier(ComposerAgentRow.TestIds.label)
@@ -102,7 +102,7 @@ public struct ComposerAgentRowView: View {
                 glyph: item.glyph,
                 size: CGFloat(ComposerAgentRow.size),
                 ringGap: CGFloat(ComposerAgentRow.ringGap),
-                ringColor: isSelected ? .white : GlassTokens.strokeCard,
+                ringColor: isSelected ? .ink : GlassTokens.strokeCard,
                 ringWidth: isSelected ? CGFloat(ComposerAgentRow.ringWidth) : GlassTokens.hairline,
                 ringSlot: CGFloat(ComposerAgentRow.ringWidth),
                 glyphSize: Self.glyphSize

@@ -28,11 +28,21 @@ final class ChangesViewModel {
         return nil
     }
 
+    /// The commit the loaded files are of (nil = unknown).
+    private(set) var loadedHead: String?
+
+    /// Why the last load failed.
+    var failure: String? {
+        if case let .failed(message) = load { return message }
+        return nil
+    }
+
     private let accountId: String
     private let db: DatabaseManager
     private let pullRequestsApi: PullRequestsApi
 
     private var observationTask: Task<Void, Never>?
+    private var changedTask: Task<Void, Never>?
     /// The head + state the files were last loaded for; a change re-fetches.
     private var loadedKey: String?
     /// The latest read; an older answer is dropped.
@@ -54,6 +64,16 @@ final class ChangesViewModel {
 
     func startObserving() {
         stopObserving() // restartable: the host re-arms on every appear
+        // Covered meanwhile: an approval was refused, or another view of this
+        // PR showed another commit.
+        if outOfDate { reload() }
+        changedTask = Task { [weak self, pullRequestId] in
+            for await note in NotificationCenter.default.notifications(named: ApprovalHead.changed)
+                .map({ $0.object as? String }) where note == pullRequestId {
+                guard let self else { return }
+                if self.outOfDate { self.reload() }
+            }
+        }
         guard let pool = try? db.pool(forAccountId: accountId) else { return }
         let id = pullRequestId
         let observation = ValueObservation.tracking { db in
@@ -77,16 +97,42 @@ final class ChangesViewModel {
     func stopObserving() {
         observationTask?.cancel()
         observationTask = nil
+        changedTask?.cancel()
+        changedTask = nil
+    }
+
+    /// The loaded files are not what the app showed last of this PR, or an
+    /// approval of them was refused.
+    private var outOfDate: Bool {
+        guard loadedFiles != nil else { return false }
+        let state = ApprovalHead.state(pullRequestId)
+        guard !state.refused else { return true }
+        return loadedHead != nil && state.changes != nil && state.changes != loadedHead
+    }
+
+    /// The files are on screen: an approval may name their commit.
+    func noteShown() {
+        guard loadedFiles != nil else { return }
+        ApprovalHead.shown(loadedHead, pullRequestId: pullRequestId)
+    }
+
+    func reload() {
+        // A refused commit's files don't stay on show until the answer.
+        if failure != nil || ApprovalHead.state(pullRequestId).refused { load = .loading }
+        Task { await refresh() }
     }
 
     /// Reads the files; the ones on show stay until the answer.
     func refresh() async {
+        if failure != nil { load = .loading }
         readSeq += 1
         let read = readSeq
         let known = marks.settledMarks
         do {
             let answer = try await pullRequestsApi.files(accountId: accountId, pullRequestId: pullRequestId)
             guard read == readSeq else { return }
+            ApprovalHead.loaded(answer.headSha, files: answer.files.count, pullRequestId: pullRequestId)
+            loadedHead = answer.headSha
             marks.load(
                 answer.files.map { DiffViewed.File(key: $0.viewKey, viewed: $0.viewed ?? false) },
                 complete: answer.complete ?? false,

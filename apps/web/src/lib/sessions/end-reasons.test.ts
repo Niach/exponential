@@ -84,6 +84,7 @@ describe(`kill reasons`, () => {
       hostDeleted: `host-account-deleted`,
       groupChatMove: `group-chat-move`,
       assistantDetached: `assistant-detached`,
+      hostSignedOut: `host-signed-out`,
       agentRepository: `agent-repository`,
       memberLeft: `member-left`,
     })

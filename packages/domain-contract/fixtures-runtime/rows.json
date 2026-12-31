@@ -1155,6 +1155,10 @@
           "type": "timestamp with time zone",
           "nullable": true
         },
+        "signed_out": {
+          "type": "boolean",
+          "nullable": false
+        },
         "runner": {
           "type": "jsonb",
           "nullable": true
@@ -1818,6 +1822,10 @@
         },
         "issue_brief": {
           "type": "text",
+          "nullable": true
+        },
+        "forwarded_issue_count": {
+          "type": "integer",
           "nullable": true
         },
         "via": {

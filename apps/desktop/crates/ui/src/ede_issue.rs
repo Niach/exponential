@@ -80,7 +80,8 @@ impl Field {
 /// A pull request's files as fetched.
 enum Files {
     Loading,
-    Ready(Vec<domain::diff::DiffFile>),
+    /// With the commit they are of.
+    Ready(Vec<domain::diff::DiffFile>, Option<String>),
     Failed(String),
 }
 
@@ -106,12 +107,36 @@ struct IssuePage {
     go: crate::ede_docs::Go,
     changed: crate::ede_docs::Changed,
     _watch: Option<Entity<crate::ede_board::Watch>>,
+    _heads: gpui::Subscription,
 }
 
 pub(crate) fn open(key: &str, go: crate::ede_docs::Go, changed: crate::ede_docs::Changed, cx: &mut App) -> Option<Box<dyn crate::ede_docs::DocPage>> {
     let identifier = key.strip_prefix(PREFIX).filter(|id| !id.is_empty())?.to_string();
     let watch = crate::ede_board::watch(changed.clone(), cx);
-    Some(Box::new(IssuePage { identifier, state: Rc::default(), go, changed, _watch: watch }))
+    let state: Rc<RefCell<State>> = Rc::default();
+    // An approval was refused on a newer commit, or another view showed
+    // another one: the shown files load again.
+    let heads = crate::seen_head::heads(cx);
+    let subscription = {
+        let (state, changed) = (state.clone(), changed.clone());
+        cx.subscribe(&heads, move |_, event: &crate::seen_head::Changed, cx| {
+            let id = &event.pull_request_id;
+            let old = match state.borrow().files.get(id) {
+                Some(Files::Ready(_, head_sha)) => crate::seen_head::is_old(event.change, id, head_sha.as_deref(), false, cx),
+                Some(Files::Failed(_)) => crate::seen_head::is_old(event.change, id, None, true, cx),
+                Some(Files::Loading) => crate::seen_head::is_old(event.change, id, None, false, cx),
+                None => false,
+            };
+            if !old {
+                return;
+            }
+            state.borrow_mut().files.remove(id);
+            if state.borrow().open_prs.contains(id) {
+                load_files(id.clone(), false, state.clone(), changed.clone(), cx);
+            }
+        })
+    };
+    Some(Box::new(IssuePage { identifier, state, go, changed, _watch: watch, _heads: subscription }))
 }
 
 /// The issue of `identifier` (case as typed in a link; the row id too).
@@ -586,34 +611,51 @@ impl IssuePage {
                 state.open_prs.insert(id.clone());
             }
             let open = state.open_prs.contains(&id);
-            let fetch = open && !matches!(state.files.get(&id), Some(Files::Ready(_) | Files::Loading));
-            if fetch {
-                state.files.insert(id.clone(), Files::Loading);
-            }
-            fetch
+            open && !matches!(state.files.get(&id), Some(Files::Ready(..) | Files::Loading))
         };
-        if !fetch {
+        if fetch {
+            load_files(id, true, self.state.clone(), self.changed.clone(), cx);
             return;
         }
-        let Some(trpc) = crate::queries::trpc_client(cx) else {
-            self.state.borrow_mut().files.insert(id, Files::Failed("Signed out".into()));
-            return;
+        // Unfolded again: its files are on screen.
+        let head_sha = match self.state.borrow().files.get(&id) {
+            Some(Files::Ready(_, head_sha)) if self.state.borrow().open_prs.contains(&id) => head_sha.clone(),
+            _ => return,
         };
-        let (state, changed) = (self.state.clone(), self.changed.clone());
-        cx.spawn(async move |cx| {
-            let pr = id.clone();
-            let read = cx.background_executor().spawn(async move { api::sessions::pr_files(&trpc, &pr).map_err(|err| err.to_string()) }).await;
-            let _ = cx.update(|cx| {
-                let files = match read {
-                    Ok(files) => Files::Ready(crate::pr_diff::diff_files(&files)),
-                    Err(err) => Files::Failed(err),
-                };
-                state.borrow_mut().files.insert(id, files);
-                changed(cx);
-            });
-        })
-        .detach();
+        crate::seen_head::shown(&id, head_sha.as_deref(), cx);
     }
+}
+
+/// The files of the pull request `id`, and the commit they are of (what an
+/// approval names, [`crate::seen_head`]). `asked` = a person just unfolded the
+/// row, so the files count as looked at; the page outlives its window, so a
+/// load by itself never does.
+fn load_files(id: String, asked: bool, state: Rc<RefCell<State>>, changed: crate::ede_docs::Changed, cx: &mut App) {
+    state.borrow_mut().files.insert(id.clone(), Files::Loading);
+    let Some(trpc) = crate::queries::trpc_client(cx) else {
+        state.borrow_mut().files.insert(id, Files::Failed("Signed out".into()));
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let pr = id.clone();
+        let read = cx.background_executor().spawn(async move { api::sessions::pr_files(&trpc, &pr).map_err(|err| err.to_string()) }).await;
+        let _ = cx.update(|cx| {
+            let files = match read {
+                Ok(answer) => {
+                    let head_sha = answer.head_sha.as_deref();
+                    crate::seen_head::loaded(&id, head_sha, answer.files.len(), cx);
+                    if asked && state.borrow().open_prs.contains(&id) {
+                        crate::seen_head::shown(&id, head_sha, cx);
+                    }
+                    Files::Ready(crate::pr_diff::diff_files(&answer.files), answer.head_sha)
+                }
+                Err(err) => Files::Failed(err),
+            };
+            state.borrow_mut().files.insert(id, files);
+            changed(cx);
+        });
+    })
+    .detach();
 }
 
 /// The issue's label ids.
@@ -647,7 +689,7 @@ fn pr_row(pull: &domain::rows::PullRequestRow, state: &State, cx: &App) -> Value
             children.push(json!({"id": format!("{id}_check_{}", check.id), "component": "Row", "props": check_props}));
         }
         match state.files.get(&pull.id) {
-            Some(Files::Ready(files)) => {
+            Some(Files::Ready(files, _)) => {
                 for (n, file) in files.iter().enumerate() {
                     children.push(crate::ede_diff::file_node(&format!("{id}_file_{n}"), file, Some(DIFF_LINES), false));
                 }
@@ -717,7 +759,7 @@ impl crate::ede_docs::DocPage for IssuePage {
 /// #EDE-363: the page's document with no session (the goldens' demo pages,
 /// `cargo test -p ui ede_demo_docs -- --ignored`).
 pub(crate) fn demo_doc(identifier: &str, cx: &mut App) -> Value {
-    let page = IssuePage { identifier: identifier.to_string(), state: Rc::default(), go: Rc::new(|_, _| {}), changed: Rc::new(|_| {}), _watch: None };
+    let page = IssuePage { identifier: identifier.to_string(), state: Rc::default(), go: Rc::new(|_, _| {}), changed: Rc::new(|_| {}), _watch: None, _heads: gpui::Subscription::new(|| {}) };
     page.document(cx)
 }
 

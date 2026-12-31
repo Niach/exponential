@@ -55,14 +55,14 @@ struct WidgetSubmissionCard: View {
             } label: {
                 HStack(spacing: 8) {
                     AppIcon(isAgent ? AppIcons.uiAgentSource : AppIcons.uiWidget, size: 12)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     Text(isAgent ? "Reported by agent" : "Reported via widget")
                         .font(.expCallout.weight(.medium))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     AppIcon(expanded ? AppIcons.uiChevronUp : AppIcons.uiChevronDown, size: 11)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -88,7 +88,7 @@ struct WidgetSubmissionCard: View {
                             rowLabel("Custom data")
                             Text(json)
                                 .font(.expMono(.caption))
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(8)
                                 // A code block, not a chip: it keeps the
@@ -112,7 +112,7 @@ struct WidgetSubmissionCard: View {
             rowLabel(label)
             Text(value)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -120,7 +120,7 @@ struct WidgetSubmissionCard: View {
     private func rowLabel(_ label: String) -> some View {
         Text(label)
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .frame(width: 80, alignment: .leading)
     }
 }

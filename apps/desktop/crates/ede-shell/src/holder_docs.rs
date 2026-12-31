@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn the_demo_pages_are_the_apps_documents() {
-        for key in ["settings:agents", "settings:coding-clis", "settings:clis", "settings:arc", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
+        for key in ["settings:agents", "settings:coding-clis", "settings:clis", "settings:arc", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use", "settings:local-ai"] {
             let doc = demo_doc(key);
             assert!(doc["root"]["component"].is_string(), "{key}: a genUI root");
             // #AOS-1: the daemon's pages carry their own data, no pane projection.

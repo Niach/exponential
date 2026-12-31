@@ -8,7 +8,7 @@
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const DEVICE_MODELS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/device-models.json");
 
@@ -516,6 +516,87 @@ pub fn device_models_view(models: Option<&DeviceModels>, ctx: &Context) -> Optio
         notice: notice(ctx),
         groups,
     })
+}
+
+/// The document's events.
+pub const EVENT_ACTION: &str = "device-model-action";
+pub const EVENT_MENU: &str = "device-model-menu";
+pub const EVENT_REVEAL: &str = "device-model-reveal";
+pub const EVENT_CONFIRM: &str = "device-model-remove-confirm";
+pub const EVENT_CANCEL: &str = "device-model-remove-cancel";
+
+pub fn press(name: &str, context: Value) -> Value {
+    json!({"press": {"event": {"name": name, "context": context}}})
+}
+
+/// One model as a catalogue Row (the app's Models block and arcOS' Local AI
+/// page draw the same one).
+pub fn row_node(row: &Row) -> Value {
+    let mut trailing = Vec::new();
+    if let Some(badge) = &row.badge {
+        trailing.push(json!({
+            "id": format!("{}.badge", test_id("row", &row.id)),
+            "component": "Badge",
+            "props": {"text": badge.text, "variant": badge.variant},
+        }));
+    }
+    if let Some(button) = &row.button {
+        trailing.push(json!({
+            "id": test_id("button", &row.id),
+            "component": "Button",
+            "props": {"label": button.label, "icon": button.icon, "variant": "outline", "size": "sm"},
+            // #EXP-2302: a peer row's Download names its source.
+            "on": press(EVENT_ACTION, json!({"action": button.action, "id": row.id, "from": row.source.as_ref().map(|s| s.device_id.clone())})),
+        }));
+    }
+    if !row.menu.is_empty() {
+        let items: Vec<Value> = row
+            .menu
+            .iter()
+            .map(|item| json!({"label": item.label, "value": item.action, "icon": item.icon, "destructive": item.destructive}))
+            .collect();
+        let id = test_id("menu", &row.id);
+        trailing.push(json!({
+            "id": id,
+            "component": "Menu",
+            "props": {"label": copy("title"), "align": "end", "items": items},
+            "on": {"select": {"event": {"name": EVENT_MENU, "context": {"id": row.id}}}},
+            "children": [{"id": format!("{id}.button"), "component": "Button", "props": {"icon": "ellipsis", "variant": "ghost", "size": "icon-xs", "label": row.title}}],
+        }));
+    }
+    let mut children = Vec::new();
+    if let Some(progress) = &row.progress {
+        children.push(json!({
+            "id": format!("{}.progress", test_id("row", &row.id)),
+            "component": "Progress",
+            "props": {"value": progress.value, "valueText": progress.text},
+        }));
+    }
+    if let Some(alert) = &row.alert {
+        children.push(json!({
+            "id": format!("{}.alert", test_id("row", &row.id)),
+            "component": "Alert",
+            "props": {"type": "error", "title": alert.title, "message": alert.message},
+        }));
+    }
+    let mut node = json!({
+        "id": test_id("row", &row.id),
+        "component": "Row",
+        "props": {"title": row.title, "subtitle": row.subtitle, "icon": row.icon},
+    });
+    if !trailing.is_empty() {
+        node["slots"] = json!({"trailing": {
+            "id": format!("{}.trailing", test_id("row", &row.id)),
+            "component": "Stack",
+            "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
+            "children": trailing,
+        }});
+    }
+    if !children.is_empty() {
+        node["props"]["open"] = json!(true);
+        node["children"] = json!(children);
+    }
+    node
 }
 
 #[cfg(test)]

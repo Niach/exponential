@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.exponential.app.data.api.SignInResult
 import com.exponential.app.data.auth.ServerAccount
+import com.exponential.app.domain.Appearance
+import com.exponential.app.ui.theme.AppMode
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -129,6 +131,9 @@ class ScreenshotSessionRule(
         private set
 
     override fun before() {
+        // #EXP-2976: the look of this run (`SHOTS_APPEARANCE`); none = dark, the default.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        AppMode.preset(context, Appearance.parse(InstrumentationRegistry.getArguments().getString("appearance")))
         signedIn = if (email == null) {
             ScreenshotSession.signOutEverything()
             false

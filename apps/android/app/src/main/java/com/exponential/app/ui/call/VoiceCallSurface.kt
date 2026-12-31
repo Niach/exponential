@@ -82,6 +82,7 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
+import com.exponential.app.ui.theme.SystemBars
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -468,6 +469,7 @@ fun VoiceCallHost(
             decorFitsSystemWindows = false,
         ),
     ) {
+        SystemBars()
         // The screen never dims on its own while a call runs.
         val window = LocalView.current
         DisposableEffect(window) {
@@ -599,7 +601,7 @@ class AgentCallViewModel @Inject constructor(
                         VoiceCall.TargetDevice(
                             id = row.deviceId,
                             name = row.label.ifBlank { row.deviceId },
-                            online = DeviceLiveness.isOnline(row.lastSeenAt, now),
+                            online = DeviceLiveness.isOnline(row, now),
                             speech = VoiceCall.callSpeech(parseDeviceDoctor(row.doctor)),
                             meeting = settings.meetingStartedAt != null && row.deviceId == settings.voiceDeviceId,
                         )

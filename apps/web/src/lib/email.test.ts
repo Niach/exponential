@@ -464,3 +464,30 @@ describe(`sendNotificationDigestEmail over the SES transport (mocked)`, () => {
     expect(html).not.toContain(`User agent`)
   })
 })
+
+describe(`sendPasswordChangedEmail`, () => {
+  it(`says exactly the agreed text, with names escaped`, async () => {
+    sesSendMock.mockResolvedValue({ MessageId: `m` })
+    const { sendPasswordChangedEmail } = await importEmail({ AWS_SES_REGION: `eu-central-1` })
+    sesSendMock.mockClear()
+    await sendPasswordChangedEmail({
+      to: `p@example.com`,
+      ways: [`Passkey "<b>iPhone</b>", added 3 December 2026`, `Google, linked 12 May 2026`],
+      url: `https://app.test/settings/account`,
+    })
+    const { Subject, Body } = sesCallInput().Content.Simple
+    expect(Subject.Data).toBe(`Your Exponential password was changed`)
+    expect(Body.Text.Data).toBe(
+      [
+        `Your password was changed`,
+        `All devices, API keys and connected apps were signed out. These can still sign in to your account:`,
+        `- Passkey "<b>iPhone</b>", added 3 December 2026\n- Google, linked 12 May 2026`,
+        `Remove any you don't recognise. That also signs out everything that was signed in with it.`,
+        `Review sign-in methods: https://app.test/settings/account`,
+        `If you didn't reset your password, someone else may have access to your mailbox. Secure your email account first.`,
+      ].join(`\n\n`)
+    )
+    expect(Body.Html.Data).not.toContain(`<b>iPhone`)
+    expect(Body.Html.Data).toContain(`href="https://app.test/settings/account"`)
+  })
+})

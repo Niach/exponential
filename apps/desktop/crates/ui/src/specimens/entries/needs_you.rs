@@ -107,7 +107,7 @@ fn entry_row(count: usize, cx: &App) -> AnyElement {
                         .bg(yellow)
                         .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(gpui::black())
+                        .text_color(if theme::is_light() { gpui::white() } else { gpui::black() })
                         .child(SharedString::from(count.to_string())),
                 ),
         )

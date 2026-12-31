@@ -25,10 +25,18 @@ export type { StepUpMethod, StepUpState }
 export type GatedAction = () => Promise<`not-fresh` | void>
 
 class StepUpRefused extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly serverMessage?: string
+  ) {
     super(code)
   }
 }
+
+const rejection = (err: unknown): StepUpEvent =>
+  err instanceof StepUpRefused
+    ? { on: `rejected`, code: err.code, message: err.serverMessage }
+    : { on: `rejected`, code: `INTERNAL` }
 
 async function authCall(path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const response = await fetch(`/api/auth${path}`, {
@@ -43,7 +51,12 @@ async function authCall(path: string, body?: Record<string, unknown>): Promise<R
   } catch {
     // an empty or non-JSON answer: the status decides
   }
-  if (!response.ok) throw new StepUpRefused(typeof json.code === `string` ? json.code : `HTTP_${response.status}`)
+  if (!response.ok) {
+    throw new StepUpRefused(
+      typeof json.code === `string` ? json.code : `HTTP_${response.status}`,
+      typeof json.message === `string` ? json.message : undefined
+    )
+  }
   return json
 }
 
@@ -67,7 +80,7 @@ export function useStepUp(onFailed: (message: string) => void) {
     } catch (err) {
       // The sheet stays; the error reads under the field.
       dispatch({ on: `submit` })
-      dispatch({ on: `rejected`, code: err instanceof StepUpRefused ? err.code : `INTERNAL` })
+      dispatch(rejection(err))
     }
   }, [dispatch])
 
@@ -148,7 +161,7 @@ export function useStepUp(onFailed: (message: string) => void) {
           await authCall(`/step-up/password`, { password: secret })
         }
       } catch (err) {
-        dispatch({ on: `rejected`, code: err instanceof StepUpRefused ? err.code : `INTERNAL` })
+        dispatch(rejection(err))
         return
       }
       dispatch({ on: `proved` })

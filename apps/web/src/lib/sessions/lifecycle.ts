@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, ne, sql, type SQL } from "dri
 import { KILL_REASON_DELETED } from "@exp/domain-contract/held-gone"
 import { isPersistent } from "@exp/domain-contract/session-kind"
 import { db } from "@/db/connection"
-import { agents, attachments, devices, messages, sessions, users, type Session } from "@/db/schema"
+import { agents, attachments, devices, deviceSignIns, installs, messages, sessions, users, type Session } from "@/db/schema"
 import { agentOnDevice } from "@/lib/agents/runner-sql"
 import { generateTxId } from "@/lib/trpc"
 import { emitEventInTx } from "@/lib/events"
@@ -73,6 +73,21 @@ export const treeKillTargets = (tx: Db, rootIds: string[]): Promise<KillTarget[]
   rootIds.length === 0 ? Promise.resolve([]) : killTargets(tx, inArray(sessions.rootId, rootIds))
 export const teamKillTargets = (tx: Db, teamId: string): Promise<KillTarget[]> =>
   killTargets(tx, eq(sessions.teamId, teamId))
+
+/** What runs on the person's computers, but the one `keepSignInId` is on. */
+export const signedOutKillTargets = (tx: Db, userId: string, keepSignInId: string | null): Promise<KillTarget[]> =>
+  killTargets(
+    tx,
+    and(
+      ne(sessions.status, `ended`),
+      hostedByCondition(userId),
+      keepSignInId
+        ? sql`NOT EXISTS (SELECT 1 FROM ${deviceSignIns} d WHERE d.user_id = ${userId} AND d.device_id = ${sessions.deviceId} AND d.sign_in_id = ${keepSignInId})
+          AND NOT EXISTS (SELECT 1 FROM ${installs} i JOIN ${devices} v ON v.id = i.device_id
+            WHERE i.user_id = ${userId} AND i.sign_in_id = ${keepSignInId} AND i.revoked_at IS NULL AND v.device_id = ${sessions.deviceId})`
+        : undefined
+    )!
+  )
 
 /** Kills sent at once, and how long a whole fan-out may take. */
 const KILL_CHUNK = 25
@@ -318,7 +333,7 @@ export async function sessionDeviceOnline(
   const [row] = await db
     .select({ id: devices.id })
     .from(devices)
-    .where(and(eq(devices.deviceId, session.deviceId), eq(devices.userId, host), gte(devices.lastSeenAt, since)))
+    .where(and(eq(devices.deviceId, session.deviceId), eq(devices.userId, host), eq(devices.signedOut, false), gte(devices.lastSeenAt, since)))
     .limit(1)
   return !!row
 }

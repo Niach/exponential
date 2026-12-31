@@ -17,7 +17,7 @@ public struct ShortcutKeys: View {
     public var body: some View {
         if value.isEmpty {
             Text(Voice.shortcutLabel(value))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
         } else {
             KbdGroup {

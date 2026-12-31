@@ -40,7 +40,7 @@ struct LoginView: View {
                        instanceUrl != AppConstants.defaultCloudUrl {
                         Text(instanceUrl)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 4)
                     }
@@ -61,7 +61,10 @@ struct LoginView: View {
         }
         .onAppear {
             if viewModel == nil {
-                viewModel = LoginViewModel(authApi: deps.authApi, auth: deps.auth)
+                let vm = LoginViewModel(authApi: deps.authApi, auth: deps.auth)
+                // #EXP-2873: the reason, until the first attempt clears it.
+                if deps.auth.sessionHasEnded { vm.error = DevicesList.SignedOut.session }
+                viewModel = vm
             }
             Task {
                 await viewModel?.loadConfig()
@@ -181,13 +184,13 @@ struct LoginView: View {
     private var divider: some View {
         HStack {
             Rectangle()
-                .fill(Color.white.opacity(0.1))
+                .fill(Color.ink(0.1))
                 .frame(height: 0.5)
             Text("or")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             Rectangle()
-                .fill(Color.white.opacity(0.1))
+                .fill(Color.ink(0.1))
                 .frame(height: 0.5)
         }
     }
@@ -200,9 +203,9 @@ struct LoginView: View {
             if vm.emailStep == .name {
                 nameStep(vm)
             } else if vm.emailStep == .code {
-                Text("We sent a 6-digit code to \(vm.codeSentTo ?? vm.email).")
+                Text(SignInCopy.sent(to: vm.codeSentTo ?? vm.email))
                     .font(.expFootnote)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 GlassTextField("Code", text: Binding(
@@ -277,17 +280,17 @@ struct LoginView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(EmailCodeSignUpCopy.title)
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Text(EmailCodeSignUpCopy.body)
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
         VStack(alignment: .leading, spacing: 6) {
             Text(EmailCodeSignUpCopy.fieldLabel)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             GlassTextField(EmailCodeSignUpCopy.placeholder, text: Binding(
                 get: { vm.name },
                 set: { vm.name = $0 }
@@ -375,7 +378,7 @@ struct LoginView: View {
     private func actionLink(_ label: String, identifier: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
             .font(.expFootnote)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .accessibilityIdentifier(identifier)
     }
 
@@ -385,7 +388,7 @@ struct LoginView: View {
             openURL(url)
         }
         .font(.expFootnote)
-        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        .foregroundStyle(.ink(TextOpacity.secondary))
         .accessibilityIdentifier(identifier)
     }
 

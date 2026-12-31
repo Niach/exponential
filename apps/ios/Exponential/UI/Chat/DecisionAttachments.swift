@@ -497,7 +497,7 @@ private struct ClosedAnnotationRow: View {
             } label: {
                 PlanCardPicture(attachmentId: annotation.attachmentId)
                     .frame(width: side, height: side * annotation.height / max(1, annotation.width))
-                    .background(Color.white.opacity(0.06))
+                    .background(Color.ink(0.06))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(alignment: .bottomLeading) { AnnotationBadge().padding(4) }
             }

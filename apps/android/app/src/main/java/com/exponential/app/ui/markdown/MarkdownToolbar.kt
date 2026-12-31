@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,14 +64,15 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.model.BlockKind
 import com.exponential.app.ui.markdown.model.InlineKind
 import com.exponential.app.ui.markdown.model.ListType
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.popoverEnter
 import com.exponential.app.ui.theme.popoverExit
 
-private val PillBg = Color.White.copy(alpha = 0.10f)
-private val IconInactive = Color.White.copy(alpha = 0.65f)
-private val SepColor = Color.White.copy(alpha = 0.12f)
+private val PillBg get() = Ink.copy(alpha = 0.10f)
+private val IconInactive get() = Ink.copy(alpha = 0.65f)
+private val SepColor get() = Ink.copy(alpha = 0.12f)
 
 /**
  * Formatting rail driving the [EditorModel] — ONE pill with three modes
@@ -471,15 +471,15 @@ private fun LinkRail(
                 Text(
                     "https://",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.4f),
+                    color = Ink.copy(alpha = 0.4f),
                 )
             }
             BasicTextField(
                 value = url,
                 onValueChange = { url = it },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+                cursorBrush = SolidColor(Ink),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Done,
@@ -506,7 +506,7 @@ private fun ToolbarButton(
         Icon(
             icon,
             contentDescription = label,
-            tint = if (!enabled) Color.White.copy(alpha = 0.3f) else if (active) MdStyle.Link else IconInactive,
+            tint = if (!enabled) Ink.copy(alpha = 0.3f) else if (active) MdStyle.Link else IconInactive,
             modifier = Modifier.size(18.dp),
         )
     }

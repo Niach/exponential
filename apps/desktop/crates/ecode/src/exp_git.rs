@@ -56,6 +56,12 @@ pub struct RemotePack {
     pub url: String,
 }
 
+/// Where devices push their snapshots of uncommitted work (auto_push.rs).
+const SNAPSHOT_REFS: &str = "refs/exp-wip/";
+
+/// The largest object the server takes (`MAX_UPLOAD_BYTES`, git-routes.ts).
+pub const MAX_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 /// The client of one repo on one server.
 pub struct ExpGit {
     api: reqwest::blocking::Client,
@@ -388,15 +394,34 @@ impl ExpGit {
 
     /// Builds a pack of `tips` minus everything the remote's `refs` reach
     /// (when here); `None` = nothing to send.
-    fn pack_for(&self, git_dir: &Path, tips: &[String], remote: &RemoteRefs) -> Result<Option<Scratch>> {
+    ///
+    /// `snapshots` = the push moves only snapshots (`refs/exp-wip/*`), from
+    /// these commits. A snapshot is a sibling of the one before and `^commit`
+    /// leaves out only the files of commits `tips` descend from, so the trees
+    /// of the replaced ones are left out too, or every file would go up again.
+    /// The pack is then complete only together with older snapshots', and a
+    /// reader keeps only what its own refs reach (git prunes the rest after
+    /// two weeks) without ever downloading a pack twice. So every other push
+    /// (`None`) relies on no snapshot ref at all, not even on one that already
+    /// holds the very commit it pushes.
+    fn pack_for(&self, git_dir: &Path, tips: &[String], remote: &RemoteRefs, snapshots: Option<&[String]>) -> Result<Option<Scratch>> {
         if tips.is_empty() {
             return Ok(None);
         }
         let input = Scratch(scratch("revs"));
         let mut lines: Vec<String> = tips.to_vec();
-        let shas: Vec<&str> = remote.refs.values().map(String::as_str).collect();
-        let missing = missing_objects(git_dir, &shas)?;
-        lines.extend(shas.iter().filter(|sha| !missing.iter().any(|m| m == *sha)).map(|sha| format!("^{sha}")));
+        let mut held: Vec<String> = remote
+            .refs
+            .iter()
+            .filter(|(name, _)| snapshots.is_some() || !name.starts_with(SNAPSHOT_REFS))
+            .map(|(_, sha)| sha.clone())
+            .collect();
+        held.extend(snapshots.unwrap_or_default().iter().map(|sha| format!("{sha}^{{tree}}")));
+        held.sort_unstable();
+        held.dedup();
+        let names: Vec<&str> = held.iter().map(String::as_str).collect();
+        let missing: std::collections::HashSet<String> = missing_objects(git_dir, &names)?.into_iter().collect();
+        lines.extend(held.iter().filter(|name| !missing.contains(*name)).map(|name| format!("^{name}")));
         std::fs::write(&input.0, lines.join("\n") + "\n").map_err(|e| Error::git("pack-objects", e))?;
         let pack = Scratch(scratch("push.pack"));
         git_at(git_dir).args(["pack-objects", "--stdout", "--revs", "--quiet"]).run_files(Some(&input.0), Some(&pack.0))?;
@@ -407,7 +432,7 @@ impl ExpGit {
     /// device job's squash or rebase commit). The pack's key, if any.
     pub fn send_objects(&self, git_dir: &Path, tips: &[String]) -> Result<Option<String>> {
         let remote = self.refs()?;
-        let Some(pack) = self.pack_for(git_dir, tips, &remote)? else { return Ok(None) };
+        let Some(pack) = self.pack_for(git_dir, tips, &remote, None)? else { return Ok(None) };
         let key = self.upload("pack", &pack.0)?;
         let answer = self.post("push", &json!({ "pack": key, "updates": [] }))?;
         answer.ok(&[&self.token])?;
@@ -450,7 +475,9 @@ impl ExpGit {
             return Ok(outcome);
         }
         let tips: Vec<String> = accepted.iter().filter_map(|u| u["new"].as_str().map(str::to_string)).collect();
-        let pack = self.pack_for(git_dir, &tips, &remote)?;
+        let only_snapshots = accepted.iter().all(|u| u["ref"].as_str().is_some_and(|name| name.starts_with(SNAPSHOT_REFS)));
+        let replaced: Vec<String> = accepted.iter().filter_map(|u| u["old"].as_str().map(str::to_string)).collect();
+        let pack = self.pack_for(git_dir, &tips, &remote, only_snapshots.then_some(&replaced[..]))?;
         let key = match &pack {
             Some(pack) => Some(self.upload("pack", &pack.0)?),
             None => None,

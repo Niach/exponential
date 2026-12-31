@@ -231,7 +231,12 @@ function ChatPage({
         to="/t/$teamSlug/agents/$agentId"
         params={{ teamSlug, agentId: chat.root.agentId }}
         // DEEP LINKS: a card in the agent's conversation rides along.
-        search={{ ...(search.back ? { back: search.back } : {}), ...(search.card ? { card: search.card } : {}) }}
+        // So does an open review pane.
+        search={{
+          ...(search.section ? { tab: `results` as const, section: search.section, ...(search.pr ? { pr: search.pr } : {}) } : {}),
+          ...(search.back ? { back: search.back } : {}),
+          ...(search.card ? { card: search.card } : {}),
+        }}
         replace
       />
     )

@@ -699,7 +699,7 @@ private func renderNodeToBlocks(_ node: UnsafeMutablePointer<cmark_node>, collec
     case CMARK_NODE_THEMATIC_BREAK:
         appendBlockSeparatorToCollector(collector: collector, context: &context)
         var attrs = context.makeAttributes()
-        attrs[.foregroundColor] = PlatformColor.white.withAlphaComponent(0.3)
+        attrs[.foregroundColor] = PlatformColor.ink(0.3)
         attrs[.markdownThematicBreak] = true
         collector.currentText.append(NSAttributedString(string: MarkdownStyle.thematicBreakGlyph, attributes: attrs))
         context.needsBlockSeparator = true

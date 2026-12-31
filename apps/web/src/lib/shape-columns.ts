@@ -366,6 +366,8 @@ export const DEVICE_COLUMNS = [
   `space_team_id`,
   `is_default`,
   `update_requested_at`,
+  // #EXP-2873 (devices-list.json `signedOut`): when its sign-in was ended.
+  `signed_out`,
   // #EXP-1617: the CI runner settings (NULL = not a runner).
   `runner`,
   // #EXP-2305 (device-sharing.json): the teams whose CI runs here.
@@ -575,6 +577,8 @@ export const MESSAGE_COLUMNS = [
   `attachment_ids`,
   // #EXP-1584: the forwarded issues' section the device hands the agent.
   `issue_brief`,
+  // How many issues it forwards (the device fetches them at pick-up).
+  `forwarded_issue_count`,
   // #ARC-66: where a person's message was spoken (`arc`).
   `via`,
   `answered_at`,

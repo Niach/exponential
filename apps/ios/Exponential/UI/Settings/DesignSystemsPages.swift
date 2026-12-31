@@ -184,12 +184,12 @@ private struct DesignSystemListRowView: View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
                 AppIcon(AppIcons.settingsDesignSystems, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(row.title)
                             .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         if let pill = row.pill {
                             GlassPill(pill).fixedSize()
@@ -198,7 +198,7 @@ private struct DesignSystemListRowView: View {
                     if let caption = row.caption {
                         Text(caption)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -206,7 +206,7 @@ private struct DesignSystemListRowView: View {
                 Spacer(minLength: 8)
                 Text(row.meta)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -549,7 +549,7 @@ struct DesignSystemVersionPicker: View {
                 EmptyView()
             } trailing: {
                 AppIcon(AppIcons.uiChevronDown, size: GlassPillSize.md.glyphSize)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         }
         .accessibilityIdentifier(DesignSystems.TestIds.version)
@@ -629,7 +629,7 @@ struct DesignSystemSpecimenSections: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(screen.title)
                 .font(.expSubheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             if let root = screen.surface.objectValue?["root"] {
@@ -707,14 +707,14 @@ struct DesignSystemDocumentSections: View {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let pill { GlassPill(pill).fixedSize() }
                 }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }
@@ -722,7 +722,7 @@ struct DesignSystemDocumentSections: View {
             if let meta {
                 Text(meta)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize()
             }
             if let unlink {
@@ -742,11 +742,11 @@ struct DesignSystemDocumentSections: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expMono(.caption2))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }

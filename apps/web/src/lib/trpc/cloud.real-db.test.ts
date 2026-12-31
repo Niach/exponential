@@ -153,7 +153,7 @@ describe.skipIf(!ready.ok)(`cloud devices on the real database (#EXP-2363)`, () 
       runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: w.owner })
     )
     const claim = await claimInstallToken(db, installToken)
-    expect(claim).toEqual({ userId: w.owner, cloudDeviceId: device.id })
+    expect(claim).toEqual({ userId: w.owner, cloudDeviceId: device.id, signedInWith: null })
     const sessionId = `sess-${id8()}`
     await bindCloudSession(db, device.id, sessionId)
 

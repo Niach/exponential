@@ -230,7 +230,7 @@ struct CommentRepliesView: View {
             // A rule the full width of the screen, not just the reading column:
             // activity reads as its own region below the issue (EXP-327).
             Rectangle()
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.ink(0.08))
                 .frame(height: 0.5)
                 .padding(.horizontal, -hostPadding)
                 .padding(.bottom, 4)
@@ -238,7 +238,7 @@ struct CommentRepliesView: View {
                 // EXP-1676: web's `Activity (N)`: the drawn events + every comment.
                 Text(activityTitle)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .accessibilityIdentifier("comment-replies-header")
                 Spacer()
                 // EXP-468: only when the fold actually hid something (or while
@@ -344,7 +344,7 @@ struct CommentRepliesView: View {
         ) {
             Text("\(who) \(tail)")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
     }
 
@@ -393,7 +393,7 @@ struct CommentRepliesView: View {
             bottomPadding: 5,
             marker: {
                 AppIcon(AppIcons.uiMore, size: 11)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         ) {
             GlassPill("Show \(events.count) activity items", mode: .action {
@@ -409,7 +409,7 @@ struct CommentRepliesView: View {
 
     private var eventDot: some View {
         Circle()
-            .fill(.white.opacity(0.25))
+            .fill(.ink(0.25))
             .frame(width: 6, height: 6)
     }
 
@@ -828,7 +828,7 @@ private struct RegularCommentRow: View {
             Button(action: onReply) {
                 Text("Leave a reply…")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
                     .contentShape(Rectangle())
@@ -963,14 +963,14 @@ private struct CommentCardContent: View {
                 // Android landed on.
                 Text(authorName)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text(relativeDate(comment.createdAt))
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 if comment.editedAt != nil {
                     Text("· edited")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 // EXP-741: an agent posted it over MCP — the same caption on
                 // every client, so a bot's words never read as its key owner's.
@@ -979,7 +979,7 @@ private struct CommentCardContent: View {
                 if let caption = sourceCaption {
                     Text("· \(caption)")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 Spacer()
                 if canDelete && !isEditing {
@@ -994,7 +994,7 @@ private struct CommentCardContent: View {
                         // the comment. Same glyph, size and tone on all four
                         // clients; the 32pt frame keeps the tap target.
                         AppIcon(AppIcons.uiMoreVertical, size: 16)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
                             .accessibilityLabel("Comment actions")
@@ -1018,7 +1018,7 @@ private struct CommentCardContent: View {
                 // rendered outside the clamp with the caret detached (EXP-246).
                 .boundedEditorHeight(minHeight: 60, maxHeight: 220)
                 .padding(.vertical, 2)
-                .background(Color.white.opacity(0.04))
+                .background(Color.ink(0.04))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 // The `@`/`#`/`:` menu is NOT mounted here: a row deep in the
                 // timeline is as likely to sit behind the keyboard as under it.
@@ -1050,7 +1050,7 @@ private struct CommentCardContent: View {
                         showPhotoPicker = true
                     } label: {
                         AppIcon(AppIcons.editorImage, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
                     }
@@ -1063,7 +1063,7 @@ private struct CommentCardContent: View {
                         showFileImporter = true
                     } label: {
                         AppIcon(AppIcons.uiAttach, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
                     }

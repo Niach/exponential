@@ -46,9 +46,9 @@ import kotlinx.serialization.json.putJsonObject
 // session header's chip = THE catalog outline Badge ([CatalogBadge]).
 
 private val TAG_SHAPE = RoundedCornerShape(4.dp)
-private val TAG_MUTED = DesignTokens.Palette.MutedForeground
-private val TAG_BORDER = DesignTokens.Palette.Border.copy(alpha = DesignTokens.Palette.Border.alpha * 0.6f)
-private val TAG_WARNING = DesignTokens.Semantic.Yellow
+private val TAG_MUTED get() = DesignTokens.Palette.MutedForeground
+private val TAG_BORDER get() = DesignTokens.Palette.Border.copy(alpha = DesignTokens.Palette.Border.alpha * 0.6f)
+private val TAG_WARNING get() = DesignTokens.Semantic.Yellow
 private val TAG_HEIGHT = 20.dp
 private val TAG_PADDING = 6.dp
 private val TAG_GAP = 4.dp

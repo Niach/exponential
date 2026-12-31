@@ -120,7 +120,7 @@ struct InboxListContent: View {
                             .font(.expCaption)
                         AppIcon(AppIcons.uiChevronRight, size: 12)
                     }
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     // A finger's target without a taller band.
                     .padding(12)
                     .contentShape(Rectangle())
@@ -152,16 +152,16 @@ struct InboxListContent: View {
             AppIcon(row.icon == Dock.Icons.plan ? AppIcons.codingPlan : AppIcons.uiHelp, size: AppIcon.Size.small)
                 .foregroundStyle(DesignTokens.Semantic.yellow)
                 .frame(width: 28, height: 28)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .background(Color.ink(0.08), in: Circle())
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.label)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                 Text(row.title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
             }
 
@@ -172,7 +172,7 @@ struct InboxListContent: View {
                     .font(.expCaption2)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
             }
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .padding(.top, 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -261,18 +261,18 @@ struct InboxListContent: View {
                     if let identifier = group.issue.identifier {
                         Text(identifier)
                             .font(.expMono(.caption))
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                     }
                     Text(group.issue.title)
                         .font(.expSubheadline.weight(unread ? .semibold : .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                 }
                 if let latest = group.latest {
                     Text(latest.title)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                 }
             }
@@ -283,7 +283,7 @@ struct InboxListContent: View {
                 if let latest = group.latest {
                     Text(relativeDate(latest.createdAt))
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 if unread {
                     Circle()
@@ -310,27 +310,27 @@ struct InboxListContent: View {
         let n = entry.notification
         return HStack(alignment: .top, spacing: 10) {
             AppIcon(AppIcons.notificationAgentMessage, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 28, height: 28)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .background(Color.ink(0.08), in: Circle())
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(n.title)
                         .font(.expSubheadline.weight(unread ? .semibold : .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let teamName = entry.teamName, viewModel.hasMultipleTeams {
                         Text(teamName)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                     }
                 }
                 if let body = n.body, !body.isEmpty {
                     Text(body)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(2)
                 }
             }
@@ -340,7 +340,7 @@ struct InboxListContent: View {
             HStack(spacing: 6) {
                 Text(relativeDate(n.createdAt))
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 if unread {
                     Circle()
                         .fill(DesignTokens.Palette.primary)
@@ -368,27 +368,27 @@ struct InboxListContent: View {
         let n = entry.notification
         return HStack(alignment: .top, spacing: 10) {
             AppIcon(typeIcon(n.type), size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 28, height: 28)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .background(Color.ink(0.08), in: Circle())
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(n.title)
                         .font(.expSubheadline.weight(unread ? .semibold : .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     if let teamName = entry.teamName, viewModel.hasMultipleTeams {
                         Text(teamName)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                     }
                 }
                 if let body = n.body, !body.isEmpty {
                     Text(body)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(2)
                 }
             }
@@ -398,7 +398,7 @@ struct InboxListContent: View {
             HStack(spacing: 6) {
                 Text(relativeDate(n.createdAt))
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                 if unread {
                     Circle()
                         .fill(DesignTokens.Palette.primary)
@@ -421,9 +421,9 @@ struct InboxListContent: View {
     @ViewBuilder
     private func typeBadge(_ type: String?) -> some View {
         let icon = AppIcon(typeIcon(type), size: AppIcon.Size.small)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .frame(width: 28, height: 28)
-            .background(Color.white.opacity(0.08), in: Circle())
+            .background(Color.ink(0.08), in: Circle())
         if let label = typeLabel(type) {
             icon.accessibilityLabel(label)
         } else {

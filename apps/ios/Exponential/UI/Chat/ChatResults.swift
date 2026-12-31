@@ -102,6 +102,11 @@ struct ChatResultsPage: View {
     /// A member may answer a surface and merge through a rail member.
     let canEdit: Bool
     @Binding var mergeState: WorkMergeState
+    /// The PR on the review page: the chat's own, or one of its stack (the
+    /// header pill opens it too: changes the person looks at first).
+    @Binding var reviewId: String?
+    /// The tab the review page goes back to.
+    let backLabel: String
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -112,11 +117,25 @@ struct ChatResultsPage: View {
     @State private var now = Date()
     @State private var lightbox: PictureViewerSet?
     @State private var prChanges: ChangesViewModel?
-    @State private var review = false
+    /// The changes of a reviewed PR that is not the chat's own.
+    @State private var otherChanges: ChangesViewModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var focusPath: String?
     @State private var fileSheet = false
-    @State private var mergeThrough: PullRequestStack.Confirm?
+    @State private var mergeThrough: MergeThrough?
+
+    /// A merge through a rail member, asked: its confirm and the commits seen
+    /// when it opened (`MergeTrain.approvalCall`).
+    private struct MergeThrough {
+        let confirm: PullRequestStack.Confirm
+        let seen: MergeTrain.ApprovalCall
+    }
+
+    /// The reviewed PR's changes.
+    private var reviewed: ChangesViewModel? {
+        guard let reviewId else { return nil }
+        return reviewId == prChanges?.pullRequestId ? prChanges : otherChanges
+    }
 
     /// THE fold over the tree's card rows (`ChatRows.resultInputs`, opened
     /// off main in `load`), and each result's card (its surface).
@@ -143,8 +162,17 @@ struct ChatResultsPage: View {
 
     var body: some View {
         Group {
-            if review, let files = prChanges?.loadedFiles {
-                reviewPage(files)
+            if reviewId != nil {
+                if let changes = reviewed, let files = changes.loadedFiles {
+                    reviewPage(files)
+                        // Their commit is what an approval names from now on.
+                        .onChange(of: changes.loadedHead, initial: true) { _, _ in changes.noteShown() }
+                } else {
+                    SkeletonRows(rows: 3, rowHeight: 40)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             } else {
                 let fold = fold
                 ScrollView {
@@ -170,7 +198,27 @@ struct ChatResultsPage: View {
             }
         }
         .onChange(of: rows.guidePullRequest?.id, initial: true) { _, _ in syncPrChanges() }
-        .onDisappear { prChanges?.stopObserving() }
+        .onChange(of: reviewId, initial: true) { _, _ in syncReview() }
+        // A PR joined or left the stack: the next press asks anew.
+        .onChange(of: mergeThroughMoved) { _, moved in
+            if moved { mergeThrough = nil }
+        }
+        // The person opened the page: a load that failed says so.
+        .onChange(of: reviewed?.failure) { _, message in
+            // (One that failed before the page opened is loading again.)
+            guard let message, reviewed?.failure != nil else { return }
+            reviewId = nil
+            toaster.error(FeedbackStates.Errors.title(verb: "load", thing: "the changes"), description: message)
+        }
+        // Back from a page that covered it.
+        .onAppear {
+            prChanges?.startObserving()
+            otherChanges?.startObserving()
+        }
+        .onDisappear {
+            prChanges?.stopObserving()
+            otherChanges?.stopObserving()
+        }
         .pictureViewer($lightbox)
         .task {
             while !Task.isCancelled {
@@ -189,8 +237,7 @@ struct ChatResultsPage: View {
                 stackBlock
                 if let changes = prChanges?.loadedFiles, !changes.isEmpty {
                     ResultsChangesRow(files: changes) {
-                        focusPath = nil
-                        review = true
+                        reviewId = prChanges?.pullRequestId
                     }
                 } else if prChanges?.loadedFiles == nil, case .loading = prChanges?.load {
                     SkeletonRows(rows: 1, rowHeight: 40)
@@ -214,7 +261,7 @@ struct ChatResultsPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand(ResultsTab.Tab.Copy.stack) {
                     AppIcon(AppIcons.prStack, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 } trailing: {
                     EmptyView()
                 }
@@ -227,7 +274,7 @@ struct ChatResultsPage: View {
                         pushRoute(.chat(accountId: accountId, chatId: other, child: .results))
                     },
                     onMergeThrough: canEdit && !mergeState.merging
-                        ? { member in mergeThrough = rows.mergeThroughConfirm(pullRequestId: member.id) }
+                        ? { member in openMergeThrough(member.id) }
                         : nil
                 )
             }
@@ -238,8 +285,9 @@ struct ChatResultsPage: View {
                 Color.clear
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
-                    .glassAlert(item: $mergeThrough) { confirm in
-                        GlassAlert(
+                    .glassAlert(item: $mergeThrough) { asked in
+                        let confirm = asked.confirm
+                        return GlassAlert(
                             title: confirm.title,
                             message: confirm.body,
                             actions: [
@@ -247,7 +295,7 @@ struct ChatResultsPage: View {
                                     PullRequestStack.cancelLabel, role: .outline, isCancel: true, id: "cancel"
                                 ) {},
                                 GlassAlertAction(confirm.title, role: .primary, id: "merge-through") {
-                                    merge(through: confirm)
+                                    merge(asked)
                                 },
                             ]
                         )
@@ -256,31 +304,55 @@ struct ChatResultsPage: View {
         }
     }
 
-    /// Merge through a rail member: `pullRequests.merge({stack: true})`;
-    /// shares the header pill's in-flight state. EXP-1391: every refusal
-    /// offers Retry.
-    private func merge(through confirm: PullRequestStack.Confirm) {
-        mergeState.merging = true
-        let api = deps.pullRequestsApi
-        let accountId = accountId
-        let title = FeedbackStates.Errors.title(verb: "merge", thing: "the stack")
+    /// The asked merge lands other PRs than now: they changed under its
+    /// confirm, or while the commits were read, before it opened.
+    private var mergeThroughMoved: Bool {
+        guard let asked = mergeThrough?.confirm else { return false }
+        return rows.mergeThroughConfirm(pullRequestId: asked.throughId)?.landing != asked.landing
+    }
+
+    private func openMergeThrough(_ pullRequestId: String) {
+        guard let confirm = rows.mergeThroughConfirm(pullRequestId: pullRequestId) else { return }
         Task {
-            do {
-                let result = try await api.merge(accountId: accountId, pullRequestId: confirm.throughId, stack: true)
-                if !result.merged, result.queued != true {
-                    toaster.error(title, description: result.error)
-                }
-            } catch {
-                toaster.error(
-                    title,
-                    description: error.userFacingMessage,
-                    action: ToastAction(label: FeedbackStates.Errors.retry) {
-                        Task { @MainActor in merge(through: confirm) }
-                    }
-                )
+            let call = await ApprovalHead.call(confirm.landing, stack: true, accountId: accountId, db: deps.db)
+            if let look = call.look {
+                reviewId = look
+            } else {
+                mergeThrough = MergeThrough(confirm: confirm, seen: call)
             }
-            mergeState.merging = false
         }
+    }
+
+    /// Merge through a rail member: `pullRequests.merge({stack: true})`;
+    /// shares the header pill's in-flight state.
+    private func merge(_ asked: MergeThrough) {
+        mergeState.merging = true
+        MergeTrainActions(deps: deps, accountId: accountId, toaster: toaster).approve(
+            pullRequestId: asked.confirm.throughId,
+            stack: true,
+            landing: asked.confirm.landing,
+            seen: asked.seen,
+            onStart: { mergeState.merging = true },
+            onSettled: { mergeState.merging = false }
+        )
+    }
+
+    /// The review page opened, closed or moved on to another PR.
+    private func syncReview() {
+        focusPath = nil
+        guard let reviewId, reviewId != rows.guidePullRequest?.id else {
+            otherChanges?.stopObserving()
+            otherChanges = nil
+            // A load that failed: again.
+            if reviewId != nil, prChanges?.failure != nil { prChanges?.reload() }
+            return
+        }
+        otherChanges?.stopObserving()
+        let changes = ChangesViewModel(
+            accountId: accountId, pullRequestId: reviewId, db: deps.db, pullRequestsApi: deps.pullRequestsApi
+        )
+        otherChanges = changes
+        changes.startObserving()
     }
 
     /// The review page counts the chat PR's files (open, else merged).
@@ -288,11 +360,14 @@ struct ChatResultsPage: View {
         let wanted = rows.guidePullRequest?.id
         guard prChanges?.pullRequestId != wanted else {
             prChanges?.startObserving()
+            otherChanges?.startObserving()
             return
         }
+        // Another PR became the chat's (never the first one: a press may have
+        // opened its changes already).
+        if prChanges != nil { reviewId = nil }
         prChanges?.stopObserving()
         prChanges = nil
-        review = false
         guard let wanted else { return }
         let changes = ChangesViewModel(
             accountId: accountId, pullRequestId: wanted, db: deps.db, pullRequestsApi: deps.pullRequestsApi
@@ -315,10 +390,10 @@ struct ChatResultsPage: View {
         )
         // Read again on opening and on coming back: a push may have changed a
         // patch, another device may have marked one.
-        .task { await prChanges?.refresh() }
+        .task(id: reviewId) { await reviewed?.refresh() }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, let prChanges else { return }
-            Task { await prChanges.refresh() }
+            guard phase == .active, let reviewed else { return }
+            Task { await reviewed.refresh() }
         }
         .safeAreaInset(edge: .top, spacing: 0) { reviewBackRow(files) }
         .safeAreaInset(edge: .bottom) {
@@ -342,16 +417,16 @@ struct ChatResultsPage: View {
 
     /// #EXP-2975: the reader's marks; nil from a server that has none.
     private var diffReview: DiffReview? {
-        guard let prChanges, prChanges.marks.available else { return nil }
+        guard let reviewed, reviewed.marks.available else { return nil }
         return DiffReview(
-            viewed: prChanges.marks.viewed,
-            markable: prChanges.marks.files.map { $0.key != nil },
+            viewed: reviewed.marks.viewed,
+            markable: reviewed.marks.files.map { $0.key != nil },
             onViewedChange: setViewed
         )
     }
 
     private func setViewed(_ index: Int, _ viewed: Bool) {
-        prChanges?.setViewed(index, viewed) { error, retry in
+        reviewed?.setViewed(index, viewed) { error, retry in
             toaster.error(
                 FeedbackStates.Errors.title(
                     verb: "mark", thing: viewed ? "the file as viewed" : "the file as unread"
@@ -364,13 +439,13 @@ struct ChatResultsPage: View {
 
     private func reviewBackRow(_ files: [Diff.File]) -> some View {
         HStack(spacing: 8) {
-            Button { review = false } label: {
+            Button { reviewId = nil } label: {
                 HStack(spacing: 4) {
                     AppIcon(AppIcons.uiChevronLeft, size: 14, weight: .medium)
-                    Text(ResultsTab.Tab.Copy.label)
+                    Text(backLabel)
                         .font(.expSubheadline.weight(.medium))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -380,20 +455,20 @@ struct ChatResultsPage: View {
                 .frame(width: GlassTokens.hairline, height: 14)
             Text(ResultsTab.Tab.Copy.changes)
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
             Spacer(minLength: 4)
             DiffCountsLabel(
                 additions: files.reduce(0) { $0 + $1.additions },
                 deletions: files.reduce(0) { $0 + $1.deletions }
             )
-            if let marks = prChanges?.marks, marks.available {
+            if let marks = reviewed?.marks, marks.available {
                 HStack(spacing: 6) {
                     if marks.all { DiffViewedMark() }
                     Text(marks.label)
                         .font(.expCaption)
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 .fixedSize()
                 .accessibilityElement(children: .combine)
@@ -431,17 +506,17 @@ struct ResultsChangesRow: View {
             Button(action: onOpen) {
                 HStack(spacing: 10) {
                     AppIcon(AppIcons.guideChanges, size: 15, weight: .medium)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                     Text(ResultsTab.Tab.Copy.changes)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Spacer(minLength: 8)
                     Text(guideFileCountLabel(files.count))
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                     DiffCountsLabel(additions: additions, deletions: deletions)
                     AppIcon(AppIcons.uiChevronRight, size: 12)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .padding(.horizontal, 4)
                 .frame(minHeight: 40)

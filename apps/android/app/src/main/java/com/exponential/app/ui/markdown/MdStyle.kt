@@ -9,38 +9,40 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.Ink
 
 /**
  * Visual tokens for the block markdown editor / viewer — a Compose port of iOS
  * `MarkdownStyle` (`apps/ios/Exponential/UI/Markdown/MarkdownAttributes.swift`)
  * so the two clients render identically. Body text = web's `.tiptap-content`
- * (0.875rem on a 1.625 line: tokens `type.size.sm`); colors are white-alpha
- * tiers over the dark glass background.
+ * (0.875rem on a 1.625 line: tokens `type.size.sm`); colors are ink-alpha
+ * tiers over the page.
  */
 object MdStyle {
-    val Text = Color.White.copy(alpha = 0.9f)
-    val Link = Color(red = 0.42f, green = 0.64f, blue = 1.0f) // ~#6BA3FF
-    val InlineCodeBg = Color.White.copy(alpha = 0.08f)
-    val IssueRefBg = Color.White.copy(alpha = 0.10f) // #IDENTIFIER pill (web .issue-ref-pill)
-    val IssueRefBorder = Color.White.copy(alpha = 0.16f) // its hairline (EXP-423, Linear parity)
-    val ChipToken = Color.White.copy(alpha = 0.55f) // the muted `#IDENT` inside a chip
+    val Text get() = Ink.copy(alpha = 0.9f)
+    val Link: Color get() = if (AppMode.light) DesignTokens.Semantic.Blue else Color(red = 0.42f, green = 0.64f, blue = 1.0f) // ~#6BA3FF
+    val InlineCodeBg get() = Ink.copy(alpha = 0.08f)
+    val IssueRefBg get() = Ink.copy(alpha = 0.10f) // #IDENTIFIER pill (web .issue-ref-pill)
+    val IssueRefBorder get() = Ink.copy(alpha = 0.16f) // its hairline (EXP-423, Linear parity)
+    val ChipToken get() = Ink.copy(alpha = 0.55f) // the muted `#IDENT` inside a chip
     // The mention pill (session e4a04d22, web `.mention-pill` ×4): `--accent`
     // fill, `--border` hairline, `--accent-foreground` text, straight off the
     // shared design tokens.
-    val MentionBg = DesignTokens.Palette.Accent
-    val MentionBorder = DesignTokens.Palette.Border
-    val MentionText = DesignTokens.Palette.AccentForeground
-    val CodeBlockBg = Color.White.copy(alpha = 0.06f)
-    val Blockquote = Color.White.copy(alpha = 0.6f)
-    val QuoteBar = Color.White.copy(alpha = 0.2f) // blockquote left rule (EXP-246)
-    val Placeholder = Color.White.copy(alpha = 0.3f)
-    val Dim = Color.White.copy(alpha = 0.3f) // thematic break
+    val MentionBg get() = DesignTokens.Palette.Accent
+    val MentionBorder get() = DesignTokens.Palette.Border
+    val MentionText get() = DesignTokens.Palette.AccentForeground
+    val CodeBlockBg get() = Ink.copy(alpha = 0.06f)
+    val Blockquote get() = Ink.copy(alpha = 0.6f)
+    val QuoteBar get() = Ink.copy(alpha = 0.2f) // blockquote left rule (EXP-246)
+    val Placeholder get() = Ink.copy(alpha = 0.3f)
+    val Dim get() = Ink.copy(alpha = 0.3f) // thematic break
 
     // GFM table chrome (EXP-726): a hairline grid on a barely-there header tint,
     // the same two tiers iOS uses for `tableBorder`/`tableHeaderBackground`.
-    val TableBorder = Color.White.copy(alpha = 0.16f)
-    val TableHeaderBg = Color.White.copy(alpha = 0.06f)
+    val TableBorder get() = Ink.copy(alpha = 0.16f)
+    val TableHeaderBg get() = Ink.copy(alpha = 0.06f)
 
     /**
      * Inline-code chrome, the one thing a rendering surface may re-tint
@@ -64,10 +66,10 @@ object MdStyle {
     )
 
     /** Document surfaces: no tint, the flat white wash. */
-    val Default = InlineCodeStyle()
+    val Default get() = InlineCodeStyle()
 
     /** Chat surfaces (the agent steering feed): the shared code accent. */
-    val Chat = InlineCodeStyle(
+    val Chat get() = InlineCodeStyle(
         inlineCodeColor = DesignTokens.Semantic.CodeText,
         inlineCodeBg = DesignTokens.Semantic.CodeFill,
     )
@@ -79,7 +81,7 @@ object MdStyle {
      *  labels scale off it), independent of the prose body. */
     val mediaTextSize = 17.sp
 
-    val body = TextStyle(fontFamily = ExpSans, color = Text, fontSize = bodySize, lineHeight = lineHeight)
+    val body get() = TextStyle(fontFamily = ExpSans, color = Text, fontSize = bodySize, lineHeight = lineHeight)
 
     fun heading(level: Int): TextStyle {
         val size = when (level) {
@@ -92,7 +94,7 @@ object MdStyle {
         return TextStyle(fontFamily = ExpSans, color = Text, fontWeight = FontWeight.SemiBold, fontSize = size, lineHeight = size * 1.25f)
     }
 
-    val mono = body.copy(fontFamily = ExpMono, fontSize = bodySize * 0.9f)
+    val mono get() = body.copy(fontFamily = ExpMono, fontSize = bodySize * 0.9f)
 
     // List indentation (iOS firstLineHeadIndent = depth*20, headIndent =
     // depth*20 + 24). The glyph (bullet / number / checkbox) occupies a

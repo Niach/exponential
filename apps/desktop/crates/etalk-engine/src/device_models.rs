@@ -17,9 +17,10 @@ use etalk::device_models::{abbreviate_home, failure_sentence, DeviceModels, Hard
 use etalk_crispasr::artifact::{self, Artifact};
 use etalk_crispasr::{models, platform, Build};
 
-/// What the speech needs of a GPU (the F16 voice's [`crate::MIN_GPU_BYTES`]
-/// as the fixture writes it; the transcriber's own measured peak).
-const TTS_VRAM_MB: u64 = 4096;
+/// What the speech needs of a GPU, in the unit the fixture writes as GB: the
+/// voice's 4.7 GB ([`crate::MIN_CARD_BYTES`]; a Mac's 4.0), so that every
+/// place names the same number, and the transcriber's own measured peak.
+const TTS_VRAM_MB: u64 = if cfg!(target_os = "macos") { 4096 } else { 4813 };
 const STT_VRAM_MB: u64 = 1638;
 
 /// The file the worker writes the GPU it found into (the hardware line).

@@ -73,11 +73,11 @@ pub(crate) fn mount_layered(surface_id: &str, host: Rc<dyn HostPlugin>, layer_pr
         layer_priority,
         surface_id: surface_id.to_string(),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
+        mode: theme::mode(),
         host,
         width: None,
         settings: Some(eui_core::surface::SurfaceSettings {
-            mode: eui_core::theme::ModeSetting::Dark,
+            mode: crate::exponential_ui_host::mode_setting(),
             reduced_motion: theme::motion::reduce_motion(),
             ..Default::default()
         }),

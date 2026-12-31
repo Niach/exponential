@@ -227,11 +227,18 @@ mod tests {
             std::fs::write(&config, format!(r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig><type>session</type><listen>unix:path={}</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#, socket.display())).unwrap();
             let child = Command::new("dbus-daemon").arg("--nofork").arg(format!("--config-file={}", config.display())).stdout(Stdio::null()).spawn().expect("dbus-daemon");
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !socket.exists() && Instant::now() < deadline {
+            let mut bus = PrivateBus { child, address: format!("unix:path={}", socket.display()), _dir: dir };
+            // The file is there from bind on, a moment before the daemon
+            // listens: only a connection says it is up (#AOS-69).
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while let Err(e) = std::os::unix::net::UnixStream::connect(&socket) {
+                if let Some(status) = bus.child.try_wait().unwrap() {
+                    panic!("the private dbus-daemon ended before it listened: {status}");
+                }
+                assert!(Instant::now() < deadline, "the private dbus-daemon never listened on {}: {e}", socket.display());
                 std::thread::sleep(Duration::from_millis(20));
             }
-            PrivateBus { child, address: format!("unix:path={}", socket.display()), _dir: dir }
+            bus
         }
 
         fn connect(&self) -> zbus::blocking::connection::Builder<'static> {

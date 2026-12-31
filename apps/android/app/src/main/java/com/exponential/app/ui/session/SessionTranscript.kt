@@ -601,7 +601,10 @@ internal fun ActivityFeed(
     // Counted past the last row seen (by id), so a replay swapping the
     // whole feed never reads as arrivals.
     val lastRowId = rows.lastOrNull()?.id
-    val lastOwnKey = ownTail.lastOrNull()?.key
+    // #EXP-3020: a press on THIS device is an outbox entry; the viewer's
+    // message from elsewhere (spoken on an ARC, another computer) and a
+    // teammate's arrive as rows and never move a reader further up.
+    val lastOwnKey = ownTail.lastOrNull { it.clientId != null }?.key
     val seen = remember { arrayOfNulls<Any>(2) }
     val seenOwn = remember { HashSet<String>() }
     LaunchedEffect(lastRowId, lastOwnKey) {

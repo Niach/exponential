@@ -204,7 +204,7 @@ fn gather_devices(teams: &[String], glyphs: &mut HashMap<String, Glyph>, cx: &Ap
             id: row.id.clone(),
             name: row.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "Device".into()),
             mine: me.is_some() && row.user_id == me,
-            online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now),
+            online: crate::device_settings::device_is_online(row, now),
             shared_team_ids: row.shared_team_ids.clone(),
         })
         .map(|mut input| {
@@ -781,7 +781,7 @@ impl SidebarRegion {
                 uicore_gpui::inline::set_style(&mut doc, id, "paddingRight", json!("$spacing.xs"));
             }
             let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
-            let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme.clone(), host.clone(), Mode::Dark, window, cx);
+            let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme.clone(), host.clone(), theme::mode(), window, cx);
             // The footer: the corner alone, its row at the rail's bottom
             // inset (the rail pads under it).
             let mut corner = source;
@@ -794,7 +794,7 @@ impl SidebarRegion {
             // hangs from: it is placed against the window (above the row,
             // `side: top`), not the row's own box, where "below" had more
             // room and it opened off the window's bottom edge.
-            let footer = uicore_gpui::inline::mount_lifted(&corner, &uicore_data::Feed::new(), theme, host, Mode::Dark, window, cx);
+            let footer = uicore_gpui::inline::mount_lifted(&corner, &uicore_data::Feed::new(), theme, host, theme::mode(), window, cx);
             Self {
                 view,
                 footer,
@@ -2126,7 +2126,7 @@ impl TabBarRegion {
             let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
             // #EXP-1814: the +N menu is taller than the 44px band: it is
             // placed against the window (below the top band, on screen).
-            let view = uicore_gpui::inline::mount_lifted(&doc, &uicore_data::Feed::new(), theme, host, Mode::Dark, window, cx);
+            let view = uicore_gpui::inline::mount_lifted(&doc, &uicore_data::Feed::new(), theme, host, theme::mode(), window, cx);
             let nav = crate::navigation::nav_for_window(window, cx);
             // #LOGS-4: the strip is a cached region now, so it observes what
             // its titles and leads read (issues, session states) itself.
@@ -2588,7 +2588,7 @@ impl HeaderRegion {
             uicore_gpui::inline::without(&mut doc, HEADER_PRUNED);
             uicore_gpui::inline::set_prop(&mut doc, "sidebar", "collapsed", json!(false));
             let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
-            let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, Mode::Dark, window, cx);
+            let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, theme::mode(), window, cx);
             Self { view, team, shown: None }
         })
     }

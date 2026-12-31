@@ -110,7 +110,8 @@ import {
 } from "@/lib/sessions/suggestions"
 import { issuesRouter } from "@/lib/trpc/issues"
 import { trainEdge } from "@/lib/merge-train/edge"
-import { reseal, resealTarget } from "@/lib/sessions/reseal"
+import { forwardedIssuesOf } from "@/lib/sessions/forwarded-issues"
+import { assertExecutingDevice, reseal, resealTarget } from "@/lib/sessions/reseal"
 import {
   assertNotPlainInSealedTree,
   effectiveCli,
@@ -658,9 +659,18 @@ export const sessionsRouter = router({
   /** The server-composed first prompt (fixtures/session-brief.json) and the
    *  system-append layers: runbook + team prompt + agent instructions. */
   brief: authedProcedure
-    .input(z.object({ sessionId: uuid, withMemories: z.boolean().optional() }))
+    .input(
+      z.object({
+        sessionId: uuid,
+        withMemories: z.boolean().optional(),
+        // The asking device; older ones do not say.
+        deviceId: z.string().min(1).max(128).optional(),
+      })
+    )
     .query(async ({ ctx, input }) => {
       const session = await loadSessionForUser(ctx.session.user.id, input.sessionId)
+      // First: a move to a teammate's computer is a CONFLICT for the old device too.
+      if (input.deviceId !== undefined) assertExecutingDevice(session, input.deviceId)
       await assertDeviceHost(ctx.session.user.id, session)
       const brief = await composeSessionBrief(session.id)
       // #EXP-1383 (chats.json `agentHint`): the instructions this launch
@@ -763,6 +773,19 @@ export const sessionsRouter = router({
       const session = await loadDeviceSession(ctx, input.sessionId)
       if (!session) return noOpTx(ctx.db)
       return reseal(session, input)
+    }),
+
+  /** session-brief.json FORWARDED ISSUES: the Issues section of each of these
+   *  messages that forwards issues (`forwarded_issue_count`), as the issues
+   *  are now; read by the session's device at pick-up. An issue that is gone
+   *  is said in the text, never an error. */
+  forwardedIssues: authedProcedure
+    .input(z.object({ sessionId: uuid, deviceId: z.string().min(1).max(128), messageIds: z.array(uuid).min(1).max(100) }))
+    .query(async ({ ctx, input }) => {
+      const session = await loadDeviceSession(ctx, input.sessionId)
+      if (!session) return []
+      assertExecutingDevice(session, input.deviceId)
+      return forwardedIssuesOf(ctx.db, session, input.messageIds)
     }),
 
   claim: authedProcedure

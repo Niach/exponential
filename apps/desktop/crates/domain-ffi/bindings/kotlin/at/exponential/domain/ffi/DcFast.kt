@@ -4787,6 +4787,7 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
                 )
             13 -> DcPromptRequest.RemoveDevice(
                 FcString.read(buf),
+                FcOptionalString.read(buf),
                 )
             14 -> DcPromptRequest.RemoveDeviceShare(
                 FcString.read(buf),
@@ -4936,6 +4937,7 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
             (
                 4UL
                 + FcString.allocationSize(value.`name`)
+                + FcOptionalString.allocationSize(value.`devices`)
             )
         }
         is DcPromptRequest.RemoveDeviceShare -> {
@@ -5132,6 +5134,7 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
             is DcPromptRequest.RemoveDevice -> {
                 buf.putInt(13)
                 FcString.write(value.`name`, buf)
+                FcOptionalString.write(value.`devices`, buf)
                 Unit
             }
             is DcPromptRequest.RemoveDeviceShare -> {

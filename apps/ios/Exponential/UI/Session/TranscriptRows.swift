@@ -116,7 +116,7 @@ struct NarrationBubble: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             AppIcon(AppIcons.codingAssistant, size: 11)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .padding(.top, 4)
             // EXP-440: narration is markdown (lists, code, images), rendered
             // through the block stack. Bare URLs stay tappable — the remote
@@ -272,7 +272,7 @@ private struct BubbleCaptionLine: View {
                 Text(caption)
                     .font(.expCaption2)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .accessibilityIdentifier("user-message-caption")
             }
             if let status {
@@ -417,13 +417,13 @@ private struct MarkedUpUserText: View {
                                         if !suffix.isEmpty {
                                             Text(suffix)
                                                 .font(TranscriptType.bodyFont())
-                                                .foregroundStyle(.white.opacity(0.9))
+                                                .foregroundStyle(.ink(0.9))
                                         }
                                     }
                                 } else {
                                     Text(word)
                                         .font(TranscriptType.bodyFont())
-                                        .foregroundStyle(.white.opacity(0.9))
+                                        .foregroundStyle(.ink(0.9))
                                 }
                             case .marker(_, let index):
                                 GlassPill("Image \(index)", icon: AppIcons.editorImage)
@@ -680,7 +680,7 @@ private struct ExpToolRow: View {
             if let count = preview.count {
                 Text(count == 1 ? "1 result" : "\(count) results")
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
         case .results, .picture:
             // The `Open Results` button / the inline tile below the row IS
@@ -708,12 +708,12 @@ private struct ExpToolRow: View {
                     .foregroundStyle(DesignTokens.Semantic.green)
                 Text(label)
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
                 AppIcon(AppIcons.uiExternalLink, size: 10)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -1213,13 +1213,13 @@ struct ApiErrorRow: View {
                 .padding(.top, 2)
             Text(verbatim: message)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let errorType, !errorType.isEmpty {
                 Text(verbatim: errorType.replacingOccurrences(of: "_", with: " "))
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .padding(.top, 1)
             }
         }
@@ -1239,16 +1239,16 @@ struct PermissionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Permission requested · \(tool)")
                     .transcriptToolText(.medium)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 if let detail {
                     Text(detail)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(2)
                 }
                 Text("Approve on the desktop, or reply below to continue.")
                     .font(.expCaption2)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             Spacer(minLength: 0)
         }
@@ -1269,7 +1269,7 @@ struct TranscriptMarkerRow: View {
             hairline
             Text(label)
                 .transcriptToolText()
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .layoutPriority(1)
             hairline
         }
@@ -1306,14 +1306,14 @@ struct CommandPill: View {
             Spacer(minLength: 32)
             HStack(spacing: 6) {
                 AppIcon(AppIcons.codingCommand, size: 11)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(command.token)
                     .font(.expMono(.caption))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 if !arguments.isEmpty {
                     Text(arguments)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

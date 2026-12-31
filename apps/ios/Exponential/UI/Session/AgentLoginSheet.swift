@@ -96,7 +96,7 @@ struct AgentLoginSheet: View {
                 if let codeResult {
                     Text(codeResult)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -133,11 +133,11 @@ struct AgentLoginSheet: View {
     private var statusLine: some View {
         HStack(spacing: 8) {
             if pendingLogin || pendingCode {
-                InlineSpinner(size: InlineSpinner.compact, color: .white)
+                InlineSpinner(size: InlineSpinner.compact, color: .ink)
             }
             Text(statusText)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -159,7 +159,7 @@ struct AgentLoginSheet: View {
         if target.longLived {
             Text(DevicesList.Copy.persistNote)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("agent-login-persist-note")
         }
@@ -195,14 +195,14 @@ struct AgentLoginSheet: View {
                     }
                     Text(linkCaption(hasCode: parsed.code != nil, wantsCodeBack: wantsCodeBack))
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 // Not a link payload (an older build, a plain note): verbatim.
                 Text(result)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -445,10 +445,10 @@ struct AddAccountSheet: View {
                     // from its own row.
                     HStack(spacing: 8) {
                         Text("Device")
-                            .foregroundStyle(.white.opacity(TextOpacity.primary))
+                            .foregroundStyle(.ink(TextOpacity.primary))
                         Spacer(minLength: 8)
                         Text(LaunchVocabulary.deviceCaption(device))
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 12)
@@ -462,7 +462,7 @@ struct AddAccountSheet: View {
                     // creates the login an account option is made of.
                     HStack(spacing: 8) {
                         Text("Agent")
-                            .foregroundStyle(.white.opacity(TextOpacity.primary))
+                            .foregroundStyle(.ink(TextOpacity.primary))
                         Spacer(minLength: 8)
                         AgentPickerMenu(
                             agents: agents,

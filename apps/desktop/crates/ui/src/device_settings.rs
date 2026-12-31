@@ -92,6 +92,12 @@ pub(crate) fn row_is_online(last_seen_at: Option<&str>, now_ms: i64) -> bool {
     now_ms - seen * 1_000 < domain::contract::DEVICE_ONLINE_WINDOW_MS
 }
 
+/// A row's online state: the heartbeat ([`row_is_online`]); a signed-out
+/// device is offline (#EXP-2873).
+pub(crate) fn device_is_online(row: &domain::rows::DeviceRow, now_ms: i64) -> bool {
+    !row.is_signed_out() && row_is_online(row.last_seen_at.as_deref(), now_ms)
+}
+
 /// EXP-862 — write a value into one of the dialog's hidden selects the way a
 /// PICK does, autosave included.
 ///
@@ -493,6 +499,9 @@ pub struct DeviceSettingsView {
     latest_requested: bool,
     /// A `devices.requestUpdate` in flight.
     update_busy: bool,
+    /// The Remove confirm's line about other devices, asked when the page
+    /// opens (`None` = none, or not known).
+    remove_signs_out: Option<String>,
     /// A `devices.remove` in flight.
     remove_busy: bool,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
@@ -587,6 +596,7 @@ impl DeviceSettingsView {
                 space_team_id: None,
                 is_default: None,
                 update_requested_at: None,
+                signed_out: None,
                 runner: None,
                 runner_team_ids: Vec::new(),
                 models: None,
@@ -678,6 +688,7 @@ impl DeviceSettingsView {
             latest_cli: None,
             latest_requested: false,
             update_busy: false,
+            remove_signs_out: None,
             remove_busy: false,
             runner,
             models,
@@ -702,7 +713,25 @@ impl DeviceSettingsView {
         let host: Rc<dyn eui_gpui::host::HostPlugin> = Rc::new(PageHost { page: cx.entity().downgrade(), inner: crate::exponential_ui_host::IdePlugin { media_origin: String::new(), uploads: None } });
         self.view = Some(crate::ci_run::mount_host(SURFACE_ID, host, window, cx));
         self.window = Some(window.window_handle());
+        self.load_remove_signs_out(cx);
         self.sync(cx);
+    }
+
+    /// `devices.removeSignsOut`; a failed read (or an older server) leaves
+    /// the confirm without its line.
+    fn load_remove_signs_out(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(trpc) = queries::trpc_client(cx) else {
+            return;
+        };
+        let device_id = self.device_id.clone();
+        cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_executor()
+                .spawn(async move { api::devices::remove_signs_out(&trpc, &device_id) })
+                .await;
+            let _ = this.update(cx, |this, _| this.remove_signs_out = answer.ok().flatten());
+        })
+        .detach();
     }
 
     // -- data ------------------------------------------------------------------
@@ -719,8 +748,8 @@ impl DeviceSettingsView {
     fn online(&self, cx: &App) -> bool {
         self.row(cx)
             .map(|row| {
-                row_is_online(
-                    row.last_seen_at.as_deref(),
+                device_is_online(
+                    &row,
                     chrono::Utc::now().timestamp_millis(),
                 )
             })
@@ -1656,7 +1685,7 @@ impl DeviceSettingsView {
     /// Remove behind a confirm (the prompts fixture's `remove-device`).
     fn prompt_remove(&mut self, label: String, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         let view = cx.entity().downgrade();
-        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label));
+        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label, self.remove_signs_out.as_deref()));
         native_dialog::confirm(window, cx, spec, move |cx| {
             let _ = view.update(cx, |this, cx| this.remove_device(cx));
         });
@@ -2278,6 +2307,11 @@ mod tests {
         assert!(row_is_online(Some(&iso(300)), now_ms));
         // Unparseable / absent stamps fail closed.
         assert!(!row_is_online(Some("garbage"), now_ms));
+        // #EXP-2873: a signed-out device is offline, however fresh its beat.
+        let mut row: domain::rows::DeviceRow = serde_json::from_value(serde_json::json!({"id": "d", "last_seen_at": iso(-30)})).unwrap();
+        assert!(device_is_online(&row, now_ms));
+        row.signed_out = Some(true);
+        assert!(!device_is_online(&row, now_ms));
         assert!(!row_is_online(None, now_ms));
     }
 

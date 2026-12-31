@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2248 THE MODELS BLOCK of a device, one spec ×4 (desktop ui::device_models: the This device › Models page of the IDE's own device + the Models section of another device's settings; web device-settings-dialog ModelsSection; iOS DeviceModelsSection; Android DeviceModelsSection), genUI catalog only. CATALOG: BUNDLED PINS ONLY (owner 2026-12-01): every model the app can hold is compiled into the build with its url, sha256 and size (today etalk-crispasr's MODELS + platform runtimes and etalk-wakeword's MODELS); there is no server manifest, a new model = a release. DATA: the device builds `devices.models` = {dir, freeBytes, hardware {gpu, vramMb, ramMb}, items[]} and sends it on register and on every heartbeat whose report changed (synced in the devices shape, column `models`; NULL = never reported = no block anywhere). An item = {id (stable: `voice.stt`, `voice.vad`, `voice.tts`, `voice.wake`, `runtime.speech`, `runtime.genui`, a `ui` model's imported id (`localIdPattern` of genui-model.json), later `llm.<name>`), kind (voice | ui | llm | runtime), role (stt | vad | tts | wake | runtime | uiRuntime | ui | llm), name, version, quant, bytes (the full size on disk: a model of several files = their sum), state (installed | bundled (inside the app, nothing to download) | downloading (+ received) | queued (waits for another download) | failed (+ error: the device's own sentence) | absent | unsupported (this hardware cannot run it; + needs)), active (the one its kind uses when a kind has several), needs {vramMb | ramMb}, sha256 (an imported `ui` model's manifest hash)}; clients skip an unknown kind and draw an unknown state as `badges.unknown`. VOICE + RUNTIME are MANAGED (`kinds[].managed`): Voice downloads them on the member's voice device and the device drops them when it stops being one (voice.json), so their rows never offer download or remove; a failed one offers Retry (start the download now instead of waiting out the backoff). UI + LLM are the owner's: Download, Make active, Remove. PRIVATE UI MODELS (#EXP-2302, owner 2026-12-08: \"only our own devices\"): `ui` models are NEVER pinned, bundled, uploaded or offered by URL; a person imports a GGUF on one machine (`exponential models import <file> --id <id> --name <name> [--version] [--quant]`: copied into the models dir with a manifest {id, name, version, quant, bytes, sha256}; reported `installed` with `sha256`) and their OTHER machines pull it peer to peer (the transfers path, eNet xfer between one person's installs, end to end encrypted, BLAKE3 per chunk, the sha256 of the pinned manifest checked before `installed`). PEERS: ctx.peers = the viewer's OTHER devices of the same owner ({deviceId, device (label), online, models}); used ONLY when ctx.owner (a teammate never gets peer rows; a client sends none for a device it does not own). OWNER ONLY (2026-12-08): a non-owner (not local) gets NO `ui` item at all, not even its name, from the report or a peer; voice and runtime rows stay; the meter counts only the rows shown. STORAGE: the server's report ingest moves every `ui` item out of `devices.models` into the server-only column `devices.models_private` (stored as split, never re-derived on read; never in the devices shape or a teammate's MCP read); owner clients read it through the owner-only tRPC `devices.privateModels` (the caller's devices → their `ui` items) and put it back into their OWN devices' reports before the view (+ peers from the same answer); the device itself reads its own report locally. A peer download is a transfer in MODEL MODE: `file_send` {transferId, modelId, peerDeviceId, peers} on the source (served only when it holds an installed manifest for that id, only to the queued same-owner installs) and `file_receive` {transferId, modelId, sha256, name, version, quant, bytes, peerDeviceId, peers} on the destination, the manifest taken from the source's STORED report (never a hash the source sends); the destination pulls into staging, checks that sha256, then installs; a mismatch discards the staging dir and the row reads failed with the checksum sentence. Every peer item of kind `ui`, state `installed`, with a non-empty sha256 whose id this report lacks joins the `ui` group AFTER the device's own items (peers in order, items in report order, first id wins) as a PEER ROW: the peer's item with state `absent`, active false, and `source` {deviceId, device} = the first peer holding it that is online, else the first holding it; its subtitle STARTS with `copy.onPeer` ({device} = the source's label; first, so a phone's one-line subtitle never cuts it); trailing = button download when act AND the source is online, else badge absent. Every other row has source null. Download on a peer row queues `commands.download` with payload {modelId, fromDeviceId: source.deviceId} (tRPC `devices.modelCommand {deviceId, action, modelId, fromDeviceId}`): the server accepts it only when both devices are the caller's own, the source still reports the item installed with that sha256 and both run `file-transfer` with a live install; it logs a `device_transfers` row and queues the pull (the source serves only that model's files, resolved by id, never a path); the destination reports the row `downloading` (+ received) and then `installed` or `failed` (+ its sentence; a sha256 mismatch deletes the files). THE UI RUNTIME: a build that runs local models reports `runtime.genui` (kind runtime, role uiRuntime: a pinned upstream llama.cpp `llama-server` for its platform, public url + sha256 bundled like the speech runtime): managed, downloaded once a `ui` model is installed, dropped when none is left; Make active on a `ui` row = pick it as the device's genUI model (genui-model.json; `active` = that pick). VIEW `deviceModelsView(models, ctx)` (ctx {local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label), peers (optional, see PEERS)}) → null for null models, else {hardware, meter, notice, groups}. hardware = `{gpu} {vram} GB` (just gpu without vram) then `copy.ram`, joined by ` · `, null when neither (GB = MiB/1024, whole or one decimal). meter = null when nothing is `installed`, else label `copy.used` ({size} = the installed bytes), value = dir, max = installed + freeBytes, one segment per kind in `kinds` order with installed bytes > 0 (label = its group title, tone = the kind's). notice: null on the device itself or for a non-owner; else `copy.notices.update` when not capable, else `copy.notices.offline` when offline, else null ({device} filled). groups: one per kind in `kinds` order that has items, items in report order (`deviceModelItems(models, ctx)`: + the peer rows). ROW: title = `copy.roles[role]` else the name; subtitle = [name when the title is the role, version, quant, size(bytes), needs] non-empty joined by ` · ` (needs = `copy.needsGpu` / `copy.needsRam`); icon = roleIcons[role] else roleIcons[kind]. `act` = local OR (owner AND online AND capable). By state: installed = badge active (default) or installed (secondary); menu (the row's ⋯, in this order) = activate (act, not managed, not active), reveal (local only: opens the folder), remove (act, not managed; destructive). bundled = badge bundled (outline), no menu. downloading = progress {value = floor(received·100/bytes) (received clamped to 0…bytes), text = copy.progress with received ROUNDED DOWN and the total to nearest}. queued = badge queued. failed = alert {copy.failed, error else copy.failedUnknown} + button retry when act. absent = managed: badge absent (ghost); else button download when act, else badge absent. unsupported = badge unsupportedGpu when needs.vramMb else unsupported (outline). Sizes = voice.json's rule: MB below 1 GB (no decimal), else GB with one decimal. LAYOUT ×4 (#EXP-2519: top-level Sections, every field a `SettingsRow` holding its compact control; no bare heading, no full-width control): desktop's own device = a Page (copy.title, subtitle = hardware) in the This device nav (settings-nav.json desktopNavs.device `models`, icon concept `settings-models`) whose first Section is untitled; everywhere else = a Section titled copy.title in the device's settings after the CI runner section, hardware as its caption. That first Section holds, in order: the notice as the inline notice row (runner-settings.json's #EXP-2511 row: glyph in tone, title over the muted message, never a framed Alert); the meter as the STORAGE ROW: a `SettingsRow` (label = meter.label (the size), description = meter.value (the folder), `stackBelow` never) whose trailing control is the `Meter` (max, segments; no label or value of its own), and on the device itself a ghost icon Button (copy.reveal as its label, icon folder-open) beside the Meter. Then each group as its OWN top-level Section after it (Voice, UI generation, Local LLM, Runtimes; never nested inside Models; title, icon, count = rows) of Rows (title, subtitle, icon; trailing = badge (Badge) or button (outline Button, size sm) then the ⋯ Menu when the menu is not empty; progress = a Progress (value, valueText = text) and alert = an Alert (type error) as the row's children, open). An action on the device itself runs in-process; elsewhere it queues `device_commands` kind `commands[action]` payload {modelId} through tRPC `devices.modelCommand {deviceId, action, modelId}` (owner only, a capable device, a modelId the report carries or a peer row's with its fromDeviceId; else the clients' error toast, feedback-states.json); the device runs it, re-reports, and completes the row (failed + its sentence on refusal). Remove asks a confirm (copy.removeConfirm, {name}) first. Replayed ×4 over `cases`.",
+  "$comment": "#EXP-2248 THE MODELS BLOCK of a device, one spec ×4 (desktop ui::device_models: the This device › Models page of the IDE's own device + the Models section of another device's settings; web device-settings-dialog ModelsSection; iOS DeviceModelsSection; Android DeviceModelsSection), genUI catalog only. CATALOG: BUNDLED PINS ONLY (owner 2026-12-01): every model the app can hold is compiled into the build with its url, sha256 and size (today etalk-crispasr's MODELS + platform runtimes and etalk-wakeword's MODELS); there is no server manifest, a new model = a release. DATA: the device builds `devices.models` = {dir, freeBytes, hardware {gpu, vramMb, ramMb}, items[]} and sends it on register and on every heartbeat whose report changed (synced in the devices shape, column `models`; NULL = never reported = no block anywhere). An item = {id (stable: `voice.stt`, `voice.vad`, `voice.tts`, `voice.wake`, `runtime.speech`, `runtime.genui`, a `ui` model's imported id (`localIdPattern` of genui-model.json), later `llm.<name>`), kind (voice | ui | llm | runtime), role (stt | vad | tts | wake | runtime | uiRuntime | ui | llm), name, version, quant, bytes (the full size on disk: a model of several files = their sum), state (installed | bundled (inside the app, nothing to download) | downloading (+ received) | queued (waits for another download) | failed (+ error: the device's own sentence) | absent | unsupported (this hardware cannot run it; + needs)), active (the one its kind uses when a kind has several), needs {vramMb | ramMb}, sha256 (an imported `ui` model's manifest hash)}; clients skip an unknown kind and draw an unknown state as `badges.unknown`. VOICE + RUNTIME are MANAGED (`kinds[].managed`): Voice downloads them on the member's voice device and the device drops them when it stops being one (voice.json), so their rows never offer download or remove; a failed one offers Retry (start the download now instead of waiting out the backoff). UI + LLM are the owner's: Download, Make active, Remove. THE BASE MODELS (#AOS-4): a build that runs local models also reports the plain, public base models a person can download, each only while our adapter for it is on this computer (the base alone draws interfaces too badly; no adapter = no row, installed or not), compiled in like every pin (one revision, size and sha256 of a public repository: genui-local `base.rs`; ids `qwen3.5-4b`, `qwen3.5-2b`), as `ui` items after the installed ones: `absent` until the person presses Download (never by itself), then `downloading`, `installed` like an import, or `failed` (Retry starts it again). One that is installed or being pulled is listed once. It carries no `sha256`, so no other device pulls it: every device fetches it from the pin. arcOS shows the same rows on its Local AI page (`settings:local-ai`, without Make active and Show in folder: a job picks its model in Models), and lists that page only while it has a row. PRIVATE UI MODELS (#EXP-2302, owner 2026-12-08: \"only our own devices\"): OUR `ui` models (and our adapter for a base model) are NEVER pinned, bundled, uploaded or offered by URL; a person imports a GGUF on one machine (`exponential models import <file> --id <id> --name <name> [--version] [--quant]`: copied into the models dir with a manifest {id, name, version, quant, bytes, sha256}; reported `installed` with `sha256`) and their OTHER machines pull it peer to peer (the transfers path, eNet xfer between one person's installs, end to end encrypted, BLAKE3 per chunk, the sha256 of the pinned manifest checked before `installed`). PEERS: ctx.peers = the viewer's OTHER devices of the same owner ({deviceId, device (label), online, models}); used ONLY when ctx.owner (a teammate never gets peer rows; a client sends none for a device it does not own). OWNER ONLY (2026-12-08): a non-owner (not local) gets NO `ui` item at all, not even its name, from the report or a peer; voice and runtime rows stay; the meter counts only the rows shown. STORAGE: the server's report ingest moves every `ui` item out of `devices.models` into the server-only column `devices.models_private` (stored as split, never re-derived on read; never in the devices shape or a teammate's MCP read); owner clients read it through the owner-only tRPC `devices.privateModels` (the caller's devices → their `ui` items) and put it back into their OWN devices' reports before the view (+ peers from the same answer); the device itself reads its own report locally. A peer download is a transfer in MODEL MODE: `file_send` {transferId, modelId, peerDeviceId, peers} on the source (served only when it holds an installed manifest for that id, only to the queued same-owner installs) and `file_receive` {transferId, modelId, sha256, name, version, quant, bytes, peerDeviceId, peers} on the destination, the manifest taken from the source's STORED report (never a hash the source sends); the destination pulls into staging, checks that sha256, then installs; a mismatch discards the staging dir and the row reads failed with the checksum sentence. Every peer item of kind `ui`, state `installed`, with a non-empty sha256 whose id this report lacks joins the `ui` group AFTER the device's own items (peers in order, items in report order, first id wins) as a PEER ROW: the peer's item with state `absent`, active false, and `source` {deviceId, device} = the first peer holding it that is online, else the first holding it; its subtitle STARTS with `copy.onPeer` ({device} = the source's label; first, so a phone's one-line subtitle never cuts it); trailing = button download when act AND the source is online, else badge absent. Every other row has source null. Download on a peer row queues `commands.download` with payload {modelId, fromDeviceId: source.deviceId} (tRPC `devices.modelCommand {deviceId, action, modelId, fromDeviceId}`): the server accepts it only when both devices are the caller's own, the source still reports the item installed with that sha256 and both run `file-transfer` with a live install; it logs a `device_transfers` row and queues the pull (the source serves only that model's files, resolved by id, never a path); the destination reports the row `downloading` (+ received) and then `installed` or `failed` (+ its sentence; a sha256 mismatch deletes the files). THE UI RUNTIME: a build that runs local models reports `runtime.genui` (kind runtime, role uiRuntime: a pinned upstream llama.cpp `llama-server` for its platform, public url + sha256 bundled like the speech runtime): managed, downloaded once a `ui` model is installed, dropped when none is left; Make active on a `ui` row = pick it as the device's genUI model (genui-model.json; `active` = that pick). VIEW `deviceModelsView(models, ctx)` (ctx {local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label), peers (optional, see PEERS)}) → null for null models, else {hardware, meter, notice, groups}. hardware = `{gpu} {vram} GB` (just gpu without vram) then `copy.ram`, joined by ` · `, null when neither (GB = MiB/1024, whole or one decimal). meter = null when nothing is `installed`, else label `copy.used` ({size} = the installed bytes), value = dir, max = installed + freeBytes, one segment per kind in `kinds` order with installed bytes > 0 (label = its group title, tone = the kind's). notice: null on the device itself or for a non-owner; else `copy.notices.update` when not capable, else `copy.notices.offline` when offline, else null ({device} filled). groups: one per kind in `kinds` order that has items, items in report order (`deviceModelItems(models, ctx)`: + the peer rows). ROW: title = `copy.roles[role]` else the name; subtitle = [name when the title is the role, version, quant, size(bytes), needs] non-empty joined by ` · ` (needs = `copy.needsGpu` / `copy.needsRam`); icon = roleIcons[role] else roleIcons[kind]. `act` = local OR (owner AND online AND capable). By state: installed = badge active (default) or installed (secondary); menu (the row's ⋯, in this order) = activate (act, not managed, not active), reveal (local only: opens the folder), remove (act, not managed; destructive). bundled = badge bundled (outline), no menu. downloading = progress {value = floor(received·100/bytes) (received clamped to 0…bytes), text = copy.progress with received ROUNDED DOWN and the total to nearest}. queued = badge queued. failed = alert {copy.failed, error else copy.failedUnknown} + button retry when act. absent = managed: badge absent (ghost); else button download when act, else badge absent. unsupported = badge unsupportedGpu when needs.vramMb else unsupported (outline). Sizes = voice.json's rule: MB below 1 GB (no decimal), else GB with one decimal. LAYOUT ×4 (#EXP-2519: top-level Sections, every field a `SettingsRow` holding its compact control; no bare heading, no full-width control): desktop's own device = a Page (copy.title, subtitle = hardware) in the This device nav (settings-nav.json desktopNavs.device `models`, icon concept `settings-models`) whose first Section is untitled; everywhere else = a Section titled copy.title in the device's settings after the CI runner section, hardware as its caption. That first Section holds, in order: the notice as the inline notice row (runner-settings.json's #EXP-2511 row: glyph in tone, title over the muted message, never a framed Alert); the meter as the STORAGE ROW: a `SettingsRow` (label = meter.label (the size), description = meter.value (the folder), `stackBelow` never) whose trailing control is the `Meter` (max, segments; no label or value of its own), and on the device itself a ghost icon Button (copy.reveal as its label, icon folder-open) beside the Meter. Then each group as its OWN top-level Section after it (Voice, UI generation, Local LLM, Runtimes; never nested inside Models; title, icon, count = rows) of Rows (title, subtitle, icon; trailing = badge (Badge) or button (outline Button, size sm) then the ⋯ Menu when the menu is not empty; progress = a Progress (value, valueText = text) and alert = an Alert (type error) as the row's children, open). An action on the device itself runs in-process; elsewhere it queues `device_commands` kind `commands[action]` payload {modelId} through tRPC `devices.modelCommand {deviceId, action, modelId}` (owner only, a capable device, a modelId the report carries or a peer row's with its fromDeviceId; else the clients' error toast, feedback-states.json); the device runs it, re-reports, and completes the row (failed + its sentence on refusal). Remove asks a confirm (copy.removeConfirm, {name}) first. Replayed ×4 over `cases`.",
   "cap": "models",
   "commands": {
     "download": "model_download",
@@ -183,7 +183,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -290,7 +290,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -409,7 +409,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -502,7 +502,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -600,7 +600,7 @@
             "state": "downloading",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             },
             "received": 1299999999
           },
@@ -694,7 +694,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": null,
                 "button": null,
@@ -793,7 +793,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -890,7 +890,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -989,7 +989,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1082,7 +1082,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1181,7 +1181,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1278,7 +1278,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1376,7 +1376,7 @@
             "state": "installed",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1473,7 +1473,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Active",
@@ -1570,7 +1570,7 @@
             "state": "unsupported",
             "active": true,
             "needs": {
-              "vramMb": 4096
+              "vramMb": 4813
             }
           },
           {
@@ -1671,7 +1671,7 @@
               {
                 "id": "voice.tts",
                 "title": "Speech",
-                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4.7 GB",
                 "icon": "volume-2",
                 "badge": {
                   "text": "Needs a GPU",
@@ -3390,6 +3390,95 @@
                   "value": 50,
                   "text": "105 MB of 210 MB"
                 },
+                "alert": null,
+                "menu": [],
+                "source": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "#AOS-4: the plain base models on the device itself: one downloads, the other waits for its Download",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "ramMb": 16384
+        },
+        "items": [
+          {
+            "id": "qwen3.5-4b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Qwen3.5 4B",
+            "quant": "Q4_K_M",
+            "bytes": 2740937888,
+            "state": "downloading",
+            "received": 822281366,
+            "needs": {
+              "ramMb": 4096
+            }
+          },
+          {
+            "id": "qwen3.5-2b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Qwen3.5 2B",
+            "quant": "Q4_K_M",
+            "bytes": 1280835840,
+            "state": "absent",
+            "needs": {
+              "ramMb": 2048
+            }
+          }
+        ]
+      },
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "16 GB RAM",
+        "meter": null,
+        "notice": null,
+        "groups": [
+          {
+            "kind": "ui",
+            "title": "UI generation",
+            "icon": "sparkles",
+            "rows": [
+              {
+                "id": "qwen3.5-4b",
+                "title": "Qwen3.5 4B",
+                "subtitle": "Q4_K_M · 2.7 GB · RAM 4 GB",
+                "icon": "layout-grid",
+                "badge": null,
+                "button": null,
+                "progress": {
+                  "value": 29,
+                  "text": "822 MB of 2.7 GB"
+                },
+                "alert": null,
+                "menu": [],
+                "source": null
+              },
+              {
+                "id": "qwen3.5-2b",
+                "title": "Qwen3.5 2B",
+                "subtitle": "Q4_K_M · 1.3 GB · RAM 2 GB",
+                "icon": "layout-grid",
+                "badge": null,
+                "button": {
+                  "action": "download",
+                  "label": "Download",
+                  "icon": "download"
+                },
+                "progress": null,
                 "alert": null,
                 "menu": [],
                 "source": null

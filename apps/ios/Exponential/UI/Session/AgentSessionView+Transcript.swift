@@ -383,7 +383,11 @@ extension AgentSessionView {
                     proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom)
                 }
                 // #FEED-237: a press puts the bubble at the bottom: follow it.
-                .onChange(of: model.ownPending.count) { old, new in
+                // #EXP-3020: a press on THIS device is an outbox entry; the
+                // viewer's message from elsewhere (spoken on an ARC, another
+                // computer) and a teammate's arrive as rows and never move a
+                // reader further up.
+                .onChange(of: model.ownPending.count { $0.clientId != nil }) { old, new in
                     guard new > old else { return }
                     _ = followEvent(.send)
                     atBottom = true

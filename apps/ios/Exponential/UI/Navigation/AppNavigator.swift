@@ -462,6 +462,8 @@ struct AppNavigator: View {
             SafariView(url: external.url)
                 .ignoresSafeArea()
         }
+        // #EXP-2976: the markdown hosts outlive the texts that draw them.
+        .onChange(of: AppearanceStore.shared.isLight) { AppMarkdownHost.setMode(.app) }
         .transaction { $0.animation = nil }
         // NEW-69: THE call surface (voice-call.json), full screen above every
         // screen so a call outlives the chat that started it; EXP-1681: a
@@ -1492,7 +1494,7 @@ struct MainNavigator: View {
                         : "\(first.displayName) needs a newer app version. Its sync is paused.")
                         .font(.expCaption2)
                 }
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.ink(0.9))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .frame(maxWidth: .infinity)
@@ -1547,7 +1549,7 @@ struct SyncHealthBanner: View {
                     : "Can't reach the server, showing cached data")
                     .font(.expCaption2)
             }
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(.ink(0.9))
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity)

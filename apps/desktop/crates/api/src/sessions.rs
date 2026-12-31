@@ -624,15 +624,28 @@ pub struct MergeOutput {
 }
 
 /// Merge a pull request; `stack` = merge THROUGH it (every open PR below
-/// lands first).
-pub fn pr_merge(trpc: &TrpcClient, pull_request_id: &str, stack: bool) -> Result<MergeOutput, ApiError> {
+/// lands first). `head_sha` = the commit the person saw, `heads` = the same
+/// per pull request of a stack (`domain::merge_train::approval_call`);
+/// another newest one is refused with 409.
+pub fn pr_merge(
+    trpc: &TrpcClient,
+    pull_request_id: &str,
+    stack: bool,
+    head_sha: Option<&str>,
+    heads: &std::collections::BTreeMap<String, String>,
+) -> Result<MergeOutput, ApiError> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Input<'a> {
         pull_request_id: &'a str,
         stack: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        head_sha: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        heads: Option<&'a std::collections::BTreeMap<String, String>>,
     }
-    trpc.mutation("pullRequests.merge", &Input { pull_request_id, stack })
+    let heads = (!heads.is_empty()).then_some(heads);
+    trpc.mutation("pullRequests.merge", &Input { pull_request_id, stack, head_sha, heads })
 }
 
 pub fn pr_close(trpc: &TrpcClient, pull_request_id: &str) -> Result<TxOutput, ApiError> {
@@ -680,22 +693,21 @@ pub struct PrFile {
 
 /// `pullRequests.files`' answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrFiles {
     #[serde(default)]
     pub files: Vec<PrFile>,
     /// `false` = the forge may have left files out.
     #[serde(default)]
     pub complete: bool,
+    /// The commit they are of (`None`: merged, closed or an older server).
+    #[serde(default)]
+    pub head_sha: Option<String>,
 }
 
 /// A pull request's changed files, with this account's viewed marks.
-pub fn pr_review_files(trpc: &TrpcClient, pull_request_id: &str) -> Result<PrFiles, ApiError> {
+pub fn pr_files(trpc: &TrpcClient, pull_request_id: &str) -> Result<PrFiles, ApiError> {
     trpc.query_with_input("pullRequests.files", &PullRequestIdInput { pull_request_id })
-}
-
-/// A pull request's changed files.
-pub fn pr_files(trpc: &TrpcClient, pull_request_id: &str) -> Result<Vec<PrFile>, ApiError> {
-    Ok(pr_review_files(trpc, pull_request_id)?.files)
 }
 
 /// #EXP-2975: mark a file's patch as viewed for this account, or take the
@@ -1083,12 +1095,22 @@ mod tests {
             200,
             r#"{"result":{"data":{"merged":false,"queued":true,"txid":4}}}"#,
         );
-        let out = pr_merge(&client(&base), "pr-1", true).unwrap();
+        let out = pr_merge(&client(&base), "pr-1", true, None, &Default::default()).unwrap();
         assert!(!out.merged && out.queued);
         assert_eq!(out.error, None);
         let request_text = request(&captured);
         assert!(request_text.starts_with("POST /api/trpc/pullRequests.merge HTTP/1.1"));
         assert!(request_text.ends_with(r#"{"pullRequestId":"pr-1","stack":true}"#));
+
+        let (base, captured) = one_shot_server(409, r#"{"error":{"message":"This pull request has new commits.","code":-32009,"data":{"code":"CONFLICT","httpStatus":409}}}"#);
+        let refused = pr_merge(&client(&base), "pr-1", false, Some("a1"), &Default::default()).unwrap_err();
+        assert_eq!((refused.trpc_code(), refused.user_message().as_str()), (Some("CONFLICT"), "This pull request has new commits."));
+        assert!(request(&captured).ends_with(r#"{"pullRequestId":"pr-1","stack":false,"headSha":"a1"}"#));
+
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"merged":false,"queued":true}}}"#);
+        let heads = [("pr-1", "a1"), ("pr-2", "b2")].map(|(id, sha)| (id.to_string(), sha.to_string())).into();
+        pr_merge(&client(&base), "pr-2", true, None, &heads).unwrap();
+        assert!(request(&captured).ends_with(r#"{"pullRequestId":"pr-2","stack":true,"heads":{"pr-1":"a1","pr-2":"b2"}}"#));
 
         let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"txid":5}}}"#);
         pr_close(&client(&base), "pr-1").unwrap();
@@ -1096,15 +1118,16 @@ mod tests {
 
         let (base, captured) = one_shot_server(
             200,
-            r#"{"result":{"data":{"files":[{"path":"a.rs","additions":3,"deletions":1,"patch":"@@"},{"path":"b.png","additions":0,"deletions":0,"patch":null}]}}}"#,
+            r#"{"result":{"data":{"files":[{"path":"a.rs","additions":3,"deletions":1,"patch":"@@"},{"path":"b.png","additions":0,"deletions":0,"patch":null}],"headSha":"a1"}}}"#,
         );
-        let files = pr_files(&client(&base), "pr-1").unwrap();
+        let PrFiles { files, complete, head_sha } = pr_files(&client(&base), "pr-1").unwrap();
+        assert_eq!(head_sha.as_deref(), Some("a1"));
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].additions, 3);
         assert_eq!(files[1].patch, None);
         assert!(request(&captured).starts_with("GET /api/trpc/pullRequests.files?input="));
         // An older server names no keys and never claims a whole list.
-        assert!(files.iter().all(|file| file.view_key.is_none() && !file.viewed));
+        assert!(!complete && files.iter().all(|file| file.view_key.is_none() && !file.viewed));
 
         let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"ok":true}}}"#);
         pr_set_file_viewed(&client(&base), "pr-1", "k1", true).unwrap();

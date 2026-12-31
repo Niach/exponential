@@ -117,7 +117,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                             GlassMetaRow(
                                 label: "Assignee",
                                 icon: AppIcons.uiUnassigned,
-                                iconColor: .white.opacity(TextOpacity.secondary),
+                                iconColor: .ink(TextOpacity.secondary),
                                 value: "Unassigned"
                             ) { activeChild = .assignee }
                         }
@@ -131,7 +131,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                     GlassMetaRow(
                         label: "Labels",
                         icon: AppIcons.settingsLabels,
-                        iconColor: .white.opacity(TextOpacity.secondary),
+                        iconColor: .ink(TextOpacity.secondary),
                         value: assignedLabelsValue
                     ) { activeChild = .labels }
 
@@ -140,7 +140,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                     GlassMetaRow(
                         label: "Due date",
                         icon: AppIcons.uiDueDate,
-                        iconColor: .white.opacity(TextOpacity.secondary),
+                        iconColor: .ink(TextOpacity.secondary),
                         value: issue.dueDate.map(dueDateChipLabel) ?? "None"
                     ) { activeChild = .dueDate }
 
@@ -152,7 +152,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                         GlassMetaRow(
                             label: "Estimate",
                             icon: AppIcons.uiEstimate,
-                            iconColor: .white.opacity(TextOpacity.secondary),
+                            iconColor: .ink(TextOpacity.secondary),
                             value: estimateLabel(issue.estimate, scale: estimationType)
                         ) { activeChild = .estimate }
                     }
@@ -167,7 +167,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                             // boards nav icon (EXP-449).
                             icon: board.map { BoardTypeDisplay.iconName(for: $0) } ?? AppIcons.navBoards,
                             iconColor: board.flatMap { Color(hex: $0.color ?? BOARD_FALLBACK_COLOR) }
-                                ?? .white.opacity(TextOpacity.secondary),
+                                ?? .ink(TextOpacity.secondary),
                             value: board?.name ?? ""
                         ) { activeChild = .moveBoard }
                     }

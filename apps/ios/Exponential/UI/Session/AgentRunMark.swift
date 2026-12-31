@@ -103,10 +103,10 @@ struct BeatingAgentMark: View {
                 image
                     .resizable()
                     .scaledToFit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
             } else {
                 AppIcon(AppIcons.settingsAgents, size: DetailChrome.faceMark)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
             }
         }
     }
