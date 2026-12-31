@@ -6711,8 +6711,8 @@
         "file": "shots/machine-settings/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 51492,
-        "sha256": "f50f58f0e7a9456700143ac2141cd254de731b4a9f59193483a7f7d74fc93c9a"
+        "bytes": 50916,
+        "sha256": "91aec55762a68e6bbd5279acf7bf42cdc900cf66c6138970a53365b29937622f"
       },
       "ios": {
         "file": "shots/machine-settings/ios.webp",
@@ -6725,15 +6725,15 @@
         "file": "shots/machine-settings/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 42926,
-        "sha256": "ba7dd5bd33bcf341aa3b6e4af2723a7a10217bf677430108023ee891500c93cd"
+        "bytes": 42940,
+        "sha256": "b47b6629bf2a36466355ec1d572df3449499ab62aeec819b46a903d60a13cec1"
       },
       "web-mobile": {
         "file": "shots/machine-settings/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 38742,
-        "sha256": "33cb747d1a3a40d214c8e3d8d550c1fe5c4eaabf01c61a6cd066c251878fcc0c"
+        "bytes": 37324,
+        "sha256": "cf8ed27db8eb13afb6a32e8d1bfde00a852293151494e89c3eb597ecf3d2c9a0"
       }
     },
     "mention-pill": {
@@ -8989,6 +8989,29 @@
         "sha256": "4ee928b1e3e7cbd3c4e3c1e1604d39806850dc617b791996e4491e91445103da"
       }
     },
+    "settings-model-jobs": {
+      "desktop": {
+        "file": "shots/settings-model-jobs/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 40284,
+        "sha256": "a53be477628dadf0fc9fd9fa1c350978fe18ca37c490f46277fa3ce059430f65"
+      },
+      "web": {
+        "file": "shots/settings-model-jobs/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 30518,
+        "sha256": "457760fa44ae25152f41c33e819d0b943bfe093edeba038900b9d5aaedbc77b4"
+      },
+      "web-mobile": {
+        "file": "shots/settings-model-jobs/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 18012,
+        "sha256": "b653c8cb1e5cff34f6eddeed35e9e377d629c009e66e7884cca6df3a40be3f36"
+      }
+    },
     "settings-notifications": {
       "desktop": {
         "file": "shots/settings-notifications/desktop.webp",
@@ -9142,8 +9165,8 @@
         "file": "shots/settings-root/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 29138,
-        "sha256": "62927370b2fb1a6a34af13b6a58751b31f4d8afbff5ef8dd50b0375a900ec942"
+        "bytes": 28680,
+        "sha256": "cf03081a9fcfc97e8ed0308a8f6f689b541e78386f683a03c6c2e130ad4f3f63"
       }
     },
     "settings-skill": {
