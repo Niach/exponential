@@ -12,8 +12,14 @@ set -euo pipefail
 
 UNIT=exp-disk-keeper
 WATCH=exp-disk-watch
-DEST="${XDG_DATA_HOME:-$HOME/.local/share}/exponential-disk-keeper"
-UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+case "${1:-}" in
+  "" | --uninstall) ;;
+  *) echo "usage: $0 [--uninstall]" >&2; exit 2 ;;
+esac
+# Not XDG_*_HOME: a coding session has its own, where systemd never looks, and
+# the upgrade would leave the old units in place without a word.
+DEST="$HOME/.local/share/exponential-disk-keeper"
+UNITS="$HOME/.config/systemd/user"
 
 systemctl --user disable --now "$UNIT.timer" >/dev/null 2>&1 || true
 systemctl --user disable --now "$WATCH.service" >/dev/null 2>&1 || true
