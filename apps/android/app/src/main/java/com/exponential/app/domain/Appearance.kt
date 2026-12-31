@@ -22,8 +22,8 @@ enum class Appearance(val value: String, val label: String) {
         const val STORAGE_KEY = "exp.appearance"
         const val LABEL = "Appearance"
 
-        /** Is the setting shown on Android yet? */
-        const val AVAILABLE = false
+        /** Is the setting shown on Android? */
+        const val AVAILABLE = true
 
         const val ROW_TAG = "appearance"
 

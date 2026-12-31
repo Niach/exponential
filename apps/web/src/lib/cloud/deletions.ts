@@ -15,7 +15,7 @@
 import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { captureMessage } from "@sentry/core"
 import type { db } from "@/db/connection"
-import { cloudDeviceDeletions, cloudDevices, cloudHostCommands, users } from "@/db/schema"
+import { cloudDeviceDeletions, cloudDevices, cloudHostCommands, cloudRetiredDiskKeys, users } from "@/db/schema"
 import type { CommandRequest, PendingCommand } from "./hub"
 import type { ResultFrame } from "./protocol"
 import { hostLost, type HostView } from "./reconcile"
@@ -69,6 +69,7 @@ async function record(tx: Db, which: SQL): Promise<void> {
     WHERE ${which}
       AND (d.last_backup_at IS NOT NULL
         OR d.disk_key_ciphertext IS NOT NULL
+        OR EXISTS (SELECT 1 FROM cloud_retired_disk_keys k WHERE k.device_id = d.id)
         OR EXISTS (SELECT 1 FROM cloud_device_deletions x WHERE x.device_id = d.id)
         OR EXISTS (
           SELECT 1 FROM cloud_device_events e
@@ -183,17 +184,19 @@ export async function planDeletions(
 
 /** A host's answer to a delete, in the result's transaction: confirmed =
  *  this host's row and the backups' go, and a deleted device lets go of its
- *  host and its key. */
+ *  host and its keys. */
 export async function settleDeletion(database: Db, pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void> {
   const ofDevice = eq(cloudDeviceDeletions.deviceId, pending.deviceId)
   const here = eq(cloudDeviceDeletions.hostId, pending.hostId)
   const backups = isNull(cloudDeviceDeletions.hostId)
   if (frame.ok) {
     await database.delete(cloudDeviceDeletions).where(and(ofDevice, or(here, backups)))
-    await database
+    const [gone] = await database
       .update(cloudDevices)
       .set({ hostId: null, vmState: null, diskKeyCiphertext: null })
       .where(and(eq(cloudDevices.id, pending.deviceId), eq(cloudDevices.state, `deleted`)))
+      .returning({ id: cloudDevices.id })
+    if (gone) await database.delete(cloudRetiredDiskKeys).where(eq(cloudRetiredDiskKeys.deviceId, gone.id))
     return
   }
   const error = (frame.error ?? `unknown error`).slice(0, 500)
