@@ -275,9 +275,10 @@ export interface ResolvedWatch {
 
 const notFound = (what: string) => new TRPCError({ code: `NOT_FOUND`, message: `${what} not found` })
 
-/** The PR an agent names: an id, `owner/repo#N`, or a number (`#N`): its
- *  own repository's first, else its tree teams' only PR with it. */
-async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `repositoryId`>, teams: string[], ref: string) {
+/** The PR an agent names: an id, `owner/repo#N`, or a number (`#N`): the live
+ *  one the session opened, else its chat's live one (#FEED-427), else its own
+ *  repository's, else its tree teams' only PR with it. */
+async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `id` | `rootId` | `repositoryId`>, teams: string[], ref: string) {
   const cols = {
     id: pullRequests.id,
     number: pullRequests.number,
@@ -285,6 +286,8 @@ async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `reposit
     checksState: pullRequests.checksState,
     headSha: pullRequests.headSha,
     repositoryId: pullRequests.repositoryId,
+    sessionId: pullRequests.sessionId,
+    rootSessionId: pullRequests.rootSessionId,
   }
   const inTeams = inArray(pullRequests.teamId, teams)
   if (UUID_RE.test(ref)) {
@@ -302,9 +305,18 @@ async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `reposit
       sql`${pullRequests.repositoryId} IN (SELECT ${repositories.id} FROM ${repositories} WHERE lower(${repositories.fullName}) = lower(${match[1]}))`
     )
   }
-  const rows = await tx.select(cols).from(pullRequests).where(and(...scope)).limit(20)
+  const rows = await tx.select(cols).from(pullRequests).where(and(...scope)).limit(100)
+  const live = rows.filter((row) => (LIVE_PR_STATES as readonly string[]).includes(row.state))
   const own = watcher.repositoryId ? rows.filter((row) => row.repositoryId === watcher.repositoryId) : []
-  const pick = own.length === 1 ? own : rows
+  // #FEED-427: a merged or closed PR of its own repository never stands for a
+  // live one elsewhere with the same number: that number has to be named fully.
+  const settled = own.some((row) => !live.includes(row)) && live.some((row) => !own.includes(row))
+  const pick =
+    [
+      live.filter((row) => row.sessionId === watcher.id),
+      live.filter((row) => row.rootSessionId === watcher.rootId),
+      settled ? [] : own,
+    ].find((tier) => tier.length === 1) ?? rows
   if (pick.length === 0) throw notFound(`Pull request #${number}`)
   if (pick.length > 1) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `Several pull requests are #${number}: name it owner/repo#${number}` })
