@@ -6,8 +6,8 @@
 /// The key in this device's settings file.
 pub const STORAGE_KEY: &str = "exp.appearance";
 pub const LABEL: &str = "Appearance";
-/// Is the setting shown on the desktop yet?
-pub const AVAILABLE: bool = false;
+/// Is the setting shown on the desktop?
+pub const AVAILABLE: bool = true;
 
 const INK_CONTRAST: f64 = 3.0;
 const INK_STEP_PERCENT: u32 = 2;

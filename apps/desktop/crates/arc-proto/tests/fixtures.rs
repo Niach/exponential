@@ -611,6 +611,18 @@ fn cbor() -> Value {
                 surface: 4_000_000_001,
                 frame: Some(258),
                 el: 2,
+                n: None,
+            }),
+        ),
+        // Amendments 36: a tap with its number.
+        sealed(
+            "display.tap_n",
+            json!({"t": "display.tap", "surface": 4_000_000_001u32, "frame": 258, "el": 2, "n": 70_000}),
+            Sealed::Command(Command::DisplayTap {
+                surface: 4_000_000_001,
+                frame: Some(258),
+                el: 2,
+                n: Some(70_000),
             }),
         ),
         sealed(
@@ -804,6 +816,19 @@ fn cbor() -> Value {
                 frame: 258,
                 el: 2,
                 ok: true,
+                n: None,
+            }),
+        ),
+        // Amendments 36.
+        sealed(
+            "display.ack_n",
+            json!({"t": "display.ack", "surface": 4_000_000_001u32, "frame": 258, "el": 2, "ok": true, "n": 70_000}),
+            Sealed::Event(Event::DisplayAck {
+                surface: 4_000_000_001,
+                frame: 258,
+                el: 2,
+                ok: true,
+                n: Some(70_000),
             }),
         ),
         sealed(
@@ -814,6 +839,7 @@ fn cbor() -> Value {
                 frame: 0,
                 el: 0,
                 ok: false,
+                n: None,
             }),
         ),
         // Amendments 34.

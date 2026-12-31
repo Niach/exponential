@@ -51,6 +51,41 @@ for (const variant of [`ref deltas`, `offset deltas`] as const) {
   })
 }
 
+describe(`a repository of many packs`, () => {
+  it(`each pack's index is loaded once per reader, and a failed load is tried again`, async () => {
+    const repo = makeRepo()
+    try {
+      const head = repo.git(`rev-parse`, `main`).trim()
+      const pack = packOf(repo.dir, [`--all`], true)
+      const index = await buildIndex(bufferSource(pack))
+      const none = { ...index, count: 0, shas: new Uint8Array(0), fanout: new Uint32Array(256) }
+      let loads = 0
+      let broken = true
+      // The objects are in the oldest pack, behind 80 pushes that lack them.
+      const reader = packReader(
+        Array.from({ length: 81 }, (_, i) => ({
+          id: `many-${i}`,
+          source: bufferSource(pack),
+          index: async () => {
+            loads++
+            if (i === 0 && broken) throw new Error(`the database is away`)
+            return i === 0 ? index : none
+          },
+        }))
+      )
+      await expect(readCommit(reader, head)).rejects.toThrow(/is away/)
+      broken = false
+      const commit = await readCommit(reader, head)
+      expect(await readTree(reader, commit!.tree)).not.toBeNull()
+      expect(await entryAtCommit(reader, head, `src/lib/a.ts`)).not.toBeNull()
+      expect(await reader.expand(head.slice(0, 12))).toEqual([head])
+      expect(loads).toBe(82)
+    } finally {
+      repo.cleanup()
+    }
+  })
+})
+
 describe(`a damaged pack`, () => {
   const pack = packOf(repo.dir, [`HEAD`], true)
 

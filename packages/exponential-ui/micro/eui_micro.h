@@ -9,6 +9,7 @@
 #define EUI_MICRO_FLAG_KEY 1
 #define EUI_MICRO_FLAG_INPUT 2
 #define EUI_MICRO_ELEMENT_PRIMARY 1
+#define EUI_MICRO_ELEMENT_REPEAT 2
 #define EUI_MICRO_MAX_ELEMENTS 32
 #define EUI_MICRO_ASSET_ID 0x0961da69u
 /* What every frame names (#ARC-3 amendments 22): a newer pack paints it the same. */

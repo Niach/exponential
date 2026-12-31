@@ -572,10 +572,203 @@ pub(crate) fn push_wip_commit(target: &PushTarget, commit: &str) -> Result<(), S
     push_wip_commit_locked(target, commit)
 }
 
+/// In the clone's common git dir, per branch: origin's snapshot is not known
+/// to be back or kept. Written before a prepare fetches it, cleared once it is
+/// restored or saved: a failure or a crash in between leaves it, and it
+/// outlives the worktree. Holds the snapshot the worktree's own changes
+/// already grew from (nothing to save when origin still has that one), else
+/// nothing.
+const UNRESTORED_MARK: &str = "exp-wip-unrestored";
+
+/// Beside it: the saved refs the session was not told about yet, one a line.
+const UNTOLD_MARK: &str = "exp-wip-untold";
+
+/// Snapshots that could not be put back, `<branch>/<saved at>-<sha8>`.
+const SAVED_REF_PREFIX: &str = "refs/exp-wip-saved/";
+
+/// How long a clone keeps one.
+const SAVED_FOR_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// A branch's own file in the clone's common git dir.
+fn branch_file(worktree: &Path, name: &str, branch: &str) -> Option<PathBuf> {
+    // #EXP-2231: a sandboxed worktree's pointer is used only inside it.
+    let common = crate::git_space::confine(worktree, ecode::exp_git::common_dir(&git_dir(worktree)?))?;
+    Some(common.join(format!("{name}-{}", branch.replace('%', "%25").replace('/', "%2F"))))
+}
+
+fn write_mark(path: &Path, text: &str) -> Result<(), String> {
+    // #EXP-2231: never through a link.
+    let _ = std::fs::remove_file(path);
+    crate::git_space::write_file(path, text.as_bytes()).map_err(|err| format!("write {}: {err}", path.display()))
+}
+
+/// [`UNRESTORED_MARK`]'s content; `None` = not marked.
+fn unrestored(worktree: &Path, branch: &str) -> Option<String> {
+    let mark = branch_file(worktree, UNRESTORED_MARK, branch)?;
+    // One that is there but unreadable still counts.
+    std::fs::symlink_metadata(&mark).ok()?;
+    Some(crate::git_space::read_file(&mark).unwrap_or_default().trim().to_string())
+}
+
+/// Before the fetch, which moves the clone's memory of the snapshot.
+fn mark_unrestored(worktree: &Path, branch: &str) -> Result<(), String> {
+    let mark = branch_file(worktree, UNRESTORED_MARK, branch).ok_or_else(|| "no git dir".to_string())?;
+    let held = if current_branch(worktree).as_deref() == Some(branch) && has_changes(worktree) {
+        // Changes made under a mark grew from what that one names.
+        unrestored(worktree, branch).or_else(|| pushed_wip(worktree, branch))
+    } else {
+        None
+    };
+    write_mark(&mark, &held.unwrap_or_default())
+}
+
+fn clear_unrestored(worktree: &Path, branch: &str) -> Result<(), String> {
+    match branch_file(worktree, UNRESTORED_MARK, branch).map(std::fs::remove_file) {
+        Some(Err(err)) if err.kind() != std::io::ErrorKind::NotFound => Err(format!("clear the unrestored mark: {err}")),
+        _ => Ok(()),
+    }
+}
+
+fn has_changes(worktree: &Path) -> bool {
+    status(worktree).is_ok_and(|changes| !changes.is_empty())
+}
+
+/// The commits the device itself makes of uncommitted work.
+const SAVE_SUBJECTS: [&str; 3] = [WIP_SNAPSHOT_SUBJECT, crate::wip_save::WIP_COMMIT_MESSAGE, crate::wip_save::WIP_FINISH_COMMIT_MESSAGE];
+
+/// Whether `snapshot` holds commits or file contents `HEAD` lacks. Anything
+/// git can't answer counts as yes.
+fn holds_more_than_head(worktree: &Path, snapshot: &str) -> bool {
+    let parent = format!("{snapshot}^1");
+    let subject = git(worktree, &["log", "-1", "--format=%s", snapshot], "git log (wip)").unwrap_or_default();
+    // #FEED-405: a half-removed tree is no work, only the commits under it.
+    let half_removed = SAVE_SUBJECTS.contains(&subject.trim())
+        && matches!(guard::incomplete_commit(worktree, &parent, snapshot), Ok(Some(_)));
+    let uncommitted = subject.trim() == WIP_SNAPSHOT_SUBJECT;
+    let commits = if uncommitted || half_removed { &parent } else { snapshot };
+    if !is_ancestor(worktree, commits, "HEAD") {
+        return true;
+    }
+    if half_removed || !uncommitted {
+        return false;
+    }
+    let changed = |from: &str| {
+        git(worktree, &["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, snapshot], "git diff-tree (wip)")
+            .map(|out| out.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect::<std::collections::HashSet<_>>())
+    };
+    match (changed(&parent), changed("HEAD")) {
+        (Ok(saved), Ok(differs)) => !saved.is_disjoint(&differs),
+        _ => true,
+    }
+}
+
+/// Keeps `snapshot` in the clone under [`SAVED_REF_PREFIX`] when `HEAD` lacks
+/// some of it, and notes that the session must hear of it ([`tell_saved`]).
+fn save_unrestored(worktree: &Path, branch: &str, snapshot: &str) -> Result<(), String> {
+    let prefix = format!("{SAVED_REF_PREFIX}{branch}/");
+    let here = git(worktree, &["for-each-ref", "--points-at", snapshot, "--format=%(refname)", &prefix], "git for-each-ref (saved work)")?;
+    if !here.trim().is_empty() || !holds_more_than_head(worktree, snapshot) {
+        return Ok(());
+    }
+    let saved = format!("{prefix}{}-{}", crate::run_registry::now_secs(), &snapshot[..8.min(snapshot.len())]);
+    git(worktree, &["update-ref", &saved, snapshot], "git update-ref (saved work)")?;
+    log::info!("auto-push: {branch}: the last device's snapshot is kept as {saved}");
+    if let Some(untold) = branch_file(worktree, UNTOLD_MARK, branch) {
+        let before = crate::git_space::read_file(&untold).unwrap_or_default();
+        if let Err(err) = write_mark(&untold, &format!("{before}{saved}\n")) {
+            log::warn!("auto-push: {branch}: the session will not hear of {saved}: {err}");
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the clone's saved snapshots older than [`SAVED_FOR_SECS`], but none
+/// its session was not told about.
+fn prune_saved(worktree: &Path, now: u64) {
+    let Ok(refs) = git(worktree, &["for-each-ref", "--format=%(refname)", SAVED_REF_PREFIX], "git for-each-ref (saved work)") else {
+        return;
+    };
+    for saved in refs.lines() {
+        let at = saved.rsplit('/').next().and_then(|name| name.split('-').next()).and_then(|at| at.parse::<u64>().ok());
+        let branch = saved.strip_prefix(SAVED_REF_PREFIX).and_then(|rest| rest.rsplit_once('/')).map(|(branch, _)| branch);
+        let untold = || {
+            let file = branch.and_then(|branch| branch_file(worktree, UNTOLD_MARK, branch));
+            file.and_then(|file| crate::git_space::read_file(&file).ok()).is_some_and(|text| text.lines().any(|line| line == saved))
+        };
+        if at.is_some_and(|at| at.saturating_add(SAVED_FOR_SECS) < now) && !untold() {
+            if let Err(err) = git(worktree, &["update-ref", "-d", saved], "git update-ref -d (saved work)") {
+                log::warn!("auto-push: {saved} was not deleted: {err}");
+            }
+        }
+    }
+}
+
+/// Before anything replaces or drops origin's snapshot: when it could not be
+/// fetched at the start ([`WipRestore::Failed`]), fetch it now and keep it
+/// ([`save_unrestored`]; the tree has moved on, so nothing is put back).
+/// Err = still not here: origin's stays as it is.
+fn keep_unrestored(target: &PushTarget) -> Result<(), String> {
+    let (worktree, branch) = (&target.worktree, target.branch.as_str());
+    let Some(held) = unrestored(worktree, branch) else {
+        return Ok(());
+    };
+    let wip = wip_ref(branch);
+    match origin_has_ref(worktree, &wip, None) {
+        Some(false) => return clear_unrestored(worktree, branch),
+        Some(true) => {}
+        None => return Err("the saved work of the last device could not be fetched yet: origin did not answer".into()),
+    }
+    git(
+        worktree,
+        &["fetch", "--quiet", "--no-tags", "origin", &format!("+{wip}:{wip}")],
+        &format!("git fetch origin {wip} (saved work)"),
+    )
+    .map_err(|err| format!("the saved work of the last device could not be fetched yet: {err}"))?;
+    let snapshot = pushed_wip(worktree, branch).ok_or_else(|| format!("{wip} is not here after its fetch"))?;
+    if snapshot != held {
+        save_unrestored(worktree, branch, &snapshot)?;
+    }
+    clear_unrestored(worktree, branch)
+}
+
+/// Tells the session about the snapshots kept for it; asked again each pass
+/// until the note is posted.
+fn tell_saved(data_dir: &Path, target: &PushTarget) {
+    let Some(untold) = branch_file(&target.worktree, UNTOLD_MARK, &target.branch) else {
+        return;
+    };
+    let Ok(text) = crate::git_space::read_file(&untold) else {
+        return;
+    };
+    let refs: Vec<&str> = text.lines().filter(|saved| rev(&target.worktree, saved).is_some()).collect();
+    if refs.is_empty() || tell_session(data_dir, &target.worktree, &saved_note(&refs)) {
+        let _ = std::fs::remove_file(&untold);
+    }
+}
+
+/// [`tell_saved`] where no later pass will: a run's exit, a session's end.
+pub(crate) fn tell_kept(target: &PushTarget) {
+    if let Some(data_dir) = STARTED.get().map(|pusher| pusher.data_dir.clone()) {
+        tell_saved(&data_dir, target);
+    }
+}
+
+fn saved_note(refs: &[&str]) -> String {
+    let list = refs.iter().map(|saved| format!("`{saved}`")).collect::<Vec<_>>().join(", ");
+    let saved = refs[refs.len() - 1];
+    format!(
+        "Work this session saved earlier could not be put back into this worktree. Some of it may be in your commits already. This device keeps it for 30 days as {list}: `git diff HEAD {saved}` shows the difference, `git restore --source={saved} -- <path>` brings a file back."
+    )
+}
+
+/// The note a session gets while [`keep_unrestored`] holds its snapshots back.
+const BLOCKED_NOTE: &str = "This device could not check yet whether this session has saved work from an earlier device. If it has, some of it may be missing here. To not overwrite it, your new uncommitted work isn't saved remotely until the check works; the device keeps trying. Commit and push your branch often to keep your work safe.";
+
 fn push_wip_commit_locked(target: &PushTarget, commit: &str) -> Result<(), String> {
     if let Some(reason) = snapshot_refusal(&target.worktree) {
         return Err(reason);
     }
+    keep_unrestored(target)?;
     let wip = wip_ref(&target.branch);
     git(
         &target.worktree,
@@ -836,6 +1029,10 @@ fn drop_wip_locked(target: &PushTarget) -> Result<bool, String> {
     if pushed_wip(&target.worktree, &target.branch).is_none() {
         return Ok(false);
     }
+    // The next prepare of the branch still has to look at it.
+    if unrestored(&target.worktree, &target.branch).is_some() {
+        return Err("it holds saved work that could not be fetched yet".into());
+    }
     match git(
         &target.worktree,
         &["push", "--no-verify", "--quiet", "origin", &format!(":{wip}")],
@@ -892,6 +1089,10 @@ fn push_wip_locked(target: &PushTarget, head_unpushed: bool) -> Result<WipPush, 
         Ok(None) => {}
         Ok(Some(why)) => return Err(why),
         Err(detail) => return Ok(WipPush::Failed(detail)),
+    }
+    // As soon as origin answers, also when there is nothing to push.
+    if let Err(detail) = keep_unrestored(target) {
+        return Ok(WipPush::Failed(detail));
     }
     let snap = match snapshot(worktree, &target.branch) {
         Ok(snap) => snap,
@@ -951,6 +1152,7 @@ pub fn sync_worktree(worktree: &Path) -> Option<SyncReport> {
     let target = PushTarget { base_branch: base, ..target };
     let report = sync(&target, true);
     log_report(&target, &report, "exit");
+    tell_kept(&target);
     Some(report)
 }
 
@@ -985,6 +1187,9 @@ pub enum WipRestore {
     None,
     /// The worktree already has local changes or is elsewhere: untouched.
     Skipped(String),
+    /// The snapshot could not be fetched: it stays on origin, and this
+    /// clone pushes none over it until [`keep_unrestored`] has it.
+    Failed(String),
     /// The snapshot is older than the branch (its work was committed since).
     Stale,
     /// `HEAD` fast-forwarded to the commits the snapshot parked.
@@ -1002,35 +1207,61 @@ fn is_ancestor(worktree: &Path, a: &str, b: &str) -> bool {
 /// that re-created a reclaimed worktree): fetch `refs/exp-wip/<branch>` and
 /// put it back. Only on a CLEAN worktree on `branch`; only when the
 /// snapshot sits on (or ahead of) `HEAD`; the index stays `HEAD`'s (the
-/// work comes back unstaged, new files untracked).
+/// work comes back unstaged, new files untracked). One that is here but can't
+/// be put back is kept in the clone ([`save_unrestored`]) before the next pass
+/// replaces or drops it.
 pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&TokenUrl>) -> WipRestore {
-    if current_branch(worktree).as_deref() != Some(branch) {
-        return WipRestore::Skipped("not on the branch".into());
-    }
+    prune_saved(worktree, crate::run_registry::now_secs());
     let wip = wip_ref(branch);
+    let cleared = |restored: WipRestore| {
+        if let Err(detail) = clear_unrestored(worktree, branch) {
+            log::warn!("{branch}: {detail}");
+        }
+        restored
+    };
     // A fresh branch never has a snapshot: asked first, since a fetch of
     // the missing ref stalled the launch ([`origin_has_ref`]).
     if origin_has_ref(clone, &wip, url) == Some(false) {
-        return WipRestore::None;
+        return cleared(WipRestore::None);
     }
+    // #FEED-405: no snapshot of a tree the restore is still writing.
+    let lock = guard::lock(worktree, guard::LONG_WAIT);
+    // Its next snapshot must not replace this one unseen.
+    if let Err(detail) = mark_unrestored(worktree, branch) {
+        log::warn!("{branch}: {detail}");
+    }
+    let _lock = match lock {
+        Ok(lock) => lock,
+        Err(detail) => return WipRestore::Skipped(detail),
+    };
+    if current_branch(worktree).as_deref() != Some(branch) {
+        return WipRestore::Skipped("not on the branch".into());
+    }
+    let held = unrestored(worktree, branch);
     let fetched = run_git(
         Some(clone),
         &["fetch", "--quiet", "--no-tags", "origin", &format!("+{wip}:{wip}")],
         url,
         &format!("git fetch origin {wip}"),
     );
-    if fetched.is_err() {
-        // No snapshot on origin (the common case), or offline.
-        return WipRestore::None;
+    if let Err(err) = fetched {
+        return WipRestore::Failed(err.to_string());
     }
     let Some(snapshot) = rev(worktree, &wip) else {
-        return WipRestore::None;
+        return WipRestore::Failed(format!("{wip} is not here after its fetch"));
     };
-    // #FEED-405: no snapshot of a tree the restore is still writing.
-    let _lock = match guard::lock(worktree, guard::LONG_WAIT) {
-        Ok(lock) => lock,
-        Err(detail) => return WipRestore::Skipped(detail),
-    };
+    let restored = put_back(worktree, branch, &snapshot);
+    if matches!(restored, WipRestore::Stale | WipRestore::Skipped(_)) && held.as_deref() != Some(snapshot.as_str()) {
+        if let Err(detail) = save_unrestored(worktree, branch, &snapshot) {
+            log::warn!("{branch}: the saved work {snapshot} was not kept yet: {detail}");
+            return restored;
+        }
+    }
+    cleared(restored)
+}
+
+/// [`restore_wip`] once `snapshot` is here, under the worktree's lock.
+fn put_back(worktree: &Path, branch: &str, snapshot: &str) -> WipRestore {
     match status(worktree) {
         Ok(changes) if changes.is_empty() => {}
         Ok(_) => return WipRestore::Skipped("the worktree has local changes".into()),
@@ -1039,12 +1270,11 @@ pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&Tok
     let Some(head) = rev(worktree, "HEAD") else {
         return WipRestore::Skipped("no HEAD".into());
     };
-    let subject = git(worktree, &["log", "-1", "--format=%s", &snapshot], "git log (wip)").unwrap_or_default();
+    let subject = git(worktree, &["log", "-1", "--format=%s", snapshot], "git log (wip)").unwrap_or_default();
     // #FEED-405: one pushed while its worktree was being removed is no work.
-    let saved = [WIP_SNAPSHOT_SUBJECT, crate::wip_save::WIP_COMMIT_MESSAGE, crate::wip_save::WIP_FINISH_COMMIT_MESSAGE];
-    if saved.contains(&subject.trim()) {
+    if SAVE_SUBJECTS.contains(&subject.trim()) {
         let parent = format!("{snapshot}^1");
-        if let Ok(Some(why)) = guard::incomplete_commit(worktree, &parent, &snapshot) {
+        if let Ok(Some(why)) = guard::incomplete_commit(worktree, &parent, snapshot) {
             log::warn!("{branch}: the saved work {snapshot} was not restored: {why}");
             // It holds deletions only; the commits under it are work.
             if is_ancestor(worktree, &head, &parent) {
@@ -1057,13 +1287,13 @@ pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&Tok
     }
     if subject.trim() != WIP_SNAPSHOT_SUBJECT {
         // `HEAD` parked on the ref (its branch push was refused).
-        if head == snapshot || is_ancestor(worktree, &snapshot, &head) {
+        if head == snapshot || is_ancestor(worktree, snapshot, &head) {
             return WipRestore::Stale;
         }
-        if !is_ancestor(worktree, &head, &snapshot) {
+        if !is_ancestor(worktree, &head, snapshot) {
             return WipRestore::Skipped("the parked HEAD diverged from the branch".into());
         }
-        return match git(worktree, &["merge", "--ff-only", "--quiet", &snapshot], "git merge --ff-only (wip)") {
+        return match git(worktree, &["merge", "--ff-only", "--quiet", snapshot], "git merge --ff-only (wip)") {
             Ok(_) => WipRestore::FastForwarded,
             Err(detail) => WipRestore::Skipped(detail),
         };
@@ -1104,6 +1334,8 @@ struct Watch {
     retry_at: Option<Instant>,
     /// #EXP-2833: the session was told its snapshots stay on this device.
     told_no_remote_copy: bool,
+    /// The session was told its snapshots wait for saved work ([`BLOCKED_NOTE`]).
+    told_blocked: bool,
 }
 
 /// The longest a failing worktree waits between attempts.
@@ -1225,8 +1457,16 @@ impl AutoPusher {
                         watch.told_no_remote_copy = tell_no_remote_copy(&self.data_dir, &target, reason);
                     }
                 }
+                Some(WipPush::Failed(_)) if here && !watch.told_blocked => {
+                    if unrestored(&target.worktree, &target.branch).is_some() {
+                        watch.told_blocked = tell_session(&self.data_dir, &target.worktree, BLOCKED_NOTE);
+                    }
+                }
                 Some(WipPush::Pushed { .. }) => watch.told_no_remote_copy = false,
                 _ => {}
+            }
+            if here {
+                tell_saved(&self.data_dir, &target);
             }
             let failed =
                 matches!(report.branch, BranchPush::Failed(_)) || matches!(report.wip, Some(WipPush::Failed(_)));
@@ -1734,6 +1974,205 @@ mod tests {
         assert_eq!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Restored { fast_forwarded: true });
         assert_eq!(std::fs::read_to_string(b.join("lib.rs")).unwrap(), "fn a() { editing again }\n");
         assert_eq!(git_ok(&b, &["log", "-1", "--format=%s"]), "agent commit 2");
+    }
+
+    fn saved(worktree: &Path) -> Vec<String> {
+        let refs = git_ok(worktree, &["for-each-ref", "--format=%(objectname)", &format!("{SAVED_REF_PREFIX}{BRANCH}/")]);
+        refs.lines().map(str::to_string).collect()
+    }
+
+    /// Device a saved uncommitted work; b is prepared while origin is away.
+    fn unrestored_on_b(fx: &Fixture) -> (String, PathBuf, PathBuf) {
+        let (_, a) = fx.device("a", BRANCH);
+        std::fs::write(a.join("lib.rs"), "fn from_a() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(&a), false), WipPush::Pushed { .. }));
+        let from_a = fx.origin_rev(&wip_ref(BRANCH)).unwrap();
+        let (b_clone, b) = fx.device("b", BRANCH);
+        away(fx, || assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Failed(_))));
+        (from_a, b_clone, b)
+    }
+
+    fn away(fx: &Fixture, run: impl FnOnce()) {
+        let gone = fx.root.join("away.git");
+        std::fs::rename(&fx.origin, &gone).unwrap();
+        run();
+        std::fs::rename(&gone, &fx.origin).unwrap();
+    }
+
+    /// A snapshot that could not be fetched when the worktree was prepared is
+    /// never replaced unseen: the next push first keeps it in the clone.
+    #[test]
+    fn an_unrestored_snapshot_is_kept_before_the_next_one_replaces_it() {
+        let fx = Fixture::new("unrestored");
+        let (from_a, _, b) = unrestored_on_b(&fx);
+        std::fs::write(b.join("lib.rs"), "fn from_b() {}\n").unwrap();
+        away(&fx, || assert!(matches!(push_wip(&target(&b), false), WipPush::Failed(_))));
+
+        assert!(matches!(push_wip(&target(&b), false), WipPush::Pushed { .. }));
+        assert_ne!(fx.origin_rev(&wip_ref(BRANCH)).unwrap(), from_a);
+        assert_eq!(saved(&b), [from_a], "a's work is kept in b's clone");
+        assert_eq!(std::fs::read_to_string(b.join("lib.rs")).unwrap(), "fn from_b() {}\n");
+        // The session hears of it once a note can be posted: not yet, and it
+        // is not deleted before.
+        let untold = branch_file(&b, UNTOLD_MARK, BRANCH).unwrap();
+        tell_saved(&fx.root, &target(&b));
+        assert_eq!(std::fs::read_to_string(untold).unwrap().lines().count(), 1);
+        let later = crate::run_registry::now_secs() + SAVED_FOR_SECS + 60;
+        prune_saved(&b, later);
+        assert_eq!(saved(&b).len(), 1);
+        std::fs::remove_file(branch_file(&b, UNTOLD_MARK, BRANCH).unwrap()).unwrap();
+        prune_saved(&b, crate::run_registry::now_secs());
+        assert_eq!(saved(&b).len(), 1);
+        prune_saved(&b, later);
+        assert!(saved(&b).is_empty());
+    }
+
+    /// The worktree goes before the snapshot was ever fetched: it stays on
+    /// origin, and the next prepare keeps it though the branch moved on.
+    #[test]
+    fn an_unrestored_snapshot_outlives_its_worktree() {
+        let fx = Fixture::new("unrestored-end");
+        let (from_a, b_clone, b) = unrestored_on_b(&fx);
+        commit(&b, "b.txt", "b's work");
+        agent_push(&b);
+        // The end of the session, still without a fetch.
+        assert_eq!(drop_wip(&target(&b)), Ok(false));
+        git_ok(&b_clone, &["worktree", "remove", "--force", b.to_str().unwrap()]);
+        assert!(unrestored(&b_clone, BRANCH).is_some());
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), Some(from_a.clone()));
+
+        git_ok(&b_clone, &["worktree", "add", "-q", b.to_str().unwrap(), BRANCH]);
+        assert_eq!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Stale);
+        assert_eq!(saved(&b), [from_a.clone()]);
+        assert_eq!(push_wip(&target(&b), false), WipPush::Dropped);
+        assert_eq!(saved(&b), [from_a.clone()]);
+
+        // A third device sees the same without any mark.
+        git_ok(&b, &["push", "-q", "origin", &format!("{from_a}:{}", wip_ref(BRANCH))]);
+        let (c_clone, c) = fx.device("c", BRANCH);
+        std::fs::write(c.join("lib.rs"), "fn from_c() {}\n").unwrap();
+        assert!(matches!(restore_wip(&c_clone, &c, BRANCH, None), WipRestore::Skipped(_)));
+        assert_eq!(saved(&c), [from_a]);
+    }
+
+    /// Device a's snapshot of two files, and b's clone and worktree.
+    fn saved_by_a(tag: &str) -> (Fixture, String, PathBuf, PathBuf) {
+        let fx = Fixture::new(tag);
+        let (_, a) = fx.device("a", BRANCH);
+        std::fs::write(a.join("lib.rs"), "fn from_a() {}\n").unwrap();
+        std::fs::write(a.join("z.rs"), "fn z() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(&a), false), WipPush::Pushed { .. }));
+        let from_a = fx.origin_rev(&wip_ref(BRANCH)).unwrap();
+        let (b_clone, b) = fx.device("b", BRANCH);
+        (fx, from_a, b_clone, b)
+    }
+
+    /// b's agent edits and the next pass replaces the snapshot on origin.
+    fn saved_after_the_next_push(b: &Path) -> Vec<String> {
+        std::fs::write(b.join("own.rs"), "fn own() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(b), false), WipPush::Pushed { .. }));
+        saved(b)
+    }
+
+    #[test]
+    fn a_failed_save_is_tried_again() {
+        let (_fx, from_a, b_clone, b) = saved_by_a("save-fails");
+        std::fs::write(b.join("own.rs"), "fn first() {}\n").unwrap();
+        // A ref where the saved refs' directory belongs.
+        git_ok(&b_clone, &["update-ref", SAVED_REF_PREFIX.trim_end_matches('/'), "HEAD"]);
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
+        std::fs::write(b.join("own.rs"), "fn second() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(&b), false), WipPush::Failed(_)));
+        git_ok(&b_clone, &["update-ref", "-d", SAVED_REF_PREFIX.trim_end_matches('/')]);
+        assert_eq!(saved_after_the_next_push(&b), [from_a]);
+    }
+
+    #[test]
+    fn a_recreated_worktree_no_longer_holds_what_the_old_one_did() {
+        let (fx, from_a, b_clone, b) = saved_by_a("recreated");
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Restored { .. }));
+        away(&fx, || assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Failed(_))));
+        git_ok(&b_clone, &["worktree", "remove", "--force", b.to_str().unwrap()]);
+        git_ok(&b_clone, &["worktree", "add", "-q", b.to_str().unwrap(), BRANCH]);
+        away(&fx, || assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Failed(_))));
+        assert_eq!(saved_after_the_next_push(&b), [from_a]);
+    }
+
+    /// The process dies between the mark and the end of the restore.
+    #[test]
+    fn a_crash_while_restoring_loses_nothing() {
+        let wip = wip_ref(BRANCH);
+        // One of the two files was written.
+        let (_fx, from_a, b_clone, b) = saved_by_a("crash-restore");
+        mark_unrestored(&b, BRANCH).unwrap();
+        git_ok(&b_clone, &["fetch", "-q", "origin", &format!("+{wip}:{wip}")]);
+        std::fs::write(b.join("lib.rs"), "fn from_a() {}\n").unwrap();
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
+        assert_eq!(saved_after_the_next_push(&b), [from_a]);
+
+        // Right after the fetch; the branch has moved on, the tree is clean.
+        let (_fx, from_a, b_clone, b) = saved_by_a("crash-fetch");
+        commit(&b, "b.txt", "b");
+        agent_push(&b);
+        mark_unrestored(&b, BRANCH).unwrap();
+        git_ok(&b_clone, &["fetch", "-q", "origin", &format!("+{wip}:{wip}")]);
+        assert_eq!(push_wip(&target(&b), false), WipPush::Dropped);
+        assert_eq!(saved(&b), [from_a]);
+    }
+
+    #[test]
+    fn a_worktree_off_its_branch_at_prepare_loses_nothing() {
+        let (_fx, from_a, b_clone, b) = saved_by_a("off-branch");
+        git_ok(&b, &["checkout", "-q", "--detach"]);
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
+        git_ok(&b, &["checkout", "-q", BRANCH]);
+        assert_eq!(saved_after_the_next_push(&b), [from_a]);
+    }
+
+    /// An agent's own parked commit that deletes most of the repository is
+    /// work, unlike a snapshot of a half-removed worktree.
+    #[test]
+    fn a_parked_commit_of_deletions_is_kept() {
+        let fx = Fixture::new("deletions");
+        let (_, a) = fx.device("a", BRANCH);
+        for dir in ["d1", "d2", "d3"] {
+            std::fs::create_dir_all(a.join(dir)).unwrap();
+            std::fs::write(a.join(dir).join("f"), "x\n").unwrap();
+        }
+        commit(&a, "k.txt", "dirs");
+        agent_push(&a);
+        let (b_clone, b) = fx.device("b", BRANCH);
+        git_ok(&a, &["rm", "-rq", "d1", "d2", "d3", "k.txt"]);
+        git_ok(&a, &["commit", "-qm", "the agent's own clean-up"]);
+        assert!(matches!(push_wip(&target(&a), true), WipPush::Pushed { .. }));
+        let parked = fx.origin_rev(&wip_ref(BRANCH)).unwrap();
+        commit(&b, "b.txt", "b");
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
+        assert_eq!(saved(&b), [parked]);
+    }
+
+    /// Nothing is kept, and nobody told, when nothing was missing: a retry
+    /// that restored it, a kept worktree's own snapshot, committed work.
+    #[test]
+    fn a_snapshot_that_is_not_missing_is_not_kept() {
+        let fx = Fixture::new("not-missing");
+        let (_, b_clone, b) = unrestored_on_b(&fx);
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Restored { .. }));
+        assert_eq!(unrestored(&b, BRANCH), None);
+        std::fs::write(b.join("more.rs"), "fn more() {}\n").unwrap();
+        assert!(matches!(push_wip(&target(&b), false), WipPush::Pushed { .. }));
+
+        std::fs::write(b.join("more.rs"), "fn more_still() {}\n").unwrap();
+        away(&fx, || assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Failed(_))));
+        assert!(matches!(push_wip(&target(&b), false), WipPush::Pushed { .. }));
+        assert!(matches!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Skipped(_)));
+
+        git_ok(&b, &["add", "."]);
+        git_ok(&b, &["commit", "-m", "all of it"]);
+        agent_push(&b);
+        assert_eq!(restore_wip(&b_clone, &b, BRANCH, None), WipRestore::Stale);
+        assert!(saved(&b).is_empty());
+        assert!(!branch_file(&b, UNTOLD_MARK, BRANCH).unwrap().exists());
     }
 
     #[test]

@@ -25,6 +25,8 @@ pub struct Target {
     /// The hit rectangle: device px, clipped.
     pub rect: Rect,
     pub primary: bool,
+    /// Every press of it counts ([`crate::MicroSurface::set_repeat`]).
+    pub repeat: bool,
     /// The action with its resolved arguments (`Surface::press_action`).
     pub action: Value,
     /// What the node and everything in it paints.
@@ -33,13 +35,13 @@ pub struct Target {
 
 /// The table that names `targets` by their position.
 pub fn table(surface: u32, targets: &[Target]) -> InputTable {
-    InputTable { surface, elements: targets.iter().enumerate().map(|(i, t)| Element { el: i as u16, rect: t.rect, primary: t.primary }).collect() }
+    InputTable { surface, elements: targets.iter().enumerate().map(|(i, t)| Element { el: i as u16, rect: t.rect, primary: t.primary, repeat: t.repeat }).collect() }
 }
 
 /// Whether a table made from `a` still holds for `b`: every number names the
 /// same place, node and action.
 pub fn same_table(a: &[Target], b: &[Target]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.rect == b.rect && a.primary == b.primary && a.node == b.node && a.action == b.action)
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.rect == b.rect && a.primary == b.primary && a.repeat == b.repeat && a.node == b.node && a.action == b.action)
 }
 
 /// The same table, painting the same content.

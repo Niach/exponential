@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { packReader } from "@/lib/ecode/code/object-reader"
 import { buildIndex, bufferSource } from "@/lib/ecode/code/pack"
 import { emptyRepo, packOf, type TestRepo } from "@/lib/ecode/code/test-repo"
@@ -154,18 +154,30 @@ describe(`checkLanding (#EXP-2866)`, () => {
   })
 
   it(`cached reads give way to other work, and an abandoned check stops reading`, async () => {
-    let reads = 0
-    const cached = { read: async () => (reads++, null), stat: async () => null, expand: async () => [] }
-    const started = Date.now()
-    const check = await withinBudget<{ ok: boolean }>(async (bind) => {
-      const reader = bind(cached)
-      for (;;) await reader.read(`x`)
-    }, 100)
-    expect(check).toEqual({ ok: false, reason: `timeout`, timeout: true })
-    expect(Date.now() - started).toBeLessThan(1_000)
-    const after = reads
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    expect(reads).toBe(after)
+    // The clock moves 1 ms per read, so the machine's speed decides nothing.
+    vi.useFakeTimers({ toFake: [`Date`], now: 0 })
+    try {
+      let reads = 0
+      let others = 0
+      const cached = { read: async () => (reads++, vi.setSystemTime(Date.now() + 1), null), stat: async () => null, expand: async () => [] }
+      const other = () => void (others++, (next = setImmediate(other)))
+      let next = setImmediate(other)
+      let reading: Promise<never> | undefined
+      const check = await withinBudget<{ ok: boolean }>((bind) => {
+        const reader = bind(cached)
+        return (reading = (async () => {
+          for (;;) await reader.read(`x`)
+        })())
+      }, 100)
+      expect(check).toEqual({ ok: false, reason: `timeout`, timeout: true })
+      // The reading itself ends at the deadline, not only the wait for it.
+      await expect(reading).rejects.toThrow()
+      clearImmediate(next)
+      expect(reads).toBe(101)
+      expect(others).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it(`a folder is read once per tree, however many of its files changed`, async () => {

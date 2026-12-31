@@ -272,6 +272,7 @@ fn c_header(id: u32, manifest: &Value) -> String {
     s.push_str(&format!("#define EUI_MICRO_FLAG_KEY {}\n", wire::FLAG_KEY));
     s.push_str(&format!("#define EUI_MICRO_FLAG_INPUT {}\n", wire::FLAG_INPUT));
     s.push_str(&format!("#define EUI_MICRO_ELEMENT_PRIMARY {}\n", wire::ELEMENT_PRIMARY));
+    s.push_str(&format!("#define EUI_MICRO_ELEMENT_REPEAT {}\n", wire::ELEMENT_REPEAT));
     s.push_str(&format!("#define EUI_MICRO_MAX_ELEMENTS {}\n", wire::MAX_ELEMENTS));
     s.push_str(&format!("#define EUI_MICRO_ASSET_ID 0x{id:08x}u\n"));
     s.push_str(&format!("/* What every frame names (#ARC-3 amendments 22): a newer pack paints it the same. */\n#define EUI_MICRO_WIRE_ASSET_ID 0x{:08x}u\n", crate::assets::WIRE_ID));

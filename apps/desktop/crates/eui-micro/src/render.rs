@@ -189,7 +189,7 @@ impl Painter<'_> {
             return None;
         }
         let action = s.press_action(n.index)?;
-        targets.push(Target { index: n.index, node: n.id.clone(), rect, primary: false, action, painted: Vec::new() });
+        targets.push(Target { index: n.index, node: n.id.clone(), rect, primary: false, repeat: false, action, painted: Vec::new() });
         Some(targets.len() - 1)
     }
 

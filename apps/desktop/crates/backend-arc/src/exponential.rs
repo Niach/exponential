@@ -187,6 +187,24 @@ impl LocalDesk {
         let trpc = api::TrpcClient::new(&found.account.instance_url, found.auth.token_provider(&found.account.id));
         Ok((found.account.user_id.clone(), trpc))
     }
+
+    /// [`Desk::call`], only while `me` is the signed-in account: compared
+    /// with the same sign-in the call uses.
+    pub fn call_as(&self, me: &str, tool: &str, args: &Value) -> Result<Value, CallError> {
+        let (found, endpoint) = self.found()?;
+        if found.account.user_id != me {
+            return Err(CallError::NotSent { trouble: Trouble::ExponentialSignIn, error: "another account is signed in".into() });
+        }
+        call_at(&endpoint, tool, args)
+    }
+}
+
+/// One tool of the key holder at `endpoint`.
+fn call_at(endpoint: &Endpoint, tool: &str, args: &Value) -> Result<Value, CallError> {
+    api::mcp_tools::call_tool_at_within(&endpoint.upstream(), tool, args, CALL).map_err(|e| match e {
+        ApiError::Http { message, .. } => refusal(message),
+        e => CallError::Unclear(e.to_string()),
+    })
 }
 
 /// What the tool's own refusal means: the key holder names every refusal
@@ -210,11 +228,7 @@ fn refusal(message: String) -> CallError {
 
 impl Desk for LocalDesk {
     fn call(&self, tool: &str, args: &Value) -> Result<Value, CallError> {
-        let (_, endpoint) = self.found()?;
-        api::mcp_tools::call_tool_at_within(&endpoint.upstream(), tool, args, CALL).map_err(|e| match e {
-            ApiError::Http { message, .. } => refusal(message),
-            e => CallError::Unclear(e.to_string()),
-        })
+        call_at(&self.found()?.1, tool, args)
     }
 
     fn assistant(&self) -> Result<Option<String>, CallError> {

@@ -166,7 +166,7 @@ element = [el, x, y, w, h, flags]
 | `surface` | u32, not 0: the surface a tap names. The host picks a new one for every surface it shows; every frame of that surface keeps it |
 | `el` | u16, the element's number in this table |
 | `x, y, w, h` | the hit rectangle in device px, clipped to the screen and to every scroll or `overflow: hidden` container around it |
-| `flags` | bit 0 `PRIMARY`: the device's action key taps this element. The other bits are 0 |
+| `flags` | bit 0 `PRIMARY`: the device's action key taps this element; bit 1 `REPEAT`: every press counts by itself. The other bits are 0 |
 
 - **Elements:** every visible, enabled node with an `on.press`, in paint
   order, so a child comes after its parent. **The last one under the finger
@@ -175,6 +175,11 @@ element = [el, x, y, w, h, flags]
 - **`PRIMARY`** is on the surface's only Button of the `default` variant.
   With two or more there is none. A disabled one counts too, so the key never
   moves to another action when a Button is disabled.
+- **`REPEAT`** is on elements whose action the host named with
+  `MicroSurface::set_repeat`: one that stores an entry per press and takes
+  nothing unsaved from the screen ("+1"). The device sends each press at once
+  instead of waiting for the last one's answer. Never on what saves a form,
+  approves or answers.
 - **When:** every keyframe carries a table, also an empty one (`[surface]`). A
   diff carries one only when the table changed. A table always replaces the
   whole previous one, when the frame is presented.

@@ -2177,7 +2177,7 @@ export const devicesRouter = router({
       // command waits in the device queue until the guest is back.
       if (input.kind === `agent_login` && row.kind === `cloud`) {
         const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
-        await wakeCloudDeviceForSend(ctx.session.user.id, input.deviceId)
+        await wakeCloudDeviceForSend(ctx.session.user.id, input.deviceId, new Date(), false)
       }
 
       // EXP-1626: stop a sign-in the requester walked away from. A row the

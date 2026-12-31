@@ -2755,8 +2755,8 @@
         "file": "shots/ede-issue/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 39138,
-        "sha256": "b08c17d19092452f35db6f7bf0942633579d0dbf9929681db8f725bac0485866"
+        "bytes": 34464,
+        "sha256": "7b0e60887da0da5a78c9930deea3e5dd74bcb9c97138033f9c6fecd1a80eed54"
       }
     },
     "ede-needs-you": {
@@ -8512,36 +8512,36 @@
         "file": "shots/settings-account/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 37708,
-        "sha256": "b2752091a99dc2e247c46bc818d6b7441e0069e49c000e565610ef02b877bf4e"
+        "bytes": 34588,
+        "sha256": "124f9f505d1fb6e6fdfb675f0edeb6fcd7204769f6c4fd0bb14eed5d514552d3"
       },
       "desktop": {
         "file": "shots/settings-account/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 55152,
-        "sha256": "a0ff3fb940552b2ffadad22b58f747efcdd6b8d2f50f4c449b278cfa3da2f21a"
+        "bytes": 46638,
+        "sha256": "02edbfb445279cf988d2a6c8ee6751a47976a7d3a5f2effdd36ebbc5bf45438a"
       },
       "ios": {
         "file": "shots/settings-account/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33868,
-        "sha256": "e3cdda02c6ca0884ff2b5ae0b7507b8e18a6ab91599c0ee729cb684c3e828a24"
+        "bytes": 35736,
+        "sha256": "d3bdaf737bcb2297ee618889d452067db26762a7d128efb2485c91f1996097c1"
       },
       "web": {
         "file": "shots/settings-account/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 42360,
-        "sha256": "16cd0d38433a43c8e1a8863d48bf8c39fbdda4c3c3bcba34464e126a7fa87346"
+        "bytes": 39526,
+        "sha256": "7670baa00d540b59bac94ff380926f1aecac9fb4991fa2b581ff6962cbd6f2bc"
       },
       "web-mobile": {
         "file": "shots/settings-account/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35378,
-        "sha256": "87db1c259a580162f9555f6880ce43d96ff03ef4c160b6a5bd45c9fedde0ec90"
+        "bytes": 39188,
+        "sha256": "87165c7eb44a84d44fa2d403938f1f6567e367d2543a5ca9e52483ad829d1469"
       }
     },
     "settings-agents": {

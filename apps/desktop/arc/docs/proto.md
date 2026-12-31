@@ -348,7 +348,8 @@ Where a picture may come from:
     of the surface's input table, or the orange key on its primary element.
     `frame` is the last frame presented on the ARC; a tap without one is
     checked against the current table (amendments 17), and its ack names the
-    frame of the last one sent.
+    frame of the last one sent. Amendments 36: `n?: u32` = the ARC's own number
+    for the tap, see [Fast taps](#fast-taps).
   - `display.close {surface: u32}`: the person left the surface.
 - Amendments 34 (#ARC-134), [pictures](#pictures):
   - `pic.get {id: u32, off: u32, n: uint}`: up to `n` parts of picture `id` from
@@ -384,7 +385,8 @@ Where a picture may come from:
     `busy` | `unavailable` | `error`. The wizard is over.
 - Amendments 15: `display.ack {surface, frame, el, ok: bool}`, sent at once
   with the tap's own fields. `ok: true` = accepted, its action started;
-  `ok: false` = dropped as stale.
+  `ok: false` = dropped as stale. Amendments 36: with the tap's `n` if it had
+  one.
 - Amendments 34 (#ARC-134), [pictures](#pictures):
   - `pic.part {id: u32, size: u32, off: u32, d: bstr}`: 960 B of the picture from
     byte `off` on, fewer only at its end; `size` = the whole file, at most 48 KB.
@@ -541,6 +543,28 @@ endpoint with the session paints the surface and gets its taps.
   or the element's content or action, came from.
 - Endpoints answer `ping` with `pong`: the ARC takes a missing one (5 s), or a
   missing `display.ack` (3 s), as a lost endpoint and starts a new handshake.
+
+### Fast taps
+
+Amendments 36 (#ARC-67), for a button where every press counts by itself
+("+1"). Everywhere else it stays one tap at a time.
+
+- An element with the flag `REPEAT` (value 2, `micro-display.md`): the ARC
+  sends each press at once, with the surface, frame and element the person saw,
+  and doesn't wait for the last ack; at most 8 may be unanswered. The endpoint
+  sets the flag only for an app's button whose action stores one entry per
+  press and takes nothing unsaved from the screen; never for saving a form,
+  approving or answering, and never on what an agent draws.
+- `n` is any u32 the ARC hasn't used on this surface; the numbers may start
+  anywhere and have gaps.
+- The endpoint runs each (`surface`, `n`) once and remembers it as long as it
+  keeps the surface. The same one again gets the same ack and does nothing.
+- The ack goes out once the press is taken, not when it is saved.
+- After a dropped connection the ARC sends unanswered presses on `REPEAT`
+  elements once more, with the same `n`, after a fresh keyframe of the same
+  surface and at most 30 s later; only to an endpoint that has answered with an
+  `n` on this surface.
+- Older sides ignore `n` and the flag.
 
 ## The ARC's screen
 

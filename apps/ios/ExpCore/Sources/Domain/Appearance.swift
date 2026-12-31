@@ -8,8 +8,8 @@ public enum Appearance: String, CaseIterable, Sendable {
 
     public static let storageKey = "exp.appearance"
     public static let label = "Appearance"
-    /// Is the setting shown on iOS yet?
-    public static let available = false
+    /// Is the setting shown on iOS?
+    public static let available = true
     public static let rowTestId = "appearance"
 
     public var label: String {
