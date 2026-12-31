@@ -342,6 +342,13 @@ impl SurfaceView {
             return;
         }
         self.fire(index, "press", None, cx);
+        // The core's press toggles what the trigger opens; a tooltip only
+        // follows the pointer and the keyboard, a press never opens one.
+        if let Some(tip) = n.trigger_for.filter(|t| self.is_tooltip(t)) {
+            let events = self.surface.set_open(&tip, false);
+            self.dispatch(events, None, cx);
+            cx.notify();
+        }
     }
 
     /// Pointer down on a pressable: the `pressed` state (pointer focus is
@@ -358,6 +365,7 @@ impl SurfaceView {
             return;
         }
         self.pressed = Some(id.to_string());
+        self.tooltips_off();
         if self.is_motion(id) {
             self.motion_pointer(id, true, false, cx);
         }
@@ -393,6 +401,7 @@ impl SurfaceView {
     pub(crate) fn press_cancel(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.pressed.as_deref() == Some(id) {
             self.pressed = None;
+            self.tooltip_pressed.clear();
         }
         if self.set_interaction(id, |s| s.pressed = false) {
             cx.notify();
@@ -518,6 +527,10 @@ impl SurfaceView {
         self.cache.index_of(target).and_then(|i| self.cache.node(i)).is_some_and(|t| t.component == "Tooltip" || (t.component == "Popover" && t.props.get("openOn").and_then(Value::as_str) == Some("hover")))
     }
 
+    fn is_tooltip(&self, target: &str) -> bool {
+        self.cache.index_of(target).and_then(|i| self.cache.node(i)).is_some_and(|t| t.component == "Tooltip")
+    }
+
     /// #EXP-2555: hover on a trigger that opens on hover (Tooltip, a hover
     /// Popover): its `hover` (the style) follows the pointer at once, like
     /// any node's; the overlay waits [`TOOLTIP_DELAY`] (`hover-pending`,
@@ -527,8 +540,20 @@ impl SurfaceView {
     /// for 300 ms, and the next trigger's wait cancelled the last one's.
     pub(crate) fn trigger_hover(&mut self, id: &str, target: &str, hovered: bool, cx: &mut Context<Self>) {
         self.hover_timers.remove(id);
+        // gpui takes the hover away while the button is down and gives it
+        // back after: neither is the pointer's own coming or going.
+        if self.tooltip_pressed.contains(id) {
+            if self.set_interaction(id, |s| (s.hover, s.hover_pending, s.hover_hold) = (hovered, hovered, false)) {
+                self.host.on_hover(id, hovered, cx);
+                cx.notify();
+            }
+            if !hovered && self.pressed.is_none() {
+                self.tooltip_pressed.remove(id);
+            }
+            return;
+        }
         let open = self.layers.iter().any(|l| l.owner == target);
-        let tooltip = self.cache.index_of(target).and_then(|i| self.cache.node(i)).is_some_and(|t| t.component == "Tooltip");
+        let tooltip = self.is_tooltip(target);
         // #EDE-297: from one tooltipped neighbour onto the next: no second wait.
         let skip = tooltip && hovered && !open && (self.tooltip_warm.is_some() || self.layers.iter().any(|l| l.kind == "Tooltip"));
         if tooltip && !hovered && open {
@@ -567,6 +592,21 @@ impl SurfaceView {
             });
         });
         self.hover_timers.insert(id.to_string(), task);
+    }
+
+    /// A press ends the tooltip of what it is on, shown or still waiting,
+    /// until the pointer comes back (the web's Radix): it never lies over
+    /// what the press opened.
+    fn tooltips_off(&mut self) {
+        let hovered: Vec<String> = self.interaction.iter().filter(|(_, s)| s.hover || s.hover_hold).map(|(id, _)| id.clone()).collect();
+        for id in hovered {
+            let of = self.cache.index_of(&id).and_then(|i| self.cache.node(i)).and_then(|n| n.trigger_for.clone());
+            if of.is_some_and(|t| self.is_tooltip(&t)) {
+                self.hover_timers.remove(&id);
+                self.set_interaction(&id, |s| (s.hover_pending, s.hover_hold) = (true, false));
+                self.tooltip_pressed.insert(id);
+            }
+        }
     }
 
     /// The pointer over a hover-opened card holds its trigger's overlay

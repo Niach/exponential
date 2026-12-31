@@ -911,7 +911,7 @@ mod tests {
         let apps = scan(dir.path());
         assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.outdated())).collect::<Vec<_>>(), [("at.exponential.notes", false), ("six", true)], "an older format is only listed");
         let app = &apps[0];
-        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
+        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.1"));
         assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));

@@ -760,6 +760,10 @@ pub struct SpaceViewRect {
     pub height: i32,
 }
 
+/// How the name of one of the shell's tooltips ends: a popup that keeps no
+/// key, Escape is the window's while one shows.
+pub const TOOLTIP_NAMESPACE_SUFFIX: &str = ":tooltip";
+
 /// #EDE-263: the shell's overlays Escape closes, as Cinnamon's Expo and
 /// Scale do: while one is mapped the compositor keeps Escape and tells the
 /// shell (`overlay.close`), wherever the keyboard is.

@@ -157,4 +157,23 @@ fn a_neighbours_tooltip_opens_at_once(cx: &mut TestAppContext) {
     cx.run_until_parked();
     frame(cx);
     assert!(open(&view, cx).is_empty(), "a cold tooltip waits again: {:?}", open(&view, cx));
+
+    // A press ends its wait, and closes one that shows: nothing lies over
+    // what the press opened until the pointer comes back.
+    let wait = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(TOOLTIP_DELAY + Duration::from_millis(20));
+        cx.run_until_parked();
+        frame(cx);
+    };
+    cx.simulate_click(a, Modifiers::default());
+    wait(cx);
+    assert!(open(&view, cx).is_empty(), "opened after the press: {:?}", open(&view, cx));
+    cx.simulate_mouse_move(gpui::point(px(5.0), px(5.0)), None, Modifiers::default());
+    wait(cx);
+    cx.simulate_mouse_move(a, None, Modifiers::default());
+    wait(cx);
+    assert_eq!(open(&view, cx), ["ta"], "back on it, it shows again");
+    cx.simulate_click(a, Modifiers::default());
+    frame(cx);
+    assert!(open(&view, cx).is_empty(), "the press left it open");
 }

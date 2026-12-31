@@ -3291,6 +3291,10 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "switcher", &mut header) {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
+    // #AOS-28: Expo is as tall as its rows of workspaces, two to a row.
+    if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "expo", &mut header) {
+        size.height = Some(expo_height(uicore_model::workspace_badges(&shell.model).len(), out.1));
+    }
     // #EDE-369: the Agent spaces window opens at the size spaces.json gives
     // it on the display; a window the person moves and resizes from there.
     if let (true, SurfaceHeader::Window { window, .. }) = (doc.name == spaces::VIEW, &mut header) {
@@ -5208,18 +5212,22 @@ fn switcher_show(shell: &SharedShell, cx: &mut App) {
 fn switcher_refresh(shell: &SharedShell) {
     let value = {
         let s = shell.borrow();
-        switcher_feed(&s.model, |app| app_icon(&s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
+        switcher_feed(&s.model, switcher_fits(focused_output_size(&s).0), |app| app_icon(&s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
     };
     shell.borrow_mut().feed.set("/switcher", value);
 }
 
-fn switcher_feed(model: &ShellState, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
+/// At most `fits` tiles are fed: with more windows than the output has room
+/// for, the page of them the selection is on.
+fn switcher_feed(model: &ShellState, fits: usize, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
     let order = uicore_model::alt_tab_order(model);
     let selected = model.alt_tab.selected;
     let mut title = String::new();
     let windows: Vec<Value> = order
         .iter()
         .enumerate()
+        .skip(switcher_page(order.len(), selected, fits))
+        .take(fits)
         .filter_map(|(i, id)| {
             let w = model.windows.iter().find(|w| &w.id == id)?;
             if i == selected {
@@ -5232,14 +5240,35 @@ fn switcher_feed(model: &ShellState, icon: impl Fn(&str) -> String, thumbnail: i
 }
 
 /// The switcher's width for `n` tiles: Mint's popup hugs its entries,
-/// capped at the output. Tile 208 px (`tile` in switcher.json: a 192 px
-/// thumbnail and `$spacing.sm` around it), `sm` gaps, `lg` padding.
+/// as many as the output has room for ([`switcher_fits`]).
 fn switcher_width(n: usize, output_width: u32) -> u32 {
-    const TILE: u32 = 208;
-    const GAP: u32 = 8;
-    const PADDING: u32 = 16;
-    let n = n.max(1) as u32;
-    (2 * PADDING + n * TILE + (n - 1) * GAP).min(output_width.saturating_sub(2 * PADDING)).max(TILE + 2 * PADDING)
+    let n = n.clamp(1, switcher_fits(output_width)) as u32;
+    SWITCHER_FRAME + n * SWITCHER_TILE + (n - 1) * SWITCHER_GAP
+}
+
+/// `tile` in switcher.express (a 148 px thumbnail, `$spacing.sm` around it).
+const SWITCHER_TILE: u32 = 168;
+const SWITCHER_GAP: u32 = 10;
+/// `$spacing.lg` and the hairline, on both sides.
+const SWITCHER_FRAME: u32 = 2 * (20 + 1);
+
+/// How many tiles stand side by side on an output this wide.
+fn switcher_fits(output_width: u32) -> usize {
+    let room = output_width.saturating_sub(2 * shell_layout().panel_margin + SWITCHER_FRAME);
+    (((room + SWITCHER_GAP) / (SWITCHER_TILE + SWITCHER_GAP)) as usize).max(1)
+}
+
+/// The first of the `fits` tiles shown of `n`: pages, so the tiles stand
+/// still while the selection walks over them; the last page is a full one.
+fn switcher_page(n: usize, selected: usize, fits: usize) -> usize {
+    (selected / fits * fits).min(n.saturating_sub(fits))
+}
+
+/// Expo's height for `n` workspaces: its heading and padding, and rows of
+/// two tiles (`tile` in expo.express), never past the output.
+fn expo_height(n: usize, output_height: u32) -> u32 {
+    let rows = n.max(1).div_ceil(2) as u32;
+    (64 + 228 * rows).min(output_height.saturating_sub(2 * shell_layout().panel_margin))
 }
 
 /// The windows the capture loop photographs: the switcher's while it is
@@ -8081,7 +8110,7 @@ mod switcher {
     fn the_feed_lists_this_workspaces_windows_with_icons_and_the_selected_title() {
         let s = opened(&[("w1", "firefox", "Firefox", 0, false), ("w2", "nemo", "Files", 0, true), ("w3", "code", "Elsewhere", 1, false)]);
         let s = reduce(&s, &ShellEvent::AltTabNext);
-        let feed = switcher_feed(&s, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = switcher_feed(&s, 9, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
         assert_eq!(feed["title"], "Files");
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 2);
@@ -8093,7 +8122,7 @@ mod switcher {
     fn alt_grave_lists_only_the_focused_apps_windows() {
         let s = opened(&[("w1", "firefox", "One", 0, false), ("w2", "nemo", "Files", 0, false), ("w3", "firefox", "Two", 0, false)]);
         let s = reduce(&s, &ShellEvent::AltTabNextApp);
-        let feed = switcher_feed(&s, |_| String::new(), |_| String::new());
+        let feed = switcher_feed(&s, 9, |_| String::new(), |_| String::new());
         let ids: Vec<&str> = feed["windows"].as_array().unwrap().iter().filter_map(|w| w["id"].as_str()).collect();
         assert_eq!(ids, ["w1", "w3"]);
         assert_eq!(feed["title"], "Two");
@@ -8111,7 +8140,7 @@ mod switcher {
         let event = alt_tab_hover(&s, "w3").expect("w3 is the third tile");
         assert_eq!(event, ShellEvent::AltTabSelect { index: 2 });
         let s = reduce(&s, &event);
-        let feed = switcher_feed(&s, |_| String::new(), |_| String::new());
+        let feed = switcher_feed(&s, 9, |_| String::new(), |_| String::new());
         let selected: Vec<bool> = feed["windows"].as_array().unwrap().iter().map(|w| w["selected"] == true).collect();
         assert_eq!(selected, [false, false, true]);
         assert_eq!(feed["title"], "Code");
@@ -8131,9 +8160,27 @@ mod switcher {
 
     #[test]
     fn the_popup_hugs_its_tiles_and_stays_on_the_output() {
-        assert_eq!(switcher_width(3, 1920), 2 * 16 + 3 * 208 + 2 * 8);
+        assert_eq!(switcher_width(3, 1920), 2 * 21 + 3 * 168 + 2 * 10);
         assert_eq!(switcher_width(0, 1920), switcher_width(1, 1920));
-        assert_eq!(switcher_width(40, 1280), 1280 - 32);
+        assert_eq!(switcher_width(40, 1280), switcher_width(6, 1280), "six whole tiles, none cut off");
+        assert!(switcher_width(40, 1280) <= 1280 - 20);
+    }
+
+    /// #AOS-28: with more windows than fit, the selected one is always shown.
+    #[test]
+    fn the_selection_is_on_the_page_shown() {
+        for (n, fits) in [(3, 6), (6, 6), (7, 6), (20, 6), (5, 1)] {
+            for selected in 0..n {
+                let first = switcher_page(n, selected, fits);
+                assert!((first..first + fits).contains(&selected) && first + fits.min(n) <= n, "{selected} of {n}, {fits} fit: from {first}");
+            }
+        }
+    }
+
+    #[test]
+    fn expo_is_as_tall_as_its_rows() {
+        assert_eq!((expo_height(2, 1080), expo_height(4, 1080), expo_height(3, 1080)), (292, 520, 520));
+        assert_eq!(expo_height(12, 1080), 1060);
     }
 
     /// #EDE-225: the switcher opens on the output with most of the focused

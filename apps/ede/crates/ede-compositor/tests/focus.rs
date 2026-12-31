@@ -260,8 +260,11 @@ fn escape_closes_the_shells_expo_and_scale() {
         let l = shell.keyboard_layer(namespace, Layer::Overlay, (200, 100), KeyboardInteractivity::None);
         h.with(|ede| ede.shell_stand_in = None);
         shell.draw_layer(&l, GREEN);
+        // The preview of a taskbar button the pointer rests on is up too.
+        let preview = shell.layer_popup(&l, (50, 20), false, BLUE);
         press(&h, KEY_ESC);
         assert_eq!(hotkeys(&mut ipc), ["overlay.close"], "{namespace}");
+        shell.close_popup(preview);
         app.roundtrip();
         assert_eq!(app.state.keys, [KEY_ESC], "{namespace}: the window saw the Escape");
         l.layer.destroy();
@@ -271,6 +274,24 @@ fn escape_closes_the_shells_expo_and_scale() {
     press(&h, KEY_ESC);
     wait_for(&mut app, |c| c.state.keys == [KEY_ESC, KEY_ESC]);
     assert!(hotkeys(&mut ipc).is_empty());
+}
+
+/// The pointer rests on the taskbar and its tooltip shows: Escape is still
+/// the window's.
+#[test]
+fn escape_reaches_the_window_while_a_tooltip_shows() {
+    let h = harness();
+    let (mut app, _a) = focused_app(&h, "terminal", RED);
+    let (mut ipc, mut shell, bar) = shell_with_taskbar(&h);
+    let tip = shell.named_layer_popup(&bar, (5, 5), (80, 24), false, BLUE, Some("exponential-shell:taskbar:clock_tip:tooltip"));
+    press(&h, KEY_ESC);
+    wait_for(&mut app, |c| c.state.keys == [KEY_ESC]);
+    assert!(hotkeys(&mut ipc).is_empty());
+    shell.close_popup(tip);
+    let list = shell.named_layer_popup(&bar, (5, 5), (80, 24), false, BLUE, Some("exponential-shell:taskbar:agent_spaces"));
+    press(&h, KEY_ESC);
+    assert_eq!(hotkeys(&mut ipc), ["popups.dismiss"], "a list is closed with it");
+    shell.close_popup(list);
 }
 
 /// #EDE-353, #EDE-352: Escape leaves the shell's full-screen agent space

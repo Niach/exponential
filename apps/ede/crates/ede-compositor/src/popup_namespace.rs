@@ -83,6 +83,11 @@ impl Dispatch2<ExponentialPopupNamespaceV1, Ede> for NamespaceManager {
     }
 }
 
+/// `popup` says it is a tooltip.
+pub fn is_tooltip(popup: &PopupKind) -> bool {
+    with_states(popup.wl_surface(), |s| s.data_map.get::<PopupName>().is_some_and(|n| n.namespace.ends_with(ede_protocol::TOOLTIP_NAMESPACE_SUFFIX)))
+}
+
 /// `popup` (or a popup it sits in) is the shell's Agent spaces list: black
 /// in every capture of the person's output.
 pub fn black_in_captures(popups: &PopupManager, popup: &PopupKind) -> bool {
