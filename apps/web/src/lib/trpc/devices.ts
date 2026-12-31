@@ -2953,6 +2953,8 @@ export const devicesRouter = router({
     .input(z.object({ deviceId: deviceIdInput }))
     .query(async ({ ctx, input }): Promise<{ devices: string | null }> => {
       const userId = ctx.session.user.id
+      assertOutsideSpace()
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot remove a device`)
       const [row] = await ctx.db
         .select({ label: devices.label, spaceHostId: devices.spaceHostId, lastSeenAt: devices.lastSeenAt })
         .from(devices)

@@ -236,7 +236,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     expect(await signInStands(pc.id)).toBe(true)
   })
 
-  it(`the confirm names the other devices it signs out, exactly those`, async () => {
+  it(`the confirm names the other devices it signs out`, async () => {
     const me = await person()
     const [shared, own] = [await signIn(me), await signIn(me)]
     const key = await mint(shared.token)
@@ -251,6 +251,10 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
       (await (await trpcGet(`devices.removeSignsOut`, { deviceId }, bearer)).json()).result.data.devices as string | null
     expect((await said(old, me.browser.token))?.split(` and `).sort()).toEqual([`Server`, `the other box`])
     expect(await said(laptop, me.browser.token)).toBeNull()
+    // A key that ran out signs nobody out any more.
+    await db.update(apikeys).set({ expiresAt: new Date(Date.now() - 60_000) }).where(eq(apikeys.id, key.id))
+    expect(await said(old, me.browser.token)).toBe(`the other box`)
+    await db.update(apikeys).set({ expiresAt: null }).where(eq(apikeys.id, key.id))
     // Asked in the app that stays signed in (#EXP-2919): nothing to say.
     expect(await said(old, shared.token)).toBeNull()
     // Nobody else's devices answer.

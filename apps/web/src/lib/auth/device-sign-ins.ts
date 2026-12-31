@@ -203,7 +203,8 @@ export async function cutOffDeviceInTx(
 }
 
 /** The labels of the other listed devices that a Remove of this one signs
- *  out: they stand on a sign-in it ends, or on a key made under one. */
+ *  out: they have used a live sign-in it ends, or a live key made under one.
+ *  A device that signed in anew since is still named. */
 export async function alsoSignedOut(
   db: Db,
   machine: Machine & { lastSeenAt: Date | null },
@@ -213,17 +214,17 @@ export async function alsoSignedOut(
   if (ending.length === 0) return []
   const { rows } = await db.execute<{ label: string }>(sql`
     WITH RECURSIVE ended AS (
-      SELECT id FROM auth_sessions WHERE user_id = ${machine.userId} AND ${oneOf(authSessions.id, ending)} AND expires_at > (now() AT TIME ZONE 'utc')
+      SELECT id, true AS live FROM auth_sessions WHERE user_id = ${machine.userId} AND ${oneOf(authSessions.id, ending)} AND expires_at > (now() AT TIME ZONE 'utc')
       UNION
-      SELECT id FROM apikeys WHERE reference_id = ${machine.userId}
+      SELECT id, enabled IS NOT FALSE AND (expires_at IS NULL OR expires_at > (now() AT TIME ZONE 'utc')) FROM apikeys WHERE reference_id = ${machine.userId}
         AND (${oneOf(apikeys.id, ending)} OR ${oneOf(apikeys.mintedBySignInId, ending)} OR ${oneOf(apikeys.mintedByKeyId, ending)})
       UNION
-      SELECT made.id FROM apikeys made JOIN ended ON made.minted_by_key_id = ended.id OR made.minted_by_sign_in_id = ended.id
+      SELECT made.id, made.enabled IS NOT FALSE AND (made.expires_at IS NULL OR made.expires_at > (now() AT TIME ZONE 'utc')) FROM apikeys made JOIN ended ON made.minted_by_key_id = ended.id OR made.minted_by_sign_in_id = ended.id
         WHERE made.reference_id = ${machine.userId}
     )
     SELECT coalesce(nullif(btrim(d.label), ''), d.device_id) AS label FROM devices d
     WHERE d.user_id = ${machine.userId} AND d.device_id <> ${machine.deviceId} AND d.space_host_id IS NULL
-      AND EXISTS (SELECT 1 FROM device_sign_ins s JOIN ended ON ended.id = s.sign_in_id WHERE s.user_id = d.user_id AND s.device_id = d.device_id)
+      AND EXISTS (SELECT 1 FROM device_sign_ins s JOIN ended ON ended.id = s.sign_in_id AND ended.live WHERE s.user_id = d.user_id AND s.device_id = d.device_id)
     ORDER BY d.last_seen_at DESC NULLS LAST, d.id`)
   return rows.map((row) => row.label)
 }
