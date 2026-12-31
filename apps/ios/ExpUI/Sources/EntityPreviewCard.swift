@@ -124,7 +124,7 @@ public struct EntityPreviewCard<Icon: View, Facts: View>: View {
             if let more, !more.isEmpty {
                 Text(more)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .padding(.horizontal, 12)
             }
         }
@@ -143,18 +143,18 @@ public struct EntityPreviewCard<Icon: View, Facts: View>: View {
                 if let eyebrow, !eyebrow.isEmpty {
                     Text(eyebrow)
                         .font(.expMono(.caption2))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
                 Text(title)
                     .font(.expHeadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -174,7 +174,7 @@ public struct EntityPreviewCard<Icon: View, Facts: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
                 .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(expanded ? nil : collapsedLines)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,7 +184,7 @@ public struct EntityPreviewCard<Icon: View, Facts: View>: View {
                 } label: {
                     Text("Show more")
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                 }
                 .buttonStyle(.plain)
             }
@@ -214,12 +214,12 @@ public struct EntityPreviewCard<Icon: View, Facts: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.primary)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let secondary = row.secondary, !secondary.isEmpty {
                     Text(secondary)
                         .font(.expCaption2)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                 }
             }

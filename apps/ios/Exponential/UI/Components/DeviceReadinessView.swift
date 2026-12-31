@@ -196,7 +196,7 @@ struct DeviceReadinessView: View {
             }
             Text(row.label)
                 .font(showsActions ? .expSubheadline : .expCaption)
-                .foregroundStyle(.white.opacity(showsActions ? TextOpacity.primary : TextOpacity.secondary))
+                .foregroundStyle(.ink(showsActions ? TextOpacity.primary : TextOpacity.secondary))
                 .lineLimit(1)
             Spacer(minLength: 8)
             // EXP-1554 (web `DETAIL_TONE`): the detail sits right-aligned,
@@ -237,7 +237,7 @@ struct DeviceReadinessView: View {
         switch tone {
         case .warning: DesignTokens.Semantic.yellow
         case .destructive: DesignTokens.Semantic.red
-        case .success, .muted, nil: .white.opacity(TextOpacity.tertiary)
+        case .success, .muted, nil: .ink(TextOpacity.tertiary)
         }
     }
 
@@ -246,7 +246,7 @@ struct DeviceReadinessView: View {
         case .success: DesignTokens.Semantic.green
         case .warning: DesignTokens.Semantic.yellow
         case .destructive: DesignTokens.Semantic.red
-        case .muted, nil: .white.opacity(TextOpacity.tertiary)
+        case .muted, nil: .ink(TextOpacity.tertiary)
         }
     }
 }

@@ -189,7 +189,7 @@ struct LaunchOptionsSection: View {
                     trigger: {
                         HStack(spacing: 8) {
                             Text("Account")
-                                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                                .foregroundStyle(.ink(TextOpacity.primary))
                             Spacer(minLength: 8)
                             AccountPickerTriggerLabel(
                                 option: currentAccount,

@@ -386,6 +386,8 @@ extension XCTestCase {
         } else {
             app.launchEnvironment.removeValue(forKey: "EXP_UITEST_SESSION")
         }
+        // #EXP-2976: `SHOTS_APPEARANCE=light` (the Fastfile hands it on).
+        app.launchEnvironment["EXP_UITEST_APPEARANCE"] = ProcessInfo.processInfo.environment["EXP_APPEARANCE"]
         app.launch()
     }
 

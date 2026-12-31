@@ -53,9 +53,6 @@ struct DeviceSetup: View {
     /// Nil until it lands, and after any failed mint: the box then shows the
     /// plain command.
     @State private var installToken: String?
-    /// The pasteboard is silent: the copy control shows a check for 1.5s.
-    @State private var copyFlash = false
-    @State private var copyFlashTask: Task<Void, Never>?
     /// The code field only exists once the command was copied: that is the
     /// moment a CLI code can turn up.
     @State private var commandCopied = false
@@ -98,10 +95,10 @@ struct DeviceSetup: View {
                     // the muted line, centred, on no card.
                     VStack(spacing: 8) {
                         AppIcon(AppIcons.uiDeviceOffline, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                         Text(OnboardingCopy.devicesNone)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -132,8 +129,6 @@ struct DeviceSetup: View {
         }
         .onDisappear {
             viewModel?.stopObserving()
-            copyFlashTask?.cancel()
-            copyFlash = false
             installToken = nil
             commandCopied = false
             userCode = ""
@@ -217,17 +212,17 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(AppIcons.uiServer, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(GettingStartedCopy.serverTitle)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
             }
 
             Text(GettingStartedCopy.serverDescription)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -238,7 +233,7 @@ struct DeviceSetup: View {
             if codeApproved {
                 Text(DeviceSetupCopy.approved)
                     .font(.expCaption)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("device-code-approved")
             } else if commandCopied {
@@ -251,37 +246,18 @@ struct DeviceSetup: View {
     }
 
     private func commandBox(origin: String) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Text(Self.breakAnywhere(ServerInstallCommand.displayed(origin: origin, token: installToken)))
-                .font(.expMono(.caption))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .padding(.trailing, 36)
-                .accessibilityIdentifier("install-snippet")
-
-            Button {
-                copyInstallCommand(origin: origin)
-            } label: {
-                AppIcon(copyFlash ? AppIcons.uiCheck : AppIcons.uiCopy, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(2)
-            .accessibilityLabel(DeviceSetupCopy.copyCommand)
-            .accessibilityIdentifier("install-snippet-copy")
+        CopyCommandLine(
+            ServerInstallCommand.displayed(origin: origin, token: installToken), identifier: "install-snippet"
+        ) {
+            copyInstallCommand(origin: origin)
         }
-        // #EXP-2502: plain mono lines, the copy control trailing (no box).
     }
 
     private var codeEntry: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(DeviceSetupCopy.codeLabel)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
@@ -335,17 +311,17 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 AppIcon(icon, size: AppIcon.Size.medium)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
             }
 
             Text(description)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -372,18 +348,6 @@ struct DeviceSetup: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The web box wraps with `break-all`: a long token breaks where the line
-    /// ends, not at the nearest word boundary (which strands the indent on an
-    /// empty line). Text has no such mode, so the DISPLAYED string gets a
-    /// zero-width break opportunity after every character. The pasteboard
-    /// never sees this string, which is also why the box is not selectable:
-    /// the copy control is the one way out.
-    private static func breakAnywhere(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { line in line.map(String.init).joined(separator: "\u{200B}") }
-            .joined(separator: "\n")
-    }
-
     // MARK: - Machine rows
 
     /// The Devices tab's row, minus the launcher and the overflow menu: the
@@ -399,12 +363,12 @@ struct DeviceSetup: View {
                     DeviceIconDisplay.iconName(for: device),
                     size: AppIcon.Size.medium
                 )
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(deviceName(device))
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                     statusLine(device)
                     // EXP-1196/1219: a machine reporting a doctor shows the
@@ -435,7 +399,10 @@ struct DeviceSetup: View {
         let signedOut = device.doctor == nil ? device.unauthedAgentIds.joined(separator: ", ") : ""
         let signInNeeded = device.doctor == nil && device.needsAgentSignIn
         HStack(spacing: 5) {
-            if let badge = cloudSource.presence(device).badge {
+            if let line = DevicesList.signedOutLine(signedOut: device.signedOut, mine: device.isMine) {
+                // #EXP-2873: wins over every other state.
+                DeviceSignedOutLine(line)
+            } else if let badge = cloudSource.presence(device).badge {
                 // #EXP-2369: a cloud device that is not running.
                 CloudStateBadge(badge: badge)
             } else if device.isOnline {
@@ -448,7 +415,7 @@ struct DeviceSetup: View {
                     Text("Online")
                     if !signedOut.isEmpty {
                         Text("· \(signedOut) not signed in")
-                            .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                            .foregroundStyle(.ink(TextOpacity.quaternary))
                             .lineLimit(1)
                     }
                 }
@@ -457,7 +424,7 @@ struct DeviceSetup: View {
             }
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 
     private func deviceName(_ device: SteerDevice) -> String {
@@ -467,12 +434,6 @@ struct DeviceSetup: View {
     private func copyInstallCommand(origin: String) {
         Platform.copyToPasteboard(ServerInstallCommand.copied(origin: origin, token: installToken))
         commandCopied = true
-        copyFlash = true
-        copyFlashTask?.cancel()
-        copyFlashTask = Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { copyFlash = false }
-        }
     }
 
     /// Mint the install token, and remint whenever it lapses while the block
@@ -508,5 +469,71 @@ struct DeviceSetup: View {
                 codeApproved = true
             }
         }
+    }
+}
+
+/// THE copyable command line (the Add device block, the signed-out notice):
+/// plain mono lines, the copy control trailing, no box (#EXP-2502).
+struct CopyCommandLine: View {
+    /// The shown command; `copy` puts the real one on the pasteboard.
+    let text: String
+    let identifier: String
+    let copy: () -> Void
+    /// The pasteboard is silent: the copy control shows a check for 1.5s.
+    @State private var copyFlash = false
+    @State private var copyFlashTask: Task<Void, Never>?
+
+    init(_ text: String, identifier: String, copy: @escaping () -> Void) {
+        self.text = text
+        self.identifier = identifier
+        self.copy = copy
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Text(Self.breakAnywhere(text))
+                .font(.expMono(.caption))
+                .foregroundStyle(.ink(TextOpacity.secondary))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                .padding(.trailing, 36)
+                .accessibilityIdentifier(identifier)
+
+            Button {
+                copy()
+                copyFlash = true
+                copyFlashTask?.cancel()
+                copyFlashTask = Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if !Task.isCancelled { copyFlash = false }
+                }
+            } label: {
+                AppIcon(copyFlash ? AppIcons.uiCheck : AppIcons.uiCopy, size: AppIcon.Size.small)
+                    .foregroundStyle(.ink(TextOpacity.secondary))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .accessibilityLabel(DeviceSetupCopy.copyCommand)
+            .accessibilityIdentifier("\(identifier)-copy")
+        }
+        .onDisappear {
+            copyFlashTask?.cancel()
+            copyFlash = false
+        }
+    }
+
+    /// The web box wraps with `break-all`: a long token breaks where the line
+    /// ends, not at the nearest word boundary (which strands the indent on an
+    /// empty line). Text has no such mode, so the DISPLAYED string gets a
+    /// zero-width break opportunity after every character. The pasteboard
+    /// never sees this string, which is also why the box is not selectable:
+    /// the copy control is the one way out.
+    private static func breakAnywhere(_ text: String) -> String {
+        text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in line.map(String.init).joined(separator: "\u{200B}") }
+            .joined(separator: "\n")
     }
 }

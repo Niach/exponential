@@ -211,7 +211,7 @@ struct ChatListSpecimens: View {
 private func specimenCaption(_ text: String) -> some View {
     Text(text)
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
         .padding(.horizontal, 16)
 }
 
@@ -303,7 +303,7 @@ struct TeamAvatarSpecimens: View {
                 TeamAvatar(iconUrl: nil, size: 20)
                 TeamAvatar(iconUrl: nil, size: 18)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             VStack(spacing: 0) {
                 TeamImageRow(iconUrl: Self.sampleUrl)
                 Rectangle()
@@ -788,7 +788,7 @@ struct ChatMenuSpecimens: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             content()
         }
     }
@@ -809,7 +809,7 @@ struct ChatMenuSpecimens: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
             ForEach(Array(entries.enumerated()), id: \.element) { index, entry in
@@ -944,7 +944,6 @@ struct PlanPageSpecimenScreen: View {
             AppBackground()
             PlanPageSpecimen(card: Self.planPageCard)
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-cards-screen")
     }
@@ -1093,7 +1092,7 @@ private struct PlanPageSpecimen: View {
                 ChatHeader {
                     Text(PlanPage.Copy.title)
                         .font(.exp(size: CGFloat(Chats.Shell.ChatHeader.title), weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                 } trailing: {
                     EmptyView()
@@ -1269,7 +1268,7 @@ struct ElicitationCardSpecimens: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             if let row {
                 ChatAskCard(row: row)
             }

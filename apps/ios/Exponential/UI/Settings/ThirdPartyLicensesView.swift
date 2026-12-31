@@ -25,7 +25,7 @@ struct ThirdPartyLicensesView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     Text("Exponential is built with open-source software. These licenses cover the components bundled in this build.")
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .padding(.horizontal, 4)
 
                     switch state {
@@ -68,11 +68,11 @@ struct ThirdPartyLicensesView: View {
                 // no header indent of its own.
                 Text(section.title)
                     .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
             }
             Text(section.body)
                 .font(.expMono(.caption2))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

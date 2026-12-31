@@ -135,7 +135,7 @@ struct DesignSystemEditorScreen: View {
         HStack(spacing: 8) {
             Text(model.system?.name ?? DesignSystems.Copy.title)
                 .font(.expHeadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
             if model.system?.hasDraft == true {
                 GlassPill(DesignSystems.Copy.draft).fixedSize()
@@ -269,7 +269,7 @@ struct DesignSystemEditorScreen: View {
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
             .font(.expCaption.weight(.medium))
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             .padding(.horizontal, 4)
             .padding(.top, 4)
     }
@@ -436,7 +436,7 @@ private struct DesignSystemTokenRow: View {
             HStack(spacing: 10) {
                 Text(field.label)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 control
@@ -475,12 +475,12 @@ private struct DesignSystemTokenRow: View {
                     EmptyView()
                 } trailing: {
                     AppIcon(AppIcons.uiChevronDown, size: GlassPillSize.sm.glyphSize)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         case .color:
             Circle()
-                .fill(Color(hex: shownText) ?? .clear)
+                .fill(Color(storedHex: shownText) ?? .clear)
                 .frame(width: 20, height: 20)
                 .overlay(Circle().strokeBorder(GlassTokens.strokeCard))
             GlassTextField("#000000", text: $text, horizontalPadding: 8, verticalPadding: 6)
@@ -504,7 +504,7 @@ private struct DesignSystemTokenRow: View {
                 if let unit = field.unit {
                     Text(unit)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         }

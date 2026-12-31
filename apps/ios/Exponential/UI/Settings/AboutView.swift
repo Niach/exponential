@@ -49,15 +49,15 @@ struct AboutView: View {
     private var appSection: some View {
         HStack(spacing: 12) {
             AppIcon(AppIcons.settingsAbout, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Exponential")
                     .font(.expBody)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text("Version \(AppConstants.appVersion)")
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             Spacer()
         }
@@ -71,7 +71,7 @@ struct AboutView: View {
             NavigationLink(value: AppRoute.thirdPartyLicenses) {
                 row(icon: AppIcons.settingsLicenses, title: "Third-party licenses") {
                     AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                        .foregroundStyle(.ink(TextOpacity.quaternary))
                 }
             }
             .buttonStyle(.plain)
@@ -80,7 +80,7 @@ struct AboutView: View {
             Link(destination: Self.sourceUrl) {
                 row(icon: AppIcons.uiGithub, title: "Source code") {
                     AppIcon(AppIcons.uiExternalLink, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                        .foregroundStyle(.ink(TextOpacity.quaternary))
                 }
             }
             .buttonStyle(.plain)
@@ -89,7 +89,7 @@ struct AboutView: View {
             Link(destination: Self.licenseUrl) {
                 row(icon: AppIcons.uiInfo, title: "License (Apache-2.0)") {
                     AppIcon(AppIcons.uiExternalLink, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                        .foregroundStyle(.ink(TextOpacity.quaternary))
                 }
             }
             .buttonStyle(.plain)
@@ -104,11 +104,11 @@ struct AboutView: View {
     ) -> some View {
         HStack(spacing: 12) {
             AppIcon(icon, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(width: 22)
             Text(title)
                 .font(.expBody)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Spacer()
             trailing()
         }

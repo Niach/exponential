@@ -167,8 +167,9 @@ public enum Prompts {
 
     public enum RemoveDevice {
         public static let id = "remove-device"
-        public static func copy(name: String) -> PromptCopy {
-            render(.removeDevice(name: name))
+        /// `devices` = the server's words for the others it signs out.
+        public static func copy(name: String, devices: String? = nil) -> PromptCopy {
+            render(.removeDevice(name: name, devices: devices))
         }
     }
 

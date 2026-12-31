@@ -394,11 +394,11 @@ struct ComposerPlaceLabel: View {
         .tabTextSize()
         .padding(.horizontal, 10)
         .frame(height: Self.height)
-        .background(.white.opacity(selected ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(.ink(selected ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(Rectangle())
     }
 
-    private var tint: Color { selected ? .white : .white.opacity(TextOpacity.secondary) }
+    private var tint: Color { selected ? .ink : .ink(TextOpacity.secondary) }
 }
 
 /// The grouped row's widths (`NewComposer.pickerWidths`): Issue keeps its

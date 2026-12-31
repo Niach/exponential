@@ -101,6 +101,9 @@ class AgentsViewModel @Inject constructor(
      *  on; an unknown one = the first listed server. */
     fun accountOf(deviceId: String): String? = merged.value.accounts[deviceId] ?: listAccounts.value.firstOrNull()
 
+    /** #EXP-2873: the URL of the server a device lives on. */
+    fun originOf(deviceId: String): String? = instanceUrlOf(accountOf(deviceId))
+
     /** The viewer's instance URL on [accountId]'s server. */
     private fun instanceUrlOf(accountId: String?): String? =
         auth.accounts.value.firstOrNull { it.id == accountId }?.instanceUrl
@@ -337,7 +340,7 @@ class AgentsViewModel @Inject constructor(
     }
 
     /** A machine's web page (sidebar-menus.json `copy-link`). */
-    fun deviceLink(deviceId: String): String? = instanceUrlOf(accountOf(deviceId))?.let { WebLinks.deviceUrl(it, deviceId) }
+    fun deviceLink(deviceId: String): String? = originOf(deviceId)?.let { WebLinks.deviceUrl(it, deviceId) }
 
     /** Rename a machine (its registry label wins over the relay's). */
     fun renameDevice(deviceId: String, label: String): Unit =
@@ -362,6 +365,19 @@ class AgentsViewModel @Inject constructor(
                     _failure.value = FailedAction("save", "the icon", trpcErrorMessage(t, ""))
                 }
             _deviceBusy.value = _deviceBusy.value - deviceId
+        }
+    }
+
+    /** What the Remove confirm adds; null = nothing, a failed read or an
+     *  older server. */
+    suspend fun removeSignsOut(deviceId: String): String? {
+        val accountId = accountOf(deviceId) ?: return null
+        return try {
+            devicesApi.removeSignsOut(accountId, deviceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
     }
 

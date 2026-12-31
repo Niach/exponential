@@ -106,7 +106,7 @@ struct DeviceLogins: View {
     private var emptyLine: some View {
         Text(noAccount ? DevicesList.Copy.noAccount : DevicesList.Copy.checking)
             .font(.expCaption)
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .frame(height: DevicesList.Card.iconSize)
             .accessibilityIdentifier("device-logins-empty-\(device.deviceId)")
     }
@@ -186,7 +186,7 @@ struct DeviceLogins: View {
 
     /// Online, or a suspended cloud device (`loginReachable`, #EXP-2372).
     private var reachable: Bool {
-        CloudDevice.loginReachable(online: device.isOnline, cloudState: cloudState)
+        !device.signedOut && CloudDevice.loginReachable(online: device.isOnline, cloudState: cloudState)
     }
 
     // MARK: - Adding one
@@ -260,7 +260,7 @@ struct DeviceLoginIcon: View {
         Button(action: onToggle) {
             ZStack {
                 if pending {
-                    InlineSpinner(size: InlineSpinner.compact, color: .white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .ink)
                 } else {
                     BeatingAgentMark(agent: agent, beating: false)
                         .frame(width: DevicesList.Card.markSize, height: DevicesList.Card.markSize)
@@ -345,7 +345,7 @@ struct DeviceAccountPanel: View {
                     HStack(spacing: 8) {
                         Text(plan ?? "")
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let pill {
@@ -364,7 +364,7 @@ struct DeviceAccountPanel: View {
                 if let persisted {
                     Text(persisted)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("device-login-persisted")
                 }
@@ -421,7 +421,7 @@ struct DeviceCardHeader<Status: View, Trailing: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             AppIcon(icon, size: DevicesList.Card.deviceIconSize)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .opacity(muted ? 0.6 : 1)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
@@ -429,7 +429,7 @@ struct DeviceCardHeader<Status: View, Trailing: View>: View {
                 HStack(spacing: 6) {
                     Text(name)
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(muted ? TextOpacity.secondary : TextOpacity.primary))
+                        .foregroundStyle(.ink(muted ? TextOpacity.secondary : TextOpacity.primary))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(-1)
@@ -439,7 +439,7 @@ struct DeviceCardHeader<Status: View, Trailing: View>: View {
                             .foregroundStyle(
                                 outdated
                                     ? DesignTokens.Semantic.yellow
-                                    : .white.opacity(TextOpacity.tertiary)
+                                    : .ink(TextOpacity.tertiary)
                             )
                             .lineLimit(1)
                             .fixedSize()
@@ -447,7 +447,7 @@ struct DeviceCardHeader<Status: View, Trailing: View>: View {
                     // EXP-622: the machine every device picker prefills.
                     if isDefault {
                         AppIcon(AppIcons.uiDeviceDefault, size: AppIcon.Size.small)
-                            .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                            .foregroundStyle(.ink(TextOpacity.quaternary))
                             .accessibilityLabel("Default device")
                     }
                 }
@@ -474,7 +474,7 @@ struct DeviceOnlineStatus: View {
             Text("Online")
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
     }
 }
 
@@ -565,7 +565,7 @@ struct DeviceCardMenu: View {
             if let updateItem {
                 Text(updateItem.text)
                     .font(.exp(size: DesignTokens.Typography.Size.sm))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, GlassMenuTokens.itemHPadding)
                     .frame(maxWidth: .infinity, minHeight: GlassMenuTokens.itemMinHeight, alignment: .leading)

@@ -115,7 +115,6 @@ struct ShareComposeView: View {
                     pickerOpen = false
                 }
                 .presentationDetents([.medium, .large])
-                .preferredColorScheme(.dark)
             }
             .task(id: cueKey) { await followCues() }
             .task(id: live.flash) {
@@ -200,7 +199,7 @@ struct ShareComposeView: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
         }
         .scrollContentBackground(.hidden)
-        .background(DesignTokens.Palette.background)
+        .background(GlassTokens.listGround)
         .accessibilityIdentifier("share-issue-page")
     }
 
@@ -209,17 +208,17 @@ struct ShareComposeView: View {
             pickerOpen = true
         } label: {
             HStack(spacing: 12) {
-                Text(label).foregroundStyle(.white)
+                Text(label).foregroundStyle(.ink)
                 Spacer(minLength: 8)
                 Text(value)
                     // #EXP-2275: a cue moved the pick: the values flash.
                     .foregroundStyle(
                         flashing ? DesignTokens.Palette.primary
-                            : .white.opacity(board == nil ? TextOpacity.tertiary : TextOpacity.secondary)
+                            : .ink(board == nil ? TextOpacity.tertiary : TextOpacity.secondary)
                     )
                     .lineLimit(1)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .contentShape(Rectangle())
         }
@@ -244,11 +243,11 @@ struct ShareComposeView: View {
             HStack(spacing: 6) {
                 if let board = option.board.flatMap({ id in scope.boards.first { $0.id == id } }) {
                     AppIcon(ShareScope.iconName(board), size: 12)
-                        .foregroundStyle(board.color.flatMap { Color(hex: $0) } ?? .white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(board.color.flatMap { Color(hex: $0) } ?? .ink(TextOpacity.secondary))
                 }
                 Text(option.prefix ?? option.label)
                     .font(.expFootnote.weight(.medium))
-                    .foregroundStyle(.white.opacity(selected ? TextOpacity.primary : TextOpacity.secondary))
+                    .foregroundStyle(.ink(selected ? TextOpacity.primary : TextOpacity.secondary))
             }
             .padding(.horizontal, DesignTokens.Size.pillPaddingSm)
             .frame(height: DesignTokens.Size.controlSm)
@@ -386,14 +385,14 @@ struct ShareScopeSheet: View {
             List {
                 if let hint, query.isEmpty {
                     Section { EmptyView() } footer: {
-                        Text(hint).font(.expFootnote).foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        Text(hint).font(.expFootnote).foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                 }
                 let sections = ScopePicker.options(
                     world: scope.world, mode: .teamBoard, recents: scope.recents, resolved: resolved, query: query
                 )
                 if sections.isEmpty {
-                    Text("No results").foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    Text("No results").foregroundStyle(.ink(TextOpacity.tertiary))
                         .listRowBackground(GlassTokens.opaqueCardFill)
                 }
                 ForEach(sections, id: \.id) { section in
@@ -405,7 +404,7 @@ struct ShareScopeSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(DesignTokens.Palette.background)
+            .background(GlassTokens.listGround)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search boards")
             .navigationTitle(ShareTargets.IssuePage.board)
             .navigationBarTitleDisplayMode(.inline)
@@ -421,21 +420,21 @@ struct ShareScopeSheet: View {
             HStack(spacing: 10) {
                 if let board {
                     AppIcon(ShareScope.iconName(board), size: 16)
-                        .foregroundStyle(board.color.flatMap { Color(hex: $0) } ?? .white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(board.color.flatMap { Color(hex: $0) } ?? .ink(TextOpacity.secondary))
                         .frame(width: 24)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label).foregroundStyle(.white).lineLimit(1)
+                    Text(option.label).foregroundStyle(.ink).lineLimit(1)
                     if let hint = option.hint {
-                        Text(hint).font(.expCaption).foregroundStyle(.white.opacity(TextOpacity.tertiary)).lineLimit(1)
+                        Text(hint).font(.expCaption).foregroundStyle(.ink(TextOpacity.tertiary)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 if let prefix = option.prefix {
-                    Text(prefix).font(.expCaption.monospaced()).foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    Text(prefix).font(.expCaption.monospaced()).foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 if option.board == value.boardId {
-                    AppIcon(AppIcons.uiCheck, size: 12).foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    AppIcon(AppIcons.uiCheck, size: 12).foregroundStyle(.ink(TextOpacity.secondary))
                 }
             }
             .contentShape(Rectangle())

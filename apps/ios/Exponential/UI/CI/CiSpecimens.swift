@@ -81,7 +81,6 @@ struct PushedSpecimen<Content: View>: View {
                         .bareBackButton()
                 }
         }
-        .preferredColorScheme(.dark)
     }
 }
 

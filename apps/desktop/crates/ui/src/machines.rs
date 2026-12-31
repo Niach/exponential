@@ -134,6 +134,8 @@ pub(crate) struct DeviceCard {
     /// through [`crate::icons::device_icon`] (NULL = the kind default).
     pub(crate) icon: Option<String>,
     pub(crate) online: bool,
+    /// #EXP-2873 (devices-list.json `signedOut`): its sign-in was ended.
+    pub(crate) signed_out: bool,
     /// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS"): a cloud device that
     /// is not running: its state badge in place of the online dot or the
     /// Offline line, never dimmed (`None` = the heartbeat as for any device).
@@ -839,7 +841,7 @@ impl MachinesSection {
             let update_requested = row.update_requested_at.is_some();
             let presence = crate::cloud_device::presence(
                 row,
-                crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+                crate::device_settings::device_is_online(row, now_ms),
                 cx,
             );
             let card = DeviceCard {
@@ -860,6 +862,7 @@ impl MachinesSection {
                 server: row.is_server(),
                 icon: row.icon.clone(),
                 online: presence.online,
+                signed_out: row.is_signed_out(),
                 cloud_badge: presence.badge,
                 last_seen_at: row.last_seen_at.clone(),
                 version: row.version.clone(),
@@ -868,7 +871,7 @@ impl MachinesSection {
                 // EXP-642: only an OWN row wears the chip — the Team devices
                 // section is shared by definition.
                 shared: owned && !row.shared_team_ids.is_empty(),
-                sandbox: domain::device_sandbox::device_badge(row, &me),
+                sandbox: domain::device_sandbox::device_badge(row, &me).filter(|_| !row.is_signed_out()),
                 saturated: domain::devices_list::saturated_badge(
                     presence.online,
                     &domain::devices_list::doctor_keys(row.doctor.as_ref()),
@@ -1291,7 +1294,13 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
         // #EXP-2369: a cloud device by its state: the badge, no status line.
         .map(|this| match device.cloud_badge.as_ref() {
             Some(badge) => this.child(crate::cloud_device::presence_badge(badge, cx)),
-            None => this.child(div().min_w_0().truncate().child(SharedString::from(status_line(&device)))),
+            None => this.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(device.signed_out, |this| this.text_color(theme::tokens::YELLOW.to_hsla()))
+                    .child(SharedString::from(status_line(&device))),
+            ),
         })
         .when(updating, |this| this.child(div().flex_shrink_0().child("Updating…")))
         // EXP-696: the device this app IS.
@@ -1879,12 +1888,16 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
 }
 
 /// `Online` / `Last seen 5m` / `Offline` — the web row's caption, in the
-/// desktop's relative-time wording.
+/// desktop's relative-time wording. #EXP-2873: a signed-out device says so
+/// instead.
 ///
 /// EXP-862: nothing about sign-ins any more. "claude not signed in" said what
 /// the chip's own badge below already says, and it was the loudest thing on a
 /// row that was otherwise fine.
 fn status_line(device: &DeviceCard) -> String {
+    if let Some(line) = domain::devices_list::signed_out_line(device.signed_out, device.mine) {
+        return line.to_string();
+    }
     if device.online {
         return "Online".to_string();
     }
@@ -1915,6 +1928,7 @@ mod tests {
             server: false,
             icon: None,
             online,
+            signed_out: false,
             cloud_badge: None,
             own: false,
             mine: true,
@@ -2000,6 +2014,12 @@ mod tests {
         // A timestamp the parser rejects must never render a dangling
         // "Last seen " with no time after it.
         assert_eq!(status_line(&device(false, Some("garbage"))), "Offline");
+        // #EXP-2873: a signed-out device says so instead of its last beat.
+        let mut ended = device(false, Some("2020-01-01T00:00:00Z"));
+        ended.signed_out = true;
+        assert_eq!(status_line(&ended), "Sign in again");
+        ended.mine = false;
+        assert_eq!(status_line(&ended), "Signed out");
     }
 
     /// EXP-862: the status line says nothing about sign-ins — a device whose

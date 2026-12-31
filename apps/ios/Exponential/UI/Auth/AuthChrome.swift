@@ -15,7 +15,7 @@ struct AuthBrandHeading: View {
                 .accessibilityHidden(true)
             Text(title)
                 .font(.exp(size: 24, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -34,7 +34,7 @@ struct AuthLegalFooter: View {
             link("Terms", url: AppConstants.termsUrl, identifier: "auth-terms-link")
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
         .frame(maxWidth: .infinity)
     }
 

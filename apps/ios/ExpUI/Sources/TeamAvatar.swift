@@ -101,7 +101,7 @@ struct TeamCorner: ViewModifier {
                 let mark = CGFloat(size.mark)
                 let ring = CGFloat(size.ring)
                 TeamAvatar(iconUrl: team.iconUrl, size: mark)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .padding(ring)
                     .background(ground, in: RoundedRectangle(
                         cornerRadius: mark * CGFloat(TeamImage.MarkStyle.radiusFraction) + ring, style: .continuous

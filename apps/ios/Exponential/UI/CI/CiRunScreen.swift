@@ -309,13 +309,13 @@ struct CiRunHeader: ViewModifier {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(header.title)
                         .font(.expHeadline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if let subtitle = header.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }

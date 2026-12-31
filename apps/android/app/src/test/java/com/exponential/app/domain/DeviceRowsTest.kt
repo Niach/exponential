@@ -90,6 +90,22 @@ class DeviceRowsTest {
         assertTrue(device.isMine)
     }
 
+    // #EXP-2873
+    @Test
+    fun `a signed-out device is offline whatever its last beat or cloud state`() {
+        val row = entity { copy(signedOut = true) }
+        assertFalse(DeviceLiveness.isOnline(row, nowMs))
+        assertTrue(DeviceLiveness.isOnline(entity(), nowMs))
+        val device = row.toSteerDevice(nowMs, currentUserId = "me")
+        assertTrue(device.signedOut)
+        assertFalse(device.online)
+        val cloud = device.copy(cloud = CloudDevice.CloudPresenceInput("suspended", queued = false))
+        assertFalse(cloud.pickable)
+        assertTrue(cloud.presence.muted)
+        assertNull(cloud.presence.badge)
+        assertFalse(entity().toSteerDevice(nowMs, currentUserId = "me").signedOut)
+    }
+
     // EXP-924: the pick rides through RAW — resolving it (and the kind
     // default a NULL means) belongs to the ONE UI resolver, so the mapping
     // must not invent a value here.

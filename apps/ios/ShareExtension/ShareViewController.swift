@@ -28,13 +28,14 @@ final class ShareViewController: UIViewController {
         )
 
         // #EXP-2031: the extension's own chrome (navigation titles, the
-        // Cancel pill) is dark like the app's window; `preferredColorScheme`
-        // alone leaves the bar on the host app's light scheme.
-        overrideUserInterfaceStyle = .dark
+        // Cancel pill) wears the app's look (#EXP-2976);
+        // `preferredColorScheme` alone leaves the bar on the host app's.
+        let style = AppearanceStore.shared.interfaceStyle
+        overrideUserInterfaceStyle = style
         // #EXP-2215: Inter, as in the app.
         ExpAppearance.applyInter()
         let host = UIHostingController(rootView: root.font(.expBody))
-        host.overrideUserInterfaceStyle = .dark
+        host.overrideUserInterfaceStyle = style
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)

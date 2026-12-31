@@ -24,19 +24,19 @@ struct UpdateRequiredView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 AppIcon(AppIcons.uiUpdate, size: AppIcon.Size.xlarge, weight: .semibold)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
 
                 Spacer().frame(height: 20)
 
                 Text("Update required")
                     .font(.exp(size: 28, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
 
                 Spacer().frame(height: 8)
 
                 Text(bodyText)
                     .font(.expBody)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
 
                 Spacer().frame(height: 24)
 
@@ -77,14 +77,14 @@ struct UpdateRequiredView: View {
             // deep link — point the user there in words.
             Text("Update the app via TestFlight")
                 .font(.expBody.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(Color.white.opacity(0.08))
+                .background(Color.ink(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                        .stroke(Color.ink(0.15), lineWidth: 0.5)
                 )
         } else {
             Link(destination: AppConstants.appStoreUrl) {
@@ -102,16 +102,16 @@ struct UpdateRequiredView: View {
         } label: {
             Text("Remove this server")
                 .font(.expBody.weight(.medium))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
         }
         .buttonStyle(.plain)
-        .background(Color.white.opacity(0.08))
+        .background(Color.ink(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                .stroke(Color.ink(0.15), lineWidth: 0.5)
         )
     }
 

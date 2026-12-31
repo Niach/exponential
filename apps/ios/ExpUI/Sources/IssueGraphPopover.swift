@@ -64,7 +64,7 @@ public struct IssueGraphPopover: View {
                 note(IssueGraph.cycleNote, color: DesignTokens.Palette.destructive)
             }
             if graph.truncated {
-                note(IssueGraph.truncatedNote, color: .white.opacity(TextOpacity.tertiary))
+                note(IssueGraph.truncatedNote, color: .ink(TextOpacity.tertiary))
             }
         }
         .accessibilityIdentifier("issue-graph")

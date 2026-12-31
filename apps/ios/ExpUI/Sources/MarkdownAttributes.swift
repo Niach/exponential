@@ -37,16 +37,18 @@ public enum MarkdownStyle {
     public static let editorLeading: CGFloat = 6
     /// EXP-1676: web's `.tiptap-content p` / task `li` 0.5rem rhythm.
     public static let paragraphGap: CGFloat = 8
-    public nonisolated(unsafe) static let textColor = PlatformColor.white.withAlphaComponent(0.9)
-    public nonisolated(unsafe) static let linkColor = PlatformColor(red: 0.42, green: 0.64, blue: 1.0, alpha: 1.0)
-    public nonisolated(unsafe) static let codeBackground = PlatformColor.white.withAlphaComponent(0.08)
-    public nonisolated(unsafe) static let codeBlockBackground = PlatformColor.white.withAlphaComponent(0.06)
+    public nonisolated(unsafe) static let textColor = PlatformColor.ink(0.9)
+    public nonisolated(unsafe) static let linkColor = PlatformColor(
+        dark: PlatformColor(red: 0.42, green: 0.64, blue: 1.0, alpha: 1.0), light: PlatformColor(DesignTokens.Semantic.blue)
+    )
+    public nonisolated(unsafe) static let codeBackground = PlatformColor.ink(0.08)
+    public nonisolated(unsafe) static let codeBlockBackground = PlatformColor.ink(0.06)
     /// Chip capsule fill + hairline border (EXP-423, Linear parity): a bordered
     /// rounded rect, not the flat highlight the pill used to borrow from
     /// `codeBackground`. Painted by `MarkdownLayoutManager`, never as a
     /// `.backgroundColor` run.
-    public nonisolated(unsafe) static let chipBackground = PlatformColor.white.withAlphaComponent(0.08)
-    public nonisolated(unsafe) static let chipBorder = PlatformColor.white.withAlphaComponent(0.16)
+    public nonisolated(unsafe) static let chipBackground = PlatformColor.ink(0.08)
+    public nonisolated(unsafe) static let chipBorder = PlatformColor.ink(0.16)
     /// The mention pill (session e4a04d22, web `.mention-pill` ×4): the
     /// `--accent` fill, the `--border` hairline, `--accent-foreground` text
     /// at 13pt medium, fully round, 0.05rem × 0.4rem padding. Straight off
@@ -67,7 +69,7 @@ public enum MarkdownStyle {
     /// The muted `#IDENT` identifier inside an issue chip (Linear look —
     /// Android's `MdStyle.ChipToken`, web's `--muted-foreground`). Mention
     /// pills paint `mentionForeground` via `expMentionAttributes`.
-    public nonisolated(unsafe) static let chipTokenColor = PlatformColor.white.withAlphaComponent(0.55)
+    public nonisolated(unsafe) static let chipTokenColor = PlatformColor.ink(0.55)
     /// Issue chips are rounded RECTS (web 6px / desktop 4 / Android 5dp);
     /// mention pills stay fully round on every platform.
     public static let chipCornerRadius: CGFloat = 5
@@ -84,8 +86,8 @@ public enum MarkdownStyle {
     /// header tint `codeBlockBackground`, so a table reads as the same family
     /// of surfaces as a fence or a chip (web `--border` / `--foreground 4%`,
     /// Android `MdStyle.TableBorder`/`TableHeaderBg`).
-    public nonisolated(unsafe) static let tableBorder = PlatformColor.white.withAlphaComponent(0.16)
-    public nonisolated(unsafe) static let tableHeaderBackground = PlatformColor.white.withAlphaComponent(0.06)
+    public nonisolated(unsafe) static let tableBorder = PlatformColor.ink(0.16)
+    public nonisolated(unsafe) static let tableHeaderBackground = PlatformColor.ink(0.06)
     /// EXP-1676: web's `th` weight as a text stroke: a bold FONT would serialize
     /// as `**cell**` (the wire reads the bold off the font's traits).
     public static let tableHeaderStroke: CGFloat = -2.5
@@ -98,10 +100,10 @@ public enum MarkdownStyle {
     /// `MdStyle.tableCellPad*` (EXP-1676).
     public static let tableCellPadX: CGFloat = 9.6
     public static let tableCellPadY: CGFloat = 4.8
-    public nonisolated(unsafe) static let blockquoteTextColor = PlatformColor.white.withAlphaComponent(0.6)
-    public nonisolated(unsafe) static let blockquoteBarColor = PlatformColor.white.withAlphaComponent(0.25)
+    public nonisolated(unsafe) static let blockquoteTextColor = PlatformColor.ink(0.6)
+    public nonisolated(unsafe) static let blockquoteBarColor = PlatformColor.ink(0.25)
     /// #EXP-2425: the muted text level (`TextOpacity.tertiary`, AA), never 0.3.
-    public nonisolated(unsafe) static let placeholderColor = PlatformColor.white.withAlphaComponent(TextOpacity.tertiary)
+    public nonisolated(unsafe) static let placeholderColor = PlatformColor.ink(TextOpacity.tertiary)
 
     /// The body font one render uses (EXP-787): the interchange default, or
     /// the point size a display-only render asked for — SCALED by the reader's
@@ -215,7 +217,7 @@ public enum MarkdownStyle {
 
     public static var thematicBreakAttributes: [NSAttributedString.Key: Any] {
         var attrs = baseAttributes
-        attrs[.foregroundColor] = PlatformColor.white.withAlphaComponent(0.3)
+        attrs[.foregroundColor] = PlatformColor.ink(0.3)
         attrs[.markdownThematicBreak] = true
         return attrs
     }

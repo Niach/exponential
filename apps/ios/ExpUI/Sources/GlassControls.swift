@@ -72,12 +72,12 @@ public struct GlassSubmitLabel<Icon: View>: View {
             label,
             pendingWord: pendingWord,
             pending: loading,
-            spinnerColor: outline ? .white : DesignTokens.Palette.primaryForeground
+            spinnerColor: outline ? .ink : DesignTokens.Palette.primaryForeground
         ) {
             icon
         }
         .font(compact || small ? .expSubheadline.weight(.medium) : .expBody.weight(.medium))
-        .foregroundStyle(outline ? Color.white : DesignTokens.Palette.primaryForeground)
+        .foregroundStyle(outline ? Color.ink : DesignTokens.Palette.primaryForeground)
         .frame(maxWidth: compact || small ? nil : .infinity)
         .frame(height: small ? GlassPillTokens.heightMd : nil)
         .padding(.horizontal, small ? GlassPillTokens.horizontalPaddingMd : compact ? 14 : 0)
@@ -173,8 +173,10 @@ public enum DestructiveButtonTokens {
     /// #EXP-2303: the 24pt face answers taps over 44pt (10 either side),
     /// without growing its look.
     public static let hitOutset: CGFloat = 10
-    /// `dark:bg-destructive/60`.
-    public static let fillOpacity: Double = 0.6
+    /// `bg-destructive dark:bg-destructive/60`.
+    public static let fill = Color(
+        dark: DesignTokens.Palette.destructive.opacity(0.6), light: DesignTokens.Palette.destructive
+    )
 }
 
 /// EXP-1554: THE destructive action (Delete agent / app / team / account),
@@ -220,7 +222,7 @@ public struct DestructiveButton: View {
             .padding(.horizontal, DestructiveButtonTokens.horizontalPadding)
             .frame(height: DestructiveButtonTokens.height)
             .background(
-                DesignTokens.Palette.destructive.opacity(DestructiveButtonTokens.fillOpacity),
+                DestructiveButtonTokens.fill,
                 in: RoundedRectangle(cornerRadius: DestructiveButtonTokens.radius)
             )
             .contentShape(Rectangle().inset(by: -DestructiveButtonTokens.hitOutset))
@@ -254,7 +256,7 @@ public struct GlassOAuthButton<Icon: View>: View {
                 Text(label)
             }
             .font(.expBody.weight(.medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(.ink)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(GlassTokens.fillCard)
@@ -357,8 +359,9 @@ public struct GlassToggleStyle: ToggleStyle {
             trackHeight: trackHeight,
             thumbSize: thumbSize,
             trackOn: DesignTokens.Palette.primary,
-            trackOff: GlassTokens.fillCard,
-            thumb: DesignTokens.Palette.foreground,
+            // Light: web's white thumb on the grey track.
+            trackOff: Color(dark: GlassTokens.fillCard, light: DesignTokens.Palette.input),
+            thumb: Color(dark: DesignTokens.Palette.foreground, light: DesignTokens.Palette.background),
             thumbOn: DesignTokens.Palette.primaryForeground,
             trackStroke: GlassTokens.strokeCard,
             trackStrokeOn: nil,
@@ -456,7 +459,7 @@ public struct CircleIconLabel: View {
     public var body: some View {
         AppIcon(icon, size: glyphSize, weight: .medium)
             .foregroundStyle(
-                tint ?? .white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
+                tint ?? .ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
             )
             .frame(width: size, height: size)
             .background(GlassTokens.fillCard, in: Circle())
@@ -550,7 +553,7 @@ public struct GhostIconLabel: View {
     public var body: some View {
         AppIcon(icon, size: glyphSize, weight: .medium)
             .foregroundStyle(
-                tint ?? .white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
+                tint ?? .ink(enabled ? TextOpacity.secondary : TextOpacity.quaternary)
             )
             .frame(width: size, height: size)
             // No fill, no stroke — but the same 44pt hit area the circle has.
@@ -596,7 +599,7 @@ public struct GlassTextField<Leading: View, Trailing: View>: View {
     var accessibilityIdentifier: String = ""
     /// The typed text's colour; a Settings row's trailing value field passes
     /// the value colour (an outer `.foregroundStyle` never reaches the field).
-    var foreground: Color = .white
+    var foreground: Color = .ink
     let leading: Leading
     let trailing: Trailing
 
@@ -612,7 +615,7 @@ public struct GlassTextField<Leading: View, Trailing: View>: View {
         verticalPadding: CGFloat = 12,
         minHeight: CGFloat? = nil,
         accessibilityIdentifier: String = "",
-        foreground: Color = .white,
+        foreground: Color = .ink,
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder trailing: () -> Trailing
     ) {
@@ -714,7 +717,7 @@ extension GlassTextField where Leading == EmptyView, Trailing == EmptyView {
         verticalPadding: CGFloat = 12,
         minHeight: CGFloat? = nil,
         accessibilityIdentifier: String = "",
-        foreground: Color = .white
+        foreground: Color = .ink
     ) {
         self.init(
             placeholder,

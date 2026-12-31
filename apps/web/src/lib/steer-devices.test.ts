@@ -202,6 +202,7 @@ function deviceRow(overrides: Partial<Device> = {}): Device {
     platform: `linux`,
     version: `0.14.1`,
     updateRequestedAt: null,
+    signedOut: false,
     activeSessions: 0,
     agents: [`claude`],
     caps: [`actions`, `resume`, `worktrees`, `launch-defaults`],
@@ -269,6 +270,12 @@ describe(`steerDeviceFromRow`, () => {
     )
     expect(mapped.online).toBe(false)
     expect(mapped.updateBlocked).toBe(false)
+  })
+
+  it(`#EXP-2873: a device whose sign-in was ended is offline, however fresh`, () => {
+    const mapped = steerDeviceFromRow(deviceRow({ signedOut: true }), { now: NOW, currentUserId: `me` })
+    expect(mapped).toMatchObject({ online: false, signedOut: true })
+    expect(steerDeviceFromRow(deviceRow({}), { now: NOW, currentUserId: `me` })).toMatchObject({ online: true, signedOut: false })
   })
 
   it(`stamps owner on someone else's row (shared server)`, () => {

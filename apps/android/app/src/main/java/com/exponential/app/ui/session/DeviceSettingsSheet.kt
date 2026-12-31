@@ -49,6 +49,8 @@ import com.exponential.app.domain.MemberSpace
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.components.ClaimedFailedActionToast
 import com.exponential.app.ui.components.CloudDeviceSections
+import com.exponential.app.ui.components.CloudResetButton
+import com.exponential.app.ui.components.DeviceSignedOutAlert
 import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.components.CLI_DEFAULT_EFFORT
 import com.exponential.app.ui.components.COMPUTER_USE_MODEL_LABEL
@@ -253,6 +255,11 @@ private fun DeviceSettingsSheetBody(
     // "Remove device" waiting on its confirm. The sheet needs no dismiss of
     // its own afterwards: the caller re-resolves the live row, which is gone.
     var confirmRemove by remember { mutableStateOf(false) }
+    // The confirm's line about other devices, asked before Remove is pressed.
+    var removeSignsOut by remember(device.deviceId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(device.deviceId, device.isMine) {
+        if (device.isMine) removeSignsOut = agentsViewModel.removeSignsOut(device.deviceId)
+    }
     // The readiness block's `sign_in`: the ONE remote sign-in sheet.
     var loginTarget by remember { mutableStateOf<AgentLoginTarget?>(null) }
     // #EXP-2369: the cloud limit Alert's `Use own account` — the Devices
@@ -341,6 +348,17 @@ private fun DeviceSettingsSheetBody(
                 .verticalScroll(rememberScrollState()),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                // ── Signed out (#EXP-2873, devices-list.json) ────────────
+                val origin = agentsViewModel.originOf(device.deviceId)
+                if (device.signedOut && device.isMine && origin != null) {
+                    DeviceSignedOutAlert(
+                        kind = if (cloudView != null) "cloud" else device.kind,
+                        origin = origin,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        action = cloudView?.let { cloud -> { CloudResetButton(cloud) } },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 // ── Name ─────────────────────────────────────────────────
                 // EXP-924: ONE identity row — the icon picker then the name, the
                 // board form's layout (a machine IS its glyph and its name). A
@@ -447,6 +465,7 @@ private fun DeviceSettingsSheetBody(
                         cloud,
                         device.version,
                         Modifier.padding(bottom = 8.dp),
+                        signedOut = device.signedOut,
                         onOwnAccount = { addAccountOpen = true },
                     )
                 }
@@ -817,7 +836,7 @@ private fun DeviceSettingsSheetBody(
     // machine that is still running the daemon reads its return as a bug.
     if (confirmRemove) {
         PromptAlert(
-            prompt = Prompts.RemoveDevice.prompt(device.deviceLabel.ifBlank { device.deviceId }),
+            prompt = Prompts.RemoveDevice.prompt(device.deviceLabel.ifBlank { device.deviceId }, removeSignsOut),
             onDismiss = { confirmRemove = false },
             handlers = mapOf(
                 "remove" to {

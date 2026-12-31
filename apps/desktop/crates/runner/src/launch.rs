@@ -410,6 +410,8 @@ fn foreground_pass(
     // #EXP-1821: this process acts on its one session only.
     let messages = backend_exponential::rows::work_messages(store, &[session_id.to_string()]);
     deps.live.settle_handed(&messages);
+    let forwarded = deps.live.forwarded_issues(&deps.device_id, &rows, &messages);
+    coding::forwarded_issues::ask(&deps.live, &deps.coding.work, &deps.device_id, forwarded.asks);
     let views = deps.live.live_views();
     let in_flight = std::collections::HashSet::new();
     let revive_held = deps.live.revive_held();
@@ -419,7 +421,7 @@ fn foreground_pass(
     let actions = coding::pickup::plan(coding::pickup::PickupInput {
         device_id: &deps.device_id,
         sessions: &rows,
-        messages: &messages,
+        messages: &forwarded.messages,
         live: &views,
         in_flight: &in_flight,
         revive_held: &revive_held,

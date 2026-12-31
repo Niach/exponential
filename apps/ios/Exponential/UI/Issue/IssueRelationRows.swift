@@ -43,14 +43,14 @@ struct IssueRelationListRow: View {
                 .frame(width: 20)
             Text(row.identifier)
                 .font(.expMono(.caption))
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .fixedSize()
             Text(row.title)
                 .font(.expSubheadline)
                 // A closed counterpart (done, cancelled, duplicate)
                 // recedes (web `!row.open && text-foreground/60`).
-                .foregroundStyle(.white.opacity(row.open ? 1 : 0.6))
+                .foregroundStyle(.ink(row.open ? 1 : 0.6))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,7 +92,7 @@ struct IssueRelationListRow: View {
             UserAvatar(user: assignee, id: assigneeId, size: IssueRelationRowTokens.avatarSize)
         } else {
             AppIcon(AppIcons.uiAssignee, size: 20)
-                .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                .foregroundStyle(.ink(TextOpacity.quaternary))
                 .frame(
                     width: IssueRelationRowTokens.avatarSize,
                     height: IssueRelationRowTokens.avatarSize
@@ -153,10 +153,10 @@ struct IssueParentLine: View {
     var body: some View {
         HStack(spacing: 6) {
             AppIcon(AppIcons.relationSubIssue, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             Text(IssueRelationsView.Copy.subIssueOf)
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .lineLimit(1)
                 .fixedSize()
             IssueChip(
@@ -199,12 +199,12 @@ struct IssueSubIssuesSection: View {
                     if let progress = subIssues.progress {
                         Text(progress)
                             .font(.expMono(.caption))
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                     }
                     if let onAdd {
                         Button(action: onAdd) {
                             AppIcon(AppIcons.uiAdd, size: 14, weight: .medium)
-                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                .foregroundStyle(.ink(TextOpacity.secondary))
                                 .frame(width: 28, height: 24)
                                 .contentShape(Rectangle())
                         }
@@ -239,7 +239,7 @@ struct IssueSubIssuesSection: View {
                     .font(.expSubheadline)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .padding(.horizontal, 12)
             .frame(height: IssueRelationRowTokens.addRowHeight)
             .background(GlassTokens.fillSection)

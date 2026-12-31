@@ -110,7 +110,7 @@ struct GenUITabsBar<Option: Hashable>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay(alignment: .topLeading) {
                 if let model {
-                    ExponentialSurface(model: model)
+                    AppSurface(model: model)
                         .tabTextSize(narrow: fill && options.count > 2)
                         .frame(width: layoutWidth)
                         .offset(x: -tabsFrame.minX, y: -tabsFrame.minY)
@@ -189,7 +189,7 @@ struct GenUITabsBar<Option: Hashable>: View {
             guard event.name == Self.changeEvent, let value = event.payload?.object?["value"], !value.isNull else { return }
             target.onPick(value.displayText)
         }
-        let options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark)
+        let options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .app)
         guard let next = try? SurfaceModel(id: surfaceId, options: options, host: host) else { return }
         showSelection(next)
         _ = try? next.setNested(json: tree.compactString)

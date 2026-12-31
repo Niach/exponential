@@ -346,7 +346,7 @@ struct AgentSessionView: View {
         if let caption = viaAppCaption(viaAppName) {
             Text(caption)
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -487,7 +487,7 @@ struct AgentSessionView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -496,7 +496,7 @@ struct AgentSessionView: View {
             HStack(spacing: 6) {
                 Text(model?.title ?? session.title ?? SessionTitle.Copy.untitled)
                     .font(.expHeadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("session-title")

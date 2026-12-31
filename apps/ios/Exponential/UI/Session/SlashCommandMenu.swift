@@ -74,10 +74,10 @@ struct SlashCommandMenu: View {
         } label: {
             HStack(spacing: 8) {
                 AppIcon(ActionIconDisplay.iconName(for: prompt.icon), size: 16)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 Text(prompt.name)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
@@ -85,7 +85,7 @@ struct SlashCommandMenu: View {
             .padding(.horizontal, 12)
             .frame(minHeight: Self.rowHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(isHighlighted ? 0.08 : 0))
+            .background(Color.ink(isHighlighted ? 0.08 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -103,20 +103,20 @@ struct SlashCommandMenu: View {
                     // A confirm command discards the conversation — the same
                     // semantic red the destructive menu items wear (×4).
                     .foregroundStyle(
-                        command.confirm ? DesignTokens.Semantic.red : Color.white
+                        command.confirm ? DesignTokens.Semantic.red : Color.ink
                     )
                     .lineLimit(1)
                     .layoutPriority(1)
                 Text(command.description)
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
                 if !command.argHint.isEmpty {
                     Text("<\(command.argHint)>")
                         .font(.expMono(.caption))
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -124,7 +124,7 @@ struct SlashCommandMenu: View {
             .padding(.horizontal, 12)
             .frame(minHeight: Self.rowHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(isHighlighted ? 0.08 : 0))
+            .background(Color.ink(isHighlighted ? 0.08 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

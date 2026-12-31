@@ -177,7 +177,6 @@ struct NewComposerSpecimens: View {
                     .frame(width: 0, height: 0)
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear { if editor.plainText.isEmpty { editor.setPlainText(sampleText) } }
         .sheet(isPresented: Binding(get: { Self.sheetKinds.contains(kind) && contextOpen }, set: { contextOpen = $0 })) {
             if kind == "new-composer-plus" {

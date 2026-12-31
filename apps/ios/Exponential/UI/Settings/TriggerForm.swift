@@ -146,7 +146,7 @@ struct TriggerForm: View {
             accessibilityIdentifier: id,
             leading: {
                 Text(title)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                     .frame(minWidth: 88, alignment: .leading)
             },
             trailing: { EmptyView() }

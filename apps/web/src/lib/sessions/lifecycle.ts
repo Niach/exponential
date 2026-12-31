@@ -333,7 +333,7 @@ export async function sessionDeviceOnline(
   const [row] = await db
     .select({ id: devices.id })
     .from(devices)
-    .where(and(eq(devices.deviceId, session.deviceId), eq(devices.userId, host), gte(devices.lastSeenAt, since)))
+    .where(and(eq(devices.deviceId, session.deviceId), eq(devices.userId, host), eq(devices.signedOut, false), gte(devices.lastSeenAt, since)))
     .limit(1)
   return !!row
 }

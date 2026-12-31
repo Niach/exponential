@@ -31,8 +31,8 @@
  * agent memories of the entry. A design-system override or a memory whose
  * place on the hosted repository is already taken stays (listed). Pull
  * requests, their checks, CI runs and secrets, flakes, merge trains and
- * pushes stay with the repository they happened on. Output: ids and counts
- * only.
+ * pushes stay with the repository they happened on. The rows moved keep their
+ * `updated_at`, both ways. Output: ids and counts only.
  *
  * The dry run lists the sessions it would move under a running session's
  * feet: live ones, and any with an open pull request or a pushed branch not
@@ -231,6 +231,10 @@ async function affected(db: Executor, team: string, from: string): Promise<{ liv
   }
 }
 
+/** Until the commit the rows keep their `updated_at`: a move is bookkeeping,
+ *  not an edit, and the revert could not put the old times back. */
+const keepUpdatedAt = (tx: Executor) => tx.execute(sql`SELECT set_config('exponential.preserve_timestamps', 'on', true)`)
+
 const same = (a: Rows, b: Rows) => ROW_KINDS.every((kind) => JSON.stringify(a[kind.name] ?? []) === JSON.stringify(b[kind.name] ?? []))
 const total = (rows: Rows) => Object.values(rows).reduce((n, ids) => n + ids.length, 0)
 const listed = (rows: Rows) => ROW_KINDS.map((kind) => `${kind.name} ${(rows[kind.name] ?? []).length}`).join(`, `)
@@ -300,6 +304,7 @@ async function move(db: Database, options: Extract<MoveOptions, { mode: `move` }
     .transaction(async (tx) => {
       // The repository rows stay as checked until the commit.
       await tx.execute(sql`SELECT id FROM repositories WHERE id IN (${from}, ${to}) FOR SHARE`)
+      await keepUpdatedAt(tx)
       await checkPair(tx, team, from, to)
       const { rows, stays } = await rowsOn(tx, team, from, to)
       if (!same(rows, plan.rows) || !same(stays, plan.stays)) throw new Changed(`The rows differ from the dry run (now: move ${listed(rows)}; stay ${listed(stays)}). Nothing was changed; make a new plan.`)
@@ -363,6 +368,7 @@ async function revert(db: Database, options: Extract<MoveOptions, { mode: `rever
   }
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM repositories WHERE id IN (${from}, ${to}) FOR SHARE`)
+    await keepUpdatedAt(tx)
     await checkPair(tx, team, from, to)
     const { back, gone, elsewhere } = await sort(tx)
     if (total(elsewhere)) throw new Changed(`Rows of the file are on another repository now: ${JSON.stringify(elsewhere)}. Nothing was changed.`)

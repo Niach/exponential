@@ -151,7 +151,7 @@ public struct AssigneePicker<Trigger: View>: View {
                 if item.value == Self.unassignedValue {
                     return AnyView(
                         AppIcon(AppIcons.uiUnassigned, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     )
                 }
                 if let agent = agents.first(where: { $0.value == item.value }) {

@@ -18,17 +18,17 @@ struct SettingsLinkRow<Leading: View>: View {
                 .frame(width: 22)
             Text(title)
                 .font(.expBody)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Spacer()
             if let count {
                 Text("\(count)")
                     .font(.expBody)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             if chevron {
                 AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                    .foregroundStyle(.ink(TextOpacity.quaternary))
             }
         }
         .padding(.horizontal, 16)
@@ -43,7 +43,7 @@ struct SettingsRowGlyph: View {
 
     var body: some View {
         AppIcon(icon, size: AppIcon.Size.medium)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
     }
 }
 
@@ -237,13 +237,13 @@ struct SettingsListView: View {
             ) {
                 HStack(spacing: 6) {
                     TeamAvatar(iconUrl: team.iconUrl, size: 16)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                     Text(team.name)
                         .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
                         .lineLimit(1)
                     AppIcon(AppIcons.uiSelector, size: AppIcon.Size.small)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .contentShape(Rectangle())
             }
@@ -337,10 +337,10 @@ struct SettingsListView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(head.title)
                             .font(.expHeadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                         Text(head.caption)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .foregroundStyle(.ink(TextOpacity.secondary))
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 18)
@@ -436,13 +436,13 @@ struct SettingsListView: View {
         // identity (avatar, name, email) lives in the detail view.
         HStack(spacing: 12) {
             AppIcon(AppIcons.settingsServers, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .fixedGlyphs()
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.displayName)
                     .font(.expBody)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 if account.token == nil {
                     Text("Signed out")
                         .font(.expCaption)
@@ -450,12 +450,12 @@ struct SettingsListView: View {
                 } else if let email = account.userEmail, !email.isEmpty {
                     Text(email)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
             Spacer()
             AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.quaternary))
+                .foregroundStyle(.ink(TextOpacity.quaternary))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

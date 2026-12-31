@@ -262,12 +262,18 @@ object Prompts {
             mapOf(
                 "title" to "Remove \"{name}\"?",
                 "body" to "It comes back only after a new sign-in there. Sessions teammates started on it end.",
+                "bodySignsOut" to "It comes back only after a new sign-in there. Sessions teammates started on it end. This also signs out {devices}.",
             ),
-            listOf("name"),
+            listOf("name", "devices"),
             "remove",
             "Remove",
         )
-        fun prompt(name: String) = spec.render("title", "body", "name" to name)
+
+        /** [devices] = the server's words for the others it signs out. */
+        fun prompt(name: String, devices: String? = null) = when (devices) {
+            null -> spec.render("title", "body", "name" to name)
+            else -> spec.render("title", "bodySignsOut", "name" to name, "devices" to devices)
+        }
     }
 
     /** FEED-149: a team OWNER drops a teammate's share of a machine from the team. */

@@ -67,7 +67,7 @@ struct DiffFileList<Header: View>: View {
                     if let truncatedLines, truncatedLines > 0 {
                         Text(AgentFeed.diffTruncationNote(truncatedLines))
                             .font(.expCaption2)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .foregroundStyle(.ink(TextOpacity.tertiary))
                             .padding(.horizontal, 4)
                     }
                 }

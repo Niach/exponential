@@ -50,6 +50,11 @@ interface TeamComputer {
   teamIds: string[]
 }
 
+/** Not the computer of the sign-in that stays. */
+const notOn = (userId: string, signInId: string) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${deviceSignIns} d WHERE d.user_id = ${userId} AND d.device_id = ${devices.deviceId} AND d.sign_in_id = ${signInId})
+    AND NOT EXISTS (SELECT 1 FROM ${installs} i WHERE i.device_id = ${devices.id} AND i.sign_in_id = ${signInId} AND i.revoked_at IS NULL)`
+
 /** The computers seen this week that work for a team (shared chats and
  *  agents, CI), but the one of the sign-in that stays. */
 async function teamComputers(tx: Tx, userId: string, keepSignInId: string | null, now: Date): Promise<TeamComputer[]> {
@@ -61,9 +66,7 @@ async function teamComputers(tx: Tx, userId: string, keepSignInId: string | null
         eq(devices.userId, userId),
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - 7 * 86_400_000)),
-        keepSignInId
-          ? sql`NOT EXISTS (SELECT 1 FROM ${deviceSignIns} d WHERE d.user_id = ${userId} AND d.device_id = ${devices.deviceId} AND d.sign_in_id = ${keepSignInId})`
-          : undefined
+        keepSignInId ? notOn(userId, keepSignInId) : undefined
       )
     )
   return rows.flatMap((row) => {
@@ -89,6 +92,10 @@ async function endAccessInTx(tx: Tx, userId: string, keepSignInId: string | null
     tx,
     and(eq(installs.userId, userId), keepSignInId ? or(isNull(installs.signInId), ne(installs.signInId, keepSignInId)) : undefined)
   )
+  await tx
+    .update(devices)
+    .set({ signedOut: true })
+    .where(and(eq(devices.userId, userId), isNull(devices.spaceHostId), keepSignInId ? notOn(userId, keepSignInId) : undefined))
   await tx.delete(deviceSignIns).where(and(eq(deviceSignIns.userId, userId), keepSignInId ? ne(deviceSignIns.signInId, keepSignInId) : undefined))
   for (const table of [mcpSignIns, mcpGrants, oauthAccessTokens, oauthRefreshTokens, oauthConsents, legacyOauthAccessTokens, legacyOauthConsents]) {
     await tx.delete(table).where(eq(table.userId, userId))

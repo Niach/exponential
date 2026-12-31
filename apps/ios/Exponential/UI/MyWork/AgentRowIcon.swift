@@ -18,7 +18,7 @@ struct AgentRowIcon: View {
             size: AppIcon.Size.small
         )
         .foregroundStyle(
-            Color(hex: color) ?? Color(hex: SessionTree.ListCopy.agentDefaultColor) ?? .white
+            Color(hex: color) ?? Color(hex: SessionTree.ListCopy.agentDefaultColor) ?? .ink
         )
     }
 }

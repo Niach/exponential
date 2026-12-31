@@ -26,7 +26,7 @@ public struct CountBadge: View {
                 .font(.exp(size: 10, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .foregroundStyle(tone == .attention ? Color.black : DesignTokens.Palette.mutedForeground)
+                .foregroundStyle(tone == .attention ? Color.onInk : DesignTokens.Palette.mutedForeground)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16, maxHeight: 16)
                 .background(tone == .attention ? DesignTokens.Semantic.yellow : DesignTokens.Palette.muted, in: Capsule())

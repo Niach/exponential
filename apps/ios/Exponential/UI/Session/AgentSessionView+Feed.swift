@@ -255,7 +255,7 @@ extension AgentSessionView {
             centeredState {
                 Text(status)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .multilineTextAlignment(.center)
             }
         case .deviceAway:
@@ -284,7 +284,7 @@ extension AgentSessionView {
                 SkeletonRows(rows: 3, rowHeight: 28, dividers: false)
                 Text(FeedbackStates.Starting.label(device: hostLabel))
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .transcriptColumn()
             .frame(maxHeight: .infinity, alignment: .top)
@@ -300,7 +300,7 @@ extension AgentSessionView {
             centeredState {
                 Text("Waiting for activity…")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
     }

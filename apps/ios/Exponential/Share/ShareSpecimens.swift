@@ -75,7 +75,6 @@ struct ShareSpecimens: View {
             default: NavigationStack { page }
             }
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-cards-screen")
     }

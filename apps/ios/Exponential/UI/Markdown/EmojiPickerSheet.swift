@@ -117,7 +117,7 @@ struct EmojiPickerSheet: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title.uppercased())
             .font(.expCaption2.weight(.semibold))
-            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .foregroundStyle(.ink(TextOpacity.tertiary))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial)

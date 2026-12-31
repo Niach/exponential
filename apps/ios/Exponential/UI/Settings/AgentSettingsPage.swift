@@ -683,7 +683,7 @@ struct AgentSettingsForm: View {
                     // Web's caption under the field.
                     Text(label("instructions"))
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .settingsChrome()
                 }
             }
@@ -866,13 +866,13 @@ struct AgentRepositoryRow: View {
                 // The Account row's muted `Last used` look.
                 HStack(spacing: 8) {
                     Text(AgentSettings.RepositoryRow.label)
-                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                        .foregroundStyle(.ink(TextOpacity.primary))
                     Spacer(minLength: 8)
                     Text(value.label)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                     AppIcon(AppIcons.uiChevronRight, size: 14)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
                 .contentShape(Rectangle())
                 .settingsRow(AgentSettings.RepositoryRow.label)
@@ -970,13 +970,13 @@ struct AgentSkillsRow: View {
             // The Account row's muted `Last used` look.
             HStack(spacing: 8) {
                 Text(Skills.agentRowLabel)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                 Spacer(minLength: 8)
                 Text(Skills.agentSkillsValue([]))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .contentShape(Rectangle())
             // #EXP-2549: the row GlassPickerRowLabel would mark.
@@ -1067,13 +1067,13 @@ struct AgentMcpServersRow: View {
             // The Skills row's muted `None` look.
             HStack(spacing: 8) {
                 Text(AgentSettings.McpRow.label)
-                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .foregroundStyle(.ink(TextOpacity.primary))
                 Spacer(minLength: 8)
                 Text(AgentSettings.agentMcpServersValue([]))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                 AppIcon(AppIcons.uiChevronRight, size: 14)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
             }
             .contentShape(Rectangle())
             // #EXP-2549: the row GlassPickerRowLabel would mark.
@@ -1248,7 +1248,7 @@ struct AgentAccountRow: View {
     private func label(_ current: AccountOption?) -> some View {
         HStack(spacing: 8) {
             Text(title)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
             Spacer(minLength: 8)
             if let current {
                 AccountPickerTriggerLabel(
@@ -1260,10 +1260,10 @@ struct AgentAccountRow: View {
             } else {
                 HStack(spacing: 6) {
                     Text(AgentSettings.Copy.accountLastUsed)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                         .lineLimit(1)
                     AppIcon(AppIcons.uiChevronRight, size: 14)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
         }
@@ -1296,7 +1296,7 @@ struct AgentInstructionsEditor: View {
             VStack(spacing: 12) {
                 Text("Instructions unavailable")
                     .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                 GlassPill(FeedbackStates.Errors.retry, icon: AppIcons.uiRefresh, mode: .action {
                     onRetry()
                 })

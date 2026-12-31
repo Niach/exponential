@@ -108,7 +108,7 @@ public struct ChatRowView<Lead: View>: View {
 
     private var timeColor: Color {
         if needsYou { return DesignTokens.Semantic.yellow }
-        return unread ? .white : .white.opacity(TextOpacity.tertiary)
+        return unread ? .ink : .ink(TextOpacity.tertiary)
     }
 
     public var body: some View {
@@ -123,7 +123,7 @@ public struct ChatRowView<Lead: View>: View {
                     HStack(spacing: CGFloat(Chats.Shell.markGap)) {
                         Text(title)
                             .font(.expBody.weight(unread ? .semibold : .medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         ChatMarksView(marks: marks)
@@ -180,7 +180,7 @@ public struct ChatRowView<Lead: View>: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
             // #NEW-49: a long `waiting on …` shares the row with
             // the preview and truncates (Android's weight(fill = false)).
         }
@@ -210,10 +210,10 @@ public struct ChatRowView<Lead: View>: View {
     }
 
     private func previewText(_ preview: String) -> Text {
-        let muted = Color.white.opacity(TextOpacity.secondary)
+        let muted = Color.ink(TextOpacity.secondary)
         if let previewLabel, preview.hasPrefix(previewLabel) {
             let rest = String(preview.dropFirst(previewLabel.count))
-            return Text(previewLabel).foregroundStyle(.white.opacity(0.85)).fontWeight(.medium)
+            return Text(previewLabel).foregroundStyle(.ink(0.85)).fontWeight(.medium)
                 + Text(rest).foregroundStyle(muted)
         }
         return Text(preview).italic(previewItalic).foregroundStyle(muted)
@@ -285,7 +285,7 @@ public struct ChatArchivedRow: View {
     public var body: some View {
         ChatRowView(title: Chats.Copy.Archived.entry, time: "\(count)", preview: nil, leadDisc: false) {
             AppIcon(AppIcons.uiArchive, size: ChatListMetrics.archivedGlyph)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
         }
         .accessibilityIdentifier(Chats.TestIds.chatArchived)
     }

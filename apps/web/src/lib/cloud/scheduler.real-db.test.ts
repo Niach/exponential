@@ -10,6 +10,7 @@
 // processes (two hubs, one database): a command queued by one reaches a
 // host connected to the other, on its NOTIFY and on its tick, and two
 // concurrent passes never double a command.
+import { DEVICE_SIGNED_OUT } from "@exp/domain-contract/devices-list"
 import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
@@ -233,6 +234,14 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     expect((await eventsOf(device.id)).length).toBe(before)
     expect(await wakeCloudDeviceForSend(owner, `not-a-cloud-device`, t)).toBe(`none`)
 
+    // Signed out, nothing it is sent could arrive: refused, still suspended.
+    await db.update(devices).set({ signedOut: true }).where(eq(devices.deviceId, steerId))
+    await db.update(cloudDevices).set({ state: `suspended` }).where(eq(cloudDevices.id, device.id))
+    await expect(wakeCloudDeviceForSend(owner, steerId, t)).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, message: DEVICE_SIGNED_OUT.refused })
+    expect((await deviceRow(device.id)).state).toBe(`suspended`)
+    await db.update(devices).set({ signedOut: false }).where(eq(devices.deviceId, steerId))
+    await db.update(cloudDevices).set({ state: `running` }).where(eq(cloudDevices.id, device.id))
+
     // The hours used up: a send is refused with the spec's copy.
     await db.update(cloudDevices).set({ activeSeconds: 60 * 3600 }).where(eq(cloudDevices.id, device.id))
     await expect(wakeCloudDeviceForSend(owner, steerId, t)).rejects.toMatchObject({
@@ -253,10 +262,10 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
 
     // ── the nightly backup ────────────────────────────────────────────
     const night = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1, 3, 0, 0))
-    await db.update(cloudDevices).set({ lastActiveAt: night }).where(eq(cloudDevices.id, device.id))
+    await db.update(cloudDevices).set({ lastActiveAt: night, firstUseAt: null, lastBackupAt: new Date(night.getTime() - 24 * 60 * MIN) }).where(eq(cloudDevices.id, device.id))
     await tick(night)
     expect(await one.next(`backup`)).toMatchObject({ vmId: device.id, diskKey: createCmd.diskKey })
-    await until(async () => (await deviceRow(device.id)).lastBackupAt !== null)
+    await until(async () => (await deviceRow(device.id)).lastBackupAt!.getTime() === night.getTime())
     // #EXP-2618: the backup time and its event row land together.
     expect((await eventsOf(device.id)).filter((e) => e.name === `backup`).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
 

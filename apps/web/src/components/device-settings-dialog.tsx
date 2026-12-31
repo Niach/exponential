@@ -67,7 +67,7 @@ import {
   type AgentLaunchDefaults,
 } from "@/lib/coding-launch-prefs"
 import {
-  deviceRowIsOnline,
+  deviceIsReachable,
   deviceUpdateAvailable,
   showDeviceUpdateButton,
   type SteerDevice,
@@ -266,7 +266,7 @@ export function DeviceSettingsBody({
   )
 
   const now = useNow(30_000)
-  const online = row ? deviceRowIsOnline(row.lastSeenAt, now) : false
+  const online = row ? deviceIsReachable(row, now) : false
   const kind = row?.kind ?? device?.kind
   // #EXP-2746 (phone-runner.json): a phone runs its on-device model: no
   // coding agents, logins, computer use, genUI, lanes, CI runner or member
@@ -717,6 +717,20 @@ export function DeviceSettingsBody({
   const [requestingUpdate, setRequestingUpdate] = useState(false)
   const [updateNowOpen, setUpdateNowOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  // The confirm's line about other devices, asked before Remove is pressed.
+  const [removeSignsOut, setRemoveSignsOut] = useState<string | null>(null)
+  useEffect(() => {
+    setRemoveSignsOut(null)
+    if (!open || !deviceId) return
+    let current = true
+    trpc.devices.removeSignsOut.query({ deviceId }, SKIP_ERROR_TOAST).then(
+      (answer) => current && setRemoveSignsOut(answer.devices),
+      () => {}
+    )
+    return () => {
+      current = false
+    }
+  }, [open, deviceId])
   const [deviceBusy, setDeviceBusy] = useState(false)
 
   const latestVersion = deviceLatestVersion(kind, latestVersions)
@@ -839,7 +853,7 @@ export function DeviceSettingsBody({
 
   const promptName = label || deviceId || `this device`
   const updateCopy = WEB_PROMPTS.updateDevice(promptName)
-  const removeCopy = removeDevicePrompt(promptName)
+  const removeCopy = removeDevicePrompt(promptName, removeSignsOut)
 
   return (
     <>

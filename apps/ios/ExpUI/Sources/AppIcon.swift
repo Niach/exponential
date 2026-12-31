@@ -19,7 +19,7 @@ public struct AppIcon: View {
     private let assetName: String?
     private let baseSize: CGFloat
     private let weight: Font.Weight?
-    private let renderingMode: Image.TemplateRenderingMode
+    private let brand: Bool
     @ScaledMetric private var scale: CGFloat = 1
 
     /// Draw a registry icon by its Lucide name (`"bug"`, `"git-pull-request"`).
@@ -29,32 +29,37 @@ public struct AppIcon: View {
         self.assetName = AppIcons.assetName(name)
         self.baseSize = size
         self.weight = weight
-        self.renderingMode = .template
+        self.brand = false
     }
 
     /// #EXP-1795: a brand mark by its slug (`AppIcons.brandSlugs`), drawn in
-    /// its own fills, never tinted; an unknown slug renders nothing.
+    /// the look's full ink (the vendored marks are one flat white); an unknown
+    /// slug renders nothing.
     public init(brand slug: String, size: CGFloat = 17) {
         self.assetName = AppIcons.brandAssetName(slug)
         self.baseSize = size
         self.weight = nil
-        self.renderingMode = .original
+        self.brand = true
     }
 
     public var body: some View {
         if let assetName {
-            Image(assetName)
-                .renderingMode(renderingMode)
-                .resizable()
-                .scaledToFit()
-                .frame(width: baseSize * scale, height: baseSize * scale)
-                // Lucide art is a uniform 2px stroke on a 24pt grid, so it has
-                // no weight axis. Callers that used `.font(.body.weight(.semibold))`
-                // on an SF Symbol get the nearest equivalent: nothing changes
-                // geometrically, but the accessibility/vibrancy treatment of the
-                // surrounding label still matches.
-                .fontWeight(weight)
+            if brand { art(assetName).foregroundStyle(.ink) } else { art(assetName) }
         }
+    }
+
+    private func art(_ assetName: String) -> some View {
+        Image(assetName)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: baseSize * scale, height: baseSize * scale)
+            // Lucide art is a uniform 2px stroke on a 24pt grid, so it has
+            // no weight axis. Callers that used `.font(.body.weight(.semibold))`
+            // on an SF Symbol get the nearest equivalent: nothing changes
+            // geometrically, but the accessibility/vibrancy treatment of the
+            // surrounding label still matches.
+            .fontWeight(weight)
     }
 }
 

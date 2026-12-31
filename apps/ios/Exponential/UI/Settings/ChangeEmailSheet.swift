@@ -113,7 +113,7 @@ struct ChangeEmailSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(description)
                     .font(.expFootnote)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
                     .fixedSize(horizontal: false, vertical: true)
 
                 if model.step == .address {
@@ -128,7 +128,7 @@ struct ChangeEmailSheet: View {
                 } else {
                     Text(ChangeEmailCopy.ends)
                         .font(.expFootnote)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("change-email-ends")
                     GlassTextField("Code", text: $model.code, accessibilityIdentifier: "change-email-code-field")
@@ -232,6 +232,6 @@ struct ChangeEmailSheet: View {
     private func actionLink(_ label: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
             .font(.expFootnote)
-            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .foregroundStyle(.ink(TextOpacity.secondary))
     }
 }

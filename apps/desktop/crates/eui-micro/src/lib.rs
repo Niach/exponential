@@ -78,6 +78,8 @@ pub struct MicroSurface {
     limit: usize,
     /// The surface id of the input table (`None` = input is off).
     input: Option<NonZeroU32>,
+    /// The functions every press of counts ([`MicroSurface::set_repeat`]).
+    repeat: Vec<String>,
     shown: Option<Shown>,
 }
 
@@ -110,7 +112,7 @@ impl MicroSurface {
         surface.set_pointer(false, false);
         let screen = ScreenSpec::DEFAULT;
         fit(&mut surface, screen);
-        MicroSurface { surface, screen, assets, icons: assets::FIRST_ICONS, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
+        MicroSurface { surface, screen, assets, icons: assets::FIRST_ICONS, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, repeat: Vec::new(), shown: None }
     }
 
     /// The eui-core surface: apply A2UI messages, write data, send events.
@@ -137,6 +139,10 @@ impl MicroSurface {
         let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, self.icons, self.screen, t_ms, self.input.is_some());
         self.animates = animates;
         self.t_ms = t_ms;
+        for t in &mut targets {
+            let call = t.action["action"]["functionCall"]["@call"].as_str();
+            t.repeat = call.is_some_and(|f| self.repeat.iter().any(|r| r == f));
+        }
         if let Some(id) = self.input {
             // A table can't be split: a tiny limit drops the last elements.
             while !targets.is_empty() && !wire::table_fits(&input::table(id.get(), &targets), self.limit) {
@@ -220,6 +226,14 @@ impl MicroSurface {
             self.shown = None;
             self.reset();
         }
+    }
+
+    /// Every press on an element that calls one of these functions counts by
+    /// itself ("+1"): the device sends each at once. Only for what stores one
+    /// entry per press and takes nothing unsaved from the screen, never for
+    /// saving a form, approving or answering. None by default.
+    pub fn set_repeat(&mut self, functions: Vec<String>) {
+        self.repeat = functions;
     }
 
     /// A tap on element `el`, made while the screen showed `frame` of

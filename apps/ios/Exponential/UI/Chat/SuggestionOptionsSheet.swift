@@ -104,7 +104,7 @@ struct SuggestionOptionsRows: View {
             HStack(spacing: 0) {
                 GlassMenuItemLabel(title, icon: icon, enabled: enabled)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
-                    .foregroundStyle(.white.opacity(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
+                    .foregroundStyle(.ink(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
                     .padding(.trailing, GlassMenuTokens.itemHPadding)
             }
             .contentShape(Rectangle())

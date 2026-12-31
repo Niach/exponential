@@ -30,7 +30,7 @@ struct FeedbackStatesScreen: View {
                             GlassSectionHeader("MCP servers", loading: true) {
                                 Text("3")
                                     .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                    .foregroundStyle(.ink(TextOpacity.tertiary))
                             }
                         }
                     }
@@ -103,7 +103,6 @@ struct FeedbackStatesScreen: View {
                 .padding(16)
             }
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feedback-states-screen")
     }
@@ -129,7 +128,7 @@ struct FeedbackStatesScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("\(index) · \(title)")
                 .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             content()
         }
         .padding(16)
@@ -145,7 +144,7 @@ struct FeedbackStatesScreen: View {
         HStack {
             Text(title)
                 .font(.expSubheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
             Spacer(minLength: 8)
             trailing()
         }

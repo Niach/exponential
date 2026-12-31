@@ -56,6 +56,12 @@ pub struct RemotePack {
     pub url: String,
 }
 
+/// Where devices push their snapshots of uncommitted work (auto_push.rs).
+const SNAPSHOT_REFS: &str = "refs/exp-wip/";
+
+/// The largest object the server takes (`MAX_UPLOAD_BYTES`, git-routes.ts).
+pub const MAX_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 /// The client of one repo on one server.
 pub struct ExpGit {
     api: reqwest::blocking::Client,
@@ -363,49 +369,80 @@ impl ExpGit {
         }
     }
 
-    /// Fetches until every sha in `wanted` is here; hold the answer until
-    /// the refs naming them are written ([`Kept`]). A pruned or lost local
-    /// copy re-reads the live packs before the cursor, newest first, only
-    /// until nothing is missing (#EXP-2836: not every pack, the repo's
-    /// whole base pack included).
+    /// Fetches until every sha in `wanted` is here with everything it
+    /// reaches; hold the answer until the refs naming them are written
+    /// ([`Kept`]). A pruned or lost local copy re-reads the live packs before
+    /// the cursor, newest first, only until nothing is missing (#EXP-2836:
+    /// not every pack, the repo's whole base pack included). The commit alone
+    /// is not enough: a snapshot's pack leaves out the files the one before
+    /// it had, and this repository may have pruned those since.
     pub fn fetch_wanted(&self, git_dir: &Path, wanted: &[&str]) -> Result<Kept> {
+        // From 0 the fetch reads every pack there is.
+        let all_read = self.read_cursor(git_dir) == 0;
         let mut kept = self.fetch(git_dir)?;
         let mut missing = missing_objects(git_dir, wanted)?;
-        if missing.is_empty() {
+        if missing.is_empty() && (all_read || reaches_all(git_dir, wanted)?) {
+            return Ok(kept);
+        }
+        let packs = self.packs(0)?;
+        // A gap no pack fills is looked for once per new pack, not per fetch.
+        let gap = common_dir(git_dir).join("ecode").join("gap");
+        let newest = packs.last().map(|p| p.seq.to_string()).unwrap_or_default();
+        if missing.is_empty() && std::fs::read_to_string(&gap).is_ok_and(|seq| seq == newest) {
             return Ok(kept);
         }
         let pack_dir = Self::pack_dir(git_dir)?;
-        for pack in self.packs(0)?.iter().rev() {
+        for pack in packs.iter().rev() {
             self.index_pack(git_dir, &pack_dir, pack, &mut kept)?;
             let still: Vec<&str> = missing.iter().map(String::as_str).collect();
             missing = missing_objects(git_dir, &still)?;
-            if missing.is_empty() {
+            if missing.is_empty() && reaches_all(git_dir, wanted)? {
                 return Ok(kept);
             }
         }
-        Err(Error::git("fetch", format!("the remote does not hold {}", missing[0])))
+        if let Some(sha) = missing.first() {
+            return Err(Error::git("fetch", format!("the remote does not hold {sha}")));
+        }
+        // Every pack read and still a gap: git says which object it misses.
+        let _ = std::fs::write(&gap, newest);
+        Ok(kept)
     }
 
     /// Builds a pack of `tips` minus everything the remote's `refs` reach
-    /// (when here); `None` = nothing to send. Each ref's TREE is excluded by
-    /// name too: `^commit` alone leaves out only the files of commits `tips`
-    /// descend from, so a snapshot (`refs/exp-wip/*`, always a sibling of the
-    /// one before) uploaded every file again each time.
-    fn pack_for(&self, git_dir: &Path, tips: &[String], remote: &RemoteRefs) -> Result<Option<Scratch>> {
+    /// (when here); `None` = nothing to send.
+    ///
+    /// `snapshots` = the push moves only snapshots (`refs/exp-wip/*`), from
+    /// these commits. A snapshot is a sibling of the one before and `^commit`
+    /// leaves out only the files of commits `tips` descend from, so the trees
+    /// of the replaced ones are left out too, or every file would go up again.
+    /// The pack is then complete only together with older snapshots', and a
+    /// reader keeps only what its own refs reach (git prunes the rest after
+    /// two weeks) without ever downloading a pack twice. So every other push
+    /// (`None`) relies on no snapshot ref at all, not even on one that already
+    /// holds the very commit it pushes.
+    fn pack_for(&self, git_dir: &Path, tips: &[String], remote: &RemoteRefs, snapshots: Option<&[String]>) -> Result<Option<Scratch>> {
         if tips.is_empty() {
             return Ok(None);
         }
         let input = Scratch(scratch("revs"));
         let mut lines: Vec<String> = tips.to_vec();
-        let mut held: Vec<String> = remote.refs.values().flat_map(|sha| [sha.clone(), format!("{sha}^{{tree}}")]).collect();
+        let mut held: Vec<String> = remote
+            .refs
+            .iter()
+            .filter(|(name, _)| snapshots.is_some() || !name.starts_with(SNAPSHOT_REFS))
+            .map(|(_, sha)| sha.clone())
+            .collect();
+        held.extend(snapshots.unwrap_or_default().iter().map(|sha| format!("{sha}^{{tree}}")));
         held.sort_unstable();
         held.dedup();
         let names: Vec<&str> = held.iter().map(String::as_str).collect();
         let missing: std::collections::HashSet<String> = missing_objects(git_dir, &names)?.into_iter().collect();
         lines.extend(held.iter().filter(|name| !missing.contains(*name)).map(|name| format!("^{name}")));
         std::fs::write(&input.0, lines.join("\n") + "\n").map_err(|e| Error::git("pack-objects", e))?;
+        // Without bitmaps (`gc` writes one in a bare repository): with one,
+        // git also leaves out files only other branches hold.
         let pack = Scratch(scratch("push.pack"));
-        git_at(git_dir).args(["pack-objects", "--stdout", "--revs", "--quiet"]).run_files(Some(&input.0), Some(&pack.0))?;
+        git_at(git_dir).args(["pack-objects", "--stdout", "--revs", "--quiet", "--no-use-bitmap-index"]).run_files(Some(&input.0), Some(&pack.0))?;
         Ok(if pack_objects_in(&pack.0)? == 0 { None } else { Some(pack) })
     }
 
@@ -413,7 +450,7 @@ impl ExpGit {
     /// device job's squash or rebase commit). The pack's key, if any.
     pub fn send_objects(&self, git_dir: &Path, tips: &[String]) -> Result<Option<String>> {
         let remote = self.refs()?;
-        let Some(pack) = self.pack_for(git_dir, tips, &remote)? else { return Ok(None) };
+        let Some(pack) = self.pack_for(git_dir, tips, &remote, None)? else { return Ok(None) };
         let key = self.upload("pack", &pack.0)?;
         let answer = self.post("push", &json!({ "pack": key, "updates": [] }))?;
         answer.ok(&[&self.token])?;
@@ -456,7 +493,9 @@ impl ExpGit {
             return Ok(outcome);
         }
         let tips: Vec<String> = accepted.iter().filter_map(|u| u["new"].as_str().map(str::to_string)).collect();
-        let pack = self.pack_for(git_dir, &tips, &remote)?;
+        let only_snapshots = accepted.iter().all(|u| u["ref"].as_str().is_some_and(|name| name.starts_with(SNAPSHOT_REFS)));
+        let replaced: Vec<String> = accepted.iter().filter_map(|u| u["old"].as_str().map(str::to_string)).collect();
+        let pack = self.pack_for(git_dir, &tips, &remote, only_snapshots.then_some(&replaced[..]))?;
         let key = match &pack {
             Some(pack) => Some(self.upload("pack", &pack.0)?),
             None => None,
@@ -528,6 +567,22 @@ pub(crate) fn missing_objects(git_dir: &Path, wanted: &[&str]) -> Result<Vec<Str
     git_at(git_dir).args(["cat-file", "--batch-check=%(objectname)"]).run_files(Some(&input.0), Some(&output.0))?;
     let out = std::fs::read_to_string(&output.0).map_err(|e| Error::git("cat-file", e))?;
     Ok(out.lines().filter_map(|line| line.strip_suffix(" missing")).map(str::to_string).collect())
+}
+
+/// Whether everything the commits `wanted` reach is here, apart from what
+/// the repository's own refs reach (a gap behind one of those is not seen).
+fn reaches_all(git_dir: &Path, wanted: &[&str]) -> Result<bool> {
+    if wanted.is_empty() {
+        return Ok(true);
+    }
+    let refs = git_at(git_dir).args(["for-each-ref", "--format=%(objectname)"]).run()?;
+    let refs: Vec<&str> = refs.lines().collect();
+    let gone = missing_objects(git_dir, &refs)?;
+    let mut lines: Vec<String> = wanted.iter().map(|sha| sha.to_string()).collect();
+    lines.extend(refs.iter().filter(|sha| !gone.iter().any(|g| g == *sha)).map(|sha| format!("^{sha}")));
+    let input = Scratch(scratch("reaches"));
+    std::fs::write(&input.0, lines.join("\n") + "\n").map_err(|e| Error::git("rev-list", e))?;
+    Ok(git_at(git_dir).args(["rev-list", "--objects", "--quiet", "--stdin"]).run_files(Some(&input.0), None).is_ok())
 }
 
 /// The repository a repo token names (`expg_<base64url JSON {r, …}>.<mac>`).

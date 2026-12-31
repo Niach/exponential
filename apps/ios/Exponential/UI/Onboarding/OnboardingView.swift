@@ -210,7 +210,7 @@ struct OnboardingSignedInFooter: View {
                 .fixedSize()
         }
         .font(.expCaption)
-        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .foregroundStyle(.ink(TextOpacity.tertiary))
         .frame(maxWidth: .infinity)
     }
 }

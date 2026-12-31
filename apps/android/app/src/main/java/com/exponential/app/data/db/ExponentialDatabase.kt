@@ -197,6 +197,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     //      app's own notification opens the app on its screen), AutoMigration
     //      153 -> 154; only the notifications shape refetches
     //      ([RefetchNotifications]).
+    // v155 (#EXP-2873): devices.signed_out (a signed-out device says
+    //      so), AutoMigration 154 -> 155; only the devices shape refetches
+    //      ([RefetchDevices]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -211,6 +214,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 151, to = 152, spec = RefetchBoards::class),
         AutoMigration(from = 152, to = 153, spec = RefetchDevices::class),
         AutoMigration(from = 153, to = 154, spec = RefetchNotifications::class),
+        AutoMigration(from = 154, to = 155, spec = RefetchDevices::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -303,7 +307,8 @@ class RefetchNotifications : AutoMigrationSpec {
     }
 }
 
-/** v153 (#EXP-2305): the devices shape refetches so rows re-arrive with `runner_team_ids`. */
+/** The devices shape refetches so rows re-arrive with `runner_team_ids` (v153, #EXP-2305) and
+ *  `signed_out` (v155, #EXP-2873). */
 class RefetchDevices : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) {
         db.execSQL(

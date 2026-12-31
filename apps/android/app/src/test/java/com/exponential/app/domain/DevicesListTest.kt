@@ -46,6 +46,34 @@ class DevicesListTest {
         assertEquals(DevicesList.DangerZone.BUTTON, zone.str("button"))
     }
 
+    // #EXP-2873
+    @Test
+    fun signedOutReplays() {
+        val spec = fixture.getValue("signedOut").jsonObject
+        val copy = spec.getValue("copy").jsonObject
+        assertEquals(copy.str("own"), DevicesList.SignedOut.OWN)
+        assertEquals(copy.str("team"), DevicesList.SignedOut.TEAM)
+        assertEquals(copy.str("session"), DevicesList.SignedOut.SESSION)
+        assertEquals(copy.getValue("alert").jsonObject.str("command"), DevicesList.SignedOut.ALERT_COMMAND)
+        val lines = spec.getValue("lineCases").jsonArray
+        assertTrue(lines.isNotEmpty())
+        for (element in lines) {
+            val case = element.jsonObject
+            assertEquals(case.str("name"), case.str("expect"), DevicesList.signedOutLine(case.bool("signedOut"), case.bool("mine")))
+        }
+        val alerts = spec.getValue("alertCases").jsonArray
+        assertTrue(alerts.isNotEmpty())
+        for (element in alerts) {
+            val case = element.jsonObject
+            val expect = case.getValue("expect").jsonObject
+            assertEquals(
+                case.str("name"),
+                DevicesList.SignedOutAlert(expect.str("title")!!, expect.str("body")!!, expect.str("command")),
+                DevicesList.signedOutAlert(case.str("kind")!!, case.str("origin").orEmpty()),
+            )
+        }
+    }
+
     @Test
     fun cardGeometryMatchesTheFixture() {
         val card = fixture.getValue("card").jsonObject

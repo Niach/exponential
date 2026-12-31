@@ -37,7 +37,7 @@ struct DiffFileListSheet: View {
                     // `file-diff-tree.tsx` heads its list with exactly this).
                     Text(summary)
                         .font(.expCaption.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,11 +113,11 @@ struct DiffFilesBarCircle: View {
             // the count in the secondary emphasis.
             VStack(spacing: 2) {
                 AppIcon(AppIcons.navFiles, size: 18, weight: .medium)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.ink)
                 Text("\(count)")
                     .font(.expCaption2.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
         .accessibilityIdentifier("changes-file-list-button")

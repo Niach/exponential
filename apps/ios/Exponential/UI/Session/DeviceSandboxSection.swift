@@ -30,7 +30,7 @@ struct DeviceSandboxRows: View {
         let mayToggle = owner || (teamOwner && !checked)
         HStack(spacing: 8) {
             Text(DeviceSandbox.Copy.toggle)
-                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                .foregroundStyle(.ink(TextOpacity.primary))
                 .lineLimit(1)
             // The switch says on or off; the badge speaks only when the
             // sandbox cannot run here.

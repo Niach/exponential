@@ -155,7 +155,8 @@ public enum CloudDeviceRows {
     /// device picker offers it, the composers may send to it (a send wakes a
     /// suspended one) and the move rule's `online`.
     public static func presence(_ device: SteerDevice, states: [String: State]) -> CloudDevice.Presence {
-        let cloud = device.rowId.flatMap { states[$0] }
+        // #EXP-2873: signed out = offline, whatever its cloud state.
+        let cloud = device.signedOut ? nil : device.rowId.flatMap { states[$0] }
         return CloudDevice.devicePresence(online: device.isOnline, cloud: cloud.map { (state: $0.state, queued: $0.queued) })
     }
 }

@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.AppConstants
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.domain.DeviceReadiness
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.LaunchDeviceRules
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
 import com.exponential.app.ui.ci.RunnerOnboarding
@@ -285,6 +286,47 @@ internal fun CardHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 private fun breakAnywhere(text: String): String =
     text.lineSequence().joinToString("\n") { line -> line.toList().joinToString("\u200B") }
 
+/** #EXP-2502: a command to run on a device: plain mono lines, the copy
+ *  control trailing (no box of its own). */
+@Composable
+internal fun CommandLine(
+    command: String,
+    modifier: Modifier = Modifier,
+    displayed: String = command,
+    onCopied: () -> Unit = {},
+) {
+    val clipboard = LocalClipboardManager.current
+    var justCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(justCopied) {
+        if (justCopied) {
+            delay(1_500)
+            justCopied = false
+        }
+    }
+    Box(modifier = modifier.fillMaxWidth()) {
+        Text(
+            displayed,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = ExpMono),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 6.dp, end = 44.dp),
+        )
+        CircleIconButton(
+            icon = if (justCopied) ExpIcons.uiCheck else ExpIcons.uiCopy,
+            contentDescription = DeviceSetupCopy.COPY_COMMAND,
+            onClick = {
+                clipboard.setText(AnnotatedString(command))
+                justCopied = true
+                onCopied()
+            },
+            borderless = true,
+            glyphSize = 16.dp,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+    }
+}
+
 /**
  * The server card (EXP-1169, the same on all four clients): title, one line of
  * why, the install command in a box with an icon-only copy control, and, once
@@ -302,14 +344,6 @@ private fun ServerCard(
     onCodeChange: (String) -> Unit,
     onApprove: () -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
-    var justCopied by remember { mutableStateOf(false) }
-    LaunchedEffect(justCopied) {
-        if (justCopied) {
-            delay(1_500)
-            justCopied = false
-        }
-    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -321,32 +355,12 @@ private fun ServerCard(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
         )
         if (instanceOrigin == null) return@Column
-        // #EXP-2502: the command is plain mono lines, the copy control
-        // trailing (no box of its own).
-        Box(modifier = Modifier.fillMaxWidth().testTag("install-snippet")) {
-            Text(
-                breakAnywhere(AppConstants.serverInstallSnippetDisplayed(instanceOrigin, state.token)),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = ExpMono),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp, end = 44.dp),
-            )
-            CircleIconButton(
-                icon = if (justCopied) ExpIcons.uiCheck else ExpIcons.uiCopy,
-                contentDescription = DeviceSetupCopy.COPY_COMMAND,
-                onClick = {
-                    clipboard.setText(
-                        AnnotatedString(AppConstants.serverInstallSnippet(instanceOrigin, state.token)),
-                    )
-                    justCopied = true
-                    onCopied()
-                },
-                borderless = true,
-                glyphSize = 16.dp,
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
-        }
+        CommandLine(
+            command = AppConstants.serverInstallSnippet(instanceOrigin, state.token),
+            displayed = breakAnywhere(AppConstants.serverInstallSnippetDisplayed(instanceOrigin, state.token)),
+            onCopied = onCopied,
+            modifier = Modifier.testTag("install-snippet"),
+        )
         if (state.approved) {
             Text(
                 DeviceSetupCopy.APPROVED,
@@ -459,7 +473,10 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
                 )
             }
             val cloudBadge = presence.badge
-            if (doctorRows.isEmpty() && cloudBadge != null) {
+            val signedOutLine = DevicesList.signedOutLine(device.signedOut, device.isMine)
+            if (signedOutLine != null) {
+                DeviceSignedOutLine(signedOutLine)
+            } else if (doctorRows.isEmpty() && cloudBadge != null) {
                 CloudPresenceBadge(cloudBadge, Modifier.padding(top = 2.dp))
             } else if (doctorRows.isEmpty()) Row(
                 verticalAlignment = Alignment.CenterVertically,

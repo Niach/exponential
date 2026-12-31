@@ -138,10 +138,10 @@ struct IssueFaceView: View {
     // sees "we're catching up" instead of a silently read-only issue.
     private var syncingBanner: some View {
         HStack(spacing: 8) {
-            InlineSpinner(size: InlineSpinner.compact, color: .white)
+            InlineSpinner(size: InlineSpinner.compact, color: .ink)
             Text("Syncing team…")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -267,7 +267,7 @@ struct IssueFaceView: View {
                             AppIcon(AppIcons.uiRefresh, size: AppIcon.Size.small)
                         }
                         .font(.expCaption)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -642,10 +642,10 @@ struct IssueFaceView: View {
     private func duplicateBanner(duplicateOfId: String) -> some View {
         HStack(spacing: 8) {
             AppIcon(AppIcons.statusDuplicate, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             Text("Duplicate of")
                 .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
             NavigationLink(value: AppRoute.issue(accountId: accountId, id: duplicateOfId)) {
                 GlassPill(vm.duplicateOf?.identifier ?? vm.duplicateOf?.title ?? "issue")
                     .contentShape(Capsule())

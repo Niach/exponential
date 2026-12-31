@@ -135,12 +135,12 @@ struct TeamMembersSection: View {
                     HStack(spacing: 4) {
                         Text(displayName)
                             .font(.expSubheadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .lineLimit(1)
                         if isSelf {
                             Text("(you)")
                                 .font(.expSubheadline)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                                .foregroundStyle(.ink(TextOpacity.tertiary))
                                 .lineLimit(1)
                                 .fixedSize()
                         }
@@ -155,7 +155,7 @@ struct TeamMembersSection: View {
                         GlassPill(
                             placeholder.label,
                             icon: AppIcons.uiMail,
-                            tint: .white.opacity(TextOpacity.tertiary)
+                            tint: .ink(TextOpacity.tertiary)
                         )
                         .fixedSize()
                     }
@@ -166,7 +166,7 @@ struct TeamMembersSection: View {
                 if let email = user?.email, !email.isEmpty, email != displayName {
                     Text(email)
                         .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .foregroundStyle(.ink(TextOpacity.tertiary))
                 }
             }
 
@@ -296,7 +296,7 @@ struct TeamMembersSection: View {
         HStack(spacing: 8) {
             Text(url.absoluteString)
                 .font(.expMono(.caption))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .foregroundStyle(.ink(TextOpacity.secondary))
                 .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -411,17 +411,17 @@ struct TeamMembersSection: View {
         let email = invite.email.flatMap { $0.isEmpty ? nil : $0 }
         return HStack(spacing: 8) {
             AppIcon(email == nil ? AppIcons.uiLink : AppIcons.uiMail, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
             Text(email ?? PendingInvites.linkInviteLabel)
                 .font(.expSubheadline)
-                .foregroundStyle(email == nil ? Color.white.opacity(TextOpacity.tertiary) : Color.white)
+                .foregroundStyle(email == nil ? Color.ink(TextOpacity.tertiary) : Color.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
             rolePill(invite.role)
             if let expiry = PendingInvites.expiryLabel(invite.expiresAt) {
                 Text(expiry)
                     .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(.ink(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize()
             }

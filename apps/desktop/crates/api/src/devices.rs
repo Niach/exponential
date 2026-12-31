@@ -455,6 +455,18 @@ pub fn create_install_token(trpc: &TrpcClient) -> Result<InstallToken, ApiError>
     trpc.mutation_no_input("devices.createInstallToken")
 }
 
+#[derive(Deserialize)]
+struct RemoveSignsOut {
+    devices: Option<String>,
+}
+
+/// `devices.removeSignsOut`: the other listed devices a Remove signs out, in
+/// words (`None` = none).
+pub fn remove_signs_out(trpc: &TrpcClient, device_id: &str) -> Result<Option<String>, ApiError> {
+    let answer: RemoveSignsOut = trpc.query_with_input("devices.removeSignsOut", &DeviceIdInput { device_id })?;
+    Ok(answer.devices)
+}
+
 /// `devices.remove` — drop the registry row. A still-running daemon
 /// re-registers on its next heartbeat, and a live relay connection is
 /// untouched.

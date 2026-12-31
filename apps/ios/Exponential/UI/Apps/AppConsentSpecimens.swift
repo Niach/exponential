@@ -37,7 +37,6 @@ struct AppConsentSpecimens: View {
                 title: consent?.title
             ))
         }
-        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-cards-screen")
     }

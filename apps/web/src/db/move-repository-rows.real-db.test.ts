@@ -130,6 +130,26 @@ describe.skipIf(!ready.ok)(`move-repository-rows`, () => {
     expect(await repoOf(`sessions`, `repository_id`, newer)).toBe(w.hosted)
   })
 
+  it(`the rows keep their updated_at, moved and moved back`, async () => {
+    const w = await world()
+    const rows = [[`boards`, await w.board(w.github)], [`sessions`, await w.session(w.github, true)], [`agents`, await w.agent(w.github)], [`agent_memories`, await w.memory(w.github, `m`)]] as const
+    const stamp = async (table: string, id: string) => String((await one(sql`SELECT updated_at::text AS at FROM ${sql.identifier(table)} WHERE id = ${id}`)).at)
+    const stamps = () => Promise.all(rows.map(([table, id]) => stamp(table, id)))
+    const before = await stamps()
+    const { io: files } = io()
+    await run(moveArgs(w), files)
+    await run([...moveArgs(w), `--apply`, `--old-values`, `old`], files)
+    expect(await repoOf(`sessions`, `repository_id`, rows[1][1])).toBe(w.hosted)
+    expect(await stamps()).toEqual(before)
+    await run([`--revert`, `old`, `--plan`, `rplan`], files)
+    await run([`--revert`, `old`, `--plan`, `rplan`, `--apply`], files)
+    expect(await repoOf(`sessions`, `repository_id`, rows[1][1])).toBe(w.github)
+    expect(await stamps()).toEqual(before)
+    // Only the command's own transactions: a later edit is stamped again.
+    await db.execute(sql`UPDATE boards SET name = 'Edited' WHERE id = ${rows[0][1]}`)
+    expect(await stamp(`boards`, rows[0][1])).not.toBe(before[0])
+  })
+
   it(`applies only what the dry run showed`, async () => {
     const w = await world()
     await w.board(w.github)

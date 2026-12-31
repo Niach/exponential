@@ -258,6 +258,25 @@ struct Asked {
 }
 
 impl Turn {
+    /// How its speech went out: numbers only, never words.
+    fn log_spoke(&self, tts: &TtsOut, how: &str) {
+        let s = tts.stats();
+        log::info!(
+            "arc: turn {}: {how} {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x; gain {:+.1} dB, limiter {:.1} dB, peak {:.1} dBFS",
+            self.turn,
+            s.audio.as_secs_f32(),
+            s.packets,
+            s.gaps,
+            s.dry.as_secs_f32(),
+            s.max_lead.as_secs_f32(),
+            self.path.unwrap_or("unknown"),
+            self.path_changes,
+            s.gain,
+            s.limited,
+            s.peak
+        );
+    }
+
     /// Whether speech means this turn. An ARC that restarted and a second ARC
     /// count from the start again: until this turn's own call listens, words
     /// under its number are a dropped one's.
@@ -418,6 +437,8 @@ pub struct Hub {
     apps: Option<flume::Sender<crate::apps::Ask>>,
     /// The ARCs an app shows on: their taps, orange and blue keys go to it.
     app_on: std::collections::HashSet<[u8; 32]>,
+    /// The numbered taps on the surface each ARC shows, with their acks.
+    tapped: HashMap<[u8; 32], (u32, HashMap<u32, Event>)>,
     /// What each ARC last said of its battery (#AOS-5), and the phone that
     /// relayed it: forgotten with either. Only shown, the ARC doesn't sign it.
     batteries: HashMap<[u8; 32], (String, crate::here::Battery)>,
@@ -468,6 +489,7 @@ impl Hub {
             link_shown: None,
             apps: None,
             app_on: Default::default(),
+            tapped: Default::default(),
             batteries: HashMap::new(),
             answers_of: Vec::new(),
             questions: Vec::new(),
@@ -1446,7 +1468,7 @@ impl Hub {
                 }
                 self.agent.answer(&ask, option);
             }
-            Sealed::Command(Command::DisplayTap { surface, frame, el }) => self.on_tap(arc, surface, frame, el),
+            Sealed::Command(Command::DisplayTap { surface, frame, el, n }) => self.on_tap(arc, surface, frame, el, n),
             Sealed::Command(Command::DisplayClose { surface }) => {
                 self.display.close(&arc, surface);
                 if self.app_on.contains(&arc) {
@@ -1476,6 +1498,9 @@ impl Hub {
     /// Ends the current turn; `interrupt` = stop the agent's run too.
     fn drop_turn(&mut self, interrupt: bool) {
         let Some(t) = self.turn.take() else { return };
+        if let Some(tts) = t.tts.as_ref().filter(|tts| tts.stats().packets > 0) {
+            t.log_spoke(tts, "stopped, had sent");
+        }
         self.hush(&t.arc);
         self.speech.end(t.turn);
         self.questions.retain(|q| q.arc != t.arc);
@@ -1518,7 +1543,14 @@ impl Hub {
     /// `display.tap`: the ack first, then what changed on the screen, then
     /// the agent. The ack of a tap without a `frame` names the one it was
     /// checked against.
-    fn on_tap(&mut self, arc: [u8; 32], surface: u32, frame: Option<u16>, el: u16) {
+    ///
+    /// Amendments 36: a tap with a number runs once. The ARC sends it again
+    /// when the connection dropped before the ack, and gets the same ack.
+    fn on_tap(&mut self, arc: [u8; 32], surface: u32, frame: Option<u16>, el: u16, n: Option<u32>) {
+        let seen = self.tapped.get(&arc).filter(|(of, _)| *of == surface);
+        if let Some(ack) = n.and_then(|n| seen?.1.get(&n)) {
+            return self.event(arc, ack.clone());
+        }
         let frame = frame.unwrap_or_else(|| self.display.last_frame(&arc));
         let fired = if self.taps.len() < MAX_TAPS {
             self.display.tap(&arc, surface, frame, el)
@@ -1526,15 +1558,16 @@ impl Hub {
             log::warn!("arc: {MAX_TAPS} taps wait for the agent, another one refused");
             None
         };
-        self.event(
-            arc,
-            Event::DisplayAck {
-                surface,
-                frame,
-                el,
-                ok: fired.is_some(),
-            },
-        );
+        let ack = Event::DisplayAck { surface, frame, el, ok: fired.is_some(), n };
+        // Only of the surface it shows: nobody can fill this with others.
+        if let Some(n) = n.filter(|_| self.display.is_current(&arc, surface)) {
+            let tapped = self.tapped.entry(arc).or_insert_with(|| (surface, Default::default()));
+            if tapped.0 != surface {
+                *tapped = (surface, Default::default());
+            }
+            tapped.1.insert(n, ack.clone());
+        }
+        self.event(arc, ack);
         let Some(events) = fired else { return };
         let messages = self.display.after_tap(&arc);
         self.send_display(arc, messages);
@@ -1889,18 +1922,8 @@ impl Hub {
         }
         if finished {
             if let Some((t, tts)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?))) {
-                let s = tts.stats();
                 self.head = tts.next_head();
-                log::info!(
-                    "arc: turn {turn}: spoke {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x",
-                    s.audio.as_secs_f32(),
-                    s.packets,
-                    s.gaps,
-                    s.dry.as_secs_f32(),
-                    s.max_lead.as_secs_f32(),
-                    t.path.unwrap_or("unknown"),
-                    t.path_changes
-                );
+                t.log_spoke(tts, "spoke");
             }
             self.speech.end(turn);
             self.turn = None;

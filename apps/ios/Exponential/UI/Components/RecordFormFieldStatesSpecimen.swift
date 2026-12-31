@@ -23,7 +23,7 @@ struct RecordFormFieldStatesSpecimen: View {
             #"{"id":"\#(id)","component":"Input","props":{"label":"\#(label)","name":"\#(id)","value":"\#(value)","validateOn":"blur"}, "@checks": [{"condition":{"@path":"\#(path)"}}]}"#
         }
         let json = #"{"id":"field-states","component":"Stack","props":{"gap":"md"},"children":[\#(inputs.joined(separator: ","))]}"#
-        guard let m = try? SurfaceModel(id: "sg-field-states", options: SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark), host: NoHost()) else { return nil }
+        guard let m = try? SurfaceModel(id: "sg-field-states", options: SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .app), host: NoHost()) else { return nil }
         try? m.setNested(json: json)
         m.setData(path: "/error", value: failing("error", "Not an email"))
         m.setData(path: "/warning", value: failing("warning", "Weak: add a few more characters"))
@@ -34,7 +34,7 @@ struct RecordFormFieldStatesSpecimen: View {
     var body: some View {
         Group {
             if let model {
-                ExponentialSurface(model: model)
+                AppSurface(model: model)
                     .task {
                         try? await Task.sleep(for: .milliseconds(300))
                         for (id, _, _, _) in Self.fields { model.fire(id: "\(id).field", "blur") }

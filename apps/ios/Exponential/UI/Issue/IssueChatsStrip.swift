@@ -91,7 +91,7 @@ struct IssueChatsStrip: View {
         HStack(alignment: .center, spacing: 10) {
             Text(SessionTree.ListCopy.title)
                 .font(.expFootnote)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .foregroundStyle(.ink(TextOpacity.tertiary))
                 .fixedSize()
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {

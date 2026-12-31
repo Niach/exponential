@@ -77,6 +77,8 @@ struct LiveActivitySpecimens: View {
         }
         .background(Color(white: 0.16).ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .darkStatusBarGround()
+        .environment(\.colorScheme, .dark)
     }
 
     private func label(_ text: String) -> some View {

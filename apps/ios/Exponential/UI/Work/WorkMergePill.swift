@@ -183,7 +183,7 @@ struct WorkMergePill: View {
             enabled: action != nil,
             action: { action?() }
         ) {
-            glyph(size: FloatingBarTokens.glyph, spinnerTint: .black.opacity(0.6), glyphColor: nil)
+            glyph(size: FloatingBarTokens.glyph, spinnerTint: .onInk.opacity(0.6), glyphColor: nil)
             Text(view.label)
                 .font(.expSubheadline.weight(.medium))
                 .lineLimit(1)
@@ -198,7 +198,7 @@ struct WorkMergePill: View {
             enabled: action != nil,
             action: { action?() }
         ) {
-            glyph(size: FloatingBarTokens.glyph, spinnerTint: .white, glyphColor: .white.opacity(TextOpacity.primary))
+            glyph(size: FloatingBarTokens.glyph, spinnerTint: .ink, glyphColor: .ink(TextOpacity.primary))
         }
         .accessibilityIdentifier(identifier)
     }
@@ -248,7 +248,7 @@ struct MergeStatusPill: View {
         ) {
             MergeStatusGlyph(
                 view: view, merging: merging, size: GlassPillSize.md.glyphSize, weight: nil,
-                spinnerTint: view.primary && !merging ? .black.opacity(0.6) : nil, glyphColor: nil
+                spinnerTint: view.primary && !merging ? .onInk.opacity(0.6) : nil, glyphColor: nil
             )
         }
         .fixedSize()
@@ -271,7 +271,7 @@ struct MergeStatusGlyph: View {
         if merging || view.glyph == .spinner {
             // THE spinner, dark on the white primary paint (a default-tinted
             // one vanished into it).
-            InlineSpinner(size: size, color: spinnerTint ?? .white.opacity(TextOpacity.tertiary))
+            InlineSpinner(size: size, color: spinnerTint ?? .ink(TextOpacity.tertiary))
         } else {
             let icon = AppIcons.conceptOrName(view.glyph.rawValue) ?? AppIcons.prMerged
             if view.tone == .red {

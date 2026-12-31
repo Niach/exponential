@@ -61,7 +61,7 @@ public struct IconSwatchGrid: View {
                 Button("No icon") { selection = "" }
                     .font(.expCaption)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .foregroundStyle(.ink(TextOpacity.secondary))
             }
         }
     }
@@ -72,7 +72,7 @@ public struct IconSwatchGrid: View {
             selection = name
         } label: {
             AppIcon(name, size: AppIcon.Size.medium)
-                .foregroundStyle(.white.opacity(selected ? 1 : TextOpacity.secondary))
+                .foregroundStyle(.ink(selected ? 1 : TextOpacity.secondary))
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .background(selected ? GlassTokens.fillActive : GlassTokens.fillSection)
@@ -83,7 +83,7 @@ public struct IconSwatchGrid: View {
                             // The selected ring is deliberately brighter than
                             // any glass rung — a picker needs one unmistakable
                             // "this one"; the resting hairline is a token.
-                            selected ? .white.opacity(0.6) : GlassTokens.strokeSection,
+                            selected ? .ink(0.6) : GlassTokens.strokeSection,
                             lineWidth: 1
                         )
                 )
