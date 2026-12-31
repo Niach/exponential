@@ -57,6 +57,7 @@ export function onForgePullRequest(args: {
   headRef: string | null
   base: string
   fork: boolean
+  reopened?: boolean
 }): void {
   fire(
     (async () => {
@@ -81,6 +82,7 @@ export function onForgePullRequest(args: {
           base: args.base,
           pullRequestId: pr?.id ?? null,
           fork: args.fork,
+          ...(args.reopened ? { reopened: true } : {}),
         })
       }
     })()

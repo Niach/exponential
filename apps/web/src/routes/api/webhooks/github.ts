@@ -595,6 +595,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         headRef: pr.head.ref ?? null,
         base: pr.base.ref,
         fork: headRepo === null || headRepo.toLowerCase() !== (pr.base.repo?.full_name ?? repoFullName).toLowerCase(),
+        reopened: payload.action === `reopened`,
       })
       // #FEED-315: the PR's head, the one commit its check rows are about.
       await recordGithubPullRequestHead({ repositoryIds, number: pr.number, headSha: pr.head.sha })

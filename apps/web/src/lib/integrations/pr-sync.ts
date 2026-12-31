@@ -1332,7 +1332,7 @@ export async function deleteMergedHeadBranch(opts: {
 export async function applyPullRequestClosed(opts: {
   pullRequestId: string
 }): Promise<{ applied: boolean; txid: number | null }> {
-  return db.transaction(async (tx) => {
+  const closed = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const [claimed] = await tx
       .update(pullRequests)
@@ -1356,6 +1356,13 @@ export async function applyPullRequestClosed(opts: {
     await fireWatches(tx, { kind: `pr_closed`, subjectId: claimed.id, text: WATCH_COPY.prClosed(claimed.number) })
     return { applied: true, txid }
   })
+  // Nobody waits for its checks any more; the clock's sweep catches the rest.
+  if (closed.applied) {
+    await import(`@/lib/ci/runs`)
+      .then((ci) => ci.cancelStaleJobs(new Date(), { pullRequestId: opts.pullRequestId }))
+      .catch((err) => console.error(`[ci] stopping the runs of closed pull request ${opts.pullRequestId} failed`, err))
+  }
+  return closed
 }
 
 /** Reopened on GitHub (closed → open/draft), with its live base. */

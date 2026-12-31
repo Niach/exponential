@@ -138,6 +138,9 @@ export interface StartRunInput {
   changedFiles?: string[] | null
   createdByUserId?: string | null
   rerunOf?: string | null
+  /** The pull request was closed and opened again: closing it stopped its
+   *  runs, so a cancelled one never stands for this commit's. */
+  reopened?: boolean
   /** A file already read (tests, a re-run): skips the forge read. */
   file?: unknown
   /** #EXP-2866: only the commit's pipeline of this name. */
@@ -421,6 +424,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
           into ? ne(ciRuns.id, into) : undefined,
           // A train's commit runs once, whatever became of it.
           input.trigger === `merge_train` ? undefined : sql`NOT ${neverRan}`,
+          input.reopened ? sql`${ciRuns.conclusion} IS DISTINCT FROM 'cancelled'` : undefined,
           input.pullRequestId ? eq(ciRuns.pullRequestId, input.pullRequestId) : isNull(ciRuns.pullRequestId)
         )
       )
@@ -982,13 +986,15 @@ async function dropCheckRows(repositoryId: string, pullRequestId: string | null,
 /** #EXP-2824: jobs nobody can use any more stop (a running one at its next
  *  beat, which the runner kills cleanly): every unfinished job of a merge
  *  train's run once that train finished (landed, red, conflict, cancelled,
- *  error), and the unfinished OPTIONAL jobs of a PR's run once the PR is
- *  merged or closed or a newer head of it has a run of the same pipeline.
- *  Their check rows go, as `supersedeOlderRuns`' do. → the jobs cancelled. */
-export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: string } = {}): Promise<number> {
+ *  error), every one of a PR's run once the PR is closed, those of a PR's run
+ *  that a newer run of the same commit repeats (a retarget, a re-run), and the
+ *  unfinished OPTIONAL jobs of a PR's run once the PR is merged or a newer head
+ *  of it has a run of the same pipeline. Their check rows go, as
+ *  `supersedeOlderRuns`' do. → the jobs cancelled. */
+export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: string; pullRequestId?: string } = {}): Promise<number> {
   const unfinished = sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} <> 'completed')`
   const inScope = scope.teamId ? sql`${ciRuns.repositoryId} IN (SELECT id FROM ${repositories} WHERE ${repositories.teamId} = ${scope.teamId})` : sql`TRUE`
-  const trainRuns = await db
+  const trainRuns = scope.pullRequestId ? [] : await db
     .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha })
     .from(ciRuns)
     .innerJoin(mergeTrains, eq(mergeTrains.id, ciRuns.mergeTrainId))
@@ -1002,8 +1008,13 @@ export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: 
         AND newer.trigger = 'pull_request' AND newer.sha <> ${ciRuns.sha} AND newer.created_at > ${ciRuns.createdAt}
         AND newer.rerun_of IS NULL` // A re-run may be of an older head.
     )
+  /** The checks a newer run of the same commit repeats. */
+  const repeated = sql<string[]>`ARRAY(SELECT DISTINCT again_job.check FROM ${ciRuns} AS again JOIN ${ciJobs} AS again_job ON again_job.run_id = again.id
+    WHERE again.pull_request_id = ${ciRuns.pullRequestId} AND again.name = ${ciRuns.name} AND again.provider = ${ciRuns.provider}
+      AND again.trigger = 'pull_request' AND again.sha = ${ciRuns.sha} AND again.number > ${ciRuns.number}
+      AND again.rerun_of IS NOT NULL AND again.conclusion IS DISTINCT FROM 'cancelled')`
   const prRuns = await db
-    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha, pullRequestId: ciRuns.pullRequestId, ciConfig: repositories.ciConfig })
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha, pullRequestId: ciRuns.pullRequestId, prState: pullRequests.state, outdated: sql<boolean>`EXISTS (${newer})`, repeated, ciConfig: repositories.ciConfig })
     .from(ciRuns)
     .innerJoin(pullRequests, eq(pullRequests.id, ciRuns.pullRequestId))
     .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
@@ -1013,27 +1024,56 @@ export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: 
         eq(ciRuns.trigger, `pull_request`),
         unfinished,
         inScope,
-        or(inArray(pullRequests.state, [`merged`, `closed`]), sql`EXISTS (${newer})`)
+        scope.pullRequestId ? eq(ciRuns.pullRequestId, scope.pullRequestId) : undefined,
+        or(inArray(pullRequests.state, [`merged`, `closed`]), sql`EXISTS (${newer})`, sql`cardinality(${repeated}) > 0`)
       )
     )
     .limit(100)
   let cancelled = 0
-  const stop = async (run: { id: string; repositoryId: string; sha: string }, pullRequestId: string | null, keep: ReadonlySet<string>) => {
+  const stop = async (run: { id: string; repositoryId: string; sha: string }, pullRequestId: string | null, keeps: (check: string) => boolean) => {
     const jobs = (await db
       .select({ id: ciJobs.id, check: ciJobs.check })
       .from(ciJobs)
       .where(and(eq(ciJobs.runId, run.id), sql`${ciJobs.status} <> 'completed'`)))
-      .filter((job) => !keep.has(job.check))
+      .filter((job) => !keeps(job.check))
     if (jobs.length === 0) return
     const { changed } = await applyToRun(run.id, `cancel`, { jobs: jobs.map((job) => job.id) }, now)
     cancelled += changed.length
-    await dropCheckRows(run.repositoryId, pullRequestId, run.sha, jobs.map((job) => job.check))
+    const checks = jobs.map((job) => job.check)
+    await dropCheckRows(run.repositoryId, pullRequestId, run.sha, checks)
+    await reportOthersAt(run, checks)
   }
-  for (const run of trainRuns) await stop(run, null, new Set())
+  for (const run of trainRuns) await stop(run, null, () => false)
   for (const run of prRuns) {
-    await stop(run, run.pullRequestId, new Set((run.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+    const required = new Set((run.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? [])
+    const again = new Set(run.repeated)
+    // Only the checks a newer run repeats, when that is all that is stale.
+    const live = run.prState !== `merged` && run.prState !== `closed` && !run.outdated
+    await stop(run, run.pullRequestId, (check) => run.prState !== `closed` && !again.has(check) && (live || required.has(check)))
   }
   return cancelled
+}
+
+/** Two runs of one commit share its check rows: the newest other run of each
+ *  of `checks` at `run`'s commit writes its own again. */
+async function reportOthersAt(run: { id: string; repositoryId: string; sha: string }, checks: readonly string[]): Promise<void> {
+  const others = await db
+    .selectDistinctOn([ciJobs.check], { id: ciJobs.id, runId: ciJobs.runId })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(
+      and(
+        eq(ciRuns.repositoryId, run.repositoryId),
+        eq(ciRuns.sha, run.sha),
+        ne(ciRuns.id, run.id),
+        inArray(ciJobs.check, [...checks]),
+        sql`${ciJobs.conclusion} IS DISTINCT FROM 'cancelled'`
+      )
+    )
+    .orderBy(ciJobs.check, desc(ciRuns.number))
+  for (const runId of new Set(others.map((job) => job.runId))) {
+    await reportRun(runId, { jobIds: others.filter((job) => job.runId === runId).map((job) => job.id) })
+  }
 }
 
 // ── results → check rows ────────────────────────────────────────────────
