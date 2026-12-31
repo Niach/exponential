@@ -5,11 +5,12 @@ import { conceptIcon, DeviceReadiness, getDeviceIcon, HeaderAction, HeaderBack, 
 import type { DeviceModels } from "@exp/domain-contract/device-models"
 import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
-import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
+import { DEVICES_LIST_COPY, deviceSignedOutLine } from "@exp/domain-contract/devices-list"
 import { deviceIsPhone, deviceLatestVersion, deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
 import { useNow } from "@/hooks/use-now"
 import { usePageTitle, pageTitle } from "@/lib/page-title"
 import { DeviceStatusLine } from "@/components/device-setup"
+import { DeviceSignedOutAlert } from "@/components/devices/device-signed-out"
 import { DeviceSettingsBody } from "@/components/device-settings-dialog"
 import { Empty } from "@/components/empty"
 import { PageHeading, pageFrameClass } from "@/components/page-frame"
@@ -25,6 +26,7 @@ import {
   CloudDeviceMenu,
   CloudDeviceUsage,
   CloudLimitAlert,
+  CloudResetButton,
   useCloudDeviceSource,
 } from "@/components/devices/cloud-device"
 
@@ -40,7 +42,7 @@ const PAGE_FRAME = pageFrameClass()
 /** The device's label (the id when it never named itself). */
 const deviceName = (device: SteerDevice) => device.deviceLabel || device.deviceId
 
-function DeviceHeading({
+export function DeviceHeading({
   device,
   latestVersions,
   leading,
@@ -79,11 +81,11 @@ function DeviceHeading({
           )}
           {!badges && (
             <div className="shrink-0">
-              <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
+              <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} signedOut={device.signedOut} mine={deviceIsMine(device)} />
             </div>
           )}
           {/* #EXP-2231: THE sandbox badge of a shared device. */}
-          <DeviceSandboxBadge device={device} />
+          {!device.signedOut && <DeviceSandboxBadge device={device} />}
           {/* #EXP-2582: THE Saturated badge (devices-list.json `saturated`):
               md+ has no device cards, this header stands for one. */}
           <DeviceSaturatedBadge online={deviceIsOnline(device)} doctor={device.doctor} />
@@ -117,7 +119,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
         device={device}
         latestVersions={page.latestVersions}
         cloud={cloud !== null}
-        badges={cloud ? <CloudDeviceBadges view={cloud} /> : undefined}
+        badges={cloud ? <CloudDeviceBadges view={cloud} signedOut={deviceSignedOutLine(device.signedOut === true, page.mine)} /> : undefined}
         trailing={
           cloud && page.mine ? (
             <CloudDeviceMenu view={cloud} onSettings={openSettings} />
@@ -133,6 +135,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
           ) : undefined
         }
       />
+      {page.mine && device.signedOut && <DeviceSignedOutAlert kind={cloud ? `cloud` : (device.kind ?? `desktop`)} action={cloud ? <CloudResetButton view={cloud} /> : undefined} />}
       {cloud && <CloudLimitAlert view={cloud} onOwnAccount={page.mine ? () => setAddingAccount(true) : undefined} />}
       {cloud && <CloudDeviceUsage view={cloud} />}
       {/* A teammate's shared server shows its logins read-only, as the old

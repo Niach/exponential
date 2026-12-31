@@ -2448,6 +2448,7 @@ describe(`exponential_devices_list`, () => {
     caps: [`actions`, `resume-run`],
     launchDefaults: null,
     updateRequestedAt: null,
+    signedOut: false,
     activeSessions: 0,
     lastSeenAt: new Date(),
     sharedTeamIds: [],

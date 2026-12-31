@@ -579,6 +579,7 @@ export const usersRouter = router({
       const userId = ctx.session.user.id
       // With the keys made under it and the installs that registered on them.
       await ctx.db.transaction(async (tx) => {
+        await lockRemovals(tx, userId)
         const [key] = await tx
           .select({ id: apikeys.id })
           .from(apikeys)

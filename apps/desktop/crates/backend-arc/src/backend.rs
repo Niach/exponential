@@ -13,7 +13,7 @@ use runner_core::backend::{
     Registered, Tools, WorkSnapshot, WorkSource,
 };
 use runner_core::work::{
-    AnswerInput, ListenerTree, MemoryArchive, MemoryResult, MemoryWrite, ReplyExtras, ReplyResult, ReportReply,
+    AnswerInput, ForwardedIssues, ListenerTree, MemoryArchive, MemoryResult, MemoryWrite, ReplyExtras, ReplyResult, ReportReply,
     ResealTarget, SessionBrief, SessionMove, SessionReport, WorkError, WorkItem, WorkSink,
 };
 use runner_core::{Backend, RunSink};
@@ -186,8 +186,16 @@ impl WorkSink for ArcSink {
     fn claim(&self, _session_id: &str, _device_id: Option<&str>, _branch: Option<&str>) -> Result<(), WorkError> {
         Ok(())
     }
-    fn brief(&self, _session_id: &str) -> Result<SessionBrief, WorkError> {
+    fn brief(&self, _session_id: &str, _device_id: &str) -> Result<SessionBrief, WorkError> {
         Ok(SessionBrief::default())
+    }
+    fn forwarded_issues(
+        &self,
+        _session_id: &str,
+        _device_id: &str,
+        _message_ids: &[String],
+    ) -> Result<Vec<ForwardedIssues>, WorkError> {
+        Ok(vec![])
     }
     fn consume(&self, _session_id: &str, _message_ids: &[String]) -> Result<(), WorkError> {
         Ok(())

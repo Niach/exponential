@@ -258,6 +258,25 @@ struct Asked {
 }
 
 impl Turn {
+    /// How its speech went out: numbers only, never words.
+    fn log_spoke(&self, tts: &TtsOut, how: &str) {
+        let s = tts.stats();
+        log::info!(
+            "arc: turn {}: {how} {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x; gain {:+.1} dB, limiter {:.1} dB, peak {:.1} dBFS",
+            self.turn,
+            s.audio.as_secs_f32(),
+            s.packets,
+            s.gaps,
+            s.dry.as_secs_f32(),
+            s.max_lead.as_secs_f32(),
+            self.path.unwrap_or("unknown"),
+            self.path_changes,
+            s.gain,
+            s.limited,
+            s.peak
+        );
+    }
+
     /// Whether speech means this turn. An ARC that restarted and a second ARC
     /// count from the start again: until this turn's own call listens, words
     /// under its number are a dropped one's.
@@ -1476,6 +1495,9 @@ impl Hub {
     /// Ends the current turn; `interrupt` = stop the agent's run too.
     fn drop_turn(&mut self, interrupt: bool) {
         let Some(t) = self.turn.take() else { return };
+        if let Some(tts) = t.tts.as_ref().filter(|tts| tts.stats().packets > 0) {
+            t.log_spoke(tts, "stopped, had sent");
+        }
         self.hush(&t.arc);
         self.speech.end(t.turn);
         self.questions.retain(|q| q.arc != t.arc);
@@ -1889,18 +1911,8 @@ impl Hub {
         }
         if finished {
             if let Some((t, tts)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?))) {
-                let s = tts.stats();
                 self.head = tts.next_head();
-                log::info!(
-                    "arc: turn {turn}: spoke {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x",
-                    s.audio.as_secs_f32(),
-                    s.packets,
-                    s.gaps,
-                    s.dry.as_secs_f32(),
-                    s.max_lead.as_secs_f32(),
-                    t.path.unwrap_or("unknown"),
-                    t.path_changes
-                );
+                t.log_spoke(tts, "spoke");
             }
             self.speech.end(turn);
             self.turn = None;

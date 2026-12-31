@@ -525,9 +525,9 @@ private fun DeviceCard(ref: EntityRef, open: (EntityTarget) -> Unit) {
         return
     }
     val isServer = device.kind == SteerDevice.KIND_SERVER
-    val online = DeviceLiveness.isOnline(device.lastSeenAt)
+    val online = DeviceLiveness.isOnline(device)
     // #EXP-2369 (`devicePresence`): a cloud device that is not running shows its state badge.
-    val cloudView = com.exponential.app.ui.components.LocalCloudDeviceSource.current.view(device.id)
+    val cloudView = com.exponential.app.ui.components.LocalCloudDeviceSource.current.view(device.id).takeIf { !device.signedOut }
     val presence = com.exponential.app.domain.CloudDevice.devicePresence(
         online,
         cloudView?.let { com.exponential.app.domain.CloudDevice.CloudPresenceInput(it.state, it.queued) },

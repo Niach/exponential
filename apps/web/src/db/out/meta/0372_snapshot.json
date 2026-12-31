@@ -1,5 +1,5 @@
 {
-  "id": "4ffe598b-ceb7-48f4-8ec7-ad0a996aa8a1",
+  "id": "31d12ab2-5fcc-47a2-9e57-c2c06637950d",
   "prevId": "72113163-7611-4db0-96c4-40567b44e3f7",
   "version": "7",
   "dialect": "postgresql",
@@ -7836,6 +7836,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "signed_out": {
+          "name": "signed_out",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "active_sessions": {
           "name": "active_sessions",
@@ -16087,18 +16094,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "checks_first_at": {
-          "name": "checks_first_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checks_first_by": {
-          "name": "checks_first_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "merge_head_sha": {
           "name": "merge_head_sha",
           "type": "varchar(64)",
@@ -16342,19 +16337,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "merge_now_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "pull_requests_checks_first_by_users_id_fk": {
-          "name": "pull_requests_checks_first_by_users_id_fk",
-          "tableFrom": "pull_requests",
-          "tableTo": "users",
-          "columnsFrom": [
-            "checks_first_by"
           ],
           "columnsTo": [
             "id"

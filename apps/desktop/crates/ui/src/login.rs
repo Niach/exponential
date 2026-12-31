@@ -1203,7 +1203,7 @@ impl Render for LoginView {
                     .px_3()
                     .py_2()
                     .rounded(cx.theme().radius)
-                    .child("Your session expired. Please sign in again."),
+                    .child(domain::devices_list::SIGNED_OUT_SESSION),
             );
         }
 

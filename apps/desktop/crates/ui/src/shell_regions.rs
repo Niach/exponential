@@ -204,7 +204,7 @@ fn gather_devices(teams: &[String], glyphs: &mut HashMap<String, Glyph>, cx: &Ap
             id: row.id.clone(),
             name: row.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "Device".into()),
             mine: me.is_some() && row.user_id == me,
-            online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now),
+            online: crate::device_settings::device_is_online(row, now),
             shared_team_ids: row.shared_team_ids.clone(),
         })
         .map(|mut input| {

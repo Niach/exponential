@@ -19,7 +19,7 @@ object AppHostValues {
     fun devices(devices: List<DeviceEntity>, nowMs: Long): JsonValue {
         val rows = devices.sortedWith { a, b -> collator.compare(a.label, b.label) }.map { d ->
             val seen = d.lastSeenAt?.let(WireTimestamps::parseEpochMs)
-            val online = seen != null && DeviceLiveness.isOnline(d.lastSeenAt, nowMs)
+            val online = seen != null && DeviceLiveness.isOnline(d, nowMs)
             val detail = listOfNotNull(
                 if (d.kind == "server") "Server" else "Desktop",
                 d.platform?.takeIf { it.isNotEmpty() },

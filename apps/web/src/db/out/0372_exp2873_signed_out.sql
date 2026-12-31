@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "signed_out" boolean DEFAULT false NOT NULL;

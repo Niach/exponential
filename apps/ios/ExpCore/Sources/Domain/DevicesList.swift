@@ -344,6 +344,44 @@ public enum DevicesList {
         }
     }
 
+    /// #EXP-2873 (`fixture.signedOut`): a device whose sign-in was ended, ×4.
+    public enum SignedOut {
+        public static let own = "Sign in again"
+        public static let team = "Signed out"
+        /// The sign-in page's line when the server ended this app's session.
+        public static let session = "Your session expired. Please sign in again."
+        public static let title = "This device was signed out"
+        public static let server = "Run this on the device to sign in again:"
+        public static let app = "Open Exponential on the device and sign in again."
+        public static let cloud = "Reset signs it in again, but everything on its disk is lost."
+        public static let command = "exponential login --instance {origin}"
+    }
+
+    /// The status line of a signed-out device (nil = the usual line).
+    public static func signedOutLine(signedOut: Bool, mine: Bool) -> String? {
+        guard signedOut else { return nil }
+        return mine ? SignedOut.own : SignedOut.team
+    }
+
+    public struct SignedOutAlert: Equatable, Sendable {
+        public let title: String
+        public let body: String
+        /// To run on the device, with a copy button.
+        public let command: String?
+    }
+
+    /// The alert where the viewer's own device opens, by its kind (`cloud` =
+    /// a cloud device).
+    public static func signedOutAlert(kind: String, origin: String) -> SignedOutAlert {
+        if kind == "server" {
+            return SignedOutAlert(
+                title: SignedOut.title, body: SignedOut.server,
+                command: SignedOut.command.replacingOccurrences(of: "{origin}", with: origin)
+            )
+        }
+        return SignedOutAlert(title: SignedOut.title, body: kind == "cloud" ? SignedOut.cloud : SignedOut.app, command: nil)
+    }
+
     /// `fixture.saturated`, ×4.
     public enum Saturated {
         public static let doctorKey = "saturated"

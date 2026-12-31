@@ -1149,8 +1149,10 @@ public enum AppHostSources {
         /// The resolved device glyph (`DeviceIconDisplay`).
         public let icon: String
         public let lastSeenAt: String?
+        /// #EXP-2873: its sign-in was ended, so it reads offline.
+        public let signedOut: Bool
 
-        public init(id: String, deviceId: String = "", label: String, kind: String?, platform: String?, version: String?, icon: String, lastSeenAt: String?) {
+        public init(id: String, deviceId: String = "", label: String, kind: String?, platform: String?, version: String?, icon: String, lastSeenAt: String?, signedOut: Bool = false) {
             self.id = id
             self.deviceId = deviceId
             self.label = label
@@ -1159,6 +1161,7 @@ public enum AppHostSources {
             self.version = version
             self.icon = icon
             self.lastSeenAt = lastSeenAt
+            self.signedOut = signedOut
         }
     }
 
@@ -1171,7 +1174,7 @@ public enum AppHostSources {
         }
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let rows = sorted.map { d -> DeviceRow in
-            let online = DeviceLiveness.isOnline(lastSeenAt: d.lastSeenAt, now: now)
+            let online = !d.signedOut && DeviceLiveness.isOnline(lastSeenAt: d.lastSeenAt, now: now)
             let seen = d.lastSeenAt.flatMap(WireTimestamps.parse)
             let detail = [d.kind == "server" ? "Server" : "Desktop", d.platform, d.version.map { "v\($0)" }]
                 .compactMap { $0 }

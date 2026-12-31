@@ -2,7 +2,7 @@
 //! the session router the machine that RUNS a session calls. Shapes verified
 //! against `apps/web/src/lib/trpc/sessions.ts`:
 //!
-//! - `sessions.brief({sessionId})` → `{brief, teamPrompt, agentInstructions,
+//! - `sessions.brief({sessionId, deviceId})` → `{brief, teamPrompt, agentInstructions,
 //!   parentBranch, rootAgentId?}` — **query**: the server-composed first prompt plus the
 //!   system-append layers (runbook + team prompt + agent instructions).
 //! - `sessions.claim({sessionId, branch?})` — **mutation**, queued → running
@@ -34,7 +34,7 @@ use crate::trpc::TrpcClient;
 // #EXP-2750: the device protocol's types are the runner core's (a work
 // item's brief, report, reply companions); this module is their tRPC wire.
 pub use runner_core::work::wire::{
-    BlockedInput, EndReason, HandedOff, LaunchMemory, ListenerCopy, ListenerTree, LostReason, MemoryArchive,
+    BlockedInput, EndReason, ForwardedIssues, HandedOff, LaunchMemory, ListenerCopy, ListenerTree, LostReason, MemoryArchive,
     MemoryResult, MemoryWrite, ReplyExtras, ReplyResult, ReportReply, ReportStatus, ResealTarget, SessionBrief,
     SessionMove, SessionReport,
 };
@@ -52,13 +52,41 @@ struct SessionIdInput<'a> {
 #[serde(rename_all = "camelCase")]
 struct BriefInput<'a> {
     session_id: &'a str,
+    /// The asking device: the server refuses any but the session's own.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    device_id: &'a str,
     /// Asks for the run's team memories (an older server ignores it).
     with_memories: bool,
 }
 
 /// `sessions.brief` — query, with the run's memories.
-pub fn brief(trpc: &TrpcClient, session_id: &str) -> Result<SessionBrief, ApiError> {
-    trpc.query_with_input("sessions.brief", &BriefInput { session_id, with_memories: true })
+pub fn brief(trpc: &TrpcClient, session_id: &str, device_id: &str) -> Result<SessionBrief, ApiError> {
+    trpc.query_with_input("sessions.brief", &BriefInput { session_id, device_id, with_memories: true })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForwardedIssuesInput<'a> {
+    session_id: &'a str,
+    device_id: &'a str,
+    message_ids: &'a [String],
+}
+
+/// `sessions.forwardedIssues` — query: the section of those of
+/// `message_ids` that forward issues (session-brief.json FORWARDED ISSUES).
+/// Chunked like [`consume`]; stops at the first failing chunk.
+pub fn forwarded_issues(
+    trpc: &TrpcClient,
+    session_id: &str,
+    device_id: &str,
+    message_ids: &[String],
+) -> Result<Vec<ForwardedIssues>, ApiError> {
+    let mut out = Vec::new();
+    for chunk in message_ids.chunks(CONSUME_CHUNK) {
+        let input = ForwardedIssuesInput { session_id, device_id, message_ids: chunk };
+        out.extend(trpc.query_with_input::<_, Vec<ForwardedIssues>>("sessions.forwardedIssues", &input)?);
+    }
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -504,7 +532,7 @@ mod tests {
             200,
             r#"{"result":{"data":{"brief":"Work on EXP-1.","teamPrompt":"Be terse.","agentInstructions":null,"parentBranch":"exp/EXP-0","voicePolicy":true,"screenMemory":true,"sealedText":"exp-sealed:v1:1:AAAA","sealedAttachments":["![a.png](/api/attachments/a-1)"],"moved":{"moveId":"mv-1","sessionId":"s-old","continuationId":"s-new","fromDeviceId":"dev-a","toDeviceId":"dev-b","movedAt":"2026-11-01T00:00:00.000Z","handedOff":{"outcome":"parked","leftover":"exp/leftover-1a2b3c4d","at":"2026-11-01T00:00:01.000Z"}},"memories":[{"name":"ci","description":"CI rules","type":"project","body":"Run the gate.","updatedAt":"2026-12-08T10:00:00.000Z"}]}}}"#,
         );
-        let brief = brief(&client(&base), SESSION).unwrap();
+        let brief = brief(&client(&base), SESSION, "dev-1").unwrap();
         assert_eq!(
             brief,
             SessionBrief {
@@ -544,13 +572,34 @@ mod tests {
             }
         );
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
-        // `{"sessionId":"…","withMemories":true}` percent-encoded into the query string.
+        // `{"sessionId":"…","deviceId":"dev-1","withMemories":true}` percent-encoded into the query string.
         assert!(
             request.starts_with(&format!(
-                "GET /api/trpc/sessions.brief?input=%7B%22sessionId%22%3A%22{SESSION}%22%2C%22withMemories%22%3Atrue%7D HTTP/1.1"
+                "GET /api/trpc/sessions.brief?input=%7B%22sessionId%22%3A%22{SESSION}%22%2C%22deviceId%22%3A%22dev-1%22%2C%22withMemories%22%3Atrue%7D HTTP/1.1"
             )),
             "{request}"
         );
+    }
+
+    /// The forwarded issues are asked for by the session's own device, at
+    /// most one hundred messages a call.
+    #[test]
+    fn forwarded_issues_chunk_at_one_hundred_ids() {
+        let ids: Vec<String> = (0..150).map(|i| format!("m-{i}")).collect();
+        let (base, captured) = serve_n(2, r###"{"result":{"data":[{"messageId":"m-1","issueBrief":"## Issues\n\n- EXP-1 A"}]}}"###);
+        let found = forwarded_issues(&client(&base), SESSION, "dev-1", &ids).unwrap();
+        assert_eq!(found.len(), 2, "both calls' answers");
+        assert_eq!(
+            found[0],
+            ForwardedIssues { message_id: "m-1".to_string(), issue_brief: "## Issues\n\n- EXP-1 A".to_string() }
+        );
+        for (first, last, beyond) in [("m-0", "m-99", "m-100"), ("m-100", "m-149", "m-99")] {
+            let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(request.starts_with("GET /api/trpc/sessions.forwardedIssues?input="), "{request}");
+            assert!(request.contains("%22deviceId%22%3A%22dev-1%22"), "{request}");
+            assert!(request.contains(&format!("%22{first}%22")) && request.contains(&format!("%22{last}%22")), "{request}");
+            assert!(!request.contains(&format!("%22{beyond}%22")), "{request}");
+        }
     }
 
     /// Part of #EXP-2584: `memories.upsert` posts the run's changes and

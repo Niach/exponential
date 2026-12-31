@@ -353,7 +353,7 @@ public final class SyncManager: @unchecked Sendable {
                 continue
             }
             SyncDebug.shared.log("[auth] session rejected by server, signing this account out")
-            auth.signOutLocally(accountId: accountId)
+            auth.endSession(accountId: accountId)
         }
     }
 

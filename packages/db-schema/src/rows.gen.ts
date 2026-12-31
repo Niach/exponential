@@ -366,6 +366,7 @@ export const devicesColumns = {
   icon: z.string().max(32).nullable(),
   version: z.string().max(32).nullable(),
   updateRequestedAt: z.date().nullable(),
+  signedOut: z.boolean(),
   activeSessions: z.number().min(-2147483648).max(2147483647).int(),
   liveSessionIds: z.array(z.coerce.string()).nullable(),
   agents: json as unknown as z.ZodType<Row<typeof S.devices>["agents"]>,
