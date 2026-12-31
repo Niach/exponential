@@ -1058,7 +1058,9 @@ fn watch(shell: &SharedShell) {
     let tell = shell.borrow().desktop_changed.clone();
     let on = |dir: &Path| {
         let tell = tell.clone();
-        ede_ui::watch_dir(dir, |_, _| true, move || drop(tell.send(())))
+        ede_ui::watch_dir(dir, |_, _| true, move || {
+            let _ = tell.send(());
+        })
     };
     let folder = match on(&dir) {
         Ok(w) => w,

@@ -150,7 +150,7 @@ fn section(text: &str, wanted: &str, mime: &str) -> Vec<String> {
 pub fn openers(lists: &[String], caches: &[String], mime: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     let mut removed: Vec<String> = Vec::new();
-    let mut add = |ids: &mut Vec<String>, found: Vec<String>, removed: &[String]| {
+    let add = |ids: &mut Vec<String>, found: Vec<String>, removed: &[String]| {
         for id in found {
             if !ids.contains(&id) && !removed.contains(&id) {
                 ids.push(id);
