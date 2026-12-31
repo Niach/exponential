@@ -31,7 +31,7 @@ use smithay::{
     },
     output::Output,
     reexports::wayland_server::backend::ObjectId,
-    utils::{user_data::UserDataMap, Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
+    utils::{user_data::UserDataMap, Buffer, Logical, Physical, Point, Rectangle, Scale, Transform},
 };
 
 use crate::{

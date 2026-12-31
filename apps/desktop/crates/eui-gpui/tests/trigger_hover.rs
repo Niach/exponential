@@ -114,7 +114,7 @@ fn a_hover_triggers_style_is_in_the_next_frame_and_only_its_overlay_waits(cx: &m
 #[gpui::test]
 fn a_neighbours_tooltip_opens_at_once(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
-    let tip = |id: &str, trigger: &str| json!({"id": id, "component": "Tooltip", "props": {"content": id}, "children": [{"id": trigger, "component": "Button", "props": {"label": trigger, "icon": "ui-close", "variant": "ghost", "size": "icon"}, "style": {"width": 40, "height": 40}}]});
+    let tip = |id: &str, trigger: &str| json!({"id": id, "component": "Tooltip", "props": {"content": id}, "children": [{"id": trigger, "component": "Button", "props": {"label": trigger, "icon": "ui-close", "variant": "ghost", "size": "icon"}, "style": {"width": 40, "height": 40}, "on": {"press": {"event": {"name": "press"}}}}]});
     let tree = json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "gap": 4, "paddingTop": 200, "paddingLeft": 20}, "children": [tip("ta", "a"), tip("tb", "b")]});
     let options = SurfaceViewOptions { theme: eui_core::themes::builtin_theme("neutral"), mode: eui_core::theme::Mode::Light, ..Default::default() };
     let (view, cx) = cx.add_window_view(move |window, cx| SurfaceView::new(options, window, cx));

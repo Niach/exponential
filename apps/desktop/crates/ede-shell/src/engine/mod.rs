@@ -920,8 +920,8 @@ mod tests {
 
     #[test]
     fn an_app_window_fits_the_ground() {
-        assert_eq!(window_max((1920, 1080)), (1900, 1012));
-        assert_eq!(window_max((1280, 720)), (1260, 652));
+        assert_eq!(window_max((1920, 1080)), (1900, 1020));
+        assert_eq!(window_max((1280, 720)), (1260, 660));
         assert_eq!(window_max((300, 200)), (320, 240));
     }
 

@@ -428,11 +428,11 @@ fn configured_rotation_and_primary_apply_at_hotplug_and_reload() {
     assert_eq!((info[1].transform.as_deref(), info[1].primary, info[0].primary), (Some("270"), true, false));
 }
 
-/// #EDE-317: turning an output narrower slides a window whose middle stays
-/// on it back inside, by as little as it takes (the Settings window that
-/// asked "Keep these display settings?" stays whole).
+/// #EDE-317: turning an output narrower keeps a window whole and inside (the
+/// Settings window that asked "Keep these display settings?"), #AOS-28: at
+/// the same share of the way across it.
 #[test]
-fn a_window_cut_off_by_a_rotation_slides_back_inside() {
+fn a_window_keeps_its_place_on_a_turned_output() {
     let h = harness(&[(1920, 1080)]);
     let mut c = Session::connect(h.connect());
     open(&h, &mut c, "settings", BLUE);
@@ -442,7 +442,7 @@ fn a_window_cut_off_by_a_rotation_slides_back_inside() {
     });
     turn(&h, "HEADLESS-1", "90").unwrap();
     assert_eq!(outputs(&h), [rect(0, 0, 1080, 1920)]);
-    assert_eq!(geometry(&h, "settings"), rect(680, 100, 400, 300));
+    assert_eq!(geometry(&h, "settings"), rect(313, 208, 400, 300));
 }
 
 /// The panel names no output: unplugging the primary screen takes it to the

@@ -398,6 +398,7 @@ impl Default for Config {
             control: Control::default(),
             display: Display::default(),
             hot_corners: HotCorners::default(),
+            effects: Effects::default(),
             secrets: Secrets::default(),
         }
     }

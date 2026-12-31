@@ -48,7 +48,7 @@ pub(crate) fn read_table() -> toml::Table {
 
 /// `[effects] animations` (#AOS-32): on unless the person turned it off.
 pub fn animations() -> bool {
-    !matches!(table().get("effects").and_then(|e| e.get("animations")), Some(toml::Value::Boolean(false)))
+    !matches!(read_table().get("effects").and_then(|e| e.get("animations")), Some(toml::Value::Boolean(false)))
 }
 
 /// The table a write starts from (#EDE-69): a file that does not read or
