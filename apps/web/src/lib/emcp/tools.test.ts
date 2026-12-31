@@ -337,6 +337,11 @@ const train = vi.hoisted(() => ({
   resumePullRequest: vi.fn(async () => null),
   mergeNowPullRequest: vi.fn(async (): Promise<{ refused: string | null; red: string[] }> => ({ refused: null, red: [] })),
 }))
+const first = vi.hoisted(() => ({
+  setChecksFirst: vi.fn(async (): Promise<{ refused: string | null }> => ({ refused: null })),
+  checksFirst: vi.fn(async (): Promise<{ by: string; since: string } | null> => null),
+}))
+vi.mock(`@/lib/ci/first`, () => first)
 vi.mock(`@/lib/merge-train/worker`, () => train)
 const trainEdge = vi.hoisted(() => vi.fn())
 vi.mock(`@/lib/merge-train/edge`, () => ({ trainEdge }))
@@ -3638,6 +3643,20 @@ describe(`pull request tools (EXP-1291)`, () => {
     const refused = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
     expect(refused).toMatchObject({ merged: false, queued: false, mergeNow: false, refused: `Can't merge #7 now: it is a draft. Mark it ready for review first.` })
     expect(train.runRepository).not.toHaveBeenCalled()
+  })
+
+  it(`#EXP-2994: run_first is a team owner's; a member's agent changes nothing`, async () => {
+    dbRows.current = [callerRow()]
+    const member = await collectTools(USER, SESSION).get(`exponential_repositories_run_first`)!({})
+    expect(member.isError).toBe(true)
+    expect(JSON.stringify(member)).toContain(`Only a team owner`)
+    expect(first.setChecksFirst).not.toHaveBeenCalled()
+    dbRows.current = [callerRow()]
+    membership.getTeamMember.mockResolvedValueOnce({ role: `owner` })
+    first.checksFirst.mockResolvedValueOnce({ by: `Ann`, since: `2026-12-31T08:00:00.000Z` })
+    const owner = parseOk(await collectTools(USER, SESSION).get(`exponential_repositories_run_first`)!({}))
+    expect(first.setChecksFirst).toHaveBeenCalledWith(expect.any(String), true, USER.id)
+    expect(owner).toMatchObject({ checksFirst: { by: `Ann` } })
   })
 
   it(`pr_update hold holds and resumes`, async () => {

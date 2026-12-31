@@ -735,6 +735,8 @@ export const pullRequestsColumns = {
   mergeBaseChangedAt: z.date().nullable(),
   mergeNowBy: z.string().nullable(),
   mergeNowRed: json.nullable() as unknown as z.ZodType<Row<typeof S.pullRequests>["mergeNowRed"]>,
+  checksFirstAt: z.date().nullable(),
+  checksFirstBy: z.string().nullable(),
   mergeHeadSha: z.string().max(64).nullable(),
   body: z.string().nullable(),
   headSha: z.string().max(64).nullable(),

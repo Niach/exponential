@@ -59,6 +59,15 @@ export const pullRequestsRouter = router({
     return { ok: true as const, refused: now.refused }
   }),
 
+  /** #EXP-2994 (pr-checks.json FIRST): an owner puts its waiting checks before
+   *  everything else that waits (`first: false` ends it). */
+  runFirst: authedProcedure.input(z.object({ pullRequestId: uuid, first: z.boolean() })).mutation(async ({ ctx, input }) => {
+    const pr = await prTeam(input.pullRequestId)
+    await assertTeamOwner(ctx.session.user.id, pr.teamId)
+    const { setChecksFirst } = await import(`@/lib/ci/first`)
+    return { ok: true as const, ...(await setChecksFirst(input.pullRequestId, input.first, ctx.session.user.id)) }
+  }),
+
   /** EXP-1709: a member's Hold auto-merge (`hold: true`) or Resume
    *  auto-merge / Needs you Retry (`hold: false`). */
   hold: authedProcedure
