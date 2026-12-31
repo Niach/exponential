@@ -732,6 +732,49 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(third.map((row) => row.runId)).toEqual([train.runId])
   })
 
+  it(`a light slot takes only short named checks, beside the full slots, and the claim counts the same`, async () => {
+    const f = await fixture()
+    const setRunner = (lightSlots?: number) =>
+      db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120, memoryMaxMb: 8192, ...(lightSlots ? { lightSlots } : {}) } }).where(eq(devices.id, f.deviceRowId))
+    await setRunner()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`], lightChecks: [`drift`, `grown`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const push = (sha: string, checks: string[]) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: { ...PIPELINE, jobs: Object.fromEntries(checks.map((check) => [check, job(20)])) } }) as Promise<{ runId: string }>
+    // History: `drift` and `short` ran 6 s, `grown` once took 3 min.
+    const past = await push(`a9`.repeat(20), [`drift`, `short`, `grown`])
+    const at = new Date(Date.now() - 60_000)
+    for (const [check, ms] of [[`drift`, 6_000], [`short`, 6_000], [`grown`, 180_000]] as const) {
+      await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, startedAt: new Date(at.getTime() - ms), completedAt: at, dispatchedDeviceId: null, dispatchedAt: null }).where(and(eq(ciJobs.runId, past.runId), eq(ciJobs.check, check)))
+    }
+    const live = await push(`b9`.repeat(20), [`build`, `drift`, `short`, `grown`])
+    const jobs = Object.fromEntries((await jobsOf(live.runId)).map((row) => [row.check, row.id]))
+    const handed = async () => (await jobsOf(live.runId)).filter((row) => row.dispatchedDeviceId && row.status !== `completed`).map((row) => row.check).sort()
+    const claim = (check: string) => runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobs[check]! })
+    // One slot, no light one: the required job alone.
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect(await handed()).toEqual([`build`])
+    expect(await claim(`build`)).not.toBeNull()
+    expect(await claim(`drift`)).toBeNull()
+    // A light slot: only the named check that is short joins it, with the smaller cap.
+    await setRunner(1)
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect(await handed()).toEqual([`build`, `drift`])
+    const caps = await db.select({ payload: deviceCommands.payload }).from(deviceCommands).where(eq(deviceCommands.deviceRowId, f.deviceRowId))
+    const capOf = (check: string) => caps.map((row) => row.payload as { jobId?: string; memoryMaxMb?: number }).find((row) => row.jobId === jobs[check])?.memoryMaxMb
+    expect([capOf(`build`), capOf(`drift`)]).toEqual([8192, 4096])
+    expect(await claim(`short`)).toBeNull()
+    expect(await claim(`grown`)).toBeNull()
+    expect(await claim(`drift`)).not.toBeNull()
+    // Both places taken: nothing more. The full slot free again: it takes a job that is not light.
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect(await handed()).toEqual([`build`, `drift`])
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date() }).where(eq(ciJobs.id, jobs.build!))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect((await handed()).length).toBe(2)
+    expect(await handed()).toContain(`drift`)
+  })
+
   it(`#EXP-2824: a finished train's unfinished jobs stop; a merged or closed PR's optional ones do, its required ones not`, async () => {
     const f = await fixture()
     await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))

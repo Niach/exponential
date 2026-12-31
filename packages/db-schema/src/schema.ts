@@ -1342,6 +1342,9 @@ export interface DeviceRunnerSettings {
   /** #FEED-378: the GitHub Actions runner's jobs may use the host's Docker
    *  socket (root-equal on the host); unset = hidden from them. */
   actionsDocker?: boolean
+  /** CI queue: jobs beside `slots` that only a short check may take
+   *  (`ci_config.lightChecks`, lib/ci/light.ts); unset = none. */
+  lightSlots?: number
 }
 
 // #EXP-1617: `repositories.ci_config`.
@@ -1381,6 +1384,9 @@ export interface RepositoryCiConfig {
   /** #EXP-2377: at most this many of the repository's jobs run at once over
    *  every runner (unset = no cap), so one repo never takes every slot. */
   maxRunning?: number
+  /** CI queue: the checks that may use a runner's `lightSlots` while their
+   *  last runs were short (lib/ci/light.ts); unset = none. */
+  lightChecks?: string[]
 }
 
 // #EXP-1617: one step of a CI job as the runner reports it.

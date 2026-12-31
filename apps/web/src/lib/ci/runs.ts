@@ -65,6 +65,7 @@ import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { conclusionOf, jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
 import { withRepoRequired } from "@/lib/ci/required"
+import { hasPlace, isLightJob, LIGHT_JOB_MEMORY_MB } from "@/lib/ci/light"
 import { mirrorChecksAt } from "@/lib/ci/mirror-checks"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
@@ -1222,6 +1223,14 @@ export function runnerLimits(settings: DeviceRunnerSettings | null): { memoryMax
   }
 }
 
+/** `runnerLimits` for one job: a light one gets the smaller memory cap, on a
+ *  runner with light slots (lib/ci/light.ts). */
+export function jobLimits(settings: DeviceRunnerSettings | null, light: boolean): { memoryMaxMb: number; pauseWhenBusy: boolean } {
+  const limits = runnerLimits(settings)
+  if (!light || !settings?.lightSlots) return limits
+  return { ...limits, memoryMaxMb: limits.memoryMaxMb > 0 ? Math.min(limits.memoryMaxMb, LIGHT_JOB_MEMORY_MB) : LIGHT_JOB_MEMORY_MB }
+}
+
 /** #EXP-2377: a running job that has not beaten for this long is no longer
  *  run by anyone (the runner beats every 15 s while a step runs; a job's
  *  checkout does not beat, hence the margin). */
@@ -1233,6 +1242,7 @@ function runnerSpec(row: RunnerRow, lastBeat: number | null) {
     id: row.id,
     labels: runnerLabels(row.platform, row.runner?.labels),
     slots: Math.max(1, row.runner?.slots ?? 1),
+    lightSlots: Math.max(0, row.runner?.lightSlots ?? 0),
     lastSeen: Math.max(row.lastSeenAt.getTime(), lastBeat ?? 0),
   }
 }
@@ -1555,7 +1565,7 @@ async function handOutOne(
   const busy = new Map(busyRows.map((row) => [row.device, row.count]))
   // Least loaded first, so parallel jobs spread over the runners.
   const order = runners
-    .filter((runner) => (busy.get(runner.id) ?? 0) < runnerSpec(runner, null).slots)
+    .filter((runner) => (busy.get(runner.id) ?? 0) < runnerSpec(runner, null).slots + runnerSpec(runner, null).lightSlots)
     .sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId) || (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0))
   if (order.length === 0) return null
   const queued = await tx
@@ -1603,10 +1613,12 @@ async function handOutOne(
     for (;;) {
       // #EXP-2377: a runner with 2+ slots keeps one free of long optional
       // jobs, so a train never waits behind them; they still run, one by one.
+      const load = { running: busy.get(runner.id) ?? 0, light: longLoad.light.get(runner.id) ?? 0 }
       const longFull = spec.slots >= 2 && (longLoad.count.get(runner.id) ?? 0) >= spec.slots - 1
       // Each run's claim for this runner; the best of them wins.
       let best: SpecJob | null = null
       let bestRank = Infinity
+      let bestLight = false
       for (const runId of runIds) {
         if (repoBusy.full(runRepos.get(runId))) continue
         const rows = rowsByRun.get(runId)!
@@ -1617,7 +1629,8 @@ async function handOutOne(
             !gone.has(row.id) &&
             (runner.owners || !given.has(runId) || !(row.spec.secrets?.length > 0)) &&
             !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
-            !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
+            !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin)) &&
+            hasPlace(spec, load, longLoad.isLight(repoId, row.check))
         )
         const pick = (open: CiJob[]): SpecJob | undefined => {
           const state = runState(
@@ -1640,6 +1653,7 @@ async function handOutOne(
         if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
           best = job
           bestRank = rank
+          bestLight = longLoad.isLight(repoId, job.check)
         }
       }
       if (!best) break
@@ -1662,7 +1676,7 @@ async function handOutOne(
         userId: runner.userId,
         deviceId: runner.deviceId,
         kind: CI_JOB_COMMAND,
-        payload: { jobId, ...runnerLimits(runner.runner) },
+        payload: { jobId, ...jobLimits(runner.runner, bestLight) },
         onDuplicate: `reuse`,
         nudge: false,
       })
@@ -1782,6 +1796,7 @@ async function longOptionalLoad(tx: Tx, runnerIds: readonly string[], staleBefor
       )
     )
   const required = new Map<string, Set<string>>()
+  const lightChecks = new Map<string, Set<string>>()
   const requiredOf = (repositoryId: string) => required.get(repositoryId) ?? new Set<string>()
   const longest = new Map<string, Map<string, number>>()
   const load = async (ids: readonly string[], checks: readonly string[]) => {
@@ -1789,6 +1804,7 @@ async function longOptionalLoad(tx: Tx, runnerIds: readonly string[], staleBefor
     if (missing.length > 0) {
       for (const repo of await tx.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
         required.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+        lightChecks.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.lightChecks ?? []))
       }
     }
     for (const [repositoryId, byCheck] of await longestRecentDurations(tx, teamId, ids.filter(Boolean), checks)) {
@@ -1799,17 +1815,24 @@ async function longOptionalLoad(tx: Tx, runnerIds: readonly string[], staleBefor
   }
   const isLongOptional = (repositoryId: string, check: string, timeoutMin: number) =>
     longOptional(requiredOf(repositoryId), check, timeoutMin, longest.get(repositoryId)?.get(check))
+  const isLight = (repositoryId: string, check: string) =>
+    isLightJob(lightChecks.get(repositoryId) ?? new Set(), check, longest.get(repositoryId)?.get(check))
   await load([...new Set(rows.map((row) => row.repositoryId))], [...new Set(rows.map((row) => row.check))])
   const count = new Map<string, number>()
+  const light = new Map<string, number>()
   for (const row of rows) {
+    if (isLight(row.repositoryId, row.check)) light.set(row.device, (light.get(row.device) ?? 0) + 1)
     if (isLongOptional(row.repositoryId, row.check, row.timeoutMin)) {
       count.set(row.device, (count.get(row.device) ?? 0) + 1)
     }
   }
   return {
     count,
+    /** Light jobs each runner runs (or was handed) now. */
+    light,
     load,
     isLongOptional,
+    isLight,
     // #EXP-2979: a repository that names no required check has no optional
     // ones either: its jobs line up with the other repositories' required ones.
     isRequired: (repositoryId: string, check: string) => {
@@ -1946,7 +1969,7 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
       .from(ciJobs)
       .where(and(eq(ciJobs.runnerDeviceId, device.id), eq(ciJobs.status, `in_progress`)))
     const spec = runnerSpec(device, null)
-    if (running >= spec.slots) return null
+    if (running >= spec.slots + spec.lightSlots) return null
     // #EXP-2377: the repository's cap, over every runner (one lock per
     // repository, so two claims never both take its last place).
     const [repo] = await tx
@@ -1955,6 +1978,12 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
       .innerJoin(ciRuns, eq(ciRuns.repositoryId, repositories.id))
       .where(eq(ciRuns.id, job.runId))
       .limit(1)
+    // The same count as the dispatch's, of the jobs that run (lib/ci/light.ts).
+    if (repo && running >= spec.slots) {
+      const load = await longOptionalLoad(tx, [device.id], now, job.teamId)
+      await load.load([repo.id], [job.check])
+      if (!hasPlace(spec, { running, light: load.light.get(device.id) ?? 0 }, load.isLight(repo.id, job.check))) return null
+    }
     const max = repoMaxRunning(repo?.ciConfig as RepositoryCiConfig | undefined)
     if (repo && max !== null) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_repo:` + repo.id}))`)

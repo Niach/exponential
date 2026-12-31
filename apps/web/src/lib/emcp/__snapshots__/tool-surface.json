@@ -2707,7 +2707,7 @@
     {
       "name": "exponential_devices_runner",
       "title": null,
-      "description": "Set one of YOUR devices' CI runner. enabled true = it serves every team you belong to (unless teams are already picked: exponential_devices_write share role ci), false = none; omitted = the teams stay. It runs their pipelines and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).",
+      "description": "Set one of YOUR devices' CI runner. enabled true = it serves every team you belong to (unless teams are already picked: exponential_devices_write share role ci), false = none; omitted = the teams stay. It runs their pipelines and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default); lightSlots = extra places beside slots for a repository's lightChecks (0 = none).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2749,6 +2749,11 @@
           },
           "actionsDocker": {
             "type": "boolean"
+          },
+          "lightSlots": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -3600,7 +3605,7 @@
     {
       "name": "exponential_repositories_configure_ci",
       "title": null,
-      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list); maxRunning = at most that many of its jobs run at once over all runners (0 = no cap). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
+      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list); maxRunning = at most that many of its jobs run at once over all runners (0 = no cap); lightChecks = checks that may use a runner's lightSlots while they run under 2 min (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3629,6 +3634,15 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 64
+          },
+          "lightChecks": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         },
         "required": [
@@ -8478,7 +8492,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?, maxRunning?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?, maxRunning?, lightChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,
@@ -8551,7 +8565,7 @@
     {
       "name": "exponential_devices_write",
       "title": "Change devices",
-      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId, role?} | unshare{deviceId, teamId, role?} | runner{deviceId, enabled?, labels?, slots?, timeoutMin?, memoryMaxMb?, pauseWhenBusy?, actionsDocker?} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
+      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId, role?} | unshare{deviceId, teamId, role?} | runner{deviceId, enabled?, labels?, slots?, timeoutMin?, memoryMaxMb?, pauseWhenBusy?, actionsDocker?, lightSlots?} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
       "annotations": {
         "title": "Change devices",
         "readOnlyHint": false,

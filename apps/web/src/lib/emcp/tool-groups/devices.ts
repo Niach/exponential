@@ -226,7 +226,7 @@ export function registerDeviceTools(scope: ToolScope) {
   server.registerTool(
     `exponential_devices_runner`,
     {
-      description: `Set one of YOUR devices' CI runner. enabled true = it serves every team you belong to (unless teams are already picked: exponential_devices_write share role ci), false = none; omitted = the teams stay. It runs their pipelines and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).`,
+      description: `Set one of YOUR devices' CI runner. enabled true = it serves every team you belong to (unless teams are already picked: exponential_devices_write share role ci), false = none; omitted = the teams stay. It runs their pipelines and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default); lightSlots = extra places beside slots for a repository's lightChecks (0 = none).`,
       inputSchema: strictInput({
         deviceId: z.string().min(1).max(128),
         enabled: z.boolean().optional(),
@@ -237,6 +237,7 @@ export function registerDeviceTools(scope: ToolScope) {
         memoryMaxMb: z.number().int().optional(),
         pauseWhenBusy: z.boolean().optional(),
         actionsDocker: z.boolean().optional(),
+        lightSlots: z.number().int().optional(),
       }),
     },
     async ({ deviceId, enabled, labels, ...rest }) => {

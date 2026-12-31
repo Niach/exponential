@@ -237,6 +237,8 @@ export const ciRouter = router({
         pullRequestSecrets: z.boolean().optional(),
         // #EXP-2377: 0 = no cap.
         maxRunning: z.number().int().min(0).max(64).optional(),
+        // Which checks may use the runners' light slots (lib/ci/light.ts).
+        lightChecks: z.array(z.string().min(1).max(255)).max(64).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -268,6 +270,7 @@ export const ciRouter = router({
           ...(input.actionsRunners !== undefined ? { actionsRunners: input.actionsRunners } : {}),
           ...(input.pullRequestSecrets !== undefined ? { pullRequestSecrets: input.pullRequestSecrets } : {}),
           ...(input.maxRunning ? { maxRunning: input.maxRunning } : {}),
+          ...(input.lightChecks ? { lightChecks: [...new Set(input.lightChecks)] } : {}),
         }
         if (input.maxRunning === 0) delete next.maxRunning
         await tx.update(repositories).set({ ciConfig: next }).where(eq(repositories.id, repo.id))
@@ -353,6 +356,8 @@ export const ciRouter = router({
         pauseWhenBusy: z.boolean().optional(),
         // #FEED-378: omitted = kept (the clients' settings forms never send it).
         actionsDocker: z.boolean().optional(),
+        // Extra places for short jobs (lib/ci/light.ts); omitted = kept.
+        lightSlots: z.number().int().min(0).max(4).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -379,6 +384,7 @@ export const ciRouter = router({
         memoryMaxMb: input.memoryMaxMb ?? device.runner?.memoryMaxMb ?? RUNNER_DEFAULTS.memoryMaxMb,
         pauseWhenBusy: input.pauseWhenBusy ?? device.runner?.pauseWhenBusy ?? RUNNER_DEFAULTS.pauseWhenBusy,
         ...((input.actionsDocker ?? device.runner?.actionsDocker) ? { actionsDocker: true } : {}),
+        ...((input.lightSlots ?? device.runner?.lightSlots) ? { lightSlots: input.lightSlots ?? device.runner?.lightSlots } : {}),
       }
       const updated = await ctx.db
         .update(devices)
