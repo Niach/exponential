@@ -7,9 +7,8 @@
 // VM states, the hours and egress (`meters`, deltas of the host's period
 // counters), results (booted, failed, backups) and abuse audit rows.
 //
-// Secrets: the per-device LUKS key lives sealed in the vault
-// (`cloud_devices.disk_key_ciphertext`, `cloudDiskKeySlot`) and goes to the
-// host on create, resume, reset, backup and restore, never anywhere else;
+// Secrets: the per-device LUKS key lives sealed in the vault (disk-keys.ts:
+// when one is made, replaced, kept) and goes to the host on create, resume, reset, backup and restore, never anywhere else;
 // the guest's install token is minted fresh at every create/reset dispatch
 // (`mintCloudInstallToken`, which replaces any older one).
 //
@@ -18,15 +17,14 @@
 // passes never double one), claimed and sent by the process holding the
 // host's socket (`cloud_hosts.connected_to`; hub.ts). The secrets are
 // filled in at that claim, never stored in the row.
-import { randomBytes } from "node:crypto"
 import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { captureException, captureMessage } from "@sentry/core"
 import { restoreRetry, transition, type CloudState, type CloudTier } from "@exp/domain-contract/cloud-device"
 import { db } from "@/db/connection"
 import { cliInstallTokens, cloudDeviceEvents, cloudDevices, cloudHostCommands, cloudHosts, cloudImages } from "@/db/schema"
 import { mintCloudInstallToken } from "@/lib/auth/cli-install-token"
-import { cloudDiskKeySlot, openSecret, sealSecret } from "@/lib/emcp/vault"
 import { deletionRecorded, noteReportedCopies, planDeletions, recordDeviceDeletionInTx, settleDeletion } from "./deletions"
+import { diskKeysOk, dropRetiredKeys, ensureDiskKey, keyOfBackups, NoDiskKey, openDiskKey, replaceDiskKey, reportDiskKey, settleRetiredKeys, storedDiskKey } from "./disk-keys"
 import {
   CloudHostHub,
   COMMAND_TIMEOUT_MS,
@@ -40,9 +38,9 @@ import {
 import { COMMANDS_CHANNEL, listenCommands } from "./listen"
 import { envServerSigner, type HostCommandBody, type ResultFrame, type VmState } from "./protocol"
 import {
+  BACKUP_RETRY_MS,
   deviceName,
   reconcile,
-  type DevicePatch,
   type DeviceView,
   type FailedRestore,
   type HostView,
@@ -57,36 +55,6 @@ type Db = Omit<typeof db, `$client`>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VM_STATES: ReadonlySet<string> = new Set([`creating`, `running`, `suspended`, `resetting`, `failed`])
 const asVm = (s: string | null): VmState | null => (s && VM_STATES.has(s) ? (s as VmState) : null)
-
-// ── Disk keys ──────────────────────────────────────────────────────────────
-
-/** A new LUKS key (32 random bytes, hex as the host takes it). */
-export const newDiskKey = () => randomBytes(32).toString(`hex`)
-
-async function diskKey(database: Db, deviceId: string, fresh: boolean): Promise<string> {
-  if (!fresh) {
-    const [row] = await database
-      .select({ sealed: cloudDevices.diskKeyCiphertext })
-      .from(cloudDevices)
-      .where(eq(cloudDevices.id, deviceId))
-    const open = openSecret(row?.sealed ?? null, cloudDiskKeySlot(deviceId))
-    if (open) return open
-  }
-  const key = newDiskKey()
-  await database
-    .update(cloudDevices)
-    .set({ diskKeyCiphertext: sealSecret(key, cloudDiskKeySlot(deviceId)) })
-    .where(eq(cloudDevices.id, deviceId))
-  return key
-}
-
-async function storedDiskKey(database: Db, deviceId: string): Promise<string | null> {
-  const [row] = await database
-    .select({ sealed: cloudDevices.diskKeyCiphertext })
-    .from(cloudDevices)
-    .where(eq(cloudDevices.id, deviceId))
-  return openSecret(row?.sealed ?? null, cloudDiskKeySlot(deviceId))
-}
 
 // ── What hosts report ──────────────────────────────────────────────────────
 
@@ -177,6 +145,15 @@ async function hostEvent(database: Db, deviceId: string, name: string, detail: R
 /** A failed command keeps the device's next one back this long. */
 export const RETRY_AFTER_FAILURE_MS = 10 * 60_000
 
+/** The error of a command dropped because its disk key could not be used. */
+const NO_KEY = `no disk key`
+
+/** The errors of a command that went out and whose answer was lost. */
+const ANSWER_LOST = [`reconnected`, `disconnected`, `timeout`]
+
+/** A device whose backups keep failing is reported again this often. */
+const BACKUP_ALERT_EVERY_MS = 24 * 60 * 60_000
+
 /** Settle the open commands matching `where` without a result. */
 async function settleOpen(database: Db, where: ReturnType<typeof and>, now: Date, error: string) {
   const rows = await database
@@ -211,7 +188,7 @@ async function restoreFailed(database: Db, pending: PendingCommand, error: strin
       hostId: null,
       vmState: null,
       // Still to restore, whatever a pass made of the host's older copy
-      // meanwhile: "nothing to restore" would clear the backups' key.
+      // meanwhile: "nothing to restore" would start an empty disk.
       restorePending: true,
     })
     .where(and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId)))
@@ -243,6 +220,51 @@ function alertRestoreFailed(failed: FailedRestore): void {
   })
 }
 
+/** A device whose backups went with its old disk. */
+const NO_BACKUPS = { lastBackupAt: null, backupDeferred: false, backupRetryAt: null }
+
+/** The person's request a reset answers. */
+async function requestName(database: Db, pending: PendingCommand): Promise<string | null> {
+  const eventId = pending.meta?.eventId
+  if (typeof eventId !== `string`) return null
+  const [event] = await database.select({ name: cloudDeviceEvents.name }).from(cloudDeviceEvents).where(eq(cloudDeviceEvents.id, eventId))
+  return event?.name ?? null
+}
+
+/** A command that worked had the disk's key: the ones retired before are
+ *  settled. Not when a reset went out since: the newest retired one is the
+ *  key it had. */
+async function settleOlderKeys(database: Db, pending: PendingCommand): Promise<void> {
+  const [since] = await database
+    .select({ id: cloudHostCommands.id })
+    .from(cloudHostCommands)
+    .where(
+      and(
+        eq(cloudHostCommands.deviceId, pending.deviceId),
+        eq(cloudHostCommands.type, `reset`),
+        sql`${cloudHostCommands.claimedAt} >= (SELECT done.claimed_at FROM cloud_host_commands done WHERE done.id = ${pending.cmdId})`
+      )
+    )
+    .limit(1)
+  if (!since) await settleRetiredKeys(database, pending.deviceId)
+}
+
+/** Whether the operator heard of the device's failing backups lately. */
+async function backupAlerted(database: Db, deviceId: string, now: Date): Promise<boolean> {
+  const [row] = await database
+    .select({ id: cloudDeviceEvents.id })
+    .from(cloudDeviceEvents)
+    .where(
+      and(
+        eq(cloudDeviceEvents.cloudDeviceId, deviceId),
+        eq(cloudDeviceEvents.name, `backupFailed`),
+        sql`(${cloudDeviceEvents.detail}->>'alertedAt')::timestamptz > ${new Date(now.getTime() - BACKUP_ALERT_EVERY_MS)}`
+      )
+    )
+    .limit(1)
+  return row !== undefined
+}
+
 async function applyResult(database: Db, pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void> {
   const id = pending.deviceId
   const own = and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId))
@@ -258,6 +280,23 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
       return
     }
     if (pending.type === `restoreBackup`) return restoreFailed(database, pending, error, now)
+    if (pending.type === `backup`) {
+      // Only the next backup waits, never the device. The operator hears of
+      // the first failure in a row, and once a day while it goes on.
+      const [was] = await database.select({ failing: cloudDevices.backupRetryAt }).from(cloudDevices).where(own)
+      const alert = was !== undefined && (!was.failing || !(await backupAlerted(database, id, now)))
+      await hostEvent(database, id, `backupFailed`, { hostId: pending.hostId, error, ...(alert ? { alertedAt: now.toISOString() } : {}) })
+      if (!was) return
+      await database.update(cloudDevices).set({ backupRetryAt: new Date(now.getTime() + BACKUP_RETRY_MS) }).where(own)
+      if (!alert) return
+      console.error(`[cloud] device ${id}: backup failed: ${error}`)
+      captureMessage(`cloud device backup failed`, {
+        level: `error`,
+        fingerprint: [`cloud-backup-failed`, id],
+        extra: { deviceId: id, hostId: pending.hostId, error },
+      })
+      return
+    }
     await hostEvent(database, id, `${pending.type}Failed`, { hostId: pending.hostId, error })
     // Nothing new for the device for a while (the reducer waits).
     await database
@@ -266,6 +305,12 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
       .where(eq(cloudDevices.id, id))
     if (pending.type === `create` && /exists/.test(error)) return
     if (pending.type === `create` || pending.type === `reset`) {
+      // A person's reset that failed halfway: they gave the backups up, and
+      // some may be gone. (A failed VM's restart also resets: it asked for
+      // the device back, so its backup stays the one to restore.)
+      if (pending.type === `reset` && (await requestName(database, pending)) === `reset`) {
+        await database.update(cloudDevices).set(NO_BACKUPS).where(own)
+      }
       await systemEvent(database, id, `failed`, { hostId: pending.hostId, error })
     }
     return
@@ -279,10 +324,20 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
     case `create`:
     case `reset`:
     case `restoreBackup`: {
-      await database
+      const [here] = await database
         .update(cloudDevices)
-        .set({ vmState, lastActiveAt: now, ...(pending.type === `restoreBackup` ? { restorePending: false, restoreFailures: 0 } : {}) })
+        .set({
+          vmState,
+          lastActiveAt: now,
+          ...(pending.type === `restoreBackup` ? { restorePending: false, restoreFailures: 0 } : {}),
+          // The host's reset removed the backups with the disk.
+          ...(pending.type === `reset` ? NO_BACKUPS : {}),
+          // Sent to while it was still being set up: used from now on.
+          ...(pending.type !== `restoreBackup` ? { firstUseAt: sql`CASE WHEN ${cloudDevices.firstUseAt} IS NOT NULL THEN ${now}::timestamptz END` } : {}),
+        })
         .where(own)
+        .returning({ id: cloudDevices.id })
+      if (here && pending.type === `reset`) await dropRetiredKeys(database, id, pending.hostId)
       if (vmState === `running`) {
         const [row] = await database.select({ step: cloudDevices.step }).from(cloudDevices).where(eq(cloudDevices.id, id))
         const step = row?.step === `reserving` || row?.step === `booting` ? { step: `signingIn` } : {}
@@ -290,9 +345,12 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
       }
       return
     }
-    case `resume`:
-      await database.update(cloudDevices).set({ vmState, lastActiveAt: now }).where(own)
+    case `resume`: {
+      const [here] = await database.update(cloudDevices).set({ vmState, lastActiveAt: now }).where(own).returning({ id: cloudDevices.id })
+      // Its key opened the disk.
+      if (here) await settleOlderKeys(database, pending)
       return
+    }
     case `suspend`:
       await database.update(cloudDevices).set({ vmState }).where(own)
       return
@@ -308,10 +366,13 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
       return
     case `backup`: {
       const backup = frame.backup
-      await database
+      const [here] = await database
         .update(cloudDevices)
-        .set({ backupDeferred: false, ...(backup ? { lastBackupAt: new Date(backup.atMs) } : {}) })
+        .set({ backupDeferred: false, backupRetryAt: null, ...(backup ? { lastBackupAt: new Date(backup.atMs) } : {}) })
         .where(own)
+        .returning({ id: cloudDevices.id })
+      // The newest backup has the current key.
+      if (here && backup) await settleOlderKeys(database, pending)
       if (backup) await hostEvent(database, id, `backup`, { hostId: pending.hostId, ...backup })
       return
     }
@@ -427,12 +488,15 @@ export function sqlHubStore(database: Db = db): HubStore {
       const claimed: ClaimedCommand[] = []
       for (const row of rows) {
         const pending = pendingOf(row)
+        let error = `undeliverable`
         const body = await commandBody(database, pending, now).catch((err: unknown) => {
-          console.error(`[cloud] ${pending.type} of ${pending.deviceId} not built`, err)
+          // (the operator heard of it: disk-keys.ts)
+          if (err instanceof NoDiskKey) error = NO_KEY
+          else console.error(`[cloud] ${pending.type} of ${pending.deviceId} not built`, err)
           return null
         })
         if (body) claimed.push({ ...pending, body })
-        else await settleOpen(database, eq(cloudHostCommands.id, row.id), now, `undeliverable`)
+        else await settleOpen(database, eq(cloudHostCommands.id, row.id), now, error)
       }
       return claimed
     },
@@ -596,7 +660,7 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
     connected: h.connectedTo !== null,
   }))
   const events = await database
-    .select({ id: cloudDeviceEvents.id, deviceId: cloudDeviceEvents.cloudDeviceId, name: cloudDeviceEvents.name, createdAt: cloudDeviceEvents.createdAt })
+    .select({ id: cloudDeviceEvents.id, deviceId: cloudDeviceEvents.cloudDeviceId, name: cloudDeviceEvents.name, createdAt: cloudDeviceEvents.createdAt, resetsLost: resetsLost() })
     .from(cloudDeviceEvents)
     .where(
       and(
@@ -633,6 +697,13 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
       { busy: Number(r.busy), lastTurn: r.last_turn ? new Date(r.last_turn) : null },
     ])
   )
+  // A command whose key could not be used was dropped: not again at once. A
+  // backup's holds back only the next backup.
+  const keyless = await database
+    .select({ deviceId: cloudHostCommands.deviceId, type: cloudHostCommands.type })
+    .from(cloudHostCommands)
+    .where(and(eq(cloudHostCommands.error, NO_KEY), gte(cloudHostCommands.handledAt, new Date(now.getTime() - RETRY_AFTER_FAILURE_MS))))
+  const noBackup = new Set(keyless.filter((c) => c.type === `backup`).map((c) => c.deviceId))
   const devices: DeviceView[] = rows.map((d) => ({
     id: d.id,
     userId: d.userId,
@@ -651,6 +722,9 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
     restoreFailures: d.restoreFailures,
     lastBackupAt: d.lastBackupAt,
     backupDeferred: d.backupDeferred,
+    backupRetryAt: noBackup.has(d.id) ? new Date(now.getTime() + RETRY_AFTER_FAILURE_MS) : d.backupRetryAt,
+    diskKey: openDiskKey(d.diskKeyCiphertext, d.id).kind,
+    firstUseAt: d.firstUseAt,
     busySessions: busyBy.get(d.id)?.busy ?? 0,
     lastTurnAt: busyBy.get(d.id)?.lastTurn ?? null,
     createdAt: d.createdAt,
@@ -663,45 +737,87 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
   const inflight = new Set(open.filter((c) => c.type !== `backup`).map((c) => c.deviceId))
   const backingUp = new Set(open.filter((c) => c.type === `backup`).map((c) => c.deviceId))
   const retryAfter = new Map(rows.filter((d) => d.retryAt).map((d) => [d.id, d.retryAt!]))
+  for (const c of keyless) if (c.type !== `backup`) inflight.add(c.deviceId)
   return {
     input: { now, hosts, devices, events: events as PendingEvent[], inflight, backingUp, retryAfter },
     rows: new Map(rows.map((d) => [d.id, d])),
   }
 }
 
-function patchColumns(patch: DevicePatch): Partial<typeof cloudDevices.$inferInsert> {
-  const { diskKey, ...rest } = patch
-  return { ...rest, ...(diskKey === null ? { diskKeyCiphertext: null } : {}) }
-}
+/** Of a `cloud_device_events` row: how many resets went out for it whose
+ *  answers were lost, or (`open`) are still to come. (Named in full: a one-table select would drop the table's name, and
+ *  `id` would be the command's.) */
+const resetsLost = (open = false) =>
+  sql<number>`(
+    SELECT count(*)::int FROM cloud_host_commands c
+    WHERE c.type = 'reset' AND c.device_id = cloud_device_events.cloud_device_id
+      AND c.meta->>'eventId' = cloud_device_events.id::text AND ${open ? sql`c.handled_at IS NULL` : sql`c.error IN ${ANSWER_LOST}`}
+  )`
 
-/** A reset whose answer was lost, but whose new guest has signed in: it ran,
- *  and the new disk may be in use already, so its request is handled. The
- *  proof is the install token: one made for the request (a mint removes the
- *  device's older ones) and redeemed. */
+/** A reset whose answer was lost, but which ran: the new disk may be in use
+ *  already, so its request is handled. Two proofs:
+ *  - its new guest has signed in: the install token made for the request (a
+ *    mint removes the device's older ones) is redeemed;
+ *  - it answered a restart of a FAILED VM, and that VM is up: nothing else
+ *    brings a failed one back. Only when it was the one reset sent for it:
+ *    of several, the one that ran may have an older key.
+ *  The replaced keys are settled, not deleted: only the host's own answer
+ *  says that nothing needs them any more. */
 async function handleRanResets(database: Db, now: Date, which?: ReturnType<typeof and>): Promise<void> {
-  await database
-    .update(cloudDeviceEvents)
-    .set({ handledAt: now })
-    .where(
-      and(
-        eq(cloudDeviceEvents.kind, `action`),
-        inArray(cloudDeviceEvents.name, [`reset`, `restart`]),
-        isNull(cloudDeviceEvents.handledAt),
-        exists(
-          database
-            .select({ id: cliInstallTokens.id })
-            .from(cliInstallTokens)
-            .where(
-              and(
-                eq(cliInstallTokens.cloudDeviceId, cloudDeviceEvents.cloudDeviceId),
-                isNotNull(cliInstallTokens.usedAt),
-                gte(cliInstallTokens.createdAt, cloudDeviceEvents.createdAt)
-              )
-            )
-        ),
-        which
+  const signedIn = exists(
+    database
+      .select({ id: cliInstallTokens.id })
+      .from(cliInstallTokens)
+      .where(
+        and(
+          eq(cliInstallTokens.cloudDeviceId, cloudDeviceEvents.cloudDeviceId),
+          isNotNull(cliInstallTokens.usedAt),
+          gte(cliInstallTokens.createdAt, cloudDeviceEvents.createdAt)
+        )
       )
+  )
+  const cameBack = and(
+    eq(cloudDeviceEvents.name, `restart`),
+    sql`${resetsLost()} = 1`,
+    sql`${resetsLost(true)} = 0`,
+    exists(
+      database
+        .select({ id: cloudDevices.id })
+        .from(cloudDevices)
+        .where(
+          and(
+            eq(cloudDevices.id, cloudDeviceEvents.cloudDeviceId),
+            isNotNull(cloudDevices.hostId),
+            inArray(cloudDevices.vmState, [`running`, `suspended`])
+          )
+        )
     )
+  )
+  const ran = and(
+    eq(cloudDeviceEvents.kind, `action`),
+    inArray(cloudDeviceEvents.name, [`reset`, `restart`]),
+    isNull(cloudDeviceEvents.handledAt),
+    or(signedIn, cameBack),
+    which
+  )
+  const found = await database.selectDistinct({ deviceId: cloudDeviceEvents.cloudDeviceId }).from(cloudDeviceEvents).where(ran)
+  for (const { deviceId } of found) {
+    // All of it or nothing, and not while a key is being replaced.
+    await database.transaction(async (tx) => {
+      await tx.select({ id: cloudDevices.id }).from(cloudDevices).where(eq(cloudDevices.id, deviceId)).for(`update`)
+      const handled = await tx
+        .update(cloudDeviceEvents)
+        .set({ handledAt: now })
+        .where(and(eq(cloudDeviceEvents.cloudDeviceId, deviceId), ran))
+        .returning({ id: cloudDeviceEvents.id })
+      if (handled.length === 0) return
+      await tx
+        .update(cloudDevices)
+        .set({ ...NO_BACKUPS, lastActiveAt: now })
+        .where(eq(cloudDevices.id, deviceId))
+      await settleRetiredKeys(tx, deviceId)
+    })
+  }
 }
 
 /** Whether the request a reset answers is still open. */
@@ -723,7 +839,7 @@ async function writeOutput(database: Db, out: ReconcileOutput, read: Map<string,
       const was = read.get(id)!
       const updated = await tx
         .update(cloudDevices)
-        .set(patchColumns(patch))
+        .set(patch)
         .where(
           and(
             eq(cloudDevices.id, id),
@@ -735,6 +851,7 @@ async function writeOutput(database: Db, out: ReconcileOutput, read: Map<string,
         )
         .returning({ id: cloudDevices.id })
       if (updated.length === 0) raced.add(id)
+      else if (was.hostId && patch.hostId !== undefined && patch.hostId !== was.hostId) await keyOfBackups(tx, id)
     }
     const events = out.events.filter((e) => !raced.has(e.deviceId))
     if (events.length > 0) {
@@ -767,8 +884,8 @@ async function defaultImage(database: Db): Promise<string | null> {
   return row?.version ?? null
 }
 
-/** Check what a planned command needs before it is queued (an image, a
- *  disk key to restore with); its `meta`, or null = not now. */
+/** Check what a planned command needs before it is queued (an image); its
+ *  `meta`, or null = not now. */
 async function prepare(
   database: Db,
   plan: PlannedCommand,
@@ -783,17 +900,21 @@ async function prepare(
     }
     if (!row.imageVersion) await database.update(cloudDevices).set({ imageVersion: image }).where(eq(cloudDevices.id, row.id))
   }
-  if (plan.type === `restoreBackup` && !(await storedDiskKey(database, row.id))) {
-    // No key, no backup to open: the next tick resets it.
-    await database.update(cloudDevices).set({ restorePending: false, lastBackupAt: null, hostId: null }).where(eq(cloudDevices.id, row.id))
-    return null
-  }
   if (plan.type === `reset`) {
     // Answered since the snapshot was read: a finished reset never runs twice.
     return (await resetWanted(database, plan.eventId)) ? { eventId: plan.eventId } : null
   }
   if (plan.type === `newPeriod`) return { periodStart: row.periodStart.toISOString() }
   return {}
+}
+
+/** The key of the disk or the backups a device has. `NoDiskKey` = it can't be
+ *  used: the command is dropped and the operator hears why. */
+async function keyInUse(database: Db, deviceId: string): Promise<string> {
+  const stored = await storedDiskKey(database, deviceId)
+  if (stored.kind === `ok`) return stored.key
+  reportDiskKey(deviceId, stored.kind === `none` ? `missing` : `unreadable`)
+  throw new NoDiskKey()
 }
 
 /** A claimed command's body, its secrets filled in (by the process that
@@ -817,7 +938,7 @@ async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promis
   switch (cmd.type) {
     case `create`: {
       if (!image) return null
-      const diskKeyHex = await diskKey(database, vmId, false)
+      const diskKeyHex = await ensureDiskKey(database, vmId)
       const { token } = await mintCloudInstallToken(database, row.userId, vmId, now)
       return { type: `create`, vmId, tier, imageVersion: image, deviceName: deviceName(tier), installToken: token, diskKey: diskKeyHex }
     }
@@ -829,21 +950,31 @@ async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promis
         await handleRanResets(database, now, eq(cloudDeviceEvents.cloudDeviceId, vmId))
         if (!(await resetWanted(database, eventId))) return null
       }
-      // A new disk under a new key; the guest signs in again.
-      const diskKeyHex = await diskKey(database, vmId, true)
-      const { token } = await mintCloudInstallToken(database, row.userId, vmId, now)
-      return { type: `reset`, vmId, imageVersion: image, installToken: token, diskKey: diskKeyHex }
+      // A new disk under a new key; the guest signs in again. The old key is
+      // kept until the host confirmed.
+      return database.transaction(async (tx) => {
+        // Handled meanwhile (`handleRanResets` holds the same row).
+        await tx.select({ id: cloudDevices.id }).from(cloudDevices).where(eq(cloudDevices.id, vmId)).for(`update`)
+        if (typeof eventId === `string` && !(await resetWanted(tx, eventId))) return null
+        const diskKeyHex = await replaceDiskKey(tx, vmId, cmd.hostId)
+        const { token } = await mintCloudInstallToken(tx, row.userId, vmId, now)
+        return { type: `reset` as const, vmId, imageVersion: image, installToken: token, diskKey: diskKeyHex }
+      })
     }
     case `restoreBackup`: {
-      const diskKeyHex = await storedDiskKey(database, vmId)
-      if (!image || !diskKeyHex) return null
+      if (!image) return null
+      const diskKeyHex = await keyInUse(database, vmId)
       return { type: `restoreBackup`, vmId, tier, imageVersion: image, deviceName: deviceName(tier), diskKey: diskKeyHex }
     }
-    case `resume`:
+    case `resume`: {
       if (!image) return null
-      return { type: `resume`, vmId, imageVersion: image, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
-    case `backup`:
-      return { type: `backup`, vmId, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
+      const diskKeyHex = await keyInUse(database, vmId)
+      return { type: `resume`, vmId, imageVersion: image, diskKey: diskKeyHex }
+    }
+    case `backup`: {
+      const diskKeyHex = await keyInUse(database, vmId)
+      return { type: `backup`, vmId, diskKey: diskKeyHex }
+    }
     case `newPeriod`:
       return { type: `newPeriod`, vmId }
     default:
@@ -885,6 +1016,17 @@ export async function reconcileCloud(
   const out = reconcile(input)
   const raced = await writeOutput(database, out, new Map(input.devices.map((d) => [d.id, d])))
   for (const failed of out.restoresFailed) if (!raced.has(failed.deviceId)) alertRestoreFailed(failed)
+  for (const { deviceId, why } of out.keyless) reportDiskKey(deviceId, why)
+  diskKeysOk(input.devices.filter((d) => d.diskKey === `ok`).map((d) => d.id))
+  for (const deviceId of out.startedEmpty) {
+    if (raced.has(deviceId)) continue
+    console.error(`[cloud] device ${deviceId}: its host was lost before its first backup; it starts on an empty disk, the old one stays on that host`)
+    captureMessage(`cloud device started empty after its host was lost`, {
+      level: `error`,
+      fingerprint: [`cloud-started-empty`, deviceId],
+      extra: { deviceId },
+    })
+  }
   const requests: CommandRequest[] = []
   for (const plan of out.commands) {
     if (raced.has(plan.deviceId)) continue

@@ -1,6 +1,6 @@
 {
-  "id": "31d12ab2-5fcc-47a2-9e57-c2c06637950d",
-  "prevId": "72113163-7611-4db0-96c4-40567b44e3f7",
+  "id": "32a8f69e-562c-4714-ab24-86961d41947e",
+  "prevId": "31d12ab2-5fcc-47a2-9e57-c2c06637950d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4741,6 +4741,18 @@
           "notNull": true,
           "default": false
         },
+        "first_use_at": {
+          "name": "first_use_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "backup_retry_at": {
+          "name": "backup_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "retry_at": {
           "name": "retry_at",
           "type": "timestamp with time zone",
@@ -5444,6 +5456,100 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.cloud_retired_disk_keys": {
+      "name": "cloud_retired_disk_keys",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "host_id": {
+          "name": "host_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ciphertext": {
+          "name": "ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {
+        "idx_cloud_retired_disk_keys_device": {
+          "name": "idx_cloud_retired_disk_keys_device",
+          "columns": [
+            {
+              "expression": "device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cloud_retired_disk_keys_device_id_cloud_devices_id_fk": {
+          "name": "cloud_retired_disk_keys_device_id_cloud_devices_id_fk",
+          "tableFrom": "cloud_retired_disk_keys",
+          "tableTo": "cloud_devices",
+          "columnsFrom": [
+            "device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cloud_retired_disk_keys_host_id_cloud_hosts_id_fk": {
+          "name": "cloud_retired_disk_keys_host_id_cloud_hosts_id_fk",
+          "tableFrom": "cloud_retired_disk_keys",
+          "tableTo": "cloud_hosts",
+          "columnsFrom": [
+            "host_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

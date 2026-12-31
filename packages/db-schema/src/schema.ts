@@ -2305,7 +2305,7 @@ export const cloudDevices = pgTable(
     // SERVER-ONLY (#EXP-2366, the scheduler's bookkeeping, lib/cloud/):
     // the per-device LUKS key, sealed by the vault (`cloudDiskKeySlot`),
     // handed to the host on create/resume/reset/backup/restore; a reset
-    // mints a new one, a delete clears it.
+    // makes a new one (the old: `cloud_retired_disk_keys`), a delete clears it.
     diskKeyCiphertext: text(`disk_key_ciphertext`),
     // The host's period counters at its last report (running seconds,
     // egress bytes): a report adds what grew since (a VM placed anew
@@ -2316,12 +2316,17 @@ export const cloudDevices = pgTable(
     // host gets `newPeriod` (counters to 0, full speed again).
     hostPeriodStart: timestamp(`host_period_start`, { withTimezone: true }),
     // The host was lost: the next wake restores the newest backup on
-    // another host (`restoreBackup`; none = a reset).
+    // another host (`restoreBackup`; none = an empty disk, the same key).
     restorePending: boolean(`restore_pending`).notNull().default(false),
-    // The newest finished backup (nightly, keep 7) and a `deferred:` one
+    // The newest finished backup (the first soon after the first use, then
+    // nightly, keep 7) and a `deferred:` one
     // that runs after the next suspend.
     lastBackupAt: timestamp(`last_backup_at`, { withTimezone: true }),
     backupDeferred: boolean(`backup_deferred`).notNull().default(false),
+    // When the current disk was first used (a session send), and, after a
+    // failed backup, when the next one may go out.
+    firstUseAt: timestamp(`first_use_at`, { withTimezone: true }),
+    backupRetryAt: timestamp(`backup_retry_at`, { withTimezone: true }),
     // A failed command: nothing new is sent before `retry_at`; a failed
     // restore backs off (cloud-device.json `restoreRetry`), counted in
     // `restore_failures` until a restore boots or a person acts.
@@ -2339,6 +2344,27 @@ export const cloudDevices = pgTable(
     index(`idx_cloud_devices_host`).on(table.hostId),
     index(`idx_cloud_devices_shared_teams`).using(`gin`, table.sharedTeamIds),
   ]
+)
+
+// SERVER-ONLY: the disk keys a reset replaced (lib/cloud/disk-keys.ts), as
+// they were stored: sealed by the vault for the device's `cloudDiskKeySlot`.
+// Each stays until a host confirmed that the disk and the backups it opens
+// are gone. `host_id` = the host that was sent the reset; `settled_at` null =
+// it has not confirmed yet: when it is lost now, the oldest such key is the
+// one the backups have.
+export const cloudRetiredDiskKeys = pgTable(
+  `cloud_retired_disk_keys`,
+  {
+    id: uuidPk(),
+    deviceId: uuid(`device_id`)
+      .notNull()
+      .references(() => cloudDevices.id, { onDelete: `cascade` }),
+    hostId: uuid(`host_id`).references(() => cloudHosts.id, { onDelete: `set null` }),
+    ciphertext: text().notNull(),
+    settledAt: timestamp(`settled_at`, { withTimezone: true }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [index(`idx_cloud_retired_disk_keys_device`).on(table.deviceId)]
 )
 
 // SERVER-ONLY: a cloud device's log. `kind`: `action` (a person's create,

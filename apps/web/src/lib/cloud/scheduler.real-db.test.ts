@@ -262,10 +262,10 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
 
     // ── the nightly backup ────────────────────────────────────────────
     const night = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1, 3, 0, 0))
-    await db.update(cloudDevices).set({ lastActiveAt: night }).where(eq(cloudDevices.id, device.id))
+    await db.update(cloudDevices).set({ lastActiveAt: night, firstUseAt: null, lastBackupAt: new Date(night.getTime() - 24 * 60 * MIN) }).where(eq(cloudDevices.id, device.id))
     await tick(night)
     expect(await one.next(`backup`)).toMatchObject({ vmId: device.id, diskKey: createCmd.diskKey })
-    await until(async () => (await deviceRow(device.id)).lastBackupAt !== null)
+    await until(async () => (await deviceRow(device.id)).lastBackupAt!.getTime() === night.getTime())
     // #EXP-2618: the backup time and its event row land together.
     expect((await eventsOf(device.id)).filter((e) => e.name === `backup`).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
 

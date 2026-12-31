@@ -24,10 +24,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.api.TeamRepo
 import com.exponential.app.domain.TeamSetup
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -46,13 +48,16 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h915dp-420dpi")
 class TeamSetupBoardStepTest {
+    @get:Rule
+    val activities = RigActivities()
+
     private var choice: TeamSetupViewModel.RepoChoice by mutableStateOf(TeamSetupViewModel.RepoChoice.Hosted)
     private var primaryPresses = 0
 
     private val activity: ComponentActivity by lazy {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        controller.setup().get().also { activity ->
+        activities.setup(controller).also { activity ->
             val board = CreateBoardFormState().apply {
                 name = "Mobile App"
                 prefix = "MOB"

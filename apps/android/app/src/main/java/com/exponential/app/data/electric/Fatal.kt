@@ -1,5 +1,8 @@
 package com.exponential.app.data.electric
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 /**
  * #ERR-54 follow-up: the sync path never treats a VM error as a retryable
  * failure. ANDROID-43 was `ShapeClient.runLoop` catching an
@@ -39,3 +42,14 @@ internal inline fun <T> runNonFatal(block: () -> T): Result<T> =
         error.rethrowIfFatal()
         Result.failure(error)
     }
+
+/**
+ * [block]'s value, null when it fails. A CANCELLED caller stops here instead
+ * (#ERR-63): read as "not found", the cancellation let the deep-link drain of a
+ * destroyed activity go on and navigate its dead controller, which crashed.
+ */
+internal suspend inline fun <T> orNull(block: () -> T): T? {
+    val result = runCatching(block)
+    currentCoroutineContext().ensureActive()
+    return result.getOrNull()
+}

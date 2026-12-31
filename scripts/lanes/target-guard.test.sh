@@ -74,6 +74,22 @@ rm -f "$target.lane-worktree"
 (cd "$b" && CARGO_TARGET_DIR="$target" timeout 60 "$here/lane.sh" heavy tgtest -- \
   sh -c "CARGO_TARGET_DIR='$target' '$here/lane.sh' android tgtest2 -- true" 2>/dev/null) \
   && ok "a nested lane job on the same target runs" || no "a nested lane job on the same target runs"
+# #EXP-2995: what the disk keeper left to the lanes is trimmed before the next
+# job's command, once, holding the target's lock, never by a job inside another.
+printf '#!/bin/sh\n(exec 9<"$2.lane-guard.lock"; flock -n 9) && held=no || held=yes\necho "trim $1 $2 held=$held" >> "%s/trims"\n' "$root" > "$root/keeper"
+: > "$target.trim-wanted"
+(cd "$b" && CARGO_TARGET_DIR="$target" LANE_DISK_KEEPER="$root/keeper" "$here/lane.sh" heavy tgtest -- \
+  sh -c "echo job >> '$root/trims'; : > '$target.trim-wanted'; CARGO_TARGET_DIR='$target' '$here/lane.sh' android tgtest2 -- true" 2>/dev/null)
+[ "$(cat "$root/trims")" = "trim --trim-target $target held=yes
+job" ] && ok "a lane job trims before its command, not inside it" || no "a lane job trims before its command, not inside it ($(cat "$root/trims"))"
+rm -f "$target.trim-wanted"
+# A target reached through a link is the same target: one lock, one marker.
+ln -s "$target" "$root/link-target"
+: > "$target.trim-wanted"; : > "$root/trims"
+(cd "$b" && CARGO_TARGET_DIR="$root/link-target" LANE_DISK_KEEPER="$root/keeper" timeout 60 "$here/lane.sh" heavy tgtest -- \
+  sh -c "(exec 9<'$target.lane-guard.lock'; flock -n 9) && echo free >> '$root/trims'; CARGO_TARGET_DIR='$target' '$here/lane.sh' android tgtest2 -- echo nested >> '$root/trims'" 2>/dev/null)
+[ "$(cat "$root/trims")" = "trim --trim-target $target held=yes
+nested" ] && [ ! -e "$root/link-target.lane-guard.lock" ] && [ ! -e "$root/link-target.lane-worktree" ] && ok "a job through a link holds the real target's lock" || no "a job through a link holds the real target's lock ($(cat "$root/trims"))"
 rm -f "$target.lane-worktree"
 [ ! -e "$target.lane-worktree" ] && ok "light, LANE_TARGET_GUARD=0 and --own-target leave it alone" || no "light, LANE_TARGET_GUARD=0 and --own-target leave it alone"
 
