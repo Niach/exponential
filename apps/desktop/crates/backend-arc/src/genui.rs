@@ -49,13 +49,16 @@ pub fn tool_spec() -> Value {
 
 // --- the setting before #AOS-4 ---------------------------------------------
 
-/// `genui.json`, clamped (absent file = `local`).
+/// `genui.json`, clamped. A file never written = what this ARC draws with:
+/// `local` where our adapter is, the default account model where it isn't.
 fn old_settings(data_dir: &Path) -> GenuiSettings {
-    let stored = std::fs::read_to_string(data_dir.join(OLD_FILE))
+    let file = data_dir.join(OLD_FILE);
+    let bare = !file.exists() && genui_local::weights::list(data_dir).is_empty();
+    let stored = std::fs::read_to_string(&file)
         .ok()
         .and_then(|text| serde_json::from_str::<GenuiSettings>(&text).ok())
         .unwrap_or_else(|| GenuiSettings {
-            genui_model: Some("local".into()),
+            genui_model: Some(if bare { model::fallback_default() } else { "local" }.into()),
             genui_fallback: None,
         });
     // A retired pick (`sonnet`) reads as its successor before the clamp.
@@ -65,9 +68,8 @@ fn old_settings(data_dir: &Path) -> GenuiSettings {
     })
 }
 
-/// Hand what this ARC drew with to the computer's setting, once. A file never
-/// written means `local`, then the default fallback: that is what it drew
-/// with. The desktop app's own choice goes first.
+/// Hand what this ARC drew with to the computer's setting, once. The desktop
+/// app's own choice goes first.
 fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
     model_jobs::convert_settings(data_dir)?;
     let settings = old_settings(data_dir);
@@ -478,25 +480,38 @@ mod tests {
     }
 
     /// An ARC whose genui.json was never written goes on drawing: the 4B
-    /// with our adapter, then Haiku. Switched off by hand stays off.
+    /// then Haiku where our adapter is, Haiku alone where it isn't. Switched
+    /// off by hand stays off.
     #[test]
     fn the_first_start_converts_what_the_arc_drew_with() {
-        for (tag, file, want) in [
+        for (tag, file, adapter, want) in [
             (
                 "never",
                 None,
+                false,
+                json!({ "interface": { "kind": "account", "agent": "claude", "model": "haiku" } }),
+            ),
+            (
+                "never-adapter",
+                None,
+                true,
                 json!({
                     "interface": { "kind": "local", "id": "qwen3.5-4b" },
                     "fallback": { "kind": "account", "agent": "claude", "model": "haiku" },
                 }),
             ),
-            ("off", Some(r#"{"genuiModel":"off","genuiFallback":null}"#), json!({ "interface": { "kind": "off" } })),
+            ("off", Some(r#"{"genuiModel":"off","genuiFallback":null}"#), true, json!({ "interface": { "kind": "off" } })),
         ] {
             let dir = std::env::temp_dir().join(format!("arc-genui-convert-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             if let Some(file) = file {
                 std::fs::write(dir.join(OLD_FILE), file).unwrap();
+            }
+            if adapter {
+                let model = genui_local::store::model_dir(&dir, "qwen3.5-4b").unwrap();
+                std::fs::create_dir_all(&model).unwrap();
+                std::fs::write(model.join(genui_local::weights::ADAPTER_FILE), "GGUF").unwrap();
             }
             convert(&dir, &dir.join("agent.json")).unwrap();
             assert_eq!(serde_json::to_value(coding::model_jobs::load(&dir)).unwrap(), want, "{tag}");

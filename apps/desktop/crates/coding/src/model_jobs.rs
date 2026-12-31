@@ -137,11 +137,17 @@ pub fn set(dir: &Path, job: ModelJob, pick: ModelPick) -> std::io::Result<()> {
 /// `profile` = the Claude login they ran on, `None` = the one last used here.
 /// Only in the computer's main folder: a second account's own began as a
 /// copy of the main one's settings, which are no choice of that account.
+/// Where the interface has a pick already, the old model isn't taken over,
+/// and its default fallback isn't either.
 pub fn convert(dir: &Path, source: Source, old: &Legacy, profile: Option<&str>) -> std::io::Result<()> {
     if runner_core::backends::machine_dir(dir) != dir || read(dir).converted.iter().any(|done| done == source.id()) {
         return Ok(());
     }
-    let picks = from_legacy(old, claude_email(dir, profile).as_deref());
+    let mut old = old.clone();
+    if load(dir).interface.is_some() {
+        old.genui_model = None;
+    }
+    let picks = from_legacy(&old, claude_email(dir, profile).as_deref());
     change(dir, |copy| {
         if copy.converted.iter().any(|done| done == source.id()) {
             return;
@@ -305,6 +311,17 @@ mod tests {
         std::fs::write(dir.join("settings.json"), r#"{"computerUseModel":"fable"}"#).unwrap();
         convert_settings(&dir).unwrap();
         assert_eq!(load(&dir), want);
+    }
+
+    /// The app's chosen model has no fallback of its own; the ARC's default
+    /// one is no pick either.
+    #[test]
+    fn an_app_s_interface_model_takes_no_default_fallback_from_the_arc() {
+        let dir = dir("no-fallback");
+        std::fs::write(dir.join("settings.json"), r#"{"genuiModel":"opus"}"#).unwrap();
+        convert_settings(&dir).unwrap();
+        convert(&dir, Source::Genui, &arc_never_written(), None).unwrap();
+        assert_eq!(load(&dir), jobs(json!({ "interface": claude("opus") })));
     }
 
     #[test]

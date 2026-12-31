@@ -257,13 +257,15 @@ export interface LegacyModelSettings {
 }
 
 /** What a computer chose before #AOS-4, or {} when it never chose: the old
- *  files write their defaults out too, so a default is no choice.
+ *  files write their defaults out too, so a default is no choice; the default
+ *  fallback goes along only with a local interface model.
  *  `email` = the login those models ran on. */
 export function modelJobsFromLegacy(old: LegacyModelSettings, email: string | null): ModelJobs {
   const { model: haiku, smallLocal } = fixture.legacy
+  const isLocal = (value: string) => value === `local` || value.startsWith(`local:`)
   const pick = (value: string): ModelPick => {
     if (value === `off`) return { kind: `off` }
-    if (value === `local` || value.startsWith(`local:`)) {
+    if (isLocal(value)) {
       const small = smallLocal.some((suffix) => value.endsWith(suffix))
       return { kind: `local`, id: small ? LOCAL_LOW_RAM.model : LOCAL_LOW_RAM.insteadOf }
     }
@@ -273,6 +275,6 @@ export function modelJobsFromLegacy(old: LegacyModelSettings, email: string | nu
   return clampModelJobs({
     ...(old.genuiModel ? { interface: pick(old.genuiModel) } : {}),
     ...(old.computerUseModel && old.computerUseModel !== haiku ? { computerUse: pick(old.computerUseModel) } : {}),
-    ...((old.genuiModel && old.genuiModel !== `off`) || fallback !== haiku ? { fallback: pick(fallback) } : {}),
+    ...(isLocal(old.genuiModel ?? ``) || fallback !== haiku ? { fallback: pick(fallback) } : {}),
   })
 }
