@@ -382,17 +382,25 @@ pub fn row_node(row: &ModelJobRow) -> Value {
             node
         })
         .collect();
-    let mut props = serde_json::json!({ "title": row.title, "icon": row.icon });
+    // The control's own row: air around the picker, the whole sentence, and
+    // the picker under the text on a phone.
+    let mut props = serde_json::json!({ "label": row.title });
     if let Some(subtitle) = &row.subtitle {
-        props["subtitle"] = subtitle.as_str().into();
+        props["description"] = subtitle.as_str().into();
     }
     serde_json::json!({
-        "id": format!("model_job_{id}"), "component": "Row", "props": props,
-        "slots": { "trailing": {
-            "id": format!("model_job_{id}_pick"), "component": "Select", "style": { "width": 280 },
-            "props": { "name": format!("model_job_{id}"), "value": { "@path": format!("/jobs/{id}") }, "options": options },
-            "on": { "change": { "event": { "name": EVENT_PICK, "context": { "job": id } } } },
-        } },
+        "id": format!("model_job_{id}"), "component": "Stack", "props": { "direction": "horizontal", "align": "center", "gap": "sm" },
+        "style": { "paddingLeft": "$spacing.md" },
+        "children": [
+            { "id": format!("model_job_{id}_icon"), "component": "Icon", "props": { "name": row.icon, "size": "sm" } },
+            { "id": format!("model_job_{id}_row"), "component": "SettingsRow", "props": props,
+                "style": { "flexGrow": 1, "flexShrink": 1, "minWidth": 0, "paddingLeft": 0, "paddingRight": "$spacing.md", "paddingTop": "$spacing.sm", "paddingBottom": "$spacing.sm" },
+                "children": [{
+                    "id": format!("model_job_{id}_pick"), "component": "Select", "style": { "width": 280 },
+                    "props": { "name": format!("model_job_{id}"), "value": { "@path": format!("/jobs/{id}") }, "options": options },
+                    "on": { "change": { "event": { "name": EVENT_PICK, "context": { "job": id } } } },
+                }] },
+        ],
     })
 }
 
