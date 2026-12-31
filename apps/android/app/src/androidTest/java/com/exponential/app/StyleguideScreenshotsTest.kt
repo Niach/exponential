@@ -1857,7 +1857,8 @@ class StyleguideScreenshotsTest {
             if (ScreenshotFlow.anyRequested("sg_settings-model-jobs")) {
                 openSettingsRoot()
                 tapClearOfBar(hasTestTag("settings-model-jobs"))
-                flow.waitFor(hasText("Emergency fallback", substring = true), SYNC_TIMEOUT)
+                // The genUI surface paints its text (no semantics): its tag is the gate.
+                flow.waitFor(hasTestTag("settings-model-jobs-page"), SYNC_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_settings-model-jobs")
                 Espresso.pressBack()

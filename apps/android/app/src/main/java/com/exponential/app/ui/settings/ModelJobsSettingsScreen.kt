@@ -200,7 +200,7 @@ fun ModelJobsSettingsContent(rows: List<ModelJobs.Row>?, onPick: (job: String, k
                 surfaceId = "settings-model-jobs",
                 tree = ModelJobs.tree(shown),
                 data = ModelJobs.data(shown),
-                modifier = Modifier.fillMaxWidth().testTag("settings-model-jobs"),
+                modifier = Modifier.fillMaxWidth().testTag("settings-model-jobs-page"),
             ) { name, context, payload ->
                 if (name != ModelJobs.PICK) return@CiSurface
                 // The popup's open / close fires `change {open}` with no value.
