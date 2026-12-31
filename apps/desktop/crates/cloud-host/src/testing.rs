@@ -25,6 +25,8 @@ pub struct FakePlatform {
     next_pid: Mutex<u32>,
     /// How often the box was rebooted.
     boots: Mutex<u32>,
+    /// The VMM is gone (killed, or ended by itself) until the next spawn.
+    vmm_gone: AtomicBool,
     /// Commands and API calls starting with this block until it is released.
     hold: Mutex<Option<String>>,
     released: Condvar,
@@ -59,6 +61,10 @@ impl FakePlatform {
     /// Every pid is another process from now on.
     pub fn reboot(&self) {
         *self.boots.lock().unwrap() += 1;
+    }
+    /// The VMM ends by itself: a crash, or a reboot inside the guest.
+    pub fn end_vmm(&self) {
+        self.vmm_gone.store(true, Ordering::SeqCst);
     }
     pub fn hold_exec(&self, prefix: &str) {
         self.held.store(false, Ordering::SeqCst);
@@ -124,12 +130,16 @@ impl Platform for FakePlatform {
 
     fn spawn(&self, spawn: &Spawn) -> Result<u32> {
         self.push(format!("spawn {} {}", spawn.program, spawn.args.join(" ")));
+        self.vmm_gone.store(false, Ordering::SeqCst);
         let mut pid = self.next_pid.lock().unwrap();
         *pid += 1;
         Ok(1000 + *pid)
     }
 
     fn wait_api(&self, _sock: &Path, _timeout: Duration) -> Result<()> {
+        if self.fail_api.lock().unwrap().as_deref() == Some("/") {
+            bail!("firecracker API not up");
+        }
         Ok(())
     }
 
@@ -153,11 +163,13 @@ impl Platform for FakePlatform {
 
     fn kill(&self, pid: u32) -> Result<()> {
         self.push(format!("kill {pid}"));
+        self.end_vmm();
         Ok(())
     }
 
-    fn process_mark(&self, pid: u32) -> Option<String> {
-        Some(format!("boot{}/{pid}", self.boots.lock().unwrap()))
+    fn process_mark(&self, pid: u32) -> Result<Option<String>> {
+        let gone = self.vmm_gone.load(Ordering::SeqCst);
+        Ok((!gone).then(|| format!("boot{}/{pid}", self.boots.lock().unwrap())))
     }
 
     fn vsock_exchange(&self, _uds: &Path, port: u32, msg: &VsockMessage, _timeout: Duration) -> Result<VsockMessage> {

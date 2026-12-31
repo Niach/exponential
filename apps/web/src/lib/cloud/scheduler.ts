@@ -268,9 +268,9 @@ async function backupAlerted(database: Db, deviceId: string, now: Date): Promise
 async function applyResult(database: Db, pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void> {
   const id = pending.deviceId
   const own = and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId))
-  // The host answered a reset, done or failed: its request is handled. (Lost
+  // The host answered a request, done or failed: it is handled. (Lost
   // without an answer it stays open, and the next pass sends it again.)
-  if (pending.type === `reset` && typeof pending.meta?.eventId === `string`) {
+  if ((pending.type === `reset` || pending.type === `resume`) && typeof pending.meta?.eventId === `string`) {
     await database.update(cloudDeviceEvents).set({ handledAt: now }).where(eq(cloudDeviceEvents.id, pending.meta.eventId))
   }
   if (!frame.ok) {
@@ -303,11 +303,19 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
       .update(cloudDevices)
       .set({ retryAt: new Date(now.getTime() + RETRY_AFTER_FAILURE_MS) })
       .where(eq(cloudDevices.id, id))
-    if (pending.type === `create` && /exists/.test(error)) return
+    if (pending.type === `create` && /exists/.test(error)) {
+      // The host has kept a VM of the device, with a disk of its own: not one
+      // that is being set up (a restart would replace it).
+      await database.update(cloudDevices).set({ step: null }).where(own)
+      return
+    }
+    // The restart of a failed VM did not bring it back: failed, as before.
+    if (pending.type === `resume` && pending.meta?.eventId) await systemEvent(database, id, `crashed`, { hostId: pending.hostId, error })
     if (pending.type === `create` || pending.type === `reset`) {
       // A person's reset that failed halfway: they gave the backups up, and
-      // some may be gone. (A failed VM's restart also resets: it asked for
-      // the device back, so its backup stays the one to restore.)
+      // some may be gone. (The restart of a device that never signed in
+      // also resets: it asked for the device back, so a backup from
+      // before stays the one to restore.)
       if (pending.type === `reset` && (await requestName(database, pending)) === `reset`) {
         await database.update(cloudDevices).set(NO_BACKUPS).where(own)
       }
@@ -512,15 +520,17 @@ export function sqlHubStore(database: Db = db): HubStore {
         if (!UUID.test(r.vmId)) continue
         const seconds = Math.floor(r.runningSeconds)
         const egress = Math.floor(r.egressBytes)
-        // What grew since the last report; a counter below the last one
-        // restarted (a new period, a VM placed anew) and counts from 0.
+        // What grew since the highest report. The server itself zeroes the
+        // last values when the host's counters start over (a new period, a VM
+        // placed anew); a lower one otherwise is a host that lost its newest
+        // record: counted already.
         await database
           .update(cloudDevices)
           .set({
-            activeSeconds: sql`${cloudDevices.activeSeconds} + (CASE WHEN ${seconds}::bigint >= ${cloudDevices.meterSeconds} THEN ${seconds}::bigint - ${cloudDevices.meterSeconds} ELSE ${seconds}::bigint END)::int`,
-            egressBytes: sql`${cloudDevices.egressBytes} + (CASE WHEN ${egress}::bigint >= ${cloudDevices.meterEgressBytes} THEN ${egress}::bigint - ${cloudDevices.meterEgressBytes} ELSE ${egress}::bigint END)`,
-            meterSeconds: seconds,
-            meterEgressBytes: egress,
+            activeSeconds: sql`${cloudDevices.activeSeconds} + greatest(${seconds}::bigint - ${cloudDevices.meterSeconds}, 0)::int`,
+            egressBytes: sql`${cloudDevices.egressBytes} + greatest(${egress}::bigint - ${cloudDevices.meterEgressBytes}, 0)`,
+            meterSeconds: sql`greatest(${seconds}::bigint, ${cloudDevices.meterSeconds})`,
+            meterEgressBytes: sql`greatest(${egress}::bigint, ${cloudDevices.meterEgressBytes})`,
             vmState: r.state,
             flags: r.throttled
               ? sql`${cloudDevices.flags} || '{"egressThrottled": true}'::jsonb`
@@ -660,7 +670,7 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
     connected: h.connectedTo !== null,
   }))
   const events = await database
-    .select({ id: cloudDeviceEvents.id, deviceId: cloudDeviceEvents.cloudDeviceId, name: cloudDeviceEvents.name, createdAt: cloudDeviceEvents.createdAt, resetsLost: resetsLost() })
+    .select({ id: cloudDeviceEvents.id, deviceId: cloudDeviceEvents.cloudDeviceId, name: cloudDeviceEvents.name, createdAt: cloudDeviceEvents.createdAt, resetLost: resetLost(), resumeLost: resumeLost() })
     .from(cloudDeviceEvents)
     .where(
       and(
@@ -691,6 +701,13 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
     JOIN sessions s ON s.device_id = d.device_id AND s.status <> 'ended'
     WHERE cd.state <> 'deleted'
     GROUP BY cd.id`)
+  // Whose guest redeemed its install token (a new disk gets a new one, which
+  // removes the older).
+  const redeemed = await database
+    .selectDistinct({ deviceId: cliInstallTokens.cloudDeviceId })
+    .from(cliInstallTokens)
+    .where(and(isNotNull(cliInstallTokens.cloudDeviceId), isNotNull(cliInstallTokens.usedAt)))
+  const signedIn = new Set(redeemed.map((r) => r.deviceId))
   const busyBy = new Map(
     (busy.rows as Array<{ id: string; busy: number; last_turn: string | Date | null }>).map((r) => [
       r.id,
@@ -711,6 +728,7 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
     state: d.state as CloudState,
     queued: d.queued,
     step: d.step,
+    signedIn: signedIn.has(d.id),
     imageVersion: d.imageVersion,
     hostId: d.hostId,
     vmState: asVm(d.vmState),
@@ -744,23 +762,34 @@ async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
   }
 }
 
-/** Of a `cloud_device_events` row: how many resets went out for it whose
- *  answers were lost, or (`open`) are still to come. (Named in full: a one-table select would drop the table's name, and
- *  `id` would be the command's.) */
-const resetsLost = (open = false) =>
-  sql<number>`(
-    SELECT count(*)::int FROM cloud_host_commands c
-    WHERE c.type = 'reset' AND c.device_id = cloud_device_events.cloud_device_id
-      AND c.meta->>'eventId' = cloud_device_events.id::text AND ${open ? sql`c.handled_at IS NULL` : sql`c.error IN ${ANSWER_LOST}`}
+/** The commands that went out for a `cloud_device_events` row. (Named in full:
+ *  a one-table select would drop the table's name, and `id` would be the
+ *  command's.) */
+const sentFor = (type: `reset` | `resume`) =>
+  sql`FROM cloud_host_commands c
+    WHERE c.type = ${type} AND c.device_id = cloud_device_events.cloud_device_id
+      AND c.meta->>'eventId' = cloud_device_events.id::text`
+
+/** `PendingEvent.resetLost`; `unsure` also while one is still to be answered. */
+const resetLost = () =>
+  sql<`failed` | `unsure` | null>`(
+    SELECT CASE
+      WHEN count(*) FILTER (WHERE c.error IN ${ANSWER_LOST}) = 0 THEN NULL
+      WHEN count(*) FILTER (WHERE c.error IN ${ANSWER_LOST} OR c.handled_at IS NULL) = 1 AND bool_and(c.meta->>'vmState' = 'failed') THEN 'failed'
+      ELSE 'unsure'
+    END ${sentFor(`reset`)}
   )`
+
+const resumeLost = () => sql<boolean>`EXISTS (SELECT 1 ${sentFor(`resume`)} AND c.error IN ${ANSWER_LOST})`
 
 /** A reset whose answer was lost, but which ran: the new disk may be in use
  *  already, so its request is handled. Two proofs:
  *  - its new guest has signed in: the install token made for the request (a
  *    mint removes the device's older ones) is redeemed;
- *  - it answered a restart of a FAILED VM, and that VM is up: nothing else
- *    brings a failed one back. Only when it was the one reset sent for it:
- *    of several, the one that ran may have an older key.
+ *  - it answered a restart of a FAILED VM whose guest never signed in, and
+ *    that VM is up: nothing else brings such a one back. Only
+ *    when it was the one reset sent for it: of several, the one that ran
+ *    may have an older key.
  *  The replaced keys are settled, not deleted: only the host's own answer
  *  says that nothing needs them any more. */
 async function handleRanResets(database: Db, now: Date, which?: ReturnType<typeof and>): Promise<void> {
@@ -778,8 +807,7 @@ async function handleRanResets(database: Db, now: Date, which?: ReturnType<typeo
   )
   const cameBack = and(
     eq(cloudDeviceEvents.name, `restart`),
-    sql`${resetsLost()} = 1`,
-    sql`${resetsLost(true)} = 0`,
+    sql`${resetLost()} = 'failed'`,
     exists(
       database
         .select({ id: cloudDevices.id })
@@ -900,9 +928,9 @@ async function prepare(
     }
     if (!row.imageVersion) await database.update(cloudDevices).set({ imageVersion: image }).where(eq(cloudDevices.id, row.id))
   }
-  if (plan.type === `reset`) {
+  if (plan.type === `reset` || (plan.type === `resume` && plan.eventId)) {
     // Answered since the snapshot was read: a finished reset never runs twice.
-    return (await resetWanted(database, plan.eventId)) ? { eventId: plan.eventId } : null
+    return (await resetWanted(database, plan.eventId!)) ? { eventId: plan.eventId, vmState: row.vmState } : null
   }
   if (plan.type === `newPeriod`) return { periodStart: row.periodStart.toISOString() }
   return {}
@@ -956,6 +984,19 @@ async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promis
         // Handled meanwhile (`handleRanResets` holds the same row).
         await tx.select({ id: cloudDevices.id }).from(cloudDevices).where(eq(cloudDevices.id, vmId)).for(`update`)
         if (typeof eventId === `string` && !(await resetWanted(tx, eventId))) return null
+        // A restart resets only a disk whose guest never signed in: it may
+        // have since the pass. (From here on it can't: its token goes.)
+        if (typeof eventId === `string` && (await requestName(tx, cmd)) === `restart`) {
+          const [signedIn] = await tx
+            .select({ id: cliInstallTokens.id })
+            .from(cliInstallTokens)
+            .where(and(eq(cliInstallTokens.cloudDeviceId, vmId), isNotNull(cliInstallTokens.usedAt)))
+            .limit(1)
+          if (signedIn) {
+            await tx.update(cloudDeviceEvents).set({ handledAt: now }).where(eq(cloudDeviceEvents.id, eventId))
+            return null
+          }
+        }
         const diskKeyHex = await replaceDiskKey(tx, vmId, cmd.hostId)
         const { token } = await mintCloudInstallToken(tx, row.userId, vmId, now)
         return { type: `reset` as const, vmId, imageVersion: image, installToken: token, diskKey: diskKeyHex }

@@ -83,8 +83,9 @@ pub trait Platform: Send + Sync {
     /// SIGKILL one of OUR VMM pids (recorded at spawn; never by name).
     fn kill(&self, pid: u32) -> Result<()>;
     /// Which process has this pid now: the box's boot and the process's start
-    /// in it. A pid alone is reused; None = no such process.
-    fn process_mark(&self, pid: u32) -> Option<String>;
+    /// in it. A pid alone is reused; None = no such process, an error = it
+    /// could not be read.
+    fn process_mark(&self, pid: u32) -> Result<Option<String>>;
     /// Host-initiated vsock exchange: connect, send, read one reply line.
     fn vsock_exchange(&self, uds: &Path, port: u32, msg: &VsockMessage, timeout: Duration) -> Result<VsockMessage>;
     fn read_to_string(&self, path: &Path) -> Result<String>;
@@ -102,8 +103,13 @@ pub struct SystemPlatform;
 
 /// `starttime` of `/proc/<pid>/stat` (field 22; the name in field 2 may hold
 /// spaces and brackets, so count after its last one).
+/// None for one that has ended and only waits to be reaped.
 fn start_ticks(stat: &str) -> Option<u64> {
-    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+    let fields = stat.rsplit_once(')')?.1;
+    if fields.trim_start().starts_with(['Z', 'X']) {
+        return None;
+    }
+    fields.split_whitespace().nth(19)?.parse().ok()
 }
 
 impl Platform for SystemPlatform {
@@ -174,10 +180,14 @@ impl Platform for SystemPlatform {
         Ok(())
     }
 
-    fn process_mark(&self, pid: u32) -> Option<String> {
-        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        Some(format!("{}/{}", boot.trim(), start_ticks(&stat)?))
+    fn process_mark(&self, pid: u32) -> Result<Option<String>> {
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => Ok(start_ticks(&stat).map(|ticks| format!("{}/{ticks}", boot.trim()))),
+            // (ESRCH: it ended between the open and the read)
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn vsock_exchange(&self, uds: &Path, port: u32, msg: &VsockMessage, timeout: Duration) -> Result<VsockMessage> {
@@ -231,13 +241,14 @@ mod tests {
     #[test]
     fn a_process_mark_names_one_process() {
         assert_eq!(start_ticks("7 (a ) b) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4711 20"), Some(4711));
+        assert_eq!(start_ticks("7 (b) Z 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4711 20"), None, "ended");
         let p = SystemPlatform;
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        let mark = p.process_mark(child.id()).unwrap();
-        assert_eq!(p.process_mark(child.id()), Some(mark.clone()), "stable");
-        assert!(mark.len() > 37 && Some(mark) != p.process_mark(1), "boot id and start");
+        let mark = p.process_mark(child.id()).unwrap().unwrap();
+        assert_eq!(p.process_mark(child.id()).unwrap(), Some(mark.clone()), "stable");
+        assert!(mark.len() > 37 && Some(mark) != p.process_mark(1).unwrap(), "boot id and start");
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(p.process_mark(child.id()), None);
+        assert_eq!(p.process_mark(child.id()).unwrap(), None);
     }
 }

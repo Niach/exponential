@@ -33,6 +33,7 @@ function device(over: Partial<DeviceView> = {}): DeviceView {
     state: `running`,
     queued: false,
     step: `repository`,
+    signedIn: true,
     imageVersion: `v1`,
     hostId: `h1`,
     vmState: `running`,
@@ -364,9 +365,32 @@ describe(`action events`, () => {
     }
   })
 
-  it(`restart suspends a running VM (the level rule resumes it), resets a failed one`, () => {
+  it(`restart suspends a running VM (the level rule resumes it), resumes a failed one, resets one that never signed in`, () => {
     expect(run({ events: ev(`restart`) }).commands).toEqual([{ type: `suspend`, deviceId: `d1`, hostId: `h1` }])
-    expect(run({ events: ev(`restart`), devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+    for (const step of [null, `repository`]) {
+      const out = run({ events: ev(`restart`), devices: [device({ vmState: `failed`, step })] })
+      expect(out.commands).toEqual([{ type: `resume`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+      // Open until the host answers.
+      expect(out.handled).toEqual([])
+    }
+    for (const step of [`reserving`, `booting`, `signingIn`]) {
+      // Up or not: a guest without its token never signs in.
+      for (const vmState of [`failed`, `running`, `suspended`] as const) {
+        expect(run({ events: ev(`restart`), devices: [device({ vmState, step, signedIn: false })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+        // Signed in, or sent work: its disk is kept.
+        for (const used of [{}, { signedIn: false, firstUseAt: NOW }]) {
+          const kept = run({ events: ev(`restart`), devices: [device({ vmState, step, ...used })] }).commands
+          expect(kept.map((c) => c.type)).toEqual([vmState === `running` ? `suspend` : `resume`])
+        }
+      }
+    }
+    // Its answer was lost, and it is up: not suspended for it.
+    const back = run({ events: ev(`restart`).map((e) => ({ ...e, resumeLost: true })) })
+    expect(back.commands).toEqual([])
+    expect(back.handled).toEqual([`e1`])
+    const keyless = run({ events: ev(`restart`), devices: [device({ vmState: `failed`, diskKey: `none` })] })
+    expect(keyless.commands).toEqual([])
+    expect(keyless.keyless).toEqual([{ deviceId: `d1`, why: `missing` }])
     expect(run({ events: ev(`restart`), devices: [device({ vmState: `suspended` })] }).commands).toEqual([{ type: `resume`, deviceId: `d1`, hostId: `h1` }])
   })
 
@@ -379,16 +403,29 @@ describe(`action events`, () => {
     expect(unplaced.patches.get(`d1`)).toMatchObject({ lastBackupAt: null, restorePending: false })
   })
 
+  it(`a VM whose VMM ended is woken; one whose guest never signed in is failed, for a restart to reset`, () => {
+    expect(run({ devices: [device({ vmState: `suspended` })] }).commands).toEqual([{ type: `resume`, deviceId: `d1`, hostId: `h1` }])
+    for (const state of [`creating`, `resetting`] as const) {
+      const out = run({ devices: [device({ state, vmState: `suspended`, step: `booting` })] })
+      expect(out.patches.get(`d1`)).toMatchObject({ state: `running`, step: `signingIn` })
+      expect(out.commands).toEqual([])
+    }
+    const lost = run({ devices: [device({ vmState: `suspended`, step: `signingIn`, signedIn: false })] })
+    expect(lost.commands).toEqual([])
+    expect(lost.patches.get(`d1`)).toMatchObject({ state: `failed` })
+    expect(run({ devices: [device({ vmState: `suspended`, step: `signingIn` })] }).commands).toHaveLength(1)
+  })
+
   it(`a restart whose reset lost its answer goes out again only while the VM is failed`, () => {
-    const events = ev(`restart`).map((e) => ({ ...e, resetsLost: 1 }))
-    expect(run({ events, devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+    const events = ev(`restart`).map((e) => ({ ...e, resetLost: `failed` as const }))
+    expect(run({ events, devices: [device({ vmState: `failed`, step: `booting`, signedIn: false })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
     for (const vmState of [`resetting`, `running`, `suspended`] as const) {
       const out = run({ events, devices: [device({ vmState })] })
       expect(out.commands).toEqual([])
       expect(out.handled).toEqual([])
     }
-    // Which of two ran is unknown: up, it goes out once more.
-    const two = ev(`restart`).map((e) => ({ ...e, resetsLost: 2 }))
+    // Whether, or which, ran is unknown: up, it goes out once more.
+    const two = ev(`restart`).map((e) => ({ ...e, resetLost: `unsure` as const }))
     for (const [vmState, sent] of [[`resetting`, 0], [`running`, 1], [`suspended`, 1]] as const) {
       expect(run({ events: two, devices: [device({ vmState })] }).commands).toHaveLength(sent)
     }

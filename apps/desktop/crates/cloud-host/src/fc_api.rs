@@ -88,9 +88,12 @@ impl<'a> Fc<'a> {
         Ok(())
     }
     pub fn drive(&self, id: &str, path: &str, root: bool, read_only: bool) -> Result<()> {
+        // The guest's flushes reach the disk: without them (the default) a
+        // power cut can destroy its file system.
+        let cache = if read_only { "Unsafe" } else { "Writeback" };
         self.put(
             &format!("/drives/{id}"),
-            json!({"drive_id": id, "path_on_host": path, "is_root_device": root, "is_read_only": read_only}),
+            json!({"drive_id": id, "path_on_host": path, "is_root_device": root, "is_read_only": read_only, "cache_type": cache}),
         )?;
         Ok(())
     }

@@ -12,7 +12,8 @@
 // state stays `running`), a reset of a placed VM, a delete. create, wake and
 // suspend events are marked handled and the level rules do the rest. A
 // command `reset` leaves its event open until the host answered: the command
-// may be lost, and a reset that never ran must go out again. One
+// may be lost, and a reset that never ran must go out again; so does the
+// `resume` for the restart of a failed VM (it keeps its disk). One
 // command per device at a time (`inflight`); a backup runs beside it.
 import {
   CLOUD_DEVICE,
@@ -43,6 +44,8 @@ export type DeviceView = {
   state: CloudState
   queued: boolean
   step: string | null
+  /** The guest of its disk has redeemed its install token. */
+  signedIn: boolean
   imageVersion: string | null
   hostId: string | null
   vmState: VmState | null
@@ -74,8 +77,12 @@ export type PendingEvent = {
   deviceId: string
   name: string
   createdAt: Date
-  /** How many resets went out for it whose answers were lost. */
-  resetsLost?: number
+  /** A reset went out for it and its answer was lost. `failed` = one, for a
+   *  VM that was failed: once that VM is up, it ran. `unsure` = whether it
+   *  ran, or which of several did, cannot be told from the VM. */
+  resetLost?: `failed` | `unsure` | null
+  /** A resume went out for it and its answer was lost. */
+  resumeLost?: boolean
 }
 
 export type ReconcileInput = {
@@ -121,7 +128,7 @@ export type EventRow = {
   detail?: Record<string, unknown>
 }
 
-type SimpleCommand = `resume` | `suspend` | `backup` | `newPeriod`
+type SimpleCommand = `suspend` | `backup` | `newPeriod`
 
 /** A command to send; the scheduler fills in the secrets (disk key,
  *  install token) and the image. */
@@ -129,6 +136,8 @@ export type PlannedCommand =
   | { type: `create`; deviceId: string; hostId: string }
   /** `eventId` = the request it answers: open until the host's result. */
   | { type: `reset`; deviceId: string; hostId: string; eventId: string }
+  /** `eventId` = the restart of a failed VM it answers. */
+  | { type: `resume`; deviceId: string; hostId: string; eventId?: string }
   | { type: `restoreBackup`; deviceId: string; hostId: string }
   | { type: SimpleCommand; deviceId: string; hostId: string }
 
@@ -164,6 +173,13 @@ export const BACKUP_EVERY_MS = 20 * 60 * MIN
 export const FIRST_BACKUP_AFTER_MS = 30 * MIN
 /** A failed backup is not tried again sooner. */
 export const BACKUP_RETRY_MS = 30 * MIN
+
+/** Whether the guest of the device's disk never signed in. There is nothing on
+ *  that disk, and a guest booted again has no install token: a restart starts
+ *  over with a reset. Every other disk is kept; so is one that was sent work,
+ *  whatever else it looks like (only the person's own reset replaces it). */
+const neverSignedIn = (d: Pick<DeviceView, `step` | `signedIn` | `firstUseAt`>) =>
+  !d.signedIn && d.firstUseAt === null && (d.step === `reserving` || d.step === `booting` || d.step === `signingIn`)
 
 export function inBackupWindow(now: Date): boolean {
   const h = now.getUTCHours()
@@ -309,7 +325,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         // A reset takes the disk and the backups away: a running backup ends
         // first (the host would only wait for it, and its result is about the
         // old key).
-        const resets = pending.name === `reset` || (pending.name === `restart` && device.vmState === `failed` && !restoreLost)
+        const resets = pending.name === `reset` || (pending.name === `restart` && device.vmState !== null && !restoreLost && (device.vmState === `failed` || neverSignedIn(device)))
         if (resets && device.hostId && input.backingUp.has(device.id)) break tick
         // A person's restart or reset starts the restore count over.
         if ((pending.name === `restart` || pending.name === `reset`) && device.restoreFailures > 0) {
@@ -321,24 +337,32 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
             // What failed is a restore: the backup is all there is, and a
             // reset would take it. Placed anew, it restores again (below).
             setPatch({ hostId: null, vmState: null })
-          } else if (
-            device.vmState === `failed` ||
-            ((pending.resetsLost ?? 0) > 1 && (device.vmState === `running` || device.vmState === `suspended`))
-          ) {
-            // Only a reset brings a failed VM back (the host cannot boot it
-            // again). Up after several of them, any one may be the one that
-            // ran, so the disk's key is unknown: once more. Nobody uses that
-            // disk (the guest's sign-in would have settled the request).
+          } else if (device.vmState === `failed`) {
+            // Booted again on its disk. Only a person's reset replaces a disk
+            // that was ever used.
+            if (neverSignedIn(device)) sendReset(pending.id, device.hostId)
+            else if (device.diskKey === `none`) out.keyless.push({ deviceId: device.id, why: `missing` })
+            else command = { type: `resume`, deviceId: device.id, hostId: device.hostId, eventId: pending.id }
+            break tick
+          } else if (pending.resetLost === `unsure` && (device.vmState === `running` || device.vmState === `suspended`)) {
+            // None, or any one, of the resets sent may have run, so the disk's
+            // key is unknown: once more. Nobody uses that disk (the guest's
+            // sign-in would have settled the request).
             sendReset(pending.id, device.hostId)
             break tick
-          } else if (pending.resetsLost && device.vmState !== null) {
+          } else if (pending.resetLost && device.vmState !== null) {
             // No longer failed: that reset runs, or ran. The scheduler takes
             // it as answered once the VM is up (`handleRanResets`).
             break tick
           }
+          if (!restoreLost && neverSignedIn(device) && (device.vmState === `running` || device.vmState === `suspended`)) {
+            sendReset(pending.id, device.hostId)
+            break tick
+          }
           out.handled.push(pending.id)
-          // Running: suspend, and the level rule resumes it.
-          if (device.vmState === `running`) {
+          // Running: suspend, and the level rule resumes it. (Not one that
+          // this restart already brought back.)
+          if (device.vmState === `running` && !pending.resumeLost) {
             send(`suspend`, device.hostId)
             break tick
           }
@@ -374,7 +398,9 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
             break tick
           }
           if (!connected) break tick
-          if (d.vmState === `running`) {
+          // Suspended: it booted, and its VMM ended before the host's answer
+          // came. Below, a wake or (never signed in) a failure.
+          if (d.vmState === `running` || d.vmState === `suspended`) {
             system(`booted`)
             setPatch({ lastActiveAt: now, ...(d.step === `reserving` || d.step === `booting` ? { step: `signingIn` } : {}) })
           } else if (d.vmState === `failed`) {
@@ -428,6 +454,11 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
           if (d.vmState === `suspended`) {
             if (d.diskKey === `none`) {
               out.keyless.push({ deviceId: device.id, why: `missing` })
+              break tick
+            }
+            if (neverSignedIn(d)) {
+              // Its token went with its memory: it can only start over.
+              system(`crashed`)
               break tick
             }
             setPatch({ lastActiveAt: now })

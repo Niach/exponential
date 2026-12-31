@@ -184,9 +184,13 @@ pub fn vm_setup(slot: Slot, uid: u32, gid: u32, ruleset_path: &str) -> Vec<Cmd> 
     ]
 }
 
-/// Remove one VM's netns (its veth peer goes with it).
+/// Remove one VM's netns. The veth goes by name first: the kernel clears a
+/// deleted netns in the background, and a new one needs the name at once.
 pub fn vm_teardown(slot: Slot) -> Vec<Cmd> {
-    vec![Cmd::new("ip", &["netns", "del", &slot.netns()])]
+    vec![
+        Cmd::new("ip", &["link", "del", &slot.host_veth()]),
+        Cmd::new("ip", &["netns", "del", &slot.netns()]),
+    ]
 }
 
 /// Read the egress counter.
@@ -260,7 +264,7 @@ mod tests {
         assert_eq!(text[1], "ip link add expv3 type veth peer name eg0 netns expvm3");
         assert!(text.contains(&"ip -n expvm3 tuntap add dev tap0 mode tap user 900003 group 900000".to_string()));
         assert_eq!(text.last().unwrap(), "ip netns exec expvm3 nft -f /srv/vms/a/netns.nft");
-        assert_eq!(vm_teardown(Slot(3))[0].to_string(), "ip netns del expvm3");
+        assert_eq!(vm_teardown(Slot(3))[1].to_string(), "ip netns del expvm3");
     }
 
     #[test]

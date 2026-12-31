@@ -159,8 +159,8 @@ export async function runCloudAction(store: CloudStore, input: CloudActionInput)
     // A new disk from the clean image: the progress starts over.
     Object.assign(patch, { step: CLOUD_DEVICE.createSteps[0].key, diskBytes: 0, imageVersion: await store.defaultImage() })
   }
-  // The new disk was not used yet (a failed VM's restart resets it too).
-  if (input.action === `reset` || (input.action === `restart` && state === `failed`)) patch.firstUseAt = null
+  // The new disk was not used yet.
+  if (input.action === `reset`) patch.firstUseAt = null
   if (input.action === `delete`) patch.deletedAt = now
   const next = await store.update(device!.id, patch)
   await store.event({

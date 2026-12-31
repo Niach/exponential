@@ -2,6 +2,12 @@
 //! restore + the vsock "resumed" ping; a broken snapshot cold-boots from the
 //! overlay), reset (a new disk), delete, the balloon, the egress throttle and
 //! metering. Every machine effect goes through [`Platform`].
+//!
+//! A VMM that ends by itself (a crash, a reboot inside the guest, a reboot of
+//! the box) leaves a VM without memory but with its disk: it is `Suspended`
+//! without a snapshot, and the next resume cold-boots it. One that keeps
+//! ending is `Failed`; its disk is kept too, and a resume tries again. Only
+//! reset, delete and a restored backup ever replace a disk.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -45,6 +51,10 @@ pub struct Meter {
     pub egress_bytes: u64,
     /// The netns counter at the last read (it restarts with the netns).
     pub egress_counter_last: u64,
+    /// When the VMM was last seen alive: the running stretch counts up to
+    /// here, so time a dead VM was not noticed is never counted.
+    #[serde(default)]
+    pub alive_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +88,30 @@ pub struct VmRecord {
     /// The last finished backup (#EXP-2368).
     #[serde(default)]
     pub backup_at_ms: Option<u64>,
+    /// The disk holds a system that has booted: a failed VM with one can be
+    /// resumed. Not while a create, a restore or a reset makes a new disk.
+    #[serde(default)]
+    pub disk_ready: bool,
+    /// The disk's mapping could not be closed yet.
+    #[serde(default)]
+    pub disk_left_open: bool,
+    /// This daemon paused it (a snapshot, a disk copy): one that ends in
+    /// between leaves it to the next to let it run on.
+    #[serde(default)]
+    pub paused: bool,
+    /// Its memory comes page by page from this daemon ([`Restore::Uffd`]):
+    /// it cannot run on without it.
+    #[serde(default)]
+    pub lazy_memory: bool,
+    /// When its VMM ended by itself lately ([`ENDS_MAX`]).
+    #[serde(default)]
+    pub ends_ms: Vec<u64>,
 }
+
+/// A VM whose VMM ends more often than this within [`ENDS_WITHIN_MS`] is
+/// failed: it is not started again by itself.
+pub const ENDS_MAX: usize = 5;
+pub const ENDS_WITHIN_MS: u64 = 30 * 60_000;
 
 /// What the scheduler sends for a create.
 #[derive(Debug, Clone)]
@@ -114,7 +147,19 @@ struct Entry {
     /// The record as last saved, readable while an operation holds `rec`:
     /// what the server hears must not wait for one VM's long job.
     seen: VmRecord,
+    /// `seen` is on the disk.
+    saved: bool,
     cpu_usec: Option<u64>,
+}
+
+impl Entry {
+    fn new(cell: Arc<Mutex<VmRecord>>, rec: &VmRecord) -> Self {
+        Self { slot: rec.slot, rec: cell, seen: rec.clone(), saved: false, cpu_usec: None }
+    }
+}
+
+fn free_slot(vms: &BTreeMap<String, Entry>, max: u32) -> Option<u32> {
+    (0..max).find(|s| vms.values().all(|e| e.slot != *s))
 }
 
 pub struct Host {
@@ -152,25 +197,132 @@ impl Host {
     /// Load the records of a previous run (a VMM that outlived us keeps running).
     /// A create, restore or reset it did not finish has nobody working on it
     /// any more: `Failed`, like one that ended in an error, so the server can
-    /// ask again. Nothing else happens here; disk and backups stay as they are.
+    /// ask again. A running VM whose VMM is gone (the box was rebooted) has
+    /// ended ([`Host::vm_ended`]), and so has one whose memory only the last
+    /// daemon could serve. Disk and backups stay as they are. One VM's trouble
+    /// never keeps the others from starting.
     pub fn open(cfg: HostConfig, p: Arc<dyn Platform>) -> Result<Self> {
         cfg.validate()?;
         let mut vms = BTreeMap::new();
+        let mut damaged = vec![];
         let dir = cfg.data_dir.join("vms");
         if dir.exists() {
             for e in std::fs::read_dir(&dir)? {
                 let path = e?.path().join("record.json");
-                if let Ok(text) = std::fs::read_to_string(&path) {
-                    let mut rec: VmRecord = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
-                    if matches!(rec.state, VmState::Creating | VmState::Resetting) {
-                        log::warn!("vm {}: {:?} when the daemon stopped, now failed", rec.id, rec.state);
-                        rec.state = VmState::Failed;
-                    }
-                    vms.insert(rec.id.clone(), Entry { slot: rec.slot, seen: rec.clone(), cpu_usec: None, rec: Arc::new(Mutex::new(rec)) });
+                // None at all: a create or a delete that did not finish.
+                if !path.exists() {
+                    continue;
                 }
+                let read = std::fs::read_to_string(&path).map_err(anyhow::Error::from);
+                let mut rec: VmRecord = match read.and_then(|text| Ok(serde_json::from_str(&text)?)) {
+                    Ok(rec) => rec,
+                    Err(e) => {
+                        log::error!("{}: {e:#}", path.display());
+                        damaged.push(path);
+                        continue;
+                    }
+                };
+                if matches!(rec.state, VmState::Creating | VmState::Resetting) {
+                    log::warn!("vm {}: {:?} when the daemon stopped, now failed", rec.id, rec.state);
+                    rec.state = VmState::Failed;
+                }
+                // (a record from before the field)
+                rec.disk_ready |= matches!(rec.state, VmState::Running | VmState::Suspended);
+                vms.insert(rec.id.clone(), Entry::new(Arc::new(Mutex::new(rec.clone())), &rec));
             }
         }
-        Ok(Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]), gates: Default::default(), upload: Mutex::new(()) })
+        let host = Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]), gates: Default::default(), upload: Mutex::new(()) };
+        for path in damaged {
+            host.rebuild_record(&path);
+        }
+        // Side by side: a VMM that does not answer takes two minutes, and a
+        // host silent for three counts as lost.
+        std::thread::scope(|s| {
+            for id in host.ids() {
+                let host = &host;
+                s.spawn(move || {
+                    let taken = host.vm(&id).and_then(|cell| host.take_over(&mut cell.lock().unwrap()));
+                    if let Err(e) = taken {
+                        log::warn!("vm {id}: {e:#}");
+                    }
+                });
+            }
+        });
+        Ok(host)
+    }
+
+    /// What a VM of the last daemon needs before this one goes on with it.
+    fn take_over(&self, rec: &mut VmRecord) -> Result<()> {
+        match rec.state {
+            VmState::Running if !self.alive(rec) => self.vm_ended(rec),
+            // It stops at the next page it has not read yet.
+            VmState::Running if rec.lazy_memory => {
+                log::warn!("vm {}: its memory came from the last daemon", rec.id);
+                self.end_vmm(rec)?;
+                self.ended(rec, false)
+            }
+            VmState::Running if rec.paused => self.run_on(rec),
+            // A wake the last daemon did not finish: nobody counts what it
+            // started.
+            VmState::Suspended => self.settle_disk(rec),
+            _ => Ok(()),
+        }
+    }
+
+    /// A record that cannot be read: the VM stays known (one the server does
+    /// not hear of counts as lost), as failed, and a resume boots its disk.
+    fn rebuild_record(&self, path: &Path) {
+        let Some(id) = path.parent().and_then(|d| d.file_name()).and_then(|n| n.to_str()).filter(|id| valid_id(id)) else { return };
+        let _ = std::fs::copy(path, path.with_extension("json.damaged"));
+        let mut vms = self.vms.lock().unwrap();
+        let Some(slot) = free_slot(&vms, self.cfg.max_vms) else { return };
+        // The disk's size is its tier's quota.
+        let disk = std::fs::metadata(self.cfg.layout(id).overlay_file()).map(|m| m.len()).ok();
+        let tier = if disk.is_some_and(|len| len > Tier::S.limits().disk_gib * 1024 * 1024 * 1024) { Tier::M } else { Tier::S };
+        let mut rec = self.new_record(id, tier, "", &format!("Cloud {tier:?}"), slot);
+        rec.state = VmState::Failed;
+        rec.disk_ready = disk.is_some();
+        // Unknown: closed before anything reads or opens it.
+        rec.disk_left_open = true;
+        vms.insert(id.to_string(), Entry::new(Arc::new(Mutex::new(rec.clone())), &rec));
+        drop(vms);
+        if let Err(e) = self.save(&rec) {
+            log::warn!("vm {id}: {e:#}");
+        }
+    }
+
+    fn new_record(&self, id: &str, tier: Tier, image_version: &str, device_name: &str, slot: u32) -> VmRecord {
+        VmRecord {
+            id: id.to_string(),
+            tier,
+            image_version: image_version.to_string(),
+            slot,
+            state: VmState::Creating,
+            pid: None,
+            pid_mark: None,
+            mmds: MmdsDocument {
+                v: CONTRACT_VERSION,
+                install_token: None,
+                server_url: self.cfg.guest_server_url.clone(),
+                device_name: device_name.to_string(),
+                cloud_device_id: id.to_string(),
+                tier,
+                image_version: image_version.to_string(),
+                nameserver: self.cfg.network.resolver_ip().to_string(),
+            },
+            meter: Meter::default(),
+            throttled: false,
+            snapshot_at_ms: None,
+            cold_boots: 0,
+            session_busy: false,
+            watch: WatchState::default(),
+            backup_at_ms: None,
+            disk_ready: false,
+            disk_left_open: false,
+            paused: false,
+            lazy_memory: false,
+            ends_ms: vec![],
+        }
     }
 
     /// Once per boot of the box: forwarding, the resolver address, the host
@@ -211,8 +363,7 @@ impl Host {
     /// Every VM's meters as last read; never waits for a running operation.
     /// Complete on purpose: the server takes a missing VM for a lost one.
     pub fn reports(&self) -> Vec<MeterReport> {
-        let now = self.p.now_unix_ms();
-        self.vms.lock().unwrap().values().map(|e| report(&e.seen, e.cpu_usec, now)).collect()
+        self.vms.lock().unwrap().values().map(|e| report(&e.seen, e.cpu_usec)).collect()
     }
 
     pub(crate) fn vm_gate(&self, id: &str) -> Gate<'_> {
@@ -235,9 +386,15 @@ impl Host {
         Ok(())
     }
 
+    /// Written through to the disk: a power cut never brings an older record
+    /// back (its snapshot would be loaded again) or leaves an empty one.
     pub(crate) fn save(&self, rec: &VmRecord) -> Result<()> {
         match self.vms.lock().unwrap().get_mut(&rec.id) {
-            Some(e) => e.seen = rec.clone(),
+            Some(e) if e.saved && e.seen == *rec => return Ok(()),
+            Some(e) => {
+                e.seen = rec.clone();
+                e.saved = false;
+            }
             // Removed meanwhile: its files must not come back.
             None => return Ok(()),
         }
@@ -245,7 +402,12 @@ impl Host {
         std::fs::create_dir_all(&layout.vm_dir)?;
         let tmp = layout.vm_dir.join("record.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(rec)?)?;
+        std::fs::File::open(&tmp)?.sync_all()?;
         std::fs::rename(&tmp, layout.record())?;
+        std::fs::File::open(&layout.vm_dir)?.sync_all()?;
+        if let Some(e) = self.vms.lock().unwrap().get_mut(&rec.id) {
+            e.saved = true;
+        }
         Ok(())
     }
 
@@ -280,32 +442,8 @@ impl Host {
         if !self.cfg.image_dir(image_version).join("rootfs.ext4").exists() {
             bail!("image {image_version} is not on this host");
         }
-        let record = VmRecord {
-            id: id.to_string(),
-            tier,
-            image_version: image_version.to_string(),
-            slot: 0, // chosen below
-            state: VmState::Creating,
-            pid: None,
-            pid_mark: None,
-            mmds: MmdsDocument {
-                v: CONTRACT_VERSION,
-                install_token: None,
-                server_url: self.cfg.guest_server_url.clone(),
-                device_name: device_name.to_string(),
-                cloud_device_id: id.to_string(),
-                tier,
-                image_version: image_version.to_string(),
-                nameserver: self.cfg.network.resolver_ip().to_string(),
-            },
-            meter: Meter::default(),
-            throttled: false,
-            snapshot_at_ms: None,
-            cold_boots: 0,
-            session_busy: false,
-            watch: WatchState::default(),
-            backup_at_ms: None,
-        };
+        // The slot is chosen below.
+        let record = self.new_record(id, tier, image_version, device_name, 0);
         // The slot is taken in the same step it is chosen in: VMs are placed
         // side by side. The record stays locked until the VM is placed: a
         // meter tick must not save its older state over ours.
@@ -316,28 +454,132 @@ impl Host {
             if vms.contains_key(id) {
                 bail!("vm {id} exists");
             }
-            let slot = (0..self.cfg.max_vms)
-                .find(|s| vms.values().all(|e| e.slot != *s))
-                .ok_or_else(|| anyhow!("no free VM slot on this host"))?;
-            rec.slot = slot;
-            vms.insert(id.to_string(), Entry { slot, rec: cell.clone(), seen: rec.clone(), cpu_usec: None });
+            rec.slot = free_slot(&vms, self.cfg.max_vms).ok_or_else(|| anyhow!("no free VM slot on this host"))?;
+            vms.insert(id.to_string(), Entry::new(cell.clone(), &rec));
         }
+        let overlay = self.cfg.layout(id).overlay_file();
         std::fs::create_dir_all(self.cfg.layout(id).vm_dir)?;
+        if overlay.exists() {
+            // A disk nobody has a record of: never overwritten. (A delete
+            // takes the whole folder.)
+            let aside = overlay.with_extension(format!("img.{}", self.p.now_unix_ms()));
+            log::warn!("vm {id}: a disk without a record, moved to {}", aside.display());
+            std::fs::rename(&overlay, aside)?;
+        }
         self.save(&rec)?;
         let result = (|| -> Result<()> {
             disk(&rec)?;
-            self.setup_network(&rec)?;
+            self.setup_network(&mut rec)?;
             self.cold_boot(&mut rec, install_token)
         })();
         if let Err(e) = result {
+            self.clean_up(&mut rec);
             rec.state = VmState::Failed;
             let _ = self.save(&rec);
             return Err(e);
         }
         rec.state = VmState::Running;
+        rec.disk_ready = true;
         self.start_meter(&mut rec);
         self.save(&rec)?;
         Ok(rec.clone())
+    }
+
+    /// After a start that failed: no VMM, no open disk. What cannot be undone
+    /// now is noted in the record and undone before the next start.
+    fn clean_up(&self, rec: &mut VmRecord) {
+        if let Err(e) = self.end_vmm(rec) {
+            log::warn!("vm {}: end the VMM: {e:#}", rec.id);
+        }
+        self.try_close_disk(rec);
+    }
+
+    /// Whether it is closed.
+    fn try_close_disk(&self, rec: &mut VmRecord) -> bool {
+        let closed = self.close_disk(&rec.id);
+        rec.disk_left_open = closed.is_err();
+        if let Err(e) = &closed {
+            log::warn!("vm {}: {e:#}", rec.id);
+        }
+        closed.is_ok()
+    }
+
+    /// Before a suspended VM's overlay is read: nothing writes to it, and
+    /// nothing written is still on its way (left by a stop or a wake that did
+    /// not end).
+    pub(crate) fn settle_disk(&self, rec: &mut VmRecord) -> Result<()> {
+        if rec.pid.is_none() && !rec.disk_left_open {
+            return Ok(());
+        }
+        self.end_vmm(rec)?;
+        self.close_disk(&rec.id)?;
+        rec.disk_left_open = false;
+        self.save(rec)
+    }
+
+    fn drop_snapshot(&self, rec: &mut VmRecord) {
+        rec.snapshot_at_ms = None;
+        let _ = std::fs::remove_dir_all(self.cfg.layout(&rec.id).snapshot_dir());
+    }
+
+    /// Whether the VMM the record names still runs. One that cannot be looked
+    /// at counts as running: it is never forgotten for that.
+    fn alive(&self, rec: &VmRecord) -> bool {
+        let Some(pid) = rec.pid.filter(|_| rec.pid_mark.is_some()) else { return false };
+        match self.p.process_mark(pid) {
+            Ok(mark) => mark == rec.pid_mark,
+            Err(e) => {
+                log::warn!("vm {}: pid {pid}: {e:#}", rec.id);
+                true
+            }
+        }
+    }
+
+    /// Let a paused VM run on. One that does not has ended: its disk is kept.
+    pub(crate) fn run_on(&self, rec: &mut VmRecord) -> Result<()> {
+        let sock = self.cfg.layout(&rec.id).host(rel::API_SOCK);
+        let fc = Fc { platform: &*self.p, sock: &sock };
+        if let Err(e) = fc.resume() {
+            log::warn!("vm {}: paused, and it does not run on: {e:#}", rec.id);
+            self.end_vmm(rec)?;
+            return self.vm_ended(rec);
+        }
+        rec.paused = false;
+        self.save(rec)
+    }
+
+    /// The VMM of a running VM is gone: its clock stops where it was last
+    /// seen alive, its disk stays, its memory is lost.
+    fn vm_ended(&self, rec: &mut VmRecord) -> Result<()> {
+        self.ended(rec, true)
+    }
+
+    /// `by_itself`: it counts towards [`ENDS_MAX`].
+    fn ended(&self, rec: &mut VmRecord, by_itself: bool) -> Result<()> {
+        let now = self.p.now_unix_ms();
+        self.read_egress(rec);
+        if let Some(since) = rec.meter.running_since_ms.take() {
+            rec.meter.running_ms += rec.meter.alive_at_ms.unwrap_or(since).saturating_sub(since);
+        }
+        rec.pid = None;
+        rec.pid_mark = None;
+        self.try_close_disk(rec);
+        self.drop_snapshot(rec);
+        rec.watch = WatchState::default();
+        rec.ends_ms.retain(|at| now.saturating_sub(*at) < ENDS_WITHIN_MS);
+        if by_itself {
+            rec.ends_ms.push(now);
+        }
+        rec.state = if rec.ends_ms.len() > ENDS_MAX { VmState::Failed } else { VmState::Suspended };
+        log::warn!("vm {}: its VMM ended, now {:?}", rec.id, rec.state);
+        self.audit(vec![AuditEvent {
+            vm_id: rec.id.clone(),
+            at_ms: now,
+            kind: "vmm".into(),
+            action: "ended".into(),
+            detail: format!("{} in the last {} min, the disk is kept", rec.ends_ms.len(), ENDS_WITHIN_MS / 60_000),
+        }]);
+        self.save(rec)
     }
 
     fn new_disk(&self, rec: &VmRecord, key: Option<&Secret>) -> Result<()> {
@@ -349,14 +591,27 @@ impl Host {
         self.run(storage::create(self.cfg.encryption, &rec.id, &file, key)?)
     }
 
-    fn setup_network(&self, rec: &VmRecord) -> Result<()> {
+    /// Before every start: a reboot of the box takes the netns and its rules
+    /// away. What is left of an older one goes first.
+    fn setup_network(&self, rec: &mut VmRecord) -> Result<()> {
         let rules = self.netns_rules_path(&rec.id);
         std::fs::write(&rules, network::vm_ruleset(self.cfg.network.resolver_ip(), self.cfg.network.host_addresses()))?;
         if let Network::Netns { .. } = self.cfg.network {
+            self.teardown_network(rec);
+            // Its counter starts at zero with it.
+            rec.meter.egress_counter_last = 0;
             let (uid, gid) = jail::vm_ids(&self.cfg, Slot(rec.slot));
             self.run(network::vm_setup(Slot(rec.slot), uid, gid, &rules.to_string_lossy()))?;
         }
         Ok(())
+    }
+
+    fn teardown_network(&self, rec: &VmRecord) {
+        if let Network::Netns { .. } = self.cfg.network {
+            for c in network::vm_teardown(Slot(rec.slot)) {
+                let _ = self.p.exec(&c);
+            }
+        }
     }
 
     /// Start the VMM process in a freshly staged root and note its pid.
@@ -373,27 +628,54 @@ impl Host {
         let rules = self.netns_rules_path(&rec.id);
         let spawn = jail::spawn(&self.cfg, &layout, Slot(rec.slot), &rec.id, &rec.tier.limits(), Some(&rules));
         let mut pid = self.p.spawn(&spawn)?;
-        self.p.wait_api(&layout.host(rel::API_SOCK), Duration::from_secs(10))?;
+        // Known at once: a start that fails from here on ends it again.
+        rec.pid = Some(pid);
+        rec.pid_mark = self.p.process_mark(pid)?;
+        rec.paused = false;
+        rec.lazy_memory = false;
+        let up = self.p.wait_api(&layout.host(rel::API_SOCK), Duration::from_secs(10));
         if let Launch::Jailer { .. } = self.cfg.launch {
-            // --new-pid-ns: the jailer forked; the VMM wrote its host pid here.
-            let text = self.p.read_to_string(&layout.host("firecracker.pid"))?;
-            pid = text.trim().parse().context("firecracker.pid")?;
+            // --new-pid-ns: the jailer forked; the VMM wrote its host pid here
+            // (also one whose API never came up: it is to be ended).
+            let text = self.p.read_to_string(&layout.host("firecracker.pid"));
+            if let Err(e) = up {
+                if let Some(vmm) = text.ok().and_then(|t| t.trim().parse().ok()) {
+                    rec.pid = Some(vmm);
+                    rec.pid_mark = self.p.process_mark(vmm)?;
+                }
+                return Err(e);
+            }
+            pid = text?.trim().parse().context("firecracker.pid")?;
+        } else {
+            up?;
         }
         rec.pid = Some(pid);
-        rec.pid_mark = self.p.process_mark(pid);
+        rec.pid_mark = self.p.process_mark(pid)?;
         Ok(())
     }
 
-    /// End the VMM the record names. A pid that is another process by now is
-    /// a VMM that is gone already.
+    /// End the VMM the record names, and wait until it is gone: two must never
+    /// have the same disk. A pid that is another process by now is a VMM that
+    /// is gone already.
     fn end_vmm(&self, rec: &mut VmRecord) -> Result<()> {
+        let ours = |pid: u32| -> Result<bool> { Ok(rec.pid_mark.is_some() && self.p.process_mark(pid)? == rec.pid_mark) };
         if let Some(pid) = rec.pid {
-            if rec.pid_mark.is_some() && self.p.process_mark(pid) == rec.pid_mark {
-                self.p.kill(pid)?;
+            let mut tries = 0;
+            while ours(pid)? {
+                if tries == 0 {
+                    self.p.kill(pid)?;
+                }
+                tries += 1;
+                if tries > 1000 {
+                    bail!("the VMM {pid} does not end");
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
         rec.pid = None;
         rec.pid_mark = None;
+        rec.paused = false;
+        rec.lazy_memory = false;
         Ok(())
     }
 
@@ -422,7 +704,8 @@ impl Host {
     }
 
     /// Idle: deflate the balloon (the guest wakes with all its RAM), pause,
-    /// write a full snapshot, end the VMM, close the disk.
+    /// write a full snapshot, end the VMM, close the disk. A VM whose VMM is
+    /// gone or does not answer any more is stopped without a snapshot.
     pub fn suspend(&self, id: &str) -> Result<VmRecord> {
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
@@ -433,81 +716,142 @@ impl Host {
         if rec.state != VmState::Running {
             bail!("vm {id} is {:?}, not running", rec.state);
         }
+        if !self.alive(&rec) {
+            self.vm_ended(&mut rec)?;
+            return Ok(rec.clone());
+        }
         let layout = self.cfg.layout(id);
         let sock = layout.host(rel::API_SOCK);
         let fc = Fc { platform: &*self.p, sock: &sock };
         self.read_egress(&mut rec);
-        fc.set_balloon(0)?;
-        fc.pause()?;
-        fc.snapshot_create(&layout.vmm(rel::SNAP_STATE), &layout.vmm(rel::SNAP_MEM))?;
+        rec.paused = true;
+        self.save(&rec)?;
+        let snapshot = (|| -> Result<()> {
+            fc.set_balloon(0)?;
+            fc.pause()?;
+            fc.snapshot_create(&layout.vmm(rel::SNAP_STATE), &layout.vmm(rel::SNAP_MEM))
+        })();
+        if let Err(e) = snapshot {
+            // It runs on when it can; else only its disk is left to keep.
+            if fc.resume().is_ok() {
+                rec.paused = false;
+                self.save(&rec)?;
+                return Err(e);
+            }
+            log::warn!("vm {id}: no snapshot, and it does not run on: {e:#}");
+        }
         self.end_vmm(&mut rec)?;
-        std::fs::create_dir_all(layout.snapshot_dir())?;
-        for (from, to) in [(rel::SNAP_STATE, layout.snapshot_state()), (rel::SNAP_MEM, layout.snapshot_mem())] {
-            let src = layout.host(from);
-            if src.exists() {
-                std::fs::rename(&src, &to)?;
+        self.stop_meter(&mut rec);
+        let closed = self.try_close_disk(&mut rec);
+        self.drop_snapshot(&mut rec);
+        let kept = (|| -> Result<()> {
+            if !closed {
+                bail!("the disk may still be written to");
+            }
+            std::fs::create_dir_all(layout.snapshot_dir())?;
+            std::fs::rename(layout.host(rel::SNAP_STATE), layout.snapshot_state())?;
+            std::fs::rename(layout.host(rel::SNAP_MEM), layout.snapshot_mem())?;
+            // Memory and disk belong together, also after a power cut: half
+            // of either would destroy the file system on the wake.
+            for file in [layout.overlay_file(), layout.snapshot_state(), layout.snapshot_mem()] {
+                std::fs::File::open(&file)?.sync_all()?;
+            }
+            Ok(())
+        })();
+        match kept {
+            Ok(()) => rec.snapshot_at_ms = Some(self.p.now_unix_ms()),
+            Err(e) => {
+                log::warn!("vm {id}: suspended without a snapshot: {e:#}");
+                self.drop_snapshot(&mut rec);
             }
         }
-        self.close_disk(id)?;
-        self.stop_meter(&mut rec);
         // The VMM and its cgroup (a throttle with them) are gone.
         rec.watch = WatchState::default();
         rec.state = VmState::Suspended;
-        rec.snapshot_at_ms = Some(self.p.now_unix_ms());
         self.save(&rec)?;
         Ok(rec.clone())
     }
 
     /// Wake: open the disk, restore the snapshot (lazily over UFFD when
     /// configured), ping the guest over vsock. A VM on an older image, or one
-    /// whose snapshot fails to load, cold-boots on its overlay instead.
+    /// whose snapshot fails to load, cold-boots on its overlay instead; so
+    /// does a failed one that has a disk. A wake that fails leaves the VM as
+    /// it was, to be tried again.
     pub fn resume(&self, id: &str, key: Option<Secret>, image_version: &str) -> Result<VmRecord> {
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
         // Sent again, like a repeated suspend.
         if rec.state == VmState::Running {
-            return Ok(rec.clone());
-        }
-        if rec.state != VmState::Suspended {
-            bail!("vm {id} is {:?}, not suspended", rec.state);
-        }
-        let layout = self.cfg.layout(id);
-        self.run(storage::open(self.cfg.encryption, id, &layout.overlay_file(), key.as_ref())?)?;
-        let fresh_image = rec.image_version != image_version;
-        let has_snapshot = layout.snapshot_state().exists() && layout.snapshot_mem().exists();
-        let restored = if fresh_image || !has_snapshot {
-            false
-        } else {
-            match self.restore(&mut rec) {
-                Ok(()) => true,
-                Err(e) => {
-                    log::warn!("vm {id}: snapshot restore failed, cold boot: {e:#}");
-                    let _ = self.end_vmm(&mut rec);
-                    false
-                }
+            if self.alive(&rec) {
+                return Ok(rec.clone());
             }
-        };
-        if !restored {
-            rec.image_version = image_version.to_string();
-            rec.mmds.image_version = image_version.to_string();
-            rec.cold_boots += 1;
-            let _ = std::fs::remove_dir_all(layout.snapshot_dir());
-            rec.snapshot_at_ms = None;
-            self.cold_boot(&mut rec, None)?;
+            self.vm_ended(&mut rec)?;
+        }
+        match rec.state {
+            VmState::Suspended => {}
+            VmState::Failed if rec.disk_ready => rec.ends_ms.clear(),
+            other => bail!("vm {id} is {other:?}, not suspended"),
+        }
+        if let Err(e) = self.wake(&mut rec, key, image_version) {
+            self.clean_up(&mut rec);
+            let _ = self.save(&rec);
+            return Err(e);
         }
         rec.state = VmState::Running;
+        rec.disk_ready = true;
         self.start_meter(&mut rec);
         self.save(&rec)?;
         Ok(rec.clone())
     }
 
+    fn wake(&self, rec: &mut VmRecord, key: Option<Secret>, image_version: &str) -> Result<()> {
+        let id = &rec.id.clone();
+        let layout = self.cfg.layout(id);
+        // Left by a wake that did not end.
+        self.end_vmm(rec)?;
+        self.close_disk(id)?;
+        rec.disk_left_open = false;
+        self.setup_network(rec)?;
+        self.run(storage::open(self.cfg.encryption, id, &layout.overlay_file(), key.as_ref())?)?;
+        let fresh_image = rec.image_version != image_version;
+        let has_snapshot = rec.snapshot_at_ms.is_some() && layout.snapshot_state().exists() && layout.snapshot_mem().exists();
+        let restored = if fresh_image || !has_snapshot {
+            false
+        } else {
+            match self.restore(rec) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("vm {id}: snapshot restore failed, cold boot: {e:#}");
+                    self.end_vmm(rec)?;
+                    false
+                }
+            }
+        };
+        // Whatever came of it: the guest may have written to its disk since.
+        self.drop_snapshot(rec);
+        if !restored {
+            rec.image_version = image_version.to_string();
+            rec.mmds.image_version = image_version.to_string();
+            rec.cold_boots += 1;
+            self.cold_boot(rec, None)?;
+        }
+        Ok(())
+    }
+
     fn restore(&self, rec: &mut VmRecord) -> Result<()> {
         let layout = self.cfg.layout(&rec.id);
         self.start_vmm(rec, true)?;
+        // A snapshot is loaded ONCE: old memory on a disk that has moved on
+        // destroys its file system. Saved before the guest runs, so neither
+        // a daemon that ends now nor a power cut loads it again.
+        rec.snapshot_at_ms = None;
+        self.save(rec)?;
         let sock = layout.host(rel::API_SOCK);
         let fc = Fc { platform: &*self.p, sock: &sock };
         match self.cfg.restore {
             Restore::Uffd => {
+                rec.lazy_memory = true;
+                self.save(rec)?;
                 self.p.serve_uffd(&layout.uffd_socket(), &layout.snapshot_mem())?;
                 fc.snapshot_load(&layout.vmm(rel::SNAP_STATE), ("Uffd", layout.vmm(rel::UFFD_SOCK).as_str()))?;
             }
@@ -543,8 +887,12 @@ impl Host {
         let _gate = self.vm_gate(id);
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
+        if rec.state == VmState::Running && !self.alive(&rec) {
+            self.vm_ended(&mut rec)?;
+        }
         let result = self.reset_locked(&mut rec, key, image_version, install_token);
         if result.is_err() {
+            self.clean_up(&mut rec);
             rec.state = VmState::Failed;
             let _ = self.save(&rec);
         }
@@ -554,23 +902,30 @@ impl Host {
     fn reset_locked(&self, rec: &mut VmRecord, key: Option<Secret>, image_version: &str, install_token: &str) -> Result<()> {
         let id = &rec.id.clone();
         rec.state = VmState::Resetting;
+        if rec.pid.is_some() {
+            self.read_egress(rec);
+        }
         // Before the save: a record left behind must not count hours.
         self.stop_meter(rec);
         self.save(rec)?;
         self.stop_vm(rec)?;
-        // The old VMM's pid is not kept past its end.
+        // The old VMM's pid is not kept past its end, and from here on the
+        // disk is not one to start any more.
+        rec.disk_ready = false;
         self.save(rec)?;
         self.wipe_backups(id)?;
         rec.backup_at_ms = None;
         let layout = self.cfg.layout(id);
-        let _ = std::fs::remove_dir_all(layout.snapshot_dir());
+        self.drop_snapshot(rec);
         let _ = std::fs::remove_file(layout.overlay_file());
-        rec.snapshot_at_ms = None;
         rec.image_version = image_version.to_string();
         rec.mmds.image_version = image_version.to_string();
         self.new_disk(rec, key.as_ref())?;
+        self.setup_network(rec)?;
         self.cold_boot(rec, Some(install_token))?;
         rec.state = VmState::Running;
+        rec.disk_ready = true;
+        rec.ends_ms.clear();
         self.start_meter(rec);
         self.save(rec)
     }
@@ -653,11 +1008,8 @@ impl Host {
         let mut rec = cell.lock().unwrap();
         let removed = (|| -> Result<()> {
             self.stop_vm(&mut rec)?;
-            if let Network::Netns { .. } = self.cfg.network {
-                for c in network::vm_teardown(Slot(rec.slot)) {
-                    let _ = self.p.exec(&c);
-                }
-            }
+            self.teardown_network(&rec);
+            rec.disk_ready = false;
             self.remove_files(id)
         })();
         if let Err(e) = removed {
@@ -713,7 +1065,11 @@ impl Host {
 
     fn meter_locked(&self, rec: &mut VmRecord) -> Result<MeterReport> {
         let id = &rec.id.clone();
+        if rec.state == VmState::Running && !self.alive(rec) {
+            self.vm_ended(rec)?;
+        }
         if rec.state == VmState::Running {
+            rec.meter.alive_at_ms = Some(self.p.now_unix_ms());
             self.read_egress(rec);
         }
         let cap = rec.tier.limits().egress_month_bytes;
@@ -736,7 +1092,7 @@ impl Host {
         if let Some(e) = self.vms.lock().unwrap().get_mut(id) {
             e.cpu_usec = cpu_usec;
         }
-        Ok(report(rec, cpu_usec, self.p.now_unix_ms()))
+        Ok(report(rec, cpu_usec))
     }
 
     /// A new period: counters to zero, full speed again.
@@ -751,6 +1107,7 @@ impl Host {
         rec.meter.egress_bytes = 0;
         if rec.meter.running_since_ms.is_some() {
             rec.meter.running_since_ms = Some(now);
+            rec.meter.alive_at_ms = Some(now);
         }
         if rec.throttled && rec.state == VmState::Running {
             let sock = self.cfg.layout(id).host(rel::API_SOCK);
@@ -869,7 +1226,9 @@ impl Host {
     }
 
     fn start_meter(&self, rec: &mut VmRecord) {
-        rec.meter.running_since_ms = Some(self.p.now_unix_ms());
+        let now = self.p.now_unix_ms();
+        rec.meter.running_since_ms = Some(now);
+        rec.meter.alive_at_ms = Some(now);
     }
 
     fn stop_meter(&self, rec: &mut VmRecord) {
@@ -891,8 +1250,11 @@ impl Host {
     }
 }
 
-fn report(rec: &VmRecord, cpu_usec: Option<u64>, now: u64) -> MeterReport {
-    let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(|s| now.saturating_sub(s)).unwrap_or(0);
+/// The running stretch up to the last sign of life: the count never goes back
+/// when the VMM turns out to have ended (the server adds what grew).
+fn report(rec: &VmRecord, cpu_usec: Option<u64>) -> MeterReport {
+    let running = |since: u64| rec.meter.alive_at_ms.unwrap_or(since).saturating_sub(since);
+    let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(running).unwrap_or(0);
     MeterReport {
         vm_id: rec.id.clone(),
         state: rec.state,
@@ -959,6 +1321,7 @@ mod tests {
         let drives: Vec<_> = log.iter().filter(|l| l.starts_with("PUT /drives/")).collect();
         assert!(drives[0].contains("\"is_read_only\":true") && drives[0].contains("\"is_root_device\":true"));
         assert!(drives[1].contains("\"path_on_host\":\"/overlay\"") && drives[1].contains("\"is_read_only\":false"));
+        assert!(drives[1].contains("\"cache_type\":\"Writeback\""), "the guest's flushes count");
         assert!(log.iter().all(|l| !l.contains("device-key")), "the key never reaches a log line");
         // The overlay is sparse at the tier's quota.
         let meta = std::fs::metadata(h.cfg.layout("vm1").overlay_file()).unwrap();
@@ -1009,8 +1372,13 @@ mod tests {
         p.clear();
         assert_eq!(h.resume("vm1", key(), "v1").unwrap(), running);
         assert!(p.log().is_empty(), "{:?}", p.log());
-        h.vm("vm1").unwrap().lock().unwrap().state = VmState::Failed;
-        assert!(h.suspend("vm1").is_err() && h.resume("vm1", key(), "v1").is_err(), "a failed VM is neither");
+        {
+            let cell = h.vm("vm1").unwrap();
+            let mut rec = cell.lock().unwrap();
+            rec.state = VmState::Failed;
+            rec.disk_ready = false;
+        }
+        assert!(h.suspend("vm1").is_err() && h.resume("vm1", key(), "v1").is_err(), "a failed VM without a disk is neither");
     }
 
     #[test]
@@ -1194,6 +1562,314 @@ mod tests {
         assert_eq!(m.cpu_usec, Some(123456), "cgroup cpu.stat of the jail");
     }
 
+    fn wake(h: &Host) -> Result<VmRecord> {
+        h.resume("vm1", Some(Secret::new(b"device-key".to_vec())), "v1")
+    }
+
+    /// What `wake` did: a cold boot on the disk as it was.
+    fn assert_cold_boot_on_the_same_disk(p: &FakePlatform, h: &Host) {
+        let log = p.log();
+        assert!(log.iter().any(|l| l.starts_with("PUT /actions")), "{log:#?}");
+        assert!(log.iter().all(|l| !l.contains("/snapshot/load") && !l.contains("luksFormat") && !l.contains("rm -rf /exp-cloud")), "{log:#?}");
+        assert_eq!(std::fs::read(h.cfg.layout("vm1").vm_dir.join("work")).unwrap(), b"files");
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Running);
+    }
+
+    fn with_files(h: &Host) {
+        h.create(req("vm1")).unwrap();
+        std::fs::write(h.cfg.layout("vm1").vm_dir.join("work"), b"files").unwrap();
+    }
+
+    #[test]
+    fn a_vmm_that_ends_leaves_a_vm_that_wakes_on_its_disk() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        p.advance(30_000);
+        h.refresh_meters();
+        p.advance(20_000);
+        p.end_vmm();
+        p.advance(3_600_000);
+        p.clear();
+        h.refresh_meters();
+        assert_eq!(h.states(), [("vm1".to_string(), VmState::Suspended)], "the server wakes it");
+        assert!(p.log().iter().any(|l| l == "cryptsetup close exp-vm1"));
+        assert_eq!(h.reports()[0].running_seconds, 30, "up to the last sign of life");
+        assert!(h.take_audit().iter().any(|e| e.kind == "vmm" && e.action == "ended"));
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+        assert_eq!(h.reports()[0].running_seconds, 30);
+        assert_eq!(h.get("vm1").unwrap().pid, Some(4242));
+    }
+
+    #[test]
+    fn a_dead_vmm_is_noticed_by_a_suspend_and_by_a_resume() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        p.end_vmm();
+        let rec = h.suspend("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid, rec.snapshot_at_ms), (VmState::Suspended, None, None));
+        wake(&h).unwrap();
+        p.end_vmm();
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+    }
+
+    #[test]
+    fn a_reboot_of_the_box_keeps_running_and_sleeping_vms() {
+        for asleep in [false, true] {
+            let (_d, p, h) = host(true);
+            with_files(&h);
+            p.advance(10_000);
+            h.refresh_meters();
+            if asleep {
+                h.suspend("vm1").unwrap();
+            }
+            let cfg = h.cfg.clone();
+            drop(h);
+            p.reboot();
+            p.advance(3_600_000);
+            p.clear();
+            let h = Host::open(cfg, p.clone()).unwrap();
+            assert_eq!(h.get("vm1").unwrap().state, VmState::Suspended);
+            assert!(!p.log().iter().any(|l| l.starts_with("kill")), "its pid is another process now");
+            assert_eq!(h.reports()[0].running_seconds, 10);
+            p.clear();
+            wake(&h).unwrap();
+            let log = p.log();
+            let pos = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} in {log:#?}"));
+            // The reboot took the netns: a new one, before the VMM.
+            assert!(pos("ip netns del expvm0") < pos("ip netns add expvm0") && pos("ip netns add expvm0") < pos("spawn "));
+            if asleep {
+                assert!(log.iter().any(|l| l.starts_with("PUT /snapshot/load")), "{log:#?}");
+                assert_eq!(h.get("vm1").unwrap().state, VmState::Running);
+            } else {
+                assert_cold_boot_on_the_same_disk(&p, &h);
+            }
+        }
+    }
+
+    #[test]
+    fn a_daemon_restart_leaves_a_running_vm_alone() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        let (cfg, rec) = (h.cfg.clone(), h.get("vm1").unwrap());
+        drop(h);
+        p.clear();
+        let h = Host::open(cfg, p.clone()).unwrap();
+        assert_eq!(h.get("vm1").unwrap(), rec);
+        assert!(p.log().is_empty(), "{:?}", p.log());
+    }
+
+    #[test]
+    fn a_failed_wake_can_be_tried_again() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        h.suspend("vm1").unwrap();
+        // The disk does not open: nothing was started, the snapshot stays good.
+        p.fail_exec("cryptsetup open", "No key available with this passphrase.");
+        assert!(wake(&h).is_err());
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid), (VmState::Suspended, None));
+        assert!(rec.snapshot_at_ms.is_some());
+        p.fail_exec("no such command", "");
+        // It opens and nothing boots: what was started is ended.
+        p.fail_api("/mmds");
+        p.clear();
+        assert!(wake(&h).is_err());
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid, rec.snapshot_at_ms), (VmState::Suspended, None, None));
+        let log = p.log();
+        assert_eq!(log.iter().filter(|l| *l == "kill 4242").count(), 2, "{log:#?}");
+        assert_eq!(log.last().unwrap(), "cryptsetup close exp-vm1");
+        p.ok_api();
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+    }
+
+    #[test]
+    fn a_snapshot_is_loaded_once() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        h.suspend("vm1").unwrap();
+        // The daemon ends right after the guest got its memory back.
+        let (p, h) = restarted_at(h, &p, "PUT /snapshot/load", |h| drop(wake(h)));
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid, rec.snapshot_at_ms), (VmState::Suspended, None, None));
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+        assert!(!h.cfg.layout("vm1").snapshot_dir().exists());
+    }
+
+    #[test]
+    fn a_snapshot_that_fails_leaves_the_vm_running_or_stops_it_without_one() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        p.fail_api("/snapshot/create");
+        p.clear();
+        assert!(h.suspend("vm1").is_err());
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Running);
+        assert!(p.log().iter().any(|l| l == "PATCH /vm {\"state\":\"Resumed\"}"), "{:#?}", p.log());
+        // It does not even run on.
+        p.fail_api("/vm");
+        let rec = h.suspend("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid, rec.snapshot_at_ms), (VmState::Suspended, None, None));
+        p.ok_api();
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+    }
+
+    #[test]
+    fn a_vm_that_keeps_ending_is_failed_and_a_resume_tries_again() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        for n in 1..=ENDS_MAX + 1 {
+            p.advance(60_000);
+            p.end_vmm();
+            h.refresh_meters();
+            let state = h.get("vm1").unwrap().state;
+            assert_eq!(state, if n > ENDS_MAX { VmState::Failed } else { VmState::Suspended }, "end {n}");
+            if state == VmState::Suspended {
+                wake(&h).unwrap();
+            }
+        }
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+        // Counted anew; ends far apart never add up.
+        for _ in 0..2 * ENDS_MAX {
+            p.advance(ENDS_WITHIN_MS / 2);
+            p.end_vmm();
+            h.refresh_meters();
+            assert_eq!(h.get("vm1").unwrap().state, VmState::Suspended);
+            wake(&h).unwrap();
+        }
+    }
+
+    fn next_daemon(h: Host, p: &Arc<FakePlatform>) -> Host {
+        let cfg = h.cfg.clone();
+        drop(h);
+        p.clear();
+        Host::open(cfg, p.clone()).unwrap()
+    }
+
+    #[test]
+    fn a_vm_whose_memory_the_last_daemon_served_boots_again() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        h.suspend("vm1").unwrap();
+        assert!(wake(&h).unwrap().lazy_memory);
+        let h = next_daemon(h, &p);
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.pid, rec.ends_ms.len()), (VmState::Suspended, None, 0), "not its own end");
+        assert!(p.log().contains(&"kill 4242".to_string()));
+        p.clear();
+        assert!(!wake(&h).unwrap().lazy_memory);
+        assert_cold_boot_on_the_same_disk(&p, &h);
+    }
+
+    #[test]
+    fn a_vm_the_last_daemon_paused_runs_on_or_ends() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        let (p, h) = restarted_at(h, &p, "PUT /snapshot/create", |h| drop(h.suspend("vm1")));
+        assert_eq!(p.log(), ["PATCH /vm {\"state\":\"Resumed\"}"]);
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.paused), (VmState::Running, false));
+
+        // One that does not answer any more.
+        {
+            let cell = h.vm("vm1").unwrap();
+            let mut rec = cell.lock().unwrap();
+            rec.paused = true;
+            h.save(&rec).unwrap();
+        }
+        p.fail_api("/vm");
+        let h = next_daemon(h, &p);
+        assert!(p.log().contains(&"kill 4242".to_string()));
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.paused, rec.pid), (VmState::Suspended, false, None));
+    }
+
+    #[test]
+    fn a_damaged_record_keeps_its_vm_and_the_others() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        h.suspend("vm1").unwrap();
+        h.create(req("vm2")).unwrap();
+        std::fs::write(h.cfg.layout("vm1").record(), b"").unwrap();
+        // An older record, without the fields of today.
+        let path = h.cfg.layout("vm2").record();
+        let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for field in ["diskReady", "diskLeftOpen", "paused", "lazyMemory", "endsMs"] {
+            assert!(old.as_object_mut().unwrap().remove(field).is_some(), "{field}");
+        }
+        old["meter"].as_object_mut().unwrap().remove("aliveAtMs").unwrap();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let h = next_daemon(h, &p);
+        let rec = h.get("vm2").unwrap();
+        assert_eq!((rec.state, rec.disk_ready, rec.slot), (VmState::Running, true, 1));
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.tier, rec.slot), (VmState::Failed, Tier::S, 0));
+        p.clear();
+        wake(&h).unwrap();
+        assert_cold_boot_on_the_same_disk(&p, &h);
+    }
+
+    #[test]
+    fn a_vmm_whose_api_never_comes_up_is_ended() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        h.suspend("vm1").unwrap();
+        p.fail_api("/");
+        p.clear();
+        assert!(wake(&h).is_err());
+        assert!(p.log().contains(&"kill 4242".to_string()), "the VMM, not the jailer: {:#?}", p.log());
+        assert_eq!(h.get("vm1").unwrap().pid, None);
+    }
+
+    #[test]
+    fn a_disk_that_stays_open_takes_no_snapshot_and_no_copy() {
+        let (_d, p, h) = host(true);
+        with_files(&h);
+        p.fail_exec("cryptsetup close", "Device exp-vm1 is still in use.");
+        let rec = h.suspend("vm1").unwrap();
+        assert_eq!((rec.state, rec.snapshot_at_ms, rec.disk_left_open), (VmState::Suspended, None, true));
+        let backup = || h.backup("vm1", Some(Secret::new(b"device-key".to_vec())));
+        assert!(format!("{:#}", backup().unwrap_err()).contains("still in use"));
+        p.fail_exec("no such command", "");
+        p.clear();
+        backup().unwrap();
+        assert_eq!(p.log()[0], "cryptsetup close exp-vm1");
+        assert!(!h.get("vm1").unwrap().disk_left_open);
+    }
+
+    #[test]
+    fn a_disk_without_a_record_is_never_overwritten() {
+        let (_d, _p, h) = host(true);
+        let layout = h.cfg.layout("vm1");
+        std::fs::create_dir_all(&layout.vm_dir).unwrap();
+        std::fs::write(layout.overlay_file(), b"somebody's work").unwrap();
+        h.create(req("vm1")).unwrap();
+        let kept = std::fs::read_dir(&layout.vm_dir).unwrap().map(|e| e.unwrap().path()).find(|p| p != &layout.overlay_file() && p.to_string_lossy().contains("overlay.img"));
+        assert_eq!(std::fs::read(kept.unwrap()).unwrap(), b"somebody's work");
+    }
+
+    #[test]
+    fn a_failed_reset_leaves_no_disk_to_resume() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.fail_exec("cryptsetup luksFormat", "no space");
+        assert!(h.reset("vm1", Some(Secret::new(b"new-key".to_vec())), "v1", "expi_again").is_err());
+        p.fail_exec("no such command", "");
+        assert!(wake(&h).is_err());
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Failed);
+    }
+
     #[test]
     fn records_survive_a_daemon_restart() {
         let (_d, p, h) = host(true);
@@ -1337,11 +2013,11 @@ mod tests {
         h.create(req("vm1")).unwrap();
         p.fail_api("/actions");
         assert!(again(&h).is_err());
-        assert_eq!(h.get("vm1").unwrap().pid, Some(4242), "its VMM is still known, to be ended");
+        assert_eq!(h.get("vm1").unwrap().pid, None);
+        // The old VMM, and the new one that did not boot: none is left.
+        assert_eq!(p.log().iter().filter(|l| *l == "kill 4242").count(), 2);
         p.ok_api();
-        p.clear();
         again(&h).unwrap();
-        assert_eq!(p.log()[0], "kill 4242");
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
+  cliInstallTokens,
   cloudDeviceEvents,
   cloudDevices,
   cloudEntitlements,
@@ -40,6 +41,7 @@ if (ready.ok) filesOneAtATime(`cloud-hosts`)
 const { CloudHostHub } = await import(`@/lib/cloud/hub`)
 const { reconcileCloud, sqlHubStore } = await import(`@/lib/cloud/scheduler`)
 const { assertDiskKeyVault, checkDiskKeys, openDiskKey } = await import(`@/lib/cloud/disk-keys`)
+const { runCloudAction, sqlCloudStore } = await import(`@/lib/cloud/devices`)
 const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
 const { sweepRetiredDiskKeys } = await import(`@/lib/emcp/vault-sweep`)
 const { cloudDiskKeySlot, isSealed, sealSecret, needsReseal } = await import(`@/lib/emcp/vault`)
@@ -341,6 +343,124 @@ describe.skipIf(!ready.ok)(`disk keys on the real database`, () => {
     expect((await deviceRow(id)).lastBackupAt).toBeNull()
   })
 
+  it(`the restart of a crashed device boots its disk again, whatever becomes of the answer`, async () => {
+    for (const how of [`answered`, `refused`, `lost, not run`, `lost, run`] as const) {
+      const f = await fleet()
+      const host = await f.host()
+      const owner = await user()
+      await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 24 * 60 * MIN) })
+      const lastBackupAt = new Date(f.now().getTime() - 60 * MIN)
+      const id = await device(owner, { state: `failed`, hostId: host.id, vmState: `failed`, lastBackupAt, firstUseAt: lastBackupAt })
+      host.fake.vms.set(id, { ...vm(OLD), state: `failed` })
+      await host.fake.connect(f.url)
+      await until(() => f.hub.connected(host.id))
+      await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `restart`, callerId: owner, id }))
+      if (how === `refused`) host.fake.failNext.resume = `vm is Failed, not suspended`
+      if (how.startsWith(`lost`)) host.fake.autoAnswer = false
+      await f.tick([owner])
+      expect(await host.fake.next(`resume`)).toMatchObject({ vmId: id, diskKey: OLD })
+      if (how.startsWith(`lost`)) {
+        host.fake.close()
+        await until(() => !f.hub.connected(host.id))
+        await f.settled()
+        if (how === `lost, run`) host.fake.vms.get(id)!.state = `running`
+        host.fake.autoAnswer = true
+        await host.fake.connect(f.url)
+        await until(() => f.hub.connected(host.id))
+        await f.tick([owner])
+        if (how === `lost, not run`) await host.fake.next(`resume`)
+      }
+      await f.settled()
+      const state = how === `refused` ? `failed` : `running`
+      await until(async () => (await deviceRow(id)).vmState === state)
+      await f.tick([owner])
+      await f.settled()
+      expect(await deviceRow(id)).toMatchObject({ state, vmState: state, lastBackupAt, firstUseAt: lastBackupAt })
+      expect(await db.select().from(cloudDeviceEvents).where(and(eq(cloudDeviceEvents.cloudDeviceId, id), isNull(cloudDeviceEvents.handledAt)))).toEqual([])
+      expect(host.fake.received.filter((c) => [`reset`, `suspend`, `resume`, `create`].includes(c.type))).toEqual([])
+      expect(await openable(id)).toEqual([OLD])
+      expect(host.fake.vms.get(id)!.diskKey).toBe(OLD)
+      host.fake.close()
+      await until(() => !f.hub.connected(host.id))
+    }
+  })
+
+  it(`a host that was silent and comes back with the disk: no restart ever resets it`, async () => {
+    for (const used of [true, false]) {
+      const f = await fleet()
+      const host = await f.host()
+      const owner = await user()
+      await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 24 * 60 * MIN) })
+      const id = await device(owner, { state: `running`, hostId: host.id, vmState: `running`, firstUseAt: used ? f.now() : null })
+      host.fake.vms.set(id, vm(OLD, `running`, 0))
+      await f.lose(host)
+      await f.tick([owner])
+      expect(await deviceRow(id)).toMatchObject({ hostId: null, restorePending: true })
+      host.fake.vms.get(id)!.state = `suspended`
+      await host.fake.connect(f.url)
+      await until(() => f.hub.connected(host.id))
+      await db.update(cloudDevices).set({ state: `running` }).where(eq(cloudDevices.id, id))
+      const passes = async () => {
+        for (let i = 0; i < 4; i++) {
+          await db.update(cloudDevices).set({ retryAt: null }).where(eq(cloudDevices.id, id))
+          await f.tick([owner])
+          await f.settled()
+          host.fake.meters()
+          await new Promise((r) => setTimeout(r, 30))
+        }
+      }
+      await passes()
+      if ((await deviceRow(id)).state === `failed`) {
+        await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `restart`, callerId: owner, id }))
+        await passes()
+      }
+      expect(host.fake.received.map((c) => c.type)).not.toContain(`reset`)
+      expect(host.fake.vms.get(id)).toMatchObject({ state: `running`, diskKey: OLD })
+      expect(await deviceRow(id)).toMatchObject({ state: `running`, hostId: host.id })
+      expect(await openable(id)).toEqual([OLD])
+      host.fake.close()
+      await until(() => !f.hub.connected(host.id))
+    }
+  })
+
+  it(`the reset for a restart of a VM that is up, lost before it ran, goes out again`, async () => {
+    const f = await fleet()
+    const host = await f.host()
+    const owner = await user()
+    const id = await device(owner, { hostId: host.id, vmState: `running`, step: `signingIn` })
+    host.fake.vms.set(id, vm(OLD, `running`, 0))
+    await request(id, `restart`)
+    host.fake.autoAnswer = false
+    await f.tick([owner])
+    await host.fake.next(`reset`)
+    host.fake.close()
+    await until(() => !f.hub.connected(host.id))
+    await f.settled()
+    host.fake.autoAnswer = true
+    await host.fake.connect(f.url)
+    await until(() => f.hub.connected(host.id))
+    await f.tick([owner])
+    await host.fake.next(`reset`)
+    await f.settled()
+    expect(await current(id)).toBe(host.fake.vms.get(id)!.diskKey)
+    expect(await db.select().from(cloudDeviceEvents).where(and(eq(cloudDeviceEvents.cloudDeviceId, id), isNull(cloudDeviceEvents.handledAt)))).toEqual([])
+  })
+
+  it(`a guest that signs in right before the reset of a restart goes out keeps its disk`, async () => {
+    const f = await fleet()
+    const host = await f.host()
+    const owner = await user()
+    const id = await device(owner, { hostId: host.id, vmState: `running`, step: `signingIn` })
+    const wish = await request(id, `restart`)
+    const store = sqlHubStore()
+    await db.insert(cliInstallTokens).values({ userId: owner, cloudDeviceId: id, tokenHash: `disk-keys-${id8()}`, expiresAt: new Date(Date.now() + 15 * MIN), createdAt: new Date(Date.now() - MIN), usedAt: new Date() })
+    // (by the store itself: the hub would send it at once)
+    await db.insert(cloudHostCommands).values({ hostId: host.id, deviceId: id, type: `reset`, meta: { eventId: wish, vmState: `running` } })
+    expect((await store.claim([host.id], `elsewhere`, new Date())).filter((c) => c.type === `reset`)).toEqual([])
+    expect(await openable(id)).toEqual([OLD])
+    expect((await db.select().from(cloudDeviceEvents).where(eq(cloudDeviceEvents.id, wish)))[0]!.handledAt).not.toBeNull()
+  })
+
   it(`a confirmed delete takes every key along`, async () => {
     const f = await fleet()
     const host = await f.host()
@@ -364,7 +484,7 @@ describe.skipIf(!ready.ok)(`disk keys on the real database`, () => {
       const one = await f.host()
       const owner = await user()
       const vmState = name === `reset` ? (`running` as const) : (`failed` as const)
-      const id = await device(owner, { state: name === `reset` ? `resetting` : `running`, hostId: one.id, vmState, lastBackupAt: new Date() })
+      const id = await device(owner, { state: name === `reset` ? `resetting` : `running`, hostId: one.id, vmState, step: name === `reset` ? null : `booting`, lastBackupAt: new Date() })
       one.fake.vms.set(id, { ...vm(OLD), state: vmState })
       one.fake.autoAnswer = false
       await request(id, name)
@@ -408,7 +528,7 @@ describe.skipIf(!ready.ok)(`disk keys on the real database`, () => {
     const f = await fleet()
     const one = await f.host()
     const owner = await user()
-    const id = await device(owner, { hostId: one.id, vmState: `failed`, lastBackupAt: new Date(f.now().getTime() - 60 * MIN) })
+    const id = await device(owner, { hostId: one.id, vmState: `failed`, step: `booting`, lastBackupAt: new Date(f.now().getTime() - 60 * MIN) })
     one.fake.vms.set(id, { ...vm(OLD), state: `failed` })
     const wish = await request(id, `restart`)
     const handled = async () => (await db.select().from(cloudDeviceEvents).where(eq(cloudDeviceEvents.id, wish)))[0]!.handledAt !== null
@@ -497,7 +617,7 @@ describe.skipIf(!ready.ok)(`disk keys on the real database`, () => {
     const f = await fleet()
     const host = await f.host()
     const owner = await user()
-    const id = await device(owner, { hostId: host.id, vmState: `failed` })
+    const id = await device(owner, { hostId: host.id, vmState: `failed`, step: `booting` })
     host.fake.vms.set(id, { ...vm(OLD), state: `failed` })
     await request(id, `restart`)
     host.fake.autoAnswer = false

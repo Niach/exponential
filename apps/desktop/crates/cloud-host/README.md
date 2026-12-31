@@ -22,8 +22,21 @@ v1.18 microVM and dials out to apps/web. The guest side is in
 - **Suspend:** balloon to 0, pause, full snapshot, the VMM ends, the disk closes.
 - **Resume:** the disk opens, the snapshot loads (UFFD lazily, or the file),
   the vsock "resumed" ping. A broken snapshot or a newer image cold-boots
-  on the kept overlay.
-- **Reset:** a new disk and a new install token, nothing kept.
+  on the kept overlay. A snapshot is loaded once, never twice. A wake that
+  fails leaves the VM as it was, and the next one tries again.
+- **A VMM that ends by itself** (a crash, a reboot in the guest, a reboot of
+  this box): the VM is `suspended` without a snapshot. The scheduler wakes a
+  device that should run, which cold-boots its disk. Its hours count up to the
+  last time the VMM was seen alive. More than 5 ends in 30 minutes leave it
+  `failed`; a `resume` (the person's restart) then tries again.
+- **A restart of the daemon** leaves running VMs alone, except the ones it woke
+  over UFFD: their memory comes from the daemon that ended, so they are ended
+  and boot again on their disks. Suspend the VMs before a planned update.
+- **A record that cannot be read** never stops the daemon: the VM is `failed`,
+  and a `resume` boots its disk. Start the daemon only once `dataDir` is
+  mounted (`RequiresMountsFor=`), or every VM looks gone.
+- **Reset:** a new disk and a new install token, nothing kept. Only a reset, a
+  delete and a restored backup ever replace a disk.
 - **Metering:** running seconds, cgroup CPU time, the nft egress counter.
 - **Backups (#EXP-2368, `backup.rs`):** the scheduler sends `backup` nightly
   with the device key (the first one soon after the first use of the disk); restic, one repository per device
@@ -57,7 +70,8 @@ resume, the regular jobs).
 
 A create, restore or reset that ends in an error, or that a restart of the
 daemon cut off, leaves the VM `failed`. The daemon does nothing with it by
-itself: its disk and backups stay until the server sends the next command.
+itself: its disk and backups stay until the server sends the next command. A
+`resume` boots a failed VM whose disk was ever up; the others need a reset.
 
 ## Abuse controls (#EXP-2367)
 

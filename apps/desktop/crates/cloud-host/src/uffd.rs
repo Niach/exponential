@@ -76,16 +76,40 @@ pub fn serve(socket: &Path, mem_file: &Path) -> Result<()> {
     let mem = File::open(mem_file).with_context(|| format!("open {}", mem_file.display()))?;
     let name = socket.display().to_string();
     std::thread::Builder::new().name("uffd".into()).spawn(move || {
-        if let Err(e) = run(listener, mem) {
+        if let Err(e) = wait_for_peer(&listener).and_then(|()| run(listener, mem)) {
             log::warn!("uffd handler {name}: {e:#}");
         }
     })?;
     Ok(())
 }
 
+/// Firecracker connects while it loads the snapshot, or never.
+fn wait_for_peer(listener: &UnixListener) -> Result<()> {
+    let mut fds = [libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+    // SAFETY: one valid pollfd.
+    match unsafe { libc::poll(fds.as_mut_ptr(), 1, 120_000) } {
+        n if n > 0 => Ok(()),
+        0 => bail!("nobody connected"),
+        _ => Err(std::io::Error::last_os_error().into()),
+    }
+}
+
+/// A VMM whose handler fails is ended: its guest would hang at the next page.
+/// (The host notices and boots it again on its disk.)
 fn run(listener: UnixListener, mem: File) -> Result<()> {
     let (stream, _) = listener.accept()?;
-    let (body, uffd) = recv_with_fd(&stream)?;
+    let result = handle(&stream, mem);
+    if result.is_err() {
+        if let Ok(peer) = peer_pid(&stream) {
+            // SAFETY: plain syscall on the VMM at the other end.
+            unsafe { libc::kill(peer, libc::SIGKILL) };
+        }
+    }
+    result
+}
+
+fn handle(stream: &UnixStream, mem: File) -> Result<()> {
+    let (body, uffd) = recv_with_fd(stream)?;
     let regions = parse_regions(&body)?;
     let len = mem.metadata()?.len() as usize;
     // SAFETY: a private read-only mapping of a file we hold open.
@@ -96,7 +120,7 @@ fn run(listener: UnixListener, mem: File) -> Result<()> {
     let fd = uffd.as_raw_fd();
     // SAFETY: fcntl on an fd we own.
     unsafe { libc::fcntl(fd, libc::F_SETFL, libc::fcntl(fd, libc::F_GETFL) | libc::O_NONBLOCK) };
-    let result = event_loop(fd, &stream, &regions, base as *const u8, len);
+    let result = event_loop(fd, stream, &regions, base as *const u8, len);
     // SAFETY: the mapping made above.
     unsafe { libc::munmap(base, len) };
     result

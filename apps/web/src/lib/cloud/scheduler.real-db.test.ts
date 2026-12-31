@@ -198,8 +198,18 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     one.meters()
     await until(async () => (await deviceRow(device.id)).activeSeconds === 300)
     expect((await deviceRow(device.id)).egressBytes).toBe(1000)
+    // A host that lost its newest record in a power cut counts nothing twice.
+    Object.assign(one.vms.get(device.id)!, { runningSeconds: 240, egressBytes: 900 })
+    one.meters()
+    Object.assign(one.vms.get(device.id)!, { runningSeconds: 310, egressBytes: 1100 })
+    one.meters()
+    await until(async () => (await deviceRow(device.id)).egressBytes === 1100)
+    expect((await deviceRow(device.id)).activeSeconds).toBe(310)
+    Object.assign(one.vms.get(device.id)!, { runningSeconds: 300, egressBytes: 1000 })
+    await db.update(cloudDevices).set({ activeSeconds: 300, meterSeconds: 300, egressBytes: 1000, meterEgressBytes: 1000 }).where(eq(cloudDevices.id, device.id))
 
-    // The guest registered: a devices row the sessions name.
+    // The guest signed in and registered: a devices row the sessions name.
+    await db.update(cliInstallTokens).set({ usedAt: new Date() }).where(eq(cliInstallTokens.cloudDeviceId, device.id))
     const steerId = `cloud-${id8()}`
     const [dev] = await db
       .insert(devices)
@@ -377,12 +387,12 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     cleanups.push(() => host.close())
 
     for (const action of [`reset`, `restart`] as const) {
-      // A reset of a running device; a restart of one its host could not boot.
+      // A reset of a running device; a restart of one its host could never boot.
       const vmState = action === `reset` ? (`running` as const) : (`failed` as const)
       const old = `ab`.repeat(32)
       const [cd] = await db
         .insert(cloudDevices)
-        .values({ userId: owner, tier: `s`, state: action === `reset` ? `running` : `failed`, imageVersion: version, hostId: h, vmState, hostPeriodStart: new Date() })
+        .values({ userId: owner, tier: `s`, state: action === `reset` ? `running` : `failed`, imageVersion: version, hostId: h, vmState, step: action === `restart` ? `booting` : null, hostPeriodStart: new Date() })
         .returning({ id: cloudDevices.id })
       const id = cd!.id
       await db.update(cloudDevices).set({ diskKeyCiphertext: sealSecret(old, cloudDiskKeySlot(id)) }).where(eq(cloudDevices.id, id))

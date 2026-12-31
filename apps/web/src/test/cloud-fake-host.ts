@@ -199,6 +199,11 @@ export class FakeHost {
     let backup: Record<string, unknown> | undefined
     switch (cmd.type) {
       case `create`:
+        // Like the daemon: a disk is never overwritten.
+        if (vm) {
+          this.send({ type: `result`, cmdId: cmd.cmdId, ok: false, error: `vm ${cmd.vmId} exists`, state: null })
+          return
+        }
         this.vms.set(cmd.vmId, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: cmd.diskKey, backups: 0 })
         state = `running`
         break
