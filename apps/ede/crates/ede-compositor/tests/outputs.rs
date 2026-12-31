@@ -444,3 +444,82 @@ fn a_window_cut_off_by_a_rotation_slides_back_inside() {
     assert_eq!(outputs(&h), [rect(0, 0, 1080, 1920)]);
     assert_eq!(geometry(&h, "settings"), rect(680, 100, 400, 300));
 }
+
+/// The panel names no output: unplugging the primary screen takes it to the
+/// one that is left, a screen that is switched off and on again gets it
+/// back, and the shell hears of both.
+#[test]
+fn the_panel_survives_its_screen() {
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut events = h.ipc();
+    events.subscribe().unwrap();
+    events.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut c = Session::connect(h.connect());
+    let panel = c.layer("panel", Anchor::Bottom | Anchor::Left | Anchor::Right, (0, 48), 48);
+    c.draw_layer(&panel, BLUE);
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-1"]);
+
+    h.with_backend(|ede, headless| headless.remove_output(ede, 0));
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-2"]);
+    assert_eq!(events.next_event().unwrap().kind, "output.changed");
+    h.with_backend(|ede, headless| headless.remove_output(ede, 0));
+    assert!(layer_outputs(&h, "panel").is_empty());
+    h.with_backend(|ede, headless| {
+        headless.add_output(ede, "HEADLESS-3", (1280, 800));
+    });
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-3"]);
+    c.roundtrip();
+    c.draw_layer(&panel, BLUE);
+    let shown = h.with(|ede| {
+        let o = ede.desk.space.outputs().next().cloned().unwrap();
+        ede.work_area(&o).unwrap()
+    });
+    assert_eq!(shown.size.h, 800 - 48, "its strip is reserved again");
+}
+
+/// Every screen went away and a smaller one came: the window is on it.
+#[test]
+fn a_window_comes_onto_the_smaller_screen_that_replaces_all() {
+    let h = harness(&[(1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    open(&h, &mut c, "doc", RED);
+    h.with(|ede| {
+        let w = window(ede, "doc");
+        ede.move_window(&w, (1450, 700).into(), false);
+    });
+    h.with_backend(|ede, headless| headless.remove_output(ede, 0));
+    h.with_backend(|ede, headless| {
+        headless.add_output(ede, "HEADLESS-2", (800, 600));
+    });
+    assert!(outputs(&h)[0].contains_rect(geometry(&h, "doc")), "{:?}", geometry(&h, "doc"));
+}
+
+/// The pointer never stays where its screen no longer is.
+#[test]
+fn the_pointer_stays_on_a_screen_that_shrinks() {
+    let h = harness(&[(1920, 1080)]);
+    h.with(|ede| ede.pointer_motion_to((1800., 950.).into(), 0));
+    h.ipc().set_output("HEADLESS-1", None, Some(2.), None).unwrap();
+    let at = h.with(|ede| ede.desk.seat.get_pointer().unwrap().current_location());
+    assert!(at.x < 960. && at.y < 540., "{at:?}");
+}
+
+/// A game or a video asks for one screen by name: it gets that one, also
+/// before it first drew, and may move to another.
+#[test]
+fn fullscreen_goes_to_the_screen_the_app_named() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    let t = open(&h, &mut c, "game", RED);
+    let (first, second) = (c.state.outputs[0].clone(), c.state.outputs[1].clone());
+    t.toplevel.set_fullscreen(Some(&second));
+    wait_for(&mut c, |c| c.state.toplevels[0].size == (1920, 1080));
+    t.toplevel.set_fullscreen(Some(&first));
+    wait_for(&mut c, |c| c.state.toplevels[0].size == (1280, 800));
+
+    let video = c.toplevel("video");
+    video.toplevel.set_fullscreen(Some(&second));
+    c.draw(&video, 400, 300, BLUE);
+    wait_for(&mut c, |c| c.state.toplevels[1].size == (1920, 1080));
+}

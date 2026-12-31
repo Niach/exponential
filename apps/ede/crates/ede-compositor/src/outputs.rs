@@ -9,10 +9,10 @@
 use std::sync::Mutex;
 
 use smithay::{
-    desktop::{layer_map_for_output, Window},
+    desktop::{layer_map_for_output, LayerSurface, Window},
     output::{Mode, Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, Transform},
+    utils::{IsAlive, Logical, Point, Rectangle, Transform},
     wayland::{compositor::with_states, fractional_scale::{with_fractional_scale, FractionalScaleHandler}},
 };
 
@@ -49,6 +49,16 @@ struct Primary(Mutex<bool>);
 
 fn is_marked_primary(output: &Output) -> bool {
     output.user_data().get::<Primary>().is_some_and(|p| *p.0.lock().unwrap())
+}
+
+/// Takes the layer surfaces that named no output off `output`.
+fn take_primary_layers(output: &Output) -> Vec<LayerSurface> {
+    let mut map = layer_map_for_output(output);
+    let layers: Vec<_> = map.layers().filter(|l| l.user_data().get::<OnPrimary>().is_some()).cloned().collect();
+    for l in &layers {
+        map.unmap_layer(l);
+    }
+    layers
 }
 
 /// `output`'s rotation as `set_output` names it, `None` = upright (and the
@@ -123,6 +133,7 @@ impl Ede {
         if let Some(primary) = change.primary {
             self.set_primary(&output, primary);
         }
+        self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.output_changed(name.to_string());
         Ok(())
@@ -159,19 +170,16 @@ impl Ede {
         let mut moved = Vec::new();
         let mut left = Vec::new();
         for o in self.desk.space.outputs().filter(|o| *o != to).cloned().collect::<Vec<_>>() {
-            let mut map = layer_map_for_output(&o);
-            let layers: Vec<_> = map.layers().filter(|l| l.user_data().get::<OnPrimary>().is_some()).cloned().collect();
+            let layers = take_primary_layers(&o);
             if layers.is_empty() {
                 continue;
             }
-            for l in &layers {
-                map.unmap_layer(l);
-            }
-            map.arrange();
-            drop(map);
+            layer_map_for_output(&o).arrange();
             moved.extend(layers);
             left.push(o);
         }
+        // The shell's, from before the last output went away.
+        moved.extend(std::mem::take(&mut self.homeless_layers).into_iter().filter(|l| l.alive()));
         if moved.is_empty() {
             return;
         }
@@ -189,12 +197,45 @@ impl Ede {
         }
     }
 
+    /// `output` is gone (out of the space already): the layer surfaces that
+    /// named none go to the primary one, or wait for the next output (a
+    /// monitor switched off takes the only one away); those that chose it
+    /// hear `closed`.
+    pub(crate) fn layers_off(&mut self, output: &Output) {
+        self.homeless_layers.extend(take_primary_layers(output));
+        let chose_it: Vec<_> = layer_map_for_output(output).layers().cloned().collect();
+        for layer in chose_it {
+            layer.layer_surface().send_close();
+        }
+        if let Some(now) = self.primary_output() {
+            self.rehome_primary_layers(&now);
+        }
+    }
+
+    /// The first output after none: the shell's layers come back, and every
+    /// window fits it (it may be smaller than the one before).
+    pub(crate) fn first_output_back(&mut self, output: &Output) {
+        self.rehome_primary_layers(output);
+        self.relayout(&[]);
+    }
+
+    /// The pointer never stays where no output is (its screen went away or
+    /// shrank): it comes to the nearest point of one.
+    pub(crate) fn pointer_onto_outputs(&mut self) {
+        let Some(at) = self.desk.seat.get_pointer().map(|p| p.current_location()) else { return };
+        let to = self.clamp_to_outputs(at);
+        if to != at {
+            self.pointer_motion_to(to, crate::ipc::now_ms() as u32);
+        }
+    }
+
     /// The backend changed `output`'s mode under it (hotplug: a VM window
     /// resized, a monitor's new EDID): [`Self::relayout`].
     pub fn output_resized(&mut self, output: &Output) {
         let sealed = self.sealed_places();
         let before = self.laid_out();
         self.relayout(&before);
+        self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.output_changed(output.name());
     }
@@ -268,6 +309,9 @@ impl Ede {
                 if to.loc != geo.loc {
                     self.relocate_window(&w, to.loc);
                 }
+                if to.size != geo.size {
+                    self.resize_floating(&w, to);
+                }
             }
         }
         // Parked (another workspace) and minimized windows keep their place
@@ -285,7 +329,11 @@ impl Ede {
                 if st.tile.is_some() || st.fullscreen.is_some() {
                     return self.desk.space.output_geometry(&output).map(|g| g.loc);
                 }
-                Some(self.moved_along(&w, was, delta, &output).loc)
+                let to = self.moved_along(&w, was, delta, &output);
+                if to.size != was.size {
+                    self.resize_floating(&w, to);
+                }
+                Some(to.loc)
             });
             set_window_state(&w, st);
         }
@@ -313,7 +361,7 @@ impl Ede {
     fn place_after(&self, window: &Window, r: Rect, before: &[(Output, Rect)], home: &Output) -> Rect {
         match self.output_before(before, r) {
             Some((output, delta)) => self.moved_along(window, r, delta, &output),
-            None => self.free_spot(window, r.size, home).map_or(r, |loc| Rectangle::new(loc, r.size)),
+            None => self.reopened(window, r, home),
         }
     }
 

@@ -1034,7 +1034,7 @@ impl Ede {
                     let info = CaptureInfo { width: 0, height: 0, stride: 0, format: "argb8888".into(), serial: self.frame_serial, unchanged: true, notice: None };
                     return Ok(Some((serde_json::to_value(info).unwrap(), None)));
                 }
-                use crate::backend::readback::{Key, Later};
+                use crate::backend::readback::{Key, Later, Waiter};
                 let key = match target {
                     CaptureTarget::Output { name } => {
                         if !self.desk.space.outputs().any(|o| o.name() == name) {
@@ -1061,7 +1061,8 @@ impl Ede {
                 // #PERF-24: on the backend's GLES renderer the loop never
                 // waits for the GPU: answered when the readback is done.
                 if self.capture_gles.is_some() {
-                    if let Later::Waiting = self.capture_later(key.clone(), crate::spaces::scope::Caller { conn: id, call: call_id })? {
+                    let mut waiters = vec![Waiter::Call(crate::spaces::scope::Caller { conn: id, call: call_id })];
+                    if let Later::Waiting = self.capture_later(key.clone(), &mut waiters)? {
                         return Ok(None);
                     }
                 }

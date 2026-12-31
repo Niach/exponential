@@ -24,6 +24,8 @@ pub mod colour {
     pub const FOREGROUND: Rgba = [250, 250, 250, 255];
     pub const MUTED_FOREGROUND: Rgba = [161, 161, 161, 255];
     pub const DESTRUCTIVE: Rgba = [255, 100, 103, 255];
+    /// Destructive at 60 % on the card, a genUI destructive button's fill.
+    pub const DESTRUCTIVE_ON_CARD: Rgba = [162, 69, 71, 255];
     pub const RING: Rgba = [161, 161, 170, 255];
     /// `border` is white at 10 % over the card.
     pub const BORDER_ON_CARD: Rgba = [46, 46, 46, 255];
@@ -91,6 +93,19 @@ impl Canvas {
                     1.0
                 };
                 self.blend(x, y, colour, (coverage * 255.0) as u8);
+            }
+        }
+    }
+
+    /// A rectangle with all four corners rounded, anti-aliased.
+    pub fn fill_rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, colour: [u8; 4]) {
+        let r = radius.min(w / 2.0).min(h / 2.0).max(0.0);
+        for yy in y.floor() as i32..=(y + h).ceil() as i32 {
+            for xx in x.floor() as i32..=(x + w).ceil() as i32 {
+                let (fx, fy) = (xx as f32 + 0.5, yy as f32 + 0.5);
+                let (cx, cy) = (fx.clamp(x + r, x + w - r), fy.clamp(y + r, y + h - r));
+                let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
+                self.blend(xx, yy, colour, ((r - d + 0.5).clamp(0.0, 1.0) * 255.0) as u8);
             }
         }
     }

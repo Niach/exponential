@@ -36,6 +36,9 @@ pub const EDGE: i32 = 6;
 pub const MAX_WIDTH: i32 = 8192;
 const BUTTON: i32 = 28;
 const RADIUS: f32 = 10.0;
+/// #AOS-8: the pill behind the button under the pointer.
+const HOVER: i32 = 24;
+const HOVER_RADIUS: f32 = 6.0;
 const TITLE_SIZE: f32 = 14.0;
 
 /// #EDE-297: a frame button's tooltip waits this long under a still
@@ -223,11 +226,22 @@ impl Ede {
         let title = if redact { String::new() } else { crate::ipc::window_title_of(window) };
         let cache = window.user_data().get_or_insert(|| RefCell::new(TextureCache::default()));
         let maximized = window_state(window).tile == Some(crate::layout::Tile::Maximized);
-        let key = text::key_of(&(&title, width, focused, maximized, scale.to_bits()));
+        let hover = self.frame_hover(window);
+        let key = text::key_of(&(&title, width, focused, maximized, hover.map(button_index), scale.to_bits()));
         let bar_top: Point<i32, Logical> = (loc.x, loc.y - HEIGHT).into();
         let at = bar_top.to_f64().to_physical(scale);
-        let element = cache.borrow_mut().element(renderer, key, (width, HEIGHT).into(), at, || draw_bar(&title, width, focused, maximized, scale));
+        let element = cache.borrow_mut().element(renderer, key, (width, HEIGHT).into(), at, || draw_bar(&title, width, focused, maximized, hover, scale));
         element.into_iter().collect()
+    }
+
+    /// #AOS-8: the button of `window`'s frame the pointer is on: the
+    /// tooltip's own target, highlighted without its wait. A sealed prompt
+    /// clears that target as it maps ([`Self::frame_tip_hide_under_prompt`]);
+    /// [`Self::frame_tip_blocked`] must not be asked here, it takes the layer
+    /// map the renderer holds while it draws the windows.
+    fn frame_hover(&self, window: &Window) -> Option<Hit> {
+        let (_, hit) = self.frame_tip.key().filter(|(w, _)| w == window)?;
+        (!self.is_locked() && !self.secret_prompt_up()).then_some(*hit)
     }
 }
 
@@ -289,11 +303,7 @@ impl Ede {
         let Some((window, hit)) = self.frame_tip.key().cloned() else { return vec![] };
         let Some(label) = tip_label(hit, window_state(&window).tile == Some(crate::layout::Tile::Maximized)) else { return vec![] };
         let (Some(bar), Some(out)) = (self.frame_rect(&window), self.desk.space.output_geometry(output)) else { return vec![] };
-        let index = match hit {
-            Hit::Close => 0,
-            Hit::Maximize => 1,
-            _ => 2,
-        };
+        let index = button_index(hit);
         let right = bar.loc.x + bar.size.w.min(MAX_WIDTH) - 4 - BUTTON * index;
         let centre = right - BUTTON / 2;
         let scale = output.current_scale().fractional_scale();
@@ -323,6 +333,15 @@ fn draw_tip(label: &str, width: i32, scale: f64) -> Canvas {
     c
 }
 
+/// A button's place, counted from the bar's right edge.
+fn button_index(hit: Hit) -> i32 {
+    match hit {
+        Hit::Close => 0,
+        Hit::Maximize => 1,
+        _ => 2,
+    }
+}
+
 /// The button under a press `from_right` px left of the bar's right edge.
 fn bar_hit(from_right: i32) -> Hit {
     match (from_right - 4).max(0) / BUTTON {
@@ -336,8 +355,9 @@ fn bar_hit(from_right: i32) -> Hit {
 /// The bar: card background with rounded top corners, a hairline below,
 /// the title (foreground when focused, muted when not) and the IDE's
 /// window controls from the right: close, maximize (restore when
-/// maximized), minimize.
-fn draw_bar(title: &str, width: i32, focused: bool, maximized: bool, scale: f64) -> Canvas {
+/// maximized), minimize. The one under the pointer (`hover`) stands on a
+/// muted pill, close on the destructive one, as genUI's buttons do.
+fn draw_bar(title: &str, width: i32, focused: bool, maximized: bool, hover: Option<Hit>, scale: f64) -> Canvas {
     let s = scale.max(0.5) as f32;
     let width = width.min(MAX_WIDTH);
     let (w, h) = (((width as f32) * s).round() as u32, ((HEIGHT as f32) * s).round() as u32);
@@ -353,28 +373,36 @@ fn draw_bar(title: &str, width: i32, focused: bool, maximized: bool, scale: f64)
     let cy = h as f32 / 2.0;
     let glyph = 4.5 * s;
     let thick = 1.5 * s;
+    if let Some(hit) = hover {
+        let pill = HOVER as f32 * s;
+        let centre = close_x + btn / 2.0 - btn * button_index(hit) as f32;
+        let tone = if hit == Hit::Close { colour::DESTRUCTIVE_ON_CARD } else { colour::SECONDARY };
+        c.fill_rounded(centre - pill / 2.0, cy - pill / 2.0, pill, pill, HOVER_RADIUS * s, tone);
+    }
+    let of = |hit: Hit| if hover == Some(hit) { colour::FOREGROUND } else { fg };
+    let (close_fg, max_fg, min_fg) = (of(Hit::Close), of(Hit::Maximize), of(Hit::Minimize));
     let cx = close_x + btn / 2.0;
-    c.line(cx - glyph, cy - glyph, cx + glyph, cy + glyph, thick, fg);
-    c.line(cx - glyph, cy + glyph, cx + glyph, cy - glyph, thick, fg);
+    c.line(cx - glyph, cy - glyph, cx + glyph, cy + glyph, thick, close_fg);
+    c.line(cx - glyph, cy + glyph, cx + glyph, cy - glyph, thick, close_fg);
     let mx = max_x + btn / 2.0;
     let square = |c: &mut Canvas, x: f32, y: f32, r: f32| {
-        c.line(x - r, y - r, x + r, y - r, thick, fg);
-        c.line(x + r, y - r, x + r, y + r, thick, fg);
-        c.line(x + r, y + r, x - r, y + r, thick, fg);
-        c.line(x - r, y + r, x - r, y - r, thick, fg);
+        c.line(x - r, y - r, x + r, y - r, thick, max_fg);
+        c.line(x + r, y - r, x + r, y + r, thick, max_fg);
+        c.line(x + r, y + r, x - r, y + r, thick, max_fg);
+        c.line(x - r, y + r, x - r, y - r, thick, max_fg);
     };
     if maximized {
         // Restore: two offset squares, the back one showing its top-right.
         let r = glyph * 0.8;
         let d = glyph * 0.4;
-        c.line(mx - r + d, cy - r - d, mx + r + d, cy - r - d, thick, fg);
-        c.line(mx + r + d, cy - r - d, mx + r + d, cy + r - d, thick, fg);
+        c.line(mx - r + d, cy - r - d, mx + r + d, cy - r - d, thick, max_fg);
+        c.line(mx + r + d, cy - r - d, mx + r + d, cy + r - d, thick, max_fg);
         square(&mut c, mx - d, cy + d, r);
     } else {
         square(&mut c, mx, cy, glyph);
     }
     let nx = min_x + btn / 2.0;
-    c.line(nx - glyph, cy, nx + glyph, cy, thick, fg);
+    c.line(nx - glyph, cy, nx + glyph, cy, thick, min_fg);
     // The title, centred in what the buttons leave.
     let size = TITLE_SIZE * s;
     let avail = (min_x - 12.0 * s * 2.0).max(0.0);
@@ -394,11 +422,34 @@ mod tests {
     fn a_bar_draws_at_any_scale() {
         for scale in [1.0, 1.5, 2.0] {
             for maximized in [false, true] {
-                let c = draw_bar("Terminal", 400, true, maximized, scale);
+                let c = draw_bar("Terminal", 400, true, maximized, None, scale);
                 assert_eq!(c.height as f64, (HEIGHT as f64 * scale).round());
             }
         }
-        let _ = draw_bar("", 1, false, false, 1.0);
+        let _ = draw_bar("", 1, false, false, Some(Hit::Close), 1.0);
+    }
+
+    /// #AOS-8: the button under the pointer stands on its pill, the others
+    /// and the bar around them stay as they were.
+    #[test]
+    fn the_hovered_button_alone_is_highlighted() {
+        // Inside a button's pill, clear of its glyph.
+        let at = |c: &Canvas, hit: Hit| {
+            let (x, y) = (400 - 4 - BUTTON * button_index(hit) - BUTTON / 2 - 8, HEIGHT / 2 - 7);
+            let i = ((y * 400 + x) * 4) as usize;
+            [c.data[i], c.data[i + 1], c.data[i + 2], c.data[i + 3]]
+        };
+        for hovered in [Hit::Close, Hit::Maximize, Hit::Minimize] {
+            let c = draw_bar("", 400, false, false, Some(hovered), 1.0);
+            for hit in [Hit::Close, Hit::Maximize, Hit::Minimize] {
+                let want = match hit {
+                    _ if hit != hovered => colour::CARD,
+                    Hit::Close => colour::DESTRUCTIVE_ON_CARD,
+                    _ => colour::SECONDARY,
+                };
+                assert_eq!(at(&c, hit), want, "{hit:?} while {hovered:?} is hovered");
+            }
+        }
     }
 
     /// #EDE-103: a client's absurd width (a viewport's destination) never
@@ -406,7 +457,7 @@ mod tests {
     #[test]
     fn an_absurd_window_width_draws_a_bounded_bar() {
         for width in [5_000_000, 29_826_162, i32::MAX] {
-            let c = draw_bar("", width, false, false, 2.0);
+            let c = draw_bar("", width, false, false, None, 2.0);
             assert!(c.width as usize * c.height as usize * 4 == c.data.len() && c.data.len() <= 64 << 20, "{width}: {}x{}", c.width, c.height);
         }
         assert!(Canvas::new(u32::MAX, u32::MAX).data.is_empty(), "a size past the address space is an empty canvas");
