@@ -20,7 +20,7 @@ use eui_gpui::paint::parts::theme_color;
 use gpui::{
     div, img,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
@@ -415,12 +415,13 @@ struct Colours {
     ink: Hsla,
     fill: Hsla,
     line: Hsla,
+    field: Hsla,
 }
 
 impl Colours {
     fn of(theme: &ResolvedTheme) -> Self {
         let of = |name: &str, or: u32| theme_color(Some(theme), Mode::Dark, name).unwrap_or_else(|| gpui::rgb(or).into());
-        Self { ink: of("foreground", 0xf2f2f4), fill: of("primary", 0xededf0), line: of("ring", 0xa1a1aa) }
+        Self { ink: of("foreground", 0xf2f2f4), fill: of("primary", 0xededf0), line: of("ring", 0xa1a1aa), field: of("popover", 0x18181b) }
     }
 }
 
@@ -471,6 +472,8 @@ pub struct View {
     /// Where the button went down on an icon, and whether it was selected already.
     pressed: Option<(Point<Pixels>, bool)>,
     renaming: Option<Renaming>,
+    /// Each name as it was broken into lines.
+    labels: HashMap<String, Vec<String>>,
     focus: FocusHandle,
     colours: Colours,
 }
@@ -500,6 +503,7 @@ impl View {
 
     /// The entries as they are now; each stays on its cell.
     fn fill(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        self.labels.retain(|name, _| entries.iter().any(|e| e.name == *name));
         self.entries = entries;
         self.settle();
         let there: HashSet<&String> = self.entries.iter().map(|e| &e.key).collect();
@@ -793,6 +797,45 @@ fn band_rect(a: Point<Pixels>, b: Point<Pixels>) -> Rect {
     (ax.min(bx), ay.min(by), (ax - bx).abs(), (ay - by).abs())
 }
 
+/// The font of the names, embedded in the shell.
+const FONT: &str = "Inter";
+const NAME: f32 = 14.0;
+
+/// A name on at most two lines of `width`: broken after a space or a mark,
+/// and cut in the middle of the second, so a file's ending stays.
+fn label(name: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
+    let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let fits = |t: &str| measure(t) <= width;
+    if fits(&name) {
+        return vec![name];
+    }
+    let ends: Vec<usize> = name.char_indices().map(|(i, c)| i + c.len_utf8()).collect();
+    let fitting = |from: usize| ends.iter().copied().filter(|&e| e > from).take_while(|&e| fits(name[from..e].trim_end())).collect::<Vec<_>>();
+    let first = fitting(0);
+    let mark = |e: &&usize| name[..**e].ends_with([' ', '-', '_']) && **e > 1;
+    let cut = first.iter().rev().find(mark).or(first.last()).copied().unwrap_or(ends[0]);
+    let (head, rest) = (name[..cut].trim_end().to_string(), name[cut..].trim_start());
+    if fits(rest) {
+        return vec![head, rest.to_string()];
+    }
+    let chars: Vec<char> = rest.chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(8)..].iter().collect();
+    let mut second = format!("…{tail}");
+    for n in 1..chars.len().saturating_sub(8) {
+        let longer = format!("{}…{tail}", chars[..n].iter().collect::<String>().trim_end());
+        if !fits(&longer) {
+            break;
+        }
+        second = longer;
+    }
+    vec![head, second]
+}
+
+fn measured(text: &str, window: &Window) -> f32 {
+    let run = TextRun { len: text.len(), font: gpui::font(FONT), color: gpui::white(), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().shape_line(text.to_string().into(), px(NAME), &[run], None).width)
+}
+
 fn placed(r: Rect) -> gpui::Div {
     div().absolute().left(px(r.0)).top(px(r.1)).w(px(r.2)).h(px(r.3))
 }
@@ -801,7 +844,12 @@ impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let region: Vec<Bounds<Pixels>> = without(self.area, &self.widgets).into_iter().map(|r| Bounds { origin: point(px(r.0), px(r.1)), size: size(px(r.2), px(r.3)) }).collect();
         window.set_input_region(Some(&region));
-        let Colours { ink, fill, line } = self.colours;
+        let Colours { ink, fill, line, field } = self.colours;
+        for e in &self.entries {
+            if !self.labels.contains_key(&e.name) {
+                self.labels.insert(e.name.clone(), label(&e.name, TILE.0 - 8.0, &|t| measured(t, window)));
+            }
+        }
         let icons = self.entries.iter().zip(&self.cells).enumerate().filter_map(|(i, (e, cell))| {
             let at = tile((*cell)?);
             let selected = self.selected.contains(&e.key);
@@ -812,8 +860,18 @@ impl Render for View {
             icon = if selected && !renaming { icon.bg(fill.opacity(0.14)).border_color(line) } else { icon.border_color(gpui::transparent_black()) };
             icon = icon.child(picture(e.icon.as_deref(), e.glyph(), ink));
             icon = match input {
-                Some(input) => icon.child(div().w(px(FIELD)).flex_shrink_0().child(Input::new(&input))),
-                None => icon.child(div().w_full().px(px(3.0)).text_center().text_size(px(14.0)).line_height(px(18.0)).text_color(ink).line_clamp(2).child(e.name.clone())),
+                Some(input) => {
+                    // As wide as a long name needs, and never past the display's edges.
+                    let middle = at.0 + at.2 / 2.0;
+                    let left = (middle - FIELD / 2.0).min(self.area.0 - FIELD - 4.0).max(4.0);
+                    icon.child(
+                        div().relative().w_full().h(px(32.0)).child(
+                            div().absolute().top_0().left(px(left - at.0 - 1.0)).w(px(FIELD)).h(px(32.0)).rounded(px(10.0)).border_2().border_color(line).bg(field).flex().items_center()
+                                .child(Input::new(&input).appearance(false).text_size(px(NAME)).text_color(ink).caret_color(ink)),
+                        ),
+                    )
+                }
+                None => icon.child(div().flex().flex_col().items_center().whitespace_nowrap().text_size(px(NAME)).line_height(px(18.0)).text_color(ink).children(self.labels[&e.name].iter().map(|l| div().child(l.clone())))),
             };
             if !renaming {
                 let (dragged, picture_of, glyph) = (view.clone(), e.icon.clone(), e.glyph());
@@ -832,14 +890,18 @@ impl Render for View {
                         (!files.is_empty()).then(|| ExternalDragPayload::Files(FileDragPaths::new(files)))
                     });
             }
-            Some(icon)
+            Some((renaming, icon))
         });
-        let icons: Vec<_> = icons.collect();
+        // The name being typed lies over its neighbours.
+        let mut icons: Vec<_> = icons.collect();
+        icons.sort_by_key(|(renaming, _)| *renaming);
+        let icons = icons.into_iter().map(|(_, icon)| icon);
         let band = self.band.filter(|(a, b)| a != b).map(|(a, b)| placed(band_rect(a, b)).border_1().border_color(line).bg(fill.opacity(0.1)));
         div()
             .id("desktop-icons")
             .relative()
             .size_full()
+            .font_family(FONT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev, window, cx| this.key(ev, window, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev, window, cx| this.mouse_down(ev, window, cx)))
@@ -1038,7 +1100,7 @@ fn open_surface(shell: &SharedShell, seen: &Seen, cx: &mut App) {
     let (owner, widgets) = (shell.clone(), seen.widgets.clone());
     let mut view = None;
     let opened = cx.open_window(options, |_, cx| {
-        let made = cx.new(|cx| View { shell: owner, entries: Vec::new(), cells: Vec::new(), places, area, widgets, selected: HashSet::new(), current: None, band: None, pressed: None, renaming: None, focus: cx.focus_handle(), colours });
+        let made = cx.new(|cx| View { shell: owner, entries: Vec::new(), cells: Vec::new(), places, area, widgets, selected: HashSet::new(), current: None, band: None, pressed: None, renaming: None, labels: HashMap::new(), focus: cx.focus_handle(), colours });
         view = Some(made.clone());
         made
     });
@@ -1114,6 +1176,19 @@ mod tests {
 
     fn keys(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_long_name_takes_two_lines_and_keeps_its_ending() {
+        let ten = |t: &str| t.chars().count() as f32;
+        let lines = |name: &str| label(name, 14.0, &ten);
+        assert_eq!(lines("Home"), ["Home"]);
+        assert_eq!(lines("Sound check.wav"), ["Sound", "check.wav"]);
+        assert_eq!(lines("Summer exhibition floor plan.pdf"), ["Summer", "exhib…plan.pdf"]);
+        assert_eq!(lines("2026-12-31_report"), ["2026-12-31_", "report"]);
+        assert_eq!(lines("abcdefghijklmnopqr"), ["abcdefghijklmn", "opqr"], "nothing to break at");
+        assert_eq!(lines("Größenübersichtstabelle.ods"), ["Größenübersich", "tstabelle.ods"]);
+        assert_eq!(label("ab", 0.5, &ten).len(), 2, "a width nothing fits in still ends");
     }
 
     #[test]

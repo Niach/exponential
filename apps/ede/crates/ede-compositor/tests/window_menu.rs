@@ -350,3 +350,40 @@ fn a_press_on_the_desktop_dismisses_a_menu_of_the_shells_window() {
     press(5, 5);
     assert_eq!(heard(&mut ipc, events::HOTKEY).iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["popups.dismiss"]);
 }
+
+/// #AOS-26: a menu over the desktop's icons gives the keyboard back to the
+/// icons as it closes, and one over a window to the window.
+#[test]
+fn a_menu_over_the_desktops_icons_gives_the_keyboard_back_to_them() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let h = harness(Config::default());
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let t = app.toplevel("notes");
+    app.draw(&t, 300, 200, RED);
+    wait_for(&mut app, |c| c.state.keyboard_focus.is_some());
+
+    let mut desk = Session::connect(h.connect());
+    desk.pointer();
+    desk.keyboard();
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let icons = desk.keyboard_layer(ede_protocol::DESKTOP_ICONS_NAMESPACE, Layer::Bottom, (800, 600), KeyboardInteractivity::OnDemand);
+    desk.draw_layer(&icons, BLUE);
+    let spot = desk.keyboard_layer("exponential-shell:desktop-menu", Layer::Overlay, (1, 1), KeyboardInteractivity::None);
+    desk.draw_layer(&spot, RED);
+    let menu_closes = |desk: &mut Session| {
+        let menu = desk.layer_popup(&spot, (60, 40), true, RED);
+        wait_for(desk, |c| c.state.keyboard_focus.as_ref() == Some(&menu.surface));
+        menu.popup.destroy();
+        menu.xdg_surface.destroy();
+        menu.surface.destroy();
+    };
+
+    menu_closes(&mut desk);
+    wait_for(&mut app, |c| c.state.keyboard_focus.as_ref() == Some(&t.surface));
+
+    right_click(&h, (5, 5));
+    wait_for(&mut desk, |c| c.state.keyboard_focus.as_ref() == Some(&icons.surface));
+    menu_closes(&mut desk);
+    wait_for(&mut desk, |c| c.state.keyboard_focus.as_ref() == Some(&icons.surface));
+}

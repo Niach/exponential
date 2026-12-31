@@ -6894,6 +6894,10 @@ fn main() {
         // #EDE-235: the theme the ui directory holds (its last good
         // theme.json; the factory ships the Rerusted one), followed live.
         let theme = shell_theme(ui.lock().unwrap_or_else(|p| p.into_inner()).theme());
+        // Marked text in a field: the shell's own ink, readable on its dark ground.
+        if let Some(mark) = eui_gpui::paint::parts::theme_color(Some(&theme), eui_core::theme::Mode::Dark, "primary") {
+            gpui_component::Theme::update(cx, |theme| theme.selection = mark.opacity(0.3));
+        }
         let mut feed = Feed::new();
         feed.set("/time", json!(clock::time()));
         feed.set("/date", json!(clock::date()));
@@ -8238,7 +8242,7 @@ mod layer_sizes {
         }
     }
 
-    /// #EDE-259: on that 854×534 output an 860×620 start menu was cut off
+    /// #EDE-259: on that 854×534 output an 860×620 start menu (800×638 since #AOS-50) was cut off
     /// at the right and the bottom. Like Cinnamon's, every taskbar popup
     /// shrinks to the work area: no wider than the output less the panel's
     /// margin either side, its root no wider than its window, so its columns
@@ -8259,7 +8263,8 @@ mod layer_sizes {
             }
             (popup.size.width, popup.size.height)
         };
-        assert_eq!(sized("start-menu", (854, 534)), (854 - 2 * margin, 534 - 48 - margin));
+        assert_eq!(sized("start-menu", (854, 534)), (800, 534 - 48 - margin));
+        assert_eq!(sized("start-menu", (720, 534)).0, 720 - 2 * margin, "a narrow one");
         assert_eq!(sized("start-menu", (1280, 720)), (800, 638), "1280×720 has room for all of it");
         assert_eq!(sized("sessions-panel", (854, 534)).0, 460, "a popup that fits keeps its width");
         for d in uicore_docs::DOCS.iter() {

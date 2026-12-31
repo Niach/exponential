@@ -76,7 +76,8 @@ fn the_toasts_window_takes_input_on_its_cards_alone(cx: &mut TestAppContext) {
 }
 
 /// Only a layer whose root paints nothing clips its input: the toasts, and
-/// (#EDE-253) the window menu's one-pixel anchor, whose menu is its popup.
+/// (#EDE-253, #AOS-34) the one-pixel anchors of the window menu and the
+/// desktop menu, whose menus are their popups.
 #[test]
 fn only_the_toasts_clip_their_input() {
     let clipping: Vec<&str> = uicore_docs::DOCS
@@ -84,5 +85,5 @@ fn only_the_toasts_clip_their_input() {
         .filter(|d| ede_ui::validate_document(d.name, &d.json()).is_ok_and(|doc| uicore_gpui::clips_input(&doc)))
         .map(|d| d.name)
         .collect();
-    assert_eq!(clipping, ["notifications", "window-menu"]);
+    assert_eq!(clipping, ["desktop-menu", "notifications", "window-menu"]);
 }

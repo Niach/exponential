@@ -198,9 +198,9 @@
     ],
     "ede_start_menu": [
       "activate",
-      "ask",
       "category",
       "open",
+      "query",
       "toggle"
     ],
     "ede_taskbar": [
