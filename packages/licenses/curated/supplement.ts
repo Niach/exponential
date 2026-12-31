@@ -216,6 +216,16 @@ export const VENDORED: CuratedEntry[] = [
       { label: `CrispASR third-party notices`, path: `packages/licenses/texts/crispasr/THIRD_PARTY_NOTICES.txt` },
     ],
   },
+  // #AOS-4: the base models under Local AI. Not in the binary: downloaded when
+  // a person presses Download (apps/desktop/crates/genui-local/src/base.rs;
+  // docs/third-party-licences.md, AOS-4).
+  {
+    title: `Qwen3.5 base models (downloaded on request)`,
+    clients: [`desktop`],
+    body: [
+      `When a person presses Download under Local AI, their computer fetches Qwen3.5 4B (https://huggingface.co/Qwen/Qwen3.5-4B) or Qwen3.5 2B (https://huggingface.co/Qwen/Qwen3.5-2B) by the Qwen team at Alibaba Cloud, licensed under the Apache License 2.0, in the GGUF conversion quantised to Q4_K_M by Unsloth (https://huggingface.co/unsloth/Qwen3.5-4B-GGUF, https://huggingface.co/unsloth/Qwen3.5-2B-GGUF, Apache-2.0). The files are not modified and not redistributed by Exponential. The Apache License 2.0 is reproduced above.`,
+    ],
+  },
   // #ARC-44: four files of Microsoft's in ARC-Setup.exe (arc.nsi,
   // vc-runtime.ps1; docs/third-party-licences.md, ARC-44).
   {

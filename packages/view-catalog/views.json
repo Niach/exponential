@@ -10477,6 +10477,31 @@
       }
     },
     {
+      "id": "ede-settings-local-ai",
+      "group": "ede",
+      "title": "Exponential Desktop · Local AI settings",
+      "blurb": "#AOS-4: System Settings › Exponential › Local AI in the Settings window: the models this computer runs itself, served by the computer's daemon with or without an account: one installed, one to download; drawn here with no account.",
+      "order": 69,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "local-ai",
+          "EDE_SHELL_SIGNED_OUT": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",

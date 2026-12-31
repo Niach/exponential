@@ -3,7 +3,8 @@
 //! ([`api::bus::daemon_socket_path`]) with the protocol it asks the app for
 //! its pages ([`api::bus::Request::Doc`] / [`api::bus::Request::DocEvent`]),
 //! so they work with no app and no Exponential account: the agents found on
-//! this computer ([`clis`]) and Computer use ([`computer_use`]).
+//! this computer ([`clis`]), Computer use ([`computer_use`]) and Local AI
+//! ([`local_ai`]).
 //!
 //! A document is `{surfaceId, root, data, go, toast, dialog}` like the app's
 //! (`ui::ede_docs`): `root` = a genUI tree of catalogue components, `data` =
@@ -12,6 +13,7 @@
 
 pub mod clis;
 pub mod computer_use;
+pub mod local_ai;
 
 use std::{
     collections::HashMap,
@@ -37,9 +39,17 @@ pub trait Page: Send {
     fn toast(&mut self) -> Option<(String, String)> {
         None
     }
+    /// The confirm the page asks for (`{seq, title, message, ok, danger}`,
+    /// the window's AlertDialog; answered by [`DIALOG_EVENT`]).
+    fn dialog(&self) -> Value {
+        Value::Null
+    }
     /// Nobody looks at the page.
     fn unseen(&mut self) {}
 }
+
+/// The answer to [`Page::dialog`]: `{ok, seq}`.
+pub const DIALOG_EVENT: &str = "ede-dialog";
 
 /// #AOS-2: an ARC's pairing, as the page shows it.
 pub enum ArcStep {
@@ -141,6 +151,7 @@ impl Pages {
         match key {
             clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Some(Box::new(clis::Clis::new(&self.dir).showing(key).with_kinds(self.kinds.clone()))),
             computer_use::KEY => Some(Box::new(computer_use::ComputerUse::new(&self.dir))),
+            local_ai::KEY => Some(Box::new(local_ai::LocalAi::new(&self.dir))),
             _ => None,
         }
     }
@@ -150,7 +161,7 @@ impl Pages {
             shown.toast = json!({"title": title, "detail": detail, "seq": self.next_seq()});
         }
         let (root, data) = shown.page.build(&self.shared);
-        let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": null, "toast": shown.toast, "dialog": null});
+        let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": null, "toast": shown.toast, "dialog": shown.page.dialog()});
         self.board.set(key, doc);
     }
 
@@ -241,6 +252,7 @@ pub fn demo_doc(key: &str) -> Value {
     let mut page: Box<dyn Page> = match key {
         clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Box::new(clis::Clis::new(&dir).showing(key).with_installed(vec![true, true]).with_pairing(Arc::new(DemoArc))),
         computer_use::KEY => Box::new(computer_use::ComputerUse::new(&dir)),
+        local_ai::KEY => Box::new(local_ai::LocalAi::demo(&dir)),
         _ => return Value::Null,
     };
     let (root, data) = page.build(&shared);

@@ -111,6 +111,11 @@ fn hex(digest: impl AsRef<[u8]>) -> String {
     digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[cfg(test)]
+pub(crate) fn tests_sha256(bytes: &[u8]) -> String {
+    hex(Sha256::digest(bytes))
+}
+
 /// Copy `reader` into `path`, hashing; returns (bytes, sha256).
 fn copy_hashed(reader: &mut impl Read, path: &Path, mut progress: impl FnMut(u64)) -> io::Result<(u64, String)> {
     let mut out = File::create(path)?;
@@ -170,15 +175,70 @@ pub fn staging_dir(data_dir: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Whether a model's directory holds our adapter and nothing else.
+fn only_adapter(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    let names: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
+    names.len() == 1 && names[0] == crate::weights::ADAPTER_FILE
+}
+
 /// Move a verified staging dir into place under `manifest.id`.
 pub fn install_staged(data_dir: &Path, staging: &Path, manifest: &Manifest) -> Result<(), String> {
     let target = model_dir(data_dir, &manifest.id)?;
     let json = serde_json::to_string_pretty(manifest).map_err(|err| err.to_string())?;
     fs::write(staging.join(MANIFEST_FILE), json).map_err(|err| format!("write the manifest: {err}"))?;
+    if only_adapter(&target) {
+        let file = crate::weights::ADAPTER_FILE;
+        fs::rename(target.join(file), staging.join(file)).and_then(|()| fs::remove_dir(&target)).map_err(|err| format!("install {}: {err}", manifest.id))?;
+    }
     if target.exists() {
         return Err(format!("{} is already installed.", manifest.id));
     }
     fs::rename(staging, &target).map_err(|err| format!("install {}: {err}", manifest.id))
+}
+
+/// Open a GGUF and say whether it is an adapter (`general.type`, among its
+/// first keys).
+fn open_gguf(source: &Path) -> Result<(File, bool), String> {
+    let failed = |err: io::Error| format!("{}: {err}", source.display());
+    if !fs::metadata(source).map_err(failed)?.is_file() {
+        return Err(format!("{} is not a file.", source.display()));
+    }
+    let mut head = Vec::new();
+    File::open(source).and_then(|file| file.take(4096).read_to_end(&mut head)).map_err(failed)?;
+    if !head.starts_with(b"GGUF") {
+        return Err(format!("{} is not a GGUF file.", source.display()));
+    }
+    // The key, the string type (8, u32), its length (u64), the string.
+    let adapter = b"general.type\x08\0\0\0\x07\0\0\0\0\0\0\0adapter";
+    let is_adapter = head.windows(adapter.len()).any(|bytes| bytes == adapter);
+    Ok((File::open(source).map_err(failed)?, is_adapter))
+}
+
+/// #AOS-4: copy our adapter for the installed model `id` in beside it (an
+/// earlier one is replaced); a base model's may come before the model, whose
+/// Download is offered from then on. Only ever from a file on this computer: nothing
+/// sends it on or fetches it. The source file is left as is.
+pub fn import_adapter(data_dir: &Path, source: &Path, id: &str) -> Result<(), String> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    if installed(data_dir, id).is_none() && crate::base::find(id).is_none() {
+        return Err(format!("This device has no model {id}: import it first."));
+    }
+    let (mut reader, is_adapter) = open_gguf(source)?;
+    if !is_adapter {
+        return Err(format!("{} is a model, not an adapter.", source.display()));
+    }
+    let staging = staging_dir(data_dir, id)?;
+    let staged = staging.join(crate::weights::ADAPTER_FILE);
+    let result = copy_hashed(&mut reader, &staged, |_| {})
+        .and_then(|_| {
+            let dir = model_dir(data_dir, id).map_err(io::Error::other)?;
+            fs::create_dir_all(&dir)?;
+            fs::rename(&staged, dir.join(crate::weights::ADAPTER_FILE))
+        })
+        .map_err(|err| format!("copy {}: {err}", source.display()));
+    let _ = fs::remove_dir_all(&staging);
+    result
 }
 
 /// `exponential models import <file>`: copy the GGUF in (hashed while
@@ -188,20 +248,14 @@ pub fn import(data_dir: &Path, source: &Path, spec: &ImportSpec, progress: impl 
     if spec.name.trim().is_empty() {
         return Err("Name the model (--name).".into());
     }
-    if installed(data_dir, &spec.id).is_some() || model_dir(data_dir, &spec.id)?.exists() {
+    let dir = model_dir(data_dir, &spec.id)?;
+    if dir.exists() && !only_adapter(&dir) {
         return Err(format!("{} is already installed: remove it first.", spec.id));
     }
-    let meta = fs::metadata(source).map_err(|err| format!("{}: {err}", source.display()))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a file.", source.display()));
+    let (mut reader, is_adapter) = open_gguf(source)?;
+    if is_adapter {
+        return Err(format!("{} is an adapter: import it with --adapter.", source.display()));
     }
-    let mut reader = File::open(source).map_err(|err| format!("{}: {err}", source.display()))?;
-    let mut magic = [0u8; 4];
-    reader.read_exact(&mut magic).map_err(|err| format!("{}: {err}", source.display()))?;
-    if &magic != b"GGUF" {
-        return Err(format!("{} is not a GGUF file.", source.display()));
-    }
-    let mut reader = File::open(source).map_err(|err| format!("{}: {err}", source.display()))?;
     let staging = staging_dir(data_dir, &spec.id)?;
     let result = copy_hashed(&mut reader, &staging.join(MODEL_FILE), progress)
         .map_err(|err| format!("copy {}: {err}", source.display()))
@@ -254,11 +308,18 @@ pub fn install_pulled(data_dir: &Path, staging: &Path, expected: &Manifest) -> R
 /// etalk's `failure_sentence` for a checksum mismatch, word for word.
 pub const CHECKSUM_SENTENCE: &str = "Checksum mismatch: the file was discarded.";
 
-/// Remove an installed model (its whole directory).
+/// Remove an installed model (its whole directory). A base model's adapter
+/// stays, so its Download is offered again.
 pub fn remove(data_dir: &Path, id: &str) -> Result<Manifest, String> {
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let manifest = installed(data_dir, id).ok_or_else(|| format!("This device has no model {id}."))?;
-    fs::remove_dir_all(model_dir(data_dir, id)?).map_err(|err| format!("remove {id}: {err}"))?;
+    let dir = model_dir(data_dir, id)?;
+    if crate::base::find(id).is_some() && crate::weights::has_adapter(data_dir, id) {
+        fs::remove_file(dir.join(MANIFEST_FILE)).and_then(|()| fs::remove_file(dir.join(MODEL_FILE)))
+    } else {
+        fs::remove_dir_all(dir)
+    }
+    .map_err(|err| format!("remove {id}: {err}"))?;
     Ok(manifest)
 }
 
@@ -331,6 +392,32 @@ mod tests {
         assert!(import(&data, &path, &spec("x"), |_| {}).unwrap_err().contains("not a GGUF"));
         assert!(import(&data, &gguf(&data, b""), &spec("Bad Id"), |_| {}).is_err());
         assert!(list(&data).is_empty());
+    }
+
+    #[test]
+    fn an_adapter_goes_beside_its_model_and_leaves_with_it() {
+        let data = temp("adapter");
+        let kind = |kind: &str| {
+            let mut head = b"\x03\0\0\0general.type\x08\0\0\0".to_vec();
+            head.extend((kind.len() as u64).to_le_bytes());
+            head.extend(kind.as_bytes());
+            head
+        };
+        let adapter = data.join("adapter.gguf");
+        fs::copy(gguf(&data, &kind("adapter")), &adapter).unwrap();
+        let model = gguf(&data, &kind("model"));
+        assert!(import_adapter(&data, &adapter, "m").unwrap_err().contains("import it first"));
+        assert!(import(&data, &adapter, &spec("m"), |_| {}).unwrap_err().contains("--adapter"));
+        let manifest = import(&data, &model, &spec("m"), |_| {}).unwrap();
+        assert!(import_adapter(&data, &model, "m").unwrap_err().contains("not an adapter"));
+        assert_eq!(crate::weights::list(&data), [("m".to_string(), false)]);
+        import_adapter(&data, &adapter, "m").unwrap();
+        import_adapter(&data, &adapter, "m").unwrap();
+        assert_eq!(crate::weights::list(&data), [("m".to_string(), true)]);
+        assert_eq!(list(&data), [manifest], "the model is as it was, no staging is left");
+        assert_eq!(fs::read_dir(ui_dir(&data)).unwrap().count(), 1);
+        remove(&data, "m").unwrap();
+        assert!(!model_dir(&data, "m").unwrap().exists());
     }
 
     #[test]
