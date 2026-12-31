@@ -176,6 +176,21 @@ pub struct Hotkeys {
     fallback_steps: isize,
     /// The windows, most recent first, as they stood at the first Tab.
     fallback_order: Vec<smithay::desktop::Window>,
+    /// #AOS-15: the person's own shortcuts, read from the config on the
+    /// first key after a (re)load.
+    pub(crate) keymap: Option<crate::keymap::Keymap>,
+    /// #AOS-15: Settings records a shortcut.
+    pub(crate) recording: Option<crate::keymap::Recording>,
+    /// The last recording's number.
+    pub(crate) recordings: u64,
+}
+
+impl Hotkeys {
+    /// #AOS-15: a key the person's keymap or a recording took: a Super
+    /// that is down opens no menu on its release.
+    pub(crate) fn taken(&mut self) {
+        self.super_pending = false;
+    }
 }
 
 /// The keysym `decide` sees for the key above Tab (xkb keycode 49, evdev
@@ -262,7 +277,7 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
         KEY_Up if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (shell_listening, Some(Hotkey::ExpoToggle)),
         KEY_Down if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (shell_listening, Some(Hotkey::ScaleToggle)),
         KEY_Print | KEY_Sys_Req if screenshot_key(mods, sym).is_some() => (shell_listening, screenshot_key(mods, sym).map(|(shot, clip)| Hotkey::Screenshot(shot, clip))),
-        KEY_t | KEY_T if mods.ctrl && mods.alt && !mods.logo => (true, Some(Hotkey::Terminal)),
+        KEY_t | KEY_T if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (true, Some(Hotkey::Terminal)),
         _ => {
             let media = match sym {
                 KEY_XF86AudioRaiseVolume => Some(names::VOLUME_UP),
@@ -365,6 +380,7 @@ impl Ede {
     /// press outside the shell's open popups dismisses them, as menus do.
     pub fn hotkeys_pointer_pressed(&mut self, hit: Option<&smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
         self.hotkeys.super_pending = false;
+        self.recording_ends(Some(ede_protocol::RecordingState::Cancelled));
         if self.layer_popups_open() && !hit.is_some_and(|s| self.popups.find_popup(s).is_some()) {
             self.emit(ede_protocol::events::HOTKEY, json!({ "name": names::POPUPS_DISMISS }));
         }

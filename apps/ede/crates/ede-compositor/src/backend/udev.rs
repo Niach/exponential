@@ -256,6 +256,10 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             // #EDE-316, #EDE-323: which devices are virtual (uinput: any
             // process of the person's that may open /dev/uinput makes one).
             InputEvent::DeviceAdded { device } => {
+                // #AOS-15: `[mouse]` and `[touchpad]` on it from the start.
+                if let Some(pointer) = crate::pointer_devices::pointer(device) {
+                    state.pointer_devices.add(pointer, &state.config.mouse, &state.config.touchpad);
+                }
                 if crate::secret::virtual_sysname(device.sysname()) {
                     let name = device.name();
                     let listed = state.ipc.consent.policy().input.virtual_devices.iter().any(|n| *n == name);
@@ -286,6 +290,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             }
             InputEvent::DeviceRemoved { device } => {
                 state.virtual_input.removed(device.sysname());
+                state.pointer_devices.remove(device.sysname());
             }
             // #EDE-323: while a sealed prompt is up, a virtual device's
             // events reach it only as far as the prompt takes them

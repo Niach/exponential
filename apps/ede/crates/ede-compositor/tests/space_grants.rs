@@ -102,11 +102,13 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
         Request::ListScreenRuns,
         Request::ScreenPermission { allowed: None },
+        Request::RecordShortcut { on: true },
+        Request::PointerDevices,
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 62, "one request per op at least");
+    assert_eq!(ops.len(), 64, "one request per op at least");
     all
 }
 
@@ -122,7 +124,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => {}
-        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => {}
+        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::RecordShortcut { .. } | Request::PointerDevices => {}
         Request::StopApp { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }

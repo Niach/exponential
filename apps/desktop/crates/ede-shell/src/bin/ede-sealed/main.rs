@@ -327,20 +327,6 @@ fn warm(cx: &mut App) {
     }
 }
 
-/// `HH:MM` local time.
-fn clock() -> String {
-    if let Some(fixed) = std::env::var_os("EDE_SHELL_CLOCK").filter(|v| !v.is_empty()) {
-        return fixed.to_string_lossy().into_owned();
-    }
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: time() with a null pointer only returns; localtime_r writes the tm we own.
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        libc::localtime_r(&now, &mut tm);
-    }
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
-}
-
 fn user_name() -> String {
     std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| {
         // SAFETY: getpwuid returns a static buffer or null.
@@ -517,11 +503,13 @@ fn lock() {
         cx.spawn(async move |cx| {
             let mut shown: Vec<Shown> = Vec::new();
             let mut seen = Vec::new();
-            let mut minute = clock();
+            // #AOS-15: the compositor hands on the person's 12 or 24 hours.
+            uicore_data::clock::set_hours(std::env::var(ede_protocol::CLOCK_HOURS_ENV).ok().and_then(|h| h.parse().ok()).unwrap_or(24));
+            let mut minute = uicore_data::clock::time();
             let mut password = String::new();
             let (name, initial) = shown_person(&user);
             loop {
-                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": clock(), "date": date_line(), "name": name.clone(), "initial": initial.clone()}), &acts_tx, cx));
+                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": uicore_data::clock::time(), "date": date_line(), "name": name.clone(), "initial": initial.clone()}), &acts_tx, cx));
                 while let Ok(act) = acts_rx.try_recv() {
                     match act {
                         Act::Input { path, value } if path == "/password" => {
@@ -597,7 +585,7 @@ fn lock() {
                         }
                     }
                 }
-                let now = clock();
+                let now = uicore_data::clock::time();
                 if now != minute {
                     minute = now.clone();
                     let date = date_line();

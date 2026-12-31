@@ -79,6 +79,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_settings", &["key", "page", "value"]),
     ("ede_settings_nav", &["action", "category", "module", "query", "tab", "target"]),
     ("ede_share", &["account", "action", "name"]),
+    ("ede_shortcut", &["action", "id", "name", "value"]),
     ("ede_show_desktop", &[]),
     ("ede_space", &["session", "size"]),
     ("ede_space_close", &["space"]),

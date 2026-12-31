@@ -70,6 +70,7 @@ pub struct Ede {
 
     /// Set by a backend that owns a seat session: switch to VT n.
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
+    pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -352,6 +353,7 @@ impl Ede {
             },
             spaces: Default::default(),
             vt_switch: None,
+            pointer_devices: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
