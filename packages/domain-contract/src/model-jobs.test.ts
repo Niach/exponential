@@ -5,6 +5,7 @@ import fixture from "../fixtures/model-jobs.json" with { type: "json" }
 import {
   ACCOUNT_MODELS,
   clampModelJobs,
+  modelAnswered,
   MODEL_JOBS,
   modelChain,
   modelJobsData,
@@ -12,7 +13,12 @@ import {
   modelJobsFromLegacy,
   modelJobsTree,
   modelJobsView,
+  modelSaves,
+  pickModel,
+  shownModelJobs,
   type ModelJob,
+  type ModelJobs,
+  type ModelPick,
 } from "./model-jobs"
 
 const same = (actual: unknown, expected: unknown) => expect(actual).toEqual(expected as never)
@@ -28,6 +34,16 @@ for (const c of fixture.chainCases) {
   test(`chain: ${c.name}`, () => same(modelChain(c.jobs, c.job as ModelJob, c.availability), c.expect))
 }
 for (const c of fixture.legacyCases) test(`legacy: ${c.name}`, () => same(modelJobsFromLegacy(c.old, c.email), c.expect))
+
+type SaveStep = { pick?: { job: ModelJob; pick: ModelPick }; saved?: number; failed?: number }
+for (const c of fixture.saveCases) {
+  const after = (c.steps as SaveStep[]).reduce(
+    (saves, { pick, saved, failed }) =>
+      pick ? pickModel(saves, pick.job, pick.pick) : modelAnswered(saves, (saved ?? failed)!, saved !== undefined),
+    modelSaves(c.saved as ModelJobs)
+  )
+  test(`save: ${c.name}`, () => same(shownModelJobs(after), c.expect))
+}
 
 test(`the models are THE Claude vocabulary, in its order`, () => {
   expect(ACCOUNT_MODELS.map((entry) => entry.model)).toEqual(contract.codingModel.values)

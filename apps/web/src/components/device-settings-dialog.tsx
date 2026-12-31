@@ -275,8 +275,6 @@ export function DeviceSettingsBody({
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   // EXP-1196: the device-level switch; absent on the row = off.
   const [computerUse, setComputerUse] = useState(false)
-  // EXP-1236: the model the run's screen-driving subagents run on; absent or
-  // unknown on the row = the contract default (haiku).
   // NEW-59 / #FEED-161: the work screen, the display's stable id; null = Auto.
   const [computerUseDisplayId, setComputerUseDisplayId] = useState<
     string | null

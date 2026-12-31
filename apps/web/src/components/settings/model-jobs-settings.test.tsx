@@ -54,3 +54,19 @@ test(`a computer's local model brings the Emergency fallback; a failed save goes
   await waitFor(() => expect(failed).toHaveBeenCalled())
   expect(screen.getByText(`Claude Haiku`)).toBeTruthy()
 })
+
+test(`two picks in a row fail: the page shows the saved one again`, async () => {
+  devices.rows = [laptop]
+  const fail: ((error: Error) => void)[] = []
+  update.mockImplementation(() => new Promise((_, reject) => fail.push(reject)))
+  render(<ModelJobsSettingsBody data={{ jobs: { interface: { kind: `off` } }, models: [] }} />)
+  await pick(/^Off$/, /Claude Opus/)
+  await waitFor(() => expect(screen.getByText(`Claude Opus · sam@example.com`)).toBeTruthy())
+  await pick(/^Claude Opus · /, /Claude Fable/)
+  await waitFor(() => expect(screen.getByText(`Claude Fable · sam@example.com`)).toBeTruthy())
+  await act(async () => fail[0](new Error(`offline`)))
+  expect(screen.getByText(`Claude Fable · sam@example.com`)).toBeTruthy()
+  await act(async () => fail[1](new Error(`offline`)))
+  await waitFor(() => expect(screen.getByText(/^Off$/)).toBeTruthy())
+  expect(screen.queryByText(/Claude (Opus|Fable) · /)).toBeNull()
+})

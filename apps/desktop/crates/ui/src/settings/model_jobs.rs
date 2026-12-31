@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{div, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
 use serde_json::{json, Value};
 
-use domain::model_jobs::{self as jobs, ModelJob, ModelJobRow, ModelJobs, ModelPick};
+use domain::model_jobs::{self as jobs, ModelJob, ModelJobRow, ModelJobs, ModelPick, ModelSaves};
 use eui_gpui::host::ActionEvent;
 use sync::Store;
 
@@ -19,7 +19,7 @@ use crate::queries;
 enum Load {
     Idle,
     Loading,
-    Ready(ModelJobs),
+    Ready(ModelSaves),
     Error,
 }
 
@@ -81,7 +81,13 @@ impl ModelJobsPane {
                 }
                 let attended = std::mem::take(&mut this.retry_pressed);
                 match answer {
-                    Ok(row) => this.load = Load::Ready(row.map(|row| row.jobs).unwrap_or_default()),
+                    Ok(row) => {
+                        let saved = row.map(|row| row.jobs).unwrap_or_default();
+                        match &mut this.load {
+                            Load::Ready(saves) => saves.reload(saved),
+                            load => *load = Load::Ready(ModelSaves::new(saved)),
+                        }
+                    }
                     // A re-read that failed keeps what shows.
                     Err(err) if refresh => log::debug!("model jobs: {err}"),
                     Err(err) => {
@@ -103,23 +109,23 @@ impl ModelJobsPane {
 
     fn save(&mut self, job: ModelJob, pick: ModelPick, cx: &mut Context<Self>) {
         let Some(trpc) = queries::trpc_client(cx) else { return };
-        let Load::Ready(jobs) = &mut self.load else { return };
-        let before = jobs.get(job).cloned();
-        jobs.set(job, Some(pick.clone()));
+        let Load::Ready(saves) = &mut self.load else { return };
+        let n = saves.pick(job, pick.clone());
+        let account_id = self.account_id.clone();
         self.generation += 1;
         let mut change = ModelJobs::default();
         change.set(job, Some(pick.clone()));
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let answer = cx.background_executor().spawn(async move { api::model_jobs::update(&trpc, &change) }).await;
-            let Err(err) = answer else { return };
             let _ = this.update(cx, |this, cx| {
-                // Only this pick goes back, and only while no newer one
-                // replaced it.
-                if let Load::Ready(jobs) = &mut this.load {
-                    if jobs.get(job) == Some(&pick) {
-                        jobs.set(job, before);
+                // Another account's picks count from 1 again.
+                if this.account_id == account_id {
+                    if let Load::Ready(saves) = &mut this.load {
+                        saves.answered(n, answer.is_ok());
                     }
                 }
+                cx.notify();
+                let Err(err) = answer else { return };
                 let weak = cx.entity().downgrade();
                 crate::action_error::failed_action_with_retry(
                     "update",
@@ -130,7 +136,6 @@ impl ModelJobsPane {
                     },
                     cx,
                 );
-                cx.notify();
             });
         })
         .detach();
@@ -139,10 +144,11 @@ impl ModelJobsPane {
 
     /// The document as the setting and the computers read now.
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let Load::Ready(stored) = &self.load else { return };
+        let Load::Ready(saves) = &self.load else { return };
+        let stored = saves.shown();
         crate::private_models::refresh(cx);
         let (accounts, locals) = fleet(cx);
-        self.rows = jobs::view(&jobs::Context { jobs: stored.clone(), accounts, locals, here: false });
+        self.rows = jobs::view(&jobs::Context { jobs: stored, accounts, locals, here: false });
         let tree = jobs::tree(&self.rows);
         let redrawn = *self.part.tree() != tree;
         self.part.show(tree, cx);

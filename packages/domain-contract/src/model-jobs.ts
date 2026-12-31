@@ -341,6 +341,40 @@ export function modelChain(jobs: unknown, job: ModelJob, a: ModelAvailability): 
 
 // ---- the settings before #AOS-4 -------------------------------------------
 
+export interface ModelSaves {
+  /** The last picks the server has. */
+  saved: ModelJobs
+  /** On their way, in the order they were made. */
+  sent: { n: number; job: ModelJob; pick: ModelPick }[]
+  /** The number of the last pick made. */
+  last: number
+}
+
+export const modelSaves = (saved: ModelJobs): ModelSaves => ({ saved, sent: [], last: 0 })
+
+/** A pick made now; its number is the new `last`. */
+export const pickModel = (saves: ModelSaves, job: ModelJob, pick: ModelPick): ModelSaves => ({
+  ...saves,
+  sent: [...saves.sent, { n: saves.last + 1, job, pick }],
+  last: saves.last + 1,
+})
+
+/** The answer to pick `n`; one a newer save overtook changes nothing. */
+export function modelAnswered(saves: ModelSaves, n: number, saved: boolean): ModelSaves {
+  const done = saves.sent.find((sent) => sent.n === n)
+  if (!done) return saves
+  if (!saved) return { ...saves, sent: saves.sent.filter((sent) => sent !== done) }
+  return {
+    ...saves,
+    saved: { ...saves.saved, [done.job]: done.pick },
+    sent: saves.sent.filter((sent) => sent.job !== done.job || sent.n > n),
+  }
+}
+
+/** What the page shows. */
+export const shownModelJobs = (saves: ModelSaves): ModelJobs =>
+  saves.sent.reduce<ModelJobs>((jobs, { job, pick }) => ({ ...jobs, [job]: pick }), saves.saved)
+
 export interface LegacyModelSettings {
   computerUseModel?: string | null
   genuiModel?: string | null

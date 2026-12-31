@@ -4,7 +4,8 @@ import Foundation
 // PER JOB, the half a phone needs: the picker rows, their genUI document and
 // the logins and local models of the person's computers. A pick stays the JSON
 // object the server clamped (`modelJobs.get`). `ModelJobsTests` replays
-// `viewCases`, `treeCases` and `fleetCases` and pins the tables below.
+// `viewCases`, `treeCases`, `fleetCases` and `saveCases` and pins the tables
+// below.
 
 public enum ModelJobs {
     public typealias Pick = [String: CardJSON]
@@ -124,6 +125,38 @@ public enum ModelJobs {
             self.icon = icon
             self.value = value
             self.options = options
+        }
+    }
+
+    // MARK: - Picks on their way
+
+    /// The last saved picks and the sent ones, in the order they were made
+    /// (`saveCases`).
+    public struct Saves: Sendable {
+        public var saved: [String: CardJSON]
+        private var sent: [(n: Int, job: String, pick: Pick)] = []
+        private var last = 0
+
+        public init(saved: [String: CardJSON]) { self.saved = saved }
+
+        /// A pick made now: its number.
+        public mutating func pick(job: String, _ pick: Pick) -> Int {
+            last += 1
+            sent.append((last, job, pick))
+            return last
+        }
+
+        /// The answer to pick `n`; one a newer save overtook changes nothing.
+        public mutating func answered(_ n: Int, saved ok: Bool) {
+            guard let at = sent.firstIndex(where: { $0.n == n }) else { return }
+            let done = sent.remove(at: at)
+            guard ok else { return }
+            saved[done.job] = .object(done.pick)
+            sent.removeAll { $0.job == done.job && $0.n < n }
+        }
+
+        public var shown: [String: CardJSON] {
+            sent.reduce(into: saved) { $0[$1.job] = .object($1.pick) }
         }
     }
 

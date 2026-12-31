@@ -602,6 +602,53 @@ pub fn chain(jobs: &ModelJobs, job: ModelJob, a: &Availability) -> ModelChain {
     out
 }
 
+// ---- a client's picks on their way ------------------------------------------
+
+/// The last saved picks and the sent ones, in the order they were made
+/// (`saveCases`).
+#[derive(Clone, Debug, Default)]
+pub struct ModelSaves {
+    saved: ModelJobs,
+    sent: Vec<(u64, ModelJob, ModelPick)>,
+    last: u64,
+}
+
+impl ModelSaves {
+    pub fn new(saved: ModelJobs) -> Self {
+        ModelSaves { saved, ..Default::default() }
+    }
+
+    /// What the server has, read again; picks on their way stay on top.
+    pub fn reload(&mut self, saved: ModelJobs) {
+        self.saved = saved;
+    }
+
+    /// A pick made now: its number.
+    pub fn pick(&mut self, job: ModelJob, pick: ModelPick) -> u64 {
+        self.last += 1;
+        self.sent.push((self.last, job, pick));
+        self.last
+    }
+
+    /// The answer to pick `n`; one a newer save overtook changes nothing.
+    pub fn answered(&mut self, n: u64, saved: bool) {
+        let Some(at) = self.sent.iter().position(|sent| sent.0 == n) else { return };
+        let (_, job, pick) = self.sent.remove(at);
+        if saved {
+            self.saved.set(job, Some(pick));
+            self.sent.retain(|sent| sent.1 != job || sent.0 > n);
+        }
+    }
+
+    pub fn shown(&self) -> ModelJobs {
+        let mut jobs = self.saved.clone();
+        for (_, job, pick) in &self.sent {
+            jobs.set(*job, Some(pick.clone()));
+        }
+        jobs
+    }
+}
+
 // ---- the settings before #AOS-4 -------------------------------------------
 
 /// The old values, as their files hold them.
@@ -692,6 +739,22 @@ mod tests {
             let devices = case["devices"].as_array().unwrap().iter();
             let (accounts, locals) = fleet(devices.map(|device| (device.get("agentAccounts"), device.get("models"))));
             serde_json::json!({ "accounts": accounts, "locals": locals })
+        });
+    }
+
+    #[test]
+    fn replays_the_save_cases() {
+        replay("saveCases", |case| {
+            let mut saves = ModelSaves::new(clamp(&case["saved"]));
+            for step in case["steps"].as_array().unwrap() {
+                if let Some(pick) = step.get("pick") {
+                    saves.pick(read(&pick["job"]), read(&pick["pick"]));
+                } else {
+                    let saved = step.get("saved");
+                    saves.answered(saved.or(step.get("failed")).unwrap().as_u64().unwrap(), saved.is_some());
+                }
+            }
+            json(saves.shown())
         });
     }
 

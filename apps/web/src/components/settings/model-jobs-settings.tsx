@@ -3,13 +3,17 @@ import { eq, useLiveQuery } from "@tanstack/react-db"
 import { SkeletonRows, useColorMode } from "@exp/ui"
 import {
   MODEL_JOBS_PICK,
+  modelAnswered,
   modelJobsData,
   modelJobsFleet,
   modelJobsTree,
   modelJobsView,
+  modelSaves,
+  pickModel,
+  shownModelJobs,
   type ModelJob,
-  type ModelJobs,
   type ModelPick,
+  type ModelSaves,
 } from "@exp/domain-contract/model-jobs"
 import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, useSurface, type HostPlugin } from "@exponential_app/eui-react"
@@ -30,7 +34,9 @@ export function ModelJobsSettingsBody({ data }: { data: Awaited<ReturnType<typeo
   const { data: devices } = useLiveQuery(
     (query) => (me ? query.from({ d: deviceCollection }).where(({ d }) => eq(d.userId, me)) : undefined)
   )
-  const [jobs, setJobs] = useState<ModelJobs>(data.jobs)
+  const [saves, setSaves] = useState(() => modelSaves(data.jobs))
+  const jobs = useMemo(() => shownModelJobs(saves), [saves])
+  const latest = useRef(saves)
   const fleet = useMemo(
     () =>
       devices
@@ -46,13 +52,16 @@ export function ModelJobsSettingsBody({ data }: { data: Awaited<ReturnType<typeo
   const rows = useMemo(() => (fleet ? modelJobsView({ jobs, ...fleet, here: false }) : null), [jobs, fleet])
 
   const save = (job: ModelJob, pick: ModelPick) => {
-    const before = jobs[job]
-    setJobs((now) => ({ ...now, [job]: pick }))
-    trpc.modelJobs.update.mutate({ jobs: { [job]: pick } }, SKIP_ERROR_TOAST).catch((error: unknown) => {
-      // Only this pick goes back, and only while no newer one replaced it.
-      setJobs((now) => (now[job] === pick ? { ...now, [job]: before } : now))
-      failedAction(`update`, `the model`, error, { retry: () => save(job, pick) })
-    })
+    const change = (next: ModelSaves) => setSaves((latest.current = next))
+    change(pickModel(latest.current, job, pick))
+    const n = latest.current.last
+    trpc.modelJobs.update.mutate({ jobs: { [job]: pick } }, SKIP_ERROR_TOAST).then(
+      () => change(modelAnswered(latest.current, n, true)),
+      (error: unknown) => {
+        change(modelAnswered(latest.current, n, false))
+        failedAction(`update`, `the model`, error, { retry: () => save(job, pick) })
+      }
+    )
   }
 
   if (!rows) return <SkeletonRows className="py-1" />

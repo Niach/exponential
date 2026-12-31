@@ -19,7 +19,7 @@ import kotlinx.serialization.json.putJsonObject
  * PER JOB, the half a phone needs: the picker rows, their genUI document and
  * the logins and local models of the person's computers. A pick stays the JSON
  * object the server clamped (`modelJobs.get`). `ModelJobsTest` replays
- * `viewCases`, `treeCases` and `fleetCases` and pins the tables below.
+ * `viewCases`, `treeCases`, `fleetCases` and `saveCases` and pins the tables below.
  */
 object ModelJobs {
     data class Job(
@@ -86,6 +86,23 @@ object ModelJobs {
     data class Option(val key: String, val label: String, val description: String?, val pick: JsonObject)
 
     data class Row(val job: String, val title: String, val subtitle: String?, val icon: String, val value: String, val options: List<Option>)
+
+    /** The last saved picks and the sent ones, in the order they were made (`saveCases`). */
+    data class Saves(val saved: JsonObject, private val sent: List<Sent> = emptyList(), val last: Int = 0) {
+        data class Sent(val n: Int, val job: String, val pick: JsonObject)
+
+        /** A pick made now; its number is the new [last]. */
+        fun pick(job: String, pick: JsonObject): Saves = copy(sent = sent + Sent(last + 1, job, pick), last = last + 1)
+
+        /** The answer to pick [n]; one a newer save overtook changes nothing. */
+        fun answered(n: Int, ok: Boolean): Saves {
+            val done = sent.firstOrNull { it.n == n } ?: return this
+            if (!ok) return copy(sent = sent - done)
+            return copy(saved = JsonObject(saved + (done.job to done.pick)), sent = sent.filter { it.job != done.job || it.n > n })
+        }
+
+        val shown: JsonObject get() = JsonObject(saved + sent.map { it.job to it.pick })
+    }
 
     private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
 

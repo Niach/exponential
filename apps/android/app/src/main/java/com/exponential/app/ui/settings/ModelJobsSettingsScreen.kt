@@ -1,5 +1,6 @@
 package com.exponential.app.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,8 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -41,6 +45,10 @@ import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.components.settingsBodyArrangement
 import com.exponential.app.ui.components.settingsRowShown
 import com.exponential.app.ui.theme.AppBackground
+import com.exponential.app.domain.FeedbackStates
+import com.exponential.app.ui.components.GlassPill
+import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.TextEmphasis
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -51,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -80,7 +89,10 @@ class ModelJobsViewModel @Inject constructor(
     private val userId: StateFlow<String?> = screenUserId(auth, accountId)
 
     /** null = not loaded yet. */
-    private val jobs = MutableStateFlow<JsonObject?>(null)
+    private val saves = MutableStateFlow<ModelJobs.Saves?>(null)
+
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed
 
     /** deviceId → the private `ui` items of the person's computers. */
     private val locals = MutableStateFlow<Map<String, List<DeviceModels.Item>>>(emptyMap())
@@ -91,34 +103,38 @@ class ModelJobsViewModel @Inject constructor(
 
     /** null = loading. */
     val rows: StateFlow<List<ModelJobs.Row>?> = combine(
-        jobs,
+        saves,
         locals,
         userId,
         accountDatabaseFlow(accountId, holder).scopedQuery(emptyList()) { it.deviceDao().observeAll() },
-    ) { jobs, locals, me, devices ->
-        if (jobs == null) return@combine null
+    ) { saves, locals, me, devices ->
+        if (saves == null) return@combine null
         val own = devices.filter { me != null && it.userId == me && !MemberSpace.isSpace(it) }
         val (accounts, models) = ModelJobs.fleet(own.map { ModelJobs.Device(it.agentAccounts.json(), locals[it.deviceId]?.report()) })
-        ModelJobs.view(jobs, accounts, models)
+        ModelJobs.view(saves.shown, accounts, models)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         load()
     }
 
-    private fun load() {
+    /** Read the setting; [retried] = the person tapped Retry (only then does a
+     *  failure toast). */
+    fun load(retried: Boolean = false) {
         val account = accountId.value ?: return
+        _loadFailed.value = false
         viewModelScope.launch {
             // Without them the page only lacks the local models.
             val private = async { runCatching { devicesApi.privateModels(account) }.getOrDefault(emptyMap()) }
             try {
                 val stored = api.get(account)
                 locals.value = private.await()
-                jobs.value = stored
+                saves.value = ModelJobs.Saves(stored)
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
-                _failure.value = FailedAction("load", "your models", trpcErrorMessage(err, ""), retry = ::load)
+                _loadFailed.value = true
+                if (retried) _failure.value = FailedAction("load", "your models", trpcErrorMessage(err, "")) { load(retried = true) }
             }
         }
     }
@@ -131,16 +147,15 @@ class ModelJobsViewModel @Inject constructor(
 
     private fun save(job: String, pick: JsonObject) {
         val account = accountId.value ?: return
-        val before = (jobs.value ?: return)[job]
-        jobs.update { JsonObject(it.orEmpty() + (job to pick)) }
+        val n = saves.updateAndGet { it?.pick(job, pick) }?.last ?: return
         viewModelScope.launch {
             try {
                 api.update(account, job, pick)
+                saves.update { it?.answered(n, ok = true) }
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
-                // Only this pick goes back, and only while no newer one replaced it.
-                jobs.update { now -> if (now?.get(job) === pick) JsonObject(if (before == null) now - job else now + (job to before)) else now }
+                saves.update { it?.answered(n, ok = false) }
                 _failure.value = FailedAction("update", "the model", trpcErrorMessage(err, ""), retry = { save(job, pick) })
             }
         }
@@ -180,17 +195,25 @@ fun ModelJobsSettingsScreen(onBack: () -> Unit, viewModel: ModelJobsViewModel = 
 @Composable
 fun ModelJobsSettingsBody(viewModel: ModelJobsViewModel = hiltViewModel()) {
     val rows by viewModel.rows.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     ClaimedFailedActionToast(failure, viewModel::claimFailure)
-    ModelJobsSettingsContent(rows, viewModel::pick)
+    ModelJobsSettingsContent(rows, viewModel::pick, loadFailed) { viewModel.load(retried = true) }
 }
 
 @Composable
-fun ModelJobsSettingsContent(rows: List<ModelJobs.Row>?, onPick: (job: String, key: String) -> Unit) {
+fun ModelJobsSettingsContent(
+    rows: List<ModelJobs.Row>?,
+    onPick: (job: String, key: String) -> Unit,
+    loadFailed: Boolean = false,
+    onRetry: () -> Unit = {},
+) {
     Column(verticalArrangement = settingsBodyArrangement(16.dp)) {
         SettingsPageLead()
         if (rows == null) {
-            SettingsChrome { SkeletonRows() }
+            SettingsChrome {
+                if (loadFailed) ModelsLoadFailed(onRetry) else SkeletonRows()
+            }
             return@Column
         }
         SettingsBand(Modifier.fillMaxWidth()) {
@@ -209,5 +232,22 @@ fun ModelJobsSettingsContent(rows: List<ModelJobs.Row>?, onPick: (job: String, k
                 onPick(job, key)
             }
         }
+    }
+}
+
+/** The section's failed first load (feedback-states.json `errors.rule`). */
+@Composable
+private fun ModelsLoadFailed(onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            FeedbackStates.errorTitle("load", "your models"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+        )
+        GlassPill(FeedbackStates.RETRY, icon = ExpIcons.uiRefresh, onClick = onRetry)
     }
 }

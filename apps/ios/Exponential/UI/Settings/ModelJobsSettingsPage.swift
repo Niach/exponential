@@ -12,13 +12,11 @@ import SwiftUI
 final class ModelJobsSettingsModel {
     let accountId: String
     /// The stored picks; nil until loaded.
-    private(set) var jobs: [String: CardJSON]?
+    private var saves: ModelJobs.Saves?
     private(set) var loadFailed = false
     /// deviceId → the private `ui` items of the person's computers.
     private var locals: [String: [DeviceModels.Item]] = [:]
     private var devices: [DeviceEntity] = []
-    /// Last write wins: only a job's newest write may revert it.
-    @ObservationIgnored private var saves: [String: Int] = [:]
 
     init(accountId: String) {
         self.accountId = accountId
@@ -26,7 +24,7 @@ final class ModelJobsSettingsModel {
 
     /// nil = loading.
     var rows: [ModelJobs.Row]? {
-        guard let jobs else { return nil }
+        guard let jobs = saves?.shown else { return nil }
         let fleet = ModelJobs.fleet(devices.map { device in
             ModelJobs.Device(
                 agentAccounts: device.agentAccounts.flatMap { CardJSON(jsonText: $0) },
@@ -51,7 +49,7 @@ final class ModelJobsSettingsModel {
         do {
             let stored = try await deps.modelJobsApi.get(accountId: accountId)
             locals = await reported ?? [:]
-            jobs = stored
+            if saves == nil { saves = ModelJobs.Saves(saved: stored) } else { saves?.saved = stored }
         } catch {
             loadFailed = true
         }
@@ -70,24 +68,20 @@ final class ModelJobsSettingsModel {
 
     /// The option `key` of `job`'s picker.
     func pick(job: String, key: String, deps: AppDependencies, toaster: Toaster) {
-        guard let row = rows?.first(where: { $0.job == job }), row.value != key || jobs?[job] == nil,
+        guard let row = rows?.first(where: { $0.job == job }), row.value != key || saves?.shown[job] == nil,
               let option = row.options.first(where: { $0.key == key }) else { return }
         save(job: job, pick: option.pick, deps: deps, toaster: toaster)
     }
 
     private func save(job: String, pick: ModelJobs.Pick, deps: AppDependencies, toaster: Toaster) {
-        guard let before = jobs else { return }
-        let previous = before[job]
-        jobs?[job] = .object(pick)
-        let seq = (saves[job] ?? 0) + 1
-        saves[job] = seq
+        guard let n = saves?.pick(job: job, pick) else { return }
         let accountId = accountId
         Task {
             do {
                 try await deps.modelJobsApi.update(accountId: accountId, job: job, pick: pick)
+                saves?.answered(n, saved: true)
             } catch {
-                // Only this pick goes back, and only while no newer one replaced it.
-                if saves[job] == seq { jobs?[job] = previous }
+                saves?.answered(n, saved: false)
                 toaster.error(
                     FeedbackStates.Errors.title(verb: "update", thing: "the model"),
                     description: error.trpcUserMessage,

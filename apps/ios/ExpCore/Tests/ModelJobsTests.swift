@@ -100,6 +100,21 @@ final class ModelJobsTests: XCTestCase {
         }
     }
 
+    func testEverySaveCaseMatchesTheFixture() throws {
+        for testCase in try cases("saveCases") {
+            var saves = ModelJobs.Saves(saved: try XCTUnwrap(testCase["saved"]?.objectValue))
+            for step in try objects(testCase["steps"]) {
+                if let pick = step["pick"]?.objectValue {
+                    _ = saves.pick(job: try text(pick["job"]), try XCTUnwrap(pick["pick"]?.objectValue))
+                } else {
+                    guard case let .number(n)? = step["saved"] ?? step["failed"] else { return XCTFail("a step without its pick") }
+                    saves.answered(Int(n), saved: step["saved"] != nil)
+                }
+            }
+            XCTAssertEqual(saves.shown, testCase["expect"]?.objectValue, testCase["name"]?.stringValue ?? "?")
+        }
+    }
+
     func testEveryFleetCaseMatchesTheFixture() throws {
         for testCase in try cases("fleetCases") {
             let name = testCase["name"]?.stringValue ?? "?"

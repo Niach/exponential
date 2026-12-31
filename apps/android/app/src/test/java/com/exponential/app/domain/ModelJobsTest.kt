@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -65,6 +66,18 @@ class ModelJobsTest {
             val expect = case.getValue("expect").jsonObject
             assertEquals(expect["tree"], ModelJobs.tree(rows))
             assertEquals(expect["data"], ModelJobs.data(rows))
+        }
+    }
+
+    @Test
+    fun `every save case matches the fixture`() {
+        for (case in cases("saveCases")) {
+            val after = case.getValue("steps").jsonArray.map { it.jsonObject }.fold(ModelJobs.Saves(case.getValue("saved").jsonObject)) { saves, step ->
+                val pick = step["pick"]?.jsonObject
+                if (pick != null) saves.pick(pick["job"].str()!!, pick.getValue("pick").jsonObject)
+                else saves.answered((step["saved"] ?: step.getValue("failed")).jsonPrimitive.int, ok = "saved" in step)
+            }
+            assertEquals(case["name"].str(), case.getValue("expect").jsonObject, after.shown)
         }
     }
 
