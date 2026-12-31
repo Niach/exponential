@@ -1679,6 +1679,14 @@ mod tests {
         }
     }
 
+    /// #ARC-135: the ARC hears that the question is over.
+    #[test]
+    fn a_card_answered_in_an_app_is_over() {
+        let (fake, _agent, rx, ask) = asked(Card::Works);
+        fake.0.lock().unwrap().messages[1]["answeredAt"] = json!("now");
+        assert_eq!(next(&rx), AgentEvent::AskDone { ask });
+    }
+
     /// #ARC-135: a longer card is asked, since some ARCs show it in full. Declined
     /// by the hub for the others, it stays open for the apps.
     #[test]
