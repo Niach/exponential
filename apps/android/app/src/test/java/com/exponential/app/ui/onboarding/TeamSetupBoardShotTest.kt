@@ -22,11 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.api.TeamRepo
 import com.exponential.app.domain.TeamSetup
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -47,6 +49,9 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h915dp-420dpi")
 class TeamSetupBoardShotTest {
+    @get:Rule
+    val activities = RigActivities()
+
     @Test
     fun `the board step, a new hosted repository picked`() = shot("team-setup-board", TeamSetupViewModel.RepoChoice.Hosted, emptyList())
 
@@ -62,7 +67,7 @@ class TeamSetupBoardShotTest {
         assumeTrue("EXP_ANDROID_SHOTS unset", !dir.isNullOrBlank())
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller)
         val board = CreateBoardFormState().apply {
             this.name = "Mobile"
             prefix = "MOB"
