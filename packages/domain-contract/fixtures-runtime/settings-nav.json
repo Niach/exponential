@@ -951,7 +951,6 @@
         "sections": [
           "Sharing",
           "Computer use",
-          "genUI",
           "Update",
           "Danger zone"
         ],
@@ -990,19 +989,8 @@
             "label": "Computer use"
           },
           {
-            "label": "Computer use model"
-          },
-          {
             "label": "Work screen",
             "description": "Auto · Primary · Display {number}"
-          },
-          {
-            "label": "genUI model",
-            "description": "Off"
-          },
-          {
-            "label": "If it's unavailable",
-            "description": "Model busy, not loaded, or a screen fails the checks twice"
           },
           {
             "label": "Update",

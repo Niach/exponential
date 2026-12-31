@@ -2304,6 +2304,14 @@
         },
         "settleMs": 600
       },
+      "ios": {
+        "shot": "sg_settings-model-jobs",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-model-jobs",
+        "lane": "styleguide"
+      },
       "desktop": {
         "drive": {
           "kind": "settings",

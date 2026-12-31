@@ -262,6 +262,7 @@ struct SettingsListView: View {
         switch id {
         case "account": return .serverDetail(accountId: accountId)
         case "assistant": return .assistantSettings(accountId: accountId)
+        case "model-jobs": return .modelJobsSettings(accountId: accountId)
         case "notifications": return .notificationSettings(accountId: accountId)
         case "security": return .securitySettings(accountId: accountId)
         case "about": return .about
@@ -389,6 +390,7 @@ struct SettingsListView: View {
         switch id {
         case "account": ServerDetailView(accountId: accountId)
         case "assistant": AssistantSettingsPage().environment(\.accountId, accountId)
+        case "model-jobs": ModelJobsSettingsPage(accountId: accountId).environment(\.accountId, accountId)
         case "notifications": NotificationSettingsPage(accountId: accountId).environment(\.accountId, accountId)
         case "security": SecuritySettingsPage(accountId: accountId).environment(\.accountId, accountId)
         case "about": AboutView()

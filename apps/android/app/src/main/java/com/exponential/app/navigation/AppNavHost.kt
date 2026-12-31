@@ -1197,6 +1197,9 @@ private fun AuthenticatedNav(
         composable(Routes.SECURITY) {
             Docked { SettingsPageHost("security") { SecuritySettingsScreen(onBack = { navController.popBackStack() }) } }
         }
+        composable(Routes.MODEL_JOBS_SETTINGS) {
+            Docked { SettingsPageHost("model-jobs") { com.exponential.app.ui.settings.ModelJobsSettingsScreen(onBack = { navController.popBackStack() }) } }
+        }
         composable(Routes.NOTIFICATION_SETTINGS) {
             Docked { SettingsPageHost("notifications") { com.exponential.app.ui.settings.NotificationSettingsScreen(onBack = { navController.popBackStack() }) } }
         }

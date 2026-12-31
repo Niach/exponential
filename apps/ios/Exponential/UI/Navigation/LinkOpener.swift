@@ -569,6 +569,7 @@ enum LinkOpener {
         let personal: AppRoute? = switch page {
         case "account": .serverDetail(accountId: accountId)
         case "assistant": .assistantSettings(accountId: accountId)
+        case "model-jobs": .modelJobsSettings(accountId: accountId)
         case "notifications": .notificationSettings(accountId: accountId)
         case "security": .securitySettings(accountId: accountId)
         case "about": .about

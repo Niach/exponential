@@ -47,7 +47,7 @@ object MainTabs {
         Routes.BOARD_PATTERN -> "board"
         Routes.TEAM_SETTINGS_ROOT_PATTERN, Routes.TEAM_SETTINGS_PATTERN -> "team-settings"
         Routes.DEVICES_PATTERN -> "devices"
-        Routes.ASSISTANT_SETTINGS, Routes.NOTIFICATION_SETTINGS, Routes.SERVER_PATTERN, Routes.SERVER_VOICE_PATTERN,
+        Routes.ASSISTANT_SETTINGS, Routes.MODEL_JOBS_SETTINGS, Routes.NOTIFICATION_SETTINGS, Routes.SERVER_PATTERN, Routes.SERVER_VOICE_PATTERN,
         Routes.ABOUT, Routes.SECURITY, Routes.SYNC_DIAGNOSTICS, Routes.LICENSES -> "settings-page"
         else -> null
     }

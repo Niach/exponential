@@ -6,11 +6,10 @@ import SwiftUI
 // `device-doctor.json`, row model `DeviceReadiness` in ExpCore). Groups are
 // filled bands over flat hairline-divided rows: state glyph, label, the
 // device-written detail, at most ONE trailing action pill. The `computer_use`
-// item IS a plain switch row. No subtitles, no footers. EXP-1236: the block form
-// may close the switch's band with the Computer use model picker row, drawn
-// only while the switch is on (the host binds it beside the switch).
-// NEW-59: the Work screen picker row (fixture `work-screen.json`) sits right
-// under it, under the same rule.
+// item IS a plain switch row. No subtitles, no footers. NEW-59: the block form
+// may close the switch's band with the Work screen picker row (fixture
+// `work-screen.json`), drawn only while the switch is on (the host binds it
+// beside the switch).
 //
 // Three forms over the same row view:
 //   block   — every group (Device settings).
@@ -26,7 +25,6 @@ struct DeviceReadinessView: View {
     private let content: Content
     private let showsActions: Bool
     private let computerUse: Binding<Bool>?
-    private let computerUseModel: Binding<String>?
     /// NEW-59: the work screen draft (nil = Auto) and its options.
     private let workScreen: Binding<String?>?
     private let workScreenOptions: [WorkScreen.Option]
@@ -34,15 +32,13 @@ struct DeviceReadinessView: View {
     private let onAction: (DeviceReadiness.Row) -> Void
 
     /// The whole block. `computerUse` drives the switch row (nil = read-only
-    /// at the report's state); `computerUseModel` (EXP-1236) adds the model
+    /// at the report's state); `workScreen` (NEW-59) adds the Work screen
     /// picker as the switch band's last row while the switch is on (nil = no
-    /// row); `workScreen` (NEW-59) adds the Work screen picker under it over
-    /// `workScreenOptions`; `busyActions` = row keys whose action is in flight (their pills
+    /// row) over `workScreenOptions`; `busyActions` = row keys whose action is in flight (their pills
     /// disable).
     init(
         groups: [DeviceReadiness.Group],
         computerUse: Binding<Bool>? = nil,
-        computerUseModel: Binding<String>? = nil,
         workScreen: Binding<String?>? = nil,
         workScreenOptions: [WorkScreen.Option] = [],
         busyActions: Set<String> = [],
@@ -51,7 +47,6 @@ struct DeviceReadinessView: View {
         content = .block(groups)
         showsActions = true
         self.computerUse = computerUse
-        self.computerUseModel = computerUseModel
         self.workScreen = workScreen
         self.workScreenOptions = workScreenOptions
         self.busyActions = busyActions
@@ -67,7 +62,6 @@ struct DeviceReadinessView: View {
         content = .rows([row])
         showsActions = true
         computerUse = nil
-        computerUseModel = nil
         workScreen = nil
         workScreenOptions = []
         busyActions = busy ? [row.key] : []
@@ -79,7 +73,6 @@ struct DeviceReadinessView: View {
         content = .rows(compactRows)
         showsActions = false
         computerUse = nil
-        computerUseModel = nil
         workScreen = nil
         workScreenOptions = []
         busyActions = []
@@ -100,13 +93,9 @@ struct DeviceReadinessView: View {
                             }
                         }
                         rowList(group.rows)
-                        if let computerUseModel, switchIsOn(in: group) {
+                        if let workScreen, switchIsOn(in: group) {
                             GlassDivider()
-                            computerUseModelRow(computerUseModel)
-                            if let workScreen {
-                                GlassDivider()
-                                workScreenRow(workScreen)
-                            }
+                            workScreenRow(workScreen)
                         }
                     }
                     .accessibilityElement(children: .contain)
@@ -152,19 +141,7 @@ struct DeviceReadinessView: View {
         return computerUse?.wrappedValue ?? row.switchOn
     }
 
-    /// EXP-1236: the Computer use model picker, the switch band's last row,
-    /// in the band's own row rhythm (`rowView`).
-    private func computerUseModelRow(_ selection: Binding<String>) -> some View {
-        ModelPickerRow("Computer use model", selection: selection)
-        .font(.expSubheadline)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 40)
-        .flatRow()
-        .accessibilityIdentifier("device-computer-use-model")
-    }
-
-    /// NEW-59: the Work screen picker, right under the model row in the same
+    /// NEW-59: the Work screen picker, the last row of the switch's
     /// band and rhythm; the value reads the picked option's label.
     private func workScreenRow(_ selection: Binding<String?>) -> some View {
         WorkScreenPickerRow(selection: selection, options: workScreenOptions)

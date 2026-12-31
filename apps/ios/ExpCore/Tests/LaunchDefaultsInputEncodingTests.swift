@@ -144,9 +144,6 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         XCTAssertTrue(
             DomainContract.codingModelValues.contains(DomainContract.deviceComputerUseDefaultsModel)
         )
-        XCTAssertEqual(LaunchVocabulary.seedComputerUseModel(nil), "haiku")
-        XCTAssertEqual(LaunchVocabulary.seedComputerUseModel("opus"), "opus")
-        XCTAssertEqual(LaunchVocabulary.seedComputerUseModel(""), "haiku")
     }
 
     /// #EXP-2524: `genuiModel` + `genuiFallback` ride beside the switch as
@@ -167,14 +164,9 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         }
         let row = try decode(#"{"genuiModel":"local:ui.2b","genuiFallback":"opus"}"#)
         XCTAssertEqual(row.genuiModel, "local:ui.2b")
-        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(row), "local:ui.2b")
-        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(row), "opus")
         let odd = try decode(#"{"defaultAgent":"codex","genuiModel":7,"genuiFallback":"sonnet"}"#)
         XCTAssertNil(odd.genuiModel)
         XCTAssertEqual(odd.defaultAgent, "codex")
-        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(odd), GenuiModel.off)
-        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(odd), "haiku")
-        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(nil), "off")
     }
 
     /// The synced devices row (stringified jsonb) keeps the key through the

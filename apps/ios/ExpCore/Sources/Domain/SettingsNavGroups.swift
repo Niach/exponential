@@ -60,7 +60,7 @@ public extension SettingsNav {
             "tools", "coding-clis", "worktrees", "sessions", "models",
         ]),
         Group(id: "personal", label: "Personal", platforms: nil, items: [
-            "account", "assistant", "notifications", "security", "about",
+            "account", "assistant", "model-jobs", "notifications", "security", "about",
         ]),
     ]
 
@@ -81,6 +81,8 @@ public extension SettingsNav {
         // #EXP-1987: the viewer's ONE Assistant, an account page (drawn
         // with the brand mark; `icon` only names the concept).
         "assistant": Page(label: "Assistant", icon: "settings-agents", visible: .all, platforms: nil),
+        // #AOS-4: one model per job (model-jobs.json).
+        "model-jobs": Page(label: "Models", icon: "settings-models", visible: .all, platforms: nil),
         "notifications": Page(label: "Notifications", icon: "settings-notifications", visible: .all, platforms: nil),
         "security": Page(label: "Security", icon: "settings-api", visible: .all, platforms: nil),
         // #EXP-2519: the desktop personal nav's row to this device's settings page.
@@ -89,7 +91,7 @@ public extension SettingsNav {
     ]
 
     /// #EXP-2109 (`nav.phone.settings`): the phone's Settings tab.
-    static let phoneSettings = ["account", "assistant", "notifications", "security", "about"]
+    static let phoneSettings = ["account", "assistant", "model-jobs", "notifications", "security", "about"]
 
     /// #EXP-2109 (`nav.phone.team`): a team's settings page on a phone.
     static let phoneTeam: [Id] = [

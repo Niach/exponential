@@ -19,7 +19,7 @@ import XCTest
 ///   sg_board-bulk-edit · sg_issue-comments · sg_issue-reporter-comments · sg_issue-properties ·
 ///   sg_issue-create · sg_issue-create-board (#EXP-2668) · sg_search · sg_my-issues · sg_agents ·
 ///   sg_chat · sg_composer-menu · sg_chat-issues ·
-///   sg_machine-settings · sg_settings-agents · sg_settings-team-agent · sg_settings-assistant · sg_chats ·
+///   sg_machine-settings · sg_settings-agents · sg_settings-team-agent · sg_settings-assistant · sg_settings-model-jobs · sg_chats ·
 ///   sg_session-row · sg_pr-row ·
 ///   sg_settings-root · sg_settings-team ·
 ///   sg_settings-account · sg_onboarding · sg_onboarding-create-team ·
@@ -1086,6 +1086,24 @@ final class StyleguideScreenshots: XCTestCase {
             goBack(app)
         } else if wantsAgentsPage {
             goBack(app)
+        }
+
+        // ── sg_settings-model-jobs: Settings › Personal › Models (#AOS-4) ───
+        if ScreenshotShots.isWanted("sg_settings-model-jobs") {
+            showMore(app, "settings", root: "settings-tab")
+            let modelsRow = app.buttons["settings-model-jobs-row"]
+            scrollUntilVisible(app, modelsRow, attempts: 8)
+            expect(modelsRow, within: Wait.sync, "Settings has no Personal › Models row")
+            modelsRow.tap()
+            expect(
+                anyElement(app, identified: "settings-model-jobs"),
+                within: Wait.network,
+                "The Models page drew no rows (modelJobs.get)"
+            )
+            snapshot("sg_settings-model-jobs", settle: 2)
+            goBack(app)
+            expect(modelsRow, within: Wait.nav, "Did not return to Settings")
+            showTeamSettings(app)
         }
 
         // ── sg_settings-assistant: Settings › Personal › Assistant ─────────
