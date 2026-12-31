@@ -41,7 +41,8 @@ export async function loadLooseAttachment(input: {
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         isNull(attachments.messageId),
-        isNull(attachments.appId)
+        isNull(attachments.appId),
+        isNull(attachments.removingAt)
       )
     )
     .limit(1)

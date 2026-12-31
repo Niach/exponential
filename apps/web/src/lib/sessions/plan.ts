@@ -209,12 +209,14 @@ export async function claimCardAttachments(
   }
   const claimed = await tx
     .update(attachments)
-    .set({ messageId: args.messageId })
+    // A copy marked as sent sealed (replaced-uploads.ts) is used after all.
+    .set({ messageId: args.messageId, replacedBy: null, replacedAt: null })
     .where(
       and(
         inArray(attachments.id, ids),
         eq(attachments.teamId, args.teamId),
         eq(attachments.sealed, false),
+        isNull(attachments.removingAt),
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         // VAPP-221: an app's record file is never a message's.

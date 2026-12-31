@@ -1,3 +1,4 @@
+import { ROOT_ID_TAKEN } from "@/lib/sessions/sealed"
 import { assertAssistantHasDevice } from "@/lib/spaces/no-device"
 import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
@@ -98,7 +99,8 @@ async function hostShares(tx: Tx, chat: Pick<Session, `deviceId` | `userId` | `t
 async function groupChatInTx(
   tx: Tx,
   agent: Agent,
-  userId: string
+  userId: string,
+  newId?: string
 ): Promise<{ session: Session; created: { ownerId: string; deviceId: string } | null }> {
   const [locked] = await tx.select().from(agents).where(eq(agents.id, agent.id)).for(`update`)
   if (!locked) throw new TRPCError({ code: `NOT_FOUND`, message: `Agent not found` })
@@ -133,7 +135,7 @@ async function groupChatInTx(
   // A conversation the boot move has not taken yet (the switch just went
   // on) ends now: one chat per team agent.
   await endPrivateConversationsInTx(tx, locked.id)
-  const id = crypto.randomUUID()
+  const id = newId ?? crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
     .values({
@@ -181,7 +183,9 @@ function conversationValues(agent: Agent, id: string) {
 export async function conversationInTx(
   tx: Tx,
   agent: Agent,
-  userId: string
+  userId: string,
+  /** #EXP-2969: the id a new one gets (its first message already names it). */
+  newId?: string
 ): Promise<{ session: Session; created: { ownerId: string; deviceId: string } | null }> {
   // #EXP-1849: an app's agent talks to a member in the app's root (the
   // editor), on its slot or the member's default device.
@@ -191,9 +195,9 @@ export async function conversationInTx(
     if (existing) return { session: existing, created: null }
     const picked = appRootDevice(agent, await defaultDeviceFor(userId))
     if (!picked) throw new TRPCError({ code: `BAD_REQUEST`, message: `Start a device to talk to this app's agent` })
-    return createEditorSessionInTx(tx, app, userId, picked, {})
+    return createEditorSessionInTx(tx, app, userId, picked, {}, newId)
   }
-  if (groupChatAgent(agent)) return groupChatInTx(tx, agent, userId)
+  if (groupChatAgent(agent)) return groupChatInTx(tx, agent, userId, newId)
   // #EXP-2161: an Assistant whose space ended takes nothing until a device is picked.
   assertAssistantHasDevice(agent)
   const existing = await findConversation(tx, agent, userId)
@@ -209,7 +213,7 @@ export async function conversationInTx(
   const device = await resolveSessionDevice(userId, agent.teamId, agentRunner(agent).deviceId, tx, { space: agent.role === `assistant` })
   // #EXP-2231: the member's conversation on a teammate's box runs in its sandbox.
   const sandboxed = startSandboxed(device, userId)
-  const id = crypto.randomUUID()
+  const id = newId ?? crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
     .values({ ...conversationValues(agent, id), userId, shared: device.shared, sandboxed })
@@ -218,7 +222,7 @@ export async function conversationInTx(
   if (!session) {
     // Two first messages raced: the other one's row is the conversation.
     const raced = await findConversation(tx, agent, userId)
-    if (!raced) throw new TRPCError({ code: `CONFLICT`, message: `The conversation just changed; try again.` })
+    if (!raced) throw new TRPCError({ code: `CONFLICT`, message: newId ? ROOT_ID_TAKEN : `The conversation just changed; try again.` })
     return { session: raced, created: null }
   }
   return { session, created: { ownerId: device.ownerId, deviceId: agentRunner(agent).deviceId } }

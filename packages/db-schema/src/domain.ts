@@ -1953,6 +1953,17 @@ export const sessionsSendInputSchema = z
     // Rendered beside the body (`messages.attachment_ids`); a plaintext
     // body also gets an embed line per file it does not reference.
     attachmentIds: z.array(sendUuid).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
+    // #EXP-2969: the chat (root session) an envelope with files names
+    // inside. A start gives the new root this id, one the sender picks;
+    // a message that would land in another chat is refused.
+    rootId: sendUuid.optional(),
+    // #EXP-2969: an envelope with files passes on sealed files of messages
+    // the sender can read: `from` copied under `to`, an id the sender picks
+    // (the envelope names it) and lists in `attachmentIds`.
+    sealedCopies: z.array(z.object({ from: sendUuid, to: sendUuid })).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
+    // #EXP-2969: the readable uploads (`id`) this message sends sealed
+    // (`by`, one of `attachmentIds`): removed once nothing needs them.
+    sealedFrom: z.array(z.object({ id: sendUuid, by: sendUuid })).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
     // EXP-1458: the members the text mentions (user ids; a sealed body's
     // `@email`s are unreadable to the server): who is notified. Plaintext
     // mentions are still parsed from the text.
@@ -2043,6 +2054,12 @@ export const sessionsSendInputSchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, message })
     const tooMany = attachmentCapIssue(input.attachmentIds, SESSIONS_SEND_MAX_ATTACHMENTS, isFilesBody(input.text))
     if (tooMany) ctx.addIssue(tooMany)
+    if (isFilesBody(input.text) !== (input.rootId !== undefined)) issue(`an encrypted message with files names its chat in rootId, and only it does`)
+    const sealedIds = [...(input.sealedCopies ?? []).map((copy) => copy.to), ...(input.sealedFrom ?? []).map((file) => file.by)]
+    if (sealedIds.length > 0) {
+      if (!isFilesBody(input.text)) issue(`sealedCopies and sealedFrom go with an encrypted message with files`)
+      if (sealedIds.some((id) => !input.attachmentIds?.includes(id))) issue(`sealedCopies and sealedFrom name files of attachmentIds`)
+    }
     if (input.scopeTeamIds !== undefined && input.appId) issue(`a Teams pick is never a message to an app`)
     const rootFacets = input.promptId !== undefined || input.repositoryId !== undefined
     if (input.designSystemId) {

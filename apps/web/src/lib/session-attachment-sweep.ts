@@ -22,6 +22,7 @@ import { db } from "@/db/connection"
 import { deleteStorageObjectsViaBun } from "@/lib/storage/bun-s3-cleanup"
 import { collectAttachmentStorageKeys } from "@/lib/storage/issue-attachments"
 import { purgeSweptImagesInTx, SWEPT_IMAGE_RETENTION_MS } from "@/lib/swept-images"
+import { removeReplacedUploads } from "@/lib/replaced-uploads"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 
 type Tx = Parameters<Parameters<(typeof db)[`transaction`]>[0]>[0]
@@ -64,7 +65,7 @@ export function isOrphanSessionAttachmentPurgeDue(
  *  and the Guide naming it share the team). */
 function orphanCondition(cutoff: Date) {
   return sql`a.issue_id IS NULL AND a.draft_id IS NULL AND a.message_id IS NULL
-    AND a.app_id IS NULL
+    AND a.app_id IS NULL AND a.removing_at IS NULL
     AND a.created_at <= ${cutoff}
     AND NOT EXISTS (
       SELECT 1 FROM teams t
@@ -98,6 +99,8 @@ export async function reclaimOrphanSessionAttachmentsInTx(
       WHERE id IN (
         SELECT a.id FROM attachments a WHERE ${orphanCondition(cutoff)} LIMIT ${MAX_BATCH}
       )
+        -- Again on the row itself: one sent while this waited for it stays.
+        AND issue_id IS NULL AND draft_id IS NULL AND message_id IS NULL AND app_id IS NULL AND removing_at IS NULL
       RETURNING id, uploader_id, storage_key, poster_storage_key
     ),
     -- Whose it was: a composer still open sends without it (lib/sessions/gone-files.ts).
@@ -169,6 +172,7 @@ export async function runSessionAttachmentSweep(
   now: Date = new Date()
 ): Promise<{ attachmentsDeleted: number; objectsDeleted: number }> {
   const cutoff = new Date(now.getTime() - ORPHAN_SESSION_ATTACHMENT_RETENTION_MS)
+  await removeReplacedUploads(now).catch((error: unknown) => console.error(`[replaced-uploads] pass failed:`, error))
   const { storageKeys } = await db.transaction(async (tx) => {
     const orphans = await reclaimOrphanSessionAttachmentsInTx(tx, cutoff)
     const appFiles = await reclaimUnreferencedAppFilesInTx(tx, cutoff)

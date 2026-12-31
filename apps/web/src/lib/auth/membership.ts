@@ -466,7 +466,8 @@ export async function getSessionAttachmentTeamContext(attachmentId: string) {
       and(
         eq(attachments.id, attachmentId),
         isNull(attachments.issueId),
-        isNull(attachments.draftId)
+        isNull(attachments.draftId),
+        isNull(attachments.removingAt)
       )
     )
     .limit(1)
