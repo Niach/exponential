@@ -267,6 +267,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/CodeTypes.swift",
     "ExpCore/Sources/Sealed/SealedContent.swift",
     "ExpCore/Sources/Sealed/SealedKeyRing.swift",
+    "ExpCore/Sources/Sealed/TreeKeyLocks.swift",
+    "ExpCore/Sources/Sealed/KeptTrust.swift",
     "ExpCore/Sources/Sealed/TreeKeyHolder.swift",
     // #EXP-1950: the holder's signer type; the extension has none (unsigned).
     "ExpCore/Sources/Sealed/WrapSigning.swift",

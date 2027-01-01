@@ -32,9 +32,9 @@ final class SealedContentPushBindingTests: XCTestCase {
         XCTAssertTrue(store.save(rootId: "ABC", epoch: 1, secret: Data(repeating: 1, count: 32)))
         XCTAssertTrue(store.save(rootId: "abc", epoch: 2, secret: Data(repeating: 2, count: 32)))
         XCTAssertFalse(store.save(rootId: "abc", epoch: 3, secret: Data(repeating: 3, count: 31)))
-        XCTAssertEqual(store.load(), ["abc": [1: Data(repeating: 1, count: 32), 2: Data(repeating: 2, count: 32)]])
+        XCTAssertEqual(try store.load(), ["abc": [1: Data(repeating: 1, count: 32), 2: Data(repeating: 2, count: 32)]])
         store.removeAll()
-        XCTAssertEqual(store.load(), [:])
+        XCTAssertEqual(try store.load(), [:])
     }
 
     #if ENET_PUSH

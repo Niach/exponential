@@ -39,7 +39,8 @@ final class ShareDependencies {
         let ring = SealedKeyRing(persistence: TreeKeyPersistence(
             load: { [:] },
             save: { treeKeys.save(rootId: $0, epoch: $1, secret: $2) },
-            removeAll: {}
+            removeAll: {},
+            readNote: { try treeKeys.readNote($0.rawValue) } // the app alone writes them
         ))
         let holder = TreeKeyHolder(
             keys: SessionKeysApi(trpc: trpc),

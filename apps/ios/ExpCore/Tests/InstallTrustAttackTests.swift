@@ -424,10 +424,14 @@ final class InstallTrustAttackTests: XCTestCase {
         }
         let fx = try TrustFixture()
         let identity = try fx.keys.identity("A")
-        let keeper = InstallTrustKeeper(api: OldServer(), crypto: fx.crypto, persistence: .memory(), identity: { identity })
+        let told = Locked<[InstallTrustState]>([])
+        let keeper = InstallTrustKeeper(
+            api: OldServer(), crypto: fx.crypto, persistence: .memory(), identity: { identity }, onApproved: { _, state in told.mutate { $0.append(state) } }
+        )
         await keeper.sync(accountId: account, installId: "install-A")
         let state = await keeper.snapshot(accountId: account).state
         XCTAssertEqual(state, .unavailable)
+        XCTAssertEqual(told.value, [.unavailable], "never an approval: no old install is signed off for it")
         let verdict = await keeper.target(accountId: account, installId: "install-Z", x25519Public: try fx.keys.text("Z", "x25519Public"), endpointId: nil, userId: nil)
         XCTAssertEqual(verdict, .wrap(record: .legacy))
     }

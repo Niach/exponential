@@ -138,6 +138,9 @@ public final class InstallNodeCoordinator: @unchecked Sendable {
         await service.signOut(accountId: accountId, revoke: true)
     }
 
+    /// The account approved this phone under its current identity.
+    public func approved(accountId: String) async { await service.approved(accountId: accountId) }
+
     private func snapshot() -> [InstallAccount] {
         let signedIn = auth.accounts.filter { $0.token != nil }
         let ids = Set(signedIn.map(\.id))
