@@ -15,6 +15,10 @@ import { isFileEnvelope, parseFileEnvelope } from "@exp/domain-contract/sealed-f
 
 export { SEALED_BODY_PREFIX }
 
+/** #EXP-2969: the id a sender picked for a new chat exists. Says nothing of
+ *  the chat that has it, which may be anybody's. */
+export const ROOT_ID_TAKEN = `The id of the new chat is already in use: pick a new one`
+
 /** A body envelope (any version, well-formed or not: never shown as text). */
 export function isSealedBody(body: string | null | undefined): boolean {
   return typeof body === `string` && body.startsWith(SEALED_BODY_PREFIX)

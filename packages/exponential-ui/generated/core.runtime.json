@@ -80,6 +80,11 @@
         "bands",
         "size",
         "label"
+      ],
+      "Image": [
+        "src",
+        "alt",
+        "aspectRatio"
       ]
     }
   },

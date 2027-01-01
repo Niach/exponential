@@ -30,6 +30,7 @@ public enum Voice {
         public static let trayMute = "Mute microphone"
         public static let traySettings = "Voice settings…"
         public static let trayQuit = "Quit"
+        public static let trayQuitArc = "Quit and stop ARC"
         public static let downloading = "Downloading voice…"
         public static let downloadingProgress = "Downloading voice… {received} of {total}"
         public static let downloadFailed = "Couldn't download the voice"

@@ -20,7 +20,8 @@ import type { Db, Tx } from "@/lib/sessions/tx"
 // already in clear on the server, so a copy exposes nothing new; a sealed
 // target body is never touched. #EXP-2969: a file the sender encrypted
 // (`attachments.sealed`) is the exception: only the message it was sealed
-// for can open it, so no copy of it is made here.
+// for can open it. A sender who can open it names its copy in a new
+// envelope and picks the copy's id (`copySealedFiles`).
 
 /** An encrypted file named where only a readable one can go. */
 export const SEALED_FILE_REFUSAL = `This file is encrypted and can't be sent on this way. Update Exponential, or download the file and attach it again.`
@@ -60,6 +61,53 @@ async function readableMessageFiles(
         or(eq(messages.shared, true), inArray(messages.ownerId, args.readerIds))
       )
     )
+}
+
+export const SEALED_COPY_TAKEN = `The id of a copy is already in use: pick a new one`
+
+/**
+ * #EXP-2969: copies sealed files the readers may see onto `messageId`, each
+ * under the id its sender picked. The row comes first: an id that is taken
+ * fails before anything is stored, and the object's name is a new one, so
+ * no other file's object is ever written over or cleaned up.
+ */
+export async function copySealedFiles(
+  tx: Tx,
+  args: { copies: readonly { from: string; to: string }[]; messageId: string; teamId: string; readerIds: string[] }
+): Promise<void> {
+  if (args.copies.length === 0) return
+  if (new Set(args.copies.map((copy) => copy.to)).size !== args.copies.length) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_COPY_TAKEN })
+  }
+  const rows = await readableMessageFiles(tx, { ...args, ids: [...new Set(args.copies.map((copy) => copy.from))] })
+  const byId = new Map(rows.filter((row) => row.sealed).map((row) => [row.id, row]))
+  const sources = args.copies.map((copy) => byId.get(copy.from))
+  if (sources.some((row) => !row)) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_FILES_NOT_CLAIMABLE })
+  await assertWithinStorageLimit(args.teamId, sources.reduce((sum, row) => sum + row!.sizeBytes, 0))
+  const values = args.copies.map((copy, i) => ({
+    id: copy.to,
+    teamId: args.teamId,
+    uploaderId: args.readerIds[0]!,
+    messageId: args.messageId,
+    filename: sources[i]!.filename,
+    contentType: sources[i]!.contentType,
+    sizeBytes: sources[i]!.sizeBytes,
+    storageKey: buildPendingSessionAttachmentStorageKey(args.teamId, crypto.randomUUID(), sources[i]!.filename),
+    url: buildAttachmentUrl(copy.to),
+    sealed: true,
+  }))
+  const inserted = await tx.insert(attachments).values(values).onConflictDoNothing().returning({ id: attachments.id })
+  if (inserted.length !== values.length) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_COPY_TAKEN })
+  const copied: string[] = []
+  try {
+    for (const [i, { storageKey }] of values.entries()) {
+      await copyObject(sources[i]!.storageKey, storageKey)
+      copied.push(storageKey)
+    }
+  } catch (error) {
+    await Promise.all(copied.map((key) => deleteObject(key).catch(() => {})))
+    throw error
+  }
 }
 
 export type ForwardOwner = { kind: `message`; messageId: string } | { kind: `issue`; issueId: string }
@@ -157,12 +205,14 @@ export async function claimFilesOnto(
   if (requested.length === 0) return { ids: [], forwarded: new Map() }
   const claimed = await tx
     .update(attachments)
-    .set({ messageId: args.messageId })
+    // A copy marked as sent sealed (replaced-uploads.ts) is used after all.
+    .set({ messageId: args.messageId, replacedBy: null, replacedAt: null })
     .where(
       and(
         inArray(attachments.id, requested),
         eq(attachments.teamId, args.teamId),
         eq(attachments.sealed, args.sealed),
+        isNull(attachments.removingAt),
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         isNull(attachments.messageId),

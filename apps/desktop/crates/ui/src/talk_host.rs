@@ -832,6 +832,11 @@ impl TalkHost for ExponentialHost {
         }
     }
 
+    fn quit_stops_arc(&self) -> Option<fn() -> bool> {
+        // In eDE its Quit only leaves.
+        (!crate::ede_component::is_component()).then_some(crate::background::quit_stops_arc)
+    }
+
     fn open(&self, surface: Surface, cx: &mut App) {
         match surface {
             Surface::Window => {

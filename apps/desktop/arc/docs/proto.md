@@ -118,9 +118,10 @@ initiates on connect and whenever the endpoint changes.
 - msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional), 4: can (uint, optional)}`
 
 `can` = a bit field of what this side can; bit 0:
-[screens in the session](#screens-in-the-session); bit 2 (value 4, amendments
-37), in msg3: the ARC shows [every question in full](#questions). Unknown bits are ignored,
-and a value that is no uint counts as 0.
+[screens in the session](#screens-in-the-session); bit 1, in msg3 only:
+[pictures](#pictures), which implies bit 0; bit 2 (value 4, amendments 37), in
+msg3 only: the ARC shows [every question in full](#questions). Unknown bits are
+ignored, and a value that is no uint counts as 0.
 
 Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
 the ARC still waits for the answer to, `null` = for none. An ARC sends the key
@@ -254,6 +255,74 @@ could send one. So the screens go inside the session, as SCREEN:
   by the envelope's key 4 ([Over eNet](#over-enet)). An older phone writes it on
   05 like any SEALED.
 
+### Pictures
+
+Amendments 34 (#ARC-134). Whoever lays out the ARC's screen also gets its
+pictures ready: loads, crops, scales and packs them. The ARC only fetches the
+finished file, checks it and paints it.
+
+- The ARC says in msg3 that it paints pictures: `can` bit 1. It implies bit 0,
+  because pictures only travel inside the session. Without it nothing below is
+  used, and a picture's description is on the screen as text.
+- The screen names a picture with the op `7 IMAGE [7, x, y, w, h, r, pic]`
+  ([micro-display.md](../../../../packages/exponential-ui/docs/micro-display.md)),
+  only inside a SCREEN. `w` and `h` are the picture's own size, 1 to 466 px each:
+  the ARC never scales. `r` = the corner radius, at most half of the shorter side
+  (a circle: `r` = `w`/2). `pic` = the first 4 bytes of the file's SHA-256, big
+  endian.
+- `pic` is only there to find transfer errors. So pictures always go when the
+  session ends or another agent is picked, on both sides. The list of pictures
+  that failed (`pic.bad`) ends with the session too.
+- The ARC has one request open at a time: COMMAND `pic.get {id, off, n}`, with
+  `id` = `pic`. The answer is up to `n` EVENTs `pic.part {id, size, off, d}`, one
+  after another from byte `off` on, or `pic.none {id}` when that picture isn't on
+  the ARC's current screen (any more) or `off` is at or past its end. Without an
+  answer the ARC asks again after 5 s, at most twice.
+- `n` = 1 to 8. The sender takes a larger one as 8, a missing one or 0 as 1. It
+  stops at the end of the file. A new request replaces what is left of the last.
+- Every `pic.part` has exactly 960 B, except the last one of the file.
+- `pic.*` counts only inside the session. A LOCAL message of that name is ignored.
+- The ARC takes a part only if it answers its open request (`id`, the next `off`,
+  and `size` as in the first part), is not empty and stays inside `size`, and
+  `size` is at most 48 KB. With all parts there it checks the hash, then the JPEG header.
+  Until then the picture's place keeps its plain area.
+- COMMAND `pic.bad {id}`: the picture didn't work there: a wrong hash or size, a
+  file it can't decode, no memory for it, or no answer after the two repeats. The
+  endpoint puts the description in its place and doesn't send this picture again in
+  this session. After a `pic.none` it does the same by itself if the ARC's current
+  screen has that picture; a late request for an earlier screen spoils nothing.
+- The file: a baseline JPEG, 8 bit, 3 components, YCbCr 4:2:0 or 4:4:4, exactly
+  `w` x `h`, without metadata, at most 48 KB (25 KB is the aim).
+- A screen has at most 4 pictures, together at most as many pixels as the round
+  screen has (466 x 466). The rest are descriptions.
+- A screen never waits for its pictures. It goes out at once with a plain area in
+  their place; once one is ready, the next diff brings its IMAGE op. If one isn't
+  ready within 10 s, the diff brings the description.
+- Speech goes first: a `pic.part` never holds up audio that is due. The parts of
+  one request don't leave in one burst: due audio goes out between them.
+- On `talk.start` the sender drops the parts that haven't gone out yet. The ARC
+  asks again later.
+
+Where a picture may come from:
+
+- **A file** only for the drawing tool of an agent that runs on this very
+  computer. Where a screen comes from travels with it; one from a
+  chat or the phone, and one that was stored and read back, names no files. Only a regular file (checked on the opened file), no network path, at
+  most 10 MB.
+- **`https`** for these screens as well: port 443, no user name in the
+  address, no cookies, no sign-in, no proxy, at most 3 redirects. Every address the
+  name resolves to must be a public one, and the connection goes to exactly the one
+  that was checked; each redirect is checked the same way. At most 10 MB, counted
+  while reading, and 10 s for everything.
+- **Nothing** for the screen of an app, or one of unknown origin: the computer loads
+  no picture for it, also after new data and when it was stored and read back. The ARC
+  gets the description (`alt`) in its place and the rest of the screen as usual, and a
+  picture is no reason to refuse such a screen.
+- PNG, JPEG and WebP, told by the content and not by the name. The dimensions are
+  checked before memory is taken for them, and the picture is always encoded anew.
+- "Missing", "not allowed" and "not a picture" are one and the same error, and a
+  log names at most the host.
+
 **COMMAND** `"t"`:
 
 - `talk.start {turn}`
@@ -283,6 +352,10 @@ could send one. So the screens go inside the session, as SCREEN:
     frame of the last one sent. Amendments 36: `n?: u32` = the ARC's own number
     for the tap, see [Fast taps](#fast-taps).
   - `display.close {surface: u32}`: the person left the surface.
+- Amendments 34 (#ARC-134), [pictures](#pictures):
+  - `pic.get {id: u32, off: u32, n: uint}`: up to `n` parts of picture `id` from
+    byte `off` on. One request at a time.
+  - `pic.bad {id: u32}`: the picture didn't work on the ARC.
 - Amendments 35 (#ARC-67), [a computer's apps in the ARC's
   list](#apps-in-the-arcs-list): `apps.open {id}`: the person picked this app.
 
@@ -321,6 +394,10 @@ could send one. So the screens go inside the session, as SCREEN:
   with the tap's own fields. `ok: true` = accepted, its action started;
   `ok: false` = dropped as stale. Amendments 36: with the tap's `n` if it had
   one.
+- Amendments 34 (#ARC-134), [pictures](#pictures):
+  - `pic.part {id: u32, size: u32, off: u32, d: bstr}`: 960 B of the picture from
+    byte `off` on, fewer only at its end; `size` = the whole file, at most 48 KB.
+  - `pic.none {id: u32}`: there is no such picture for the ARC's current screen.
 
 Field types:
 

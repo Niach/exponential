@@ -44,6 +44,8 @@ const GRACE: Duration = Duration::from_secs(30);
 /// until then none counts. Where no session ever worked it ends at once.
 const QUIET: Duration = Duration::from_secs(180);
 const LOOK: Duration = Duration::from_secs(5);
+/// Far longer than an app's look at the others takes.
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
 /// An app that is on its way up itself has this many looks.
 const APP_LOOKS: u32 = 2;
 /// How often an app looks again where there is nothing to keep running.
@@ -359,6 +361,29 @@ pub fn any_open(data_dir: &Path) -> bool {
     matches!(file.try_lock(), Err(TryLockError::WouldBlock))
 }
 
+/// Whether an app other than this one is open. It lets go of this app's hold
+/// for a moment; one that leaves asks [`nobody_open`], which allows for that.
+fn others_open(held: &mut Option<File>, data_dir: &Path) -> bool {
+    let mine = held.take().is_some();
+    let others = any_open(data_dir);
+    if mine {
+        *held = hold(data_dir)
+            .or_else(|_| hold(data_dir))
+            .inspect_err(|err| log::warn!("this computer's service no longer sees the app: {err}"))
+            .ok();
+    }
+    others
+}
+
+/// Whether no app is open, asked twice: another one may just be looking
+/// ([`others_open`]).
+fn nobody_open(data_dir: &Path) -> bool {
+    !any_open(data_dir) && {
+        std::thread::sleep(LOOK_AGAIN);
+        !any_open(data_dir)
+    }
+}
+
 /// What closing this app would end: `Some(sessions that work)` when the
 /// switch is off and no other app is open, else `None`.
 pub fn ends_with_app(data_dir: &Path) -> Option<usize> {
@@ -366,20 +391,34 @@ pub fn ends_with_app(data_dir: &Path) -> Option<usize> {
         return None;
     }
     let mut held = held();
-    if held.take().is_some() {
-        let others = any_open(data_dir);
-        *held = hold(data_dir).ok();
-        if others {
-            return None;
-        }
+    if held.is_some() && others_open(&mut held, data_dir) {
+        return None;
     }
     Some(working(data_dir))
+}
+
+/// How long an answer of [`stops_with_quit`] counts: a menu asks often, and
+/// each look lets go of this app's hold for a moment.
+const ANSWERED: Duration = Duration::from_secs(10);
+
+/// Whether this app's Quit also stops the service, for what its row says.
+pub fn stops_with_quit(data_dir: &Path) -> bool {
+    static LAST: Mutex<Option<(Instant, PathBuf, bool)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((at, dir, stops)) = &*last {
+        if at.elapsed() < ANSWERED && dir == data_dir {
+            return *stops;
+        }
+    }
+    let stops = daemon_pid(data_dir).is_some() && ends_with_quit(data_dir).is_some();
+    *last = Some((Instant::now(), data_dir.to_path_buf(), stops));
+    stops
 }
 
 /// This app closes. `stop` = the service stops now (unless another app is
 /// open); otherwise it ends by itself once nothing works ([`watch`]).
 pub fn close(data_dir: &Path, stop_now: bool) {
-    if held().take().is_none() || !stop_now || any_open(data_dir) || is_on() != Some(false) {
+    if held().take().is_none() || !stop_now || is_on() != Some(false) || !nobody_open(data_dir) {
         return;
     }
     if let Err(err) = stop() {
@@ -392,11 +431,7 @@ pub fn close(data_dir: &Path, stop_now: bool) {
 pub fn ends_with_quit(data_dir: &Path) -> Option<usize> {
     is_on()?;
     let mut held = held();
-    let mine = held.take().is_some();
-    let others = any_open(data_dir);
-    if mine {
-        *held = hold(data_dir).ok();
-    }
+    let others = others_open(&mut held, data_dir);
     (!others).then(|| working(data_dir))
 }
 
@@ -405,7 +440,7 @@ pub fn ends_with_quit(data_dir: &Path) -> Option<usize> {
 /// `stop_now`, else once nothing works any more.
 pub fn quit(data_dir: &Path, stop_now: bool) {
     held().take();
-    if any_open(data_dir) || is_on().is_none() {
+    if is_on().is_none() || !nobody_open(data_dir) {
         return;
     }
     if stop_now {
@@ -566,6 +601,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_look_at_the_others_keeps_this_apps_hold() {
+        let dir = dir("others");
+        let mut mine = Some(hold(&dir).unwrap());
+        // A child another test thread starts can hold a copy for a moment.
+        let until = Instant::now() + Duration::from_secs(2);
+        while others_open(&mut mine, &dir) {
+            assert!(Instant::now() < until, "only this one is open");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(mine.is_some() && any_open(&dir), "it is still open");
+        assert!(!nobody_open(&dir));
+        let other = hold(&dir).unwrap();
+        assert!(others_open(&mut mine, &dir));
+        drop((mine, other));
+        assert!(all_let_go(&dir));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Whether every app let go, looking again for up to 2 s: a child another

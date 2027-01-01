@@ -17,6 +17,8 @@ layout.
 - Goldens: `micro/goldens/<specimen>.png` (466 × 466 round) and
   `micro/goldens-368x448/<specimen>.png`, rendered by the tiny-skia
   reference painter.
+- Pictures: `micro/pictures/<pic>.jpg`, the files behind the IMAGE ops of those
+  goldens; the keyframes files say which specimen has which.
 - Firmware data: `micro/assets.bin` (fonts and icons), `micro/assets.json`
   (its table of contents and the palette) and `micro/eui_micro.h`.
 
@@ -109,6 +111,7 @@ angles are **tenths of a degree, clockwise from 12 o'clock**.
 | 4 | TEXT | `x, baseline, font, color, text` | one line of text. The pen starts at (`x`, `baseline`). Each glyph's mask is drawn at (`pen + left`, `baseline − top`) and the pen advances by `advance`. No kerning; a glyph missing from the font draws as `?` |
 | 5 | ICON | `x, y, icon, size, color` | the icon's baked `size` px mask, tinted with `color` |
 | 6 | CLIP | `x, y, w, h` or nothing | sets the clip to that rectangle ∩ the patch; `[6]` resets the clip to the patch |
+| 7 | IMAGE | `x, y, w, h, r, pic` | a picture of exactly `w` × `h` px (each 1 to 466), unscaled, clipped to that rectangle rounded by `r` (clamped as in FILL; a circle has `r = w / 2`). `pic` = the first 4 bytes of its file's SHA-256 as a big-endian u32. Only for a device that said it paints pictures (see Pictures) |
 
 To blend a mask (glyph or icon): source alpha = mask alpha × colour alpha / 255.
 Unknown op codes are an error; drop the message.
@@ -215,6 +218,36 @@ keyframe after it makes no tap stale when its content is the same.
 
 How a tap travels from the device to the host is not part of this wire.
 
+## Pictures
+
+A picture (`Image`) is **off by default**: a device from before it rejects the
+message. The host turns it on (`MicroSurface::set_pictures`) only for a device that
+said it paints pictures. For every other one an `Image` is its description (`alt`) as
+text, and the messages have no op 7.
+
+The device never scales. Whoever lays the surface out also gets its pictures
+ready, at exactly the size they are painted at:
+
+1. After each frame `MicroSurface::wanted()` lists the pictures it has: the
+   source, `w`, `h` in device px and the corner radius.
+2. Until the host says otherwise a picture is **pending**: its place is a quiet FILL
+   in the theme's `muted` colour. A screen never waits for a picture.
+3. `MicroSurface::set_picture(src, w, h, Picture::Ready(pic))`: the next frame has
+   the IMAGE op over that FILL. `Picture::Failed`: the next frame has the description.
+
+- **The file** gets to the device another way (for the ARC: `pic.get`,
+  `apps/desktop/arc/docs/proto.md`). An IMAGE op whose file isn't there yet paints
+  nothing, so the quiet area stays. Once it is there, the device paints the op's
+  rectangle again.
+- **Limits:** a surface has at most 4 pictures, together at most 466 × 466 px. An
+  `Image` past either, one larger than 466 px, and one without a `src` is its
+  description.
+- **The description** is centred in the picture's place (in a circle: in the square
+  inscribed in it), in the 14 px face, or the 12 px one when that doesn't hold all of
+  it, and ends with `…` when that doesn't either.
+- **Taps:** a picture that becomes ready makes no tap stale; one that turns into its
+  description does.
+
 ## Asset pack
 
 `micro/assets.bin` is little-endian, with offsets from the start of the pack.
@@ -290,6 +323,10 @@ where each op comes from.
   covers 288° starting at 3 o'clock and turns once every 800 ms.
 - **VoiceWave:** always the bars meter (`eui_core::voice_wave::voice_wave_bars`):
   one FILL per bar.
+- **Image:** a quiet FILL and, once the picture is ready, an IMAGE over it, both
+  with the node's corner radius (one that covers a round screen is a circle). The
+  picture is cropped to fill its box. Its size is that of `style` (`width`,
+  `height`) or comes from `aspectRatio`.
 
 ## Conformance
 
@@ -301,7 +338,8 @@ where each op comes from.
   the same masks.
 - `fixtures/micro-display.json` and `fixtures/micro-display-368x448.json` lock
   the exact bytes of keyframes, diffs,
-  animation frames, resets, splitting and input tables (a case with `input`).
+  animation frames, resets, splitting, input tables (a case with `input`) and
+  pictures (a case with `pictures`).
 - `cargo test -p eui-micro --features raster` replays them all.
 - To regenerate (from apps/desktop): `cargo run -p eui-micro --features gen --`
   `goldens`, then the same with `vectors`. `assets` (and `all`) also bakes the
@@ -314,7 +352,7 @@ where each op comes from.
 `https://ui.exponential.at/catalogs/core-micro/v1` (`catalog/core-micro.schema.json`):
 
 Stack, Text, Heading, Icon, Badge, Progress, Ring, Row, List, Button (label only),
-Spinner, VoiceWave (bars). Each component offers only the props this painter
+Spinner, VoiceWave (bars), Image. Each component offers only the props this painter
 honours.
 
 It is a third id over the core's definitions, like core-lite. The reducers

@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Pictures on small round screens (`eui-micro`): `core-micro` takes `Image` (`src`, `alt`, `aspectRatio`), drawn with the new display op `7 IMAGE [7, x, y, w, h, r, pic]` (`EUI_OP_IMAGE`). The host opts in with `set_pictures(true)`, reads the pictures a screen needs from `wanted()` and answers each with `set_picture`; until then a quiet area stands there, and one that can't be shown is its `alt` as text. Without it nothing changes (docs/micro-display.md).
 - The `brand-exponential` glyph is the new Exponential logo ×5 (#EXP-3002): two rising blades, no disc. Button `variant: "fab"` + `size: "lg"` therefore no longer IS its glyph: a 60 px `$color.popover` circle with a hairline and the `$shadow.lg` lift, its glyph 36 px with the sheen.
 - A Markdown block image whose load failed can show the host's words: the optional host hook `imageFailed` (`(src, alt) => {text, icon?} | null`, React and Solid; `image_failed` in gpui; a muted box, not pressable); without it nothing changes.
 - The `exponential` theme's light mode (#EXP-2976): built from the app's own light tokens like the dark one: white cards, black-alpha washes and hairlines (hover, selected and muted no longer share one grey), `mutedForeground` 4.5:1 on every surface, darker `success` / `warning` / `info` / `destructive`. Dark is unchanged.

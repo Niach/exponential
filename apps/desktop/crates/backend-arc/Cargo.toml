@@ -45,6 +45,12 @@ thiserror = "2"
 # The reset time of a used-up quota, in this machine's time zone (#ARC-40).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 qrcode = { version = "0.14", default-features = false }
+# #ARC-134: the pictures an ARC's screen names (src/pictures.rs).
+exp-http = { path = "../exp-http" }
+reqwest = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [dev-dependencies]
 backend-arc = { path = ".", features = ["test-vectors"] }
@@ -52,6 +58,7 @@ arc-proto = { path = "../arc-proto", features = ["test-vectors"] }
 # The reference painter: the show test renders its frames (#EXP-2764).
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 hex = "0.4.3"
+image = { workspace = true, features = ["png"] }
 
 # The slow path of tests/speech_order.rs.
 [target.'cfg(target_os = "linux")'.dev-dependencies]

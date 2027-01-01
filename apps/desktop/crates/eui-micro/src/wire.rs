@@ -119,6 +119,7 @@ fn encode_op(op: &WireOp, out: &mut Vec<u8>) {
             cbor::text(out, text);
         }
         WireOp::Draw(Op::Icon { x, y, icon, size, color }) => ints(out, &[5, *x as i64, *y as i64, *icon as i64, *size as i64, *color as i64]),
+        WireOp::Draw(Op::Image { rect, r, pic }) => ints(out, &[7, rect.x as i64, rect.y as i64, rect.w as i64, rect.h as i64, *r as i64, *pic as i64]),
     }
 }
 
@@ -380,6 +381,14 @@ fn decode_op(v: &cbor::Value) -> Result<WireOp, String> {
             WireOp::Draw(Op::Text { x: n(1)?, baseline: n(2)?, font: n(3)? as u8, color: c(4)?, text })
         }
         5 => WireOp::Draw(Op::Icon { x: n(1)?, y: n(2)?, icon: n(3)? as u16, size: n(4)? as u8, color: c(5)? }),
+        7 => {
+            let rect = Rect::new(n(1)?, n(2)?, n(3)?, n(4)?);
+            let edge = 1..=crate::picture::MAX_EDGE;
+            if !edge.contains(&rect.w) || !edge.contains(&rect.h) {
+                return Err(format!("a {} × {} picture", rect.w, rect.h));
+            }
+            WireOp::Draw(Op::Image { rect, r: n(5)?, pic: c(6)? })
+        }
         other => return Err(format!("unknown op {other}")),
     })
 }

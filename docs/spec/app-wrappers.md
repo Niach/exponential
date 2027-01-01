@@ -454,7 +454,7 @@ The spike built a static library for `xtensa-esp32s3-none-elf` (Rust 1.100 from 
 
 ### 15.3 One package, several targets
 
-Format 7 has no way to name a target today. There is a form-factor condition in styles (`phone`, `wide`) and a separate catalogue for the ARC (`core-micro`: Stack, Text, Heading, Icon, Badge, Progress, Ring, Row, List, Button, Spinner, VoiceWave). Proposal, to be checked against the fixtures when the `provider` kind goes in:
+Format 7 has no way to name a target today. There is a form-factor condition in styles (`phone`, `wide`) and a separate catalogue for the ARC (`core-micro`: Stack, Text, Heading, Icon, Badge, Progress, Ring, Row, List, Button, Spinner, VoiceWave, Image). Proposal, to be checked against the fixtures when the `provider` kind goes in:
 
 - **A screen names its targets**: `wide`, `phone`, `micro`. Unset means `wide` and `phone`, so every existing app is unchanged. A `micro` screen may only use `core-micro` components; the checker enforces it.
 - **The package's targets are derived from its screens**, not declared a second time, so they cannot drift.
