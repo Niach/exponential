@@ -1,6 +1,7 @@
 //! #AOS-4: the person's ONE model per job (`fixtures/model-jobs.json`
 //! STORAGE). It rides every `devices.heartbeat` as `modelJobs`; a computer
-//! hands its own picks up with [`push`].
+//! hands its own picks up with [`push`]; a person's client reads it with
+//! [`get`] and saves a pick with [`update`].
 
 use domain::model_jobs::ModelJobs;
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,17 @@ pub fn push(trpc: &TrpcClient, jobs: &ModelJobs, expected: Option<&str>) -> Resu
     trpc.mutation("modelJobs.update", &UpdateInput { jobs, expected_updated_at: expected })
 }
 
+/// `modelJobs.get`: the person's row (`None` = nothing picked yet).
+pub fn get(trpc: &TrpcClient) -> Result<Option<StoredModelJobs>, ApiError> {
+    trpc.query("modelJobs.get")
+}
+
+/// A person's pick in Settings: `jobs` = only what changes, the last write
+/// wins (no stamp).
+pub fn update(trpc: &TrpcClient, jobs: &ModelJobs) -> Result<Pushed, ApiError> {
+    trpc.mutation("modelJobs.update", &serde_json::json!({ "jobs": jobs }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +71,19 @@ mod tests {
         let sent = sent.recv().unwrap();
         assert!(sent.contains("/api/trpc/modelJobs.update"), "{sent}");
         assert!(sent.contains(r#"{"jobs":{"fallback":{"kind":"off"}},"expectedUpdatedAt":null}"#), "{sent}");
+    }
+    #[test]
+    fn a_pick_in_settings_states_no_stamp() {
+        let (url, sent) = one_shot_server(200, r#"{"result":{"data":{"conflict":false,"current":null}}}"#);
+        let jobs = domain::model_jobs::clamp(&serde_json::json!({ "interface": { "kind": "off" } }));
+        update(&TrpcClient::new(&url, Arc::new(crate::StaticToken("tok".to_string()))), &jobs).unwrap();
+        let sent = sent.recv().unwrap();
+        assert!(sent.contains(r#"{"jobs":{"interface":{"kind":"off"}}}"#), "{sent}");
+    }
+
+    #[test]
+    fn nobody_picked_yet_is_no_row() {
+        let (url, _sent) = one_shot_server(200, r#"{"result":{"data":null}}"#);
+        assert_eq!(get(&TrpcClient::new(&url, Arc::new(crate::StaticToken("tok".to_string())))).unwrap(), None);
     }
 }

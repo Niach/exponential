@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use api::bus::DocEvent;
 use coding::CodingAgent;
-use domain::model_jobs::{row_node, view, AgentLogin, Context, LocalHere, ModelJob, ModelJobRow, ModelJobs, EVENT_PICK};
+use domain::model_jobs::{data, tree, view, AgentLogin, Context, LocalHere, ModelJob, ModelJobs, EVENT_PICK};
 use eagent::accounts::Health;
 use serde_json::{json, Value};
 
@@ -81,11 +81,10 @@ impl Page for Models {
 
     fn build(&mut self, _shared: &Shared) -> (Value, Value) {
         let ctx = self.context();
-        let rows: Vec<ModelJobRow> = view(&ctx);
-        let mut children = vec![json!({"id": "model_jobs", "component": "Section", "children": rows.iter().map(row_node).collect::<Vec<_>>()})];
+        let rows = view(&ctx);
+        let mut children = vec![tree(&rows)];
         children.extend(self.local_ai(&ctx));
-        let picks: serde_json::Map<String, Value> = rows.iter().map(|row| (row.job.id().to_string(), json!(row.value))).collect();
-        (json!({"id": "models_page", "component": "Stack", "props": {"gap": "lg"}, "children": children}), json!({"jobs": picks}))
+        (json!({"id": "models_page", "component": "Stack", "props": {"gap": "lg"}, "children": children}), data(&rows))
     }
 
     fn go(&mut self) -> Option<String> {

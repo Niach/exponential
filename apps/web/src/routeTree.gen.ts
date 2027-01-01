@@ -55,6 +55,7 @@ import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsAccountRouteImport } from './routes/_app/settings/account'
 import { Route as AppSettingsAssistantRouteImport } from './routes/_app/settings/assistant'
+import { Route as AppSettingsModelJobsRouteImport } from './routes/_app/settings/model-jobs'
 import { Route as AppSettingsNotificationsRouteImport } from './routes/_app/settings/notifications'
 import { Route as AppSettingsSecurityRouteImport } from './routes/_app/settings/security'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
@@ -185,6 +186,7 @@ import { Route as TTeamSlugSettingsLabelsRouteImport } from './routes/t/$teamSlu
 import { Route as TTeamSlugSettingsMcpRouteImport } from './routes/t/$teamSlug/settings/mcp'
 import { Route as TTeamSlugSettingsMcpServersRouteImport } from './routes/t/$teamSlug/settings/mcp-servers'
 import { Route as TTeamSlugSettingsMembersRouteImport } from './routes/t/$teamSlug/settings/members'
+import { Route as TTeamSlugSettingsModelJobsRouteImport } from './routes/t/$teamSlug/settings/model-jobs'
 import { Route as TTeamSlugSettingsNotificationsRouteImport } from './routes/t/$teamSlug/settings/notifications'
 import { Route as TTeamSlugSettingsRepositoriesRouteImport } from './routes/t/$teamSlug/settings/repositories'
 import { Route as TTeamSlugSettingsSecurityRouteImport } from './routes/t/$teamSlug/settings/security'
@@ -455,6 +457,11 @@ const AppSettingsAccountRoute = AppSettingsAccountRouteImport.update({
 const AppSettingsAssistantRoute = AppSettingsAssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
+  getParentRoute: () => AppSettingsRouteRoute,
+} as any)
+const AppSettingsModelJobsRoute = AppSettingsModelJobsRouteImport.update({
+  id: '/model-jobs',
+  path: '/model-jobs',
   getParentRoute: () => AppSettingsRouteRoute,
 } as any)
 const AppSettingsNotificationsRoute =
@@ -1143,6 +1150,12 @@ const TTeamSlugSettingsMembersRoute =
     path: '/members',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
+const TTeamSlugSettingsModelJobsRoute =
+  TTeamSlugSettingsModelJobsRouteImport.update({
+    id: '/model-jobs',
+    path: '/model-jobs',
+    getParentRoute: () => TTeamSlugSettingsRouteRoute,
+  } as any)
 const TTeamSlugSettingsNotificationsRoute =
   TTeamSlugSettingsNotificationsRouteImport.update({
     id: '/notifications',
@@ -1407,6 +1420,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings': typeof TTeamSlugSettingsRouteRouteWithChildren
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/assistant': typeof AppSettingsAssistantRoute
+  '/settings/model-jobs': typeof AppSettingsModelJobsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/admin/connections': typeof AuthenticatedAdminConnectionsRoute
@@ -1531,6 +1545,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/mcp': typeof TTeamSlugSettingsMcpRoute
   '/t/$teamSlug/settings/mcp-servers': typeof TTeamSlugSettingsMcpServersRoute
   '/t/$teamSlug/settings/members': typeof TTeamSlugSettingsMembersRoute
+  '/t/$teamSlug/settings/model-jobs': typeof TTeamSlugSettingsModelJobsRoute
   '/t/$teamSlug/settings/notifications': typeof TTeamSlugSettingsNotificationsRoute
   '/t/$teamSlug/settings/repositories': typeof TTeamSlugSettingsRepositoriesRoute
   '/t/$teamSlug/settings/security': typeof TTeamSlugSettingsSecurityRoute
@@ -1616,6 +1631,7 @@ export interface FileRoutesByTo {
   '/support/$token': typeof SupportTokenRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/assistant': typeof AppSettingsAssistantRoute
+  '/settings/model-jobs': typeof AppSettingsModelJobsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/admin/connections': typeof AuthenticatedAdminConnectionsRoute
@@ -1740,6 +1756,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/mcp': typeof TTeamSlugSettingsMcpRoute
   '/t/$teamSlug/settings/mcp-servers': typeof TTeamSlugSettingsMcpServersRoute
   '/t/$teamSlug/settings/members': typeof TTeamSlugSettingsMembersRoute
+  '/t/$teamSlug/settings/model-jobs': typeof TTeamSlugSettingsModelJobsRoute
   '/t/$teamSlug/settings/notifications': typeof TTeamSlugSettingsNotificationsRoute
   '/t/$teamSlug/settings/repositories': typeof TTeamSlugSettingsRepositoriesRoute
   '/t/$teamSlug/settings/security': typeof TTeamSlugSettingsSecurityRoute
@@ -1832,6 +1849,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings': typeof TTeamSlugSettingsRouteRouteWithChildren
   '/_app/settings/account': typeof AppSettingsAccountRoute
   '/_app/settings/assistant': typeof AppSettingsAssistantRoute
+  '/_app/settings/model-jobs': typeof AppSettingsModelJobsRoute
   '/_app/settings/notifications': typeof AppSettingsNotificationsRoute
   '/_app/settings/security': typeof AppSettingsSecurityRoute
   '/_authenticated/admin/connections': typeof AuthenticatedAdminConnectionsRoute
@@ -1956,6 +1974,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/mcp': typeof TTeamSlugSettingsMcpRoute
   '/t/$teamSlug/settings/mcp-servers': typeof TTeamSlugSettingsMcpServersRoute
   '/t/$teamSlug/settings/members': typeof TTeamSlugSettingsMembersRoute
+  '/t/$teamSlug/settings/model-jobs': typeof TTeamSlugSettingsModelJobsRoute
   '/t/$teamSlug/settings/notifications': typeof TTeamSlugSettingsNotificationsRoute
   '/t/$teamSlug/settings/repositories': typeof TTeamSlugSettingsRepositoriesRoute
   '/t/$teamSlug/settings/security': typeof TTeamSlugSettingsSecurityRoute
@@ -2047,6 +2066,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings'
     | '/settings/account'
     | '/settings/assistant'
+    | '/settings/model-jobs'
     | '/settings/notifications'
     | '/settings/security'
     | '/admin/connections'
@@ -2171,6 +2191,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/mcp'
     | '/t/$teamSlug/settings/mcp-servers'
     | '/t/$teamSlug/settings/members'
+    | '/t/$teamSlug/settings/model-jobs'
     | '/t/$teamSlug/settings/notifications'
     | '/t/$teamSlug/settings/repositories'
     | '/t/$teamSlug/settings/security'
@@ -2256,6 +2277,7 @@ export interface FileRouteTypes {
     | '/support/$token'
     | '/settings/account'
     | '/settings/assistant'
+    | '/settings/model-jobs'
     | '/settings/notifications'
     | '/settings/security'
     | '/admin/connections'
@@ -2380,6 +2402,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/mcp'
     | '/t/$teamSlug/settings/mcp-servers'
     | '/t/$teamSlug/settings/members'
+    | '/t/$teamSlug/settings/model-jobs'
     | '/t/$teamSlug/settings/notifications'
     | '/t/$teamSlug/settings/repositories'
     | '/t/$teamSlug/settings/security'
@@ -2471,6 +2494,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings'
     | '/_app/settings/account'
     | '/_app/settings/assistant'
+    | '/_app/settings/model-jobs'
     | '/_app/settings/notifications'
     | '/_app/settings/security'
     | '/_authenticated/admin/connections'
@@ -2595,6 +2619,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/mcp'
     | '/t/$teamSlug/settings/mcp-servers'
     | '/t/$teamSlug/settings/members'
+    | '/t/$teamSlug/settings/model-jobs'
     | '/t/$teamSlug/settings/notifications'
     | '/t/$teamSlug/settings/repositories'
     | '/t/$teamSlug/settings/security'
@@ -3081,6 +3106,13 @@ declare module '@tanstack/react-router' {
       path: '/assistant'
       fullPath: '/settings/assistant'
       preLoaderRoute: typeof AppSettingsAssistantRouteImport
+      parentRoute: typeof AppSettingsRouteRoute
+    }
+    '/_app/settings/model-jobs': {
+      id: '/_app/settings/model-jobs'
+      path: '/model-jobs'
+      fullPath: '/settings/model-jobs'
+      preLoaderRoute: typeof AppSettingsModelJobsRouteImport
       parentRoute: typeof AppSettingsRouteRoute
     }
     '/_app/settings/notifications': {
@@ -3993,6 +4025,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsMembersRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
+    '/t/$teamSlug/settings/model-jobs': {
+      id: '/t/$teamSlug/settings/model-jobs'
+      path: '/model-jobs'
+      fullPath: '/t/$teamSlug/settings/model-jobs'
+      preLoaderRoute: typeof TTeamSlugSettingsModelJobsRouteImport
+      parentRoute: typeof TTeamSlugSettingsRouteRoute
+    }
     '/t/$teamSlug/settings/notifications': {
       id: '/t/$teamSlug/settings/notifications'
       path: '/notifications'
@@ -4258,6 +4297,7 @@ declare module '@tanstack/react-router' {
 interface AppSettingsRouteRouteChildren {
   AppSettingsAccountRoute: typeof AppSettingsAccountRoute
   AppSettingsAssistantRoute: typeof AppSettingsAssistantRoute
+  AppSettingsModelJobsRoute: typeof AppSettingsModelJobsRoute
   AppSettingsNotificationsRoute: typeof AppSettingsNotificationsRoute
   AppSettingsSecurityRoute: typeof AppSettingsSecurityRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
@@ -4266,6 +4306,7 @@ interface AppSettingsRouteRouteChildren {
 const AppSettingsRouteRouteChildren: AppSettingsRouteRouteChildren = {
   AppSettingsAccountRoute: AppSettingsAccountRoute,
   AppSettingsAssistantRoute: AppSettingsAssistantRoute,
+  AppSettingsModelJobsRoute: AppSettingsModelJobsRoute,
   AppSettingsNotificationsRoute: AppSettingsNotificationsRoute,
   AppSettingsSecurityRoute: AppSettingsSecurityRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
@@ -4366,6 +4407,7 @@ interface TTeamSlugSettingsRouteRouteChildren {
   TTeamSlugSettingsMcpRoute: typeof TTeamSlugSettingsMcpRoute
   TTeamSlugSettingsMcpServersRoute: typeof TTeamSlugSettingsMcpServersRoute
   TTeamSlugSettingsMembersRoute: typeof TTeamSlugSettingsMembersRoute
+  TTeamSlugSettingsModelJobsRoute: typeof TTeamSlugSettingsModelJobsRoute
   TTeamSlugSettingsNotificationsRoute: typeof TTeamSlugSettingsNotificationsRoute
   TTeamSlugSettingsRepositoriesRoute: typeof TTeamSlugSettingsRepositoriesRoute
   TTeamSlugSettingsSecurityRoute: typeof TTeamSlugSettingsSecurityRoute
@@ -4400,6 +4442,7 @@ const TTeamSlugSettingsRouteRouteChildren: TTeamSlugSettingsRouteRouteChildren =
     TTeamSlugSettingsMcpRoute: TTeamSlugSettingsMcpRoute,
     TTeamSlugSettingsMcpServersRoute: TTeamSlugSettingsMcpServersRoute,
     TTeamSlugSettingsMembersRoute: TTeamSlugSettingsMembersRoute,
+    TTeamSlugSettingsModelJobsRoute: TTeamSlugSettingsModelJobsRoute,
     TTeamSlugSettingsNotificationsRoute: TTeamSlugSettingsNotificationsRoute,
     TTeamSlugSettingsRepositoriesRoute: TTeamSlugSettingsRepositoriesRoute,
     TTeamSlugSettingsSecurityRoute: TTeamSlugSettingsSecurityRoute,

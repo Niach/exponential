@@ -279,6 +279,7 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "sessions" => Some(S::Sessions),
         "models" => Some(S::Models),
         "account" => Some(S::Account),
+        "model-jobs" => Some(S::ModelJobs),
         "notifications" => Some(S::Notifications),
         "voice" => Some(S::Voice),
         // S-3: the viewer's Assistant page (`Voice` resolves to it once

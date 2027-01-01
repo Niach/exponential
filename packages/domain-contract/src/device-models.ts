@@ -173,12 +173,15 @@ function row(item: DeviceModelEntry, kind: (typeof KINDS)[number], ctx: DeviceMo
     source: item.source,
   }
   switch (item.state) {
-    case `installed`:
-      out.badge = item.active ? { text: COPY.badges.active, variant: `default` } : { text: COPY.badges.installed, variant: `secondary` }
-      if (act && !kind.managed && !item.active) out.menu.push(action(`activate`))
+    case `installed`: {
+      // #AOS-4: what a `ui` model is used for is picked in Settings › Models.
+      const ui = kind.kind === `ui`
+      out.badge = item.active && !ui ? { text: COPY.badges.active, variant: `default` } : { text: COPY.badges.installed, variant: `secondary` }
+      if (act && !kind.managed && !ui && !item.active) out.menu.push(action(`activate`))
       if (ctx.local) out.menu.push(action(`reveal`))
       if (act && !kind.managed) out.menu.push(action(`remove`))
       break
+    }
     case `bundled`:
       out.badge = { text: COPY.badges.bundled, variant: `outline` }
       break

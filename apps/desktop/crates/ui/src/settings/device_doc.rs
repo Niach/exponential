@@ -353,7 +353,6 @@ pub(crate) struct PageInput<'a> {
     pub members: Option<Members>,
     /// The readiness block (its rows at `/block`).
     pub readiness: bool,
-    pub genui: Option<Value>,
     pub lanes: Option<Value>,
     pub defaults: Option<Defaults<'a>>,
     pub runner: Option<Value>,
@@ -405,10 +404,8 @@ fn build(input: &PageInput, readiness: Option<Ink>, cx: &App) -> Value {
         let paint = super::readiness::Paint::of(cx);
         children.push(embedded("readiness_block", super::readiness::block(readiness.as_ref().unwrap_or(&ink), &paint, "readiness", "/block", false)));
     }
-    for (id, tree) in [("genui_block", &input.genui), ("lanes_block", &input.lanes)] {
-        if let Some(tree) = tree {
-            children.push(embedded(id, tree.clone()));
-        }
+    if let Some(tree) = &input.lanes {
+        children.push(embedded("lanes_block", tree.clone()));
     }
     if let Some(d) = &input.defaults {
         children.push(defaults(&ink, d));
@@ -511,7 +508,6 @@ mod tests {
                 members: Some(Members { members: vec![Member { space_id: "s1".into(), name: "Ada".into() }], removing: None }),
                 sandbox: Some(crate::device_sandbox::SandboxDoc { label: "Sandbox".into(), checked: true, disabled: false, unavailable: Some("Sandbox unavailable".into()), hosts: Some((crate::device_sandbox::hosts_tree(false, false), Default::default())) }),
                 readiness: true,
-                genui: None,
                 lanes: None,
                 defaults: Some(Defaults { agents: &agents, tab: CodingAgent::Claude, model: "opus", effort: "high", auto_rotate: Some(true), offline: true, saving: true }),
                 runner: None,

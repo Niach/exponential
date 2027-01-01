@@ -253,6 +253,10 @@
       "reason": "An old team-scoped link: redirects to its team-less page (#EXP-2109)."
     },
     {
+      "route": "/t/$teamSlug/settings/model-jobs",
+      "reason": "An old team-scoped link: redirects to its team-less page (#EXP-2109)."
+    },
+    {
       "route": "/t/$teamSlug/settings/notifications",
       "reason": "An old team-scoped link: redirects to its team-less page (#EXP-2109)."
     },
@@ -2276,6 +2280,43 @@
       "notes": {
         "ios": "Folded into the native settings root: see settings-root.",
         "android": "Folded into the native settings root: see settings-root."
+      }
+    },
+    {
+      "id": "settings-model-jobs",
+      "group": "settings",
+      "title": "Settings · Models",
+      "blurb": "The person's one model per job (model-jobs.json): Interface, Computer use and, once a computer has a local model, the Emergency fallback; each a picker over their computers' logins and local models, saved at once.",
+      "order": 40,
+      "web": {
+        "route": "/settings/model-jobs",
+        "anchor": {
+          "text": "Computer use",
+          "timeoutMs": 20000
+        },
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/settings/model-jobs",
+        "anchor": {
+          "text": "Computer use",
+          "timeoutMs": 20000
+        },
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_settings-model-jobs",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-model-jobs",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "model-jobs"
+        }
       }
     },
     {

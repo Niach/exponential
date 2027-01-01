@@ -33,7 +33,6 @@ import type { Device } from "@/db/schema"
 import {
   conceptIcon,
   Button,
-  ModelPicker,
   DeviceReadiness,
   Dialog,
   DialogContent,
@@ -76,7 +75,6 @@ import {
 import {
   AgentOptionsFields,
   CLI_DEFAULT_EFFORT,
-  modelChoices,
 } from "@/components/launch-dialog/launch-options-pane"
 import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers } from "@/components/devices/member-spaces"
@@ -84,17 +82,7 @@ import { DeviceTeamsSection } from "@/components/devices/device-teams"
 import { RunnerSection } from "@/components/ci/runner-section"
 import { DeviceModelsSection, useOwnerModels } from "@/components/devices/device-models-section"
 import { useSession } from "@/hooks/use-session"
-import { GenuiModelSection, genuiSavePayload } from "@/components/devices/genui-model-section"
 import { DeviceLanesSection } from "@/components/devices/device-lanes"
-import {
-  claudeSignedIn,
-  GENUI_FALLBACK_DEFAULT,
-  GENUI_MODEL_CAP,
-  GENUI_MODEL_OFF,
-  genuiFallbackValue,
-  genuiModelValue,
-  genuiModelView,
-} from "@exp/domain-contract/genui-model"
 import { DeviceSandboxSection } from "@/components/devices/device-sandbox"
 import { workScreenPickerItems } from "@/lib/work-screen-picker"
 import { useCloudDeviceSource } from "@/components/devices/cloud-device"
@@ -150,13 +138,14 @@ interface TrackedCommand {
   key: string
 }
 
-/** EXP-1236: a stored or picked computer-use model, clamped to THE model
- * vocabulary (`codingModel`); anything else (absent, null, version skew) =
- * the default. */
-function clampComputerUseModel(value: string | null | undefined): string {
-  return value && contract.codingModel.values.includes(value)
-    ? value
-    : contract.deviceComputerUseDefaults.model
+/** #AOS-4: the models before one model per job. No control shows them now;
+ *  a save hands the stored ones back, for the computers that still read them. */
+function storedModels(defaults: Device[`launchDefaults`]) {
+  return {
+    computerUseModel: defaults?.computerUseModel ?? undefined,
+    genuiModel: defaults?.genuiModel ?? undefined,
+    genuiFallback: defaults?.genuiFallback ?? undefined,
+  }
 }
 
 /** #EXP-2027: the dialog's frame (phones, the old Devices page) around THE
@@ -286,19 +275,10 @@ export function DeviceSettingsBody({
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   // EXP-1196: the device-level switch; absent on the row = off.
   const [computerUse, setComputerUse] = useState(false)
-  // EXP-1236: the model the run's screen-driving subagents run on; absent or
-  // unknown on the row = the contract default (haiku).
-  const [computerUseModel, setComputerUseModel] = useState<string>(
-    contract.deviceComputerUseDefaults.model
-  )
   // NEW-59 / #FEED-161: the work screen, the display's stable id; null = Auto.
   const [computerUseDisplayId, setComputerUseDisplayId] = useState<
     string | null
   >(null)
-  // #EXP-2524 (genui-model.json): the genUI model (`off` = Off, never
-  // stored) and its fallback; absent on the row = Off / the default.
-  const [genuiModel, setGenuiModel] = useState<string>(GENUI_MODEL_OFF)
-  const [genuiFallback, setGenuiFallback] = useState<string>(GENUI_FALLBACK_DEFAULT)
 
   // ── Autosave state (EXP-490 — no Save buttons) ───────────────────────────
   // `*Pending` = edited but not yet written; `saving*` = a write is in flight.
@@ -348,12 +328,7 @@ export function DeviceSettingsBody({
     }
     setDrafts(seeded)
     setComputerUse(source.launchDefaults?.computerUse ?? false)
-    setComputerUseModel(
-      clampComputerUseModel(source.launchDefaults?.computerUseModel)
-    )
     setComputerUseDisplayId(source.launchDefaults?.computerUseDisplayId ?? null)
-    setGenuiModel(genuiModelValue(source.launchDefaults ?? {}))
-    setGenuiFallback(genuiFallbackValue(source.launchDefaults ?? {}))
     const stored = source.launchDefaults?.defaultAgent
     const agent =
       stored && agents.includes(stored)
@@ -486,10 +461,8 @@ export function DeviceSettingsBody({
     nameDraft,
     drafts,
     computerUse,
-    computerUseModel,
     computerUseDisplayId,
-    genuiModel,
-    genuiFallback,
+    storedModels: storedModels(row?.launchDefaults ?? null),
     namePending,
     defaultsPending,
   })
@@ -499,10 +472,8 @@ export function DeviceSettingsBody({
     nameDraft,
     drafts,
     computerUse,
-    computerUseModel,
     computerUseDisplayId,
-    genuiModel,
-    genuiFallback,
+    storedModels: storedModels(row?.launchDefaults ?? null),
     namePending,
     defaultsPending,
   }
@@ -578,15 +549,11 @@ export function DeviceSettingsBody({
         deviceId: snapshot.deviceId,
         // EXP-1158: no `defaultAgent` — the device writes the last used
         // agent and the server carries it forward past this save.
-        // EXP-1236: the model rides beside the switch and is sent even while
-        // the switch is off, so the pick survives toggling.
         launchDefaults: {
           computerUse: snapshot.computerUse,
-          computerUseModel: snapshot.computerUseModel,
-          // NEW-59: null = Auto (an explicit clear); sent like the model.
+          ...snapshot.storedModels,
+          // NEW-59: null = Auto (an explicit clear).
           computerUseDisplayId: snapshot.computerUseDisplayId,
-          // #EXP-2524: both keys on every save, the fallback even while Off.
-          ...genuiSavePayload(snapshot.genuiModel, snapshot.genuiFallback),
           agents,
         },
       }, SKIP_ERROR_TOAST)
@@ -757,11 +724,6 @@ export function DeviceSettingsBody({
     setComputerUse(checked)
     scheduleDefaults()
   }
-  // EXP-1236: same debounced launch-defaults save as the switch.
-  const pickComputerUseModel = (value: string) => {
-    setComputerUseModel(clampComputerUseModel(value))
-    scheduleDefaults()
-  }
   // NEW-59: the work screen rides the same save. Picker values are the
   // contract's keys (#FEED-164: Auto's key, else `id:` + the display's
   // stable id); the stored value stays the bare id (#FEED-161). #EXP-1514:
@@ -783,30 +745,6 @@ export function DeviceSettingsBody({
   // Owner as the rest of the dialog reads it (a SteerDevice's `owner` = a
   // teammate's); never once the session says the row is someone else's.
   const modelsOwner = !!row && !device?.owner && (!viewerId || row.userId === viewerId)
-  // #EXP-2524: the genUI block (the web is never the device; this dialog
-  // only opens on the viewer's own devices).
-  const genuiView = row && !phone
-    ? genuiModelView({
-        settings: { genuiModel, genuiFallback },
-        models: ownerModels.models,
-        peers: modelsOwner ? ownerModels.peers : null,
-        claudeSignedIn: claudeSignedIn(row.agentAccounts),
-        local: false,
-        owner: modelsOwner,
-        online,
-        capable: (row.caps ?? []).includes(GENUI_MODEL_CAP),
-        device: label,
-      })
-    : null
-  const pickGenuiModel = (value: string) => {
-    setGenuiModel(value)
-    scheduleDefaults()
-  }
-  const pickGenuiFallback = (value: string) => {
-    setGenuiFallback(value)
-    scheduleDefaults()
-  }
-
 
   const requestUpdate = async () => {
     if (!deviceId || requestingUpdate) return
@@ -1011,19 +949,8 @@ export function DeviceSettingsBody({
                 />
               </GlassGroup>
             )}
-            {/* EXP-1236: the model the run's screen-driving subagents run on,
-                directly under the readiness block and only while computer use
-                is on (off = the setting has nothing to drive). */}
             {computerUse && !phone && (
               <GlassGroup>
-                <ModelPicker
-                  triggerVariant="row"
-                  width="md"
-                  mobileTitle="Computer use model"
-                  value={computerUseModel}
-                  onChange={pickComputerUseModel}
-                  models={modelChoices(`claude`)}
-                />
                 {/* NEW-59: the display agents drive (work-screen.json). */}
                 <Picker
                   mode="single"
@@ -1036,14 +963,6 @@ export function DeviceSettingsBody({
                   onChange={pickWorkScreen}
                 />
               </GlassGroup>
-            )}
-            {/* #EXP-2524: the genUI model, directly after Computer use. */}
-            {genuiView && (
-              <GenuiModelSection
-                view={genuiView}
-                onModelChange={pickGenuiModel}
-                onFallbackChange={pickGenuiFallback}
-              />
             )}
             {/* #EXP-2582 (devices-list.json `lanes`): the job queue. */}
             {!phone && <DeviceLanesSection doctor={row?.doctor} />}
