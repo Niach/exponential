@@ -144,7 +144,8 @@ pub fn settings_height(data: &Value) -> f64 {
     // "Update automatically" and Quit, the service's own rows.
     let service = if data["hasService"] == true { 0.0 } else { -120.0 };
     let signed_out = if data["signedOut"] == true { 50.0 } else { 0.0 };
-    let base = background + service + signed_out + if data["paired"] == true { 450.0 } else { 358.0 };
+    let hint = if data["quitHint"].as_str().is_some_and(|hint| !hint.is_empty()) { 20.0 } else { 0.0 };
+    let base = background + service + signed_out + hint + if data["paired"] == true { 450.0 } else { 358.0 };
     // Who is connected: a row each, and the gap.
     let rows = data["connected"].as_array().map(Vec::as_slice).unwrap_or_default();
     if rows.is_empty() {

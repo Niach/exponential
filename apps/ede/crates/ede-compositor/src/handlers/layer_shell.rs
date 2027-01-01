@@ -247,6 +247,8 @@ impl WlrLayerShellHandler for Ede {
             // #EDE-322: a prompt that waited for an output closed.
             let layer = self.prompts.homeless.remove(i);
             self.restore_focus_after_layer(&layer);
+        } else {
+            self.homeless_layers.retain(|l| l.layer_surface() != &surface);
         }
     }
 }

@@ -533,6 +533,9 @@ impl Tray {
         if self.pages {
             self.paged(&mut state, &computer);
         }
+        if computer.quit_stops_arc {
+            state["quit"] = etalk::voice::VOICE.copy.tray_quit_arc.as_str().into();
+        }
         ui::fill(&mut state);
         state
     }
@@ -547,6 +550,7 @@ impl Tray {
             name: self.name.clone(),
             version: crate::cli_version().to_string(),
             paired: entry.is_some(),
+            quit_stops_arc: entry.is_some() && background::stops_with_quit(&self.data_dir),
             running: up || self.starting.is_some_and(|since| since.elapsed() < START_GRACE),
             auto_update: prefs::auto_update(&self.data_dir).unwrap_or(false),
             background: self.background,

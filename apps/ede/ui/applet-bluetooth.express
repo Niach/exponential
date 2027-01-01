@@ -10,8 +10,8 @@ $/services/bluetooth/discovering = false
 $/services/bluetooth/powered = false
 $/services/bluetooth/reason = ""
 root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[bt_off, bt_power, devices_title, devices_scroll, discover, bluetooth_foot])
-bt_off = Text(text=$/services/bluetooth/reason, variant="muted", visible=not(value=cond(if=$/services/bluetooth/available, then=true, else=false)))
-bt_power = Switch(label="Bluetooth", name="bluetooth", checked=$/services/bluetooth/powered, on={change: ede_service(action="power", args={on: $/services/bluetooth/powered}, domain="bluetooth")})
+bt_off = Text(text=cond(if=eq(a=$/services/bluetooth/reason, b=""), then="Bluetooth isn't available", else=$/services/bluetooth/reason), variant="muted", visible=not(value=cond(if=$/services/bluetooth/available, then=true, else=false)))
+bt_power = Switch(label="Bluetooth", name="bluetooth", checked=$/services/bluetooth/powered, on={change: ede_service(action="power", args={on: $/services/bluetooth/powered}, domain="bluetooth")}, visible=cond(if=$/services/bluetooth/available, then=true, else=false))
 devices_title = Text(text="Devices", variant="label", visible=cond(if=$/services/bluetooth/powered, then=true, else=false))
 devices_scroll = ScrollArea(maxHeight=240, children=[devices, device, no_devices], visible=cond(if=$/services/bluetooth/powered, then=true, else=false))
 devices = List(gap="none", divided=true, children=_template($/services/bluetooth/devices, device, key="path"))

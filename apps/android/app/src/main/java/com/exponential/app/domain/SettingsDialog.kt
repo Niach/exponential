@@ -71,7 +71,7 @@ object SettingsDialog {
 
     private val PAGES: Map<String, SettingsDialogTables.Page> = SettingsDialogTables.PAGES.associateBy { it.id }
 
-    val PERSONAL_PAGES = listOf("account", "assistant", "notifications", "security", "about")
+    val PERSONAL_PAGES = listOf("account", "assistant", "model-jobs", "notifications", "security", "about")
     val DEVICE_PAGES: List<String> = SettingsDialogTables.GROUPS.firstOrNull { it.id == "this-device" }?.items ?: emptyList()
     private val PERSONAL_SET: Set<String> = (PERSONAL_PAGES + DEVICE_PAGES).toSet()
 

@@ -260,6 +260,26 @@ impl Ede {
 
         pointer.button(self, &ButtonEvent { button, state, serial, time: smithay::backend::input::InputTime::from_millis(time) });
         pointer.frame(self);
+        if state == ButtonState::Released && button == BTN_LEFT {
+            self.frame_release();
+        }
+    }
+
+    /// The left button came up: the frame button it went down on acts, when
+    /// the pointer is still on it (#AOS-8).
+    fn frame_release(&mut self) {
+        let Some((window, hit)) = self.desk.frame_press.take() else { return };
+        self.render_hint = true;
+        let location = self.desk.seat.get_pointer().unwrap().current_location();
+        if self.frame_tip_blocked() || self.frame_under(location) != Some((window.clone(), hit)) {
+            return;
+        }
+        match hit {
+            crate::frames::Hit::Close => self.close_window(&window),
+            crate::frames::Hit::Maximize => self.toggle_maximized(&window),
+            crate::frames::Hit::Minimize => self.minimize_window(&window),
+            crate::frames::Hit::Title | crate::frames::Hit::Edge(_) => {}
+        }
     }
 
     /// A key from the person's keyboard; held back while an agent holds
@@ -289,9 +309,10 @@ impl Ede {
         let listening = self.shell_listening();
         // #EDE-213: Escape also closes a shell popup that never took the
         // keyboard (the Agent spaces list), as a click outside it does.
-        let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || self.shell_popups_open();
         // #EDE-353: and the full-screen agent space view.
         let overlay_open = self.escape_closing_overlay_open() || self.space_view_fullscreen_escapes();
+        // Under Expo a popup without the keyboard waits for the next Escape.
+        let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || (!overlay_open && self.shell_popups_open());
         let mut chord = false;
         let action = keyboard.input::<Action, _>(self, keycode, state, serial, smithay::backend::input::InputTime::from_millis(time), |ede, mods, handle| {
             // #EDE-366 / #EDE-316: Ctrl+Alt+Delete lets go of the pointer,
@@ -587,9 +608,10 @@ impl Ede {
             return true;
         }
         match hit {
-            crate::frames::Hit::Close => self.close_window(&window),
-            crate::frames::Hit::Maximize => self.toggle_maximized(&window),
-            crate::frames::Hit::Minimize => self.minimize_window(&window),
+            crate::frames::Hit::Close | crate::frames::Hit::Maximize | crate::frames::Hit::Minimize => {
+                self.desk.frame_press = Some((window, hit));
+                self.render_hint = true;
+            }
             crate::frames::Hit::Title => {
                 let double = self.desk.title_click.take().is_some_and(|(w, at)| w == window && at.elapsed() < std::time::Duration::from_millis(400));
                 if double {

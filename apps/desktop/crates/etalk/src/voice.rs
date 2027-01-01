@@ -52,6 +52,7 @@ pub struct VoiceCopy {
     pub tray_mute: String,
     pub tray_settings: String,
     pub tray_quit: String,
+    pub tray_quit_arc: String,
     pub downloading: String,
     pub downloading_progress: String,
     pub download_failed: String,
@@ -604,6 +605,8 @@ pub struct TrayContext<'a> {
     pub pause: Option<bool>,
     /// S-3: a call runs on this device (Call reads End call).
     pub in_call: bool,
+    /// EXP-2807: Quit also stops the service that answers this computer's ARC.
+    pub quit_stops_arc: bool,
     /// EXP-1859: the other phrases the voice device listens for, after the
     /// voice agent's (`wakeLabelCases` `wakePhrases`; empty = none).
     pub wake_phrases: &'a [&'a str],
@@ -678,7 +681,11 @@ pub fn tray_menu(settings: &VoiceSettings, context: &TrayContext<'_>) -> Option<
     menu.extend([
         TrayItem::Separator,
         TrayItem::Action { id: TrayItemId::Settings, label: copy.tray_settings.clone(), enabled: true },
-        TrayItem::Action { id: TrayItemId::Quit, label: copy.tray_quit.clone(), enabled: true },
+        TrayItem::Action {
+            id: TrayItemId::Quit,
+            label: if context.quit_stops_arc { &copy.tray_quit_arc } else { &copy.tray_quit }.clone(),
+            enabled: true,
+        },
     ]);
     Some(menu)
 }
@@ -2150,6 +2157,7 @@ mod tests {
                     meeting: meeting_of(&context["meeting"]),
                     pause: pause_of(&context["pause"]),
                     in_call: context["inCall"].as_bool().unwrap_or(false),
+                    quit_stops_arc: context["quitStopsArc"].as_bool().unwrap_or(false),
                     wake_phrases: &[],
                 },
             );
@@ -2219,6 +2227,7 @@ mod tests {
                 meeting: None,
                 pause: None,
                 in_call: false,
+                quit_stops_arc: false,
                 wake_phrases: &others,
             };
             let item = |menu: &[TrayItem]| {
@@ -2291,6 +2300,7 @@ mod tests {
                     meeting: meeting_of(&context["meeting"]),
                     pause: pause_of(&context["pause"]),
                     in_call: context["inCall"].as_bool().unwrap_or(false),
+                    quit_stops_arc: context["quitStopsArc"].as_bool().unwrap_or(false),
                     wake_phrases: &[],
                 },
                 context["wakeListening"].as_bool().unwrap(),

@@ -407,11 +407,12 @@ impl Ede {
         })
     }
 
+    /// Tooltips are none: they take no key and nothing dismisses them.
     fn layer_popups_open_where(&self, which: impl Fn(&smithay::desktop::LayerSurface) -> bool) -> bool {
         use smithay::desktop::PopupManager;
         self.desk.space.outputs().any(|o| {
             let map = smithay::desktop::layer_map_for_output(o);
-            let any = map.layers().filter(|l| which(l)).any(|l| PopupManager::popups_for_surface(l.wl_surface()).next().is_some());
+            let any = map.layers().filter(|l| which(l)).any(|l| PopupManager::popups_for_surface(l.wl_surface()).any(|(p, _)| !crate::popup_namespace::is_tooltip(&p)));
             any
         })
     }

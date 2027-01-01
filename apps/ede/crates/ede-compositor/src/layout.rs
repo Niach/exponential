@@ -212,6 +212,23 @@ pub fn untile_location(pointer: Point<f64, Logical>, tiled: Rect, restore: Size<
     (x.round() as i32, (pointer.y - dy).round() as i32).into()
 }
 
+/// Where a window at `r` in `before` goes in `area` at its new `size`: the
+/// same share of the way it can travel, each way (the middle when it had
+/// no room to), and inside.
+pub fn same_share(r: Rect, before: Rect, size: Size<i32, Logical>, area: Rect) -> Point<i32, Logical> {
+    let along = |at: i32, length: i32, from: i32, room: i32, new_length: i32, to: i32, new_room: i32| {
+        let travel = room - length;
+        let share = if travel > 0 { ((at - from) as f64 / travel as f64).clamp(0.0, 1.0) } else { 0.5 };
+        let new_travel = (new_room - new_length).max(0);
+        to + (share * new_travel as f64).round() as i32
+    };
+    (
+        along(r.loc.x, r.size.w, before.loc.x, before.size.w, size.w, area.loc.x, area.size.w),
+        along(r.loc.y, r.size.h, before.loc.y, before.size.h, size.h, area.loc.y, area.size.h),
+    )
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,5 +349,23 @@ mod tests {
         let area = Rectangle::new((0, 32).into(), (1000, 600).into());
         assert_eq!(Tile::Top.rect(area), Rectangle::new((0, 32).into(), (1000, 300).into()));
         assert_eq!(Tile::Bottom.rect(area), Rectangle::new((0, 332).into(), (1000, 300).into()));
+    }
+
+    /// #AOS-28: 4K from 100 % to 150 %: the middle stays the middle, an edge
+    /// an edge; one with no room to move comes to the middle.
+    #[test]
+    fn a_window_keeps_its_share_of_the_screen() {
+        let rect = |x, y, w, h| Rect::new((x, y).into(), (w, h).into());
+        let (before, area) = (rect(10, 10, 3820, 2100), rect(10, 10, 2540, 1380));
+        let at = |r: Rect| {
+            let p = same_share(r, before, r.size, area);
+            (p.x, p.y)
+        };
+        assert_eq!(at(rect(1400, 710, 1040, 700)), (760, 350));
+        assert_eq!(at(rect(10, 10, 1040, 700)), (10, 10));
+        assert_eq!(at(rect(2790, 1410, 1040, 700)), (1510, 690));
+        assert_eq!(same_share(rect(10, 10, 3820, 700), before, (1000, 700).into(), area).x, 780);
+        // Half off the screen it comes back on.
+        assert_eq!(at(rect(-500, 10, 1040, 700)).0, 10);
     }
 }

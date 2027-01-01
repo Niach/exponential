@@ -576,7 +576,7 @@ impl XwmHandler for Ede {
         st.decorated = decorated;
         set_window_state(&window, st);
         // Same rules as a Wayland toplevel's first frame.
-        self.place_new_window(self.desk_of_window(&window), window.clone());
+        self.place_new_window(self.desk_of_window(&window), window.clone(), !wants_fullscreen);
         if wants_fullscreen {
             self.set_fullscreen(&window, true);
         }

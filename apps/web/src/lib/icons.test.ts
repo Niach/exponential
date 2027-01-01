@@ -504,7 +504,8 @@ describe(`icon call sites`, () => {
     // moved there).
     // #EXP-2251: − Plan & Billing (nothing is sold).
     // #EXP-3001: − Design systems (pages of their own).
-    expect(webNav.size).toBe(17)
+    // #AOS-4: + Models (Personal).
+    expect(webNav.size).toBe(18)
     // EXP-262: + About (desktop-only in the settings nav, like Tools/Agents).
     // EXP-500: + Archived boards (EXP-862: on both clients' navs now).
     // EXP-771: + Feedback widget (SLOP-4: labelled Widget; Helpdesk gone).
@@ -520,8 +521,9 @@ describe(`icon call sites`, () => {
     // #EXP-1660: + Skills (Agents), on both clients.
     // #EXP-2248: + Models (desktop-only, the This device group).
     // #EXP-3001: − Design systems (pages of their own), on both clients.
+    // #AOS-4: + Models (Personal), on both clients.
     // #EXP-2549: the dialog's pages (Personal, This device, Team, About).
-    expect(desktopNav.size).toBe(27)
+    expect(desktopNav.size).toBe(28)
 
     // The sections both clients render, web label → the dialog's page id.
     const shared: [string, string][] = [
@@ -544,6 +546,8 @@ describe(`icon call sites`, () => {
       // #EXP-1659/1660: member-visible on both clients.
       [`Skills`, `skills`],
       [`Account`, `account`],
+      // #AOS-4: one model per job, on both clients.
+      [`Models`, `model-jobs`],
       [`Notifications`, `notifications`],
       // EXP-862: the Personal entry is labelled Security on both clients.
       [`Security`, `security`],

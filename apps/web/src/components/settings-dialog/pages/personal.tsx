@@ -6,8 +6,10 @@ import {
   NotificationSettingsBody,
   SecuritySettingsBody,
 } from "@/components/settings/personal-settings"
+import { ModelJobsSettingsBody } from "@/components/settings/model-jobs-settings"
 import {
   loadAccountSettings,
+  loadModelJobs,
   loadNotificationSettings,
   loadSecuritySettings,
   parseAccountSearch,
@@ -56,6 +58,12 @@ export function AccountPage({ search }: SettingsPageProps) {
 
 export function AssistantPage() {
   return <AssistantSettingsBody />
+}
+
+export function ModelJobsPage() {
+  const { data } = useLoaded(loadModelJobs)
+  if (!data) return <SkeletonRows className="py-1" />
+  return <ModelJobsSettingsBody data={data} />
 }
 
 export function NotificationsPage() {

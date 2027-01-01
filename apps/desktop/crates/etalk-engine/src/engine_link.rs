@@ -356,7 +356,8 @@ impl Link {
     /// before the last answer. A process that left meanwhile is replaced
     /// unnoticed. One that ended over the request itself is an error, except
     /// for a transcription, which can be lost to what another worker asked:
-    /// once more, on the processor.
+    /// once more, on the processor. (A process that fell back to the processor
+    /// by itself and ended there has it asked twice there, never more.)
     pub(crate) fn ask(&mut self, ask: &Ask, each: &mut dyn FnMut(Answer)) -> Result<Answer, String> {
         let mut second = None;
         for _ in 0..3 {

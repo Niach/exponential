@@ -22,6 +22,7 @@
     "trayMute": "Mute microphone",
     "traySettings": "Voice settings…",
     "trayQuit": "Quit",
+    "trayQuitArc": "Quit and stop ARC",
     "downloading": "Downloading voice…",
     "downloadingProgress": "Downloading voice… {received} of {total}",
     "downloadFailed": "Couldn't download the voice",
@@ -1114,6 +1115,57 @@
           "kind": "action",
           "id": "quit",
           "label": "Quit",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "EXP-2807: Quit says that it also stops the ARC, where it does",
+      "settings": {
+        "voiceDeviceId": "d-mint",
+        "agentId": "a1",
+        "pttShortcut": "",
+        "wakeWord": true,
+        "wakePhrase": ""
+      },
+      "context": {
+        "agent": "Ops",
+        "muted": false,
+        "callAvailable": false,
+        "micAvailable": false,
+        "deviceIsVoiceDevice": true,
+        "quitStopsArc": true
+      },
+      "menu": [
+        {
+          "kind": "action",
+          "id": "open",
+          "label": "Open Exponential",
+          "enabled": true
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "check",
+          "id": "wakeWord",
+          "label": "Wake word · Hey Ops",
+          "checked": true,
+          "enabled": true
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "action",
+          "id": "settings",
+          "label": "Voice settings…",
+          "enabled": true
+        },
+        {
+          "kind": "action",
+          "id": "quit",
+          "label": "Quit and stop ARC",
           "enabled": true
         }
       ]

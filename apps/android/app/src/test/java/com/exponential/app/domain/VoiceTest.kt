@@ -62,6 +62,7 @@ class VoiceTest {
             "trayMute" to Voice.Copy.TRAY_MUTE,
             "traySettings" to Voice.Copy.TRAY_SETTINGS,
             "trayQuit" to Voice.Copy.TRAY_QUIT,
+            "trayQuitArc" to Voice.Copy.TRAY_QUIT_ARC,
             "downloading" to Voice.Copy.DOWNLOADING,
             "downloadingProgress" to Voice.Copy.DOWNLOADING_PROGRESS,
             "downloadFailed" to Voice.Copy.DOWNLOAD_FAILED,

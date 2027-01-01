@@ -110,7 +110,7 @@ focused window sits on, inset by the sidebar, the taskbar and the panel
 margin), `sidebar.express` (left, the IDE's 56 px icon rail for good, #EDE-65:
 only the chats, each the agent's mark with its dot; the IDE mounts the same
 document and eDE prunes the IDE's header and corners), `taskbar.express`
-(bottom, 48 px exclusive zone along the whole edge: the Exponential start
+(bottom, 40 px exclusive zone along the whole edge: the Exponential start
 button, the Assistant button and the new-issue button bottom-left under the rail,
 then Mint's grouped window list with pins, hover previews
 and a context menu, the session area (#EDE-239: the running and waiting sessions as

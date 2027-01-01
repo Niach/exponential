@@ -12,7 +12,7 @@ import protocol from "@exp/emcp/fixtures/protocol.json" with { type: "json" }
 import { EVENTS_ERRORS, EVENTS_EXTENSION, SUBSCRIPTION_ID_META } from "@exp/emcp/events"
 import { db } from "@/db/connection"
 import { boards, mcpSignIns, teamMembers, teams } from "@/db/schema"
-import { probeRealDb } from "@/test/real-db"
+import { eventsVisible, probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
 
@@ -168,6 +168,9 @@ describe.skipIf(!ready.ok)(`/api/mcp events (real db, #EXP-2678)`, () => {
     const a = await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`title`] })
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: other, fields: [`title`] })
     const b = await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`priority`] })
+    // #EXP-3036: a page of one says hasMore only once BOTH rows are below the
+    // horizon; with just the first one there, hasMore false is the right answer.
+    await eventsVisible([a.txId, b.txId])
     const next = await pollUntil(w.token, { name: `issue.updated`, arguments: { boardId: w.boardId }, cursor: first.result!.cursor, maxEvents: 1 })
     expect(next.result!.events.map((e: any) => e.eventId)).toEqual([a.id])
     expect(next.result!.hasMore).toBe(true)

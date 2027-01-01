@@ -711,7 +711,8 @@ fn an_x11_window_through_xwayland_opens_centred_takes_focus_and_is_drawn() {
         assert!(Instant::now() < deadline, "the X11 window's pixels never showed");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(h.capture(0).at(479, 400), BACKGROUND);
+    // One pixel beside it is the active window's edge (#AOS-28).
+    assert_eq!(h.capture(0).at(479, 400), 0xff4b_4b53);
     if let Some(path) = verdict {
         std::fs::write(path, "passed\n").expect("write the verdict");
     }

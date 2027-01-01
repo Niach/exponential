@@ -370,8 +370,11 @@ fn row(entry: &Entry, kind: &Kind, ctx: &Context) -> Row {
     };
     match item.state.as_str() {
         "installed" => {
-            out.badge = if item.active == Some(true) { badge("active", "default") } else { badge("installed", "secondary") };
-            if act && !kind.managed && item.active != Some(true) {
+            // #AOS-4: what a `ui` model is used for is picked in Settings ›
+            // Models.
+            let ui = kind.kind == "ui";
+            out.badge = if item.active == Some(true) && !ui { badge("active", "default") } else { badge("installed", "secondary") };
+            if act && !kind.managed && !ui && item.active != Some(true) {
                 out.menu.push(action("activate"));
             }
             if ctx.local {

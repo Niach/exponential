@@ -911,7 +911,7 @@ mod tests {
         let apps = scan(dir.path());
         assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.outdated())).collect::<Vec<_>>(), [("at.exponential.notes", false), ("six", true)], "an older format is only listed");
         let app = &apps[0];
-        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
+        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.1"));
         assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));
@@ -920,8 +920,8 @@ mod tests {
 
     #[test]
     fn an_app_window_fits_the_ground() {
-        assert_eq!(window_max((1920, 1080)), (1900, 1012));
-        assert_eq!(window_max((1280, 720)), (1260, 652));
+        assert_eq!(window_max((1920, 1080)), (1900, 1020));
+        assert_eq!(window_max((1280, 720)), (1260, 660));
         assert_eq!(window_max((300, 200)), (320, 240));
     }
 

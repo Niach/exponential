@@ -37,6 +37,8 @@ mod libinput_log;
 pub mod lock;
 pub mod logind;
 pub mod minimize;
+pub mod motion;
+mod shadow;
 pub mod outputs;
 pub mod peer;
 pub mod pointer_keep;

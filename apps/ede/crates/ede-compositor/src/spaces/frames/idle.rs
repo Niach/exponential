@@ -11,13 +11,14 @@ use std::cell::RefCell;
 
 use smithay::{
     backend::renderer::{
-        element::{solid::SolidColorRenderElement, texture::TextureRenderElement, Id, Kind},
+        element::{solid::SolidColorRenderElement, Id, Kind},
         utils::CommitCounter,
         ImportMem, Renderer,
     },
     utils::{Physical, Rectangle, Transform},
 };
 
+use crate::motion::Piece;
 use crate::text::{self, colour, Canvas};
 
 /// The label an empty space shows.
@@ -91,7 +92,7 @@ pub fn label_canvas() -> Canvas {
 
 /// The label centred in a space `size` px big; `None` when it cannot be
 /// imported (the panel still shows).
-pub fn label<R>(renderer: &mut R, (w, h): (i32, i32)) -> Option<TextureRenderElement<R::TextureId>>
+pub fn label<R>(renderer: &mut R, (w, h): (i32, i32)) -> Option<Piece<R::TextureId>>
 where
     R: Renderer + ImportMem,
     R::TextureId: Clone + 'static,
@@ -103,9 +104,9 @@ where
         return None;
     }
     let texture = renderer.import_memory(&canvas.premultiplied(), smithay::backend::allocator::Fourcc::Abgr8888, (cw, ch).into(), false).ok()?;
-    let at = (((w - cw) / 2) as f64, ((h - ch) / 2) as f64);
+    let dst = Rectangle::new(((w - cw) / 2, (h - ch) / 2).into(), (cw, ch).into());
     let [_, _, id] = ids();
-    Some(TextureRenderElement::from_static_texture(id, renderer.context_id(), at, texture, 1, Transform::Normal, None, None, None, None, Kind::Unspecified))
+    Some(Piece { id, context: renderer.context_id(), src: Rectangle::from_size((cw as f64, ch as f64).into()), texture, dst, transform: Transform::Normal, alpha: 1.0 })
 }
 
 #[cfg(test)]

@@ -107,6 +107,8 @@ enum AppRoute: Hashable {
     case voiceSettings(accountId: String)
     /// #EXP-1815: the account's Settings › Notifications (the source switches).
     case notificationSettings(accountId: String)
+    /// #AOS-4: Settings › Personal › Models (model-jobs.json).
+    case modelJobsSettings(accountId: String)
     /// #EXP-2109: the account's Settings › Security.
     case securitySettings(accountId: String)
     /// #EXP-1987: the account's Settings › Assistant (the viewer's ONE
@@ -145,7 +147,7 @@ enum AppRoute: Hashable {
     /// the last one).
     var isSettingsPage: Bool {
         switch self {
-        case .serverDetail, .notificationSettings, .securitySettings, .assistantSettings, .deviceSettings,
+        case .serverDetail, .notificationSettings, .modelJobsSettings, .securitySettings, .assistantSettings, .deviceSettings,
              .teamSettingsSection, .about:
             true
         default:
@@ -158,7 +160,7 @@ enum AppRoute: Hashable {
         case .board: .board
         case .teamSettings, .teamSettingsSection, .prompt, .skill, .designSystems, .designSystem, .designSystemEditor, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
         case .devices: .devices
-        case .serverDetail, .voiceSettings, .notificationSettings, .securitySettings, .assistantSettings,
+        case .serverDetail, .voiceSettings, .notificationSettings, .modelJobsSettings, .securitySettings, .assistantSettings,
              .deviceSettings, .syncDebug, .about, .thirdPartyLicenses: .settingsPage
         case .chats: .chats
         case .settings: .settings
@@ -185,7 +187,7 @@ enum AppRoute: Hashable {
              let .ci(id), let .archivedChats(id), let .needsYou(id, _), let .board(id, _), let .boardFlow(id, _),
              let .issue(id, _), let .issueComment(id, _, _), let .issueDraft(id, _, _, _, _, _, _),
              let .agentSession(id, _), let .callView(id, _), let .chat(id, _, _), let .agent(id, _),
-             let .serverDetail(id), let .voiceSettings(id), let .notificationSettings(id),
+             let .serverDetail(id), let .voiceSettings(id), let .notificationSettings(id), let .modelJobsSettings(id),
              let .securitySettings(id), let .assistantSettings(id), let .teamSettingsSection(id, _, _),
              let .mcpActivity(id, _), let .repo(id, _, _, _, _, _), let .repoCode(id, _, _),
              let .repoCommits(id, _, _, _), let .newRepository(id, _):
@@ -1866,6 +1868,9 @@ extension MainNavigator {
                 .environment(\.accountId, accountId)
         case let .notificationSettings(accountId):
             NotificationSettingsPage(accountId: accountId)
+                .environment(\.accountId, accountId)
+        case let .modelJobsSettings(accountId):
+            ModelJobsSettingsPage(accountId: accountId)
                 .environment(\.accountId, accountId)
         case let .securitySettings(accountId):
             SecuritySettingsPage(accountId: accountId)
