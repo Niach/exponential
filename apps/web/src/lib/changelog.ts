@@ -38,6 +38,13 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Web**: files upload before an issue is created, and leaving a new issue waits for its uploads.`,
   },
   {
+    id: `2027-01-02-phones-0-14-168`,
+    date: `2027-01-02`,
+    title: `iPhone 0.14.168 and Android 0.14.196`,
+    summary: `Your chats stay safe on the phone when the server can't be reached properly.`,
+    body: `- **Chats**: your chats stay safe on the phone when the server can't be reached properly.`,
+  },
+  {
     id: `2027-01-01-desktop-0-14-232`,
     date: `2027-01-01`,
     title: `Exponential 0.14.232 for Mac, Windows and Linux`,
