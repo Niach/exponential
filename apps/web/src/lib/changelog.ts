@@ -25,6 +25,19 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2027-01-02-desktop-0-14-233`,
+    date: `2027-01-02`,
+    title: `Exponential 0.14.233 for Mac, Windows and Linux`,
+    summary: `Your chats stay safe when the server can't be reached properly, and a reset leaves your repositories alone.`,
+    body: `- **Chats**: your chats stay safe on this computer when the server can't be reached properly.
+- **Reset IDE data**: your repositories folder stays as it is. The reset also goes on when a file can't be deleted.
+- **Models**: the model on your computer that draws interfaces runs only once, uses only free graphics memory and stops after 2 minutes without work.
+- **Pictures in chats**: large pictures have the same limits everywhere, and pictures you kept survive a reconnect.
+- **ARC**: questions whose options have a description can show on the ARC, too. Changes to your devices arrive there at once.
+- **ARC on Linux**: drawing finds Claude after a fresh install.
+- **Web**: files upload before an issue is created, and leaving a new issue waits for its uploads.`,
+  },
+  {
     id: `2027-01-01-desktop-0-14-232`,
     date: `2027-01-01`,
     title: `Exponential 0.14.232 for Mac, Windows and Linux`,
