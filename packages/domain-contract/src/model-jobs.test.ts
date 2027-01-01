@@ -33,7 +33,7 @@ for (const c of fixture.treeCases) {
 for (const c of fixture.chainCases) {
   test(`chain: ${c.name}`, () => same(modelChain(c.jobs, c.job as ModelJob, c.availability), c.expect))
 }
-for (const c of fixture.legacyCases) test(`legacy: ${c.name}`, () => same(modelJobsFromLegacy(c.old, c.email), c.expect))
+for (const c of fixture.legacyCases) test(`legacy: ${c.name}`, () => same(modelJobsFromLegacy(c.old), c.expect))
 
 type SaveStep = { pick?: { job: ModelJob; pick: ModelPick }; saved?: number; failed?: number }
 for (const c of fixture.saveCases) {

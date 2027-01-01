@@ -3,6 +3,7 @@ import {
   and,
   eq,
   inArray,
+  isNotNull,
   isNull,
   ne,
   or,
@@ -12,10 +13,13 @@ import {
   agents,
   attachments,
   comments,
+  conversionEvents,
   messages,
   sessions,
   emailBounces,
+  emailDeliveries,
   issueDrafts,
+  issueEvents,
   issues,
   teams,
   teamInvites,
@@ -23,6 +27,7 @@ import {
   users,
   verifications,
 } from "@/db/schema"
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import type { db as Database } from "@/db/connection"
 import { lockTeamAgentsInTx } from "@/lib/agents/leaver"
 import { recordCloudDeviceDeletionsInTx } from "@/lib/cloud/deletions"
@@ -407,15 +412,15 @@ export async function guardAndCleanupTeamsForUserDeletion(
       soloToDelete,
       tx
     )
-    const deleted = await tx
-      .delete(teams)
-      .where(inArray(teams.id, soloToDelete))
-      .returning({ id: teams.id })
+    const deleted = await keysCheckedAtEnd(tx, () =>
+      tx.delete(teams).where(inArray(teams.id, soloToDelete)).returning({ id: teams.id })
+    )
     deletedTeamIds = deleted.map((d) => d.id)
     // Their names and addresses came from this person (EXP-1132).
     await deletePlaceholdersIfOrphaned(tx, placeholderIds)
   }
 
+  await forgetPersonInIssueHistory(tx, userId)
   if (email) {
     // Run AFTER the solo-team deletes so the scan only walks surviving rows.
     await anonymizeMentionsOfDeletedUser(tx, email)
@@ -440,7 +445,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
  */
 export async function deleteUserRowInTx(tx: Tx, userId: string): Promise<void> {
   await recordCloudDeviceDeletionsInTx(tx, userId)
-  await tx.delete(users).where(eq(users.id, userId))
+  await keysCheckedAtEnd(tx, () => tx.delete(users).where(eq(users.id, userId)))
 }
 
 /** Escape a LIKE/ILIKE pattern operand (emails may legally contain `_`). */
@@ -500,8 +505,46 @@ async function anonymizeMentionsOfDeletedUser(
   }
 }
 
+/** Stands for a deleted person in an assignment's `from`/`to`. Never null:
+ *  that reads as "nobody". Clients name an id they don't know by its last
+ *  four characters ("Member 0000"), or "someone". */
+export const FORMER_MEMBER_ID = `former-member-0000`
+
 /**
- * REV2-75: the three places that keep the address with no user FK to cascade
+ * The issue history names people in its payload too, where no key reaches:
+ * who an issue was assigned to or taken from, and the names a move to another
+ * team took along (`people`). The entries stay, without this person's id.
+ */
+async function forgetPersonInIssueHistory(tx: DbOrTx, userId: string): Promise<void> {
+  const side = (key: string) =>
+    sql`CASE WHEN ${issueEvents.payload} ->> ${key}::text = ${userId} THEN jsonb_build_object(${key}::text, ${FORMER_MEMBER_ID}::text) ELSE '{}'::jsonb END`
+  await tx
+    .update(issueEvents)
+    .set({ payload: sql`${issueEvents.payload} || ${side(`from`)} || ${side(`to`)}` })
+    .where(
+      and(
+        eq(issueEvents.type, `assignee_changed`),
+        sql`(${issueEvents.payload} ->> 'from' = ${userId} OR ${issueEvents.payload} ->> 'to' = ${userId})`
+      )
+    )
+  await tx
+    .update(issueEvents)
+    .set({ payload: sql`${issueEvents.payload} #- ARRAY['people', ${userId}]::text[]` })
+    .where(and(eq(issueEvents.type, `board_moved`), sql`${issueEvents.payload} -> 'people' ? ${userId}`))
+}
+
+const ACCOUNT_MAIL_KINDS = [
+  `team_invite`,
+  `sign_in_code`,
+  `email_change_code`,
+  `email_changed_notice`,
+  `email_verification`,
+  `password_reset`,
+  `password_changed`,
+]
+
+/**
+ * REV2-75: the places that keep the address with no user FK to cascade
  * it away.
  *
  * - `email_bounces`: unsuppressed rows are pure PII residue. SUPPRESSED rows
@@ -515,8 +558,14 @@ async function anonymizeMentionsOfDeletedUser(
  * - `team_invites`: invites addressed TO this person. Only `invited_by_id`
  *   cascades, and the `email` column IS in the team-invites shape allowlist,
  *   so an un-accepted invite would keep syncing the address to every member
- *   of that team forever. Accepted invites are historical records of a real
- *   join, and their address is already redundant — they stay.
+ *   of that team forever. An accepted invite loses only the address (its link
+ *   keeps saying it was used, its maker's count keeps it): the ones sent to
+ *   this address, and the ones this person accepted at another one, known from
+ *   their `invite_accepted` events (cloud only). One bound to the placeholder
+ *   they took over (`placeholder_user_id`) goes with the users row.
+ * - `email_deliveries`: account and invitation mails recorded without a user;
+ *   rows with one cascade. Mail to a widget reporter stays: it belongs to the
+ *   team that got the report.
  */
 async function deleteEmailResidueForUser(
   tx: DbOrTx,
@@ -533,6 +582,16 @@ async function deleteEmailResidueForUser(
     )
 
   await tx
+    .delete(emailDeliveries)
+    .where(
+      and(
+        isNull(emailDeliveries.userId),
+        sql`lower(${emailDeliveries.toEmail}) = ${email.toLowerCase()}`,
+        inArray(emailDeliveries.kind, ACCOUNT_MAIL_KINDS)
+      )
+    )
+
+  await tx
     .delete(verifications)
     .where(
       sql`lower(${verifications.identifier}) = ${email.toLowerCase()} OR ${verifications.value} = ${userId}`
@@ -544,6 +603,18 @@ async function deleteEmailResidueForUser(
       and(
         sql`lower(${teamInvites.email}) = ${email.toLowerCase()}`,
         isNull(teamInvites.acceptedAt)
+      )
+    )
+  await tx
+    .update(teamInvites)
+    .set({ email: null })
+    .where(
+      and(
+        isNotNull(teamInvites.email),
+        isNotNull(teamInvites.acceptedAt),
+        sql`(lower(${teamInvites.email}) = ${email.toLowerCase()} OR ${teamInvites.id}::text IN (
+          SELECT ${conversionEvents.properties} ->> 'inviteId' FROM ${conversionEvents}
+          WHERE ${conversionEvents.userId} = ${userId} AND ${conversionEvents.name} = 'invite_accepted'))`
       )
     )
 }

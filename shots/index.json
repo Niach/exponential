@@ -2746,8 +2746,8 @@
         "file": "shots/ede-first-run-import/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 22112,
-        "sha256": "6966dde9a66e9ab060f92668da15ea48179cb8257a26e10eefc9b643ece77570"
+        "bytes": 23542,
+        "sha256": "6ceb8eeedc16e7adfd58529b677078faf04944862f5a63a297119e5761774da7"
       }
     },
     "ede-first-run-models": {
@@ -2853,153 +2853,189 @@
       "ede": {
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 32792,
-        "sha256": "d8e464d99dc0306b70a3c204c0e496a63f252b91ec216e07b44c06d58b21bbde"
+        "height": 900,
+        "bytes": 46748,
+        "sha256": "02f4b667717bd020991281bfd618396d37591089a59a8790ff8dc1beaf61ca12"
       }
     },
     "ede-settings-account": {
       "ede": {
         "file": "shots/ede-settings-account/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 18660,
-        "sha256": "fb8022786d3bb2b84ffc7742f10013ab4b0774cc7385b6877f9756202bbbccef"
+        "height": 900,
+        "bytes": 22664,
+        "sha256": "fb12bbf3a726fa8262613bcd0771ae168ae99d973371157633dbff5885e81a26"
       }
     },
     "ede-settings-agent": {
       "ede": {
         "file": "shots/ede-settings-agent/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 15522,
-        "sha256": "dc3c0de2d696cf63d9a8da1ba76df5b82c592cd81f3ec2f7ada391098c1033d2"
+        "height": 900,
+        "bytes": 22956,
+        "sha256": "6f58b39904749ff92ac36cb1f115ea6242b2ee58ce91a31fc7edadc495ea1e36"
       }
     },
     "ede-settings-agents": {
       "ede": {
         "file": "shots/ede-settings-agents/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 27730,
-        "sha256": "201613362d4a1cec49fae0b8ee712c9ec6bf820f965677b2f0d6b78ddc85af60"
+        "height": 900,
+        "bytes": 27962,
+        "sha256": "7ec5f81fcea5aa84b401332d7d45827f1ec3a2ba0aa88cfc6a561cadac720b2c"
       }
     },
     "ede-settings-arc": {
       "ede": {
         "file": "shots/ede-settings-arc/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 7546,
-        "sha256": "3585b7660d60f410ca4714136d21aad664e765af679361ed354c0f2ff9a324ac"
+        "height": 900,
+        "bytes": 8080,
+        "sha256": "63114dd995acd82485c0285914b374947fa264b32ea1e15c6f9f2866d6bd20e0"
       }
     },
     "ede-settings-coding-clis": {
       "ede": {
         "file": "shots/ede-settings-coding-clis/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 14148,
-        "sha256": "19c931cfccbbfb8ba236687f29764051a199a40768a47ed723d53470cde1febc"
+        "height": 900,
+        "bytes": 14498,
+        "sha256": "b34b3eb757746b5334e219ef2a27f237235312dd1fa70488fd3f3313db7963d4"
       }
     },
     "ede-settings-coding-clis-unavailable": {
       "ede": {
         "file": "shots/ede-settings-coding-clis-unavailable/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 9248,
-        "sha256": "eb93a2a4bf937875bae0c987febb7e285a269e225e9097f13e0e8e167263c6fa"
+        "height": 900,
+        "bytes": 9846,
+        "sha256": "4bccf69960182d65cb3e37d4c8bf5d2f80c623dfb3d5f18432d58205071027d2"
       }
     },
     "ede-settings-computer-use": {
       "ede": {
         "file": "shots/ede-settings-computer-use/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 10692,
-        "sha256": "386c1be7433553c71a03430fb2dfeb27cf7bb6ebcf4e1e525e71b40dff5508db"
+        "height": 900,
+        "bytes": 11182,
+        "sha256": "8f8014231f3ca93c0c2135cba8f764ceaf56144baa33c03058da15db1e330003"
+      }
+    },
+    "ede-settings-date": {
+      "ede": {
+        "file": "shots/ede-settings-date/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 15342,
+        "sha256": "ab812389cc341e8c30d2ee7a2f6ed651856482b0b9c71d46ae5e0d77016382ca"
       }
     },
     "ede-settings-desktop-add": {
       "ede": {
         "file": "shots/ede-settings-desktop-add/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 20146,
-        "sha256": "835dee14ccb48a2e7df17b6ad654cc2a2378e93d449939cb7be3cb598f54b88e"
+        "height": 900,
+        "bytes": 20518,
+        "sha256": "52b7bff858a1e825f30a78e80d5f408de25354e4b1eee0309668f6895329ad79"
       }
     },
     "ede-settings-desktop-place": {
       "ede": {
         "file": "shots/ede-settings-desktop-place/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 17048,
-        "sha256": "d8b157cc92208582305fffb999263d2aa2f5f95fb66a36fecc845177e4cbb554"
+        "height": 900,
+        "bytes": 17528,
+        "sha256": "3c8ca5e0d6a861c5fc22959573c3a3586996b653b67d505ab9fb8331ad4930a0"
       }
     },
     "ede-settings-local-ai": {
       "ede": {
         "file": "shots/ede-settings-local-ai/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 11808,
-        "sha256": "9be90a30117876a63e7e8a843e880e019a68209917f2608a59b8d09489ba824c"
+        "height": 900,
+        "bytes": 12310,
+        "sha256": "8623f32c846dbb78f1d3dc982e7d921548b4dfccc2e587f6dd49b9a02f10954e"
       }
     },
     "ede-settings-models": {
       "ede": {
         "file": "shots/ede-settings-models/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 17584,
-        "sha256": "89443fef6fb67f7739103d1ae35bbca6a192eb2a381242d25319c0c218467860"
+        "height": 900,
+        "bytes": 17846,
+        "sha256": "f439272f56adfaa57b0ef93e376c97f65ac140826619644cdee0b0219b17e3e3"
       }
     },
     "ede-settings-module": {
       "ede": {
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 11964,
-        "sha256": "0ce79924a7ae31dd68d73d9b63fcc468df72853543141a8c1a619e4903a14701"
+        "height": 900,
+        "bytes": 12368,
+        "sha256": "93771f24242083cc446f71fec2a9c20d3905e4e607767f515b170b1c7f6123c7"
+      }
+    },
+    "ede-settings-mouse": {
+      "ede": {
+        "file": "shots/ede-settings-mouse/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 16728,
+        "sha256": "6ff1b39851a9562624f741927f9a9f870e59d04b205502298532529d0cfd5874"
       }
     },
     "ede-settings-share": {
       "ede": {
         "file": "shots/ede-settings-share/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 14206,
-        "sha256": "226831c62a6b2088850a2aa0ed19d24e6aca5f155df97f63822320f3bef25b34"
+        "height": 900,
+        "bytes": 14332,
+        "sha256": "633bff8fd7acc62d6db2c3e089a7211bf099df89e53659389fe9513d63808d69"
+      }
+    },
+    "ede-settings-shortcuts": {
+      "ede": {
+        "file": "shots/ede-settings-shortcuts/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 26116,
+        "sha256": "def49b2dd64ab5687f4b4afdcb93bc00cb7c5eeba5c116c8b24d069a5bc93eab"
+      }
+    },
+    "ede-settings-themes": {
+      "ede": {
+        "file": "shots/ede-settings-themes/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 21132,
+        "sha256": "27a515914b56ebc1f2ed4a1a29ad351d52c21de27839adc4e292c824bc03d69c"
       }
     },
     "ede-settings-this-device": {
       "ede": {
         "file": "shots/ede-settings-this-device/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 19394,
-        "sha256": "a6dba5b63386f75f3a98263f8c5f2ee3a81a05940e4b0e8db3c292fa49eabf7a"
+        "height": 900,
+        "bytes": 25290,
+        "sha256": "d25b1fb764b2f71f395921c47562fbbc2493d87e8ecdeb58f0326627751a421b"
       }
     },
     "ede-settings-this-device-unlinked": {
       "ede": {
         "file": "shots/ede-settings-this-device-unlinked/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 10722,
-        "sha256": "8567a833b531d3600ffb985607208c901bde4e58b8dbde7d018d6019088a5df8"
+        "height": 900,
+        "bytes": 11156,
+        "sha256": "8893ba6fdf2ed6a9badf6c7123dbbe8d13fac7106ee8153d436e06e0b0927f1c"
       }
     },
     "ede-settings-voice": {
       "ede": {
         "file": "shots/ede-settings-voice/ede.webp",
         "width": 1280,
-        "height": 720,
-        "bytes": 16638,
-        "sha256": "43df1adccefae4e0f9d49d4069c2537547aae080c1d04f423ad50c05bb761218"
+        "height": 900,
+        "bytes": 18146,
+        "sha256": "18bf852eb0dc638903261b00a78ab51ec7ca964f84e1fd25698208682704755c"
       }
     },
     "ede-switcher": {

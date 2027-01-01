@@ -10160,7 +10160,7 @@
       "blurb": "System Settings (apps/ede/ui/settings.express, #EDE-273 / #EDE-241): Mint's cinnamon-settings as ONE normal window of the shell (eDE's frame, its own taskbar entry): the search in the header, then the category grid, Appearance, Preferences, Hardware, Exponential and Administration, each module an icon tile (a later module's name muted); the catalogue and the search are uicore's system-settings.json.",
       "order": 8,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10181,12 +10181,108 @@
       "blurb": "A System Settings module (apps/ede/ui/settings.express, #EDE-273): Sound open in the same window, the back button (Alt+Left too) and the module's name in the header, a centred column of framed groups (Output with the volume, mute and the devices; Input; Applications) bound to ede-services' sound snapshot (sample data in the golden).",
       "order": 19,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
         "env": {
           "EDE_SHELL_SETTINGS_PAGE": "sound"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-mouse",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Mouse and Touchpad",
+      "blurb": "Mouse and Touchpad (#AOS-15): the pointer's speed and natural scrolling for the mouse, and for a touchpad also how it scrolls and whether a tap clicks, each only where the touchpad can do it (a sample one in the golden), over the scroll test.",
+      "order": 72,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "mouse-and-touchpad"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-shortcuts",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Keyboard shortcuts",
+      "blurb": "Keyboard › Shortcuts (#AOS-15): every keyboard shortcut in groups, its keys recorded in place by the compositor, who has a taken key said inline with Cancel and Replace, then the person's own commands.",
+      "order": 73,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "shortcuts"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-date",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Date & Time",
+      "blurb": "Date & Time (#AOS-15): the time as the panel and the lock show it, 12-hour or 24-hour, network time and the time zone.",
+      "order": 74,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "date-and-time"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-themes",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Themes",
+      "blurb": "Themes (#AOS-15): the preset, the accent colour, and the themes of the apps.",
+      "order": 75,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "themes"
         },
         "settleMs": 2500
       },
@@ -10289,7 +10385,7 @@
       "blurb": "System Settings › Share Desktop, a Local desktop sharing it (apps/ede/ui/settings.express, #EDE-57, #EDE-273): the team name, the account when there are several, what goes up (issues, comments, sessions, files); the upload runs through the team import API and the desktop becomes that team, its file archived for 30 days.",
       "order": 21,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10314,7 +10410,7 @@
       "blurb": "#EDE-359: System Settings › Exponential › Agents is the Exponential app's own Agents page (the Lead Assistant, rotation accounts, the team's agents, Events), served by the holder over the session bus and drawn in the Settings window (no app dialog); its stack switcher picks Coding CLIs, its team Select shows with two or more teams. The golden draws the app's bench page (ede-shell/src/demo/holder-docs.json).",
       "order": 40,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10338,7 +10434,7 @@
       "blurb": "#EDE-359: an agent's page inside System Settings › Agents (a row's press opens it, Back returns): the app's own page (identity, Runs on, model, voice, instructions, Delete), its writes the app's, its confirms the Settings window's AlertDialog; its trigger list stays in the app. The golden draws the app's bench page.",
       "order": 41,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10362,7 +10458,7 @@
       "blurb": "#EDE-359 / #EDE-328: System Settings › Exponential › Account (also Account Details and Online Accounts) in the Settings window: eDE's own Exponential group (this desktop's sign-in, Connect, Sign out), then the app's own Account page (identity, timezone, sign-in methods and passkeys, privacy, Danger zone) served by the holder; Change email is a page of the module, its confirms the window's. Never the app's Settings behind the window.",
       "order": 42,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10386,7 +10482,7 @@
       "blurb": "#EDE-359: System Settings › Exponential › Voice in the Settings window: the app's own Voice page (voice device, agent, push-to-talk shortcut recorder, wake word, language, the voice clip), served by the holder, its writes the app's.",
       "order": 43,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10410,7 +10506,7 @@
       "blurb": "#EDE-359: System Settings › Exponential › This Device in the Settings window: the app's own device page (name and icon, Default device, the readiness block with Computer use, genUI, the agent defaults, the Danger zone) as ONE genUI document the IDE draws too, served by the holder, its writes the app's; CI runner is its second tab.",
       "order": 49,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10434,7 +10530,7 @@
       "blurb": "#AOS-1: System Settings › Exponential › Agents › Coding CLIs with no Exponential account: the computer's daemon serves the page (runner::pages, its own socket): per CLI the logins found on this computer (linked in place), the model, the effort and Claude Code's program path.",
       "order": 53,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10459,7 +10555,7 @@
       "blurb": "#EXP-2939: System Settings › Exponential › ARC with no ARC paired and no Exponential account: the computer's daemon serves the page (runner::pages, `settings:arc`), Pair shows the code a phone scans; with one paired the page has what the ARC's window has (tray/ui/package.json).",
       "order": 68,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10484,7 +10580,7 @@
       "blurb": "#AOS-1: System Settings › Exponential › Agents › Coding CLIs with no daemon answering its socket (none running, or one too old to serve the page): after 5 s the window says Not available right now instead of a skeleton, and the page replaces it once the daemon answers.",
       "order": 54,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10510,7 +10606,7 @@
       "blurb": "#AOS-1: System Settings › Exponential › This Device, signed in, with no devices row for this machine (still syncing, or the device is the daemon's under another account): the holder answers {noDevice: true} and the window says this computer is not connected to the account yet, never an endless skeleton or a Connect button; it opens the device page once the row lands.",
       "order": 52,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10535,7 +10631,7 @@
       "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the Computer use section the computer's daemon serves (#AOS-1, with or without an account: its switch and work screen); drawn here with no account.",
       "order": 50,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10560,7 +10656,7 @@
       "blurb": "#AOS-4: System Settings › Exponential › Models in the Settings window: one model per job (Interface, Computer use, Emergency fallback), each picked by name from the logins found here and the local models, then Local AI, which opens that page; served by the computer's daemon with or without an account; drawn here with no account. Emergency fallback and Local AI are there only on a computer with a local model.",
       "order": 70,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -10585,7 +10681,7 @@
       "blurb": "#AOS-4: System Settings › Exponential › Local AI in the Settings window: the models this computer runs itself, served by the computer's daemon with or without an account: one installed, one to download; drawn here with no account.",
       "order": 69,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -11267,7 +11363,7 @@
       "blurb": "System Settings › Desktop (#AOS-3, apps/ede/ui/designer.express in settings.express), also the panel's Add widget: every widget of the running apps with a search, a check on the placed ones.",
       "order": 63,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],
@@ -11293,7 +11389,7 @@
       "blurb": "System Settings › Desktop (#AOS-3, apps/ede/ui/designer.express in settings.express): a picked widget's places as presses on the desktop's picture, each only where the widget fits.",
       "order": 64,
       "ede": {
-        "size": "1280x720",
+        "size": "1280x900",
         "open": [
           "settings"
         ],

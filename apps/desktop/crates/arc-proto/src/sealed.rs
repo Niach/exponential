@@ -224,6 +224,9 @@ pub enum Command {
     /// Amendments 35, ARC → endpoint: `apps.open {id}`, the person picked an
     /// app of the last [`Event::AppsOn`].
     AppsOpen { id: String },
+    /// Amendments 38 (#ARC-67), phone → endpoint only: `devices.changed {}`,
+    /// the user's device list changed on this phone. The endpoint fetches it.
+    DevicesChanged,
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -597,6 +600,7 @@ impl Command {
             Command::AppsHide { .. } => "apps.hide",
             Command::AppsChoose { .. } => "apps.choose",
             Command::AppsOpen { .. } => "apps.open",
+            Command::DevicesChanged => "devices.changed",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::PicGet { .. } => "pic.get",
@@ -646,7 +650,8 @@ impl Command {
             | Command::AgentGet
             | Command::AgentLink
             | Command::AgentLinkCancel
-            | Command::AppsGet => {}
+            | Command::AppsGet
+            | Command::DevicesChanged => {}
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
@@ -823,6 +828,7 @@ impl Command {
             "apps.open" => Command::AppsOpen {
                 id: capped_field(m, "id", MAX_APP_ID, W)?,
             },
+            "devices.changed" => Command::DevicesChanged,
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.

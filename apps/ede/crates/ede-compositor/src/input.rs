@@ -72,6 +72,8 @@ pub enum Action {
     Shortcut(u32, bool),
     /// #EDE-266: the person's key, for the agent space they clicked into.
     SpaceKey,
+    /// #AOS-15: the person's own command, the nth `[[custom_shortcuts]]`.
+    Custom(usize),
 }
 
 impl Ede {
@@ -313,6 +315,12 @@ impl Ede {
         let overlay_open = self.escape_closing_overlay_open() || self.space_view_fullscreen_escapes();
         // Under Expo a popup without the keyboard waits for the next Escape.
         let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || (!overlay_open && self.shell_popups_open());
+        // #AOS-15: a shortcut is recorded in Settings: the keys are its.
+        let recording = bindings && self.recording_takes(sealed);
+        if self.hotkeys.keymap.is_none() {
+            // The config was read with it: it holds no key this refuses.
+            self.hotkeys.keymap = Some(crate::keymap::Keymap::new(&self.config).unwrap_or_default());
+        }
         let mut chord = false;
         let action = keyboard.input::<Action, _>(self, keycode, state, serial, smithay::backend::input::InputTime::from_millis(time), |ede, mods, handle| {
             // #EDE-366 / #EDE-316: Ctrl+Alt+Delete lets go of the pointer,
@@ -337,6 +345,11 @@ impl Ede {
                         _ => FilterResult::Forward,
                     };
                 }
+                if recording {
+                    ede.hotkeys.taken();
+                    ede.recording_key(mods, crate::keymap::base_sym(&handle), state == KeyState::Pressed);
+                    return if state == KeyState::Pressed { FilterResult::Intercept(Action::Hotkey) } else { FilterResult::Forward };
+                }
                 if state == KeyState::Pressed && sym == keysyms::KEY_Escape && popup_focused {
                     ede.hotkeys.fired = Some(crate::hotkeys::Hotkey::PopupsDismiss);
                     return FilterResult::Intercept(Action::Hotkey);
@@ -345,6 +358,27 @@ impl Ede {
                 if state == KeyState::Pressed && sym == keysyms::KEY_Escape && overlay_open {
                     ede.hotkeys.fired = Some(crate::hotkeys::Hotkey::OverlayClose);
                     return FilterResult::Intercept(Action::Hotkey);
+                }
+                // #AOS-15: the person's own shortcuts come before the stock
+                // ones; the open switcher keeps every key.
+                if state == KeyState::Pressed && !ede.hotkeys.switcher {
+                    use crate::keymap::{Mapped, Run};
+                    let mapped = ede.hotkeys.keymap.as_ref().and_then(|k| k.lookup(mods, crate::keymap::base_sym(&handle), handle.modified_sym()));
+                    if mapped.is_some() {
+                        ede.hotkeys.taken();
+                    }
+                    match mapped {
+                        // No shell to answer it: the app's, as for the stock keys.
+                        Some(Mapped::Run(Run::Hotkey(hotkey))) if !listening && hotkey != crate::hotkeys::Hotkey::Terminal => return FilterResult::Forward,
+                        Some(Mapped::Run(Run::Action(Action::WindowMenu))) if !listening => return FilterResult::Forward,
+                        Some(Mapped::Run(Run::Hotkey(hotkey))) => {
+                            ede.hotkeys.fired = Some(hotkey);
+                            return FilterResult::Intercept(Action::Hotkey);
+                        }
+                        Some(Mapped::Run(Run::Action(action))) => return FilterResult::Intercept(action),
+                        Some(Mapped::Freed) => return ede.app_shortcut(mods, &handle),
+                        None => {}
+                    }
                 }
                 // The key above Tab is Alt+`'s by position, whatever the layout makes of it.
                 let hotkey_sym = if code == crate::hotkeys::ABOVE_TAB_KEYCODE && mods.alt { keysyms::KEY_grave } else { sym };
@@ -362,14 +396,7 @@ impl Ede {
                     // #EDE-253: no shell to draw the window menu: the app gets Alt+Space.
                     Some(Action::WindowMenu) if !listening => FilterResult::Forward,
                     Some(action) => FilterResult::Intercept(action),
-                    None if ede.keyboard_focus_protected(DeskId::PERSON) => FilterResult::Forward,
-                    None => match ede.ipc.shortcuts.lookup(mods, handle.modified_sym()).map(|b| (b.owner.clone(), b.id.clone())) {
-                        Some((owner, id)) => {
-                            ede.ipc.shortcuts.active.push((code, owner, id));
-                            FilterResult::Intercept(Action::Shortcut(code, true))
-                        }
-                        None => FilterResult::Forward,
-                    },
+                    None => ede.app_shortcut(mods, &handle),
                 }
             })();
             // #EDE-266: what the person's bindings and hotkeys let pass goes
@@ -409,8 +436,24 @@ impl Ede {
         }
     }
 
+    /// An app's global shortcut (#NEW-105), else the focused client's key.
+    fn app_shortcut(&mut self, mods: &ModifiersState, handle: &smithay::input::keyboard::KeysymHandle<'_>) -> FilterResult<Action> {
+        if self.keyboard_focus_protected(DeskId::PERSON) {
+            return FilterResult::Forward;
+        }
+        let Some((owner, id)) = self.ipc.shortcuts.lookup(mods, handle.modified_sym()).map(|b| (b.owner.clone(), b.id.clone())) else { return FilterResult::Forward };
+        let code = handle.raw_code().raw();
+        self.ipc.shortcuts.active.push((code, owner, id));
+        FilterResult::Intercept(Action::Shortcut(code, true))
+    }
+
     pub fn run(&mut self, action: Action) {
         match action {
+            Action::Custom(i) => {
+                if let Some(command) = self.config.custom_shortcuts.get(i).map(|c| c.command.clone()) {
+                    self.spawn_for_person(&["sh".to_string(), "-c".to_string(), command]);
+                }
+            }
             Action::Quit => self.loop_signal.stop(),
             Action::SwitchVt(vt) => {
                 if let Some(switch) = self.vt_switch.as_mut() {

@@ -31,6 +31,7 @@ import {
   sessionIssues,
   sessions,
   emailBounces,
+  emailDeliveries,
   issues,
   teams,
   teamInvites,
@@ -534,9 +535,11 @@ describe(`guardAndCleanupTeamsForUserDeletion — email residue (REV2-75)`, () =
 
     expect(deletes).toEqual([
           emailBounces,
+      emailDeliveries,
       verifications,
       teamInvites,
     ])
+    expect(updatesTo(teamInvites).map((u) => u.values)).toEqual([{ email: null }])
   })
 
   it(`runs the residue cleanup on the admin path too`, async () => {
@@ -552,6 +555,7 @@ describe(`guardAndCleanupTeamsForUserDeletion — email residue (REV2-75)`, () =
     expect(deletes).toEqual([
           teams,
       emailBounces,
+      emailDeliveries,
       verifications,
       teamInvites,
     ])
