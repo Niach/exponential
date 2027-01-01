@@ -1,4 +1,4 @@
-//! `arcos-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--debug-captures] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]`
+//! `arcos-compositor [--udev | --headless WxH[,WxH…]] [--no-xwayland] [--safe-mode] [--config PATH] [--debug-captures] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]`
 //! `--debug-captures`: ede-protocol captures show protected surfaces and the
 //! lock (pictures of them in a VM); refused with --udev, a real screen is
 //! never captured unredacted.
@@ -132,7 +132,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let rest: Vec<String> = args.skip(1).collect();
         return ede_compositor::fallback::main(&rest).map_err(Into::into);
     }
-    let mut headless: Option<(i32, i32)> = None;
+    let mut headless: Option<Vec<(i32, i32)>> = None;
     let mut no_xwayland = false;
     let mut safe_mode = false;
     let mut debug_captures = false;
@@ -145,8 +145,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--headless" => {
                 let size = args.next().ok_or("--headless needs WxH")?;
-                let (w, h) = size.split_once('x').ok_or("--headless needs WxH")?;
-                headless = Some((w.parse()?, h.parse()?));
+                let mut screens = Vec::new();
+                for size in size.split(',') {
+                    let (w, h) = size.split_once('x').ok_or("--headless needs WxH")?;
+                    screens.push((w.parse()?, h.parse()?));
+                }
+                headless = Some(screens);
             }
             "--udev" => udev = true,
             "--no-xwayland" => no_xwayland = true,
@@ -166,7 +170,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--" => command.extend(args.by_ref()),
             "-h" | "--help" => {
-                println!("usage: arcos-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]\n       arcos-compositor doctor [--json]\n       arcos-compositor recovery --reason TEXT [--next TEXT] [--timeout SECS] [--png PATH --size WxH]");
+                println!("usage: arcos-compositor [--udev | --headless WxH[,WxH…]] [--no-xwayland] [--safe-mode] [--config PATH] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]\n       arcos-compositor doctor [--json]\n       arcos-compositor recovery --reason TEXT [--next TEXT] [--timeout SECS] [--png PATH --size WxH]");
                 return Ok(());
             }
             other => return Err(format!("unknown argument {other:?} (try --help)").into()),
@@ -274,13 +278,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // #EXP-2567: and its clock's render-hint pass, run at each loop turn's end.
     let mut hinted: Option<Box<dyn FnMut(&mut Ede)>> = None;
     let _headless = match headless {
-        Some(size) => {
+        Some(screens) => {
             let mut h = ede_compositor::backend::headless::Headless {
                 renderer: smithay::backend::renderer::pixman::PixmanRenderer::new()?,
                 outputs: Vec::new(),
                 globals: Vec::new(),
             };
-            h.add_output(&mut state, "HEADLESS-1", size);
+            for (i, size) in screens.into_iter().enumerate() {
+                h.add_output(&mut state, &format!("HEADLESS-{}", i + 1), size);
+            }
             let outputs = h.outputs.clone();
             use ede_compositor::backend::headless::insert_vblank_clock;
             // #EDE-162: the measuring rig draws the person's output on a GPU.

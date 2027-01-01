@@ -140,6 +140,7 @@ mod display_confirm;
 mod display_layout;
 mod inbox;
 mod off_loop;
+mod grounds;
 mod settings;
 mod settings_pages;
 mod system_settings;
@@ -3717,8 +3718,16 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
                     };
                     shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
                     tracing::info!(document = %name, "redrawn");
+                    if name == grounds::DOCUMENT {
+                        grounds::redraw(shell, cx);
+                    }
                 }
-                (false, SurfaceHeader::Layer { on_demand: false, .. }) => open_layer(shell, &doc, cx),
+                (false, SurfaceHeader::Layer { on_demand: false, .. }) => {
+                    open_layer(shell, &doc, cx);
+                    if name == grounds::DOCUMENT {
+                        grounds::cover(shell, cx);
+                    }
+                }
                 // An on-demand surface (the switcher, the OSD) waits for its hotkey, a popup for its anchor.
                 (false, SurfaceHeader::Layer { on_demand: true, .. }) | (false, SurfaceHeader::Popup { .. }) | (false, SurfaceHeader::Window { .. }) => {
                     if let Some(line) = loaded_frame(false, &doc) {
@@ -3727,7 +3736,12 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
                 }
             }
         }
-        Change::Removed { name, .. } => close(shell, &name, cx),
+        Change::Removed { name, .. } => {
+            close(shell, &name, cx);
+            if name == grounds::DOCUMENT {
+                grounds::cover(shell, cx);
+            }
+        }
         Change::Rejected { name, issues, .. } => tracing::warn!(document = %name, ?issues, "refused; the last good version stays"),
         // #EDE-235: every surface redraws in the new theme; a refused one
         // leaves the last good theme on screen.
@@ -6259,6 +6273,7 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
     if output_size(&shell.borrow()) != before {
         relayout(shell, cx);
     }
+    grounds::cover(shell, cx);
 }
 
 fn outputs_refresh(shell: &SharedShell) {
@@ -7446,6 +7461,7 @@ fn main() {
                 open_layer(&shell, doc, cx);
             }
         }
+        grounds::cover(&shell, cx);
         for change in initial {
             if let Change::Rejected { name, issues, .. } = change {
                 tracing::warn!(document = %name, ?issues, "refused at start");
