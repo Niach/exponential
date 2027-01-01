@@ -515,7 +515,14 @@ fn rig_with(
         .add_task("Ship ARC-6", Some("doing"), None)
         .unwrap();
     let mut display = Display::new(None);
-    display.set_loader(Box::new(TestPictures));
+    // A folder for the setting of a chat's pictures; without, they always load.
+    let setting = script["pictures"]
+        .as_str()
+        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into())));
+    match &setting {
+        Some(setting) => display.set_loader(Box::new(Switched(setting.switch()))),
+        None => display.set_loader(Box::new(TestPictures)),
+    }
     let hub = Hub::new(
         me,
         trust.clone(),
@@ -526,6 +533,10 @@ fn rig_with(
     );
     let hub = match voice {
         Some(v) => hub.with_voice(v),
+        None => hub,
+    };
+    let hub = match setting {
+        Some(s) => hub.with_pictures(s),
         None => hub,
     };
     let arc_pk = key32(&chain["arc"]["ed25519_pk"]);
@@ -913,6 +924,47 @@ fn an_arc_fetches_the_pictures_on_its_screen() {
     // Nor with the next show; in the next session again.
     show(&mut r, cat("https://example.com/cat.png"));
     assert_eq!(picture_of(&r.tick(TICK)), (None, vec!["A cat".into()]));
+}
+
+/// As the computer's own: for a chat's screen only when switched on.
+struct Switched(arc_pictures::Switch);
+
+impl Loader for Switched {
+    fn load(&self, load: Load) {
+        if load.origin() == Origin::ThisComputer || self.0.on() {
+            TestPictures.load(load);
+        }
+    }
+}
+
+/// Amendments 39 (#ARC-134): off until a phone says otherwise, and at once
+/// both ways.
+#[test]
+fn a_phone_switches_a_chats_pictures_on_and_off() {
+    let dir = std::env::temp_dir().join(format!("arc-e2e-pictures-{}", std::process::id()));
+    let (_, mut r) = picture_rig(json!({"pictures": dir.to_str().unwrap()}));
+    r.trust.phones_removed.lock().unwrap().push("somebody else".into());
+    // What the screen has after it.
+    let says = |r: &mut Rig, from: &str, on: bool, at: u64| {
+        let bytes = arc_proto::voice_wire::encode(&Sealed::Command(Command::PicturesWeb { on, at })).unwrap();
+        r.run(Input::Relay { from: from.into(), bytes });
+        r.tick(TICK);
+        picture_of(&r.tick(TICK))
+    };
+    let words = (None, vec!["A cat".to_string()]);
+
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)), words, "never told");
+    assert_eq!(says(&mut r, "somebody else", true, 1), (None, vec![]), "only a phone of the user's");
+    let id = says(&mut r, PHONE, true, 1).0.expect("the picture");
+    assert!(matches!(&r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events[..], [Event::PicPart { .. }]));
+
+    assert_eq!(says(&mut r, PHONE, false, 2), words);
+    assert_eq!(r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events, [Event::PicNone { id }]);
+    assert_eq!(says(&mut r, PHONE, true, 1), (None, vec![]), "another phone's old choice");
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)), words);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

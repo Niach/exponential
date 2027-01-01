@@ -227,6 +227,10 @@ pub enum Command {
     /// Amendments 38 (#ARC-67), phone → endpoint only: `devices.changed {}`,
     /// the user's device list changed on this phone. The endpoint fetches it.
     DevicesChanged,
+    /// Amendments 39 (#ARC-134), phone → endpoint only: `pictures.web {on,
+    /// at}`, "Load pictures from the web" as the person set it on this phone at
+    /// `at` (unix seconds). The newest counts; never told = off.
+    PicturesWeb { on: bool, at: u64 },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -601,6 +605,7 @@ impl Command {
             Command::AppsChoose { .. } => "apps.choose",
             Command::AppsOpen { .. } => "apps.open",
             Command::DevicesChanged => "devices.changed",
+            Command::PicturesWeb { .. } => "pictures.web",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::PicGet { .. } => "pic.get",
@@ -652,6 +657,10 @@ impl Command {
             | Command::AgentLinkCancel
             | Command::AppsGet
             | Command::DevicesChanged => {}
+            Command::PicturesWeb { on, at } => {
+                m.push(entry("on", Value::Bool(*on)));
+                m.push(entry("at", uint(*at)));
+            }
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
@@ -829,6 +838,10 @@ impl Command {
                 id: capped_field(m, "id", MAX_APP_ID, W)?,
             },
             "devices.changed" => Command::DevicesChanged,
+            "pictures.web" => Command::PicturesWeb {
+                on: cbor::req_bool(m, "on", W)?,
+                at: cbor::req_uint(m, "at", W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.

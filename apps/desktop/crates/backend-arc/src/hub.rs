@@ -401,6 +401,8 @@ pub struct Hub {
     display: Display,
     /// The parts of pictures still to be sent ([`pictures`]).
     parts: pictures::Held,
+    /// Whether a chat's screens load them (amendments 39).
+    web_pictures: Option<crate::pictures::Setting>,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
     /// Not the user's phones, but they wrote: in the log already.
@@ -475,6 +477,7 @@ impl Hub {
             agent,
             display,
             parts: Default::default(),
+            web_pictures: None,
             modules,
             publisher: Publisher::default(),
             ignored: HashSet::new(),
@@ -532,6 +535,12 @@ impl Hub {
     /// answers with [`Input::Apps`].
     pub fn with_apps(mut self, apps: flume::Sender<crate::apps::Ask>) -> Self {
         self.apps = Some(apps);
+        self
+    }
+
+    /// The setting the phones' `pictures.web` changes.
+    pub fn with_pictures(mut self, setting: crate::pictures::Setting) -> Self {
+        self.web_pictures = Some(setting);
         self
     }
 
@@ -1037,6 +1046,7 @@ impl Hub {
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
+            Sealed::Command(Command::PicturesWeb { on, at }) => self.on_pictures_web(on, at, now_s),
             Sealed::Command(Command::AppsChoose { arc, ids }) => self.ask_apps(crate::apps::Ask::Choose { phone: from, arc, ids }),
             Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {
                 phone: from,

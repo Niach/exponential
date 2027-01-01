@@ -1,0 +1,15 @@
+[package]
+name = "arc-pictures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Loads the ARC's pictures from the web (#ARC-134), for whoever lays out its screen: the computer, or the phone for an assistant behind the bridge. Only https, only public addresses, never with a sign-in."
+
+[dependencies]
+arc-display = { path = "../arc-display" }
+exp-http = { path = "../exp-http" }
+flume = "0.11"
+reqwest = { workspace = true }
+rustls = { workspace = true }
+tokio = { version = "1", features = ["rt", "net", "time", "macros"] }

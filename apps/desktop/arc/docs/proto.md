@@ -216,6 +216,9 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   another change is announced meanwhile; nothing waits for it. It also fetches
   the list with a phone's first message after its own start, as after a return.
   An older endpoint ignores the message.
+- Amendments 39 (#ARC-134), `pictures.web {on: bool, at: uint}`, phone →
+  endpoint, `AV1` COMMAND: "Load pictures from the web" as the person set it on
+  this phone, and when (unix seconds). See [Pictures](#pictures).
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence
@@ -316,7 +319,8 @@ Where a picture may come from:
   computer. Where a screen comes from travels with it; one from a
   chat or the phone, and one that was stored and read back, names no files. Only a regular file (checked on the opened file), no network path, at
   most 10 MB.
-- **`https`** for these screens as well: port 443, no user name in the
+- **`https`** for these screens as well, and for one from a chat, but for that one
+  only when the person switched it on (below). Port 443, no user name in the
   address, no cookies, no sign-in, no proxy, at most 3 redirects. Every address the
   name resolves to must be a public one, and the connection goes to exactly the one
   that was checked; each redirect is checked the same way. At most 10 MB, counted
@@ -325,8 +329,22 @@ Where a picture may come from:
   no picture for it, also after new data and when it was stored and read back. The ARC
   gets the description (`alt`) in its place and the rest of the screen as usual, and a
   picture is no reason to refuse such a screen.
+- **The switch** (amendments 39) is one for the phone and the computers, off until
+  the person turns it on in the app. Off = no request and no name lookup, and the
+  ARC shows the description. Turning it off also stops what is loading and takes
+  away what is on the screen. The phone sends `pictures.web` to each of the user's
+  computers it is connected to when the person changes it, and again on every new
+  connection; a phone where it was never touched sends nothing. The computer takes
+  it from a phone in the user's device list, as `apps.choose`, and keeps the one
+  with the newest `at` (off, if two have the same; a time ahead of its own clock
+  counts as now), so a phone that was away can't undo a newer choice. Never told =
+  off. There is no answer, and an older computer ignores it.
 - PNG, JPEG and WebP, told by the content and not by the name. The dimensions are
   checked before memory is taken for them, and the picture is always encoded anew.
+- A phone that lays out screens for an assistant loads by the same rules, never a
+  file, and with less: at most 5 MB, 12 megapixels and two at a time. What would
+  take too much of its memory to unpack, told from the file's header, is its
+  description.
 - "Missing", "not allowed" and "not a picture" are one and the same error, and a
   log names at most the host.
 

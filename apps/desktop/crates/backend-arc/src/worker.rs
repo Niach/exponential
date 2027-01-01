@@ -239,8 +239,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                     let _ = tx.send(Input::Apps(told));
                 });
                 let mut display = Display::new(Some(store.file("surface.json")));
-                match crate::pictures::Pictures::start() {
-                    Ok(pictures) => display.set_loader(Box::new(pictures)),
+                let pictures = crate::pictures::Setting::load(store.clone());
+                match crate::pictures::start(pictures.switch()) {
+                    Ok(loader) => display.set_loader(Box::new(loader)),
                     Err(e) => log::warn!("arc: no pictures on the ARC: {e}"),
                 }
                 let mut hub = Hub::new(
@@ -257,6 +258,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 })
                 .with_answers(answers)
                 .with_apps(apps)
+                .with_pictures(pictures)
                 .with_link(link);
                 let mut here = devices.with(|r| hub.here().named(r));
                 here.save(&here_dir);
