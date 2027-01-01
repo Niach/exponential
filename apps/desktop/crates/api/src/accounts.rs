@@ -602,7 +602,9 @@ impl AuthStore {
 
     /// A host's start: the folders of the opened chat files
     /// ([`crate::chat_files::settle`]). What is on disk decides: another
-    /// process may have signed in or out since this one looked. Blocking.
+    /// process may have signed in or out since this one looked. Also when
+    /// nobody is signed in: a sign-out may have ended before it got to them.
+    /// Blocking.
     pub fn settle_chat_files(&self) {
         let Some(data_dir) = self.accounts_path.parent() else { return };
         let known: Vec<String> = self.accounts().into_iter().map(|account| account.id).collect();
@@ -692,12 +694,7 @@ fn read_accounts(path: &std::path::Path) -> Result<Option<Vec<Account>>, ApiErro
 
 fn close_chat_files(data_dir: &std::path::Path, tokens: &TokenStore, account_id: &str) -> bool {
     let done = crate::chat_files::wipe(data_dir, account_id);
-    let signed_in = || tokens.get(account_id, SecretKind::SessionToken).is_some();
-    if signed_in() {
-        if let Err(err) = crate::chat_files::admit(data_dir, account_id, signed_in) {
-            log::warn!("chat files: the folder is not ready: {err}");
-        }
-    }
+    crate::chat_files::reopen(data_dir, account_id, || tokens.get(account_id, SecretKind::SessionToken).is_some());
     done
 }
 
@@ -1007,6 +1004,21 @@ mod tests {
         machine.close_chat_files(&account.id);
         assert!(there(&files) == 0 && crate::chat_files::opening(&dir.0, &account.id).is_ok());
         assert!(own.exists());
+    }
+
+    /// The sign-out ended right after it deleted the sign-in.
+    #[test]
+    fn a_start_with_nobody_signed_in_closes_an_open_folder() {
+        let dir = TempDir::new("chat-files-nobody");
+        let open = |data_dir: &std::path::Path| {
+            crate::chat_files::admit(data_dir, "example.com_u1", || true).unwrap();
+            let file = crate::chat_files::opening(data_dir, "example.com_u1").unwrap().file_dir("s-1", "a-1").unwrap().join("a.png");
+            fs::write(&file, "x").unwrap();
+            file
+        };
+        let files = [open(&dir.0), open(&runner_core::backends::backend_dir(&dir.0, "work"))];
+        test_store(&dir).settle_chat_files();
+        assert!(files.iter().all(|file| !file.exists()) && crate::chat_files::opening(&dir.0, "example.com_u1").is_err());
     }
 
     /// #EDE-223: a sign-in and a sign-out in another process (its own

@@ -339,7 +339,10 @@ pub fn run(mode: Mode) -> ExitCode {
         // #EXP-2931: this computer's service runs with the app.
         ui::background::start(&data_dir);
         let auth = api::AuthStore::load(data_dir.clone());
-        // Opened chat files an earlier sign-out could not delete.
+        // Opened chat files an earlier sign-out didn't get to, whoever is
+        // signed in now, or could not delete.
+        let accounts = std::sync::Arc::clone(&auth);
+        cx.background_executor().spawn(async move { accounts.settle_chat_files() }).detach();
         api::chat_files::keep_finishing(&data_dir);
         // EXP-104: the sync manager also gets a 426 hook — a stale build stops
         // polling and the shell renders the blocking "Update required" view.
