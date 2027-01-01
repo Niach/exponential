@@ -364,7 +364,7 @@ fn a_sign_out_stops_a_running_open_and_leaves_nothing() {
     let downloads = rig.server.downloads.load(Ordering::SeqCst);
     assert_eq!(files.copy_for_player(&id(1)).unwrap(), path);
     assert_eq!(rig.server.downloads.load(Ordering::SeqCst), downloads);
-    api::chat_files::forget_played(&rig.dir, ACCOUNT);
+    api::chat_files::forget_played(&rig.dir);
     assert!(rig.left().is_empty());
     // Signed out while it downloads.
     let dir = rig.dir.clone();

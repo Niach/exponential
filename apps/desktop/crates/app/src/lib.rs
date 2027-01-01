@@ -341,6 +341,9 @@ pub fn run(mode: Mode) -> ExitCode {
         let auth = api::AuthStore::load(data_dir.clone());
         // Opened chat files an earlier sign-out could not delete.
         api::chat_files::keep_finishing(&data_dir);
+        // And what the system's player got in an earlier run.
+        let played_in = data_dir.clone();
+        cx.background_executor().spawn(async move { api::chat_files::forget_played(&played_in) }).detach();
         // EXP-104: the sync manager also gets a 426 hook — a stale build stops
         // polling and the shell renders the blocking "Update required" view.
         // Built before `Store::open` (it can't share the `&mut App` borrow).

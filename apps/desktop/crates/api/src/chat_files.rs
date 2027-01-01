@@ -365,16 +365,21 @@ fn make(data_dir: &Path, account_id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// The app's start: the copies the system's player got from an earlier run.
-pub fn forget_played(data_dir: &Path, account_id: &str) {
-    let Ok(root) = root(data_dir, account_id) else { return };
-    let dir = root.join(PLAYED);
-    if !dir.exists() {
-        return;
-    }
-    let Some(_alone) = lock_to_clean(&root) else { return };
-    if let Err(err) = fs::remove_dir_all(&dir) {
-        log::warn!("chat files: the copies for the player stay: {err}");
+/// The app's start: the copies the system's player got from an earlier run,
+/// of every account on this computer, whichever is opened now.
+pub fn forget_played(data_dir: &Path) {
+    for dir in std::iter::once(data_dir.to_path_buf()).chain(backend_dirs(data_dir)) {
+        for root in accounts(&dir).iter().filter_map(|account| root(&dir, account).ok()) {
+            let played = root.join(PLAYED);
+            if !played.exists() {
+                continue;
+            }
+            // A closed folder is `finish`'s.
+            let Some(_alone) = lock_to_clean(&root) else { continue };
+            if !delete(&played) {
+                log::warn!("chat files: something the player got stays");
+            }
+        }
     }
 }
 
@@ -1408,7 +1413,16 @@ mod tests {
         let (path, session) = (play(), dir.copy("s-1", "a.txt"));
         sweep(&dir.0, &["s-1".into()]);
         assert!(path.exists(), "a player may still read it");
-        forget_played(&dir.0, ACCOUNT);
+        // Another account's, and one's with a backend of its own.
+        let backend = runner_core::backends::backend_dir(&dir.0, "work");
+        let others = [&dir.0, &backend].map(|data| {
+            admit(data, "other", || true).unwrap();
+            let path = opening(data, "other").unwrap().played_dir("a-1").unwrap().join("clip.mp4");
+            fs::write(&path, "x").unwrap();
+            path
+        });
+        forget_played(&dir.0);
+        assert!(others.iter().all(|other| !other.exists()));
         assert!(!path.exists() && session.exists());
         let path = play();
         wipe(&dir.0, ACCOUNT);

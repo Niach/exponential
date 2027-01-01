@@ -157,13 +157,7 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     // The private folder for encrypted chats' files, off the main thread (it
     // can wait for the service).
     let accounts = Arc::clone(&auth.auth);
-    let (played_dir, played_by) = (auth.data_dir.clone(), account.id.clone());
-    cx.background_executor()
-        .spawn(async move {
-            accounts.settle_chat_files();
-            api::chat_files::forget_played(&played_dir, &played_by);
-        })
-        .detach();
+    cx.background_executor().spawn(async move { accounts.settle_chat_files() }).detach();
     // Sealed rows open from the first frame: the persisted tree keys are
     // in memory before the store hydrates its rows.
     crate::sealing::preload(account, &auth.data_dir);
