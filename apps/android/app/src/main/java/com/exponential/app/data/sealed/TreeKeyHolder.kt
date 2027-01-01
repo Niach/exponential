@@ -102,9 +102,21 @@ class TreeKeyHolder(
     private val alone = mutableSetOf<String>()
     private var notYetUntil = 0L
 
+    private val gate = Any()
+    private var closed = false
+
+    /** This device's node stopped (signed out, removed): a pass still under way keeps nothing and sends nothing any more. */
+    fun close() = synchronized(gate) { closed = true }
+
+    private val stopped: Boolean get() = synchronized(gate) { closed }
+
+    private inline fun unlessClosed(block: () -> Unit) = synchronized(gate) { if (!closed) block() }
+
     /** One pass; false when a step failed (the next pass retries). */
     suspend fun pass(): Boolean {
         step { trust?.sync(accountId, installId) }
+        // Approved again after a removal: the locked keys open the old chats here.
+        if (trust?.joined(accountId) == true) unlessClosed { if (vault.allowReading(accountId)) publish(vault.all(accountId)) }
         val fetched = step { fetchMine() }
         val rotated = step { rotateDue() }
         val wrapped = step { answerPending() }
@@ -145,22 +157,24 @@ class TreeKeyHolder(
     }
 
     private suspend fun pullHeld(rootId: String, epoch: Int): ByteArray? {
-        vault.all(accountId)[rootId]?.get(epoch)?.let { return it }
+        if (vault.isLocked(accountId, rootId, epoch)) return null
+        vault.unlocked(accountId)[rootId]?.get(epoch)?.let { return it }
         fetchMine(listOf(rootId))
-        return vault.all(accountId)[rootId]?.get(epoch)
+        return vault.unlocked(accountId)[rootId]?.get(epoch)
     }
 
     /** Unwraps what `mine` lists and this install does not hold yet. */
     internal suspend fun fetchMine(rootIds: List<String>? = null) {
-        val held = vault.all(accountId)
+        val held = vault.heldEpochs(accountId)
         val fresh = mutableMapOf<String, MutableMap<Int, ByteArray>>()
         val mine = api.mine(installId, rootIds)
         noteUnsigned(mine)
         val before = mutableListOf<Pair<String, Int>>()
         fun take() {
             for (wrap in mine) {
-                if (held[wrap.rootId]?.containsKey(wrap.epoch) == true) {
-                    before += wrap.rootId to wrap.epoch
+                if (wrap.epoch in held[wrap.rootId].orEmpty()) {
+                    // A locked key served again stays as it is: locked.
+                    if (!vault.isLocked(accountId, wrap.rootId, wrap.epoch)) before += wrap.rootId to wrap.epoch
                     continue
                 }
                 val secret = if (trust != null) {
@@ -180,8 +194,11 @@ class TreeKeyHolder(
         // Decision (c): a key held before the pin store knew it stays, `legacy`.
         if (before.isNotEmpty()) trust?.recordLegacy(accountId, before)
         if (fresh.isEmpty()) return
-        vault.put(accountId, fresh)
-        publish(fresh)
+        unlessClosed {
+            vault.put(accountId, fresh)
+            // A key whose lock cannot be read opens nothing.
+            if (!vault.allLocked(accountId)) publish(fresh)
+        }
     }
 
     /** #EXP-1950 decision (c): the roots whose own row of the highest held epoch is unsigned. */
@@ -199,7 +216,7 @@ class TreeKeyHolder(
      * #EXP-2123 (install-trust.json `keyMaker`): whether this install makes
      * chat keys: only once it is joined (no [trust] = the rules are off).
      */
-    suspend fun makesKeys(): Boolean = trust?.makesKeys(accountId, installId) ?: true
+    suspend fun makesKeys(): Boolean = !vault.allLocked(accountId) && trust?.makesKeys(accountId, installId) ?: true
 
     /**
      * #EXP-1951: rotates every due root whose current secret this install holds; returns how many.
@@ -215,15 +232,16 @@ class TreeKeyHolder(
         val due = api.due(installId)
         if (due.isEmpty()) return 0
         // The server holds a wrap of each for this install: unwrap what is missing.
-        val missing = vault.all(accountId).let { held -> due.filter { held[it.rootId]?.containsKey(it.epoch) != true }.map { it.rootId } }
+        val missing = vault.heldEpochs(accountId).let { held -> due.filter { it.epoch !in held[it.rootId].orEmpty() }.map { it.rootId } }
         if (missing.isNotEmpty()) fetchMine(missing)
         var rotated = 0
         for (root in due) {
-            val held = vault.all(accountId)[root.rootId].orEmpty()
+            val held = vault.heldEpochs(accountId)[root.rootId].orEmpty()
             val epoch = strandedRotationEpoch(
                 flagged = root.epoch,
-                current = maxOf(root.epoch, held.keys.maxOrNull() ?: 0),
-                held = held.containsKey(root.epoch),
+                current = maxOf(root.epoch, held.maxOrNull() ?: 0),
+                // A locked one counts: the next key is a new random one, the old goes to nobody.
+                held = root.epoch in held,
                 stranded = root.stranded,
                 joined = joined,
                 left = (root.rootId to root.epoch) in left,
@@ -231,6 +249,7 @@ class TreeKeyHolder(
             val key = crypto.generateTreeKey()
             val wrapped = crypto.wrapTreeKey(own, key.secret)
             val signature = sign(root.rootId, epoch, key.publicKey, endpointId, wrapped)
+            if (stopped) return rotated
             val failure = try {
                 api.create(CreateSessionKeyInput(root.rootId, installId, epoch, key.publicKey, listOf(TreeKeyWrap(installId, wrapped, signature))))
                 null
@@ -246,10 +265,12 @@ class TreeKeyHolder(
             when (rotationAfter(failure)) {
                 RotationAfter.Adopt -> {
                     val fresh = mapOf(root.rootId to mapOf(epoch to key.secret))
-                    vault.put(accountId, fresh)
-                    // It made the key itself: verified.
-                    trust?.record(accountId, root.rootId, epoch, KeyRecord.Verified)
-                    publish(fresh)
+                    unlessClosed {
+                        vault.put(accountId, fresh)
+                        // It made the key itself: verified.
+                        trust?.record(accountId, root.rootId, epoch, KeyRecord.Verified)
+                        publish(fresh)
+                    }
                     rotated++
                 }
                 RotationAfter.Reread -> runCatching { fetchMine(listOf(root.rootId)) }.onFailure { if (it is CancellationException) throw it }
@@ -265,8 +286,9 @@ class TreeKeyHolder(
 
     /** Wraps every pair `pending` lists (batches of its limit): the held secret of exactly (root, epoch), not held = skipped. */
     internal suspend fun answerPending() {
-        val held = vault.all(accountId)
         val pairs = api.pending(installId)
+        // Read after the answer: a locked key is never wrapped for anybody.
+        val held = vault.unlocked(accountId)
         val wraps = pairs.mapNotNull { pair ->
             val secret = held[pair.rootId]?.get(pair.epoch) ?: return@mapNotNull null
             // R4: never for a target that asked and is not approved, or whose key is not the pinned one.
@@ -283,7 +305,7 @@ class TreeKeyHolder(
             }
             PendingWrap(pair.rootId, pair.epoch, pair.targetInstallId, wrapped, signature)
         }
-        if (wraps.isNotEmpty()) api.wrap(installId, wraps)
+        if (wraps.isNotEmpty() && !stopped) api.wrap(installId, wraps)
     }
 
     /** One root's wraps to sign again. */
@@ -321,6 +343,7 @@ class TreeKeyHolder(
         for (job in single.take(RESIGN_ALONE_PER_PASS)) resignWraps(job, keys)?.let { calls += listOf(job to it) }
         var replaced = 0
         for (call in calls) {
+            if (stopped) return replaced
             val after = try {
                 replaced += api.resign(installId, call.flatMap { it.second }).replaced
                 null
@@ -353,7 +376,7 @@ class TreeKeyHolder(
 
     /** Fresh signed wraps of [job]'s key, never the bytes of a wrap this holder did not make; null = nothing to sign. */
     private fun resignWraps(job: ResignJob, keys: Map<String, TreePublicKey>): List<ResignWrap>? {
-        val secret = vault.all(accountId)[job.rootId]?.get(job.epoch)
+        val secret = vault.unlocked(accountId)[job.rootId]?.get(job.epoch)
         val publicKey = job.treePublicKey ?: keys[job.rootId]?.takeIf { it.epoch == job.epoch }?.publicKey
         val wraps = if (secret == null || publicKey == null || !opens(secret, publicKey, job.epoch)) {
             emptyList()
@@ -383,8 +406,9 @@ class TreeKeyHolder(
      * release 1 seals an unvouched key and records it, never a refused one.
      */
     fun sealAllowed(rootId: String, publicKey: String, epoch: Int, vouch: Vouch?): Boolean {
+        if (vault.isLocked(accountId, rootId, epoch)) return false
         val trust = trust ?: return true
-        val held = vault.all(accountId)[rootId]?.get(epoch)
+        val held = vault.unlocked(accountId)[rootId]?.get(epoch)
         return trust.seal(accountId, rootId, publicKey, epoch, vouch, held) is InstallTrust.SealVerdict.Seal
     }
 

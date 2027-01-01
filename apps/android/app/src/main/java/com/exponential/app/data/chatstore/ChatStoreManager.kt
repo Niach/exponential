@@ -94,6 +94,12 @@ interface ChatStoreNet {
     fun peer(accountId: String): PeerNode?
     fun registry(accountId: String): Map<String, List<TeamInstall>>
     fun userId(accountId: String): String?
+
+    /** Whether the stored chats may be shown here (not while this device waits to be approved again). */
+    fun shows(accountId: String): Boolean = true
+
+    /** Whether others are answered from the stored chat [rootId] (never from one with a locked key). */
+    fun shares(accountId: String, rootId: String): Boolean = true
 }
 
 /** The store's clocks (the tests shrink them). */
@@ -180,6 +186,8 @@ class ChatStoreManager internal constructor(
             override fun peer(accountId: String) = enetNodes.peer(accountId)
             override fun registry(accountId: String) = enetNodes.registry(accountId)
             override fun userId(accountId: String) = enetNodes.userId(accountId)
+            override fun shows(accountId: String) = enetNodes.showsStoredChats(accountId)
+            override fun shares(accountId: String, rootId: String) = enetNodes.sharesStoredChat(accountId, rootId)
         },
         settings = settings,
         unmetered = UnmeteredNetwork.watch(context),
@@ -346,7 +354,7 @@ class ChatStoreManager internal constructor(
         }
 
         override suspend fun older(beforeSeq: Long, limit: Int): List<TailEvent>? = withContext(Dispatchers.IO) {
-            val opened = open.value ?: return@withContext null
+            val opened = readable() ?: return@withContext null
             val row = rows.session(opened.accountId, sessionId) ?: return@withContext null
             if (row.deviceId.isEmpty()) return@withContext null
             runCatching {
@@ -391,7 +399,7 @@ class ChatStoreManager internal constructor(
      * nothing stored (or no store).
      */
     suspend fun openTail(sessionId: String): StoredTail? = withContext(Dispatchers.IO) {
-        val opened = withTimeoutOrNull(timings.openWaitMs) { open.filterNotNull().first() } ?: return@withContext null
+        val opened = withTimeoutOrNull(timings.openWaitMs) { open.filterNotNull().first() }?.takeIf { net.shows(it.accountId) } ?: return@withContext null
         val row = rows.session(opened.accountId, sessionId) ?: return@withContext null
         if (row.deviceId.isEmpty()) return@withContext null
         runCatching {
@@ -405,9 +413,12 @@ class ChatStoreManager internal constructor(
      * most [limit] hits. Null = no store open (or it failed).
      */
     suspend fun searchChat(rootId: String, query: String, limit: Int): List<StoredChatHit>? = withContext(Dispatchers.IO) {
-        val opened = open.value ?: return@withContext null
+        val opened = readable() ?: return@withContext null
         runCatching { ChatStoreCodec.parseHits(opened.store.searchChat(rootId, query, limit.toUInt())) }.getOrNull()
     }
+
+    /** The open store while its chats may be shown. */
+    private fun readable(): Opened? = open.value?.takeIf { net.shows(it.accountId) }
 
     /** #EDE-99: whether this client has a chat store open (the global search's Chats section). */
     val hasStore: Boolean get() = open.value != null
@@ -418,7 +429,7 @@ class ChatStoreManager internal constructor(
      * Null = no store open (or it failed).
      */
     suspend fun searchAll(query: String, limit: Int): List<com.exponential.app.domain.SearchList.ChatMatch>? = withContext(Dispatchers.IO) {
-        val opened = open.value ?: return@withContext null
+        val opened = readable() ?: return@withContext null
         runCatching { ChatStoreCodec.parseAll(opened.store.searchAll(query, limit.toUInt())) }.getOrNull()
     }
 
@@ -630,7 +641,7 @@ class ChatStoreManager internal constructor(
             null
         }
         val access = pageAccess(
-            row != null, row?.userId, row?.shared == true, asker,
+            row != null && net.shares(holder.accountId, row.rootId.ifEmpty { row.id }), row?.userId, row?.shared == true, asker,
             teamListed = row == null || list != null,
             anyTeamUserId = anyTeam,
         )

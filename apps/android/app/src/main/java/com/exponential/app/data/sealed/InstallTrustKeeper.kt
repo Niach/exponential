@@ -381,6 +381,12 @@ class InstallTrustKeeper(
         return synchronized(lock) { found.state == InstallTrustState.Unavailable || found.store.joined }
     }
 
+    /** This device was approved (or started the account's chain); false when its store cannot be read. */
+    fun joined(accountId: String): Boolean {
+        val found = account(accountId) ?: return false
+        return synchronized(lock) { !found.unreadable && found.store.joined }
+    }
+
     private fun log(rule: TrustDecision.Rule, subject: String, verdict: String) = synchronized(lock) {
         decisionLog.addLast(TrustDecision(rule, subject, verdict))
         while (decisionLog.size > DECISION_LOG) decisionLog.removeFirst()

@@ -121,6 +121,10 @@ class ChatStoreManagerTest {
         override fun peer(accountId: String) = node
         override fun registry(accountId: String) = registries
         override fun userId(accountId: String) = "u1"
+        var shows = true
+        var shares = true
+        override fun shows(accountId: String) = shows
+        override fun shares(accountId: String, rootId: String) = shares
     }
 
     private class Prefs : KeepToolStepsPrefs {
@@ -510,6 +514,44 @@ class ChatStoreManagerTest {
         stores.answerPage(node, "asker", "s1", JsonObject(page - "deviceId"))
         assertEquals(sentBefore, node.sent.size)
         assertEquals(PageAccess.UNAUTHORIZED, pageAccess(true, "u1", false, null))
+    }
+
+    /** Removed from the account: nothing kept here goes to another device, and it shows again only once approved. */
+    @Test
+    fun aRemovedDeviceSharesNoStoredChatAndShowsThemOnlyOnceApproved() = runBlocking {
+        session("s1", userId = "u1")
+        net.registries["t1"] = listOf(TeamInstall(installId = "i1", userId = "u1", kind = "phone", endpointId = "asker", x25519Public = "x"))
+        val stores = manager()
+        stores.start()
+        waitUntil("the store open") { stores.openAccountId == "acct1" }
+        stores.feedStore("s1").record((1..5).map { TailEvent(narration(it), it.toLong()) })
+        stores.flushFeeds()
+        val node = FakeNode()
+        val page = buildJsonObject {
+            put("t", "history_page")
+            put("requestId", "cu-1")
+            put("deviceId", "d1")
+            put("limit", 200)
+            put("have", kotlinx.serialization.json.JsonArray(emptyList()))
+        }
+        suspend fun refused() {
+            stores.answerPage(node, "asker", "s1", page)
+            val answer = answerFrom(node, "asker")
+            assertEquals("no_such_session", (answer["error"] as JsonPrimitive).content)
+            assertNull(answer["events"]?.jsonArray?.firstOrNull())
+        }
+        assertEquals(5, stores.openTail("s1")?.events?.size)
+        net.shows = false
+        net.shares = false
+        refused()
+        assertNull(stores.openTail("s1"))
+        assertNull(stores.feedStore("s1").older(6, 10))
+        assertNull(stores.searchChat("s1", "x", 10))
+        assertNull(stores.searchAll("x", 10))
+        // Approved again: readable here, still for nobody else.
+        net.shows = true
+        assertEquals(5, stores.openTail("s1")?.events?.size)
+        refused()
     }
 
     @Test
