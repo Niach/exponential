@@ -12,6 +12,7 @@
     "migrate": "drizzle-kit migrate",
     "migrate:generate": "drizzle-kit generate",
     "migrate:contract": "bun scripts/apply-contract-steps.ts",
+    "migrate:keys": "bun scripts/make-keys-deferrable.ts",
     "backfill:default-branches": "bun scripts/backfill-default-branches.ts",
     "check:device-shares": "bun scripts/check-device-shares.ts",
     "repair:stranded-keys": "bun scripts/repair-stranded-keys.ts",

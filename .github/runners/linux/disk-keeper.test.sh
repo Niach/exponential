@@ -285,6 +285,27 @@ caps DISK_KEEPER_CI_CAP_GB="$(gb 1024)" DISK_KEEPER_CI_CACHE_DAYS=30
 blob "$dt/debug/deps/libci2.rlib" 64 '1 day ago'
 caps DISK_KEEPER_CI_TARGET_GB=0 DISK_KEEPER_CI_CACHE_DAYS=30
 [ ! -e "$dt" ] && ok "DISK_KEEPER_CI_TARGET_GB now finds ~/.cache/exp-ci/desktop-touched-target" || no "DISK_KEEPER_CI_TARGET_GB now finds ~/.cache/exp-ci/desktop-touched-target"
+# #EXP-3037: a CI target nobody wrote to for CI_TARGET_DAYS goes, whatever its
+# size, once its job's lock is free; one written to since stays, and so does one
+# whose folder alone is new (a warm run with nothing to compile).
+for n in gone held warm used unread; do
+  mkdir -p "$c2/exp-ci/$n-target/debug/deps"; echo '{}' > "$c2/exp-ci/$n-target/.rustc_info.json"; : > "$c2/exp-ci/$n-target.lock"
+  blob "$c2/exp-ci/$n-target/debug/deps/liba.rlib" 64 '8 days ago'
+  find "$c2/exp-ci/$n-target" -exec touch -d '8 days ago' {} +
+done
+touch "$c2/exp-ci/used-target/debug/deps/liba.rlib" "$c2/exp-ci/warm-target"
+chmod 000 "$c2/exp-ci/unread-target/debug/deps"
+(exec 9<"$c2/exp-ci/held-target.lock"; flock 9; cd / && exec sleep 300) & job=$!; pids+=($job)
+for _ in $(seq 50); do flock -n "$c2/exp-ci/held-target.lock" true || break; sleep 0.1; done
+caps DISK_KEEPER_CI_CACHE_DAYS=30
+[ ! -e "$c2/exp-ci/gone-target" ] && ok "a CI target unused for a week goes" || no "a CI target unused for a week goes"
+[ -e "$c2/exp-ci/held-target/debug/deps/liba.rlib" ] && ok "not while a job holds its lock" || no "not while a job holds its lock"
+[ -e "$c2/exp-ci/used-target/debug/deps/liba.rlib" ] && [ -e "$c2/exp-ci/warm-target/debug/deps/liba.rlib" ] && ok "a CI target in use stays" || no "a CI target in use stays"
+kill "$job" 2>/dev/null; wait "$job" 2>/dev/null
+[ -e "$c2/exp-ci/unread-target" ] && ok "a CI target the search could not read stays" || no "a CI target the search could not read stays"
+chmod 700 "$c2/exp-ci/unread-target/debug/deps"
+rm -rf "$c2"/exp-ci/{held,warm,used,unread}-target
+
 # #ARC-57: the size cap keeps out of a CI target while its job holds
 # `<target>.lock`, also between two cargo commands (cargo's own lock is free
 # then), trims the others, and says what it left.

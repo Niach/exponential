@@ -96,7 +96,7 @@ Mint's icon-only `taskbar.json`). The IDE's Local desktops are `elocal`
 | Sidebar section Workspaces | `sidebar.workspacesOpen` | Section (`collapsible`), Row, Badge | label 24, rows 28 |
 | Alt-Tab switcher | `altTab.*`, `altTabOrder` | Box, Image, Text (`switcher.json` today) | overlay sized to its tiles (208 px each), 204 high |
 | Start menu (Cinnamon's: search on top; categories, apps, places + recent files; person + power below, #AOS-50) | `startMenuNav`, `startMenu.query`, `startMenu.category` | Grid, List, Row (`icon`, `title`, `subtitle`), Input, Button, Separator | 800 × 638 |
-| System Settings window (#EDE-273) | `settings.express` (a `window` surface), uicore `system-settings.json` (the catalogue, the grid, the navigation) | Box, Input, Icon, Text, Button, ScrollArea, SettingsRow, Row, Switch, Select, Slider, List, Separator, EmptyState | a normal toplevel 1040 × 700 with eDE's frame, header 48, tiles 104, the module column 640 of framed groups, rows 52 |
+| System Settings window (#EDE-273) | `settings.express` (a `window` surface), uicore `system-settings.json` (the catalogue, the grid, the navigation) | Box, Input, Icon, Text, Button, ScrollArea, SettingsRow, Row, Switch, Select, Slider, KeyRecorder, List, Separator, EmptyState | a normal toplevel 1180 × 820 with eDE's frame, header 48, tiles 104, the module column 640 of framed groups, rows 52 |
 
 ## Known gaps to close before the gate
 

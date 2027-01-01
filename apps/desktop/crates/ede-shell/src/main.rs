@@ -108,6 +108,7 @@
 //! `EDE_SHELL_DEMO_SPACES=list|window|full` four sample agent spaces (#EXP-2024), the
 //! Agent spaces window open (#EDE-369), with the first space full screen.
 
+mod accent;
 mod accounts;
 mod captures;
 mod clipboard;
@@ -142,6 +143,7 @@ mod inbox;
 mod off_loop;
 mod settings;
 mod settings_pages;
+mod shortcuts_page;
 mod system_settings;
 mod share;
 mod sealed;
@@ -587,6 +589,8 @@ struct Shell {
     weather_tx: mpsc::Sender<readings::Fetched>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
+    /// #AOS-15: Keyboard › Shortcuts between two writes.
+    shortcuts: shortcuts_page::Page,
     /// #EDE-359: the holder page an Exponential module of System Settings
     /// draws (the Agents module), and where its documents land.
     holder_doc: holder_docs::Shared,
@@ -648,6 +652,21 @@ fn allowed(shell: &Shell, document: &str, function: &str) -> bool {
     ui.document(document).is_some_and(|d| d.surface.functions().iter().any(|f| f == function))
 }
 
+/// Who calls a host function: a document only what its header lists, the
+/// shell itself also for a row it made (an app of the start menu, whose
+/// document lists no `ede_launch`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Caller {
+    Document,
+    Shell,
+}
+
+impl Caller {
+    fn may(self, listed: impl FnOnce() -> bool) -> bool {
+        self == Caller::Shell || listed()
+    }
+}
+
 fn with_ede<R>(shell: &SharedShell, f: impl FnOnce(&mut ede_protocol::Client) -> Result<R, ede_protocol::Error>) -> Option<R> {
     let mut s = shell.borrow_mut();
     let Some(ede) = s.ede.as_mut() else {
@@ -661,6 +680,95 @@ fn with_ede<R>(shell: &SharedShell, f: impl FnOnce(&mut ede_protocol::Client) ->
             None
         }
     }
+}
+
+/// #AOS-15: `compositor.toml` was written: the compositor reads it. What it
+/// refuses is taken back: the file is `before` again and so is the running
+/// config; `Err` = why. A sealed prompt only puts the reload off.
+fn config_written(shell: &SharedShell, before: Option<String>) -> Result<(), String> {
+    let mut s = shell.borrow_mut();
+    let Some(ede) = s.ede.as_mut() else {
+        tracing::warn!("no ede-protocol connection");
+        return Ok(());
+    };
+    let why = match ede.call(ede_protocol::Request::ReloadConfig) {
+        Ok(_) => return Ok(()),
+        Err(e) if e.has_code(ede_protocol::ErrorCode::Conflict) => return Ok(()),
+        Err(e) => e.to_string(),
+    };
+    tracing::warn!("the compositor refused the setting: {why}");
+    if let Err(e) = settings::config_restore(before.as_deref()) {
+        tracing::warn!("compositor.toml as it was: {e}");
+    }
+    if let Err(e) = ede.call(ede_protocol::Request::ReloadConfig) {
+        tracing::warn!("the config as it was: {e}");
+    }
+    Err(why)
+}
+
+/// #AOS-15: what the shell itself takes from the settings: the clock's
+/// hours, and the accent in every surface.
+fn settings_taken(shell: &SharedShell, accent: bool, cx: &mut App) {
+    clock::set_hours(settings_pages::clock_hours());
+    shell.borrow_mut().feed.set("/time", json!(clock::time()));
+    if accent {
+        let theme = shell_theme(shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).theme());
+        shell.borrow_mut().surfaces.set_theme(theme, cx);
+    }
+}
+
+/// `/pages` and `/config` as they are. `refused` = a control on screen
+/// shows what was not taken: a view hears only what moved, so both move
+/// (`refused` counts) and it shows the old value again (#AOS-15).
+fn settings_reread(shell: &SharedShell, refused: bool, cx: &mut App) {
+    static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = REFUSED.fetch_add(refused as u64, std::sync::atomic::Ordering::Relaxed) + refused as u64;
+    let (mut pages, mut config) = (settings_pages::pages_json(), settings::config_json());
+    (pages["refused"], config["refused"]) = (json!(n), json!(n));
+    shell.borrow_mut().feed.set("/pages", pages);
+    shell.borrow_mut().feed.set("/config", config);
+    refresh(shell, cx);
+}
+
+/// #AOS-15: `/shortcuts` as the file and the page have it.
+fn shortcuts_feed(shell: &SharedShell) {
+    let feed = shell.borrow().shortcuts.feed(&settings::read_table());
+    shell.borrow_mut().feed.set("/shortcuts", feed);
+}
+
+/// #AOS-15: a press on Keyboard › Shortcuts, or what the recorded keys did.
+fn shortcuts_step(shell: &SharedShell, step: impl FnOnce(&mut shortcuts_page::Page, &toml::Table) -> Result<shortcuts_page::Step, String>, cx: &mut App) {
+    use shortcuts_page::Step;
+    let before = settings::config_text();
+    let done = settings::persist_edit(|table| {
+        Ok(match step(&mut shell.borrow_mut().shortcuts, table)? {
+            Step::Write(table) => (Some(table), None),
+            other => (None, Some(other)),
+        })
+    });
+    let done = match done {
+        Ok(None) => config_written(shell, before),
+        Ok(Some(Step::Record(key))) => {
+            match with_ede(shell, |ede| ede.record_shortcut(true)) {
+                Some(id) => {
+                    shell.borrow_mut().shortcuts.records(key, id);
+                    Ok(())
+                }
+                None => Err("The keys can't be recorded".into()),
+            }
+        }
+        Ok(Some(Step::StopRecording)) => {
+            with_ede(shell, |ede| ede.record_shortcut(false));
+            Ok(())
+        }
+        Ok(Some(_)) => Ok(()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = done {
+        failed_action(shell, "save", "the shortcut", &e, cx);
+    }
+    shortcuts_feed(shell);
+    refresh(shell, cx);
 }
 
 fn window_arg(args: &Value) -> Option<ede_protocol::WindowId> {
@@ -849,7 +957,8 @@ impl HostPlugin for Host {
         }
         // #EDE-255: the taskbar List's `move` {id, before | after} is an
         // event: its payload reaches the context, the function takes it.
-        if event.name == "ede_taskbar_move" {
+        // #AOS-15: a KeyRecorder sets its own `recording` only beside an event.
+        if event.name == "ede_taskbar_move" || event.name == "ede_shortcut" {
             let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args: event.context.clone() };
             self.on_function_call(&call, cx);
             return;
@@ -929,15 +1038,62 @@ impl HostPlugin for Host {
         }
     }
 
+    /// The launcher's search box (`/query` filters `/apps`) and the start
+    /// menu's (`/shell/startMenu/query`).
+    fn on_input(&self, event: &InputEvent, cx: &mut App) {
+        let query = event.value.as_str().unwrap_or_default().to_string();
+        let shell = self.shell.clone();
+        match event.path.as_deref() {
+            Some("/query") => cx.defer(move |cx| {
+                {
+                    let mut s = shell.borrow_mut();
+                    let filtered = apps::filter(&s.apps, &query);
+                    s.feed.set("/query", json!(query));
+                    s.feed.set("/apps", Value::Array(filtered));
+                }
+                refresh(&shell, cx);
+            }),
+            Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
+            // #EDE-315: the clipboard's search.
+            Some("/clipboard/query") => cx.defer(move |cx| {
+                {
+                    let mut s = shell.borrow_mut();
+                    let s = &mut *s;
+                    s.clipboard.popup.set_query(&s.clipboard.history, &query);
+                }
+                clipboard_changed(&shell, cx);
+            }),
+            Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
+            _ => {}
+        }
+    }
+
+    /// VAPP-281: the document's hosted Popover / Menu layers become popup
+    /// windows (the main loop opens and closes them).
+    fn on_hosted_popups(&self, layers: &[Layer]) {
+        let _ = self.hosted_tx.send((self.document.clone(), layers.to_vec()));
+    }
+
+    /// App icons are files in the icon themes; thumbnails are `data:` URLs.
+    fn media_options(&self) -> MediaOptions {
+        MediaOptions { schemes: Some(vec!["https".into(), "http".into(), "data".into(), "file".into()]), ..Default::default() }
+    }
+
     fn on_function_call(&self, event: &FunctionCallEvent, cx: &mut App) {
+        self.call(event, Caller::Document, cx);
+    }
+}
+
+impl Host {
+    fn call(&self, event: &FunctionCallEvent, caller: Caller, cx: &mut App) {
         // #EDE-75: as `on_action`.
         if self.shell.try_borrow_mut().is_err() {
             let (host, event) = (self.clone(), event.clone());
-            cx.defer(move |cx| host.on_function_call(&event, cx));
+            cx.defer(move |cx| host.call(&event, caller, cx));
             return;
         }
         let (name, args) = (event.name.as_str(), &event.args);
-        if !allowed(&self.shell.borrow(), &event.surface_id, name) {
+        if !caller.may(|| allowed(&self.shell.borrow(), &event.surface_id, name)) {
             tracing::warn!(document = %event.surface_id, function = name, "refused: not in the document's surface.functions");
             return;
         }
@@ -1304,24 +1460,19 @@ impl HostPlugin for Host {
                 }
             }
             "ede_config" => {
-                match settings::persist_config(args) {
-                    Ok(()) => {
-                        with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
-                        if args.get("theme").is_some() {
-                            // #EDE-19: apply or remove, as the switch says.
-                            system::launch("arcos-theme sync");
-                        }
-                    }
-                    Err(e) => {
-                        let shell = shell.clone();
-                        cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx));
-                    }
+                let before = settings::config_text();
+                let refused = settings::persist_config(args).and_then(|()| config_written(&self.shell, before)).err();
+                if refused.is_none() && args.get("theme").is_some() {
+                    // #EDE-19: apply or remove, as the switch says.
+                    system::launch("arcos-theme sync");
                 }
                 cx.defer(move |cx| {
-                    shell.borrow_mut().feed.set("/config", settings::config_json());
+                    if let Some(e) = &refused {
+                        failed_action(&shell, "save", "the setting", e, cx);
+                    }
                     // #EDE-250: the scale steps follow "Fractional scaling".
                     outputs_refresh(&shell);
-                    refresh(&shell, cx);
+                    settings_reread(&shell, refused.is_some(), cx);
                 });
             }
             "ede_tray_menu" => {
@@ -1443,21 +1594,38 @@ impl HostPlugin for Host {
                     });
                 }
             }
-            "ede_settings" => match settings_pages::handle(args) {
+            "ede_settings" => {
+                let before = settings::config_text();
+                let accent = args.get("page").and_then(Value::as_str) == Some("themes");
+                match settings_pages::handle(args) {
                 Ok(settings_pages::Handled::Applied { reload }) => {
-                    if reload {
-                        with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
-                    }
+                    let refused = if reload { config_written(&self.shell, before).err() } else { None };
                     cx.defer(move |cx| {
-                        shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
-                        shell.borrow_mut().feed.set("/config", settings::config_json());
-                        refresh(&shell, cx);
+                        if let Some(e) = &refused {
+                            failed_action(&shell, "save", "the setting", e, cx);
+                        }
+                        settings_taken(&shell, accent, cx);
+                        settings_reread(&shell, refused.is_some(), cx);
                     });
                 }
                 Ok(settings_pages::Handled::Unchanged) => {}
                 Ok(settings_pages::Handled::Asks(change)) => cx.defer(move |cx| settings_time(&shell, change, cx)),
-                Err(e) => cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx)),
-            },
+                // Refused before it was written: the control shows what holds.
+                Err(e) => cx.defer(move |cx| {
+                    failed_action(&shell, "save", "the setting", &e, cx);
+                    settings_reread(&shell, true, cx);
+                }),
+                }
+            }
+            "ede_shortcut" => {
+                let args = args.clone();
+                cx.defer(move |cx| {
+                    shortcuts_step(&shell, |page, table| page.press(&args, table), cx);
+                    if matches!(args["action"].as_str(), Some("add" | "edit")) {
+                        field_focus(&shell, system_settings::DOCUMENT, "sc_dialog_name", cx);
+                    }
+                });
+            }
             // #EDE-57: Share a Local desktop as a team.
             "ede_share" => {
                 let args = args.clone();
@@ -1653,47 +1821,6 @@ impl HostPlugin for Host {
             }
             other => tracing::warn!(function = other, "unknown host function"),
         }
-    }
-
-    /// The launcher's search box (`/query` filters `/apps`) and the start
-    /// menu's (`/shell/startMenu/query`).
-    fn on_input(&self, event: &InputEvent, cx: &mut App) {
-        let query = event.value.as_str().unwrap_or_default().to_string();
-        let shell = self.shell.clone();
-        match event.path.as_deref() {
-            Some("/query") => cx.defer(move |cx| {
-                {
-                    let mut s = shell.borrow_mut();
-                    let filtered = apps::filter(&s.apps, &query);
-                    s.feed.set("/query", json!(query));
-                    s.feed.set("/apps", Value::Array(filtered));
-                }
-                refresh(&shell, cx);
-            }),
-            Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
-            // #EDE-315: the clipboard's search.
-            Some("/clipboard/query") => cx.defer(move |cx| {
-                {
-                    let mut s = shell.borrow_mut();
-                    let s = &mut *s;
-                    s.clipboard.popup.set_query(&s.clipboard.history, &query);
-                }
-                clipboard_changed(&shell, cx);
-            }),
-            Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
-            _ => {}
-        }
-    }
-
-    /// VAPP-281: the document's hosted Popover / Menu layers become popup
-    /// windows (the main loop opens and closes them).
-    fn on_hosted_popups(&self, layers: &[Layer]) {
-        let _ = self.hosted_tx.send((self.document.clone(), layers.to_vec()));
-    }
-
-    /// App icons are files in the icon themes; thumbnails are `data:` URLs.
-    fn media_options(&self) -> MediaOptions {
-        MediaOptions { schemes: Some(vec!["https".into(), "http".into(), "data".into(), "file".into()]), ..Default::default() }
     }
 }
 
@@ -1900,7 +2027,17 @@ fn settings_reap(shell: &SharedShell) {
 }
 
 fn settings_feed(shell: &SharedShell) {
+    // #AOS-15: a question left open on Keyboard is over with the page.
+    if shell.borrow().settings_nav.state.module != "keyboard" {
+        shell.borrow_mut().shortcuts = Default::default();
+    }
+    shortcuts_feed(shell);
     if !shell.borrow().demo {
+        // #AOS-15: the mice and touchpads as they are plugged in now.
+        if shell.borrow().settings_nav.state.module == "mouse-and-touchpad" {
+            settings_pages::set_pointers(with_ede(shell, |ede| ede.pointer_devices()).unwrap_or_default());
+            shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
+        }
         shell.borrow_mut().settings_nav.set_local_ai(genui_local::local::offered(&api::default_data_dir()));
     }
     let feed = shell.borrow().settings_nav.feed();
@@ -2558,6 +2695,17 @@ fn first_run_press(shell: &SharedShell, action: &str, item: &str, checked: bool,
     refresh(shell, cx);
 }
 
+/// One of Import's picks in `compositor.toml`; one the compositor refuses is not kept.
+fn config_take(shell: &SharedShell, accent: bool, write: impl FnOnce() -> Result<(), String>, cx: &mut App) {
+    let before = settings::config_text();
+    let refused = write().and_then(|()| config_written(shell, before)).err();
+    if let Some(e) = &refused {
+        failed_action(shell, "save", "the setting", e, cx);
+    }
+    settings_taken(shell, accent, cx);
+    settings_reread(shell, refused.is_some(), cx);
+}
+
 /// #EDE-303: Import's picks into eDE's own settings, the way Settings
 /// writes them: the pins, `[keyboard]`, the outputs (through Keep / Revert).
 fn first_run_take(shell: &SharedShell, take: Vec<first_run::Found>, cx: &mut App) {
@@ -2569,13 +2717,14 @@ fn first_run_take(shell: &SharedShell, take: Vec<first_run::Found>, cx: &mut App
                 }
                 pins_persist(shell);
             }
-            first_run::Found::Keyboard { layout, variant } => match settings::persist_config(&json!({"keyboard": {"layout": layout, "variant": variant}})) {
-                Ok(()) => {
-                    with_ede(shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
-                    shell.borrow_mut().feed.set("/config", settings::config_json());
-                }
-                Err(e) => failed_action(shell, "save", "the setting", &e, cx),
-            },
+            first_run::Found::Keyboard { layout, variant } => config_take(shell, false, || settings::persist_config(&json!({"keyboard": {"layout": layout, "variant": variant}})), cx),
+            first_run::Found::Clock(hours) => config_take(shell, false, || settings_pages::handle(&json!({"page": "datetime", "key": "clock", "value": hours.to_string()})).map(drop), cx),
+            first_run::Found::Accent(accent) => config_take(shell, true, || settings_pages::handle(&json!({"page": "themes", "key": "accent", "value": accent})).map(drop), cx),
+            first_run::Found::Pointer { mouse, touchpad } => config_take(shell, false, || settings::persist_edit(|t| Ok((Some(first_run::with_pointers(t, &mouse, &touchpad)?), ()))), cx),
+            first_run::Found::Shortcuts(list) => {
+                config_take(shell, false, || settings::persist_edit(|t| Ok((Some(shortcuts_page::with_customs(t, list)), ()))), cx);
+                shortcuts_feed(shell);
+            }
             first_run::Found::Display(monitors) => {
                 let outputs = shell.borrow().feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
                 let changes: Vec<_> = {
@@ -3745,8 +3894,11 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
 /// with the IDE's ground rule (no Sidebar fill), and the rail's glyphs in
 /// its colours.
 fn shell_theme(base: &eui_core::theme::ResolvedTheme) -> std::sync::Arc<eui_core::theme::ResolvedTheme> {
-    uicore_gpui::glyphs::set_palette(uicore_gpui::glyphs::Palette::of(base));
-    uicore_gpui::inline::theme(base)
+    let mut base = base.clone();
+    // #AOS-15: with the person's accent.
+    accent::over(&mut base, &accent::chosen());
+    uicore_gpui::glyphs::set_palette(uicore_gpui::glyphs::Palette::of(&base));
+    uicore_gpui::inline::theme(&base)
 }
 
 /// The frame line a change owes the supervisor without drawing (#EDE-110):
@@ -4941,12 +5093,18 @@ fn start_menu_activate(shell: &SharedShell, cx: &mut App) -> Option<Value> {
     }
 }
 
+/// An app's row: the shell's own call.
+fn start_menu_launch(app: &str, event: &FunctionCallEvent) -> (FunctionCallEvent, Caller) {
+    (FunctionCallEvent { name: "ede_launch".into(), args: json!({"app": app}), ..event.clone() }, Caller::Shell)
+}
+
 impl Host {
     /// #EDE-258: a row's target: an app launches as a press on it in the
     /// menu did (`ede_launch`); the rest is [`start_menu_open`].
     fn start_menu_open(&self, target: Value, event: &FunctionCallEvent, cx: &mut App) {
         if let Some(app) = target["app"].as_str() {
-            self.on_function_call(&FunctionCallEvent { name: "ede_launch".into(), args: json!({"app": app}), ..event.clone() }, cx);
+            let (launch, caller) = start_menu_launch(app, event);
+            self.call(&launch, caller, cx);
             close(&self.shell, "start-menu", cx);
             dispatch(&self.shell, ShellEvent::StartMenuClose, cx);
             return;
@@ -6483,6 +6641,12 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         shell.borrow().captures.ask(captures::Ask::Screens);
         return;
     }
+    if kind == ede_protocol::events::SHORTCUT_RECORDING {
+        if let Ok(event) = serde_json::from_value::<ede_protocol::ShortcutRecording>(data) {
+            shortcuts_step(shell, |page, table| page.heard(&event, table), cx);
+        }
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -6913,7 +7077,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -7103,6 +7267,7 @@ fn main() {
             gpui_component::Theme::update(cx, |theme| theme.selection = mark.opacity(0.3));
         }
         let mut feed = Feed::new();
+        clock::set_hours(settings_pages::clock_hours());
         feed.set("/time", json!(clock::time()));
         feed.set("/date", json!(clock::date()));
         feed.set("/dateText", clock::date_text());
@@ -7115,6 +7280,7 @@ fn main() {
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
+        feed.set("/shortcuts", shortcuts_page::Page::default().feed(&settings::read_table()));
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
@@ -7330,6 +7496,7 @@ fn main() {
             issue_hits: Vec::new(),
             issue_search: 0,
             menu_selection: start_menu::Selection::default(),
+            shortcuts: Default::default(),
             settings_nav: {
                 let mut nav = system_settings::Nav::probe(demo);
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
@@ -8604,7 +8771,7 @@ mod layer_sizes {
     fn settings_is_one_window() {
         let settings = factory("settings");
         let SurfaceHeader::Window { window, functions } = &settings.surface else { panic!("a window") };
-        assert_eq!((window.title.as_str(), window.app_id.as_str(), window.size.width, window.size.height), ("System Settings", crate::system_settings::APP_ID, 1040, 700));
+        assert_eq!((window.title.as_str(), window.app_id.as_str(), window.size.width, window.size.height), ("System Settings", crate::system_settings::APP_ID, 1180, 820));
         assert!(functions.iter().any(|f| f == "ede_settings_nav"));
         assert!(builtin_apps(true).iter().any(|a| a.id == format!("{}.desktop", crate::system_settings::APP_ID)), "the start menu's entry names the window");
         let doc: Value = uicore_docs::doc("settings").unwrap().json();
@@ -8984,6 +9151,24 @@ mod start_menu_document {
     }
 }
 
+
+#[cfg(test)]
+mod start_menu_apps {
+    use super::*;
+
+    /// #851 took `ede_launch` from the menu's document, and no app started.
+    #[test]
+    fn an_app_of_the_start_menu_starts_though_its_document_may_not_launch() {
+        let doc = uicore_gpui::inline::document(uicore_docs::DOCS.iter().find(|d| d.name == "start-menu").expect("start-menu"));
+        let listed = |name: &str| doc.surface.functions().iter().any(|f| f == name);
+        let press = FunctionCallEvent { surface_id: "start-menu".into(), component_id: "app".into(), name: "ede_start_menu".into(), args: json!({"open": "app:xed.desktop"}) };
+        assert!(Caller::Document.may(|| listed(&press.name)));
+        let (launch, caller) = start_menu_launch("xed.desktop", &press);
+        assert_eq!((launch.name.as_str(), &launch.args), ("ede_launch", &json!({"app": "xed.desktop"})));
+        assert!(caller.may(|| listed(&launch.name)));
+        assert!(!Caller::Document.may(|| listed(&launch.name)), "the document itself may not");
+    }
+}
 
 #[cfg(test)]
 mod failed_actions {

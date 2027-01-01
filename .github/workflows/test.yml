@@ -327,6 +327,8 @@ jobs:
         run: |
           docker exec -i ${{ job.services.postgres.id }} psql -U postgres -d exponential -v ON_ERROR_STOP=1 < apps/web/src/db/out/custom/0002_issue_embeddings.sql
           [ "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -d exponential -tAc "select to_regclass('public.issue_embeddings') is null")" = t ]
+      - name: Foreign keys as the server leaves them at boot
+        run: cd apps/web && bun run migrate:keys
       # #EXP-1708: the real-DB suites join the gate behind their path filter,
       # on this hosted runner's Postgres (release-suite.yml keeps the full run).
       - name: Real-DB tests

@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm"
 import { agentGroupChatsOn } from "@/lib/agents/group-chat-switch"
 import { db } from "@/db/connection"
 import { users } from "@/db/auth-schema"
+import { makeKeysDeferrable } from "@/db/foreign-keys"
 import { emailEnabled } from "@/lib/email-enabled"
 import { GRANTABLE_ACTIONS } from "@/lib/app-grants"
 import { apps } from "@/db/schema"
@@ -127,6 +128,24 @@ export async function runBootstrapPass(): Promise<void> {
 const RETRY_BASE_DELAY_MS = 5 * 1000
 const RETRY_MAX_DELAY_MS = 5 * 60 * 1000
 
+const retryDelayMs = (attempt: number) => Math.min(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), RETRY_MAX_DELAY_MS)
+
+/** On its own after the pass: a busy table may keep it waiting, and neither
+ *  the pass nor a server about to listen waits with it. Never rejects. */
+async function settleForeignKeys(): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const changed = await makeKeysDeferrable(db)
+      if (changed > 0) console.log(`[bootstrap-cloud] ${changed} foreign keys made deferrable`)
+      return
+    } catch (err) {
+      const delayMs = retryDelayMs(attempt)
+      console.error(`[bootstrap-cloud] foreign keys, attempt ${attempt} (retrying in ${Math.round(delayMs / 1000)}s):`, err)
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
+  }
+}
+
 // Boot-time bootstrap. EXP-364 removed the dogfood machinery entirely (the
 // feedback team, its comp forcing, and the widget-config seeding are
 // ordinary hand-managed rows on the cloud now — nothing recreates or heals
@@ -148,13 +167,11 @@ export function bootstrapCloud(): Promise<void> {
       try {
         await runBootstrapPass()
         attempted()
+        void settleForeignKeys()
         return
       } catch (err) {
         attempted()
-        const delayMs = Math.min(
-          RETRY_BASE_DELAY_MS * 2 ** (attempt - 1),
-          RETRY_MAX_DELAY_MS
-        )
+        const delayMs = retryDelayMs(attempt)
         console.error(
           `[bootstrap-cloud] attempt ${attempt} failed (retrying in ${Math.round(delayMs / 1000)}s):`,
           err

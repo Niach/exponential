@@ -124,8 +124,9 @@ pub enum Told {
 }
 
 /// Answers the phones' `apps.*` and runs the shown app. `tell` reaches the
-/// hub; `store` keeps the ARCs' lists, `trust` knows the user's ARCs.
-pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
+/// hub; `store` keeps the ARCs' lists, `trust` knows the user's ARCs, `fetch`
+/// takes over a phone's device list.
+pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, fetch: impl Fn(&str) + Send + 'static, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
     let (tx, rx) = flume::unbounded::<Ask>();
     let run = move || {
         let desk = || DeskIo::new(LocalDesk { machine_dir: machine_dir.clone() });
@@ -149,7 +150,8 @@ pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, tell: im
             Box::new(LocalClock),
             Box::new(tell),
         )
-        .with_lists(Lists::load(store), trust);
+        .with_lists(Lists::load(store), trust)
+        .with_fetch(Box::new(fetch));
         host.worker = Some(work);
         enum Came {
             Ask(Result<Ask, flume::RecvError>),
@@ -207,6 +209,8 @@ pub struct Host {
     /// The apps in each ARC's own list, and who knows the user's ARCs.
     lists: Lists,
     trust: Option<Arc<dyn Trust>>,
+    /// Takes over a phone's device list ([`crate::net::Net::fetch_list`]).
+    fetch: Option<Box<dyn Fn(&str) + Send>>,
     /// What each ARC that was here got last; `None` = nothing yet.
     names: HashMap<[u8; 32], Option<Vec<AppName>>>,
     retry: Option<Instant>,
@@ -255,6 +259,7 @@ impl Host {
             signed_in: false,
             lists: Lists::default(),
             trust: None,
+            fetch: None,
             names: HashMap::new(),
             retry: None,
             showing: HashMap::new(),
@@ -270,6 +275,11 @@ impl Host {
     pub fn with_lists(mut self, lists: Lists, trust: Arc<dyn Trust>) -> Host {
         (self.lists, self.trust) = (lists, Some(trust));
         self.forget_removed();
+        self
+    }
+
+    pub fn with_fetch(mut self, fetch: Box<dyn Fn(&str) + Send>) -> Host {
+        self.fetch = Some(fetch);
         self
     }
 
@@ -379,6 +389,11 @@ impl Host {
         match ask {
             Ask::Choose { phone, arc, ids } => {
                 self.interested(&phone);
+                if let (ArcStanding::Unknown, Some(fetch)) = (self.standing(&arc), &self.fetch) {
+                    // An ARC paired after this phone connected: only the
+                    // phone knows of it yet.
+                    fetch(&phone);
+                }
                 if self.standing(&arc) == ArcStanding::Mine {
                     if self.io.me() != self.listed_for {
                         self.list();
@@ -1253,6 +1268,7 @@ mod tests {
             up: Arc<Mutex<bool>>,
             apps: Arc<Mutex<Vec<AppRef>>>,
             gone: Arc<Mutex<Vec<[u8; 32]>>>,
+            paired: Arc<Mutex<Vec<[u8; 32]>>>,
         }
         impl Io for World {
             fn apps(&self) -> Result<Vec<AppRef>, IoError> {
@@ -1284,6 +1300,7 @@ mod tests {
                 match arc[0] {
                     _ if self.gone.lock().unwrap().contains(arc) => ArcStanding::Removed,
                     1 | 2 => ArcStanding::Mine,
+                    _ if self.paired.lock().unwrap().contains(arc) => ArcStanding::Mine,
                     _ => ArcStanding::Unknown,
                 }
             }
@@ -1300,6 +1317,7 @@ mod tests {
             up: Arc::new(Mutex::new(true)),
             apps: Arc::new(Mutex::new(vec![hours.clone()])),
             gone: Arc::default(),
+            paired: Arc::default(),
         };
         let told = Arc::new(Mutex::new(Vec::<Told>::new()));
         let host = || {
@@ -1333,6 +1351,24 @@ mod tests {
         let choose = |arc, ids: &[&str]| Ask::Choose { phone: "p".into(), arc, ids: ids.iter().map(|i| i.to_string()).collect() };
         h.on(choose(foreign, &[&id]));
         assert_eq!(on(&take()), Some(vec![]), "not one of the user's ARCs");
+
+        // An ARC that only the phone knows of yet: its list is asked for once,
+        // and only for an ARC this computer doesn't know.
+        let (new, asked) = ([3u8; 32], Arc::new(Mutex::new(Vec::new())));
+        let (paired, sink) = (world.paired.clone(), asked.clone());
+        h = h.with_fetch(Box::new(move |phone| {
+            sink.lock().unwrap().push(phone.to_string());
+            paired.lock().unwrap().push(new);
+        }));
+        h.on(choose(new, &[&id]));
+        assert_eq!(on(&take()), Some(vec![new]), "the first choice counts");
+        h.on(choose(new, &[]));
+        assert_eq!(on(&take()), Some(vec![]));
+        world.gone.lock().unwrap().push([4; 32]);
+        h.on(choose([4; 32], &[&id]));
+        assert_eq!(on(&take()), Some(vec![]), "a removed ARC stays removed");
+        assert_eq!(*asked.lock().unwrap(), ["p"]);
+
         h.on(choose(one, &["not listed now", &id]));
         let got = take();
         assert_eq!((names(&got), on(&got)), (vec![(1, vec![id.clone()])], Some(vec![one])));

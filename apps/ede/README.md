@@ -89,8 +89,9 @@ too; a Local desktop keeps the app's), `ede_workspace {index}`,
 `ede_first_run {action: open | next | back | toggle | finish, item?, checked?}` (#EDE-303: the
 first-run wizard, `first-run.express`, a dialog at a new install's first login and from Settings ›
 General: Welcome, Import, Appearance, Connect Exponential, Done; Import reads Cinnamon, GNOME and
-KDE settings (dconf, their files) and never writes them, taking pins, keyboard layouts and the
-display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
+KDE settings (dconf, their files) and never writes them, taking pins, keyboard layouts, the
+clock, the accent, mouse and touchpad, own shortcuts (#AOS-15) and the display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
+`ede_shortcut {action, id?, name?, value?}` (Keyboard › Shortcuts, #AOS-15),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
 the session area's applet menu and panel; Stop and the answers done by the holder over the
@@ -360,8 +361,8 @@ Power page's and the start menu's power, the other services' actions) runs
 off the UI thread on calls that allow interactive authorization, so the
 person's polkit agent asks instead of the daemon refusing; a refusal (a
 cancelled prompt, the wrong password) is the failed action's toast
-(#EDE-182). A setting the machine cannot apply yet (the pointer options,
-the workspace count and wrap-around, the 24-hour clock) is a read-only
+(#EDE-182). A setting the machine cannot apply yet (the
+workspace count and wrap-around) is a read-only
 value row, never a dead control; #EDE-275: the Exponential category's Account, This Device, Agents,
 Computer Use and Voice are the holder's own settings pages: a tile opens
 the holder's window over the session bus (`open {link: ~/settings/…}` or
@@ -382,6 +383,16 @@ Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
 Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
 and Groups without Mint's tool is the Users list with Manage users. The
 goldens never start a Mint tool (none counts as installed under the demo).
+#AOS-15: Mouse and Touchpad write `[mouse]` and `[touchpad]`, and the page
+draws only what the compositor says the touchpad can do (`pointer_devices`);
+Date & Time writes `[clock] hours` (the panel's and the lock's clock too);
+Themes keeps the accent in `shell.json` and in `portal.toml` for the apps;
+Keyboard › Shortcuts writes `[shortcuts]` (only what differs from
+`ede_protocol::keymap`, the one table of commands and keys) and
+`[[custom_shortcuts]]`, its keys recorded by the compositor
+(`record_shortcut`, event `shortcut.recording`), and a taken key is asked
+about before it changes hands. A value the compositor refuses goes back: the
+file is what it was, and the failed action's toast says so.
 `EDE_SHELL_SETTINGS_PAGE=<module>` under `EDE_SHELL_DEMO` opens a
 golden on that module (the goldens `ede-settings`, `ede-settings-module`,
 `ede-settings-share`).
@@ -2112,6 +2123,29 @@ repeat_rate = 30
 snap_threshold = 12   # px; 0 = off
 edge_tiling = true
 panel_margin = 10     # the IDE look (#EDE-48): the work area (maximize, tiling, Super+Up/Left/Right, new windows) is the output minus the panel's zone, inset by this many px on every side; 0 = flush
+
+[mouse]               # every pointer that is no touchpad (#AOS-15); an unset key = the device's own
+speed = -0.25         # -1 to 1
+natural_scroll = false
+
+[touchpad]            # speed and natural_scroll likewise
+scroll = "two-finger" # or "edge"
+tap = true            # a tap clicks
+
+[clock]
+hours = 24            # or 12: the panel and the lock
+
+[effects]             # (#AOS-32)
+animations = true
+window_shadows = true
+
+[shortcuts]           # a command's keys instead of its own (ids: ede_protocol::keymap); [] = none
+"window.close" = ["LOGO+q"]
+
+[[custom_shortcuts]]  # what `sh -c` runs
+name = "Files"
+command = "nemo"
+keys = ["LOGO+e"]
 
 [lock]
 command = ["swaylock", "-f", "-c", "000000"]   # any ext-session-lock client; empty (the default) = the sealed lock, `arcos-sealed lock`
