@@ -10,6 +10,7 @@ import type { Annotation } from "@exp/domain-contract/annotation"
 import {
   SESSION_CARD_COPY,
   SUGGESTIONS_COPY,
+  showsFiles,
   type SessionState,
   type SessionTabMarkState,
   type SessionXref as SessionXrefModel,
@@ -75,7 +76,9 @@ import {
 } from "./decision-card"
 import { ElicitationCard } from "./elicitation-card"
 import { Button } from "./button"
+import { AttachmentImage } from "./attachment-source"
 import { cn } from "./cn"
+import { FilesRefusedLine, MessageFiles } from "./message-files"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { FAB_FOOT_CLASS } from "./fab-chrome"
 import { ListRow } from "./glass-rows"
@@ -553,7 +556,7 @@ export function ChatConversation(props: ChatConversationProps) {
     switch (row.type) {
       case `message`: {
         const layout = layouts.get(row.id)
-        if (row.action && !row.body) {
+        if (row.action && !row.body && !showsFiles(row)) {
           // #EXP-2067: a press without a body: `{author} pressed {name}`.
           const mine = Boolean(viewerId && row.authorId === viewerId)
           const name = mine || !row.authorId ? null : (latest.current.member?.(row.authorId)?.name ?? null)
@@ -572,6 +575,7 @@ export function ChatConversation(props: ChatConversationProps) {
           )
         }
         const time = messageTime?.(row) ?? null
+        const attachments = showsFiles(row) ? <MessageFiles files={row.files} refused={row.filesRefused} /> : undefined
         if (layout?.side === `own`) {
           // #FEED-237 (message-delivery.json): the viewer's own row wears
           // its delivery mark; the menu's Cancel sending revokes it.
@@ -585,6 +589,7 @@ export function ChatConversation(props: ChatConversationProps) {
               key={row.id}
               side="out"
               text={row.body}
+              attachments={attachments}
               renderText={renderText}
               tail={layout?.tail ?? false}
               time={time}
@@ -615,13 +620,14 @@ export function ChatConversation(props: ChatConversationProps) {
             renderText={renderText}
             author={part.first && layout?.name ? transcriptSenderName(layout.sender) : null}
             relay={part.first ? relay : null}
+            attachments={part.last ? attachments : undefined}
             tail={part.first ? (layout?.tail ?? false) : false}
             time={part.last ? time : null}
             className={enter}
           />
         )
         // #EXP-2067: only an AGENT's text is read for Express blocks.
-        if (row.author !== `agent` || row.action) return inBubble(row.body, { first: true, last: true })
+        if (row.author !== `agent` || row.action || !row.body) return inBubble(row.body, { first: true, last: true })
         return (
           <ExpressMessage
             key={row.id}
@@ -649,6 +655,7 @@ export function ChatConversation(props: ChatConversationProps) {
             renderText={renderText}
             author={null}
             relay={part.first && layout?.name && layout.sender ? { name: layout.sender.name, onPress: open ? () => openXref(row.sessionId) : undefined } : null}
+            attachments={part.last && showsFiles(row) ? <MessageFiles files={row.files} refused={row.filesRefused} /> : undefined}
             tail={part.first ? (layout?.tail ?? false) : false}
             time={part.last ? (messageTime?.(row) ?? null) : null}
             className={enter}
@@ -674,8 +681,8 @@ export function ChatConversation(props: ChatConversationProps) {
         return <TranscriptDivider key={row.id} kind={row.kind} at={row.at} className={enter} />
       case `locked`:
         return <TranscriptDivider key={row.id} kind={`locked-${row.reason}`} at={null} className={enter} />
-      case `surface`:
-        return (
+      case `surface`: {
+        const card = (
           <SurfaceCard
             key={row.id}
             surface={row.surface}
@@ -686,6 +693,14 @@ export function ChatConversation(props: ChatConversationProps) {
             className={bubbles ? `max-w-[94%]` : undefined}
           />
         )
+        if (!row.filesRefused) return card
+        return (
+          <div key={row.id} className="flex min-w-0 flex-col gap-1.5">
+            {card}
+            <FilesRefusedLine />
+          </div>
+        )
+      }
       case `session`: {
         const action = actionOf(row)
         const card = action.kindWord ? { ...row.card, kindWord: action.kindWord, tone: action.tone ?? row.card.tone } : row.card
@@ -803,7 +818,7 @@ export function ChatConversation(props: ChatConversationProps) {
       case `picture`:
         return (
           <figure key={row.id} data-slot="chat-picture" className="flex flex-col gap-1">
-            <img
+            <AttachmentImage
               src={attachmentSrc(row.attachmentId)}
               alt={row.caption ?? ``}
               {...imageMenuProps(attachmentSrc(row.attachmentId))}
@@ -1278,6 +1293,7 @@ function ChatQuestionCard({
       data-answered={row.answered || undefined}
     >
       <div className="text-sm text-foreground/90">{renderText(stripPendingUploads(row.question))}</div>
+      {row.filesRefused && <FilesRefusedLine className="mt-1" />}
       {row.surface && (
         <PlanCardSurface
           surface={row.surface}

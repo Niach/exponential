@@ -5,6 +5,7 @@
 // The install id is the `installs.mine` row whose `x25519Public` is this
 // profile's derived key: the node's tab registers it, the others find it.
 
+import { nameSealedAccount } from "./sealed-files-app"
 import { useEffect, useSyncExternalStore } from "react"
 import { b64urlEncode, pushPublicKey, type TreeKeys } from "@exp/domain-contract/sealed-content"
 import { trpc } from "@/lib/trpc-client"
@@ -92,6 +93,7 @@ async function resolveInstall(userId: string): Promise<{ installId: string; secr
 export function useKeyHolder(userId: string | undefined) {
   useEffect(() => {
     if (!userId || typeof indexedDB === `undefined`) return
+    nameSealedAccount(userId)
     let stopped = false
     let retry: ReturnType<typeof setTimeout> | undefined
     let own: KeyHolder | undefined
