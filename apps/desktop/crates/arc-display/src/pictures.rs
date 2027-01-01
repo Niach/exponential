@@ -16,6 +16,9 @@ use crate::prepare::{prepare_within, Limits, NoPicture, Prepared};
 
 /// How long a screen waits for a picture, then its description takes its place.
 pub const READY_WITHIN: Duration = Duration::from_secs(10);
+/// How long the finished ones are kept for an ARC whose session is over. It
+/// forgets them itself, and fetches them again in the next one.
+pub const KEPT_FOR: Duration = Duration::from_secs(5 * 60);
 /// The most pictures kept or on their way: a few screens' worth of sizes.
 const MAX_KEPT: usize = 16;
 
@@ -128,6 +131,9 @@ pub(crate) struct Pictures {
     paints: HashSet<[u8; 32]>,
     /// What didn't work on an ARC: not again in its session.
     bad: HashMap<[u8; 32], HashSet<u32>>,
+    /// Nobody has a session: whose the pictures were last, and how long they
+    /// are kept for it.
+    kept: Option<([u8; 32], Instant)>,
 }
 
 impl Pictures {
@@ -140,6 +146,7 @@ impl Pictures {
             rx,
             paints: HashSet::new(),
             bad: HashMap::new(),
+            kept: None,
         }
     }
 
@@ -148,25 +155,42 @@ impl Pictures {
     }
 
     /// `arc`'s session: whether it paints pictures. Without a loader nobody
-    /// gets one.
-    pub fn session(&mut self, arc: [u8; 32], paints: bool) {
+    /// gets one. `true` = what was kept is gone: it was another ARC's, or too
+    /// old.
+    pub fn session(&mut self, arc: [u8; 32], paints: bool, now: Instant) -> bool {
         self.bad.remove(&arc);
+        let gone = self.kept.take().is_some_and(|(of, until)| !paints || of != arc || now >= until);
+        if gone {
+            self.forget();
+        }
         if paints && self.loader.is_some() {
             self.paints.insert(arc);
         } else {
             self.paints.remove(&arc);
         }
+        gone
     }
 
-    /// `arc`'s session is over. `true` = nobody has a picture any more, and
-    /// they are gone.
-    pub fn over(&mut self, arc: &[u8; 32]) -> bool {
+    /// `arc`'s session is over. `true` = nobody has a picture any more: only
+    /// the finished ones are left, for [`KEPT_FOR`].
+    pub fn over(&mut self, arc: &[u8; 32], now: Instant) -> bool {
         self.bad.remove(arc);
         if !self.paints.remove(arc) || !self.paints.is_empty() {
             return false;
         }
-        self.forget();
+        self.slots.retain(|_, s| matches!(s, Slot::Ready(_)));
+        self.kept = Some((*arc, now + KEPT_FOR));
         true
+    }
+
+    /// The ARC they are kept for while nobody has a session.
+    pub fn kept_for(&self) -> Option<[u8; 32]> {
+        self.kept.map(|(arc, _)| arc)
+    }
+
+    /// They were kept long enough.
+    pub fn kept_too_long(&self, now: Instant) -> bool {
+        self.kept.is_some_and(|(_, until)| now >= until)
     }
 
     pub fn paints(&self, arc: &[u8; 32]) -> bool {
@@ -176,6 +200,7 @@ impl Pictures {
     /// Drops every picture; what is still on its way comes to nothing.
     pub fn forget(&mut self) {
         self.slots.clear();
+        self.kept = None;
     }
 
     /// Something is on its way or came: [`Self::poll`] has work.
@@ -439,14 +464,7 @@ mod tests {
         let pic = seen(&tick(&mut d)).0.unwrap();
         d.clear();
         assert!(d.picture(&ARC, pic).is_none());
-        // Gone with the session of the last ARC that had it.
         d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
-        asked.one().done(Ok(png(20)));
-        assert_eq!(seen(&tick(&mut d)).0, Some(pic));
-        d.away(&ARC);
-        assert!(d.pictures.slots.is_empty());
-        d.established_with(ARC, true);
-        assert_eq!(seen(&d.keyframe(ARC)), (None, vec![]), "loaded anew");
         asked.one().done(Ok(png(20)));
         assert_eq!(seen(&tick(&mut d)).0, Some(pic));
         // Another agent: the screen stays, the picture comes anew.
@@ -455,6 +473,91 @@ mod tests {
         assert_eq!(seen(&tick(&mut d)), (None, vec![]));
         asked.one().done(Ok(png(20)));
         assert_eq!(seen(&tick(&mut d)).0, Some(pic));
+    }
+
+    /// A screen with a finished picture whose only ARC has just left.
+    fn left() -> (Display, Asked, u32) {
+        let (mut d, asked) = display();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
+        asked.one().done(Ok(png(20)));
+        let pic = seen(&tick(&mut d)).0.unwrap();
+        d.away(&ARC);
+        (d, asked, pic)
+    }
+
+    #[test]
+    fn a_finished_picture_waits_for_its_arc() {
+        let (mut d, asked, pic) = left();
+        assert!(d.picture(&ARC, pic).is_none(), "nobody is there");
+        assert_eq!(d.kept_pictures_for(), Some(ARC));
+        assert!(tick(&mut d).is_empty());
+        d.established_with(ARC, true);
+        assert_eq!(seen(&d.keyframe(ARC)).0, Some(pic));
+        assert!(d.picture(&ARC, pic).is_some() && asked.take().is_empty(), "not loaded again");
+        assert_eq!(d.kept_pictures_for(), None);
+        // A new handshake without leaving first.
+        d.established_with(ARC, true);
+        assert_eq!(seen(&d.keyframe(ARC)).0, Some(pic));
+        assert!(asked.take().is_empty());
+    }
+
+    #[test]
+    fn a_kept_picture_goes_after_five_minutes_or_with_what_it_was_for() {
+        fn age(d: &mut Display, by: Duration) {
+            d.pictures.kept.as_mut().unwrap().1 -= by;
+        }
+        let gone: [(&str, fn(&mut Display)); 8] = [
+            ("another ARC", |d| drop(d.established_with(OTHER, true))),
+            ("it paints none any more", |d| drop(d.established_with(ARC, false))),
+            ("switched off, another agent", |d| d.forget_pictures()),
+            ("a new screen", |d| drop(d.show_from(surface("https://example.com/dog.png"), Origin::Elsewhere, &[]))),
+            ("no screen", |d| d.clear()),
+            ("an app's data", |d| drop(d.update(&surface("https://example.com/dog.png")))),
+            ("the ARC is removed, another account", |d| d.forget_kept_pictures()),
+            ("five minutes", |d| {
+                age(d, KEPT_FOR - Duration::from_secs(5));
+                d.tick();
+                assert!(!d.pictures.slots.is_empty(), "not yet");
+                age(d, Duration::from_secs(5));
+                d.tick();
+            }),
+        ];
+        for (why, what) in gone {
+            let (mut d, _, pic) = left();
+            assert_eq!(d.pictures.slots.len(), 1);
+            what(&mut d);
+            let ready = d.pictures.slots.values().any(|s| matches!(s, Slot::Ready(_)));
+            assert!(!ready && d.kept_pictures_for().is_none(), "{why}");
+            d.established_with(ARC, true);
+            assert_ne!(seen(&d.keyframe(ARC)).0, Some(pic), "{why}");
+        }
+        // Nobody ticked in between.
+        let (mut d, asked, _) = left();
+        age(&mut d, KEPT_FOR);
+        d.established_with(ARC, true);
+        assert_eq!(seen(&d.keyframe(ARC)), (None, vec![]), "loaded anew");
+        asked.one();
+    }
+
+    #[test]
+    fn only_finished_ones_are_kept() {
+        let (mut d, asked) = display();
+        d.show_from(surface(CAT), Origin::Elsewhere, &[ARC]).unwrap();
+        let load = asked.one();
+        d.away(&ARC);
+        assert!(load.expired() && d.pictures.slots.is_empty());
+        d.established_with(ARC, true);
+        d.keyframe(ARC);
+        asked.one().done(Err(NoPicture));
+        tick(&mut d);
+        d.away(&ARC);
+        d.established_with(ARC, true);
+        assert_eq!(seen(&d.keyframe(ARC)), (None, vec![]), "tried again");
+        asked.one();
+        // Another one that is still there has them anyway.
+        d.established_with(OTHER, true);
+        d.away(&ARC);
+        assert_eq!(d.kept_pictures_for(), None);
     }
 
     #[test]

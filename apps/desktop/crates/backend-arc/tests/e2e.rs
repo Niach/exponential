@@ -36,7 +36,7 @@ use backend_arc::hub::{
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
-use backend_arc::session::{Me, Trust};
+use backend_arc::session::{ArcStanding, Me, Trust};
 use backend_arc::speech::{Speech, SpeechEvent};
 use backend_arc::trouble::Trouble;
 use device_registry::{Approver, Caps, CertRequest, DeviceCert, DeviceKind, Registry, Seed, UserId};
@@ -307,6 +307,10 @@ impl Trust for TestTrust {
 
     fn is_phone(&self, endpoint: &str) -> bool {
         !self.phones_removed.lock().unwrap().iter().any(|p| p == endpoint)
+    }
+
+    fn arc(&self, arc: &[u8; 32]) -> ArcStanding {
+        backend_arc::net::arc_standing(&self.registry.lock().unwrap(), arc)
     }
 }
 
@@ -991,6 +995,43 @@ fn a_phone_switches_a_chats_pictures_on_and_off() {
     r.hub.handle(Input::PeerGone { from: "second".into() }, r.now);
     assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "nothing is kept");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The ARC forgets its pictures with every session; they aren't loaded again
+/// after a short break, unless they went meanwhile.
+#[test]
+fn a_short_break_loads_no_picture_again() {
+    let meanwhile: [(&str, bool, fn(&mut Rig, &Value)); 3] = [
+        ("nothing", true, |r, _| assert!(r.run(Input::DevicesChanged).events.is_empty())),
+        ("somebody else signed in", false, |r, _| drop(r.run(Input::Account(vec!["you".into()])))),
+        ("the ARC was removed, then added again", false, |r, chain| {
+            let before = r.trust.registry.lock().unwrap().clone();
+            revoke_arc(r, chain);
+            r.run(Input::DevicesChanged);
+            *r.trust.registry.lock().unwrap() = before;
+        }),
+    ];
+    for (what, stays, happens) in meanwhile {
+        let (chain, mut r) = picture_rig(json!({}));
+        show(&mut r, cat("https://example.com/cat.png"));
+        let id = picture_of(&r.tick(TICK)).0.expect("the picture");
+        gone(&mut r);
+        // Its session isn't used again.
+        r.run(Input::Unchecked { from: PHONE.into() });
+        happens(&mut r, &chain);
+        let (init, msg1) = Initiator::start_with_ephemeral(
+            &key32(&chain["arc"]["ed25519_seed"]),
+            Some(unhex(&chain["arc"]["cert"])),
+            &key32(&chain["arc"]["ephemeral_sk"]),
+        )
+        .unwrap();
+        let back = handshake_msg3(&mut r, &chain, init.pictures(), &msg1, None);
+        assert_eq!(picture_of(&back), (stays.then_some(id), vec![]), "{what}");
+        if !stays {
+            assert_eq!(picture_of(&r.tick(TICK)).0, Some(id), "{what}: loaded anew");
+        }
+        assert!(matches!(&r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events[..], [Event::PicPart { .. }]));
+    }
 }
 
 #[test]
