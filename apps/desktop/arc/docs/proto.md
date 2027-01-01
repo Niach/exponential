@@ -209,6 +209,13 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   Limit, as for a handshake: a removal another device made while the computer
   was offline counts once a device that knows of it tells the computer; the
   returning phone may not know it yet.
+- Amendments 38 (#ARC-67), `devices.changed {}`, phone → endpoint, `AV1` COMMAND:
+  the phone's device list has a new certificate or removal. It goes to each of
+  the user's computers the phone is connected to, once the change is in its own
+  list. The endpoint fetches the list again, one fetch at a time and once more if
+  another change is announced meanwhile; nothing waits for it. It also fetches
+  the list with a phone's first message after its own start, as after a return.
+  An older endpoint ignores the message.
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence

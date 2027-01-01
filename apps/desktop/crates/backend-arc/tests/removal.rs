@@ -111,6 +111,7 @@ async fn the_device_list_comes_before_the_first_message() {
         tokio::task::block_in_place(|| hub.recv_timeout(Duration::from_secs(20)).expect("an input"))
     };
     phone.send_chat(runner.endpoint_id(), b"1".to_vec()).await.unwrap();
+    assert!(matches!(next(), Input::Unchecked { .. }), "it holds no list yet");
     assert!(matches!(next(), Input::Relay { bytes, .. } if bytes == b"1"));
     phone.shutdown().await.unwrap();
     assert!(matches!(next(), Input::PeerGone { .. }));
@@ -169,6 +170,7 @@ async fn an_empty_device_list_is_no_check() {
     };
     meet(&phone);
     phone.send_chat(runner.endpoint_id(), b"1".to_vec()).await.unwrap();
+    assert!(matches!(next(), Input::Unchecked { .. }), "it holds no list yet");
     assert!(matches!(next(), Input::Relay { bytes, .. } if bytes == b"1"));
     phone.shutdown().await.unwrap();
     assert!(matches!(next(), Input::PeerGone { .. }));
@@ -184,31 +186,113 @@ async fn an_empty_device_list_is_no_check() {
     assert_eq!(synced.received, 0);
 }
 
-/// First setup: the ARC is paired while the phone is connected, and nothing
-/// tells this computer. Asked for its list, the phone hands over the ARC.
+/// A phone joined to nobody, as the phone app does, and a computer that
+/// doesn't know a way to it; both hold `list`, and the computer heard "1".
+struct Pair {
+    approver: Approver,
+    phone: Arc<Node>,
+    on_phone: RegistryNode,
+    net: Arc<Net>,
+    hub: flume::Receiver<Input>,
+}
+
+const ARC_SEED: [u8; 32] = [34; 32];
+
+impl Pair {
+    /// `later`: what only the phone's list has when they meet.
+    async fn new(n: u8, later: impl Fn(&Approver, &mut Registry)) -> Pair {
+        let approver = Approver::new(Seed::from_bytes([n; 32]).user_key());
+        let (phone, runner) = (node([n + 1; 32]).await, node([n + 2; 32]).await);
+        let mut list = Registry::new(approver.user());
+        for (n, kind, caps) in [(&phone, DeviceKind::Phone, Caps::NONE), (&runner, DeviceKind::Runner, Caps::RUNNER)] {
+            let req = CertRequest { device: *n.endpoint_id().as_bytes(), kind, caps, name: "x".into() };
+            list.add_cert(approver.certify(&req, now_secs(), None).unwrap()).unwrap();
+        }
+        let (tx, hub) = flume::unbounded();
+        let net = Net::start(runner.clone(), list.clone(), tx).await.unwrap();
+        later(&approver, &mut list);
+        let on_phone = RegistryNode::join(phone.clone(), list, vec![]).await.unwrap();
+        phone.add_ticket(&runner.ticket());
+        let pair = Pair { approver, phone, on_phone, net, hub };
+        pair.say(b"1").await;
+        pair.hears(b"1");
+        pair
+    }
+
+    async fn say(&self, bytes: &[u8]) {
+        self.phone.send_chat(self.net.node().endpoint_id(), bytes.to_vec()).await.unwrap();
+    }
+
+    /// Everything up to the message `bytes`.
+    fn hears(&self, bytes: &[u8]) {
+        tokio::task::block_in_place(|| loop {
+            match self.hub.recv_timeout(Duration::from_secs(20)).expect("an input") {
+                Input::Relay { bytes: b, .. } if b == bytes => return,
+                _ => {}
+            }
+        })
+    }
+
+    async fn is(&self, standing: ArcStanding) {
+        let trust = RegistryTrust(self.net.registry().clone());
+        for _ in 0..200 {
+            if trust.arc(&arc_proto::identity::ed25519_pk(&ARC_SEED)) == standing {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never {standing:?}");
+    }
+}
+
+fn arc_cert(approver: &Approver) -> DeviceCert {
+    let device = arc_proto::identity::ed25519_pk(&ARC_SEED);
+    let req = CertRequest { device, kind: DeviceKind::Remote, caps: Caps::REMOTE, name: "ARC".into() };
+    approver.certify(&req, now_secs(), None).unwrap()
+}
+
+/// First setup: the ARC is paired while the phone is connected. Asked for its
+/// list, the phone hands over the ARC.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_phone_is_asked_for_an_arc_paired_meanwhile() {
-    let approver = Approver::new(Seed::from_bytes([0x5d; 32]).user_key());
-    let certify = |device: [u8; 32], kind, caps| -> DeviceCert {
-        let req = CertRequest { device, kind, caps, name: "x".into() };
-        approver.certify(&req, now_secs(), None).unwrap()
-    };
-    let (phone, runner) = (node([31; 32]).await, node([33; 32]).await);
-    let key = |n: &Node| *n.endpoint_id().as_bytes();
-    let arc_pk = arc_proto::identity::ed25519_pk(&[34; 32]);
-    let mut list = Registry::new(approver.user());
-    list.add_cert(certify(key(&phone), DeviceKind::Phone, Caps::NONE)).unwrap();
-    list.add_cert(certify(key(&runner), DeviceKind::Runner, Caps::RUNNER)).unwrap();
-    let (tx, hub) = flume::unbounded();
-    let net = Net::start(runner.clone(), list.clone(), tx).await.unwrap();
-    // Joined to nobody, as the phone app does; only the phone knows a way.
-    let on_phone = RegistryNode::join(phone.clone(), list, vec![]).await.unwrap();
-    phone.add_ticket(&runner.ticket());
-    phone.send_chat(runner.endpoint_id(), b"1".to_vec()).await.unwrap();
-    let first = tokio::task::block_in_place(|| hub.recv_timeout(Duration::from_secs(20)));
-    assert!(matches!(first, Ok(Input::Relay { .. })));
+    let p = Pair::new(41, |_, _| {}).await;
+    p.on_phone.publish_cert(arc_cert(&p.approver)).await.unwrap();
+    assert!(p.net.fetch_list(p.phone.endpoint_id()).await);
+    p.is(ArcStanding::Mine).await;
+}
 
-    on_phone.publish_cert(certify(arc_pk, DeviceKind::Remote, Caps::REMOTE)).await.unwrap();
-    assert!(net.fetch_list(phone.endpoint_id()).await);
-    assert_eq!(RegistryTrust(net.registry().clone()).arc(&arc_pk), ArcStanding::Mine);
+/// This program started after the list changed: that counts before the
+/// phone's first message.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_first_message_since_the_start_brings_the_list() {
+    let p = Pair::new(51, |approver, list| drop(list.add_cert(arc_cert(approver)).unwrap())).await;
+    let trust = RegistryTrust(p.net.registry().clone());
+    assert_eq!(trust.arc(&arc_proto::identity::ed25519_pk(&ARC_SEED)), ArcStanding::Mine);
+}
+
+/// Amendments 38: a change arrives while the phone stays connected, the last
+/// of many too, and the phone's other messages don't wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changed_list_arrives_at_once() {
+    use arc_proto::sealed::{Command, Sealed};
+    let changed = arc_proto::voice_wire::encode(&Sealed::Command(Command::DevicesChanged)).unwrap();
+    let p = Pair::new(61, |_, _| {}).await;
+    p.on_phone.publish_cert(arc_cert(&p.approver)).await.unwrap();
+    p.say(&changed).await;
+    p.is(ArcStanding::Mine).await;
+    for _ in 0..20 {
+        p.say(&changed).await;
+    }
+    let arc = arc_proto::identity::ed25519_pk(&ARC_SEED);
+    p.on_phone.publish_revocation(p.approver.revoke(&arc, now_secs())).await.unwrap();
+    p.say(&changed).await;
+    p.say(b"2").await;
+    p.hears(b"2");
+    p.is(ArcStanding::Removed).await;
+
+    // The phone can't hand it over now: its messages go on.
+    p.phone.leave_space(&p.net.registry().space());
+    p.say(&changed).await;
+    p.say(b"3").await;
+    p.hears(b"3");
 }

@@ -1772,6 +1772,7 @@ fn voice_wire() -> Value {
                 json!({"t": "apps.choose", "arc": hex::encode(ARC_KEY), "ids": []}),
                 Sealed::Command(Command::AppsChoose { arc: ARC_KEY, ids: vec![] }),
             ),
+            v("devices.changed", json!({"t": "devices.changed"}), Sealed::Command(Command::DevicesChanged)),
         ],
         "endpoint_to_phone": [
             v(
