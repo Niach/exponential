@@ -557,7 +557,7 @@ struct Shell {
     /// #EXP-2782: what the Engine runs now (`local:<id>`, `login:<account>`;
     /// none: nothing booted), so a store change re-boots only when it moves.
     engine_on: Option<String>,
-    /// #VAPP-273: the apps on the Engine (their windows and widgets).
+    /// #VAPP-273: the login's team apps on the Engine (their windows and widgets).
     engine: Option<engine::SharedEngine>,
     /// #EDE-141: the desktop agent's seats on the running apps: replaced at
     /// every Engine boot, empty after a shutdown.
@@ -2290,8 +2290,9 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     }
 }
 
-/// #EXP-2782: what the Engine runs: the open Local desktop's packages, else
-/// the login's: the published apps of EVERY team (no team is current).
+/// #EXP-2782: what runs beside the computer's own apps ([`system_follow`]):
+/// nothing on an open Local desktop, else the login's published apps of
+/// EVERY team (no team is current).
 fn engine_target(shell: &SharedShell) -> Option<String> {
     let s = shell.borrow();
     if let Some(open) = &s.model.local.open {
@@ -2305,17 +2306,18 @@ fn engine_target(shell: &SharedShell) -> Option<String> {
 fn engine_follow(shell: &SharedShell, cx: &mut App) {
     let target = engine_target(shell);
     let running = shell.borrow().engine.is_some();
-    if target != shell.borrow().engine_on || (target.is_some() && !running) {
+    let login = target.as_deref().is_some_and(|t| t.starts_with("login:"));
+    if target != shell.borrow().engine_on || (login && !running) {
         engine_boot(shell, cx);
-    } else if target.is_some_and(|t| t.starts_with("login:")) {
+    } else if login {
         engine_login_follow(shell, cx);
     }
 }
 
-/// #VAPP-273: the apps on the Engine ([`engine_target`]): a Local desktop
-/// runs the installed packages over the local records; the login runs its
+/// #VAPP-273: the apps on the Engine ([`engine_target`]): the login runs its
 /// teams' published apps over the synced records as the member
-/// (`engine::synced`). Any earlier set goes first.
+/// (`engine::synced`). Any earlier set goes first; the installed apps run on
+/// through every switch ([`system_follow`]).
 fn engine_boot(shell: &SharedShell, cx: &mut App) {
     engine_set(shell, cx);
     widgets::follow(shell, cx);
@@ -2341,24 +2343,20 @@ fn engine_set(shell: &SharedShell, cx: &mut App) {
     if target.is_none() {
         return;
     }
-    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served() && !a.lasts()).cloned().collect();
-    if apps.is_empty() {
+    computer_seats(shell);
+}
+
+/// A Local desktop's own agent has the seats of the computer's apps; signed
+/// in there is no agent for them (the seats there are the team apps').
+fn computer_seats(shell: &SharedShell) {
+    if !on_local(shell) {
         return;
     }
-    // #EDE-65 J5b: the Local desktop's own records, files and vaults.
-    let Some(desktop) = local_desktop(shell) else { return };
-    let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
-    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir())) {
-        Ok(stores) => stores,
-        Err(e) => {
-            tracing::warn!("apps: {e}");
-            return;
-        }
+    let (seats, eng) = {
+        let s = shell.borrow();
+        (s.engine_seats.clone(), s.system_engine.clone())
     };
-    let eng = engine_empty(shell, cx);
-    engine::add(&eng, apps, &stores, cx);
-    engine_seat(shell, &eng);
-    shell.borrow_mut().engine = Some(eng);
+    *seats.write().unwrap_or_else(|p| p.into_inner()) = eng.map(|e| engine::app_seats(&e.borrow())).unwrap_or_default();
 }
 
 /// An engine whose apps have the shell's part ([`engine::Desk`]).
@@ -2375,21 +2373,25 @@ fn demo_widgets() -> bool {
     demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
-/// #AOS-3: the installed apps that run whatever desktop is open
-/// ([`engine::EngineApp::lasts`]), on an engine of their own; one that is
-/// gone from its folder stops.
+/// #AOS-3, #AOS-5: the installed apps run signed in or not, whatever desktop
+/// is open ([`engine::EngineApp::lasts`]), on an engine of their own over the
+/// computer's one store; one that is gone from its folder stops. An app new
+/// to that store brings its records from where they were before.
 fn system_follow(shell: &SharedShell, cx: &mut App) {
     let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.lasts()).cloned().collect();
     let running = shell.borrow().system_engine.clone();
     if apps.is_empty() && running.is_none() {
         return;
     }
-    let stores = match engine::Stores::open(engine::data_dir().join("system")) {
+    let stores = match engine::Stores::open(engine::computer_dir()) {
         Ok(stores) => stores,
         Err(e) => return tracing::warn!("the apps of this computer: {e}"),
     };
     let eng = running.unwrap_or_else(|| engine_empty(shell, cx));
     engine::retain(&eng, |running| apps.iter().any(|a| a.key() == running.key()), cx);
+    let new: Vec<_> = apps.iter().filter(|a| !eng.borrow().has(a.key())).cloned().collect();
+    let earlier = engine::earlier_stores(&shell.borrow().workspaces.desktops, &engine::data_dir());
+    engine::take_over(&new, &stores, &earlier);
     engine::add(&eng, apps, &stores, cx);
     let max = engine::window_max(output_size(&shell.borrow()));
     eng.borrow_mut().window_max = max;
@@ -2412,10 +2414,7 @@ fn apps_changed(shell: &SharedShell, cx: &mut App) {
         engine_login_follow(shell, cx);
         return;
     }
-    let desktops_own = |apps: &[engine::EngineApp]| apps.iter().filter(|a| !a.lasts()).map(|a| a.file.clone()).collect::<Vec<_>>();
-    if desktops_own(&before) != desktops_own(&now) {
-        engine_set(shell, cx);
-    }
+    computer_seats(shell);
     team_apps_set(shell, &TeamApps::default(), cx);
     widgets::follow(shell, cx);
 }
@@ -2459,14 +2458,16 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
 
 /// #EXP-2782: the start menu lists the login's published team apps (one
 /// entry per team; none on a Local desktop) beside the installed ones; an
-/// installed package a team publishes is reached through the team's entry.
+/// installed package a team publishes is reached through the team's entry,
+/// unless the computer has records of its own in it (then both are listed).
 fn team_apps_set(shell: &SharedShell, team: &TeamApps, cx: &mut App) {
     {
         let mut s = shell.borrow_mut();
         s.holder_apps = team.in_holder.iter().map(|t| t.app.clone()).collect();
         let team = [team.running.as_slice(), &team.in_holder].concat();
-        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
-        all.extend(engine::team_entries(&team));
+        let here = engine::kept_here(&s.engine_apps);
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| here.contains(&a.id) || !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
+        all.extend(engine::team_entries(&team, &here));
         all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
             return;
@@ -2521,6 +2522,7 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> TeamApps {
         }
     };
     let eng = eng.unwrap_or_else(|| engine_empty(shell, cx));
+    eng.borrow_mut().here = engine::kept_here(&shell.borrow().engine_apps);
     login.synced.set_apps(&apps);
     login.synced.feed(&store);
     let people = engine::synced::LoginRows { members: rows("team_members"), teams: rows("teams"), names: Arc::new(engine::synced::user_names(&rows("users"))) };
@@ -3234,7 +3236,7 @@ fn launch_app(shell: &SharedShell, app: &str, cx: &mut App) {
     // An installed app the Engine does not run now.
     let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| (a.name.clone(), a.outdated()));
     if let Some((name, outdated)) = idle {
-        let why = if outdated { OUTDATED_APP } else if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
+        let why = if outdated { OUTDATED_APP } else { "This version of arcOS can't run it." };
         failed_action(shell, "open", &name, why, cx);
         return;
     }
@@ -4867,8 +4869,9 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
 
 /// Is the holder's page `key` an app that [`launch_or_own`] doesn't open there?
 fn app_is_the_shells(shell: &SharedShell, key: &str) -> bool {
+    let running = widgets::engines(shell);
     let s = shell.borrow();
-    key.strip_prefix("app:").is_some_and(|app| s.engine.as_ref().is_some_and(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
+    key.strip_prefix("app:").is_some_and(|app| running.iter().any(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
 }
 
 /// #EDE-363: the page window `key` (`issue:<identifier>`, `board:<id>`) on

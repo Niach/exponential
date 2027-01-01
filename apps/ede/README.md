@@ -1470,9 +1470,12 @@ validator at boot (a refused one is logged and skipped) and run as an
 exported app would run on the desktop runner: the same `app`, `consent`,
 `permissions` and `toast` surfaces (`packages/eengine/fixtures/runner.json`),
 the identity `local` (this device, no account), the host kind `ede`.
-Records of every app live in one `SqliteRecordStore`
-(`~/.local/share/arcos/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
-overrides), their files next to it, each app's grants in the keyring (or
+Records of every installed app live in one `SqliteRecordStore` per computer
+(`~/.local/share/arcos/apps/system/records.sqlite`; `EDE_APPS_DATA_DIR`
+overrides the `apps` folder), signed in or not, whatever desktop is open. An
+app that never wrote there takes its set once from where it was before
+#AOS-5: the current Local desktop's `apps` folder, else the one used last;
+the originals stay. Their files lie next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
 - **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
@@ -1482,8 +1485,9 @@ its `vault.json` without one).
   lists it). A button that messages the
   agent is refused; `set` and `openUrl` work. The shell watches the folder:
   a package that comes, changes or goes is in the start menu, or out of it,
-  without a restart. An app with no records of its own runs whatever desktop
-  is open, on the login too; any other installed one on a Local desktop only.
+  without a restart. Like every installed app the shell serves, it runs
+  whatever desktop is open, on the login too. Only a Local desktop's own agent
+  gets the installed apps' tools; signed in nothing does.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced
