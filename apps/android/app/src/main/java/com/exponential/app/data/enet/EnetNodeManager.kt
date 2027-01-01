@@ -438,7 +438,7 @@ class EnetNodeManager @Inject constructor(
     private fun newNode(accountId: String, userId: String): InstallNode? {
         val identity = identities.vault.identity(accountId, create = false) ?: run {
             // A new device key: chat keys kept under an earlier one are locked before it is made.
-            if (!RegisterRefusal.lockForNewDeviceKey(accountId, knownAccounts(), treeKeys.vault)) {
+            if (!RegisterRefusal.lockForNewDeviceKey(accountId, knownAccounts(), treeKeys.vault, replaces = identities.vault.keeps(accountId))) {
                 Log.w(TAG, "the chat keys could not be locked; no new device key yet")
                 return null
             }

@@ -200,6 +200,22 @@ class KeyLockTest {
     }
 
     @Test
+    fun aDeviceThatLostItsPlaceWithoutAnyKeyCountsAsLockedANewOneDoesNot() {
+        assertTrue(register(a, removed))
+        assertTrue(RegisterRefusal.lockForNewDeviceKey(b, setOf(a, b), vault, replaces = true))
+        for (read in listOf(vault, TreeKeyVault(slots, XorSealer))) for (account in listOf(a, b)) {
+            assertTrue(read.hasLock(account) && read.waits(account) && !read.allLocked(account))
+        }
+        assertTrue(vault.allowReading(a))
+        assertTrue(vault.hasLock(a) && !vault.waits(a))
+        // Signed out and in again: a new device like any other.
+        vault.forget(a)
+        assertTrue(RegisterRefusal.lockForNewDeviceKey(a, setOf(a, b), vault))
+        assertFalse(vault.hasLock(a))
+        assertFalse("locked.$a" in slots.map)
+    }
+
+    @Test
     fun aNewDeviceKeyWithoutARefusalLocksTheKeysOfTheEarlierOne() {
         // A first sign-in keeps nothing yet: no lock.
         assertTrue(RegisterRefusal.lockForNewDeviceKey(a, setOf(a, b), vault))
@@ -225,17 +241,44 @@ class KeyLockTest {
             override fun open(blob: ByteArray) = if (String(XorSealer.open(blob)).contains(root)) null else XorSealer.open(blob)
         }
         val read = TreeKeyVault(slots, lost)
+        // The lock comes first: without it nothing is moved.
+        slots.failing = "locked."
+        assertFalse(read.lockForNewDeviceKey(a))
+        assertEquals(mapOf("trees.$a" to blob), slots.map)
         slots.failing = "aside."
         assertFalse(read.lockForNewDeviceKey(a))
         assertEquals(blob, slots.map["trees.$a"])
+        assertTrue(read.hasLock(a) && read.waits(a))
         slots.failing = null
         assertTrue(read.lockForNewDeviceKey(a))
         assertEquals(blob, slots.map["aside.$a"])
-        assertTrue(read.heldEpochs(a).isEmpty() && !read.allLocked(a))
+        for (now in listOf(read, TreeKeyVault(slots, lost))) {
+            assertTrue(now.heldEpochs(a).isEmpty() && !now.allLocked(a))
+            assertTrue(now.hasLock(a) && now.waits(a))
+        }
         read.put(a, mapOf(other to mapOf(1 to key(2))))
         assertEquals(setOf(other), read.unlocked(a).keys)
+        // Approved again: stored chats show here, and still go to nobody.
+        assertTrue(read.allowReading(a))
+        for (now in listOf(read, TreeKeyVault(slots, lost))) assertTrue(!now.waits(a) && now.hasLock(a))
         read.forget(a)
         assertEquals(emptySet<String>(), slots.map.keys)
+    }
+
+    @Test
+    fun keptKeysStayInTheirPlaceWhileNothingCanBeSealed() {
+        hold(a, mapOf(root to mapOf(1 to key(1))))
+        val before = slots.map.toMap()
+        var works = false
+        val read = TreeKeyVault(slots, object : SecretSealer {
+            override fun seal(plain: ByteArray) = if (works) XorSealer.seal(plain) else null
+            override fun open(blob: ByteArray) = if (works) XorSealer.open(blob) else null
+        })
+        assertFalse(read.lockForNewDeviceKey(a))
+        assertEquals(before, slots.map)
+        works = true
+        assertTrue(read.lockForNewDeviceKey(a))
+        assertTrue(read.isLocked(a, root, 1) && "aside.$a" !in slots.map)
     }
 
     @Test

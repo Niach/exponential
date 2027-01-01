@@ -43,10 +43,14 @@ internal object RegisterRefusal {
         return saved
     }
 
-    /** [accountId] has no device key that opens and gets a new one, without any refusal: the same lock, when it keeps chat keys. */
-    fun lockForNewDeviceKey(accountId: String, accounts: Set<String>, vault: TreeKeyVault): Boolean {
+    /**
+     * [accountId] has no device key that opens and gets a new one, without any
+     * refusal: the same lock, when it keeps chat keys or [replaces] a device
+     * key (its stored chats are from before). A first sign-in gets none.
+     */
+    fun lockForNewDeviceKey(accountId: String, accounts: Set<String>, vault: TreeKeyVault, replaces: Boolean = false): Boolean {
         val known = accounts + accountId
-        val saved = vault.lockForNewDeviceKey(accountId, SealedKeys.unassigned(vault, known))
+        val saved = vault.lockForNewDeviceKey(accountId, SealedKeys.unassigned(vault, known), replaces)
         if (vault.hasLock(accountId)) SealedKeys.reset(vault, known)
         return saved
     }

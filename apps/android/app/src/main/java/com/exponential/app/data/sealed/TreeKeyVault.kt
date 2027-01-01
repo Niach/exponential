@@ -165,13 +165,19 @@ class TreeKeyVault(
     /**
      * Before this install makes a new device key for [accountId] (it has none,
      * or its own does not open any more): chat keys kept under an earlier one
-     * are locked. Kept ones that do not open either are set aside, never read
-     * or deleted. False = not saved: no new device key yet.
+     * are locked ([replaces]: an earlier one is there, so also without any chat
+     * key the account counts as locked). Kept ones that do not open either are set aside, never read
+     * or deleted: the lock is saved first, so the account is never without one.
+     * False = not saved: no new device key yet.
      */
-    fun lockForNewDeviceKey(accountId: String, more: TreeKeys = emptyMap()): Boolean = synchronized(lock) {
+    fun lockForNewDeviceKey(accountId: String, more: TreeKeys = emptyMap(), replaces: Boolean = false): Boolean = synchronized(lock) {
+        if (accountId in unread) cached.remove(accountId)
         val held = load(accountId)
-        if (accountId in unread && !setAside(accountId)) return false
-        if (held.isEmpty() && locksOf(accountId) === KeyLocks.NONE) return true
+        if (accountId in unread) {
+            if (!storeLocks(accountId, KeyLocks(open = false, keys = readLocks(accountId).keys))) return false
+            if (!setAside(accountId)) return false
+        }
+        if (!replaces && held.isEmpty() && locksOf(accountId) === KeyLocks.NONE) return true
         lock(accountId, more)
     }
 
