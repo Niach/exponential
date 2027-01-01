@@ -1182,15 +1182,20 @@ mod tests {
             };
             admit(&data, ACCOUNT, || true).unwrap();
             let paths: Vec<_> = (0..9).map(|n| copy(ACCOUNT, &format!("s-{}", n % 3), &format!("f-{n}"))).collect();
-            let Some(held) = stuck(&paths[4]) else { return };
+            let played = opening(&data, ACCOUNT).unwrap().played_dir("p-1").unwrap().join("clip.mp4");
+            fs::write(&played, "x").unwrap();
+            // The player has its copy open, or something else an agent's.
+            let stays = if way == "reset" { &played } else { &paths[4] };
+            let name = stays.file_name().unwrap().to_str().unwrap();
+            let Some(held) = stuck(stays) else { return };
             let root = root(&data, ACCOUNT).unwrap();
             out(&dir.0, &root);
-            assert_eq!(files(&dir.0), ["f-4"], "{way}");
+            assert_eq!(files(&dir.0), [name], "{way}");
             // Signed in beside it, meanwhile.
             admit(&data, "other", || true).unwrap();
             copy("other", "s-0", "kept");
             assert!(!finish(&dir.0) && opening(&data, ACCOUNT).is_err(), "{way}");
-            assert_eq!(files(&dir.0), ["f-4", "kept"], "{way}");
+            assert_eq!(files(&dir.0), if name < "kept" { [name, "kept"] } else { ["kept", name] }, "{way}");
             drop(held);
             assert!(finish(&dir.0), "{way}");
             assert_eq!(files(&dir.0), ["kept"], "{way}");
