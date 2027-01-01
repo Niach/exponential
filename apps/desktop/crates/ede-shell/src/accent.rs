@@ -43,7 +43,7 @@ pub fn options() -> Vec<Value> {
 /// `theme` with the accent `id` in it; `default` = as it is.
 pub fn over(theme: &mut ResolvedTheme, id: &str) {
     let Some((_, _, dark, light)) = find(id) else { return };
-    let mut set = |modes: &mut Modes| {
+    let set = |modes: &mut Modes| {
         for token in TOKENS {
             for (mode, tone) in [(&mut modes.dark, dark), (&mut modes.light, light)] {
                 if let Some(value) = mode.color.get_mut(token) {

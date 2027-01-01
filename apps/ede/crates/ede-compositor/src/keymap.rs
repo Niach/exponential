@@ -27,7 +27,7 @@ use crate::{
     input::Action,
     shortcuts::Trigger,
     state::Ede,
-    workspaces::Push,
+    layout::Push,
 };
 
 /// A recording nobody ends is over after this.

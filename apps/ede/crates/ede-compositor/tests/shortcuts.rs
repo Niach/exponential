@@ -192,12 +192,13 @@ fn a_recording_ends_with_escape_a_click_another_window_or_the_shell() {
     assert!(said(&mut heard).is_empty(), "the shell ended it itself");
     let (mut other, _t) = window(&h, "notes");
     asks.record_shortcut(true).unwrap();
-    let (mut third, _t3) = window(&h, "mail");
+    let second = other.toplevel("another of its windows");
+    other.draw(&second, 300, 200, BLUE);
+    wait_for(&mut other, |c| c.state.keyboard_focus.as_ref() == Some(&second.surface));
     key(&h, KEY_A, true);
     key(&h, KEY_A, false);
     assert_eq!(said(&mut heard), cancelled);
-    wait_for(&mut third, |c| c.state.keys.contains(&KEY_A));
-    other.roundtrip();
+    wait_for(&mut other, |c| c.state.keys.contains(&KEY_A));
 
     // No other program of the person's records keys.
     assert!(h.ipc().record_shortcut(true).is_err());
