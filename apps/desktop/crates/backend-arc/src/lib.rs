@@ -44,6 +44,7 @@ pub mod pictures;
 pub mod publisher;
 pub mod save_app;
 pub mod session;
+pub mod sign_in;
 pub mod speech;
 pub mod store;
 pub mod tools;

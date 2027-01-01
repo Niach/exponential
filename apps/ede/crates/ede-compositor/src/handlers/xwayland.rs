@@ -591,7 +591,7 @@ impl XwmHandler for Ede {
             }
             XwmDesk::Gone => return,
         }
-        let loc = surface.last_configure().loc;
+        let loc = self.input_method_list_place(&surface).unwrap_or(surface.last_configure().loc);
         self.desk.space.map_element(Window::new_x11_window(surface), loc, true);
     }
 
@@ -671,7 +671,8 @@ impl XwmHandler for Ede {
         }
         if let Some(window) = self.x11_window(&surface) {
             if surface.is_override_redirect() {
-                self.desk.space.map_element(window, geometry.loc, false);
+                let loc = self.input_method_list_place(&surface).unwrap_or(geometry.loc);
+                self.desk.space.map_element(window, loc, false);
             }
         }
     }

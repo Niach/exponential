@@ -1524,7 +1524,7 @@
           },
           {
             "label": "Reset IDE data",
-            "description": "Sign out and delete all local settings, accounts, caches, and cloned repositories."
+            "description": "Sign out and delete what Exponential keeps on this computer."
           }
         ]
       },

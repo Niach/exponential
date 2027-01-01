@@ -302,6 +302,7 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
     }
 
     state.popups.commit(surface);
+    state.input_popup_committed(surface);
     if let Some(PopupKind::Xdg(ref xdg)) = state.popups.find_popup(surface) {
         if !xdg.is_initial_configure_sent() {
             // The initial configure is always allowed.

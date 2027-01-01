@@ -337,7 +337,9 @@ impl Display {
     /// it paints them. Without it, and without a loader, it gets descriptions.
     pub fn established_with(&mut self, arc: [u8; 32], pictures: bool) -> Vec<Vec<u8>> {
         self.away(&arc);
-        self.pictures.session(arc, pictures);
+        if self.pictures.session(arc, pictures, std::time::Instant::now()) {
+            self.paint_pictures_anew();
+        }
         if self.kept.get(&hex(&arc)).is_some_and(|k| k.asks) {
             return Vec::new();
         }
@@ -488,6 +490,24 @@ impl Display {
     /// still shows one gets it anew.
     pub fn forget_pictures(&mut self) {
         self.pictures.forget();
+        self.paint_pictures_anew();
+    }
+
+    /// The ARC whose finished pictures are kept for a short while after its
+    /// session ([`pictures::KEPT_FOR`]); `None` while anybody has one.
+    pub fn kept_pictures_for(&self) -> Option<[u8; 32]> {
+        self.pictures.kept_for()
+    }
+
+    /// Drops them: that ARC was removed, or somebody else signed in here.
+    pub fn forget_kept_pictures(&mut self) {
+        if self.pictures.kept_for().is_some() {
+            self.forget_pictures();
+        }
+    }
+
+    /// No screen relies on a picture it had.
+    fn paint_pictures_anew(&mut self) {
         for screen in self.screens.values_mut().filter(|s| s.micro.pictures()) {
             screen.micro.set_pictures(false);
             screen.micro.set_pictures(true);
@@ -572,8 +592,8 @@ impl Display {
         if let Some(s) = self.screens.get_mut(arc) {
             s.shown = false;
         }
-        if self.pictures.over(arc) {
-            self.forget_pictures();
+        if self.pictures.over(arc, std::time::Instant::now()) {
+            self.paint_pictures_anew();
         }
     }
 
@@ -648,9 +668,14 @@ impl Display {
     }
 
     /// The diffs of animating screens, and of those whose pictures came or
-    /// didn't (call ≈ 15 times a second).
+    /// didn't (call ≈ 15 times a second). Also drops kept pictures in time, so
+    /// call it now and then while no ARC is there.
     pub fn tick(&mut self) -> Vec<([u8; 32], Vec<Vec<u8>>)> {
-        let pictures = self.pictures.poll(std::time::Instant::now()) | std::mem::take(&mut self.repaint);
+        let now = std::time::Instant::now();
+        if self.pictures.kept_too_long(now) {
+            self.forget_pictures();
+        }
+        let pictures = self.pictures.poll(now) | std::mem::take(&mut self.repaint);
         let moves = |s: &Screen| s.shown && (s.micro.animates() || (pictures && s.micro.pictures()));
         let arcs: Vec<[u8; 32]> = self.screens.iter().filter(|(_, s)| moves(s)).map(|(arc, _)| *arc).collect();
         arcs.into_iter()

@@ -1082,6 +1082,14 @@ impl SurfaceView {
         cx.notify();
     }
 
+    /// [`SurfaceView::set_settings`] for a view no window has drawn yet (a
+    /// host runtime's): the window's appearance counts when it is painted.
+    pub fn set_settings_without_window(&mut self, settings: SurfaceSettings, cx: &mut Context<Self>) {
+        self.changed = true;
+        self.surface.set_settings(settings);
+        cx.notify();
+    }
+
     /// VAPP-218: the host's form factor, what `@media (form-factor: …)`
     /// matches (an editor preview's phone frame). `None` (default, also via
     /// [`SurfaceViewOptions::settings`]) = derived from the surface width.

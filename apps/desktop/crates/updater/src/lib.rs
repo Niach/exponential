@@ -396,15 +396,19 @@ fn with_retries<T>(mut attempt: impl FnMut() -> Result<T, Attempt>) -> Result<T>
 /// Fetch a small asset as raw bytes (signatures cover bytes, not decoded
 /// text), retrying transient failures.
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-    with_retries(|| {
-        let response = get_once(url, Duration::from_secs(30))?;
-        response
-            .bytes()
-            .map(|bytes| bytes.to_vec())
-            .map_err(|err| Attempt {
-                error: anyhow::anyhow!("GET {url}: read body: {}", transport_cause(&err)),
-                transient: true,
-            })
+    with_retries(|| bytes_once(url))
+}
+
+/// [`fetch_bytes`] in one attempt, for a page with a Try again of its own.
+pub fn fetch_bytes_once(url: &str) -> Result<Vec<u8>> {
+    bytes_once(url).map_err(|attempt| attempt.error)
+}
+
+fn bytes_once(url: &str) -> Result<Vec<u8>, Attempt> {
+    let response = get_once(url, Duration::from_secs(30))?;
+    response.bytes().map(|bytes| bytes.to_vec()).map_err(|err| Attempt {
+        error: anyhow::anyhow!("GET {url}: read body: {}", transport_cause(&err)),
+        transient: true,
     })
 }
 

@@ -426,6 +426,47 @@ pub(crate) struct WaylandClientState {
     ime_enabled: Option<bool>,
 }
 
+// Exponential patch (#AOS-28): a file drop as a move.
+#[derive(Default)]
+struct FileDrop {
+    /// The offer over a window of ours.
+    offer: Option<wl_data_offer::WlDataOffer>,
+    /// What the compositor chose for it last, kept past the drop.
+    moves: bool,
+}
+
+thread_local! {
+    static FILE_DROP: RefCell<FileDrop> = RefCell::default();
+}
+
+static OFFER_ICON_LIST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What file managers call the files they drag (one URI a line).
+const ICON_LIST_MIME_TYPE: &str = "x-special/gnome-icon-list";
+
+/// The files over a window of ours may be moved, and would be unless the
+/// person holds Ctrl (`false`: copied, unless they hold Shift). For the
+/// window that moves them itself when [`dropped_as_move`] says so; asked at
+/// every motion, so a key pressed meanwhile counts.
+pub fn prefer_drop_move(prefer: bool) {
+    FILE_DROP.with_borrow(|drop| {
+        if let Some(offer) = &drop.offer {
+            offer.set_actions(DndAction::Copy | DndAction::Move, if prefer { DndAction::Move } else { DndAction::Copy });
+        }
+    });
+}
+
+/// Whether the files just dropped are to be moved.
+pub fn dropped_as_move() -> bool {
+    FILE_DROP.with_borrow(|drop| drop.moves)
+}
+
+/// Files dragged out of this app are a file manager's: another one moves
+/// them within a disk, as its own.
+pub fn drag_files_as_icons() {
+    OFFER_ICON_LIST.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 struct DragState<DataOffer = wl_data_offer::WlDataOffer, Window = WaylandWindowStatePtr> {
     data_offer: Option<DataOffer>,
     window: Option<Window>,
@@ -704,6 +745,9 @@ impl WaylandClientStatePtr {
         let source =
             data_device_manager.create_data_source(&state.globals.qh, DataSourceKind::Drag);
         source.offer(FILE_LIST_MIME_TYPE.to_string());
+        if OFFER_ICON_LIST.load(std::sync::atomic::Ordering::Relaxed) {
+            source.offer(ICON_LIST_MIME_TYPE.to_string());
+        }
         source.set_actions(DndAction::Copy | DndAction::Move);
         data_device.start_drag(Some(&source), surface, None, serial.as_raw());
 
@@ -2996,6 +3040,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
 
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
+                    FILE_DROP.set(FileDrop { offer: Some(data_offer.clone()), moves: false });
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
@@ -3070,6 +3115,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Leave => {
+                FILE_DROP.with_borrow_mut(|drop| drop.offer = None);
                 let input = state.drag.handle_leave();
                 drop(state);
                 if let Some((drag_window, input)) = input {
@@ -3077,6 +3123,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 }
             }
             wl_data_device::Event::Drop => {
+                FILE_DROP.with_borrow_mut(|drop| drop.offer = None);
                 let input = state.drag.handle_drop();
                 drop(state);
                 if let Some((drag_window, input)) = input {
@@ -3101,6 +3148,14 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let wl_data_offer::Event::Action { dnd_action } = &event {
+            FILE_DROP.with_borrow_mut(|drop| {
+                if drop.offer.as_ref() == Some(data_offer) {
+                    drop.moves = matches!(dnd_action, WEnum::Value(action) if *action == DndAction::Move);
+                }
+            });
+            return;
+        }
         let client = this.get_client();
         let mut state = client.borrow_mut();
 

@@ -224,9 +224,10 @@ pub fn forget_identity(path: &Path) {
 
 /// Explicit sign-out from ANOTHER process than the node's (`exponential
 /// logout` while the daemon runs or not): revokes the install whose identity
-/// is stored at `path` and forgets it. Never mints. BLOCKING.
-pub fn revoke_stored_blocking(trpc: &api::TrpcClient, path: &Path) {
-    api::installs::revoke_stored(trpc, path);
+/// is stored at `path` and forgets it. Never mints. An error = it may still be
+/// registered. BLOCKING.
+pub fn revoke_stored_blocking(trpc: &api::TrpcClient, path: &Path) -> Result<(), api::ApiError> {
+    api::installs::revoke_stored(trpc, path)
 }
 
 fn parse_identity(text: &str) -> Option<Identity> {
@@ -642,15 +643,16 @@ impl InstallNode {
     /// BLOCKING (one tRPC call): run it off the UI thread. `registry` =
     /// a client holding a SNAPSHOT of the session token (sign-out deletes
     /// the stored one while this runs).
-    pub fn revoke_blocking(&self, registry: &dyn InstallRegistry) {
+    pub fn revoke_blocking(&self, registry: &dyn InstallRegistry) -> Result<(), ApiError> {
         self.stop();
-        if let Some(install_id) = self.install_id() {
-            match registry.revoke(&install_id) {
-                Ok(()) => log::info!("enet: revoked install {install_id}"),
-                Err(err) => log::warn!("enet: installs.revoke failed: {err}"),
-            }
-        }
+        let revoked = self.install_id().map_or(Ok(()), |install_id| {
+            registry
+                .revoke(&install_id)
+                .inspect(|()| log::info!("enet: revoked install {install_id}"))
+                .inspect_err(|err| log::warn!("enet: installs.revoke failed: {err}"))
+        });
         forget_identity(&self.inner.spec.identity_path);
+        revoked
     }
 }
 
