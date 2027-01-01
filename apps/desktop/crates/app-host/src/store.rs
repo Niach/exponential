@@ -61,7 +61,7 @@ impl Store {
     pub fn open_at(url: &str, key: Option<&str>) -> Result<Store, String> {
         let key = key.ok_or("This version of arcOS has no store.")?;
         let url = url.trim_end_matches('/').to_string();
-        let get = |name: &str| updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")));
+        let get = |name: &str| updater::fetch_bytes_once(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")));
         let (sums, signature) = (get(updater::SUMS_ASSET)?, get(updater::SIG_ASSET)?);
         updater::verify_sums_signature(&sums, std::str::from_utf8(&signature).ok(), Some(key)).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
         let sums = String::from_utf8(sums).map_err(|e| said(NOT_OURS, e))?;
@@ -181,7 +181,7 @@ fn file_name(id: &str) -> String {
 }
 
 fn fetch(url: &str, sums: &str, name: &str) -> Result<Vec<u8>, String> {
-    let bytes = updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")))?;
+    let bytes = updater::fetch_bytes_once(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")))?;
     updater::verify_sha256_of(&bytes[..], sums, name).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
     Ok(bytes)
 }
