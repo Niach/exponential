@@ -1,6 +1,7 @@
 // Every picture is opened in a short-lived process of its own
 // (apps/web/pictures/worker.mjs), one at a time: it has its own memory limit,
-// is started with the PATH alone, and hands its memory back when it ends.
+// gets none of the server's environment but the PATH, and hands its memory back
+// when it ends.
 
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -8,8 +9,15 @@ import { join, resolve } from "node:path"
 import { MAX_PICTURE_PIXELS, MAX_SVG_PIXELS, openPicture, PictureRefused, pictureTimeout } from "@/lib/storage/open-picture"
 import { isProductionBuild } from "@/lib/production-build"
 
-/** Its data segment, which also holds what the runtime reserves for itself:
- *  ~450 MB in the image, up to ~700 MB with another Bun on a developer's machine. */
+/** What Bun's engine reserves at its start, which counts towards the limit
+ *  below. Left alone it takes as much as the limit lets it, a different share on
+ *  amd64 and arm64, and the picture gets the rest. */
+const ENGINE = {
+  BUN_JSC_structureHeapSizeInKB: String(64 * 1024),
+  BUN_JSC_jitMemoryReservationSize: String(32 * 1024 * 1024),
+}
+/** Its data segment, ~240 MB of it Bun's own in the image; another Bun on a
+ *  developer's machine may take more. */
 const MAX_DATA_KB = (isProductionBuild ? 768 : 1024) * 1024
 /** Start, picture and answer together. */
 const MAX_LIFE_MS = 15_000
@@ -61,7 +69,7 @@ function run(bytes: Uint8Array, order: string, maxDataKb: number): Promise<Opene
   const worker = workerPath()
   return new Promise((done, failed) => {
     const child = spawn(`/bin/sh`, [`-c`, `{ ${START}; } 2>/dev/null`, `sh`, String(maxDataKb), process.execPath, worker, order], {
-      env: { PATH: process.env.PATH ?? `` },
+      env: { PATH: process.env.PATH ?? ``, ...ENGINE },
       ...USER,
       stdio: [`pipe`, `pipe`, `ignore`],
     })
