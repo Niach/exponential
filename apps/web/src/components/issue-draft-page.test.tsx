@@ -47,8 +47,11 @@ const editor = vi.hoisted(() => ({
   options: null as null | { onConsumedElsewhere?: (consumed: unknown) => void },
 }))
 const toastMessage = vi.hoisted(() => vi.fn())
+const toastError = vi.hoisted(() => vi.fn())
 const filesView = vi.hoisted(() => ({
   onAttach: null as null | ((files: File[]) => Promise<void> | void),
+  onDelete: null as null | ((file: { id: string }) => Promise<void>),
+  files: [] as { id: string; filename: string; url: string | null }[],
 }))
 const uploads = vi.hoisted(() => ({ uploadDraftAttachment: vi.fn() }))
 const pendingShare = vi.hoisted(() => ({ clear: vi.fn(async () => {}) }))
@@ -60,6 +63,7 @@ vi.mock(`@exp/ui`, async (importOriginal) => {
     ...actual,
     useIsMobile: () => mobileState.mobile,
     toast: { ...actual.toast, message: toastMessage },
+    toastActionError: toastError,
   }
 })
 vi.mock(`@tanstack/react-router`, () => ({
@@ -126,8 +130,10 @@ vi.mock(`@/components/issue-editor/markdown-editor`, () => ({
   }),
 }))
 vi.mock(`@/components/issue-files-section`, () => ({
-  FilesSectionView: (props: { onAttach: typeof filesView.onAttach }) => {
+  FilesSectionView: (props: typeof filesView) => {
     filesView.onAttach = props.onAttach
+    filesView.onDelete = props.onDelete
+    filesView.files = props.files
     return null
   },
 }))
@@ -365,6 +371,88 @@ describe(`IssueDraftPage files`, () => {
   })
 })
 
+// #EXP-3045: a file that fails to upload stays on the page, and no issue is
+// created without it.
+describe(`IssueDraftPage failed uploads`, () => {
+  const files = [`a.pdf`, `b.pdf`, `c.pdf`].map((name) => new File([`x`], name, { type: `application/pdf` }))
+  let down: Set<string>
+  const landed = () => editor.addFile.mock.calls.map(([file]) => file.filename)
+  const toasts = () => toastError.mock.calls as unknown as [string, { description?: string; retry?: () => void }][]
+  const press = () => act(async () => void fireEvent.click(screen.getByTestId(`issue-draft-create`)))
+
+  beforeEach(() => {
+    down = new Set([`b.pdf`])
+    toastError.mockClear()
+    editor.addFile.mockReset()
+    editor.create.mockResolvedValue({ id: `i1`, identifier: `WEB-1`, boardSlug: `web` })
+    uploads.uploadDraftAttachment.mockReset()
+    uploads.uploadDraftAttachment.mockImplementation(async (_id: string, file: File) => {
+      if (down.has(file.name)) throw new Error(`No room`)
+      return { id: `att-${file.name}`, filename: file.name, contentType: file.type, sizeBytes: 1, url: `/x` }
+    })
+  })
+
+  it(`one of three fails: the others land, it stays listed, Create waits for it`, async () => {
+    renderPage()
+    await act(async () => filesView.onAttach?.(files))
+    expect(landed()).toEqual([`a.pdf`, `c.pdf`])
+    expect(toasts().at(-1)).toMatchObject([`Couldn't upload b.pdf`, { description: `No room` }])
+    expect(filesView.files).toMatchObject([{ filename: `b.pdf`, url: null }])
+
+    await press()
+    expect(editor.create).not.toHaveBeenCalled()
+
+    // Retry of a refused Create: only the failed file, then the issue, once.
+    down.clear()
+    uploads.uploadDraftAttachment.mockClear()
+    await act(async () => toasts().at(-1)![1].retry!())
+    expect(uploads.uploadDraftAttachment).toHaveBeenCalledTimes(1)
+    expect(landed()).toEqual([`a.pdf`, `c.pdf`, `b.pdf`])
+    expect(editor.create).toHaveBeenCalledTimes(1)
+    expect(filesView.files).toEqual([])
+  })
+
+  it(`removed, it no longer holds the issue back`, async () => {
+    renderPage()
+    await act(async () => filesView.onAttach?.([files[1]!]))
+    await act(async () => filesView.onDelete?.(filesView.files[0]!))
+    expect(filesView.files).toEqual([])
+    await press()
+    expect(editor.create).toHaveBeenCalledTimes(1)
+  })
+
+  it(`two presses create one issue`, async () => {
+    renderPage()
+    down.clear()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(`issue-draft-create`))
+      fireEvent.click(screen.getByTestId(`issue-draft-create`))
+    })
+    expect(editor.create).toHaveBeenCalledTimes(1)
+  })
+
+  it(`too large: named and never uploaded`, async () => {
+    const big = new File([`x`], `big.png`, { type: `image/png` })
+    Object.defineProperty(big, `size`, { value: 11 * 1024 * 1024 })
+    renderPage()
+    await act(async () => filesView.onAttach?.([big, files[0]!]))
+    expect(toasts()).toMatchObject([[`Couldn't attach big.png`, { description: `Images up to 10 MB and files up to 50 MB can be attached` }]])
+    expect(landed()).toEqual([`a.pdf`])
+  })
+
+  it(`saving on the way out stays while a file is missing`, async () => {
+    editor.reopened = true
+    renderPage()
+    await act(async () => filesView.onAttach?.([files[1]!]))
+    const leave = () => blockerState.keepFn!({ current: { pathname: `/t/acme/drafts/d1` }, next: { pathname: `/t/acme/inbox` } })
+    await act(async () => expect(await leave()).toBe(true))
+    expect(editor.leave).not.toHaveBeenCalled()
+    down.clear()
+    await act(async () => expect(await leave()).toBe(false))
+    expect(editor.leave).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe(`IssueDraftPage from a share (EXP-1635)`, () => {
   const png = new File([`x`], `shot.png`, { type: `image/png` })
   const pdf = new File([`x`], `notes.pdf`, { type: `application/pdf` })
@@ -389,7 +477,7 @@ describe(`IssueDraftPage from a share (EXP-1635)`, () => {
     await waitFor(() => expect(editor.addFile).toHaveBeenCalledTimes(1))
     expect(uploads.uploadDraftAttachment).toHaveBeenCalledTimes(2)
     expect(uploads.uploadDraftAttachment).toHaveBeenCalledWith(`d1`, png)
-    expect(uploads.uploadDraftAttachment).toHaveBeenCalledWith(`d1`, pdf, undefined)
+    expect(uploads.uploadDraftAttachment).toHaveBeenCalledWith(`d1`, pdf, { asFile: false })
     expect(editor.addFile.mock.calls[0][0]).toMatchObject({ filename: `notes.pdf` })
   })
 
