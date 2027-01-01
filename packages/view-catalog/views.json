@@ -10227,7 +10227,7 @@
       "group": "ede",
       "title": "Exponential Desktop · System Settings, Extensions",
       "blurb": "Extensions (#AOS-5): the store's packages, those installed first with Remove (and Update when there is a newer one), then the others with Install.",
-      "order": 129,
+      "order": 140,
       "ede": {
         "size": "1280x900",
         "open": [
