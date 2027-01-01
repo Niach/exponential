@@ -10,19 +10,20 @@ T=("$@"); if [ ${#T[@]} = 0 ]; then for t in ${RUN_TESTS:-}; do T+=("FileRunTest
 X=$(ls "$B"/Exponential_*.xctestrun | head -1)
 has() { grep -rq "$1" "$B"/*/ExponentialUITests-Runner.app/PlugIns/ExponentialUITests.xctest; }
 if [ ${#T[@]} = 0 ]; then
-  if has FileRunTests; then T+=(FileRunTests/testOpen FileRunTests/testSignOutWhilePlaying FileRunTests/testSecondAccount FileRunTests/testShareFile FileRunTests/testWalk FileRunTests/testDamaged FileRunTests/testOffline FileRunTests/testSignOut FileRunTests/testBackground FileRunTests/testKill FileRunTests/testLock FileRunTests/testViewer FileRunTests/testAnswer FileRunTests/testSharePicture FileRunTests/testSignOutWhileSharing FileRunTests/testMeasure); fi
+  if has FileRunTests; then T+=(FileRunTests/testOpen FileRunTests/testSignOutWhilePlaying FileRunTests/testSecondAccount FileRunTests/testSecondAccountNoKeys FileRunTests/testShareFile FileRunTests/testWalk FileRunTests/testDamaged FileRunTests/testOffline FileRunTests/testSignOut FileRunTests/testBackground FileRunTests/testKill FileRunTests/testLock FileRunTests/testViewer FileRunTests/testAnswer FileRunTests/testSharePicture FileRunTests/testSignOutWhileSharing FileRunTests/testMeasure); fi
   if has UploadRunTests; then T+=(UploadRunTests/testOneOfThree UploadRunTests/testOffline UploadRunTests/testSubIssue UploadRunTests/testShare); fi
 fi
 limit() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' "$n" "$@"; }
 xcrun simctl boot "$U" 2>/dev/null; limit 300 xcrun simctl bootstatus "$U" >/dev/null || { echo "the simulator did not start"; exit 8; }
+xcrun simctl keychain "$U" add-root-cert "$RUN_DIR/tls.crt" || { echo "the certificate was not added"; exit 8; }
 xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
 xcrun simctl addmedia "$U" "$MEDIA"/pick-3.jpg "$MEDIA"/pick-2.jpg "$MEDIA"/pick-1.jpg
 big=$($PSQL -qAt -c "select string_agg(id::text, ',' order by size_bytes) from attachments where sealed and size_bytes > 40000000" 2>/dev/null)
 bad=0
 for t in "${T[@]}"; do
   o=$O/${t#*/}; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; at=$SECONDS
-  one() { env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
-    TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=http://localhost:5214 \
+  one() { env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} ${RUN_STORE:+TEST_RUNNER_RUN_STORE=1} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
+    TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=https://localhost:5214 \
     perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
     -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
   one; e=$?
@@ -37,5 +38,7 @@ done
 echo ok > "$RUN_DIR/mode"
 echo "== Issues of the run: title | how many | files | pictures in the text"
 $PSQL -qAt -c "select i.title, count(*) over (partition by i.title), (select count(*) from attachments a where a.issue_id = i.id), regexp_count(coalesce(i.description, ''), '!\[') from issues i where i.title like 'Run %' order by 1"
+echo "== Cards of the run: chat | kind | answered"
+$PSQL -qAt -c "select s.title, m.card->>'kind', m.answered_at is not null from messages m join sessions s on s.id = m.root_id where s.title like '%front page' and m.card is not null order by 1"
 echo "== Drafts left: $($PSQL -qAt -c "select count(*) from issue_drafts where title like 'Run %'")"
 exit $bad

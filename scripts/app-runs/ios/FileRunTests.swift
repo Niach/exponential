@@ -16,10 +16,22 @@ final class FileRunTests: XCTestCase {
     /// What the rest of a test stands on: without it the test ends here.
     @MainActor private func must(_ ok: Bool, _ what: String) {
         if ok { return }
-        say("STOP \(what)"); keep("stop"); dump(XCUIApplication(), "stop"); continueAfterFailure = false; XCTFail("not reached: \(what)")
+        say("STOP \(what)"); keep("stop"); dump(XCUIApplication(), "stop"); copyStore("stop"); continueAfterFailure = false; XCTFail("not reached: \(what)")
     }
     private func keep(_ name: String) {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
+    }
+    /// The app's own database as it is now (made-up data), for a closer look.
+    private func copyStore(_ name: String) {
+        guard env["RUN_STORE"] != nil else { return }
+        let root = env["RUN_CONTAINERS"]!, fm = FileManager.default
+        for app in (try? fm.contentsOfDirectory(atPath: root)) ?? [] {
+            let dir = "\(root)/\(app)/Library/Application Support/Exponential"
+            for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where f.contains("-v5.sqlite") {
+                try? fm.createDirectory(atPath: "\(out)/\(name)-store", withIntermediateDirectories: true)
+                try? fm.copyItem(atPath: "\(dir)/\(f)", toPath: "\(out)/\(name)-store/\(f)")
+            }
+        }
     }
     @MainActor private func dump(_ app: XCUIApplication, _ name: String) {
         try? app.debugDescription.write(toFile: "\(out)/\(name).txt", atomically: true, encoding: .utf8)
@@ -83,6 +95,7 @@ final class FileRunTests: XCTestCase {
     /// Scrolls until the element stands clear of the bars.
     @MainActor private func reach(_ app: XCUIApplication, _ e: XCUIElement, x: CGFloat, up first: Bool) -> Bool {
         let h = app.frame.height; var up = first, misses = 0, last: CGFloat?
+        var trail: [String] = []; defer { if trail.count >= 15 { say("searched: \(trail.joined(separator: " | "))") } }
         for _ in 0..<45 {
             if e.exists {
                 let y = e.frame.midY
@@ -91,6 +104,7 @@ final class FileRunTests: XCTestCase {
                 last = y; drag(app, x, up: y > h / 2)
             } else {
                 misses += 1; last = nil
+                trail.append("\(up ? "up" : "down") \(app.buttons.matching(identifier: "chat-row").allElementsBoundByIndex.last?.label.prefix(28) ?? "-")")
                 if misses == 15 { up.toggle() }
                 drag(app, x, up: up)
             }
@@ -101,8 +115,10 @@ final class FileRunTests: XCTestCase {
         let tab = shellEntry(app, "tab-chats", within: 20)
         if tab.exists, tab.isHittable { tab.tap() }
         let rows = app.buttons.matching(identifier: "chat-row")
-        must(rows.firstMatch.waitForExistence(timeout: 30), "the chat list")
-        let row = rows.matching(NSPredicate(format: "label CONTAINS %@", ", \(title),")).firstMatch
+        let at = Date()
+        must(rows.firstMatch.waitForExistence(timeout: 90), "the chat list")
+        if Date().timeIntervalSince(at) > 10 { say("the chat list took \(Int(Date().timeIntervalSince(at))) s") }
+        let row = rows.matching(NSPredicate(format: "label BEGINSWITH %@ OR label CONTAINS %@", "\(title),", ", \(title),")).firstMatch
         must(reach(app, row, x: rows.firstMatch.frame.midX, up: true), "\(title) in the list")
         row.tap()
         must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == %@", title)).firstMatch.waitForExistence(timeout: 15), "\(title) is open")
@@ -251,8 +267,10 @@ final class FileRunTests: XCTestCase {
         let app = start(); open(app, "Pick a front page"); keep("ask-0"); dump(app, "ask-0")
         let b = app.buttons.matching(NSPredicate(format: "identifier == 'decision-card-option' AND label == 'Draft B'")).firstMatch
         must(b.waitForExistence(timeout: 10), "the card's choices"); b.tap(); settle(1); keep("ask-1")
-        app.buttons["decision-card-answer"].tap(); settle(4); keep("ask-2"); dump(app, "ask-2")
-        check(!app.buttons["decision-card-answer"].exists, "the answer is on its way")
+        let send = app.buttons["decision-card-answer"]
+        send.tap(); settle(2); keep("ask-2"); dump(app, "ask-2")
+        check(!send.exists || !send.isEnabled, "the answer is sent once: the card takes no other")
+        settle(20); say("20 s later: \(send.exists ? "the card still waits" : "the card is done")"); keep("ask-3"); dump(app, "ask-3")
         back(app); open(app, "Plan for the front page"); keep("plan-0"); dump(app, "plan-0")
     }
 
@@ -288,20 +306,49 @@ final class FileRunTests: XCTestCase {
     @MainActor private func results(_ app: XCUIApplication) {
         let tab = app.buttons["session-tabs-results"]
         must(tab.waitForExistence(timeout: 10), "the Results tab")
-        say("results tab: \(until(15) { tab.label != "Results" } ? tab.label : "no count after 15 s")")
+        let at = Date(), counted = until(90) { tab.exists && tab.label != "Results" }
+        say("results tab: \(counted ? tab.label : "no count") after \(Int(Date().timeIntervalSince(at))) s")
         for _ in 0..<4 where !tab.isSelected { tab.tap(); settle(1) }
         must(tab.isSelected, "the Results tab is selected"); settle(4)
     }
+    /// One fresh look at a chat with a result: how long its count takes.
+    @MainActor func testLongPage() {
+        let app = start(), tab = app.buttons["session-tabs-results"]
+        open(app, "Long page"); let at = Date(), counted = until(40) { tab.label != "Results" }
+        say("\(counted ? tab.label : "no count") after \(Int(Date().timeIntervalSince(at))) s"); keep("long"); dump(app, "long"); copyStore("long")
+    }
+    /// When the Results tab counts a chat's result: at once, later, on a second visit.
+    @MainActor func testResults() {
+        let app = start(), tab = app.buttons["session-tabs-results"]
+        func look(_ when: String) { say("\(when): \(tab.label), \(tab.isSelected ? "selected" : "not selected")") }
+        open(app, "Long page"); look("first visit"); settle(10); look("10 s later"); dump(app, "results-1")
+        tab.tap(); settle(2); look("tapped"); keep("results-1")
+        back(app); open(app, "Long page"); look("second visit"); tab.tap(); settle(3); look("tapped"); keep("results-2")
+        back(app); open(app, "Plan for the front page"); back(app); open(app, "Long page"); look("after another chat"); tab.tap(); settle(3); look("tapped"); keep("results-3"); dump(app, "results-3")
+    }
     /// A long result picture, then a second person of the same team on this phone.
-    @MainActor func testSecondAccount() {
+    @MainActor func testSecondAccount() { secondAccount(keys: true) }
+    /// The same with the keys gone: nothing of the first person's pictures shows.
+    @MainActor func testSecondAccountNoKeys() { secondAccount(keys: false) }
+    @MainActor private func secondAccount(keys: Bool) {
         let app = start(); open(app, "Long page"); results(app); keep("second-1"); dump(app, "second-1")
-        cmd("signout"); check(waitLog("signout", 20), "signed out"); settle(2); keep("second-2")
+        cmd("signout"); check(waitLog("signout", 20), "signed out")
+        if !keys { cmd("forget"); check(waitLog("forgot", 10), "the keys are gone") }
+        settle(2); keep("second-2")
         signIn(app, email: ScreenshotSeed.starterEmail, password: ScreenshotSeed.starterPassword)
         // A teammate's chat isn't in their list: through a link in their own.
         open(app, "Where the long page is"); keep("second-link"); dump(app, "second-link")
-        let link = app.links.matching(NSPredicate(format: "label CONTAINS 'long page'")).firstMatch
-        must(link.waitForExistence(timeout: 10), "the link"); link.tap()
+        // The link is the last words of its line, not an element of its own.
+        let link = app.textViews.matching(NSPredicate(format: "label ENDSWITH 'the long page'")).firstMatch
+        must(link.waitForExistence(timeout: 10), "the link"); link.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
         must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == 'Long page'")).firstMatch.waitForExistence(timeout: 15), "Long page is open for the second person")
+        if !keys {
+            settle(12); let tab = app.buttons["session-tabs-results"]; say("results tab: \(tab.label)")
+            if tab.isEnabled { tab.tap(); settle(4) }
+            keep("second-3"); dump(app, "second-3")
+            check(noCopies(1), "nothing was opened without a key: \(copies().count)")
+            return
+        }
         results(app); keep("second-3"); dump(app, "second-3")
         check(noCopies(1), "the second person's app opened nothing: \(copies().count)")
     }

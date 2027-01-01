@@ -3,11 +3,13 @@ import ExpCore
 import Foundation
 import UIKit
 
-/// DEBUG only, built in by app.sh: the run's made-up keys and two commands.
+/// DEBUG only, built in by app.sh: the run's made-up keys and a few commands.
 enum RunProbe {
     private static var env: [String: String] { ProcessInfo.processInfo.environment }
 
+    nonisolated(unsafe) private static var ring: SealedKeyRing?
     static func keys(_ ring: SealedKeyRing) {
+        self.ring = ring
         guard let path = env["EXP_RUN_KEYS"], let data = FileManager.default.contents(atPath: path),
               let map = try? JSONDecoder().decode([String: [String: String]].self, from: data) else { return }
         ring.add(map.values.compactMap { entry in
@@ -53,6 +55,8 @@ enum RunProbe {
                         DatabaseManager.deleteFiles(forAccountId: id)
                     }
                     log("signout \(Int(Date().timeIntervalSince(at) * 1000)) ms")
+                case "forget":
+                    ring?.removeAll(); log("forgot")
                 case "measure":
                     let before = footprint(), at = Date()
                     let peak = Task.detached { () -> Double in

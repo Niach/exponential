@@ -1,4 +1,4 @@
-# TCP proxy 5214 -> 5213. The mode file: "ok" | "slow <bytes/s>" | "down"
+# TCP proxy 5214 -> 5215 (tls.mjs). The mode file: "ok" | "slow <bytes/s>" | "down"
 import asyncio, sys
 F=sys.argv[1]
 def mode():
@@ -22,7 +22,7 @@ async def pipe(r,w,slow,w2):
             except Exception: pass
 async def conn(r,w):
     if mode()[0]=="down": w.transport.abort(); return
-    try: r2,w2=await asyncio.open_connection("localhost",5213)
+    try: r2,w2=await asyncio.open_connection("localhost",5215)
     except OSError: w.transport.abort(); return
     async def watch():
         while not w.is_closing():
