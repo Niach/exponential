@@ -69,8 +69,8 @@ pub fn logout(args: &[String]) -> CommandResult {
 }
 
 /// This process can't wait for the other program.
-pub(super) const FILE_STILL_OPEN: &str =
-    "A file is still open in another program. It's deleted when the Exponential app or service next starts.";
+pub(super) const FILE_STILL_OPEN: &str = "A file is still open in another program. Close it there. \
+    The Exponential app or service then deletes it, as soon as one of them is running.";
 
 pub fn whoami(args: &[String]) -> CommandResult {
     reject_unknown_flags(args)?;
