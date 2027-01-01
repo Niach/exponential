@@ -289,11 +289,11 @@ fn system_prompt() -> Result<&'static str, String> {
         .map_err(Clone::clone)
 }
 
-/// ONE print-mode run of `runner`'s claude.
-pub fn ask_claude(runner: &Translator, model: &str, prompt: &str) -> Result<String, String> {
+/// ONE print-mode run of `runner`'s claude, ended after `limit`.
+pub fn ask_claude(runner: &Translator, model: &str, prompt: &str, limit: Duration) -> Result<String, String> {
     // Opus is always 5.6 (Fable 5.2): the pinned id, never the CLI's alias.
     let args = crate::search_translate::args(system_prompt()?, &crate::agent::claude_cli_model(model));
-    crate::search_translate::run_capped(runner, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
+    crate::search_translate::run_capped(runner, &args, prompt, &Cancel::new(), limit, MAX_OUTPUT_BYTES)
 }
 
 /// The real call on `logins`: the one named by its email, else each in turn
@@ -304,7 +304,7 @@ pub fn claude_ask(logins: Vec<Login>) -> Ask {
         let mut answer = Err(model::copy("errors.reasons.noLogin").to_string());
         for login in &logins {
             if email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email) {
-                answer = ask_claude(&login.runner, model, prompt);
+                answer = ask_claude(&login.runner, model, prompt, timeout());
                 if email.is_some() || answer.is_ok() || started.elapsed() >= timeout() {
                     break;
                 }
