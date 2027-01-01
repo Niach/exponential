@@ -336,6 +336,14 @@ pub fn opening(data_dir: &Path, account_id: &str) -> io::Result<Opening> {
     Ok(Opening { root, _shared: shared })
 }
 
+/// [`opening`] of the folder `path` lies in, for whoever writes beside an
+/// opened file; `None` = it lies in none.
+pub fn opening_of(path: &Path) -> io::Result<Option<Opening>> {
+    let in_account = |dir: &Path| dir.file_name().is_some_and(|name| name == DIR) && dir.ancestors().nth(2).is_some_and(|dir| dir.ends_with("accounts"));
+    let Some(root) = path.ancestors().skip(1).find(|dir| in_account(dir)) else { return Ok(None) };
+    Ok(Some(Opening { _shared: lock(root, false)?, root: root.to_path_buf() }))
+}
+
 impl Opening {
     fn session_dir(&self, session_id: &str) -> io::Result<PathBuf> {
         if !plain(session_id) {
@@ -410,6 +418,19 @@ mod tests {
         for bad in ["", ".", "..", "a/b", "a\\b", ".x"] {
             assert!(admit(&dir.0, bad, || true).is_err() && opening(&dir.0, ACCOUNT).unwrap().file_dir("s", bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_path_names_its_folder() {
+        let dir = Dir::new("path");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let copy = dir.copy("s-1", "a.png");
+        let held = opening_of(&copy).unwrap().expect("in the folder");
+        assert_eq!(held.root, dir.folder());
+        drop(held);
+        assert!(opening_of(&dir.0.join("repos/chat-files/a.png")).unwrap().is_none());
+        wipe(&dir.0, ACCOUNT);
+        assert!(opening_of(&copy).is_err());
     }
 
     #[cfg(unix)]

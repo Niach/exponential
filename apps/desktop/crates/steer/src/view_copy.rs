@@ -59,6 +59,12 @@ pub fn with_view_copies(hook: AttachmentHook) -> AttachmentHook {
     })
 }
 
+/// The copy until it is whole: a name every host's start deletes in the
+/// folder for encrypted chats' files ([`api::chat_files::admit`]).
+fn partial_path(original: &Path) -> PathBuf {
+    original.with_extension(format!("view.jpg{}", api::chat_files::PART_SUFFIX))
+}
+
 /// Write `<id>.view.jpg` beside `original` unless it is already within the
 /// edge and byte limits.
 pub fn write_view_copy(original: &Path) -> Result<Option<PathBuf>, String> {
@@ -93,7 +99,10 @@ pub fn write_view_copy(original: &Path) -> Result<Option<PathBuf>, String> {
         }
     }
     let view = view_path(original);
-    let partial = original.with_extension("view.jpg.part");
+    // Beside the opened copy of an encrypted file: no sign-out deletes the
+    // folder meanwhile, and none is made once it is gone.
+    let _open = api::chat_files::opening_of(original).map_err(|err| err.to_string())?;
+    let partial = partial_path(original);
     std::fs::write(&partial, &encoded).map_err(|err| err.to_string())?;
     std::fs::rename(&partial, &view).map_err(|err| err.to_string())?;
     Ok(Some(view))
@@ -142,6 +151,32 @@ mod tests {
         // 25 of them fit one Codex code-mode observation (8 MiB of base64).
         assert!(25 * (bytes.len() * 4 / 3 + 64) < 8 * 1024 * 1024);
         assert!(original.is_file(), "the original stays");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The copy of an encrypted file's picture: what a killed process left of
+    /// it goes at the next start, and a signed-out account gets none.
+    #[test]
+    fn an_encrypted_files_copy_lives_and_goes_with_it() {
+        let dir = temp_dir("sealed");
+        let account = "example.com_u1";
+        api::chat_files::admit(&dir, account, || true).unwrap();
+        let original = api::chat_files::opening(&dir, account).unwrap().file_dir("s-1", "a-1").unwrap().join("shot.png");
+        noisy_png(&original, 2000, 2000);
+        let view = write_view_copy(&original).unwrap().expect("a copy");
+        let partial = partial_path(&original);
+        assert!(!partial.exists());
+        std::fs::write(&partial, "half").unwrap();
+        api::chat_files::admit(&dir, account, || true).unwrap();
+        assert_eq!((partial.exists(), view.exists(), original.exists()), (false, true, true));
+        // Signed out while the copy was being made.
+        let moved = dir.join("shot.png");
+        std::fs::copy(&original, &moved).unwrap();
+        api::chat_files::wipe(&dir, account);
+        std::fs::create_dir_all(original.parent().unwrap()).unwrap();
+        std::fs::copy(&moved, &original).unwrap();
+        assert!(write_view_copy(&original).is_err());
+        assert!(!view.exists() && !partial.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
