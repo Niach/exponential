@@ -236,10 +236,14 @@ describe(`the draft's files, back from their ids`, () => {
     expect(await restoreDraftAttachment(`att-y`, { fetcher: ok, classify: () => null })).toBeNull()
   })
 
-  it(`#EXP-3045: no answer, a server error or a lost sign-in is not gone`, async () => {
-    const answers = [async () => Promise.reject(new TypeError(`Failed to fetch`)), ...[500, 503, 429, 401].map((status) => async () => new Response(null, { status }))]
+  it(`#EXP-3045: only 403, 404 and 410 mean gone`, async () => {
+    const answers = [async () => Promise.reject(new TypeError(`Failed to fetch`)), ...[500, 503, 400, 401, 408, 426, 429].map((status) => async () => new Response(null, { status }))]
     for (const answer of answers) {
       expect(await restoreDraftAttachment(`att-z`, { fetcher: answer as unknown as typeof fetch, classify: () => `image` })).toBe(`later`)
+    }
+    for (const status of [403, 404, 410]) {
+      const fetcher = (async () => new Response(null, { status })) as unknown as typeof fetch
+      expect(await restoreDraftAttachment(`att-z`, { fetcher, classify: () => `image` })).toBeNull()
     }
   })
 })

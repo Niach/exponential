@@ -357,9 +357,13 @@ export function dispositionFilename(header: string | null): string | null {
   return plain ? plain[1]!.trim() : null
 }
 
+/** The answers that say a file is gone; after any other one it may well
+ *  still be there. */
+const GONE_STATUSES = new Set([403, 404, 410])
+
 /** A draft's file back from its id: its bytes (`/api/attachments/{id}`) as
  *  a pending attachment that already landed. null = gone (swept, deleted)
- *  or refused; `later` = no answer now, the file is still there. */
+ *  or refused; `later` = no such answer now, the file is still there. */
 export async function restoreDraftAttachment(
   id: string,
   {
@@ -374,8 +378,8 @@ export async function restoreDraftAttachment(
 ): Promise<PendingAttachment | `later` | null> {
   try {
     const response = await fetcher(`/api/attachments/${id}`, { credentials: `same-origin` })
-    if (response.status >= 500 || response.status === 429 || response.status === 401) return `later`
-    if (!response.ok) return null
+    if (GONE_STATUSES.has(response.status)) return null
+    if (!response.ok) return `later`
     const blob = await response.blob()
     const name = dispositionFilename(response.headers.get(`Content-Disposition`)) ?? `file`
     const file = new File([blob], name, { type: response.headers.get(`Content-Type`) ?? blob.type })

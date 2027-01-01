@@ -339,4 +339,25 @@ describe(`the Issue tab's files`, () => {
     await submit(hook)
     expect(state.create).toHaveBeenCalledTimes(1)
   })
+
+  it(`a reopened draft names the files that are gone, once and without Retry`, async () => {
+    state.draft = {
+      text: `It broke`,
+      state: { tab: `issue`, teams: `all`, issue: { title: `Crash`, teamId: `t1`, boardId: `b1`, status: null, priority: 0, assigneeId: null, labelIds: [] }, picks: {}, attachmentIds: [`att-1`, `att-2`, `att-3`], expanded: false },
+    }
+    const answers: Record<string, () => Response> = {
+      "att-1": () => new Response(null, { status: 404 }),
+      "att-2": () => new Response(null, { status: 404 }),
+      "att-3": () => new Response(`x`, { headers: { "Content-Type": `application/pdf` } }),
+    }
+    vi.stubGlobal(`fetch`, vi.fn(async (url: string) => answers[url.split(`/`).at(-1)!]!()))
+    const hook = mount([])
+    await act(async () => {})
+    await act(async () => void window.dispatchEvent(new Event(`online`)))
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0]![0]).toBe(`Couldn't load 2 files`)
+    expect(toasts()[0]![1]?.action).toBeUndefined()
+    act(() => hook.result.current.issue.setTitle(`Crash again`))
+    expect(state.setState.mock.lastCall![0]).toMatchObject({ attachmentIds: [`att-3`] })
+  })
 })

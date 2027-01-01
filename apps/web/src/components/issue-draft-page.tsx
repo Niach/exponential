@@ -328,11 +328,11 @@ export function IssueDraftPage({
       })
     },
   })
-  const hasContent = editor.hasContent || uploads.failed.length > 0
-  // #EXP-3045: a file that did not upload keeps the page: leaving would
-  // drop it. It is tried once more, its toast says why it stays.
+  const hasContent = editor.hasContent || uploads.failed.length > 0 || uploads.uploading
+  // #EXP-3045: leaving waits for the files still uploading. One that did not
+  // upload keeps the page: leaving would drop it. Its toast says why.
   const saveAndLeave = async () =>
-    (uploads.failed.length === 0 || (await uploads.settle())) && (await editor.leave())
+    ((uploads.failed.length === 0 && !uploads.uploading) || (await uploads.finish())) && (await editor.leave())
 
   // LAST USED (scope-picker.json): a filed issue's board leads its surface.
   // #EXP-3045: no issue before every file is up; one press at a time.
