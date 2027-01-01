@@ -2006,19 +2006,13 @@ impl Hub {
                 // Whoever asks, nobody should agree to words they didn't see
                 // (#ARC-135): no other way leads to [`Self::ask`].
                 let text = arc_core::whole::plain_spaces(&text);
-                // `label: what is said about it`; the answer names the option
-                // by its place, so the agent gets its own key back.
-                let mut described = false;
+                // The answer names the option by its place, so the agent gets
+                // its own key back.
+                let described = about.iter().any(|a| !a.trim().is_empty());
                 let options: Vec<String> = options
                     .iter()
                     .enumerate()
-                    .map(|(i, label)| match about.get(i).map(|a| a.trim()).filter(|a| !a.is_empty()) {
-                        Some(about) => {
-                            described = true;
-                            arc_core::whole::plain_spaces(&format!("{label}: {about}"))
-                        }
-                        None => arc_core::whole::plain_spaces(label),
-                    })
+                    .map(|(i, label)| crate::agent::option_row(label, about.get(i).map_or("", String::as_str)))
                     .collect();
                 let mut target = self
                     .turn

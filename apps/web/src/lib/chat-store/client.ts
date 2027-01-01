@@ -17,9 +17,10 @@
 // unmounts the signed-in layout (`stopChatStore`): the files stay.
 
 import { contract } from "@exp/domain-contract"
+import { isFileEnvelope } from "@exp/domain-contract/sealed-file-lite"
 import { sessionCollection } from "@/lib/collections"
 import { currentKeySource, subscribeKeyChange } from "@/lib/enet/current-key-holder"
-import { openBodyCached } from "@/lib/enet/sealed-open"
+import { openBodyCached, openMessageWith } from "@/lib/enet/sealed-open"
 import type { OpenedTail, StoredEvent, StoredMessage, StoredPage } from "./store-core"
 
 /** How long a feed's events gather before they go to the worker. */
@@ -287,6 +288,8 @@ export type MessageLike = {
   sessionId: string | null
   rootId?: string | null
   authorKind?: string | null
+  authorId?: string | null
+  authorSessionId?: string | null
   body: string
   createdAt: Date | string
 }
@@ -305,6 +308,12 @@ function storedMessage(row: MessageLike): StoredMessage | null {
   const createdAt = new Date(row.createdAt).getTime()
   if (!Number.isFinite(createdAt)) return null
   const keys = currentKeySource()?.keysFor(rootId)
+  if (row.body.startsWith(`exp-sealed:`) && isFileEnvelope(row.body)) {
+    // #EXP-2969: a message with files: its text alone, never a file's name.
+    const { authorKind, authorId, authorSessionId } = row
+    const message = openMessageWith({ body: row.body, card: null, authorKind: authorKind ?? ``, authorId, authorSessionId }, rootId, currentKeySource())
+    return { id: row.id, rootId, sessionId: row.sessionId, authorKind: authorKind ?? ``, body: message.locked ? null : message.body, createdAt }
+  }
   const opened = keys ? openBodyCached(row.body, keys) : row.body.startsWith(`exp-sealed:`) ? null : { text: row.body }
   return { id: row.id, rootId, sessionId: row.sessionId, authorKind: row.authorKind ?? ``, body: opened?.text ?? null, createdAt }
 }

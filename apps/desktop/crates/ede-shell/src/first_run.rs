@@ -12,8 +12,9 @@
 //! through `gsettings get`, and Cinnamon's, GNOME's and KDE's own files.
 //! What it takes lands only in eDE's own files, through the paths Settings
 //! uses: the pins (`shell.json`, which are the start menu's favourites
-//! too), `[keyboard]` in `compositor.toml`, and the display layout through
-//! the Display page's Keep / Revert countdown (#EDE-250). The wizard's
+//! too), `[keyboard]`, the clock, the accent, mouse and touchpad and the own
+//! commands' shortcuts (#AOS-15) in `compositor.toml`, and the display layout
+//! through the Display page's Keep / Revert countdown (#EDE-250). The wizard's
 //! labels are existing copy: the start menu's "Favourites" and the Settings
 //! module names (Keyboard, Display).
 
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::display_confirm::OutputSetting;
+use crate::{display_confirm::OutputSetting, shortcuts_page::Custom};
 
 /// The wizard's document and its window's app id (first-run.express).
 pub const DOCUMENT: &str = "first-run";
@@ -92,22 +93,34 @@ pub enum Kind {
     /// The taskbar's pins and the menu's favourites: one list on eDE.
     Favourites,
     Keyboard,
+    /// #AOS-15: the clock's hours, the accent, mouse and touchpad, and the
+    /// person's own commands with their keys.
+    Clock,
+    Accent,
+    Pointer,
+    Shortcuts,
     Display,
 }
 
 impl Kind {
+    const ALL: [Kind; 7] = [Kind::Favourites, Kind::Keyboard, Kind::Clock, Kind::Accent, Kind::Pointer, Kind::Shortcuts, Kind::Display];
+
     fn id(self) -> &'static str {
         match self {
             Kind::Favourites => "favourites",
             Kind::Keyboard => "keyboard",
+            Kind::Clock => "date-and-time",
+            Kind::Accent => "themes",
+            Kind::Pointer => "mouse-and-touchpad",
+            Kind::Shortcuts => "shortcuts",
             Kind::Display => "display",
         }
     }
 
     /// One desktop's at a time (a second pick replaces the first); the
-    /// favourites of several desktops add up.
+    /// favourites and shortcuts of several desktops add up.
     fn exclusive(self) -> bool {
-        !matches!(self, Kind::Favourites)
+        !matches!(self, Kind::Favourites | Kind::Shortcuts)
     }
 
     /// The label and icon: the start menu's group, the Settings modules'.
@@ -117,7 +130,10 @@ impl Kind {
                 let label = uicore_model::START_MENU_GROUPS.iter().find(|(id, _, _)| *id == "favourites").map(|(_, l, _)| l.to_string()).unwrap_or_default();
                 (label, "ui-pin".into())
             }
-            Kind::Keyboard | Kind::Display => uicore_model::settings::settings_modules().iter().find(|m| m.id == self.id()).map(|m| (m.name.clone(), m.icon.clone())).unwrap_or_default(),
+            Kind::Clock => ("Clock".into(), "calendar".into()),
+            Kind::Accent => ("Accent colour".into(), "palette".into()),
+            Kind::Shortcuts => ("Shortcuts".into(), "a-large-small".into()),
+            Kind::Keyboard | Kind::Pointer | Kind::Display => uicore_model::settings::settings_modules().iter().find(|m| m.id == self.id()).map(|m| (m.name.clone(), m.icon.clone())).unwrap_or_default(),
         }
     }
 }
@@ -137,12 +153,64 @@ pub struct Monitor {
     pub primary: bool,
 }
 
+/// #AOS-15: what another desktop sets on a mouse or a touchpad; `None` = it says nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pointer {
+    /// From -1 to 1.
+    pub speed: Option<f64>,
+    pub natural_scroll: Option<bool>,
+    /// A touchpad's: `two-finger` or `edge`, and whether a tap clicks.
+    pub scroll: Option<&'static str>,
+    pub tap: Option<bool>,
+}
+
+impl Pointer {
+    fn write(&self, table: &mut toml::Table, section: &str) -> Result<(), String> {
+        let values = [
+            ("speed", self.speed.map(toml::Value::Float)),
+            ("natural_scroll", self.natural_scroll.map(toml::Value::Boolean)),
+            ("scroll", self.scroll.map(|s| toml::Value::String(s.into()))),
+            ("tap", self.tap.map(toml::Value::Boolean)),
+        ];
+        for (key, value) in values {
+            let Some(value) = value else { continue };
+            let entry = table.entry(section).or_insert(toml::Value::Table(toml::Table::new()));
+            entry.as_table_mut().ok_or_else(|| format!("[{section}] is not a table"))?.insert(key.into(), value);
+        }
+        Ok(())
+    }
+}
+
+/// `table` with the mouse's and the touchpad's settings in it.
+pub fn with_pointers(table: &toml::Table, mouse: &Pointer, touchpad: &Pointer) -> Result<toml::Table, String> {
+    let mut t = table.clone();
+    mouse.write(&mut t, "mouse")?;
+    touchpad.write(&mut t, "touchpad")?;
+    Ok(t)
+}
+
+/// #AOS-15: a desktop's settings beside its apps, keyboard and screens.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Habits {
+    hours: Option<u8>,
+    /// An id of `crate::accent::ACCENTS`.
+    accent: Option<&'static str>,
+    mouse: Pointer,
+    touchpad: Pointer,
+    shortcuts: Vec<Custom>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {
     /// Desktop entry ids without `.desktop`, installed here, in order.
     Apps(Vec<String>),
     /// xkb lists, comma separated (`us,de` and `,nodeadkeys`).
     Keyboard { layout: String, variant: String },
+    /// 12 or 24.
+    Clock(u8),
+    Accent(&'static str),
+    Pointer { mouse: Pointer, touchpad: Pointer },
+    Shortcuts(Vec<Custom>),
     Display(Vec<Monitor>),
 }
 
@@ -151,6 +219,10 @@ impl Found {
         match self {
             Found::Apps(_) => Kind::Favourites,
             Found::Keyboard { .. } => Kind::Keyboard,
+            Found::Clock(_) => Kind::Clock,
+            Found::Accent(_) => Kind::Accent,
+            Found::Pointer { .. } => Kind::Pointer,
+            Found::Shortcuts(_) => Kind::Shortcuts,
             Found::Display(_) => Kind::Display,
         }
     }
@@ -207,12 +279,12 @@ pub fn scan(src: &Sources) -> Vec<Desktop> {
         apps.extend(gvariant_strings(&(src.gsettings)("org.cinnamon", "favorite-apps").unwrap_or_default()));
         let keyboard = gnome_keyboard(src).or_else(|| libgnomekbd_keyboard(src));
         let display = src.read(&src.config_home.join("cinnamon-monitors.xml")).and_then(|x| monitors_xml(&x, &src.connected));
-        out.push(desktop(src, "cinnamon", "Cinnamon", apps, keyboard, display));
+        out.push(desktop(src, "cinnamon", "Cinnamon", apps, keyboard, cinnamon_habits(src), display));
     }
     if src.schema_installed("org.gnome.shell") {
         let apps = gvariant_strings(&(src.gsettings)("org.gnome.shell", "favorite-apps").unwrap_or_default());
         let display = src.read(&src.config_home.join("monitors.xml")).and_then(|x| monitors_xml(&x, &src.connected));
-        out.push(desktop(src, "gnome", "GNOME", apps, gnome_keyboard(src), display));
+        out.push(desktop(src, "gnome", "GNOME", apps, gnome_keyboard(src), gnome_habits(src), display));
     }
     let appletsrc = src.config_home.join("plasma-org.kde.plasma.desktop-appletsrc");
     let plasma = appletsrc.is_file() || (src.config_home.join("kdeglobals").is_file() && src.data_dirs.iter().any(|d| d.join("plasma").is_dir()));
@@ -220,13 +292,13 @@ pub fn scan(src: &Sources) -> Vec<Desktop> {
         let apps = src.read(&appletsrc).map(|t| plasma_launchers(&t)).unwrap_or_default();
         let keyboard = src.read(&src.config_home.join("kxkbrc")).and_then(|t| kxkbrc(&t));
         let display = kscreen(&src.data_home.join("kscreen"), &src.connected);
-        out.push(desktop(src, "kde", "KDE Plasma", apps, keyboard, display));
+        out.push(desktop(src, "kde", "KDE Plasma", apps, keyboard, kde_habits(src), display));
     }
     out.retain(|d| !d.items.is_empty());
     out
 }
 
-fn desktop(src: &Sources, id: &'static str, name: &'static str, apps: Vec<String>, keyboard: Option<(String, String)>, display: Option<Vec<Monitor>>) -> Desktop {
+fn desktop(src: &Sources, id: &'static str, name: &'static str, apps: Vec<String>, keyboard: Option<(String, String)>, habits: Habits, display: Option<Vec<Monitor>>) -> Desktop {
     let mut items = Vec::new();
     let mut ids: Vec<String> = Vec::new();
     let mut names: Vec<String> = Vec::new();
@@ -259,11 +331,254 @@ fn desktop(src: &Sources, id: &'static str, name: &'static str, apps: Vec<String
             .join(", ");
         items.push(Item { found: Found::Keyboard { layout, variant }, value, checked: false });
     }
+    let mut item = |found: Found, value: String| items.push(Item { found, value, checked: false });
+    if let Some(hours) = habits.hours {
+        item(Found::Clock(hours), format!("{hours}-hour"));
+    }
+    if let Some((id, name, ..)) = habits.accent.and_then(|id| crate::accent::ACCENTS.iter().find(|a| a.0 == id)) {
+        item(Found::Accent(id), name.to_string());
+    }
+    let pointers: Vec<&str> = [("Mouse", &habits.mouse), ("Touchpad", &habits.touchpad)].into_iter().filter(|(_, p)| **p != Pointer::default()).map(|(name, _)| name).collect();
+    if !pointers.is_empty() {
+        item(Found::Pointer { mouse: habits.mouse.clone(), touchpad: habits.touchpad.clone() }, pointers.join(", "));
+    }
+    if !habits.shortcuts.is_empty() {
+        let names = habits.shortcuts.iter().map(|c| c.name.clone()).collect::<Vec<_>>().join(", ");
+        item(Found::Shortcuts(habits.shortcuts), names);
+    }
     if let Some(monitors) = display {
         let value = monitors.iter().map(|m| format!("{} {}×{}", m.connector, m.width, m.height)).collect::<Vec<_>>().join(", ");
         items.push(Item { found: Found::Display(monitors), value, checked: false });
     }
     Desktop { id, name, items }
+}
+
+// ---- #AOS-15: clock, accent, pointers, own commands -------------------------------
+
+fn gs_bool(src: &Sources, schema: &str, key: &str) -> Option<bool> {
+    (src.gsettings)(schema, key)?.trim().parse().ok()
+}
+
+fn gs_string(src: &Sources, schema: &str, key: &str) -> Option<String> {
+    gvariant_strings(&(src.gsettings)(schema, key)?).into_iter().next()
+}
+
+fn speed(value: f64) -> Option<f64> {
+    value.is_finite().then(|| (value.clamp(-1.0, 1.0) * 100.0).round() / 100.0)
+}
+
+/// `<desktop>.peripherals.mouse` and `.touchpad`: Cinnamon's are GNOME's.
+fn gs_pointer(src: &Sources, schema: &str) -> Pointer {
+    let touchpad = schema.ends_with("touchpad");
+    let on = |key: &str| touchpad.then(|| gs_bool(src, schema, key)).flatten();
+    Pointer {
+        speed: (src.gsettings)(schema, "speed").and_then(|v| v.trim().parse().ok()).and_then(speed),
+        natural_scroll: gs_bool(src, schema, "natural-scroll"),
+        scroll: match (on("two-finger-scrolling-enabled"), on("edge-scrolling-enabled")) {
+            (Some(true), _) => Some("two-finger"),
+            (_, Some(true)) => Some("edge"),
+            _ => None,
+        },
+        tap: on("tap-to-click"),
+    }
+}
+
+/// A command with GTK's names of its keys; without a command it is nothing.
+fn command_of(name: Option<String>, command: Option<String>, bindings: &[String]) -> Option<Custom> {
+    let command = command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty())?;
+    let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| command.clone());
+    Some(Custom { name, command, keys: bindings.iter().filter_map(|b| gtk_trigger(b)).collect() })
+}
+
+fn cinnamon_habits(src: &Sources) -> Habits {
+    const KEYS: &str = "org.cinnamon.desktop.keybindings";
+    let ids = gvariant_strings(&(src.gsettings)(KEYS, "custom-list").unwrap_or_default());
+    let shortcuts = ids.iter().filter_map(|id| {
+        let schema = format!("{KEYS}.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings/{id}/");
+        let bindings = gvariant_strings(&(src.gsettings)(&schema, "binding").unwrap_or_default());
+        command_of(gs_string(src, &schema, "name"), gs_string(src, &schema, "command"), &bindings)
+    });
+    Habits {
+        hours: gs_bool(src, "org.cinnamon.desktop.interface", "clock-use-24h").map(|on| if on { 24 } else { 12 }),
+        accent: gs_string(src, "org.cinnamon.desktop.interface", "gtk-theme").and_then(|t| mint_accent(&t)),
+        mouse: gs_pointer(src, "org.cinnamon.desktop.peripherals.mouse"),
+        touchpad: gs_pointer(src, "org.cinnamon.desktop.peripherals.touchpad"),
+        shortcuts: shortcuts.collect(),
+    }
+}
+
+fn gnome_habits(src: &Sources) -> Habits {
+    const KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
+    let paths = gvariant_strings(&(src.gsettings)(KEYS, "custom-keybindings").unwrap_or_default());
+    let shortcuts = paths.iter().filter_map(|path| {
+        let schema = format!("{KEYS}.custom-keybinding:{path}");
+        command_of(gs_string(src, &schema, "name"), gs_string(src, &schema, "command"), &gs_string(src, &schema, "binding").into_iter().collect::<Vec<_>>())
+    });
+    let accent = gs_string(src, "org.gnome.desktop.interface", "accent-color").map(|a| if a == "slate" { "grey".to_string() } else { a });
+    Habits {
+        hours: gs_string(src, "org.gnome.desktop.interface", "clock-format").and_then(|f| match f.as_str() {
+            "24h" => Some(24),
+            "12h" => Some(12),
+            _ => None,
+        }),
+        accent: accent.and_then(|a| crate::accent::ACCENTS.iter().find(|x| x.0 == a).map(|x| x.0)),
+        mouse: gs_pointer(src, "org.gnome.desktop.peripherals.mouse"),
+        touchpad: gs_pointer(src, "org.gnome.desktop.peripherals.touchpad"),
+        shortcuts: shortcuts.collect(),
+    }
+}
+
+/// The colour in the name of one of Mint's themes (`Mint-Y-Dark-Aqua`; its
+/// own green has none).
+pub fn mint_accent(theme: &str) -> Option<&'static str> {
+    let rest = theme.strip_prefix("Mint-")?;
+    Some(match rest.rsplit('-').next().unwrap_or_default() {
+        "Aqua" | "Blue" => "blue",
+        "Teal" => "teal",
+        "Sand" => "yellow",
+        "Orange" | "Brown" => "orange",
+        "Red" => "red",
+        "Pink" => "pink",
+        "Purple" => "purple",
+        "Grey" => "grey",
+        _ => "green",
+    })
+}
+
+/// Modifiers and a key as the desktop writes them; a key that types
+/// something needs one of Ctrl, Alt and Super.
+fn trigger(mods: &[&str], key: &str) -> Option<String> {
+    let mut held = [false; 4];
+    for m in mods {
+        let i = match m.to_ascii_lowercase().as_str() {
+            "primary" | "control" | "ctrl" | "ctl" => 0,
+            "alt" | "mod1" => 1,
+            "shift" => 2,
+            "super" | "mod4" | "meta" => 3,
+            _ => return None,
+        };
+        held[i] = true;
+    }
+    let works = key == "Print" || key == "Pause" || key.starts_with("XF86") || (key.starts_with('F') && key[1..].parse::<u8>().is_ok());
+    if key.is_empty() || !(held[0] || held[1] || held[3] || works) {
+        return None;
+    }
+    let key = if key.chars().count() == 1 { key.to_lowercase() } else { key.to_string() };
+    let mods: String = ["CTRL+", "ALT+", "SHIFT+", "LOGO+"].iter().zip(held).filter(|(_, on)| *on).map(|(m, _)| *m).collect();
+    Some(mods + &key)
+}
+
+/// GTK's `<Primary><Alt>e`.
+pub fn gtk_trigger(accel: &str) -> Option<String> {
+    let mut rest = accel.trim();
+    let mut mods = Vec::new();
+    while let Some((m, after)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        // Mint's own dialog writes `<Mod2>` beside a key pressed with Num Lock on.
+        if !m.eq_ignore_ascii_case("mod2") {
+            mods.push(m);
+        }
+        rest = after;
+    }
+    // GNOME writes Meta where Alt is held with it; as Super it would be another key.
+    if mods.iter().any(|m| m.eq_ignore_ascii_case("meta")) {
+        return None;
+    }
+    trigger(&mods, rest)
+}
+
+/// Qt's `Meta+Shift+E`, for the keys xkb calls the same.
+pub fn qt_trigger(keys: &str) -> Option<String> {
+    let mut parts: Vec<&str> = keys.trim().split('+').collect();
+    let key = parts.pop()?;
+    let same = key.chars().count() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric()) || key.starts_with('F') && key[1..].parse::<u8>().is_ok();
+    let key = match key {
+        "Print" | "Pause" | "Home" | "End" | "Insert" | "Delete" | "Left" | "Right" | "Up" | "Down" | "Tab" | "Return" => key,
+        "Space" => "space",
+        "PgUp" => "Prior",
+        "PgDown" => "Next",
+        k if same => k,
+        _ => return None,
+    };
+    trigger(&parts, key)
+}
+
+fn kde_habits(src: &Sources) -> Habits {
+    let ini = |path: PathBuf| src.read(&path).map(|t| ini_groups(&t)).unwrap_or_default();
+    let get = |keys: &[(String, String)], key: &str| keys.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let on = |v: String| v.parse::<bool>().ok();
+
+    // The panel's clock: 0 = 12 hours, 2 = 24, 1 = as the region has it.
+    let clock = ini(src.config_home.join("plasma-org.kde.plasma.desktop-appletsrc")).iter().find_map(|(_, keys)| get(keys, "use24hFormat"));
+    let accent = ini(src.config_home.join("kdeglobals")).iter().find(|(h, _)| h == "[General]").and_then(|(_, keys)| get(keys, "AccentColor"));
+    let (mut mouse, mut touchpad) = (Pointer::default(), Pointer::default());
+    for (header, keys) in ini(src.config_home.join("kcminputrc")) {
+        if !header.starts_with("[Libinput]") {
+            continue;
+        }
+        let pad = header.to_lowercase().contains("touchpad");
+        let into = if pad { &mut touchpad } else { &mut mouse };
+        into.speed = into.speed.or(get(&keys, "PointerAcceleration").and_then(|v| v.parse().ok()).and_then(speed));
+        into.natural_scroll = into.natural_scroll.or(get(&keys, "NaturalScroll").and_then(on));
+        if pad {
+            into.tap = into.tap.or(get(&keys, "TapToClick").and_then(on));
+        }
+    }
+
+    // An own command is an app nobody sees (`net.local.<name>.desktop`), its
+    // keys `_launch` (`Meta+E`, before Plasma 6 `Meta+E,none,Name`).
+    let mut shortcuts = Vec::new();
+    for (header, keys) in ini(src.config_home.join("kglobalshortcutsrc")) {
+        let Some(id) = header.trim_matches(['[', ']']).rsplit('[').next().filter(|id| id.starts_with("net.local.") && id.ends_with(".desktop")) else { continue };
+        let app = ini(src.data_home.join("applications").join(id));
+        let Some((_, entry)) = app.iter().find(|(h, _)| h == "[Desktop Entry]") else { continue };
+        let launch = get(&keys, "_launch").unwrap_or_default();
+        let launch: Vec<String> = launch.split(',').next().unwrap_or_default().split("\\t").filter_map(qt_trigger).collect();
+        if let Some(mut custom) = command_of(get(entry, "Name"), get(entry, "Exec"), &[]) {
+            custom.keys = launch;
+            shortcuts.push(custom);
+        }
+    }
+    Habits {
+        hours: clock.and_then(|v| match v.as_str() {
+            "0" => Some(12),
+            "2" => Some(24),
+            _ => None,
+        }),
+        accent: accent.and_then(|rgb| nearest_accent(&rgb)),
+        mouse,
+        touchpad,
+        shortcuts,
+    }
+}
+
+/// KDE's `61,174,233` as the accent of the same hue; a colour without one is grey.
+pub fn nearest_accent(rgb: &str) -> Option<&'static str> {
+    let c: Vec<f64> = rgb.split(',').take(3).filter_map(|v| v.trim().parse().ok()).collect();
+    let [r, g, b] = c[..] else { return None };
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    if d < 0.15 * max.max(1.0) {
+        return Some("grey");
+    }
+    let hue = 60.0
+        * if max == r {
+            ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+    Some(match hue as i64 {
+        0..=14 => "red",
+        15..=41 => "orange",
+        42..=69 => "yellow",
+        70..=159 => "green",
+        160..=187 => "teal",
+        188..=249 => "blue",
+        250..=299 => "purple",
+        300..=344 => "pink",
+        _ => "red",
+    })
 }
 
 /// The quoted strings of a GVariant text (`['a.desktop', 'b.desktop']`,
@@ -606,7 +921,7 @@ impl Wizard {
     /// unticks the same kind of the other desktops.
     pub fn toggle(&mut self, id: &str, on: bool) {
         let Some((desktop, kind)) = id.split_once(':') else { return };
-        let Some(kind) = [Kind::Favourites, Kind::Keyboard, Kind::Display].into_iter().find(|k| k.id() == kind) else { return };
+        let Some(kind) = Kind::ALL.into_iter().find(|k| k.id() == kind) else { return };
         for d in &mut self.desktops {
             for item in d.items.iter_mut().filter(|i| i.found.kind() == kind) {
                 if d.id == desktop {
@@ -666,6 +981,9 @@ pub fn demo_desktops() -> Vec<Desktop> {
             items: vec![
                 Item { found: Found::Apps(vec!["firefox".into(), "nemo".into(), "org.gnome.Terminal".into(), "org.gnome.Calculator".into()]), value: "Firefox Web Browser, Files, Terminal, Calculator".into(), checked: true },
                 Item { found: Found::Keyboard { layout: "us,de".into(), variant: ",nodeadkeys".into() }, value: "English (US), German (nodeadkeys)".into(), checked: true },
+                Item { found: Found::Clock(24), value: "24-hour".into(), checked: true },
+                Item { found: Found::Pointer { mouse: Pointer { speed: Some(-0.25), ..Default::default() }, touchpad: Pointer { natural_scroll: Some(true), ..Default::default() } }, value: "Mouse, Touchpad".into(), checked: true },
+                Item { found: Found::Shortcuts(vec![Custom { name: "Files".into(), command: "nemo".into(), keys: vec!["LOGO+e".into()] }]), value: "Files".into(), checked: true },
                 Item { found: Found::Display(vec![monitor("DP-1", 2560, 1440, 0, true), monitor("HDMI-A-1", 1920, 1080, 2560, false)]), value: "DP-1 2560×1440, HDMI-A-1 1920×1080".into(), checked: true },
             ],
         },
@@ -749,6 +1067,63 @@ mod tests {
         assert_eq!(items[1].value, "English (US), German (nodeadkeys)");
     }
 
+    /// #AOS-15: what Mint's own settings say, dconf's words as they come.
+    #[test]
+    fn cinnamons_clock_accent_pointers_and_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let gs = |schema: &str, key: &str| {
+            let custom = "org.cinnamon.desktop.keybindings.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings/custom1/";
+            Some(
+                match (schema, key) {
+                    ("org.cinnamon.desktop.interface", "clock-use-24h") => "false",
+                    ("org.cinnamon.desktop.interface", "gtk-theme") => "'Mint-Y-Dark-Aqua'",
+                    ("org.cinnamon.desktop.peripherals.mouse", "speed") => "-0.273542600896861",
+                    ("org.cinnamon.desktop.peripherals.mouse", "natural-scroll") => "false",
+                    ("org.cinnamon.desktop.peripherals.touchpad", "two-finger-scrolling-enabled" | "tap-to-click") => "true",
+                    ("org.cinnamon.desktop.keybindings", "custom-list") => "['custom0', 'custom1']",
+                    (s, "name") if s == custom => "'Clipboard'",
+                    (s, "command") if s == custom => "'diodon'",
+                    (s, "binding") if s == custom => "['<Primary>odiaeresis', 'e']",
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        };
+        let habits = cinnamon_habits(&sources(dir.path(), &gs, &[]));
+        assert_eq!((habits.hours, habits.accent), (Some(12), Some("blue")));
+        assert_eq!(habits.mouse, Pointer { speed: Some(-0.27), natural_scroll: Some(false), ..Default::default() });
+        assert_eq!(habits.touchpad, Pointer { scroll: Some("two-finger"), tap: Some(true), ..Default::default() });
+        assert_eq!(habits.shortcuts, [Custom { name: "Clipboard".into(), command: "diodon".into(), keys: vec!["CTRL+odiaeresis".into()] }], "custom0 has no command");
+        let t = with_pointers(&toml::Table::new(), &habits.mouse, &habits.touchpad).unwrap();
+        assert_eq!(t.to_string(), "[mouse]\nnatural_scroll = false\nspeed = -0.27\n\n[touchpad]\nscroll = \"two-finger\"\ntap = true\n");
+    }
+
+    #[test]
+    fn plasmas_clock_accent_pointers_and_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = |_: &str, _: &str| None;
+        write(&dir.path().join("config/plasma-org.kde.plasma.desktop-appletsrc"), "[Containments][1][Applets][9][Configuration][Appearance]\nuse24hFormat=2\n");
+        write(&dir.path().join("config/kdeglobals"), "[General]\nAccentColor=61,174,233\n");
+        write(&dir.path().join("config/kcminputrc"), "[Libinput][1133][16500][Logitech G305]\nPointerAcceleration=-0.400\n\n[Libinput][2][7][SynPS/2 Synaptics TouchPad]\nNaturalScroll=true\nTapToClick=true\n");
+        write(&dir.path().join("config/kglobalshortcutsrc"), "[services][net.local.notes.desktop]\n_launch=Meta+N\\tCtrl+Alt+ö\n\n[services][org.kde.konsole.desktop]\n_launch=Ctrl+Alt+T\n");
+        write(&dir.path().join("data/applications/net.local.notes.desktop"), "[Desktop Entry]\nExec=gedit notes.txt\nName=Notes\n");
+        let habits = kde_habits(&sources(dir.path(), &none, &[]));
+        assert_eq!((habits.hours, habits.accent), (Some(24), Some("blue")));
+        assert_eq!((habits.mouse.speed, habits.touchpad.natural_scroll, habits.touchpad.tap), (Some(-0.4), Some(true), Some(true)));
+        assert_eq!(habits.shortcuts, [Custom { name: "Notes".into(), command: "gedit notes.txt".into(), keys: vec!["LOGO+n".into()] }]);
+    }
+
+    #[test]
+    fn other_desktops_names_of_keys_and_colours() {
+        assert_eq!(gtk_trigger("<Super><Shift>E").as_deref(), Some("SHIFT+LOGO+e"));
+        assert_eq!(gtk_trigger("<Shift>Print").as_deref(), Some("SHIFT+Print"));
+        assert_eq!([gtk_trigger("e"), gtk_trigger("<Shift>e"), gtk_trigger(""), gtk_trigger("<Hyper>e")], [None, None, None, None]);
+        assert_eq!(qt_trigger("Meta+PgUp").as_deref(), Some("LOGO+Prior"));
+        assert_eq!(qt_trigger("none"), None);
+        assert_eq!([mint_accent("Mint-Y-Dark"), mint_accent("Mint-L-Teal"), mint_accent("Adapta-Nokto")], [Some("green"), Some("teal"), None]);
+        assert_eq!([nearest_accent("233,61,61"), nearest_accent("146,110,228"), nearest_accent("90,90,92"), nearest_accent("x")], [Some("red"), Some("purple"), Some("grey"), None]);
+    }
+
     #[test]
     fn gnome_input_sources_skip_input_methods() {
         let dir = tempfile::tempdir().unwrap();
@@ -825,11 +1200,11 @@ mod tests {
         assert_eq!(feed["desktops"][0]["items"][0]["checked"], true);
         assert_eq!(feed["desktops"][0]["items"][0]["label"], "Favourites");
         assert_eq!(feed["desktops"][0]["items"][1]["label"], "Keyboard");
-        assert_eq!(feed["desktops"][0]["items"][2]["label"], "Display");
+        assert_eq!(feed["desktops"][0]["items"][5]["label"], "Display");
         let take = w.next();
-        assert_eq!(take.iter().map(Found::kind).collect::<Vec<_>>(), [Kind::Favourites, Kind::Display, Kind::Favourites, Kind::Keyboard]);
+        assert_eq!(take.iter().map(Found::kind).collect::<Vec<_>>(), [Kind::Favourites, Kind::Clock, Kind::Pointer, Kind::Shortcuts, Kind::Display, Kind::Favourites, Kind::Keyboard]);
         assert_eq!(w.step, Step::Appearance);
-        assert_eq!(w.feed()["imported"][3]["value"], "KDE Plasma");
+        assert_eq!(w.feed()["imported"][6]["value"], "KDE Plasma");
         w.back();
         assert_eq!(w.step, Step::Import);
         w.next();

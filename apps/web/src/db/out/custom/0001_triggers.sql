@@ -1631,9 +1631,20 @@ CREATE OR REPLACE TRIGGER populate_repository_slug
   FOR EACH ROW EXECUTE FUNCTION populate_repository_slug();
 
 -- #EXP-2328 (fixtures/design-systems.json): a PUBLISHED design system version
--- is immutable; no code path updates one, and this refuses it anyway.
+-- is immutable; no code path updates one, and this refuses it anyway. Only
+-- its publisher's foreign key may clear `published_by_id`, once they are gone.
 CREATE OR REPLACE FUNCTION design_system_versions_immutable() RETURNS trigger AS $$
+DECLARE
+  kept record;
 BEGIN
+  IF OLD.published_by_id IS NOT NULL AND NEW.published_by_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM users WHERE id = OLD.published_by_id) THEN
+    kept := NEW;
+    kept.published_by_id := OLD.published_by_id;
+    IF kept IS NOT DISTINCT FROM OLD THEN
+      RETURN NEW;
+    END IF;
+  END IF;
   RAISE EXCEPTION 'design_system_versions are immutable once published (row %)', OLD.id;
 END;
 $$ LANGUAGE plpgsql;

@@ -468,6 +468,8 @@ jobs:
         run: |
           docker exec -i ${{ job.services.postgres.id }} psql -U postgres -d exponential -v ON_ERROR_STOP=1 < apps/web/src/db/out/custom/0002_issue_embeddings.sql
           [ "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -d exponential -tAc "select to_regclass('public.issue_embeddings') is null")" = t ]
+      - name: Foreign keys as the server leaves them at boot
+        run: cd apps/web && bun run migrate:keys
       - name: Real-DB tests (sessions, Guide, triggers, backfills)
         # EXP-1284: the suites that need the migrated DB + the custom
         # triggers; the unit job runs them too but they skip without a DB.

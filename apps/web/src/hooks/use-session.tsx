@@ -1,5 +1,6 @@
-import { createContext, useContext } from "react"
-import { authClient, lastKnownSession } from "@/lib/auth/client"
+import { createContext, useContext, useEffect } from "react"
+import { authClient, lastKnownSession, startOverAs } from "@/lib/auth/client"
+import { closeSealedFiles, startSealedFiles } from "@/lib/enet/sealed-files"
 
 type SessionResult = ReturnType<typeof authClient.useSession>
 
@@ -18,8 +19,25 @@ function withLastKnown(session: SessionResult): SessionResult {
   return last ? ({ ...session, data: last } as SessionResult) : session
 }
 
+/** #EXP-2969: files of encrypted chats open only while the server knows this
+ *  sign-in: it ended (here, in another tab or on the server) = they and their
+ *  keys go; the same person's next one opens them again on the same page,
+ *  another person's starts the page over. */
+function useSealedFilesSession({ data, isPending, error }: SessionResult) {
+  const answered = !isPending && !error
+  const userId = data?.user.id
+  const sessionId = data?.session.id
+  useEffect(() => {
+    if (!answered) return
+    if (!data) void closeSealedFiles()
+    else if (startSealedFiles(data.user.id)) startOverAs(data)
+  }, [answered, userId, sessionId])
+}
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const session = withLastKnown(authClient.useSession())
+  const live = authClient.useSession()
+  useSealedFilesSession(live)
+  const session = withLastKnown(live)
   return (
     <SessionContext.Provider value={session}>
       {children}

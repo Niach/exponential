@@ -5,6 +5,7 @@ import { clearCachedQueries } from "@/lib/cached-query"
 import { dropSyncedCollections } from "@/lib/collections"
 import { dropSharedLiveQueries } from "@/lib/shared-live-query"
 import { disposeAllSteerSessions } from "@/lib/steer-session-store"
+import { signOutSealedFiles } from "@/lib/enet/sealed-files"
 import { signOutWebInstall } from "@/lib/enet/use-web-install"
 import { clearPendingShare } from "@/lib/share/pending-share"
 import { signOutChatStore } from "@/lib/chat-store/client"
@@ -41,6 +42,9 @@ export function useSignOut() {
       // Background steer connections (EXP-621) are account-scoped state:
       // nothing keeps streaming once the sign-in has ended.
       disposeAllSteerSessions()
+      // #EXP-2969: files opened from encrypted chats go in every tab, after
+      // the opens still under way have stopped.
+      await signOutSealedFiles().catch(() => {})
       // EXP-1635: a share waiting for its destination is account-scoped too.
       await clearPendingShare()
       // #EDE-120: the chat store holds chats decrypted: a deliberate sign-out

@@ -47,8 +47,17 @@ function clip(body: unknown, max: number): unknown {
   return `${body.slice(0, max)}…`
 }
 
+/** #EXP-2969: a body or card whose envelope holds files. */
+function hasSealedFiles(row: Row): boolean {
+  const sealed = (row.card as { sealed?: unknown } | null | undefined)?.sealed
+  return (
+    (typeof row.body === `string` && row.body.startsWith(fixture.sealedFilesPrefix)) ||
+    (typeof sealed === `string` && sealed.startsWith(fixture.sealedFilesCardPrefix))
+  )
+}
+
 function message(row: Row, bodyMax: number): Row {
-  const out = pick(row, fixture.messageKeys)
+  const out = pick(row, hasSealedFiles(row) ? [...fixture.messageKeys, ...fixture.filesMessageKeys] : fixture.messageKeys)
   if (`body` in out) out.body = clip(out.body, bodyMax)
   if (`card` in out) {
     const card = out.card as { kind?: unknown } | null | undefined

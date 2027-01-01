@@ -35,6 +35,11 @@ impl Weights {
         Ok(Weights { adapter: model.with_file_name(ADAPTER_FILE), model })
     }
 
+    /// The two files together.
+    pub(crate) fn bytes(&self) -> u64 {
+        [&self.model, &self.adapter].into_iter().filter_map(|file| std::fs::metadata(file).ok()).map(|file| file.len()).sum()
+    }
+
     /// The server's arguments.
     pub(crate) fn args(&self) -> Vec<std::ffi::OsString> {
         vec!["-m".into(), self.model.clone().into(), "--lora".into(), self.adapter.clone().into()]

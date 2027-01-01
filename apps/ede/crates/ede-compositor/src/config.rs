@@ -47,6 +47,17 @@ pub struct Config {
     pub effects: Effects,
     /// `[secrets]` (#EDE-316): the secret manager, off by default.
     pub secrets: Secrets,
+    /// `[mouse]` (#AOS-15): every pointer that is no touchpad.
+    pub mouse: Mouse,
+    /// `[touchpad]` (#AOS-15).
+    pub touchpad: Touchpad,
+    /// `[clock]` (#AOS-15): the panel's and the lock's; the shell reads it.
+    pub clock: Clock,
+    /// `[shortcuts]` (#AOS-15): the keys of [`ede_protocol::keymap`]'s
+    /// commands where the person chose others; an empty list = none.
+    pub shortcuts: std::collections::BTreeMap<String, Vec<String>>,
+    /// `[[custom_shortcuts]]` (#AOS-15): the person's own commands.
+    pub custom_shortcuts: Vec<CustomShortcut>,
 }
 
 /// `[secrets]` (#EDE-316). Read at the compositor's start only.
@@ -345,6 +356,50 @@ impl Default for Spaces {
     }
 }
 
+/// `[mouse]`: an unset key leaves the device's own default (libinput's).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mouse {
+    /// From -1 (slowest) to 1 (fastest).
+    pub speed: Option<f64>,
+    /// The page follows the wheel, as on a phone.
+    pub natural_scroll: Option<bool>,
+}
+
+/// `[touchpad]`: as [`Mouse`].
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Touchpad {
+    pub speed: Option<f64>,
+    pub natural_scroll: Option<bool>,
+    /// `"two-finger"` or `"edge"` ([`ede_protocol::SCROLL_METHODS`]).
+    pub scroll: Option<String>,
+    /// A tap clicks.
+    pub tap: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clock {
+    /// `24`, or `12` with AM and PM.
+    pub hours: u8,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self { hours: 24 }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustomShortcut {
+    pub name: String,
+    /// What `sh -c` runs, as the person.
+    pub command: String,
+    pub keys: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Keyboard {
@@ -400,6 +455,11 @@ impl Default for Config {
             hot_corners: HotCorners::default(),
             effects: Effects::default(),
             secrets: Secrets::default(),
+            mouse: Mouse::default(),
+            touchpad: Touchpad::default(),
+            clock: Clock::default(),
+            shortcuts: Default::default(),
+            custom_shortcuts: Vec::new(),
         }
     }
 }
@@ -560,6 +620,18 @@ impl Config {
         if cfg.outputs.iter().filter(|o| o.primary).count() > 1 {
             return Err("only one [[outputs]] entry may say primary = true".into());
         }
+        for (table, speed) in [("mouse", cfg.mouse.speed), ("touchpad", cfg.touchpad.speed)] {
+            if speed.is_some_and(|s| !(-1.0..=1.0).contains(&s)) {
+                return Err(format!("[{table}] speed is from -1 to 1, got {}", speed.unwrap_or_default()));
+            }
+        }
+        if let Some(method) = cfg.touchpad.scroll.as_deref().filter(|m| !ede_protocol::SCROLL_METHODS.contains(m)) {
+            return Err(format!("[touchpad] scroll is one of {}, got {method:?}", ede_protocol::SCROLL_METHODS.join(", ")));
+        }
+        if ![12, 24].contains(&cfg.clock.hours) {
+            return Err(format!("[clock] hours is 12 or 24, got {}", cfg.clock.hours));
+        }
+        crate::keymap::Keymap::new(&cfg)?;
         Ok(cfg)
     }
 
@@ -703,6 +775,28 @@ mod tests {
         assert_eq!((on.session.helpers(), on.control.consent(), said.len()), (Helpers::Compositor, true, 0), "the person may turn them on over root's off");
         assert!(Config::parse("[session]\nhelpers = \"systemd\"\n").is_err());
         assert!(Policy::parse("[control]\nconsent = \"no\"\n").is_err());
+    }
+
+    /// #AOS-15: an unset key is the device's own; a value out of range is no value.
+    #[test]
+    fn pointer_clock_and_shortcut_keys() {
+        let cfg = Config::parse("[mouse]\nspeed = -0.27\n[touchpad]\nscroll = \"edge\"\ntap = true\n[clock]\nhours = 12\n[shortcuts]\n\"window.close\" = [\"LOGO+q\"]\n[[custom_shortcuts]]\nname = \"Files\"\ncommand = \"nemo\"\nkeys = [\"LOGO+e\"]\n").unwrap();
+        assert_eq!((cfg.mouse.speed, cfg.mouse.natural_scroll), (Some(-0.27), None));
+        assert_eq!((cfg.touchpad.scroll.as_deref(), cfg.touchpad.tap), (Some("edge"), Some(true)));
+        assert_eq!((cfg.clock.hours, Config::default().clock.hours), (12, 24));
+        assert_eq!(cfg.custom_shortcuts[0].command, "nemo");
+        assert_eq!(Config::parse("[effects]\nanimations = false\n").unwrap().effects, Effects { animations: false, window_shadows: true });
+        for wrong in [
+            "[mouse]\nspeed = 1.5\n",
+            "[touchpad]\nscroll = \"three\"\n",
+            "[clock]\nhours = 13\n",
+            "[shortcuts]\nnothing = []\n",
+            "[shortcuts]\nlock = [\"l\"]\n",
+            "[shortcuts]\nlock = [\"ALT+Tab\"]\n",
+            "[[custom_shortcuts]]\nname = \"x\"\ncommand = \"x\"\nkeys = [\"HYPER+x\"]\n",
+        ] {
+            assert!(Config::parse(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

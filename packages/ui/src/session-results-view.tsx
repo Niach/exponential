@@ -33,6 +33,7 @@ import {
   sessionResultTileWidth,
   type SessionResultEntry,
 } from "./session-results"
+import { AttachmentImage } from "./attachment-source"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 
@@ -123,7 +124,7 @@ function ResultTile({
       )}
     >
       <span className="relative flex">
-        <img
+        <AttachmentImage
           src={src}
           alt={entry.label}
           {...imageMenuProps(src, entry.label)}

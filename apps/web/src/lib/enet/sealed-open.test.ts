@@ -3,17 +3,21 @@ import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/sealed-content.json"
 import type { TreeKeys } from "@exp/domain-contract/sealed-content"
 import { isResultCard } from "@exp/domain-contract/results-tab"
+import { sealedFilesStandIn } from "@/test/sealed-files-stand-in"
+import { setSealedFilesWasm } from "./sealed-files-wasm"
 import { openCardCached, openDigestMessages, openMessageWith, openTitleWith, resolveSealedMirrors, type KeySource } from "./sealed-open"
 
 // EXP-1459: the web's opening layer replays fixtures/sealed-content.json
 // (`placeholder.messageCases`, the body vector, every card split).
+
+setSealedFilesWasm(sealedFilesStandIn)
 
 const hex = (text: string) => Uint8Array.from(text.match(/../g)!.map((b) => parseInt(b, 16)))
 const keysOf = (keys: Record<string, string>): TreeKeys =>
   new Map(Object.entries(keys).map(([epoch, secret]) => [Number(epoch), hex(secret)]))
 const source = (keys: TreeKeys) => {
   const request = vi.fn<(rootId: string, epoch: number | null) => void>()
-  return { keysFor: () => keys, request } satisfies KeySource
+  return { userId: `u1`, keysFor: () => keys, request } satisfies KeySource
 }
 const ROOT = `r1`
 
@@ -95,7 +99,7 @@ describe(`openTitleWith / openDigestMessages`, () => {
       `child`,
       [{ id: `m`, body: fixture.body.envelope, card: null }],
       (sessionId) => (sessionId === `child` ? ROOT : sessionId),
-      { keysFor, request: vi.fn() }
+      { userId: `u1`, keysFor, request: vi.fn() }
     )
     expect(keysFor).toHaveBeenCalledWith(ROOT)
     expect(opened[0]).toMatchObject({ body: fixture.body.text, locked: null })
@@ -107,7 +111,7 @@ describe(`resolveSealedMirrors`, () => {
     const split = fixture.card.splits[0]!
     // The origin is sealed to a tree this install does not hold (rotatedTree).
     const keys = (rootId: string) => (rootId === `mine` ? keysOf({ 1: fixture.tree.secret }) : new Map())
-    const src = { keysFor: keys, request: vi.fn() }
+    const src = { userId: `u1`, keysFor: keys, request: vi.fn() }
     const origin = { ...openMessageWith({ body: ``, card: split.envelope as Record<string, unknown> }, `theirs`, src), id: `o1` }
     expect(origin.locked).toBe(`noKey`)
     const mirror = {

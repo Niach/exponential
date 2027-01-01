@@ -6,6 +6,7 @@ import { EXPRESS_COPY, type ActionEvent } from "@exp/domain-contract/chat-expres
 import { PLAN_CARD_GEOMETRY, surfaceReadable, type CardSurface } from "@exp/domain-contract/plan-card"
 import { SEALED_PLACEHOLDER } from "@exp/domain-contract/sealed-content"
 import fixture from "@exp/domain-contract/fixtures-runtime/chats.json"
+import { useAttachmentMedia } from "./attachment-media"
 import { cn } from "./cn"
 import { useColorMode } from "./color-mode"
 import { conceptIcon } from "./icons.generated"
@@ -246,7 +247,8 @@ function SurfaceCardBody({
     data: { ...((surface.data as Record<string, unknown> | null | undefined) ?? {}) },
   })
   const links = useCardLinks()
-  const host = useMemo(() => planCardHost((event) => actionRef.current?.(event), links), [links, actionRef])
+  const sealedMedia = useAttachmentMedia(useMemo(() => JSON.stringify(surface), [surface]))
+  const host = useMemo(() => planCardHost((event) => actionRef.current?.(event), links, sealedMedia), [links, actionRef, sealedMedia])
   const mode = useColorMode()
   return <ExponentialSurface surface={state} host={host} theme={DEFAULT_THEME_ID} mode={mode} />
 }
