@@ -52,7 +52,10 @@ final class StepUpModel {
         generation += 1
         let mine = generation
         defer { if mine == generation { settle() } }
-        guard await action() == .notFresh else {
+        let answer = await action()
+        // The screen closed meanwhile (`leave`): no sheet, no code mailed.
+        guard mine == generation else { return }
+        guard answer == .notFresh else {
             dispatch(.done)
             return
         }
@@ -66,7 +69,6 @@ final class StepUpModel {
                 methods = answer.methods
                 email = answer.email
             }
-            // The screen closed meanwhile (`leave`).
             guard mine == generation else { return }
         }
         let next = dispatch(.refused(code: StepUp.notFresh, methods: methods))
@@ -86,10 +88,12 @@ final class StepUpModel {
     }
 
     /// The screen under it closes: a sheet that isn't there yet never opens.
+    /// An open one is left alone.
     func leave() {
-        guard checking else { return }
+        guard running else { return }
         generation += 1
         settle()
+        dispatch(.done)
     }
 
     private func settle() {
