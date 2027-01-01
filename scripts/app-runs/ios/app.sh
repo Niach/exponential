@@ -4,7 +4,7 @@
 # libraries and `tuist install` come first (see the workflow).
 # The checkout is as before afterwards.
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); A=$(cd "$HERE/../../../apps/ios" && pwd); DD=$1; LOG=${LOG:-$DD/../app-build.log}
+HERE=$(cd "$(dirname "$0")" && pwd); A=$(cd "$HERE/../../../apps/ios" && pwd); DD=$1; LOG=${LOG:-$DD/../app-build.log}; mkdir -p "$DD"
 ADDED=(); SAVED=
 undo() { rm -f ${ADDED[@]+"${ADDED[@]}"}; [ -z "$SAVED" ] || mv "$SAVED" "$A/Exponential/AppDependencies.swift"; }
 trap undo EXIT
