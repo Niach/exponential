@@ -287,14 +287,22 @@ final class FileRunTests: XCTestCase {
     }
     @MainActor private func results(_ app: XCUIApplication) {
         let tab = app.buttons["session-tabs-results"]
-        must(tab.waitForExistence(timeout: 10), "the Results tab"); tab.tap(); settle(4)
+        must(tab.waitForExistence(timeout: 10), "the Results tab")
+        say("results tab: \(until(15) { tab.label != "Results" } ? tab.label : "no count after 15 s")")
+        for _ in 0..<4 where !tab.isSelected { tab.tap(); settle(1) }
+        must(tab.isSelected, "the Results tab is selected"); settle(4)
     }
     /// A long result picture, then a second person of the same team on this phone.
     @MainActor func testSecondAccount() {
         let app = start(); open(app, "Long page"); results(app); keep("second-1"); dump(app, "second-1")
         cmd("signout"); check(waitLog("signout", 20), "signed out"); settle(2); keep("second-2")
         signIn(app, email: ScreenshotSeed.starterEmail, password: ScreenshotSeed.starterPassword)
-        open(app, "Long page"); results(app); keep("second-3"); dump(app, "second-3")
+        // A teammate's chat isn't in their list: through a link in their own.
+        open(app, "Where the long page is"); keep("second-link"); dump(app, "second-link")
+        let link = app.links.matching(NSPredicate(format: "label CONTAINS 'long page'")).firstMatch
+        must(link.waitForExistence(timeout: 10), "the link"); link.tap()
+        must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == 'Long page'")).firstMatch.waitForExistence(timeout: 15), "Long page is open for the second person")
+        results(app); keep("second-3"); dump(app, "second-3")
         check(noCopies(1), "the second person's app opened nothing: \(copies().count)")
     }
     @MainActor func testLock() {
