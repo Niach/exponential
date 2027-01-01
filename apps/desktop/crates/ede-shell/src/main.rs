@@ -744,7 +744,7 @@ fn extensions_feed(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().demo {
         return;
     }
-    let feed = shell.borrow().extensions.feed(&app_host::store::all_installed(&engine::apps_dir()));
+    let feed = shell.borrow().extensions.feed(&app_host::store::all_installed(&engine::apps_dir()), &app_host::store::built_in(&engine::factory_apps_dir()));
     shell.borrow_mut().feed.set("/extensions", feed);
     refresh(shell, cx);
 }
@@ -7357,7 +7357,7 @@ fn main() {
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
         feed.set("/shortcuts", shortcuts_page::Page::default().feed(&settings::read_table()));
-        feed.set("/extensions", if demo { extensions_page::demo_feed(&std::env::var("EDE_SHELL_EXTENSIONS").unwrap_or_default()) } else { extensions_page::Page::default().feed(&[]) });
+        feed.set("/extensions", if demo { extensions_page::demo_feed(&std::env::var("EDE_SHELL_EXTENSIONS").unwrap_or_default()) } else { extensions_page::Page::default().feed(&[], &[]) });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));

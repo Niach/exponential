@@ -74,8 +74,14 @@ impl Page {
         self.store.as_ref().and_then(|s| s.as_ref().ok()).map_or(&[], Vec::as_slice)
     }
 
-    /// `/extensions`; `there` = the packages in the apps folder.
-    pub fn feed(&self, there: &[Package]) -> Value {
+    /// `/extensions`; `there` = the packages in the apps folder, `built_in`
+    /// = the apps arcOS brings. Of one app only the newer runs
+    /// (`engine::scan_installed`) and has a row, a built-in one only while
+    /// the store has an update for it.
+    pub fn feed(&self, there: &[Package], built_in: &[Package]) -> Value {
+        let there: Vec<&Package> = there.iter().filter(|p| !built_in.iter().any(|b| b.id == p.id && b.is_newer(p))).collect();
+        let update = |p: &Package| self.offered().iter().any(|o| o.id == p.id && o.is_newer(p));
+        let ours: Vec<&Package> = built_in.iter().filter(|b| !there.iter().any(|p| p.id == b.id)).collect();
         let row = |p: &Package, update: bool, is_there: bool| {
             let (busy, too_new) = (self.busy.contains(&p.id), self.too_new.contains(&p.id));
             json!({
@@ -89,8 +95,15 @@ impl Page {
                 "remove": is_there && !busy,
             })
         };
-        let installed: Vec<Value> = there.iter().map(|p| row(p, self.offered().iter().any(|o| o.id == p.id && o.is_newer(p)), true)).collect();
-        let available: Vec<Value> = self.offered().iter().filter(|o| !there.iter().any(|p| p.id == o.id)).map(|p| row(p, false, false)).collect();
+        let mut installed: Vec<(&Package, Value)> = there.iter().map(|p| (*p, row(p, update(p), true))).collect();
+        installed.extend(ours.iter().filter(|b| update(b)).map(|b| {
+            let mut row = row(b, true, true);
+            row["remove"] = json!(false);
+            (*b, row)
+        }));
+        installed.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name));
+        let installed: Vec<Value> = installed.into_iter().map(|(_, row)| row).collect();
+        let available: Vec<Value> = self.offered().iter().filter(|o| !there.iter().chain(&ours).any(|p| p.id == o.id)).map(|p| row(p, false, false)).collect();
         let empty = matches!(self.store, Some(Ok(_))) && installed.is_empty() && available.is_empty();
         let groups = [("Installed", installed), ("Available", available)];
         let error = self.store.as_ref().and_then(|s| s.as_ref().err());
@@ -133,7 +146,7 @@ pub fn demo_feed(state: &str) -> Value {
         "tooNew" => drop(page.installed("email", Err(store::too_new("Email")))),
         _ => {}
     }
-    page.feed(&there)
+    page.feed(&there, &[])
 }
 
 #[cfg(test)]
@@ -158,28 +171,28 @@ mod tests {
     fn a_package_goes_from_available_to_installed_and_back() {
         let mut page = Page::default();
         assert!(page.open() && !page.open(), "one read at a time");
-        assert_eq!(page.feed(&[])["loading"], true);
+        assert_eq!(page.feed(&[], &[])["loading"], true);
         page.read(Ok(vec![package("mail", "1.1.0"), package("notes", "1.0.0")]));
 
         let about = |id: &str| format!("About {id}.");
-        assert_eq!(rows(&page.feed(&[]), "Available"), [(about("mail"), vec!["install"]), (about("notes"), vec!["install"])]);
+        assert_eq!(rows(&page.feed(&[], &[]), "Available"), [(about("mail"), vec!["install"]), (about("notes"), vec!["install"])]);
         assert!(page.install("mail") && !page.install("mail") && !page.install("other"));
-        assert_eq!(rows(&page.feed(&[]), "Available")[0].1, ["busy"]);
+        assert_eq!(rows(&page.feed(&[], &[]), "Available")[0].1, ["busy"]);
         assert_eq!(page.installed("mail", Ok(())), None);
 
         let old = [package("mail", "1.0.0")];
-        assert_eq!(rows(&page.feed(&old), "Installed"), [(about("mail"), vec!["update", "remove"])]);
-        assert_eq!(rows(&page.feed(&old), "Available").len(), 1);
+        assert_eq!(rows(&page.feed(&old, &[]), "Installed"), [(about("mail"), vec!["update", "remove"])]);
+        assert_eq!(rows(&page.feed(&old, &[]), "Available").len(), 1);
         assert!(page.install("mail"));
-        assert_eq!(rows(&page.feed(&old), "Installed")[0].1, ["busy"]);
+        assert_eq!(rows(&page.feed(&old, &[]), "Installed")[0].1, ["busy"]);
         page.installed("mail", Ok(()));
         let new = [package("mail", "1.1.0")];
-        assert_eq!(rows(&page.feed(&new), "Installed")[0].1, ["remove"]);
+        assert_eq!(rows(&page.feed(&new, &[]), "Installed")[0].1, ["remove"]);
 
         page.ask_remove(Some("mail"));
-        assert_eq!(page.feed(&new)["remove"], json!({"open": true, "title": "Remove MAIL?"}));
+        assert_eq!(page.feed(&new, &[])["remove"], json!({"open": true, "title": "Remove MAIL?"}));
         assert_eq!(page.take_removing().as_deref(), Some("mail"));
-        assert_eq!(page.feed(&new)["remove"]["open"], false);
+        assert_eq!(page.feed(&new, &[])["remove"]["open"], false);
     }
 
     #[test]
@@ -188,11 +201,29 @@ mod tests {
         page.read(Ok(vec![package("mail", "1.1.0")]));
         page.install("mail");
         assert_eq!(page.installed("mail", Err("The store can't be read.".into())), Some(("MAIL".into(), "The store can't be read.".into())));
-        assert_eq!(rows(&page.feed(&[]), "Available")[0].1, ["install"]);
+        assert_eq!(rows(&page.feed(&[], &[]), "Available")[0].1, ["install"]);
         page.install("mail");
         assert_eq!(page.installed("mail", Err(store::too_new("MAIL"))), None);
-        assert_eq!(rows(&page.feed(&[]), "Available"), [("MAIL needs a newer version of arcOS.".to_string(), vec![])]);
-        assert_eq!(rows(&page.feed(&[package("mail", "1.0.0")]), "Installed")[0].1, ["remove"]);
+        assert_eq!(rows(&page.feed(&[], &[]), "Available"), [("MAIL needs a newer version of arcOS.".to_string(), vec![])]);
+        assert_eq!(rows(&page.feed(&[package("mail", "1.0.0")], &[]), "Installed")[0].1, ["remove"]);
+    }
+
+    #[test]
+    fn a_built_in_app_has_a_row_only_while_the_store_has_a_newer_one() {
+        let mut page = Page::default();
+        page.read(Ok(vec![package("notes", "1.2.0"), package("weather", "1.0.0")]));
+        let built_in = |notes: &str| [package("notes", notes), package("weather", "1.0.0")];
+        let shown = |there: &[Package], notes: &str| {
+            let feed = page.feed(there, &built_in(notes));
+            assert_eq!(rows(&feed, "Available"), [], "arcOS has both");
+            rows(&feed, "Installed").into_iter().map(|(_, shown)| shown).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&[], "1.2.0"), Vec::<Vec<&str>>::new());
+        assert_eq!(shown(&[], "1.1.0"), [["update"]], "nothing to remove yet");
+        assert_eq!(shown(&[package("notes", "1.2.0")], "1.1.0"), [["remove"]]);
+        // arcOS brought a newer one since: that one runs.
+        assert_eq!(shown(&[package("notes", "1.2.0")], "1.3.0"), Vec::<Vec<&str>>::new());
+        assert_eq!(shown(&[package("notes", "1.0.0")], "1.1.0"), [["update"]]);
     }
 
     #[test]
@@ -200,18 +231,18 @@ mod tests {
         let mut page = Page::default();
         page.open();
         page.read(Err(store::UNREACHABLE.into()));
-        let feed = page.feed(&[package("mail", "1.0.0")]);
+        let feed = page.feed(&[package("mail", "1.0.0")], &[]);
         assert_eq!((feed["error"].as_str(), feed["empty"].as_bool()), (Some(store::UNREACHABLE), Some(false)));
         assert_eq!(rows(&feed, "Installed")[0].1, ["remove"]);
         assert!(page.open(), "Try again");
-        assert_eq!(page.feed(&[])["error"], "");
+        assert_eq!(page.feed(&[], &[])["error"], "");
         page.read(Ok(Vec::new()));
-        assert_eq!(page.feed(&[])["empty"], true);
+        assert_eq!(page.feed(&[], &[])["empty"], true);
     }
 
     #[test]
     fn an_icon_this_arcos_does_not_have_is_a_puzzle_piece() {
-        let with = |icon: Option<&str>| group(&Page::default().feed(&[Package { icon: icon.map(String::from), ..package("mail", "1.0.0") }]), "Installed")[0]["icon"].clone();
+        let with = |icon: Option<&str>| group(&Page::default().feed(&[Package { icon: icon.map(String::from), ..package("mail", "1.0.0") }], &[]), "Installed")[0]["icon"].clone();
         assert_eq!([with(Some("mail")), with(Some("no-such-icon")), with(None)], ["mail", "puzzle", "puzzle"]);
     }
 

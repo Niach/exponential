@@ -109,15 +109,22 @@ pub fn installed(dir: &Path, id: &str) -> Option<String> {
 
 /// The packages in `dir`, by name; an app the user saved is none.
 pub fn all_installed(dir: &Path) -> Vec<Package> {
-    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let mut packages: Vec<Package> = files
-        .filter_map(|file| {
-            let package = named(&serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?);
-            (file.file_name().to_str() == Some(&file_name(&package.id)) && !crate::save::is_saved(&package.id)).then_some(package)
-        })
-        .collect();
+    let mut packages: Vec<Package> = files(dir).filter(|(file, package)| *file == file_name(&package.id) && !crate::save::is_saved(&package.id)).map(|(_, package)| package).collect();
     packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
+}
+
+/// The apps arcOS brings itself, in `dir`; their files have short names.
+pub fn built_in(dir: &Path) -> Vec<Package> {
+    files(dir).map(|(_, package)| package).collect()
+}
+
+/// The files in `dir` by name, with what each says about itself.
+fn files(dir: &Path) -> impl Iterator<Item = (String, Package)> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|file| {
+        let package = named(&serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?);
+        Some((file.file_name().into_string().ok()?, package))
+    })
 }
 
 /// Takes the package `id` of [`all_installed`] out of `dir`, no other file.
@@ -203,8 +210,9 @@ fn read(bytes: &[u8]) -> Result<Package, String> {
     if package.id.is_empty() || package_id7(&package.id) != package.id || package.name.is_empty() || package.version.is_empty() {
         return Err("a package needs an id, a name and a version".into());
     }
-    if !package.version.split('.').all(|part| part.parse::<u64>().is_ok()) {
-        return Err(format!("the version {} is not numbers and dots, so no update would be found", package.version));
+    // `is_newer` compares three numbers.
+    if package.version.split('.').count() > 3 || !package.version.split('.').all(|part| part.parse::<u64>().is_ok()) {
+        return Err(format!("the version {} is not up to three numbers with dots, so no update would be found", package.version));
     }
     if crate::save::is_saved(&package.id) {
         return Err(format!("{} is the id of an app the user saved", package.id));
@@ -363,8 +371,10 @@ mod tests {
             std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"hello\"", &format!("\"{saved}\""))).unwrap();
             assert!(refused().contains("the user saved"), "{saved}");
         }
-        std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("1.2.0", "v2")).unwrap();
-        assert!(refused().contains("the version v2"));
+        for version in ["v2", "1.2.0.1"] {
+            std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("1.2.0", version)).unwrap();
+            assert!(refused().contains(&format!("the version {version} ")));
+        }
     }
 
     #[test]
@@ -375,5 +385,6 @@ mod tests {
         assert_eq!(weather.icon.as_deref(), Some("cloud"));
         let list: List = serde_json::from_slice(&std::fs::read(to.path().join(LIST)).unwrap()).unwrap();
         assert_eq!(list.packages, apps);
+        assert!(built_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps")).contains(weather));
     }
 }
