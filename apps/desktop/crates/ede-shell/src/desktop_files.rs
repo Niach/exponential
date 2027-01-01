@@ -233,6 +233,9 @@ pub fn clipboard_items(files: &[PathBuf], cut: bool) -> Vec<ClipboardItem> {
     ]
 }
 
+/// What the windows of the file managers that show Properties call themselves.
+pub const FILE_MANAGERS: &[&str] = &["nemo", "Nemo", "org.gnome.Nautilus", "caja", "Caja", "thunar", "Thunar", "pcmanfm-qt", "org.kde.dolphin"];
+
 /// The file manager's Properties window of `paths`.
 pub fn show_properties(paths: &[PathBuf]) -> Result<(), String> {
     let bus = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;

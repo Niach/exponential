@@ -1016,6 +1016,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
     let scale = output.current_scale().fractional_scale();
     let mut elements: Vec<OutputElements<UdevRenderer<'_>>> = Vec::new();
     let mut cursor_animates = false;
+    let zoom = state.zoom_on(&output);
     if output_geo.to_f64().contains(pointer) {
         // A named icon the compositor shows itself (the screen pick's
         // crosshair), else the arrow.
@@ -1044,6 +1045,8 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         let hotspot = Point::from((image.xhot as f64, image.yhot as f64)).downscale(buffer_scale as f64);
         let (cursor, hotspot) = super::cursor_elements(state, &mut renderer, pointer - output_geo.loc.to_f64(), scale, &buffer, hotspot);
         elements.extend(cursor);
+        // Zoomed, the pointer's picture is as much larger as what it is on.
+        let hotspot = hotspot.map(|h| h.to_f64().upscale(zoom.factor).to_i32_round());
         if device.cursor_hotspot && hotspot.is_some() && hotspot != surface.hotspot {
             // No flip is pending here (render_surface only runs unqueued),
             // so a blocking commit of the two properties cannot collide.
@@ -1058,6 +1061,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         }
     }
     elements.extend(super::output_elements(state, &output, &mut renderer));
+    let elements = zoom.show(elements);
 
     let started = std::time::Instant::now();
     let result = surface.drm_output.render_frame(&mut renderer, &elements, state.clear_color(), FrameFlags::DEFAULT);
@@ -1123,7 +1127,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         // not every refresh (~60 empty render attempts a second per output
         // on an idle desktop).
         Ok(_) => {
-            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates || state.motion.running(&output)) {
+            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates || state.motion.running(&output) || state.zooming()) {
                 idle_refresh(udev, state, surface, &output, node, crtc);
             }
         }

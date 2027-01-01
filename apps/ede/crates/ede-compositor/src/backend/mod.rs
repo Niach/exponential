@@ -222,7 +222,7 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + 'static,
 {
-    let elements = output_elements(state, output, renderer);
+    let elements = state.zoom_on(output).show(output_elements(state, output, renderer));
     damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
 }
 
@@ -232,9 +232,9 @@ pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRend
     let size = upright_size(output).ok_or("output has no mode")?;
     draw_offscreen(renderer, size, output_scale(output), state.clear_color(), |renderer| {
         if shared {
-            capture_elements(state, output, renderer)
+            crate::zoom::View::default().show(capture_elements(state, output, renderer))
         } else {
-            output_elements(state, output, renderer)
+            state.zoom_on(output).show(output_elements(state, output, renderer))
         }
     })
 }
@@ -260,12 +260,12 @@ fn output_scale(output: &Output) -> f64 {
 /// A window capture is the window at its own (logical) size: scale 1.
 const WINDOW_SCALE: f64 = 1.0;
 
-pub(crate) fn draw_offscreen(
+pub(crate) fn draw_offscreen<E: smithay::backend::renderer::element::RenderElement<smithay::backend::renderer::pixman::PixmanRenderer>>(
     renderer: &mut smithay::backend::renderer::pixman::PixmanRenderer,
     (w, h): (i32, i32),
     scale: f64,
     clear: [f32; 4],
-    elements: impl FnOnce(&mut smithay::backend::renderer::pixman::PixmanRenderer) -> Vec<OutputElements<smithay::backend::renderer::pixman::PixmanRenderer>>,
+    elements: impl FnOnce(&mut smithay::backend::renderer::pixman::PixmanRenderer) -> Vec<E>,
 ) -> Result<headless::Frame, String> {
     use smithay::{
         backend::{

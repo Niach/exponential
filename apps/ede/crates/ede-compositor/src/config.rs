@@ -45,6 +45,8 @@ pub struct Config {
     pub hot_corners: HotCorners,
     /// `[effects]` (#AOS-32): motion and window shadows, both on by default.
     pub effects: Effects,
+    /// `[zoom]` (#AOS-28): the monitor under the pointer enlarged.
+    pub zoom: Zoom,
     /// `[secrets]` (#EDE-316): the secret manager, off by default.
     pub secrets: Secrets,
     /// `[mouse]` (#AOS-15): every pointer that is no touchpad.
@@ -134,6 +136,28 @@ pub struct Effects {
 impl Default for Effects {
     fn default() -> Self {
         Self { animations: true, window_shadows: true }
+    }
+}
+
+/// `[zoom]` (#AOS-28), applied at the start and when a reload changed it;
+/// Super+Alt+8, + and - change it for the session.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Zoom {
+    pub enabled: bool,
+    /// How large, in percent: 100 to 1000.
+    pub percent: u32,
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self { enabled: false, percent: 200 }
+    }
+}
+
+impl Zoom {
+    pub fn factor(&self) -> f64 {
+        (self.percent as f64 / 100.0).clamp(1.0, crate::zoom::MAX)
     }
 }
 
@@ -457,6 +481,7 @@ impl Default for Config {
             display: Display::default(),
             hot_corners: HotCorners::default(),
             effects: Effects::default(),
+            zoom: Zoom::default(),
             secrets: Secrets::default(),
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),

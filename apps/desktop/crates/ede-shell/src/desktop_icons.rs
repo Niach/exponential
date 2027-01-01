@@ -1026,7 +1026,7 @@ pub fn act(shell: &SharedShell, what: &str, cx: &mut App) {
         ("eject", Some(Entry { kind: Kind::Drive { volume }, .. })) => crate::service_call(shell, "disks".into(), "eject".into(), json!({"volume": volume}), cx),
         ("properties", _) if !selected.is_empty() => {
             let paths: Vec<PathBuf> = selected.into_iter().map(|e| e.path).collect();
-            crate::file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&paths));
+            crate::properties(shell, paths, cx);
         }
         (other, Some(e)) => match other.strip_prefix("with:").and_then(crate::entry_path) {
             Some(app) => crate::person_launch(shell, &format!("gio launch {} {}", desktop_files::quoted(&app.to_string_lossy()), desktop_files::quoted(&e.path.to_string_lossy()))),

@@ -75,6 +75,8 @@ pub struct Ede {
     pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// #AOS-22: the screens the person switched off.
     pub outputs_off: crate::outputs_off::OutputsOff,
+    /// How much larger the monitor under the pointer is shown.
+    pub zoom: crate::zoom::Zoom,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -274,6 +276,7 @@ impl Ede {
 
     pub fn new(display: Display<Ede>, loop_handle: LoopHandle<'static, Ede>, loop_signal: LoopSignal, config: Config) -> Self {
         let dh = display.handle();
+        let zoom = crate::zoom::Zoom::new(&config.zoom);
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -367,6 +370,7 @@ impl Ede {
             motion: Default::default(),
             pointer_devices: Default::default(),
             outputs_off: Default::default(),
+            zoom,
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,

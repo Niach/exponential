@@ -144,12 +144,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--headless" => {
-                let mut sizes = Vec::new();
-                for size in args.next().ok_or("--headless needs WxH")?.split(',') {
+                let size = args.next().ok_or("--headless needs WxH")?;
+                let mut screens = Vec::new();
+                for size in size.split(',') {
                     let (w, h) = size.split_once('x').ok_or("--headless needs WxH")?;
-                    sizes.push((w.parse()?, h.parse()?));
+                    screens.push((w.parse()?, h.parse()?));
                 }
-                headless = Some(sizes);
+                headless = Some(screens);
             }
             "--udev" => udev = true,
             "--no-xwayland" => no_xwayland = true,
@@ -277,12 +278,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // #EXP-2567: and its clock's render-hint pass, run at each loop turn's end.
     let mut hinted: Option<Box<dyn FnMut(&mut Ede)>> = None;
     let _headless = match headless {
-        Some(sizes) => {
+        Some(screens) => {
             let mut h = ede_compositor::backend::headless::Headless {
                 renderer: smithay::backend::renderer::pixman::PixmanRenderer::new()?,
                 outputs: Vec::new(),
             };
-            for (i, size) in sizes.into_iter().enumerate() {
+            for (i, size) in screens.into_iter().enumerate() {
                 h.add_output(&mut state, &format!("HEADLESS-{}", i + 1), size);
             }
             let outputs = h.outputs.clone();
