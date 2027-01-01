@@ -72,6 +72,8 @@ pub struct Ede {
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
     /// What is on its way in or out on the monitors (#AOS-32).
     pub motion: crate::motion::Motion,
+    /// How much larger the monitor under the pointer is shown.
+    pub zoom: crate::zoom::Zoom,
     pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
@@ -272,6 +274,7 @@ impl Ede {
 
     pub fn new(display: Display<Ede>, loop_handle: LoopHandle<'static, Ede>, loop_signal: LoopSignal, config: Config) -> Self {
         let dh = display.handle();
+        let zoom = crate::zoom::Zoom::new(&config.zoom);
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -363,6 +366,7 @@ impl Ede {
             spaces: Default::default(),
             vt_switch: None,
             motion: Default::default(),
+            zoom,
             pointer_devices: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),

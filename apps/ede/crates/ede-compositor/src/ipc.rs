@@ -2070,7 +2070,9 @@ impl Ede {
         // #EDE-316: whether the secrets helper runs is decided at the start.
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
+        let zoom = self.config.zoom.clone();
         self.config = config;
+        self.zoom_configured(&zoom);
         // #AOS-15: read again on the next key.
         self.hotkeys.keymap = None;
         let keyboard = self.desk.seat.get_keyboard().unwrap();
