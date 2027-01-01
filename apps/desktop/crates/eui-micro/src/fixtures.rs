@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::assets::Assets;
-use crate::{cbor, wire, MicroSurface, ScreenSpec};
+use crate::{cbor, wire, MicroSurface, Picture, ScreenSpec};
 
 /// The repository root (from this crate's manifest dir).
 pub fn repo_root() -> PathBuf {
@@ -90,6 +90,39 @@ fn diagnostic(v: &cbor::Value) -> Value {
     }
 }
 
+/// What `pictures` (`[{src, w, h, pic?, failed?}]`; neither = pending) says
+/// became of the pictures.
+pub fn set_pictures(s: &mut MicroSurface, pictures: &Value) {
+    let edge = |p: &Value, k: &str| p[k].as_i64().expect("an edge") as i32;
+    for p in pictures.as_array().into_iter().flatten() {
+        let state = match p["pic"].as_u64() {
+            Some(pic) => Picture::Ready(u32::try_from(pic).expect("a u32")),
+            None if p["failed"] == true => Picture::Failed,
+            None => Picture::Pending,
+        };
+        s.set_picture(p["src"].as_str().expect("src"), edge(p, "w"), edge(p, "h"), state);
+    }
+}
+
+/// A specimen on `spec`; one with `pictures: true` on a screen that paints
+/// them, with those of the keyframes file (`pictures`) ready.
+pub fn specimen_at(assets: &'static Assets, spec: ScreenSpec, specimen: &Value, keyframes: &Value) -> MicroSurface {
+    let mut s = screen_at(assets, spec, &specimen["node"]);
+    if specimen["pictures"] == true {
+        s.set_pictures(true);
+        set_pictures(&mut s, &keyframes["pictures"][specimen["id"].as_str().expect("id")]);
+    }
+    s
+}
+
+/// The files of those pictures, by id.
+#[cfg(feature = "raster")]
+pub fn picture_files(root: &Path, specimen: &Value, keyframes: &Value) -> Vec<(u32, image::RgbImage)> {
+    let pictures = keyframes["pictures"][specimen["id"].as_str().expect("id")].as_array().cloned().unwrap_or_default();
+    let read = |p: &Value| image::open(root.join("packages/exponential-ui").join(p["file"].as_str().expect("file"))).expect("a picture").to_rgb8();
+    pictures.iter().map(|p| (p["pic"].as_u64().expect("pic") as u32, read(p))).collect()
+}
+
 /// Replay one vector case: per step its messages (hex) and, decoded, the
 /// patches' rectangles.
 pub fn run_case(root: &Path, assets: &'static Assets, spec: ScreenSpec, case: &Value) -> Vec<Value> {
@@ -102,6 +135,8 @@ pub fn run_case(root: &Path, assets: &'static Assets, spec: ScreenSpec, case: &V
         s.set_max_message(limit as usize);
     }
     s.set_input(case.get("input").and_then(Value::as_u64).and_then(|id| NonZeroU32::new(id as u32)));
+    let pictures = case.get("pictures").and_then(Value::as_bool) == Some(true);
+    s.set_pictures(pictures);
     let mut out = Vec::new();
     for step in case["steps"].as_array().into_iter().flatten() {
         let part = |k: &str| step.get(k).and_then(Value::as_object).cloned();
@@ -113,13 +148,17 @@ pub fn run_case(root: &Path, assets: &'static Assets, spec: ScreenSpec, case: &V
         if step.get("reset").and_then(Value::as_bool) == Some(true) {
             s.reset();
         }
+        set_pictures(&mut s, &step["pictures"]);
         let t = step.get("tMs").and_then(Value::as_f64).unwrap_or(0.0);
         let messages = s.frame(t);
         let mut entry = Map::new();
-        for k in ["tMs", "props", "on", "reset"] {
+        for k in ["tMs", "props", "on", "reset", "pictures"] {
             if let Some(v) = step.get(k) {
                 entry.insert(k.into(), v.clone());
             }
+        }
+        if pictures {
+            entry.insert("wanted".into(), Value::Array(s.wanted().iter().map(|w| json!({"src": w.src, "w": w.w, "h": w.h, "r": w.r})).collect()));
         }
         entry.insert("bytes".into(), json!(messages.iter().map(Vec::len).collect::<Vec<_>>()));
         entry.insert("patches".into(), json!(messages.iter().flat_map(|m| wire::decode(m).expect("decodes").patches.into_iter().map(|p| [p.rect.x, p.rect.y, p.rect.w, p.rect.h])).collect::<Vec<_>>()));

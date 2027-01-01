@@ -13,7 +13,7 @@
 //!   lines; the simulator's console paints it (`sim/build/arc_sim`).
 
 use arc_core::bridge::Surface;
-use arc_display::Display;
+use arc_display::{Display, Origin};
 use eui_micro::assets::Assets;
 use eui_micro::raster::Screen;
 
@@ -30,7 +30,7 @@ fn main() {
     };
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
     let surface: Surface = serde_json::from_str(&text).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    if let Err(why) = Display::check_drawing(&surface) {
+    if let Err(why) = Display::check_drawing_from(&surface, Origin::ThisComputer) {
         fail(&why);
     }
 

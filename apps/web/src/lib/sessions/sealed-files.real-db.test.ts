@@ -2,7 +2,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, apps, attachments, boards, designSystems, devices, installs, issues, messages, sessionKeys, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, apps, attachments, boards, composerDrafts, designSystems, devices, goneUploads, installs, issues, messages, sessionKeys, sessions, teamMembers, teams } from "@/db/schema"
+import { sessionsSendInputSchema } from "@exp/db-schema/domain"
 import { probeRealDb } from "@/test/real-db"
 import { generateTreeKey, sealBody, sealCard, wrapTreeKey } from "@exp/domain-contract/sealed-content"
 import {
@@ -46,19 +47,23 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
   relayPostKill: async () => ({ delivered: false }),
   relayPostInterrupt: async () => ({ delivered: false }),
 }))
-const storage = vi.hoisted(() => ({ objects: new Map<string, { body: Uint8Array; contentType: string }>(), copies: 0 }))
+const storage = vi.hoisted(() => ({ objects: new Map<string, { body: Uint8Array; contentType: string }>(), copies: 0, failCopies: false }))
 vi.mock(`@/lib/storage`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage")>()),
   uploadObject: async (o: { key: string; body: Uint8Array; contentType: string }) => void storage.objects.set(o.key, o),
   getObject: async (key: string) => ({ Body: storage.objects.get(key)!.body }),
   toResponseBody: async (body: Uint8Array) => body,
-  copyObject: async () => void storage.copies++,
+  copyObject: async (from: string, to: string) => {
+    storage.copies++
+    if (storage.failCopies) throw new Error(`storage down`)
+    storage.objects.set(to, storage.objects.get(from)!)
+  },
   deleteObject: async (key: string) => void storage.objects.delete(key),
 }))
 
 const ready = await probeRealDb(`
   SELECT (
-    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'attachments' AND column_name = 'sealed')
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'attachments' AND column_name = 'removing_at')
     AND EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'populate_message_session_mirrors')
   ) AS ok
 `)
@@ -67,14 +72,17 @@ if (!ready.ok) console.info(`[sealed-files.real-db] skipped: ${ready.reason}`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
 const { attachmentsRouter } = await import(`@/lib/trpc/attachments`)
-const { issuesRouter } = await import(`@/lib/trpc/issues`)
+const { claimUploadsAsIssueFilesInTx, issuesRouter } = await import(`@/lib/trpc/issues`)
+const { copyChatIntoCall } = await import(`@/lib/sessions/call-chat`)
+const { isFileBody } = await import(`@/lib/sessions/sealed`)
 const { stampAnsweredCard } = await import(`@/lib/sessions/answer`)
-const { postShowCard, buildSealedShowCard } = await import(`@/lib/sessions/plan`)
+const { claimCardAttachments, postShowCard, buildSealedShowCard } = await import(`@/lib/sessions/plan`)
 const { composeSessionBrief } = await import(`@/lib/sessions/brief`)
-const { forwardMessageFiles } = await import(`@/lib/sessions/forward-attachments`)
+const { copySealedFiles, forwardMessageFiles } = await import(`@/lib/sessions/forward-attachments`)
 const { reclaimOrphanSessionAttachmentsInTx } = await import(`@/lib/session-attachment-sweep`)
 const { handleTeamSessionAttachmentUpload } = await import(`@/lib/storage/session-attachment-upload`)
 const { loadLooseAttachment } = await import(`@/lib/emcp/handlers/attachments-loose`)
+const { removeReplacedUploads, REPLACED_UPLOAD_GRACE_MS } = await import(`@/lib/replaced-uploads`)
 const { Route } = await import(`@/routes/api/attachments/$attachmentId`)
 type Get = (args: { params: { attachmentId: string }; request: Request }) => Promise<Response>
 const get = (Route as unknown as { options: { server: { handlers: { GET: Get } } } }).options.server.handlers.GET
@@ -141,10 +149,30 @@ async function world() {
     return { ...rest, attachmentId: id, name: `my name.pdf`, type: `application/pdf` }
   }
   const text = (files: SealedFile[], epoch = 1) => sealMessage(tree.publicKey, epoch, { rootId, sender: owner, text: `look`, files })
-  const send = (input: Record<string, unknown>) => sendSession({ userId: owner, input: { sessionId: rootId, ...input } as never })
+  const send = (input: Record<string, unknown>) => sendSession({
+      userId: owner,
+      input: { sessionId: rootId, ...(isFileBody(input.text as string) ? { rootId: input.sessionId ?? rootId } : {}), ...input } as never,
+    })
   const keys = new Map([[1, tree.secret]])
   return { owner, mate, teamId, deviceId, boardId: board!.id, tree, keys, seal, rootId, plainRoot, upload, readable, sealed, text, send }
 }
+
+/** Every way to start a chat. */
+async function starts(w: { teamId: string; owner: string; deviceId: string }): Promise<Record<string, string>[]> {
+  const base = { teamId: w.teamId, name: `Look` }
+  const { deviceId } = w
+  const [agent] = await db.insert(agents).values({ ...base, ownerId: w.owner, defaults: { deviceId } } as never).returning({ id: agents.id })
+  const [app] = await db.insert(apps).values({ ...base, creatorId: w.owner, slug: `app-${id8()}` } as never).returning({ id: apps.id })
+  const [system] = await db.insert(designSystems).values({ ...base, slug: `look-${id8()}` } as never).returning({ id: designSystems.id })
+  return [{ teamId: w.teamId, deviceId }, { agentId: agent!.id }, { appId: app!.id, deviceId }, { designSystemId: system!.id, deviceId }]
+}
+
+const opening = (w: Awaited<ReturnType<typeof world>>, rootId: string, files: SealedFile[]) => ({
+  rootId,
+  seal: w.seal,
+  text: sealMessage(w.tree.publicKey, 1, { rootId, sender: w.owner, text: `look`, files }),
+  attachmentIds: files.map((f) => f.attachmentId),
+})
 
 const message = async (id: string) => (await db.select().from(messages).where(eq(messages.id, id)).limit(1))[0]!
 const file = async (id: string) => (await db.select().from(attachments).where(eq(attachments.id, id)).limit(1))[0]!
@@ -156,6 +184,7 @@ const read = (id: string, query: string, userId: string) => {
 beforeEach(() => {
   storage.objects.clear()
   storage.copies = 0
+  storage.failCopies = false
 })
 
 afterAll(async () => {
@@ -237,7 +266,7 @@ describe.skipIf(!ready.ok)(`sending`, () => {
     const w = await world()
     const f = await w.sealed()
     const text = w.text([f])
-    const child = await sendSession({ userId: w.owner, input: { parentId: w.rootId, text, attachmentIds: [f.attachmentId] } })
+    const child = await sendSession({ userId: w.owner, input: { parentId: w.rootId, rootId: w.rootId, text, attachmentIds: [f.attachmentId] } })
     const brief = JSON.stringify(await composeSessionBrief(child.sessionId))
     expect(brief).toContain(text)
     expect(brief).not.toContain(f.attachmentId)
@@ -248,6 +277,38 @@ describe.skipIf(!ready.ok)(`sending`, () => {
       input: { parentId: w.rootId, text: sealBody(w.tree.publicKey, 1, `look`), attachmentIds: [shown] },
     })
     expect(JSON.stringify(await composeSessionBrief(other.sessionId))).toContain(`[plan.pdf](/api/attachments/${shown})`)
+  })
+
+  it(`a call that starts later gets the message as its sender's, files and all; others as before`, async () => {
+    const w = await world()
+    const f = await w.sealed()
+    const readUpTo = new Date(Date.now() - 60_000).toISOString()
+    const [call] = await db
+      .insert(sessions)
+      .values({
+        teamId: w.teamId,
+        parentId: w.rootId,
+        rootId: w.rootId,
+        depth: 1,
+        userId: w.owner,
+        deviceId: w.deviceId,
+        status: `idle`,
+        voiceCall: { readUpTo, startedAt: readUpTo, endedAt: null },
+      } as never)
+      .returning()
+    const { messageId } = await w.send({ text: w.text([f]), attachmentIds: [f.attachmentId] })
+    await w.send({ text: sealBody(w.tree.publicKey, 1, `no files`) })
+    await db.transaction((tx) => copyChatIntoCall(tx, call!))
+    const copies = await db.select().from(messages).where(eq(messages.sessionId, call!.id))
+    const copy = copies.find((row) => row.originMessageId === messageId)!
+    expect(copy).toMatchObject({ authorKind: `user`, authorId: w.owner, authorSessionId: w.rootId, consumedAt: null, attachmentIds: [f.attachmentId] })
+    const opened = openMessage(copy.body, { ...copy, rootId: copy.rootId! }, w.keys)
+    expect(shownFiles(opened.files!, copy.attachmentIds)).toMatchObject([{ gone: false }])
+    // The file stays the first message's.
+    expect((await file(f.attachmentId)).messageId).toBe(messageId)
+    const others = copies.filter((row) => row !== copy)
+    expect(others.length).toBeGreaterThan(0)
+    for (const row of others) expect(row).toMatchObject({ authorKind: `agent`, authorId: null, authorSessionId: w.rootId, attachmentIds: null })
   })
 
   it(`refuses every mix of envelope and files, and stores nothing`, async () => {
@@ -279,44 +340,64 @@ describe.skipIf(!ready.ok)(`sending`, () => {
     await w.send({ text: w.text([mine]), attachmentIds: [mine.attachmentId] })
   })
 
-  it(`never opens a chat: not a new one, an agent's, an app's or a design system's; a sub-session may`, async () => {
+  it(`opens a new chat, an agent's, an app's or a design system's under the id the envelope names`, async () => {
     const w = await world()
+    const targets = await starts(w)
+    for (const target of targets) {
+      const f = await w.sealed()
+      const rootId = crypto.randomUUID()
+      const input = { ...target, ...opening(w, rootId, [f]) }
+      const key = crypto.randomUUID()
+      const sent = await sendSession({ userId: w.owner, clientMessageId: key, input: input as never })
+      expect(sent.sessionId, JSON.stringify(target)).toBe(rootId)
+      const m = await message(sent.messageId!)
+      expect(openMessage(m.body, { ...m, rootId: m.rootId! }, w.keys)).toMatchObject({ status: `opened`, text: `look` })
+      expect((await file(f.attachmentId)).messageId).toBe(m.id)
+      // The answer got lost: the same start again is the same chat.
+      const again = await sendSession({ userId: w.owner, clientMessageId: key, input: input as never })
+      expect([again.sessionId, again.messageId]).toEqual([rootId, m.id])
+      expect(await db.$count(messages, eq(messages.rootId, rootId))).toBe(1)
+    }
+    // A sub-session names its root.
     const f = await w.sealed()
-    const [agent] = await db
-      .insert(agents)
-      .values({ teamId: w.teamId, ownerId: w.owner, name: `Bot`, defaults: { deviceId: w.deviceId } } as never)
-      .returning({ id: agents.id })
-    const [app] = await db
-      .insert(apps)
-      .values({ teamId: w.teamId, creatorId: w.owner, name: `App`, slug: `app-${id8()}` } as never)
-      .returning({ id: apps.id })
-    const [system] = await db
-      .insert(designSystems)
-      .values({ teamId: w.teamId, name: `Look`, slug: `look-${id8()}` } as never)
-      .returning({ id: designSystems.id })
+    await sendSession({ userId: w.owner, input: { parentId: w.rootId, rootId: w.rootId, text: w.text([f]), attachmentIds: [f.attachmentId] } })
+  })
+
+  it(`refuses a taken id and a chat the envelope does not name; nothing is stored`, async () => {
+    const w = await world()
+    const targets = await starts(w)
+    const f = await w.sealed()
     const count = async () => [
       await db.$count(sessions, eq(sessions.teamId, w.teamId)),
       await db.$count(messages, eq(messages.teamId, w.teamId)),
       await db.$count(sessionKeys, eq(sessionKeys.installId, w.seal.installId)),
     ]
-    const before = await count()
-    const targets = [{ teamId: w.teamId }, { agentId: agent!.id }, { appId: app!.id }, { designSystemId: system!.id }]
-    const start = (target: object, text: string, attachmentIds?: string[]) =>
-      sendSession({ userId: w.owner, input: { ...target, deviceId: w.deviceId, text, seal: w.seal, attachmentIds } as never })
+    const start = (input: object) => sendSession({ userId: w.owner, input: input as never })
+    let before = await count()
     for (const target of targets) {
-      await expect(start(target, w.text([f]), [f.attachmentId]), JSON.stringify(target)).rejects.toThrow(/^A new chat can't start/)
+      await expect(start({ ...target, ...opening(w, w.rootId, [f]) }), JSON.stringify(target)).rejects.toThrow(/^The id of the new chat is already in use: pick a new one$/)
+    }
+    expect(await count()).toEqual(before)
+    // Each was started elsewhere meanwhile: the envelope names the one that never came to be.
+    const elsewhere: string[] = []
+    for (const target of targets) elsewhere.push((await start({ ...target, text: sealBody(w.tree.publicKey, 1, `hello`), seal: w.seal })).sessionId)
+    before = await count()
+    for (const target of targets.slice(1)) {
+      const { seal: _seal, ...input } = opening(w, crypto.randomUUID(), [f])
+      await expect(start({ ...target, ...input }), JSON.stringify(target)).rejects.toThrow(/^This chat has changed/)
+    }
+    for (const place of [{ sessionId: elsewhere[0] }, { parentId: elsewhere[0] }]) {
+      await expect(start({ ...place, rootId: w.rootId, text: w.text([f]), attachmentIds: [f.attachmentId] })).rejects.toThrow(/^This chat has changed/)
     }
     expect(await count()).toEqual(before)
     expect((await file(f.attachmentId)).messageId).toBeNull()
-    // Each opens with an encrypted text as before, and takes files from then on.
-    for (const target of targets) {
-      const { sessionId } = await start(target, sealBody(w.tree.publicKey, 1, `hello`))
-      const next = await w.sealed()
-      const text = sealMessage(w.tree.publicKey, 1, { rootId: sessionId, sender: w.owner, text: `look`, files: [next] })
-      const sent = await sendSession({ userId: w.owner, input: { sessionId, text, attachmentIds: [next.attachmentId] } })
-      expect((await file(next.attachmentId)).messageId).toBe(sent.messageId)
-    }
-    await sendSession({ userId: w.owner, input: { parentId: w.rootId, text: w.text([f]), attachmentIds: [f.attachmentId] } })
+  })
+
+  it(`the id goes with an encrypted message with files, always, and with nothing else`, () => {
+    const id = crypto.randomUUID()
+    const v2 = `exp-sealed:v2:1:${`A`.repeat(80)}`
+    const ok = (input: object) => sessionsSendInputSchema.safeParse({ sessionId: id, ...input }).success
+    expect([ok({ text: v2, rootId: id }), ok({ text: v2 }), ok({ text: `hi`, rootId: id }), ok({ text: `hi` })]).toEqual([true, false, false, true])
   })
 
   it(`an unsent encrypted file is swept like any other, and its sender is told`, async () => {
@@ -508,5 +589,268 @@ describe.skipIf(!ready.ok)(`reading`, () => {
     for (const as of [mine, theirs]) await expect(as.delete({ id: sent.attachmentId })).rejects.toThrow(/not found/)
     await mine.delete({ id: unsent.attachmentId })
     expect([await file(unsent.attachmentId), (await file(sent.attachmentId)).sealed]).toEqual([undefined, true])
+  })
+})
+
+describe.skipIf(!ready.ok)(`passing a sealed file on`, () => {
+  const sentFile = async (w: Awaited<ReturnType<typeof world>>) => {
+    const f = await w.sealed()
+    await w.send({ text: w.text([f]), attachmentIds: [f.attachmentId] })
+    return f
+  }
+  const copyOf = (f: SealedFile): SealedFile => ({ ...f, attachmentId: crypto.randomUUID() })
+
+  it(`copies it under the id the sender picked, beside a new one; the source stays`, async () => {
+    const w = await world()
+    const [source, fresh] = [await sentFile(w), await w.sealed(`new`)]
+    const copy = copyOf(source)
+    const ids = [copy.attachmentId, fresh.attachmentId]
+    const { messageId } = await w.send({
+      text: w.text([copy, fresh]),
+      attachmentIds: ids,
+      sealedCopies: [{ from: source.attachmentId, to: copy.attachmentId }],
+    })
+    expect((await message(messageId!)).attachmentIds).toEqual(ids)
+    const [from, to] = [await file(source.attachmentId), await file(copy.attachmentId)]
+    expect(to).toMatchObject({ messageId, sealed: true, filename: `file`, sizeBytes: from.sizeBytes, uploaderId: w.owner })
+    expect(from.messageId).not.toBe(messageId)
+    expect(to.storageKey).not.toBe(from.storageKey)
+    expect(storage.objects.get(to.storageKey)).toEqual(storage.objects.get(from.storageKey))
+  })
+
+  it(`an id that is taken, a file they can't read and one that is not sealed are refused; nothing is stored`, async () => {
+    const w = await world()
+    const source = await sentFile(w)
+    const [unsent, mates] = [await w.sealed(), await w.sealed(`x`, w.mate)]
+    const plain = await w.readable()
+    await sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [plain] } })
+    const objects = new Map(storage.objects)
+    const send = (from: string, to: string) =>
+      w.send({ text: w.text([{ ...source, attachmentId: to }]), attachmentIds: [to], sealedCopies: [{ from, to }] })
+    for (const taken of [source.attachmentId, unsent.attachmentId, mates.attachmentId, plain]) {
+      await expect(send(source.attachmentId, taken)).rejects.toThrow(/already in use/)
+    }
+    // Readable, or on no message, or unknown.
+    for (const from of [plain, unsent.attachmentId, mates.attachmentId, crypto.randomUUID()]) {
+      await expect(send(from, crypto.randomUUID())).rejects.toThrow(/encrypted files you uploaded/)
+    }
+    // A good copy beside a file that can't be claimed: the storage never sees it.
+    const good = crypto.randomUUID()
+    await expect(
+      w.send({
+        text: w.text([{ ...source, attachmentId: good }, mates]),
+        attachmentIds: [good, mates.attachmentId],
+        sealedCopies: [{ from: source.attachmentId, to: good }],
+      })
+    ).rejects.toThrow(/encrypted files you uploaded/)
+    expect(storage.copies).toBe(0)
+    // The storage fails: no row, no message.
+    storage.failCopies = true
+    const to = crypto.randomUUID()
+    await expect(send(source.attachmentId, to)).rejects.toThrow(/storage down/)
+    expect(await file(to)).toBeUndefined()
+    expect(storage.objects).toEqual(objects)
+  })
+
+  it(`a private message's file is not passed on by someone else`, async () => {
+    const w = await world()
+    const source = await sentFile(w)
+    const { messageId } = await file(source.attachmentId)
+    await db.update(messages).set({ shared: false }).where(eq(messages.id, messageId!))
+    const to = crypto.randomUUID()
+    await expect(
+      db.transaction((tx) => copySealedFiles(tx, { copies: [{ from: source.attachmentId, to }], messageId: messageId!, teamId: w.teamId, readerIds: [w.mate] }))
+    ).rejects.toThrow(/encrypted files you uploaded/)
+  })
+
+  it(`a retry, also one at the same moment, gets the first message and copies nothing twice`, async () => {
+    const w = await world()
+    const source = await sentFile(w)
+    const fresh = await w.sealed(`new`)
+    const copy = copyOf(source)
+    const input = {
+      sessionId: w.rootId,
+      rootId: w.rootId,
+      text: w.text([copy, fresh]),
+      attachmentIds: [copy.attachmentId, fresh.attachmentId],
+      sealedCopies: [{ from: source.attachmentId, to: copy.attachmentId }],
+      clientMessageId: crypto.randomUUID(),
+    }
+    const as = sessionsRouter.createCaller(ctx(w.owner))
+    const sent = await Promise.all([0, 1, 2].map(() => as.send(input)))
+    const again = await as.send(input)
+    expect(new Set([...sent, again].map((result) => result.messageId)).size).toBe(1)
+    expect(storage.copies).toBe(1)
+    // Another key is another message: its files are taken.
+    await expect(as.send({ ...input, clientMessageId: crypto.randomUUID() })).rejects.toThrow(/encrypted files you uploaded/)
+  })
+
+  it(`only an envelope with files may name copies or replaced uploads, and only of its own files`, async () => {
+    const w = await world()
+    const f = await sentFile(w)
+    const [from, to] = [f.attachmentId, crypto.randomUUID()]
+    const as = sessionsRouter.createCaller(ctx(w.owner))
+    for (const extra of [{ sealedCopies: [{ from, to }] }, { sealedFrom: [{ id: from, by: to }] }]) {
+      await expect(as.send({ sessionId: w.rootId, text: sealBody(w.tree.publicKey, 1, `x`), attachmentIds: [to], ...extra })).rejects.toThrow(/go with an encrypted message/)
+      await expect(as.send({ sessionId: w.rootId, rootId: w.rootId, text: w.text([f]), attachmentIds: [from], ...extra })).rejects.toThrow(/name files of attachmentIds/)
+    }
+  })
+})
+
+describe.skipIf(!ready.ok)(`removing the readable copy`, () => {
+  const objects = {
+    head: async (key: string) => (storage.objects.has(key) ? { sizeBytes: storage.objects.get(key)!.body.length } : null),
+    remove: async (key: string) => void storage.objects.delete(key),
+  }
+  const quiet = () => vi.spyOn(console, `error`).mockImplementation(() => {})
+  const pass = (hours: number, over = objects) => removeReplacedUploads(new Date(Date.now() + hours * 3_600_000), over)
+
+  /** A readable upload of the New composer, sent sealed. */
+  const replaced = async (w: Awaited<ReturnType<typeof world>>) => {
+    const copy = await w.readable()
+    const f = await w.sealed()
+    const { messageId } = await w.send({ text: w.text([f]), attachmentIds: [f.attachmentId], sealedFrom: [{ id: copy, by: f.attachmentId }] })
+    const { storageKey } = await file(copy)
+    return { copy, storageKey, sealedId: f.attachmentId, messageId: messageId! }
+  }
+  const kept = async (r: { copy: string; storageKey: string }) => {
+    expect((await file(r.copy)).removingAt).toBeNull()
+    expect(storage.objects.has(r.storageKey)).toBe(true)
+    expect(await db.select().from(goneUploads).where(eq(goneUploads.attachmentId, r.copy))).toEqual([])
+  }
+
+  it(`goes after a day, row and object, and a composer still open is told`, async () => {
+    const w = await world()
+    const r = await replaced(w)
+    await pass(23)
+    await kept(r)
+    expect(await pass(25)).toBe(1)
+    expect(await file(r.copy)).toBeUndefined()
+    expect(storage.objects.has(r.storageKey)).toBe(false)
+    // The sealed one is untouched, and still what the message has.
+    const sealed = await file(r.sealedId)
+    expect(sealed).toMatchObject({ messageId: r.messageId, sealed: true })
+    expect(storage.objects.has(sealed.storageKey)).toBe(true)
+    const { messageId } = await sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [r.copy] } })
+    expect((await message(messageId!)).body).toContain(`(1 attached file is no longer available.)`)
+  })
+
+  it(`stays while anything needs it`, async () => {
+    const w = await world()
+    const need: Record<string, (r: Awaited<ReturnType<typeof replaced>>) => Promise<unknown>> = {
+      draft: (r) =>
+        db.insert(composerDrafts).values({ userId: w.owner, teamId: w.teamId, key: `new:${id8()}`, state: { attachmentIds: [r.copy] } }),
+      "draft text": (r) =>
+        db.insert(composerDrafts).values({ userId: w.owner, teamId: w.teamId, key: `new:${id8()}`, text: `![a](/api/attachments/${r.copy})` }),
+      issue: (r) => issuesRouter.createCaller(ctx(w.owner)).create({ boardId: w.boardId, title: `Bug`, attachmentIds: [r.copy] }),
+      message: (r) => sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [r.copy] } }),
+      "team icon": (r) => db.update(teams).set({ iconUrl: `/api/attachments/${r.copy}` }).where(eq(teams.id, w.teamId)),
+      "message gone": (r) => db.delete(messages).where(eq(messages.id, r.messageId)),
+      "message taken back": (r) => db.update(attachments).set({ messageId: null }).where(eq(attachments.id, r.sealedId)),
+      "sealed file gone": async (r) => storage.objects.delete((await file(r.sealedId)).storageKey),
+      "sealed file cut": async (r) => {
+        const { storageKey } = await file(r.sealedId)
+        storage.objects.set(storageKey, { body: new Uint8Array(3), contentType: `` })
+      },
+    }
+    const error = quiet()
+    for (const [name, use] of Object.entries(need)) {
+      const r = await replaced(w)
+      await use(r)
+      await pass(24 * 30)
+      await expect(kept(r), name).resolves.toBeUndefined()
+      // What stops one must not stop the next.
+      if (name === `team icon`) await db.update(teams).set({ iconUrl: null }).where(eq(teams.id, w.teamId))
+      await db.delete(attachments).where(eq(attachments.id, r.copy))
+    }
+    error.mockRestore()
+  })
+
+  it(`a message or a card that takes the copy after all clears the mark`, async () => {
+    const w = await world()
+    const [r, onCard] = [await replaced(w), await replaced(w)]
+    const { messageId } = await sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [r.copy] } })
+    await db.transaction((tx) => claimCardAttachments(tx, { ids: [onCard.copy], messageId: messageId!, teamId: w.teamId, uploaderId: w.owner }))
+    for (const id of [r.copy, onCard.copy]) expect(await file(id)).toMatchObject({ messageId, replacedBy: null, replacedAt: null })
+    // Taken back later: an unsent upload like any other.
+    await db.update(attachments).set({ messageId: null }).where(eq(attachments.id, r.copy))
+    await pass(24 * 30)
+    await kept(r)
+  })
+
+  it(`the storage does not answer: the file stays usable; it fails to delete: the row stays and is tried again`, async () => {
+    const w = await world()
+    const r = await replaced(w)
+    const error = quiet()
+    const down = async () => Promise.reject(new Error(`down`))
+    expect(await pass(25, { ...objects, head: down })).toBe(0)
+    await kept(r)
+    expect(await pass(25, { ...objects, remove: down })).toBe(0)
+    // Said to be deleted, and still there.
+    expect(await pass(25, { ...objects, remove: async () => {} })).toBe(0)
+    expect((await file(r.copy)).removingAt).not.toBeNull()
+    expect(storage.objects.has(r.storageKey)).toBe(true)
+    // Decided: no message, issue, reader or other sweep takes it now.
+    expect((await read(r.copy, ``, w.owner)).status).toBe(404)
+    await expect(claimUploadsAsIssueFilesInTx(db, { ids: [r.copy], issueId: crypto.randomUUID(), boardId: w.boardId, teamId: w.teamId, uploaderId: w.owner })).rejects.toThrow(/not sent yet/)
+    await db.update(attachments).set({ createdAt: new Date(0) }).where(eq(attachments.id, r.copy))
+    await db.transaction((tx) => reclaimOrphanSessionAttachmentsInTx(tx, new Date(1)))
+    expect(await file(r.copy)).toBeDefined()
+    expect(await pass(25)).toBe(1)
+    expect(await file(r.copy)).toBeUndefined()
+    error.mockRestore()
+  })
+
+  it(`an issue that takes the copy while the pass decides keeps it`, async () => {
+    const w = await world()
+    const r = await replaced(w)
+    const [issue] = await db.insert(issues).values({ boardId: w.boardId, teamId: w.teamId, title: `Bug`, creatorId: w.owner }).returning({ id: issues.id })
+    let done: Promise<number>
+    await db.transaction(async (tx) => {
+      await claimUploadsAsIssueFilesInTx(tx, { ids: [r.copy], issueId: issue!.id, boardId: w.boardId, teamId: w.teamId, uploaderId: w.owner })
+      done = pass(25)
+      // The pass is waiting for this row by now.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    expect(await done!).toBe(0)
+    await kept(r)
+    expect((await file(r.copy)).issueId).toBe(issue!.id)
+  })
+
+  it(`only the sender's own unsent readable uploads are marked; the message goes out either way`, async () => {
+    const w = await world()
+    const f = await w.sealed()
+    const used = await w.readable()
+    await sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [used] } })
+    signedIn.id = w.mate
+    const mates = (await w.upload(new File([`x`], `x.txt`, { type: `text/plain` }), {}, w.mate)).id
+    const other = await w.sealed()
+    const ids = [used, mates, other.attachmentId, crypto.randomUUID()]
+    await w.send({ text: w.text([f]), attachmentIds: [f.attachmentId], sealedFrom: ids.map((id) => ({ id, by: f.attachmentId })) })
+    for (const id of ids.slice(0, 3)) expect(await file(id)).toMatchObject({ replacedBy: null, replacedAt: null })
+  })
+
+  it(`nothing an app does today marks a copy: there is nothing to remove, however late`, async () => {
+    const w = await world()
+    const v1 = sealBody(w.tree.publicKey, 1, `look`)
+    const files = await Promise.all(Array.from({ length: 5 }, () => w.readable()))
+    const [unsent, sent, inSealed, onIssue, forwarded] = files as [string, string, string, string, string]
+    await sendSession({ userId: w.owner, input: { sessionId: w.plainRoot, text: `look`, attachmentIds: [sent] } })
+    await w.send({ text: v1, attachmentIds: [inSealed] })
+    await issuesRouter.createCaller(ctx(w.owner)).create({ boardId: w.boardId, title: `Bug`, attachmentIds: [onIssue] })
+    await w.send({ text: v1, attachmentIds: [forwarded] })
+    await w.send({ text: v1, attachmentIds: [forwarded] })
+    // Sealed files without the mark, too: the readable one stays.
+    const f = await w.sealed()
+    await w.send({ text: w.text([f]), attachmentIds: [f.attachmentId] })
+    const all = () => db.select().from(attachments).where(eq(attachments.teamId, w.teamId)).orderBy(attachments.id)
+    const [before, stored] = [await all(), new Map(storage.objects)]
+    expect(before.length).toBeGreaterThan(6)
+    expect(before.every((row) => !row.replacedAt && !row.replacedBy && !row.removingAt)).toBe(true)
+    expect(await pass(24 * 365)).toBe(0)
+    expect(await all()).toEqual(before)
+    expect(storage.objects).toEqual(stored)
+    expect(before.some((row) => row.id === unsent && !row.messageId)).toBe(true)
+    expect(REPLACED_UPLOAD_GRACE_MS).toBe(86_400_000)
   })
 })

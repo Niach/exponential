@@ -3,7 +3,7 @@ import { BRIEF_RECENT_MAX, type BriefCall } from "@exp/domain-contract/session-b
 import { db } from "@/db/connection"
 import { issues, messages, sessionIssues, sessions, users, type Session } from "@/db/schema"
 import { insertMessage, inSession } from "@/lib/sessions/messages"
-import { isSealedBody } from "@/lib/sessions/sealed"
+import { isFileBody, isSealedBody } from "@/lib/sessions/sealed"
 import { deriveSessionTitle } from "@/lib/sessions/title"
 import type { Tx } from "@/lib/sessions/tx"
 
@@ -21,7 +21,14 @@ export async function copyChatIntoCall(
   if (!call.voiceCall || !call.parentId) return
   const since = new Date(call.voiceCall.readUpTo)
   const rows = await tx
-    .select({ id: messages.id, body: messages.body, createdAt: messages.createdAt })
+    .select({
+      id: messages.id,
+      body: messages.body,
+      createdAt: messages.createdAt,
+      authorKind: messages.authorKind,
+      authorId: messages.authorId,
+      attachmentIds: messages.attachmentIds,
+    })
     .from(messages)
     .where(
       and(
@@ -55,14 +62,18 @@ export async function copyChatIntoCall(
   // milliseconds from it, in order (ms: the clients compare in ms).
   const fresh = rows.filter((row) => row.body.trim() && !copied.has(row.id))
   for (const [index, row] of fresh.entries()) {
-    await insertMessage(tx, call.id, {
+    // #EXP-2969: an envelope with files names its author and is read with
+    // the row's: a person's copy stays theirs, and keeps its file list.
+    const files = isFileBody(row.body)
+    const id = await insertMessage(tx, call.id, {
       createdAt: sql`now() - make_interval(secs => ${(fresh.length - index) / 1000}::double precision)`,
-      authorKind: `agent`,
+      ...(files && row.authorKind === `user` ? { authorKind: `user`, authorId: row.authorId } : { authorKind: `agent` }),
       authorSessionId: call.parentId,
       body: row.body,
       consumedAt: null,
       originMessageId: row.id,
     })
+    if (files) await tx.update(messages).set({ attachmentIds: row.attachmentIds }).where(eq(messages.id, id))
   }
   const readUpTo = rows.length > 0 ? rows.at(-1)!.createdAt : now
   await tx

@@ -122,8 +122,15 @@ import { buildAttachmentUrl } from "@/lib/storage/issue-attachments"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { parseFileEnvelope } from "@exp/domain-contract/sealed-file"
 import { composeIssueBrief } from "@exp/domain-contract/session-brief"
-import { isFileBody, isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
-import { claimFilesOnto, retargetBody } from "@/lib/sessions/forward-attachments"
+import { ROOT_ID_TAKEN, isFileBody, isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
+import {
+  claimFilesOnto,
+  copySealedFiles,
+  retargetBody,
+  SEALED_COPY_TAKEN,
+  SEALED_FILES_NOT_CLAIMABLE,
+} from "@/lib/sessions/forward-attachments"
+import { noteReplacedUploads } from "@/lib/replaced-uploads"
 import { goneFileIds, goneFilesRefusal, withGoneFilesLine } from "@/lib/sessions/gone-files"
 import { parseVersionTuple } from "@/lib/client-version"
 import { createTreeKeyInTx, dropNonReaderKeysInTx } from "@/lib/sessions/tree-keys"
@@ -453,6 +460,8 @@ async function claimAttachments(
     /** A person's own send goes out without their file the sweep deleted
      *  (theirs = the caller's, `uploaderIds[0]`); a session is told so. */
     fromPerson: boolean
+    sealedCopies?: SessionsSendInput[`sealedCopies`]
+    sealedFrom?: SessionsSendInput[`sealedFrom`]
   }
 ): Promise<void> {
   const sealed = isFileBody(args.body)
@@ -463,6 +472,17 @@ async function claimAttachments(
   const gone = args.fromPerson ? await goneFileIds(tx, args.ids, args.uploaderIds[0]!) : new Set<string>()
   if (gone.size > 0 && isSealedBody(args.body)) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: goneFilesRefusal(gone.size) })
+  }
+  if (sealed) {
+    const all = [...new Set(args.ids)]
+    const copies = args.sealedCopies ?? []
+    const made = new Set(copies.map((copy) => copy.to))
+    // The copies last: a claim that fails after them would leave their objects behind.
+    await claimFilesOnto(tx, { ...args, sealed, ids: all.filter((id) => !made.has(id)) })
+    await copySealedFiles(tx, { copies, messageId: args.messageId, teamId: args.teamId, readerIds: args.uploaderIds })
+    await tx.update(messages).set({ attachmentIds: all }).where(eq(messages.id, args.messageId))
+    if (args.fromPerson) await noteReplacedUploads(tx, { files: args.sealedFrom ?? [], teamId: args.teamId, uploaderId: args.uploaderIds[0]! })
+    return
   }
   const { ids, forwarded } = await claimFilesOnto(tx, { ...args, sealed, ids: args.ids.filter((id) => !gone.has(id)) })
   if (ids.length > 0) await tx.update(messages).set({ attachmentIds: ids }).where(eq(messages.id, args.messageId))
@@ -484,13 +504,9 @@ async function claimAttachments(
 
 /** A text or answer that is an envelope with files, and names none. */
 export const SEALED_FILES_UNNAMED = `An encrypted message with files names them in attachmentIds`
-export const SEALED_FILES_NEW_CHAT = `A new chat can't start with encrypted files yet: send them once it exists`
-
-/** #EXP-2969: an envelope with files names its chat inside, so it can't open
- *  a chat whose id this send only now gives out. */
-function refuseFilesInNewChat(text: string | undefined): void {
-  if (isFileBody(text)) throw new TRPCError({ code: `BAD_REQUEST`, message: SEALED_FILES_NEW_CHAT })
-}
+/** #EXP-2969: the envelope names another chat than the one the message would
+ *  land in (it was just started elsewhere, or continued as a new one). */
+export const SEALED_FILES_OTHER_CHAT = `This chat has changed: encrypt the message for it again`
 
 export const SEALED_NO_KEY_MESSAGE = `This chat has no key for encrypted messages yet: pass seal with the first one`
 
@@ -688,6 +704,7 @@ async function postSendMessage(
   const actionCard = from?.asSession ? null : sendActionCard.getStore() ?? null
   // #FEED-254: a blank text (a lone U+200B) is no message.
   if (isBlankText(text) && !input.attachmentIds?.length && !actionCard) return null
+  if (isFileBody(text) && input.rootId !== session.rootId) throw new TRPCError({ code: `CONFLICT`, message: SEALED_FILES_OTHER_CHAT })
   if (isSealedBody(text)) await assertSealedForTree(tx, session.rootId, text)
   else if (text.trim() && !serverLine) await assertNotPlainInSealedTree(tx, session.rootId, from?.sessionId)
   if (actionCard) {
@@ -733,6 +750,8 @@ async function postSendMessage(
     uploaderIds,
     body: text,
     fromPerson: !from,
+    sealedCopies: input.sealedCopies,
+    sealedFrom: input.sealedFrom,
   })
   // #EXP-1584: the forwarded issues ride in the clear beside the body.
   // The ids and their count stay; the text only until it is consumed.
@@ -1263,7 +1282,7 @@ async function sendSessionAs(
     } else if (input.wakeOn?.length) {
       throw new TRPCError({ code: `BAD_REQUEST`, message: WAKE_ON_NEEDS_TARGET })
     } else {
-      outcome = await startRoot(starter, uploaderIds, input, caller, args.viaMcp === true)
+      outcome = await startRoot(starter, uploaderIds, input, caller, args.viaMcp === true, null, extras)
     }
   } catch (err) {
     // #FEED-184: a plaintext answer to a sealed card names its writer.
@@ -1272,10 +1291,14 @@ async function sendSessionAs(
       throw new TRPCError({ code: err.code, message: `${SEALED_CARD_PLAIN_ANSWER_MESSAGE}${hint}` })
     }
     // A concurrent retry committed the same key first: its result.
-    if (clientMessageId && uniqueViolationConstraint(err) === CLIENT_MESSAGE_ID_UNIQUE) {
+    // Its encrypted files are on that message already, so they fail first.
+    const rootTaken = !!input.rootId && uniqueViolationConstraint(err)?.startsWith(`sessions_pkey`) === true
+    const filesTaken = err instanceof TRPCError && (err.message === SEALED_FILES_NOT_CLAIMABLE || err.message === SEALED_COPY_TAKEN)
+    if (clientMessageId && (rootTaken || filesTaken || uniqueViolationConstraint(err) === CLIENT_MESSAGE_ID_UNIQUE)) {
       const sent = await clientMessageResult(uploaderIds, clientMessageId)
       if (sent) return sent
     }
+    if (rootTaken) throw new TRPCError({ code: `CONFLICT`, message: ROOT_ID_TAKEN })
     throw err
   }
 
@@ -2050,8 +2073,7 @@ async function messageAgent(
   }
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
-    const { session, created } = await conversationInTx(tx, agent, userId)
-    if (created) refuseFilesInNewChat(input.text)
+    const { session, created } = await conversationInTx(tx, agent, userId, input.rootId)
     // #EXP-1793: the sender's MCP servers / skills pick = the conversation's
     // from now on (its device re-reads `sessions.mcpPicks` between turns);
     // an id outside the agent's team is refused, never dropped.
@@ -2170,8 +2192,7 @@ async function messageApp(
   }
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
-    const { session, created } = await createEditorSessionInTx(tx, app, userId, deviceId, runnerFields(input, { cli: startCli(input, null, null) }))
-    if (created) refuseFilesInNewChat(input.text)
+    const { session, created } = await createEditorSessionInTx(tx, app, userId, deviceId, runnerFields(input, { cli: startCli(input, null, null) }), input.rootId)
     const from = caller ? { sessionId: caller.id, asSession: viaMcp && caller.id !== session.id } : null
     const text = isSealedBody(input.text) ? input.text : briefedText(app, input.text)
     const messageId = await postSendMessage(tx, session, { ...input, text }, userId, uploaderIds, from)
@@ -2214,7 +2235,8 @@ async function messageDesignSystem(
     { ...rest, teamId: system.teamId, deviceId, ...(rest.sealedName ? {} : { name: designSystemEditorTitle(system.name) }) },
     caller,
     viaMcp,
-    system.id
+    system.id,
+    extras
   )
 }
 
@@ -2652,14 +2674,14 @@ async function startRoot(
   caller: Session | null,
   viaMcp: boolean,
   /** #EXP-2329: the design system this root is the editor chat of. */
-  designSystemId: string | null = null
+  designSystemId: string | null = null,
+  extras: SendExtras = {}
 ): Promise<SendOutcome> {
   const teamId = input.teamId ?? caller?.teamId
   if (!teamId) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `teamId is required for a new session` })
   }
   await assertTeamMember(userId, teamId)
-  refuseFilesInNewChat(input.text)
   // An agent's spawn runs on the agent's own device unless it names one:
   // the caller's root is a conversation session (its device = the agent's).
   // #EXP-1720: also across teams (the Assistant starts chats in its scope teams).
@@ -2761,7 +2783,7 @@ async function startRoot(
       .where(and(eq(devices.deviceId, deviceId), eq(devices.userId, device.ownerId)))
       .limit(1)
     const cli = startCli(input, null, logins?.agentAccounts)
-    const id = crypto.randomUUID()
+    const id = input.rootId ?? crypto.randomUUID()
     const root = await insertSession(tx, {
       id,
       teamId,
@@ -2813,6 +2835,8 @@ async function startRoot(
       uploaderIds,
       caller && caller.teamId === teamId ? { sessionId: caller.id, asSession: viaMcp } : null
     )
+    // #EXP-2969: a start that picked its id is found again by a retry.
+    if (input.rootId) await extras.within?.(tx, { sessionId: id, messageId, rootId: id })
     if (raised) await logComputerUseStart(tx, root, caller!)
     // NEW-1: a root started from inside a session is WATCHED by its
     // starter: the bus delivers its transitions there (an agent's spawned

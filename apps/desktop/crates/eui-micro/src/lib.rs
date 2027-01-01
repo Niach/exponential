@@ -36,6 +36,7 @@ pub mod display;
 pub mod fixtures;
 pub mod input;
 pub mod measure;
+pub mod picture;
 pub mod render;
 pub mod text;
 pub mod wire;
@@ -46,6 +47,7 @@ pub mod raster;
 #[cfg(feature = "gen")]
 pub mod gen;
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -58,6 +60,7 @@ pub use crate::display::ScreenSpec;
 use crate::display::{DisplayList, SCALE};
 use crate::input::Target;
 pub use crate::input::Tap;
+pub use crate::picture::{Picture, Wanted};
 
 /// `https://ui.exponential.at/catalogs/core-micro/v1`
 pub use eui_core::catalog::CORE_MICRO_CATALOG_ID;
@@ -81,6 +84,11 @@ pub struct MicroSurface {
     /// The functions every press of counts ([`MicroSurface::set_repeat`]).
     repeat: Vec<String>,
     shown: Option<Shown>,
+    /// What became of each picture, by source and size (`None` = the screen
+    /// paints none).
+    pictures: Option<render::Pictures>,
+    /// The pictures of the last paint.
+    wanted: Vec<Wanted>,
 }
 
 /// What the last frame sent lets a tap hit. It outlives [`MicroSurface::reset`]:
@@ -112,7 +120,7 @@ impl MicroSurface {
         surface.set_pointer(false, false);
         let screen = ScreenSpec::DEFAULT;
         fit(&mut surface, screen);
-        MicroSurface { surface, screen, assets, icons: assets::FIRST_ICONS, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, repeat: Vec::new(), shown: None }
+        MicroSurface { surface, screen, assets, icons: assets::FIRST_ICONS, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, repeat: Vec::new(), shown: None, pictures: None, wanted: Vec::new() }
     }
 
     /// The eui-core surface: apply A2UI messages, write data, send events.
@@ -136,8 +144,9 @@ impl MicroSurface {
 
     fn paint(&mut self, t_ms: f64) -> (DisplayList, Vec<Target>) {
         let out = self.surface.layout(&mut measure::measurer(self.assets));
-        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, self.icons, self.screen, t_ms, self.input.is_some());
+        let render::Frame { list, animates, mut targets, wanted } = render::display_list(&mut self.surface, &out, self.assets, self.icons, self.screen, t_ms, self.input.is_some(), self.pictures.as_ref());
         self.animates = animates;
+        self.wanted = wanted;
         self.t_ms = t_ms;
         for t in &mut targets {
             let call = t.action["action"]["functionCall"]["@call"].as_str();
@@ -213,6 +222,40 @@ impl MicroSurface {
 
     pub fn icons(&self) -> u16 {
         self.icons
+    }
+
+    /// Whether the screen paints pictures (`false`, the default: every Image
+    /// shows its description as text, and [`Self::wanted`] is empty). Turning
+    /// them off or on again forgets what became of each.
+    pub fn set_pictures(&mut self, on: bool) {
+        if on != self.pictures.is_some() {
+            self.pictures = on.then(HashMap::new);
+            self.wanted.clear();
+        }
+    }
+
+    pub fn pictures(&self) -> bool {
+        self.pictures.is_some()
+    }
+
+    /// The pictures the last painted frame shows (or waits for), each source
+    /// and size once, in paint order. Tell what became of one with
+    /// [`Self::set_picture`]; until then its place is a quiet plain area.
+    pub fn wanted(&self) -> &[Wanted] {
+        &self.wanted
+    }
+
+    /// Whether the last frame sent paints the picture `pic`.
+    pub fn sent_picture(&self, pic: u32) -> bool {
+        self.sent.as_ref().is_some_and(|list| list.items.iter().any(|item| matches!(item.op, display::Op::Image { pic: p, .. } if p == pic)))
+    }
+
+    /// What became of the picture `src` at `w` × `h` device px; the next
+    /// [`Self::frame`] shows it.
+    pub fn set_picture(&mut self, src: &str, w: i32, h: i32, picture: Picture) {
+        if let Some(pictures) = &mut self.pictures {
+            pictures.insert((src.to_string(), w, h), picture);
+        }
     }
 
     /// Send input tables, as this surface id; `None` (what

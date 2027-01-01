@@ -1,11 +1,11 @@
 //! Paints `arc.show` surfaces as the ARC would (the reference painter), and
-//! prints what `arc.show` would refuse (`Display::check_drawing`):
+//! prints what `arc.show` would refuse (`Display::check_drawing_from`):
 //!
 //! ```sh
 //! cargo run -p arc-display --example paint -- <out dir> <surface.json>…
 //! ```
 
-use arc_display::Display;
+use arc_display::{Display, Origin};
 use arc_proto::local;
 use eui_micro::assets::Assets;
 use eui_micro::raster::Screen;
@@ -28,7 +28,7 @@ fn main() -> Result<(), String> {
                 continue;
             }
         };
-        if let Err(e) = Display::check_drawing(&surface) {
+        if let Err(e) = Display::check_drawing_from(&surface, Origin::ThisComputer) {
             println!("{name} refused: {e}");
         }
         for (shape, w, h, round) in [("round", 466, 466, true)] {

@@ -1,5 +1,5 @@
 {
-  "$comment": "#CHRM-4: the core-micro specimens, one surface per micro component plus a demo, in the row shape of specimens.json ({id, component, title, node}). They live beside specimens.json, not in it: every specimens.json row is painted by all five renderers and captured per platform, while these are painted only by the micro target (apps/desktop/crates/eui-micro). Each lays out at the ARC's logical 233 × 233 (466 × 466 device px, scale 2, round), and the micro target keeps content inside the circle (#EXP-2764): the root's padding is at least the safe inset (34.5, the inscribed square), a Stack or Box root centres its children unless it sets align, and a root smaller than the screen (content height, an inline Icon or Ring) sits in its centre. micro-tasks is a bare agent surface (arcd's `show`, no padding or alignment) that must land inside it too. eui-micro renders each to packages/exponential-ui/micro/goldens/<id>.png (tiny-skia, round mask) and the firmware painter is compared against those. Every node is a core-micro component (catalog/core-micro.schema.json); src/micro.test.ts and eui-micro's tests replay them.",
+  "$comment": "#CHRM-4: the core-micro specimens, one surface per micro component plus a demo, in the row shape of specimens.json ({id, component, title, node}). They live beside specimens.json, not in it: every specimens.json row is painted by all five renderers and captured per platform, while these are painted only by the micro target (apps/desktop/crates/eui-micro). Each lays out at the ARC's logical 233 × 233 (466 × 466 device px, scale 2, round), and the micro target keeps content inside the circle (#EXP-2764): the root's padding is at least the safe inset (34.5, the inscribed square), a Stack or Box root centres its children unless it sets align, and a root smaller than the screen (content height, an inline Icon or Ring) sits in its centre. micro-tasks is a bare agent surface (arcd's `show`, no padding or alignment) that must land inside it too. eui-micro renders each to packages/exponential-ui/micro/goldens/<id>.png (tiny-skia, round mask) and the firmware painter is compared against those. Every node is a core-micro component (catalog/core-micro.schema.json); src/micro.test.ts and eui-micro's tests replay them. A specimen with `pictures: true` (#ARC-134) is shown on a screen that paints pictures, with its pictures ready (the keyframes file names their files); every other one on a screen that doesn't, where an Image is its description.",
   "catalogId": "https://ui.exponential.at/catalogs/core-micro/v1",
   "width": 233,
   "height": 233,
@@ -1095,6 +1095,63 @@
             }
           }
         ]
+      }
+    },
+    {
+      "id": "micro-image",
+      "component": "Image",
+      "title": "Picture",
+      "pictures": true,
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "gap": "none"
+        },
+        "children": [
+          {
+            "id": "picture",
+            "component": "Image",
+            "props": {
+              "src": "https://example.com/hills.png",
+              "alt": "The sun over two hills"
+            },
+            "style": {
+              "width": 164,
+              "height": 164,
+              "borderRadius": "$radius.lg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-image-round",
+      "component": "Image",
+      "title": "Picture, whole screen",
+      "pictures": true,
+      "node": {
+        "id": "root",
+        "component": "Image",
+        "props": {
+          "src": "https://example.com/hills.png",
+          "alt": "The sun over two hills",
+          "aspectRatio": 1
+        }
+      }
+    },
+    {
+      "id": "micro-image-text",
+      "component": "Image",
+      "title": "Picture as text",
+      "node": {
+        "id": "root",
+        "component": "Image",
+        "props": {
+          "src": "https://example.com/hills.png",
+          "alt": "The sun over two hills",
+          "aspectRatio": 1
+        }
       }
     }
   ]

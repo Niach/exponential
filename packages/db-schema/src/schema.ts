@@ -1027,9 +1027,24 @@ export const attachments = pgTable(
     // the sender encrypted; its key, name and type are inside the message
     // that carries it. Never an issue's, a draft's, a comment's or an app's.
     sealed: boolean().notNull().default(false),
+    // #EXP-2969, SERVER-ONLY (lib/replaced-uploads.ts): the sealed file that
+    // was sent in place of this readable upload, and when: said by the sender
+    // alone. `removing_at` = decided, nobody can use it any more; the row
+    // stays until the storage confirms that the object is gone.
+    replacedBy: uuid(`replaced_by`).references((): AnyPgColumn => attachments.id, {
+      onDelete: `set null`,
+    }),
+    replacedAt: timestamp(`replaced_at`, { withTimezone: true }),
+    removingAt: timestamp(`removing_at`, { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
+    index(`idx_attachments_replaced`)
+      .on(table.replacedBy)
+      .where(sql`replaced_by IS NOT NULL`),
+    index(`idx_attachments_removing`)
+      .on(table.removingAt)
+      .where(sql`removing_at IS NOT NULL`),
     index(`idx_attachments_session`)
       .on(table.sessionId)
       .where(sql`session_id IS NOT NULL`),

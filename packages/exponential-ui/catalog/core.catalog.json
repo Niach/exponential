@@ -3,7 +3,7 @@
   "id": "https://ui.exponential.at/catalogs/core/v1",
   "liteId": "https://ui.exponential.at/catalogs/core-lite/v1",
   "micro": {
-    "$comment": "#CHRM-4: the core-micro profile, what a microcontroller screen paints (the ARC: round 466 × 466, RGB565, apps/desktop/crates/eui-micro). Like core-lite a second id over the same definitions, but an explicit list: each component with the props the micro painter honours (catalog/core-micro.schema.json offers only those; a surface carrying others still reduces, the painter ignores them). Button = its label only, VoiceWave = the bars meter.",
+    "$comment": "#CHRM-4: the core-micro profile, what a microcontroller screen paints (the ARC: round 466 × 466, RGB565, apps/desktop/crates/eui-micro). Like core-lite a second id over the same definitions, but an explicit list: each component with the props the micro painter honours (catalog/core-micro.schema.json offers only those; a surface carrying others still reduces, the painter ignores them). Button = its label only, VoiceWave = the bars meter, Image = the picture cropped to fill its box (its size comes from `style` or `aspectRatio`; a screen that paints no pictures shows `alt`).",
     "id": "https://ui.exponential.at/catalogs/core-micro/v1",
     "components": {
       "Stack": ["direction", "gap", "align", "justify", "style"],
@@ -17,7 +17,8 @@
       "List": ["direction", "gap", "divided"],
       "Button": ["label", "variant", "size", "tone", "disabled"],
       "Spinner": ["size", "label"],
-      "VoiceWave": ["activity", "level", "bands", "size", "label"]
+      "VoiceWave": ["activity", "level", "bands", "size", "label"],
+      "Image": ["src", "alt", "aspectRatio"]
     }
   },
   "name": "Exponential UI core",

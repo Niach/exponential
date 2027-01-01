@@ -212,7 +212,7 @@ describe(`attachment caps`, () => {
     const sealedCard = { kind: `question`, sealed: `v2:1:AAAA` }
     for (const count of [50, 51]) {
       const path = count > 50
-      expect(issues({ text: `exp-sealed:v2:1:AAAA`, attachmentIds: ids(count) })).toEqual(path ? tooMany([`attachmentIds`], 50) : [])
+      expect(issues({ rootId: SESSION, text: `exp-sealed:v2:1:AAAA`, attachmentIds: ids(count) })).toEqual(path ? tooMany([`attachmentIds`], 50) : [])
       expect(issues({ answer: { sealedCard, attachmentIds: ids(count) } })).toEqual(path ? tooMany([`answer`, `attachmentIds`], 50) : [])
     }
   })
@@ -220,7 +220,7 @@ describe(`attachment caps`, () => {
   it(`a longer text only for an envelope with files`, () => {
     const long = `A`.repeat(80_000)
     expect(issues({ text: `exp-sealed:v1:1:${long}` }).map((issue) => issue.message)).toContain(`text is too long`)
-    expect(issues({ text: `exp-sealed:v2:1:${long}` })).toEqual([])
+    expect(issues({ rootId: SESSION, text: `exp-sealed:v2:1:${long}` })).toEqual([])
     expect(issues({ text: long }).map((issue) => issue.message)).toContain(`text is too long`)
   })
 })
