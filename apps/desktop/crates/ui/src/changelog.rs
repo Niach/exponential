@@ -50,8 +50,8 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-31-desktop-0-14-231",
-    date: "2026-12-31",
+    id: "2027-01-01-desktop-0-14-231",
+    date: "2027-01-01",
     title: "Exponential 0.14.231 for Mac, Windows and Linux",
     summary: "Exponential has a light look, and questions that don't fit on your ARC are no longer cut off.",
     body: r#"- **Light look**: on the web and on Mac, Windows and Linux, choose Light, Dark or System under Settings > Account > Appearance. Each device keeps its own choice, and dark stays the default.
