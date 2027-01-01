@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domain::genui_model::{self as model, Failure};
 use domain::model_jobs::{self as jobs, AgentLogin, Availability, LocalHere, ModelChain, ModelJob, ModelRun};
@@ -296,14 +296,21 @@ pub fn ask_claude(runner: &Translator, model: &str, prompt: &str) -> Result<Stri
     crate::search_translate::run_capped(runner, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
 }
 
-/// The real call on `logins`: the one named by its email, else the first.
+/// The real call on `logins`: the one named by its email, else each in turn
+/// until one answers (the first may be out of quota), for one deadline.
 pub fn claude_ask(logins: Vec<Login>) -> Ask {
     Arc::new(move |email: Option<&str>, model: &str, prompt: &str| {
-        let login = logins
-            .iter()
-            .find(|login| email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email))
-            .ok_or_else(|| model::copy("errors.reasons.noLogin").to_string())?;
-        ask_claude(&login.runner, model, prompt)
+        let started = Instant::now();
+        let mut answer = Err(model::copy("errors.reasons.noLogin").to_string());
+        for login in &logins {
+            if email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email) {
+                answer = ask_claude(&login.runner, model, prompt);
+                if email.is_some() || answer.is_ok() || started.elapsed() >= timeout() {
+                    break;
+                }
+            }
+        }
+        answer
     })
 }
 
@@ -689,7 +696,27 @@ mod tests {
         assert_eq!(model::tool()["localCritique"]["ask"], genui_local::local::CRITIQUE_ASK);
     }
 
-    /// A pick names its login; without one the first is asked.
+    /// Without a login in the pick the next one answers when one fails (out
+    /// of quota); a login picked by hand stays that login.
+    #[cfg(unix)]
+    #[test]
+    fn a_pick_without_a_login_tries_each_in_turn() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::test_support::temp_dir("genui-each-login");
+        let login = |name: &str, script: &str| {
+            let program = dir.0.join(name);
+            std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho {name} >> {}/asked\n{script}\n", dir.0.display())).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let runner = Translator { program: program.display().to_string(), login: vec![], path_env: None, scratch: dir.0.join("scratch") };
+            Login { email: Some(format!("{name}@example.com")), runner }
+        };
+        let ask = claude_ask(vec![login("empty", "exit 1"), login("second", "echo drawn"), login("third", "echo never")]);
+        assert_eq!(ask(None, "haiku", "x").unwrap().trim(), "drawn");
+        assert!(ask(Some("empty@example.com"), "haiku", "x").unwrap_err().contains("exited with"));
+        assert_eq!(std::fs::read_to_string(dir.0.join("asked")).unwrap(), "empty\nsecond\nempty\n");
+    }
+
+    /// A pick names its login; without one all are asked.
     #[test]
     fn a_call_runs_on_the_login_the_pick_names() {
         let missing = |email: &str| Login {
