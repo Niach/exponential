@@ -22,6 +22,10 @@ describe(`buildSecurityHeaders`, () => {
     expect(csp({})).toContain(`img-src 'self' data: blob: https:`)
   })
 
+  it(`plays media from this instance and from files opened in the browser, nothing else`, () => {
+    expect(csp({}).filter((part) => part.startsWith(`media-src`))).toEqual([`media-src 'self' blob:`])
+  })
+
   it(`lets the eNet node compile WebAssembly, not eval JS`, () => {
     expect(csp({})).toContain(`script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'`)
   })

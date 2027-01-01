@@ -125,6 +125,11 @@ pub fn standing(machine_dir: &Path) -> Standing {
     }
 }
 
+/// The signed-in person's user id, from this computer's files only.
+pub fn signed_in_as(machine_dir: &Path) -> Option<String> {
+    find(machine_dir).map(|found| found.account.user_id)
+}
+
 /// A call that gave no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
@@ -417,6 +422,8 @@ impl Chat {
 pub struct Question {
     text: String,
     options: Vec<String>,
+    /// What the card says about each option, empty for nothing.
+    about: Vec<String>,
 }
 
 struct Asked {
@@ -874,7 +881,7 @@ impl Runner {
                 ask: ask.clone(),
                 text: plain(&shown.text),
                 options: shown.options.clone(),
-                about: vec![],
+                about: shown.about.clone(),
                 partial: false,
             });
             w.asked = Some(Asked {
@@ -1122,10 +1129,12 @@ fn drawing(answer: &[&Message]) -> Option<arc_core::bridge::Surface> {
 
 /// What a card may carry beside its question and options without the ARC
 /// hiding something from the person.
-const SHOWN_WHOLE: [&str; 14] = [
+const SHOWN_WHOLE: [&str; 15] = [
     "kind",
     "question",
     "options",
+    // Beside their options, see `question`.
+    "optionDescriptions",
     "multi",
     // Free text is possible in the apps.
     "custom",
@@ -1160,7 +1169,7 @@ fn question(card: &Value) -> Result<Question, String> {
     }
     let text = card["question"].as_str().unwrap_or_default().to_string();
     // The ARC shows a link's words, not where it leads.
-    let hides = text.contains("![") || text.split("](").skip(1).any(|to| !to.starts_with("~/"));
+    let hides = |text: &str| text.contains("![") || text.split("](").skip(1).any(|to| !to.starts_with("~/"));
     let rows = card["options"].as_array().map(Vec::as_slice).unwrap_or_default();
     let options: Option<Vec<String>> = rows
         .iter()
@@ -1174,12 +1183,26 @@ fn question(card: &Value) -> Result<Question, String> {
         })
         .collect();
     let options = options.ok_or("the ARC can't show the card's options")?;
-    // What an older ARC can't show, the hub declines ([`Agent::refuse`]).
-    let labels: Vec<String> = options.iter().map(|o| arc_core::whole::plain_spaces(o)).collect();
-    if hides || !arc_core::whole::whole_long(&arc_core::whole::plain_spaces(&plain(&text)), &labels) {
+    let said: Option<Vec<&str>> = match &card["optionDescriptions"] {
+        Value::Null => Some(vec![]),
+        Value::Array(said) if said.len() <= options.len() => {
+            said.iter().map(|d| if d.is_null() { Some("") } else { d.as_str() }).collect()
+        }
+        _ => None,
+    };
+    let said = said.ok_or("the ARC can't show the card's optionDescriptions")?;
+    // `plain` would say struck-out words as if they counted.
+    let hides = hides(&text) || text.contains("~~") || said.iter().any(|d| hides(d));
+    // Word for word, as the apps show them: no Markdown.
+    let mut about: Vec<String> = said.into_iter().map(|d| d.trim().to_string()).collect();
+    about.resize(options.len(), String::new());
+    // As the hub sends them; what an older ARC can't show, it declines
+    // ([`Agent::refuse`]).
+    let rows: Vec<String> = options.iter().zip(&about).map(|(label, about)| crate::agent::option_row(label, about)).collect();
+    if hides || !arc_core::whole::whole_long(&arc_core::whole::plain_spaces(&plain(&text)), &rows) {
         return Err("the ARC can't show the whole question".into());
     }
-    Ok(Question { text, options })
+    Ok(Question { text, options, about })
 }
 
 /// A chat message as it is shown on the ARC and said: no Markdown, links as
@@ -1653,6 +1676,20 @@ mod tests {
         assert!(question(&card(json!({}))).is_ok());
         assert!(question(&card(json!({ "question": "Close [it](~/issues/A-1)?" }))).is_ok());
         assert!(question(&card(json!({ "optionDescriptions": [null, ""] }))).is_ok());
+        let said = question(&card(json!({ "optionDescriptions": [" - 20 % ~~all~~ of *it*\u{a0}"] }))).unwrap();
+        assert_eq!(said.about, ["- 20 % ~~all~~ of *it*", ""]);
+        // `Yes: ` and 195 bytes more are all an option has room for.
+        let described = |bytes| card(json!({ "optionDescriptions": ["x".repeat(bytes), ""] }));
+        assert!(question(&described(195)).is_ok());
+        assert!(question(&described(196)).is_err());
+        // The label alone is answered, and only to the words that were shown.
+        let server = Server::start(json!({ "id": "a1", "sessionId": "s", "card": described(9) }), None, TAKEN);
+        for (shown, answered) in [(json!({}), Answered::Changed), (described(8), Answered::Changed), (described(9), Answered::Taken)] {
+            assert!(server.answers().is_empty());
+            let shown = question(&card(shown)).unwrap();
+            assert_eq!(server.answer_shown(&[], &shown, "Yes"), Ok(answered));
+        }
+        assert_eq!(server.answers(), [json!({ "messageId": "a1", "answers": ["Yes"] })]);
         let hidden = [
             json!({ "text": "It deletes the board." }),
             json!({ "elicitation": { "server": "x", "mode": "form", "required": ["title"], "url": null } }),
@@ -1661,10 +1698,16 @@ mod tests {
             json!({ "options": ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }),
             json!({ "options": [{ "label": "Yes", "description": "And delete it" }] }),
             json!({ "options": [] }),
-            json!({ "optionDescriptions": ["And delete it", null] }),
+            json!({ "optionDescriptions": ["And delete it".repeat(20), null] }),
+            json!({ "optionDescriptions": [null, null, "And delete it"] }),
+            json!({ "optionDescriptions": [7, null] }),
+            json!({ "optionDescriptions": "And delete it" }),
+            json!({ "optionDescriptions": ["See [this](https://example.com)", null] }),
+            json!({ "optionPictures": ["web", null] }),
             json!({ "pictures": [{ "label": "web" }] }),
             json!({ "surface": { "version": "1.0", "root": {} } }),
             json!({ "question": "Open [this](https://example.com)?" }),
+            json!({ "question": "Delete ~~the board~~ one note?" }),
             json!({ "multi": true }),
             json!({ "something": "new" }),
             json!({ "kind": "plan" }),
@@ -1702,31 +1745,56 @@ mod tests {
         assert_eq!(next(&rx), AgentEvent::AskDone { ask });
     }
 
-    /// #ARC-135: a longer card is asked, since some ARCs show it in full. Declined
-    /// by the hub for the others, it stays open for the apps.
+    /// #ARC-135: what the card says about its options goes along, and the
+    /// answer is the option's label alone.
     #[test]
-    fn a_long_card_can_be_declined() {
-        let text = "Delete the note about lunch, and with it the whole board?";
-        let options = ["Yes", "No, and never ask me about it again", "Later", "Never"];
+    fn what_is_said_about_the_options_is_asked_too() {
         let (fake, mut agent, rx) = start(Send_::Works);
         agent.prompt(1, "Go");
         wait("sent", || sends(&fake) == 1);
         {
             let mut w = fake.0.lock().unwrap();
             w.take();
-            w.agent("", json!({ "kind": "question", "question": text, "options": options }));
+            w.agent("", json!({ "kind": "question", "question": "Go?", "options": ["Yes", "No"],
+                "optionDescriptions": ["Deletes the board", null] }));
         }
-        let AgentEvent::Ask { ask, text: asked, options: rows, .. } = next(&rx) else {
+        let AgentEvent::Ask { ask, options, about, partial, .. } = next(&rx) else {
             panic!("asked")
         };
-        assert_eq!((asked.as_str(), rows), (text, options.map(String::from).to_vec()));
-        agent.refuse(&ask);
-        let AgentEvent::Failed { trouble, .. } = next(&rx) else {
-            panic!("declined")
-        };
-        assert_eq!(trouble, Trouble::AssistantAsks);
-        let w = fake.0.lock().unwrap();
-        assert!(w.answers.is_empty() && w.sends.len() == 1, "nothing was sent for the person");
+        assert_eq!((options, about, partial), (vec!["Yes".into(), "No".into()], vec!["Deletes the board".into(), String::new()], false));
+        agent.answer(&ask, 0);
+        wait("answered", || !fake.0.lock().unwrap().answers.is_empty());
+        assert_eq!(fake.0.lock().unwrap().answers, [("a1".to_string(), "Yes".to_string())]);
+    }
+
+    /// #ARC-135: a longer card is asked, since some ARCs show it in full. Declined
+    /// by the hub for the others, it stays open for the apps.
+    #[test]
+    fn a_long_card_can_be_declined() {
+        let long = "Delete the note about lunch, and with it the whole board?";
+        let options = ["Yes", "No, and never ask me about it again", "Later", "Never"];
+        for (text, said) in [(long, Value::Null), ("Go?", json!(["Deletes it", null, null, null]))] {
+            let (fake, mut agent, rx) = start(Send_::Works);
+            agent.prompt(1, "Go");
+            wait("sent", || sends(&fake) == 1);
+            {
+                let mut w = fake.0.lock().unwrap();
+                w.take();
+                w.agent("", json!({ "kind": "question", "question": text, "options": options,
+                    "optionDescriptions": said }));
+            }
+            let AgentEvent::Ask { ask, text: asked, options: rows, .. } = next(&rx) else {
+                panic!("asked")
+            };
+            assert_eq!((asked.as_str(), rows), (text, options.map(String::from).to_vec()));
+            agent.refuse(&ask);
+            let AgentEvent::Failed { trouble, .. } = next(&rx) else {
+                panic!("declined")
+            };
+            assert_eq!(trouble, Trouble::AssistantAsks);
+            let w = fake.0.lock().unwrap();
+            assert!(w.answers.is_empty() && w.sends.len() == 1, "nothing was sent for the person");
+        }
     }
 
     /// The read returns the whole tree; a child's card isn't the Assistant's.

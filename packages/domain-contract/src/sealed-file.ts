@@ -23,6 +23,9 @@ import {
   type SealedValue,
   type TreeKeys,
 } from "./sealed-content"
+import { isV2 } from "./sealed-file-lite"
+
+export { isFileEnvelope } from "./sealed-file-lite"
 
 export const SEALED_FILE = runtime.format
 const { headerBytes: HEADER_BYTES, blockBytes: BLOCK_BYTES, tagBytes: TAG_BYTES, version: VERSION } = SEALED_FILE
@@ -223,13 +226,6 @@ function sealV2(ephSecret: Uint8Array, treePublic: string, epoch: number, info: 
   if (!files) throw new Error(`the files are not valid`)
   const plaintext = utf8.encode(JSON.stringify({ ...whole, files }))
   return `${V2}:${epoch}:${b64urlEncode(pushSealWith(ephSecret, publicKey, plaintext, info))}`
-}
-
-const isV2 = (value: string) => value === V2 || value.startsWith(`${V2}:`)
-
-/** A body (`messages.body`) or a card's `sealed` that is an envelope with files. */
-export function isFileEnvelope(value: string): boolean {
-  return isV2(value.startsWith(SEALED_BODY_PREFIX) ? value.slice(SEALED_BODY_PREFIX.length) : value)
 }
 
 /** `v2:<epoch>:<payload>`; the grammar after the version is v1's. */

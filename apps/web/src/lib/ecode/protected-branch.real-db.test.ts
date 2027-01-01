@@ -134,6 +134,16 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
     }
   })
 
+  it(`a check's event says what the check waited for (#EXP-2866)`, async () => {
+    const waits = { storage: { ms: 12, n: 3, max: 7 } }
+    const target = { id: repositoryId, fullName: `t/x`, provider: `ecode` as const }
+    const note = { base: A, device: null, ms: 20, waits }
+    await pgEcodeHost.noteCompose!(target, { ...note, trainId: `t1`, head: B, check: { ok: true, commits: 1, both: [], generated: [] } })
+    await pgEcodeHost.noteLanding!(target, { ...note, number: 1, method: `squash`, sha: B, check: { ok: true, upToDate: true, both: [] } })
+    const rows = await db.select({ name: events.name, payload: events.payload }).from(events).where(eq(events.teamId, teamId)).orderBy(events.seq)
+    expect(rows).toEqual([`repository.compose_check`, `repository.landing_check`].map((name) => ({ name, payload: expect.objectContaining({ ms: 20, waits }) })))
+  })
+
   it(`every other branch, tag and snapshot is pushed as before`, async () => {
     const updates = [`refs/heads/topic`, `refs/heads/Main`, `refs/tags/main`, `refs/exp-wip/topic`].map((ref) => ({ ref, old: null, new: B }))
     expect((await push(updates)).status).toBe(200)

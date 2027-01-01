@@ -22,6 +22,30 @@ describe(`normalizeTeamImage`, () => {
     expect([data[centre], data[centre + 3]]).toEqual([255, 255])
   })
 
+  it(`takes an SVG with a large drawing area`, async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="5000" height="2500"><rect width="5000" height="2500" fill="#f00"/></svg>`
+    const { data, info } = await sharp(await normalizeTeamImage(new TextEncoder().encode(svg))).raw().toBuffer({ resolveWithObject: true })
+    expect([info.width, info.height]).toEqual([512, 512])
+    expect(data[3]).toBe(0)
+    expect(data[(256 * 512 + 256) * 4]).toBe(255)
+  })
+
+  it(`names the limit for a picture that is too large`, async () => {
+    const large = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: `#a53` } }).png().toBuffer()
+    await expect(normalizeTeamImage(new Uint8Array(large))).rejects.toThrow(`at most 40 megapixels`)
+  })
+
+  it(`refuses an SVG with a picture embedded in it`, async () => {
+    const small = await sharp({ create: { width: 4, height: 4, channels: 3, background: `#a53` } }).png().toBuffer()
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><image width="4" height="4" href="data:image/png;base64,${small.toString(`base64`)}"/></svg>`
+    await expect(normalizeTeamImage(new TextEncoder().encode(svg))).rejects.toThrow(`embedded`)
+  })
+
+  it(`names the limit for an SVG that is too large`, async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">${` `.repeat(1024 * 1024)}</svg>`
+    await expect(normalizeTeamImage(new TextEncoder().encode(svg))).rejects.toThrow(`at most 1 MB`)
+  })
+
   it(`refuses bytes that are no image`, async () => {
     await expect(normalizeTeamImage(new TextEncoder().encode(`nope`))).rejects.toThrow(`could not be read`)
   })

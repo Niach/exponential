@@ -34,6 +34,8 @@
 //! No surface = nothing is painted: a keyframe would put the ARC on its A2UI
 //! app screen (amendments 4).
 
+mod memory;
+pub mod parts;
 pub mod pictures;
 pub mod prepare;
 pub mod review;
@@ -50,7 +52,7 @@ use eui_micro::{MicroSurface, ScreenSpec, Tap};
 
 use crate::pictures::Pictures;
 pub use crate::pictures::{Load, Loader, Origin};
-pub use crate::prepare::NoPicture;
+pub use crate::prepare::{Limits, NoPicture};
 
 /// One ARC's screen state.
 struct Screen {

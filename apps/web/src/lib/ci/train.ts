@@ -32,6 +32,7 @@ import type { ForgePipelineResult, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeHost, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { checkCompose, type ComposeCheck, type ComposePolicy } from "@/lib/ecode/compose-check"
+import { ReadMeter } from "@/lib/ecode/code/read-meter"
 import { checkBudgetMs, withinBudget, type Unfinished } from "@/lib/ecode/landing-check"
 import { PackTooLarge } from "@/lib/ecode/code/object-store"
 import { entryAtCommit } from "@/lib/ecode/code/object-reader"
@@ -275,7 +276,8 @@ async function checkChain(
   if (mode === `off` || !host.objects || !outcome.head) return null
   const head = outcome.head
   const started = Date.now()
-  const check: ComposeCheck | Unfinished = await withinBudget<ComposeCheck>(async (bind) => {
+  const meter = new ReadMeter()
+  const check: ComposeCheck | Unfinished = await meter.run(() => withinBudget<ComposeCheck>(async (bind) => {
     const reader = bind(await host.objects!(repo))
     const config = await blobAtCommit(reader, inputs.base_sha, TRAIN_CONFIG_FILE)
     let policy: ComposePolicy | null = null
@@ -287,8 +289,8 @@ async function checkChain(
       }
     }
     return checkCompose(reader, { baseSha: inputs.base_sha, head, units, outcome: outcome.units, policy })
-  }, checkBudgetMs(mode))
-  await host.noteCompose?.(repo, { trainId: inputs.train_id, head, base: inputs.base_sha, device, ms: Date.now() - started, check }).catch(() => {})
+  }, checkBudgetMs(mode)))
+  await host.noteCompose?.(repo, { trainId: inputs.train_id, head, base: inputs.base_sha, device, ms: Date.now() - started, waits: meter.report(), check }).catch(() => {})
   return !check.ok && mode === `enforce` ? `the composed train is not the queue on ${inputs.base || inputs.base_sha}: ${check.reason}` : null
 }
 

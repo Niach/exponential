@@ -37,6 +37,7 @@ import {
 } from "@/lib/ecode/forge"
 import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
 import type { ObjectReader } from "@/lib/ecode/code/object-reader"
+import { ReadMeter, type Waits } from "@/lib/ecode/code/read-meter"
 import { checkBudgetMs, checkLanding, withinBudget, type LandingCheck, type Unfinished } from "@/lib/ecode/landing-check"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
@@ -174,6 +175,8 @@ export interface CheckNote {
   device: string | null
   /** How long the check took. */
   ms: number
+  /** What it waited for meanwhile (`read-meter.ts`). */
+  waits: Waits
 }
 
 /** `log` = checked and recorded, never refused; `enforce` = a failure refuses the landing. */
@@ -280,8 +283,11 @@ export function createEcodeForge(host: EcodeHost): Forge {
     const mode = (await host.landingCheck?.(repo, `landing`)) ?? `off`
     if (mode !== `off` && host.objects) {
       const started = Date.now()
-      const check = await withinBudget<LandingCheck>(async (bind) => checkLanding(bind(await host.objects!(repo)), { method, base, head, sha, message }), checkBudgetMs(mode))
-      await host.noteLanding?.(repo, { number, method, base, sha, device: job.device ?? null, ms: Date.now() - started, check }).catch(() => {})
+      const meter = new ReadMeter()
+      const check = await meter.run(() =>
+        withinBudget<LandingCheck>(async (bind) => checkLanding(bind(await host.objects!(repo)), { method, base, head, sha, message }), checkBudgetMs(mode))
+      )
+      await host.noteLanding?.(repo, { number, method, base, sha, device: job.device ?? null, ms: Date.now() - started, waits: meter.report(), check }).catch(() => {})
       if (!check.ok && mode === `enforce`) refuse(`commit`, `The commit made for #${number} is not the pull request on ${pr.base}: ${check.reason}`)
     }
     const defaultBranch = (await host.defaultBranch(repo)) ?? `main`

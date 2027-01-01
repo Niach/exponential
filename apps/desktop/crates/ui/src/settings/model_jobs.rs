@@ -236,6 +236,46 @@ mod tests {
         }
     }
 
+    /// Where the pickers lie in a list this wide: (x, width) each.
+    fn laid_out(width: f32, form_factor: eui_core::conditions::FormFactor) -> Vec<(f32, f32)> {
+        use eui_core::surface::{Surface, SurfaceOptions};
+        let account = |email: &str| jobs::AgentLogin { agent: "claude".into(), email: Some(email.into()), signed_in: true };
+        let interface = ModelPick::Account { agent: "claude".into(), email: Some("somebody@example.com".into()), model: "opus".into() };
+        let mut ctx = jobs::Context { accounts: vec![account("dev@example.com"), account("somebody@example.com")], ..Default::default() };
+        ctx.locals = vec![jobs::LocalHere { id: "qwen3.5-4b".into(), installed: true }];
+        ctx.jobs.interface = Some(interface);
+        let rows = jobs::view(&ctx);
+        let mut surface = Surface::new("t", SurfaceOptions::default());
+        surface.set_data("/jobs", Some(jobs::data(&rows)["jobs"].clone())).unwrap();
+        surface.set_nested(serde_json::from_value(jobs::tree(&rows)).unwrap());
+        surface.set_form_factor(Some(form_factor));
+        surface.set_viewport(width, 800.0, None);
+        let out = surface.layout(&mut eui_core::measure::FixedMeasure { sizes: Default::default(), wrap: true });
+        let frame = |id: String| {
+            let index = surface.index_of(&id).unwrap();
+            out.frames.iter().find(|frame| frame.index == index).map(|frame| (frame.x, frame.w)).unwrap()
+        };
+        rows.iter().map(|row| frame(format!("model_job_{}_pick", row.job.id()))).collect()
+    }
+
+    #[test]
+    fn the_pickers_line_up_wherever_this_is_not_a_phone() {
+        use eui_core::conditions::FormFactor::{Phone, Wide};
+        for width in [1000.0, 639.0, 560.0, 520.0] {
+            for form_factor in [Wide, Phone] {
+                let all = laid_out(width, form_factor);
+                assert!(all.len() == 3 && all.iter().all(|pick| *pick == (width - 12.0 - 280.0, 280.0)), "{width} {form_factor:?}: {all:?}");
+            }
+        }
+        for width in [410.0, 300.0] {
+            let all = laid_out(width, Wide);
+            assert!(all.iter().all(|pick| *pick == all[0]) && all[0].1 < 280.0 && all[0].1 > 0.5 * (width - 48.0), "{width}: {all:?}");
+        }
+        let phone = laid_out(390.0, Phone);
+        // The stand-in measure gives every Select's own content 160 px.
+        assert!(phone.iter().all(|pick| *pick == (218.0, 160.0)), "each as wide as its content: {phone:?}");
+    }
+
     /// A pick is read off the row's own options; the popup's open / close,
     /// another event and an option the row doesn't offer change nothing.
     #[test]

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import type { CardSurface } from "@exp/domain-contract/plan-card"
 import type { ActionEvent } from "@exp/domain-contract/chat-express"
 import { RESULTS_TAB, RESULTS_TAB_SPECIMEN, type Result, type ResultPicture } from "@exp/domain-contract/results-tab"
+import { AttachmentImage } from "./attachment-source"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { EmptyState } from "./empty-state"
@@ -95,7 +96,7 @@ export function ResultSection({
                 style={{ width }}
                 onClick={() => onOpenPicture?.(index)}
               >
-                <img
+                <AttachmentImage
                   src={attachmentSrc(picture.attachmentId)}
                   alt={pictureText(picture)}
                   {...imageMenuProps(attachmentSrc(picture.attachmentId))}
