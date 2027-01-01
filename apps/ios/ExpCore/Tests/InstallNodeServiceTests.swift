@@ -171,8 +171,54 @@ final class InstallNodeServiceTests: XCTestCase {
         XCTAssertEqual(harness.removed, [["a1"], ["a1"]])
         XCTAssertEqual(harness.replacements, [harness.started])
         XCTAssertEqual(harness.whys, [.removed])
-        XCTAssertEqual(registry.revoked, ["install-1"])
         XCTAssertEqual(registry.registered.count, 3)
+
+        // The other account keeps the old install until it approves the phone
+        // again; then it is signed off once, also after a restart.
+        XCTAssertEqual(registry.revoked, [])
+        await harness.service.approved(accountId: "a1")
+        XCTAssertEqual(registry.revoked, [], "the account that removed it has none")
+        let restarted = Harness(registry: registry, oldInstalls: harness.oldInstalls, identity: harness.started.last)
+        await restarted.service.approved(accountId: "a2")
+        XCTAssertEqual(registry.revoked, [], "not registered yet in this run")
+        await restarted.service.sync(accounts)
+        registry.failRevoke = true
+        await restarted.service.approved(accountId: "a2")
+        XCTAssertEqual(registry.revoked, [])
+        registry.failRevoke = false
+        await restarted.service.approved(accountId: "a2")
+        await restarted.service.approved(accountId: "a2")
+        XCTAssertEqual(registry.revoked, ["install-1"])
+    }
+
+    /// The identity is gone without a removal (its item was lost): the phone
+    /// was registered before, so its place is lost even without a chat key.
+    func testALostIdentityIsNotANewPhone() async {
+        let old = OldInstalls.memory()
+        let registry = FakeRegistry(teams: [:])
+        let account = InstallAccount(accountId: "a1", userId: "u1", teamIds: [])
+        for (round, seed) in [(1, UInt8(1)), (2, 2)] {
+            let calls = Locked<[Bool]>([])
+            let minted = Locked(true)
+            let service = InstallNodeService(
+                registry: registry, crypto: FakeCrypto(),
+                identity: InstallIdentitySource(
+                    loadOrMint: { (Data(repeating: seed, count: 32), minted.value) }, rotate: {}, minted: { _, _ in minted.mutate { $0 = false } }
+                ),
+                label: nil, platform: nil,
+                lockKeys: { removed, lost in
+                    XCTAssertEqual(removed, [])
+                    calls.mutate { $0.append(lost) }
+                    return true
+                },
+                oldInstalls: old, startNode: { _ in FakeNode(endpointId: "self") }
+            )
+            await service.sync([account])
+            XCTAssertEqual(calls.value, [round == 2])
+            XCTAssertEqual(registry.revoked, [])
+            await service.approved(accountId: "a1")
+            XCTAssertEqual(registry.revoked, round == 2 ? ["install-1"] : [])
+        }
     }
 
     /// #EXP-1950 decision (e): a minted identity writes every account's pin
@@ -197,7 +243,8 @@ final class InstallNodeServiceTests: XCTestCase {
             ),
             label: nil,
             platform: nil,
-            lockKeys: { removed in
+            lockKeys: { removed, lost in
+                XCTAssertFalse(lost)
                 XCTAssertEqual(removed, [])
                 locked.mutate { $0 += 1 }
                 return locked.value > 1
@@ -277,6 +324,11 @@ private final class FakeRegistry: InstallsRegistry, @unchecked Sendable {
     /// An account's server removed the install of this endpoint id.
     func revoke(endpointId: String, of accountId: String) { lock.withLock { _revokedIds[accountId] = endpointId } }
     private var _failRegister = false
+    private var _failRevoke = false
+    var failRevoke: Bool {
+        get { lock.withLock { _failRevoke } }
+        set { lock.withLock { _failRevoke = newValue } }
+    }
 
     init(teams: [String: [InstallEntry]]) { _teams = teams }
 
@@ -321,7 +373,10 @@ private final class FakeRegistry: InstallsRegistry, @unchecked Sendable {
     }
 
     func revoke(accountId: String, installId: String) async throws {
-        lock.withLock { _revoked.append(installId) }
+        try lock.withLock {
+            if _failRevoke { throw URLError(.timedOut) }
+            _revoked.append(installId)
+        }
     }
 }
 
@@ -345,7 +400,7 @@ final class FakeNode: InstallNodeDriver, @unchecked Sendable {
 private final class Harness: @unchecked Sendable {
     let service: InstallNodeService
     private let lock = NSLock()
-    private var identity: Data? = Data(repeating: 7, count: 32)
+    private var identity: Data?
     private var _started: [Data] = []
     private var _rotations: [Data] = []
     private var _node: FakeNode?
@@ -381,7 +436,11 @@ private final class Harness: @unchecked Sendable {
     var rotations: [Data] { lock.withLock { _rotations } }
     var node: FakeNode { lock.withLock { _node! } }
 
-    init(registry: FakeRegistry) {
+    let oldInstalls: OldInstalls
+
+    init(registry: FakeRegistry, oldInstalls: OldInstalls = .memory(), identity: Data? = Data(repeating: 7, count: 32)) {
+        self.oldInstalls = oldInstalls
+        self.identity = identity
         var service: InstallNodeService!
         let box = UnsafeBox()
         service = InstallNodeService(
@@ -393,7 +452,8 @@ private final class Harness: @unchecked Sendable {
             ),
             label: "iPhone",
             platform: "iOS 27.1",
-            lockKeys: { box.harness!.lockKeys($0) },
+            lockKeys: { removed, _ in box.harness!.lockKeys(removed) },
+            oldInstalls: oldInstalls,
             onIdentityReplaced: { box.harness!.replaced($0, $1) },
             onSignedOut: { box.harness!.signedOut($0) },
             onIdentityRotated: { box.harness!.rotated($0) },

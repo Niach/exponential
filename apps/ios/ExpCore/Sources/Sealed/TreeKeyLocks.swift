@@ -50,6 +50,8 @@ public struct TreeKeyLocks: Codable, Equatable, Sendable {
         return fresh
     }
 
+    mutating func reopen(_ accounts: Set<String>) { open = accounts }
+
     mutating func lostItsPlace() { lost = true }
 
     mutating func mayLiftLater(_ names: some Sequence<String>) { later.formUnion(names) }

@@ -196,11 +196,15 @@ public actor InstallNodeService {
     /// Called after the identity rotated (the derived push key changed).
     private let onIdentityRotated: @Sendable (IdentityRotation) -> Void
     /// Locks the chat keys held now, before a removal rotates the identity.
-    /// Given the accounts that removed this install. False = not saved: the
+    /// Given the accounts that removed this install, and whether the identity
+    /// was lost without a removal. False = not saved: the
     /// identity stays and the pass is tried again.
-    private let lockKeys: @Sendable (_ removed: Set<String>) async -> Bool
+    private let lockKeys: @Sendable (_ removed: Set<String>, _ lost: Bool) async -> Bool
     /// After a removal: the identity before it and the one that followed.
     private let onIdentityReplaced: @Sendable (_ old: Data, _ new: Data) -> Void
+    /// The installs of earlier identities, signed off once approved again.
+    private let oldInstalls: OldInstalls
+    private var signingOff: Set<String> = []
     /// The person signed this account out here.
     private let onSignedOut: @Sendable (_ accountId: String) -> Void
     /// #EXP-2746: the `devices` row this install registers bound to on an
@@ -235,7 +239,8 @@ public actor InstallNodeService {
         label: String?,
         platform: String?,
         now: @escaping @Sendable () -> Date = { Date() },
-        lockKeys: @escaping @Sendable (_ removed: Set<String>) async -> Bool = { _ in true },
+        lockKeys: @escaping @Sendable (_ removed: Set<String>, _ lost: Bool) async -> Bool = { _, _ in true },
+        oldInstalls: OldInstalls = .memory(),
         onIdentityReplaced: @escaping @Sendable (_ old: Data, _ new: Data) -> Void = { _, _ in },
         onSignedOut: @escaping @Sendable (_ accountId: String) -> Void = { _ in },
         onIdentityRotated: @escaping @Sendable (IdentityRotation) -> Void = { _ in },
@@ -248,6 +253,7 @@ public actor InstallNodeService {
         self.platform = platform
         self.now = now
         self.lockKeys = lockKeys
+        self.oldInstalls = oldInstalls
         self.onIdentityReplaced = onIdentityReplaced
         self.onSignedOut = onSignedOut
         self.onIdentityRotated = onIdentityRotated
@@ -299,7 +305,9 @@ public actor InstallNodeService {
             if loaded.minted {
                 // A new identity beside older chat keys (the old one is gone
                 // without a removal): they are locked as well.
-                if replaced == nil, await !lockKeys([]) { return false }
+                if replaced == nil {
+                    guard await lockKeys([], oldInstalls.holdsInstalls), oldInstalls.retire(removed: []) else { return false }
+                }
                 identity.minted(seed, accounts.map(\.accountId))
             }
             if let old = replaced, old != seed { onIdentityReplaced(old, seed) }
@@ -307,22 +315,17 @@ public actor InstallNodeService {
             guard await ensureNode(seed) != nil else { return false }
             let removed = await registerPending(seed: seed)
             if removed.isEmpty || attempt == 1 { break }
-            guard await lockKeys(removed) else {
+            guard await lockKeys(removed, false), oldInstalls.retire(removed: removed) else {
                 logger.error("The chat keys could not be locked: the identity stays, tried again later")
                 return false
             }
             logger.info("The registry revoked this install: rotating its identity")
-            // The other accounts' servers let the old identity go too, so their
-            // chats get a new key that is not locked here.
-            for (accountId, installId) in installIds {
-                try? await registry.revoke(accountId: accountId, installId: installId)
-            }
             identity.rotate()
             replaced = seed
             installIds.removeAll()
             await stop()
             // What arrived for the old identity meanwhile.
-            _ = await lockKeys(removed)
+            _ = await lockKeys(removed, false)
             onIdentityRotated(.removed)
         }
         let listed = await refreshAllowlist()
@@ -373,7 +376,10 @@ public actor InstallNodeService {
             }
         }
         installIds.removeValue(forKey: accountId)
-        if revoke { onSignedOut(accountId) }
+        if revoke {
+            oldInstalls.forget(accountId: accountId)
+            onSignedOut(accountId)
+        }
         let remaining = accounts.filter { $0.accountId != accountId }
         if remaining.isEmpty, revoke {
             await stop()
@@ -458,6 +464,26 @@ public actor InstallNodeService {
         }
     }
 
+    /// The account's chain holds this phone under the identity it has now: its
+    /// installs of earlier identities go there. One that fails stays for the
+    /// next pass.
+    public func approved(accountId: String) async {
+        guard let current = installIds[accountId], !signingOff.contains(accountId) else { return }
+        signingOff.insert(accountId)
+        defer { signingOff.remove(accountId) }
+        for installId in oldInstalls.waiting(accountId: accountId) where installId != current {
+            do {
+                try await registry.revoke(accountId: accountId, installId: installId)
+            } catch let TrpcError.httpError(404, raw) where TrpcErrorBody.parse(raw)?.code == "NOT_FOUND" {
+                // Gone there already.
+            } catch {
+                logger.error("The old install could not be signed off: \(error.localizedDescription)")
+                continue
+            }
+            oldInstalls.signedOff(accountId: accountId, installId: installId)
+        }
+    }
+
     /// Registers every account this node has not registered yet. Returns
     /// those whose server answered that this install was revoked there. Any other
     /// refusal (a proxy's 403, say) changes nothing: the next pass asks again.
@@ -471,6 +497,7 @@ public actor InstallNodeService {
                 )
                 let result = try await registry.register(accountId: account.accountId, input: input)
                 installIds[account.accountId] = result.installId
+                oldInstalls.registered(accountId: account.accountId, installId: result.installId)
             } catch let error where InstallRegistration.wasRevoked(error) {
                 revoked.insert(account.accountId)
             } catch {

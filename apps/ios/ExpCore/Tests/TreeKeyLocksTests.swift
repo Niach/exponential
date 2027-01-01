@@ -290,6 +290,60 @@ final class TreeKeyLocksTests: XCTestCase {
         #endif
     }
 
+    /// A key this phone made while its own key changed is kept, locked.
+    func testAKeyMadeUnderTheKeyBeforeIsLocked() {
+        let disk = Disk()
+        let ring = disk.ring()
+        XCTAssertTrue(ring.lockAll(removed: ["a"], accountsOf: { _ in [:] }))
+        ring.add([("r", 1, secret(1))], accountId: "a", late: true)
+        ring.add([("r", 2, secret(2))], accountId: "a")
+        XCTAssertEqual(ring.usable(rootId: "r"), [2: secret(2)])
+        XCTAssertEqual(disk.ring().usable(rootId: "r"), [2: secret(2)])
+        ring.approve(accountId: "a", signedIn: ["a"])
+        XCTAssertEqual(ring.keys(rootId: "r").count, 2)
+    }
+
+    private struct NoServer: InstallTrustApi {
+        func trust(accountId: String, installId: String) async throws -> TrustAnswer { throw URLError(.notConnectedToInternet) }
+        func claimRoot(accountId: String, installId: String, signature: String, approvals: [RootClaimApproval]?) async throws {}
+        func approve(accountId: String, installId: String, subjectInstallId: String, kind: ApprovalKind, signature: String) async throws {}
+        func requestApproval(accountId: String, installId: String) async throws {}
+        func revoke(accountId: String, installId: String) async throws {}
+    }
+
+    /// The phone's own key changes while a fetched key is being checked.
+    func testAKeyFetchedForTheKeyBeforeIsNotAdded() async throws {
+        #if ENET_NODE
+        let crypto = EnetSealedCrypto()
+        let old = Data(repeating: 9, count: 32), new = Data(repeating: 8, count: 32)
+        let tree = crypto.generateTreeKey()
+        let root = "01234567-89ab-4def-8123-456789abcdef"
+        let wrap = HeldTreeKey(rootId: root, epoch: 1, wrapped: try crypto.wrap(installPublic: crypto.installKey(identity: old).publicKey, treeSecret: tree.secret))
+        for changes in [false, true] {
+            let identity = Locked(old)
+            let api = TreeKeyHolderTests.FakeKeys()
+            api.held.mutate { $0 = [wrap] }
+            let ring = Disk().ring()
+            let keeper = InstallTrustKeeper(
+                api: NoServer(), crypto: EnetTrustCrypto(), persistence: .memory(), identity: { identity.value },
+                see: { _, _ in
+                    if changes { identity.mutate { $0 = new } }
+                    return .unknown
+                }
+            )
+            let holder = TreeKeyHolder(
+                keys: api, installs: nil, crypto: crypto, trust: keeper, ring: ring, identity: { identity.value }, installId: { _ in "install-me" }
+            )
+            let fetched = await holder.fetch(accountId: "a", installId: "install-me", rootIds: [root])
+            XCTAssertEqual(fetched, !changes)
+            XCTAssertEqual(identity.value, changes ? new : old)
+            XCTAssertEqual(ring.holds(rootId: root, epoch: 1), !changes)
+        }
+        #else
+        throw XCTSkip("the full ExponentialNetFFI.xcframework was not built (build-ios.sh)")
+        #endif
+    }
+
     /// The holder: a locked key is never wrapped for another install, sealed
     /// to or used in a call, also once the account is approved again.
     func testALockedKeyNeverLeavesTheHolder() async throws {

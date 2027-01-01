@@ -94,7 +94,8 @@ extension InstallNodeCoordinator {
         identity: InstallIdentitySource,
         label: String?,
         platform: String?,
-        lockKeys: @escaping @Sendable (_ removed: Set<String>) async -> Bool,
+        lockKeys: @escaping @Sendable (_ removed: Set<String>, _ lost: Bool) async -> Bool,
+        oldInstalls: OldInstalls,
         onIdentityReplaced: @escaping @Sendable (_ old: Data, _ new: Data) -> Void,
         onSignedOut: @escaping @Sendable (_ accountId: String) -> Void,
         onIdentityRotated: @escaping @Sendable (IdentityRotation) -> Void
@@ -107,6 +108,7 @@ extension InstallNodeCoordinator {
             label: label,
             platform: platform,
             lockKeys: lockKeys,
+            oldInstalls: oldInstalls,
             onIdentityReplaced: onIdentityReplaced,
             onSignedOut: onSignedOut,
             onIdentityRotated: onIdentityRotated,

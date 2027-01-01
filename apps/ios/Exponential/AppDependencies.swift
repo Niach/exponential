@@ -277,16 +277,22 @@ final class AppDependencies: @unchecked Sendable {
             ),
             label: deviceLabel,
             platform: devicePlatform,
-            lockKeys: { removed in
-                keyRing.lockAll(
+            lockKeys: { removed, lost in
+                let trustOf: @Sendable (String) -> TrustStore? = { accountId in
+                    guard auth.authenticatedAccountIds.contains(accountId), let data = try? trustPersistence.load(accountId) else { return nil }
+                    return try? JSONDecoder().decode(TrustStore.self, from: data)
+                }
+                return keyRing.lockAll(
                     removed: removed,
-                    trustOf: { accountId in
-                        guard auth.authenticatedAccountIds.contains(accountId), let data = try? trustPersistence.load(accountId) else { return nil }
-                        return try? JSONDecoder().decode(TrustStore.self, from: data)
-                    },
+                    lost: lost,
+                    trustOf: trustOf,
                     accountsOf: { ChatOwners.read(db, rootIds: $0) }
                 )
             },
+            oldInstalls: OldInstalls(
+                read: { try treeKeyStore.readNote(TreeKeyPersistence.Note.installs.rawValue) },
+                write: { treeKeyStore.writeNote(TreeKeyPersistence.Note.installs.rawValue, $0) }
+            ),
             onIdentityReplaced: { old, new in
                 guard let trustCrypto else { return }
                 keyRing.keepApprovals {
@@ -323,7 +329,10 @@ final class AppDependencies: @unchecked Sendable {
                     }
                     return sight ?? .unknown
                 },
-                onApproved: { keyRing.approve(accountId: $0, signedIn: Set(auth.authenticatedAccountIds)) }
+                onApproved: { accountId, state in
+                    keyRing.approve(accountId: accountId, signedIn: Set(auth.authenticatedAccountIds))
+                    if state == .trusted { Task { await installNode?.approved(accountId: accountId) } }
+                }
             )
         }
         let treeKeyHolder = TreeKeyHolder(

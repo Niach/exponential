@@ -18,6 +18,8 @@ public struct TreeKeyPersistence: Sendable {
         case owners
         /// `KeptTrust`.
         case trust
+        /// `OldInstalls`.
+        case installs
     }
 
     /// Throws when the store cannot be read (never taken for empty).
@@ -163,8 +165,10 @@ public final class SealedKeyRing: @unchecked Sendable {
     }
 
     /// Adds secrets; persists and notifies only what is new. A locked key
-    /// stays locked when it is handed over again.
-    public func add(_ entries: [(rootId: String, epoch: UInt32, secret: Data)], accountId: String? = nil) {
+    /// stays locked when it is handed over again. `late` = the install's own
+    /// key changed since these were made: they are kept locked.
+    public func add(_ entries: [(rootId: String, epoch: UInt32, secret: Data)], accountId: String? = nil, late: Bool = false) {
+        if late, !lockLate(entries.map { ($0.rootId, $0.epoch) }, accountId: accountId) { return }
         let (fresh, noted): ([(String, UInt32, Data)], Data?) = lock.withLock {
             ensureLoaded()
             var out: [(String, UInt32, Data)] = []
@@ -197,9 +201,10 @@ public final class SealedKeyRing: @unchecked Sendable {
     /// again. `accountsOf` = the accounts whose chat lists name a root, for
     /// the keys kept without one. `removed` = the accounts that removed this
     /// install; `trustOf` = a signed-in account's pin store, kept (`KeptTrust`)
-    /// for the others.
+    /// for the others. `lost` = this install had another identity before.
     public func lockAll(
         removed: Set<String> = [],
+        lost: Bool = false,
         trustOf: (_ accountId: String) -> TrustStore? = { _ in nil },
         accountsOf: (_ rootIds: [String]) -> [String: [String]]
     ) -> Bool {
@@ -217,7 +222,7 @@ public final class SealedKeyRing: @unchecked Sendable {
             let fresh = next.lock(keys.flatMap { root, epochs in epochs.keys.map { (root, $0) } }) { root in
                 owned[root].map(Array.init) ?? listed[root] ?? []
             }
-            if !removed.isEmpty || !fresh.isEmpty { next.lostItsPlace() }
+            if lost || !removed.isEmpty || !fresh.isEmpty { next.lostItsPlace() }
             for accountId in removed { next.keepForGood(accountId) }
             next.mayLiftLater(keepTrust(fresh, removed: removed, trustOf: trustOf))
             locks = next
@@ -231,6 +236,18 @@ public final class SealedKeyRing: @unchecked Sendable {
         }
         NotificationCenter.default.post(name: .sealedKeysChanged, object: self, userInfo: [SealedKeyRing.rootIdsKey: roots])
         return saved
+    }
+
+    private func lockLate(_ names: [(rootId: String, epoch: UInt32)], accountId: String?) -> Bool {
+        lock.withLock {
+            guard var next = currentLocks() else { return false }
+            let open = next.open
+            _ = next.lock(names) { _ in accountId.map { [$0] } ?? [] }
+            next.reopen(open)
+            guard let data = try? JSONEncoder().encode(next), persistence.writeNote(.locks, data) else { return false }
+            locks = next
+            return true
+        }
     }
 
     /// Keeps the pin stores of the accounts that did not remove this install.

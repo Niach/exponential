@@ -123,8 +123,9 @@ public actor InstallTrustKeeper {
     /// #EXP-2161 (member-space.json `rootMark`): what the account's synced
     /// rows say of a root; the pin store keeps the answer (sticky).
     private let see: @Sendable (_ accountId: String, _ rootId: String) -> RootSight
-    /// Every pass that finds this install approved for an account.
-    private let onApproved: @Sendable (_ accountId: String) -> Void
+    /// Every pass that finds this install approved for an account (`trusted`),
+    /// or a server without install approval (`unavailable`).
+    private let onApproved: @Sendable (_ accountId: String, _ state: InstallTrustState) -> Void
     private var accounts: [String: Account] = [:]
     private var cachedEndpoint: (identity: Data, endpointId: String)?
     public private(set) var decisions: [TrustDecision] = []
@@ -136,7 +137,7 @@ public actor InstallTrustKeeper {
         identity: @escaping @Sendable () -> Data?,
         mode: TrustMode = .build,
         see: @escaping @Sendable (_ accountId: String, _ rootId: String) -> RootSight = { _, _ in .unknown },
-        onApproved: @escaping @Sendable (_ accountId: String) -> Void = { _ in }
+        onApproved: @escaping @Sendable (_ accountId: String, _ state: InstallTrustState) -> Void = { _, _ in }
     ) {
         self.onApproved = onApproved
         self.see = see
@@ -223,7 +224,7 @@ public actor InstallTrustKeeper {
         accounts[accountId] = found
         // On its chain under the key this install has now, or a server
         // without install approval.
-        if state == .trusted || state == .unavailable, found.store.selfEndpointId == endpointId() { onApproved(accountId) }
+        if state == .trusted || state == .unavailable, found.store.selfEndpointId == endpointId() { onApproved(accountId, state) }
         if changed {
             NotificationCenter.default.post(name: .installTrustChanged, object: nil, userInfo: ["accountId": accountId])
         }
