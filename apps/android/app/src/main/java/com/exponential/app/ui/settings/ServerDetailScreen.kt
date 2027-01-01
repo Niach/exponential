@@ -96,6 +96,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -222,18 +223,31 @@ class ServerDetailViewModel @Inject constructor(
     /**
      * Store policy (Play "Delete account" / App Store 5.1.1(v)): deletion must
      * be initiable in-app. Server-side deletion first; only on success tear
-     * down the local account + cache (mirrors the remove() path).
+     * down the local account + cache (mirrors the remove() path). When the
+     * server asks for a fresh sign-in, "Confirm it's you" opens and the
+     * deletion goes on by itself.
      */
     fun deleteAccount(accountId: String, onDeleted: () -> Unit) {
         if (deletingAccount) return
+        viewModelScope.launch {
+            deleteStepUp.run(accountId, onFailed = { deleteAccountError = it }) {
+                // Not in this screen's scope: a deletion on its way finishes
+                // with its clean-up after the screen is gone.
+                teardownScope.async { deleteAccountOnce(accountId, onDeleted) }.await()
+            }
+        }
+    }
+
+    /** One deletion; `true` = the fresh-session gate refused it. */
+    private suspend fun deleteAccountOnce(accountId: String, onDeleted: () -> Unit): Boolean {
         deletingAccount = true
-        teardownScope.launch {
+        try {
             try {
                 usersApi.deleteAccount(accountId)
             } catch (e: Exception) {
+                if (StepUp.isNotFresh((e as? TrpcException)?.code, e.message)) return true
                 deleteAccountError = trpcErrorMessage(e, "")
-                deletingAccount = false
-                return@launch
+                return false
             }
             // No push-token unregister here: deleting the user server-side
             // cascades their fcm_tokens rows away (and their installs).
@@ -244,8 +258,10 @@ class ServerDetailViewModel @Inject constructor(
             syncManager.signOut(accountId)
             auth.removeAccount(accountId)
             databaseHolder.deleteFiles(accountId)
-            deletingAccount = false
             onDeleted()
+            return false
+        } finally {
+            deletingAccount = false
         }
     }
 
@@ -450,6 +466,9 @@ class ServerDetailViewModel @Inject constructor(
     /** #EXP-2143 follow-up: "Confirm it's you" for the gated actions here:
      *  Add passkey, both steps of the email change, linking a provider. */
     val stepUp = StepUpController(auth, authApi, viewModelScope)
+
+    /** The same for deleting the account: on the page itself, its host there. */
+    val deleteStepUp = StepUpController(auth, authApi, viewModelScope)
 
     /** Web parity: the password row is "removed", a provider "unlinked". */
     private fun unlinkFailure(providerId: String): Pair<String, String> {
@@ -852,12 +871,13 @@ fun ServerDetailBody(
             // Store policy (Play "Delete account" / App Store 5.1.1(v)):
             // account deletion must be initiable in-app.
             if (account?.token != null) {
+                val deleting = viewModel.deletingAccount || viewModel.deleteStepUp.busy
                 DangerZoneSection(
                     description = "Permanently delete your account and every team where nobody else has joined.",
                     label = "Delete account",
                     onClick = { showDeleteAccountConfirm = true },
-                    enabled = !viewModel.deletingAccount,
-                    loading = viewModel.deletingAccount,
+                    enabled = !deleting,
+                    loading = deleting,
                     buttonModifier = Modifier.testTag("account-delete"),
                 )
             }
@@ -876,6 +896,8 @@ fun ServerDetailBody(
             ),
         )
     }
+
+    StepUpHost(viewModel.deleteStepUp)
 
     // EXP-1031 / FEED-79: a failed delete is an error toast, consumed at once.
     FailedActionToast(viewModel.deleteAccountError, "delete", "the account", onShown = { viewModel.deleteAccountError = null })

@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { DELETE_ACCOUNT_CHATS, deleteAccountPrompt, promptActions } from "@/lib/prompts"
 import { invalidateSessionCache, authClient } from "@/lib/auth/client"
+import { isStepUpRefusal, useStepUp } from "@/lib/step-up"
+import { StepUpDialog } from "@/components/account/step-up-dialog"
 import { signOutSealedFiles } from "@/lib/enet/sealed-files"
 import { useSession } from "@/hooks/use-session"
 import {
@@ -29,12 +31,20 @@ export function DeleteAccountSection() {
   const [showDialog, setShowDialog] = useState(false)
   const [confirmation, setConfirmation] = useState(``)
   const [deleting, setDeleting] = useState(false)
+  const deleted = useRef(false)
 
-  const handleDelete = async () => {
-    if (confirmation !== email) return
+  // "Confirm it's you" (fixtures/step-up.json) when the server asks for a
+  // fresh sign-in: over this dialog, then the deletion goes on by itself.
+  const stepUp = useStepUp((message) => {
+    failedAction(`delete`, `your account`, undefined, { description: message })
+    setDeleting(false)
+  })
+
+  const deleteOnce = async (): Promise<`not-fresh` | void> => {
     setDeleting(true)
     try {
       await trpc.users.deleteAccount.mutate({ confirm: true }, SKIP_ERROR_TOAST)
+      deleted.current = true
       // The users-row delete already cascaded the server session; this just
       // clears the local cookie before landing on the login page.
       await authClient.signOut().catch(() => {})
@@ -42,9 +52,17 @@ export function DeleteAccountSection() {
       invalidateSessionCache()
       window.location.href = `/auth/login`
     } catch (err) {
+      if (isStepUpRefusal(err)) return `not-fresh`
       failedAction(`delete`, `your account`, err)
       setDeleting(false)
     }
+  }
+
+  const handleDelete = async () => {
+    if (confirmation !== email || deleting) return
+    await stepUp.run(deleteOnce)
+    // Waiting for the sheet: the dialog under it stays as it was typed.
+    if (!deleted.current) setDeleting(false)
   }
 
   const closeDialog = () => {
@@ -129,6 +147,7 @@ export function DeleteAccountSection() {
           />
         </div>
       </Prompt>
+      <StepUpDialog stepUp={stepUp} />
     </>
   )
 }

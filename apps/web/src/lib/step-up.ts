@@ -24,6 +24,13 @@ export type { StepUpMethod, StepUpState }
  *  its own outcome (success or its own failure toast). */
 export type GatedAction = () => Promise<`not-fresh` | void>
 
+/** A tRPC call behind the same gate answers FORBIDDEN and `copy.notFresh`
+ *  (the phones' `StepUp.isNotFresh`). */
+export function isStepUpRefusal(err: unknown): boolean {
+  const refused = err as { message?: unknown; data?: { code?: unknown } | null } | null
+  return refused?.data?.code === `FORBIDDEN` && refused.message === STEP_UP_COPY.notFresh
+}
+
 class StepUpRefused extends Error {
   constructor(
     readonly code: string,

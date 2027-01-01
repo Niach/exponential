@@ -15,6 +15,7 @@ struct ServerDetailView: View {
     @State private var showRemoveConfirm = false
     @State private var showDeleteAccountConfirm = false
     @State private var deletingAccount = false
+    @State private var stepUp = StepUpModel()
     @Environment(\.toaster) private var toaster
     // EXP-311: the signed-in user's synced row — carries the profile image
     // the account store doesn't. Nil until the users shape has landed.
@@ -63,7 +64,10 @@ struct ServerDetailView: View {
         page
             .onAppear { startObservingUser() }
         .task(id: accountId) { await loadTimezone() }
-        .onDisappear { userObservationTask?.cancel() }
+        .onDisappear {
+            userObservationTask?.cancel()
+            stepUp.leave()
+        }
         // EXP-1215: the app's own alert card (`GlassAlert`), ×4. Each on a
         // zero-size node of its own (EXP-240): two presentations stacked on
         // one node and SwiftUI drops the second.
@@ -88,6 +92,12 @@ struct ServerDetailView: View {
                         handlers: ["delete": { Task { await deleteAccount() } }]
                     )
                 }
+        }
+        .background {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .stepUpSheet(stepUp)
         }
     }
 
@@ -184,16 +194,28 @@ struct ServerDetailView: View {
     }
 
     /// Server-side deletion first; only on success tear down the local
-    /// account + cache (mirrors the "Remove server" path).
+    /// account + cache (mirrors the "Remove server" path). When the server
+    /// asks for a fresh sign-in, "Confirm it's you" opens and the deletion
+    /// goes on by itself.
     private func deleteAccount() async {
         guard let account, !deletingAccount else { return }
+        await stepUp.run(
+            deps: deps,
+            accountId: account.id,
+            onFailed: { toaster.error("Couldn't delete account", description: $0) },
+            action: { await deleteAccountOnce(account) }
+        )
+    }
+
+    private func deleteAccountOnce(_ account: ServerAccount) async -> StepUpModel.Gated {
         deletingAccount = true
         defer { deletingAccount = false }
         do {
             try await deps.usersApi.deleteAccount(accountId: account.id)
         } catch {
+            if error.isStepUpRefusal { return .notFresh }
             toaster.error("Couldn't delete account", description: error.trpcUserMessage)
-            return
+            return .handled
         }
         // No push-token unregister here: deleting the user server-side
         // cascades their fcm_tokens rows away.
@@ -205,6 +227,7 @@ struct ServerDetailView: View {
         DatabaseManager.deleteFiles(forAccountId: account.id)
         SharedBoardMirror.remove(accountId: account.id)
         dismiss()
+        return .handled
     }
 
     /// Watches the account's own users row for the profile image (EXP-311).
@@ -472,8 +495,8 @@ struct ServerDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DestructiveButton(
                     "Delete account",
-                    enabled: !deletingAccount,
-                    loading: deletingAccount
+                    enabled: !deletingAccount && !stepUp.checking,
+                    loading: deletingAccount || stepUp.checking
                 ) {
                     showDeleteAccountConfirm = true
                 }
