@@ -69,6 +69,15 @@ final class InstallNodeServiceTests: XCTestCase {
         XCTAssertEqual(harness.node.allowedPeers(), ["peer1"])
     }
 
+    func testADamagedNoteOfTheInstallsCountsAsHoldingOne() {
+        func notes(_ read: @escaping @Sendable () throws -> Data?) -> OldInstalls { OldInstalls(read: read, write: { _ in true }) }
+        XCTAssertFalse(notes { nil }.holdsInstalls)
+        XCTAssertFalse(notes { Data(#"{"current":{},"old":{}}"#.utf8) }.holdsInstalls)
+        XCTAssertTrue(notes { Data(#"{"current":{"a":"i"},"old":{}}"#.utf8) }.holdsInstalls)
+        XCTAssertTrue(notes { Data("damaged".utf8) }.holdsInstalls)
+        XCTAssertTrue(notes { throw URLError(.noPermissionsToReadFile) }.holdsInstalls)
+    }
+
     func testAFailedListNeverRevokes() async {
         let registry = FakeRegistry(teams: ["t1": [entry("peer1")]])
         let harness = Harness(registry: registry)

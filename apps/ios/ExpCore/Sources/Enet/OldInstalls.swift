@@ -68,9 +68,14 @@ public struct OldInstalls: Sendable {
     }
 
     /// Whether this phone is registered anywhere under the identity it had.
+    /// A note that is there but can't be read counts as yes.
     var holdsInstalls: Bool {
-        guard let data = try? read(), let kept = try? JSONDecoder().decode(Kept.self, from: data) else { return false }
-        return !kept.current.isEmpty
+        do {
+            guard let data = try read() else { return false }
+            return try !JSONDecoder().decode(Kept.self, from: data).current.isEmpty
+        } catch {
+            return true
+        }
     }
 
     func waiting(accountId: String) -> [String] {
