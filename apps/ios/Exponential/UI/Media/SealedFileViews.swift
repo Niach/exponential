@@ -54,9 +54,26 @@ enum SealedPictures {
         let (data, copy) = try await bytes(file, accountId: accountId)
         let image = try await Task.detached(priority: .userInitiated) { try decode(data) }.value
         guard copy.isOpen else { throw SealedFileError.stopped }
-        let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
-        SealedFiles.shared?.keep(image, of: copy, accountId: accountId, key: file.key, cost: max(cost, 1))
+        keep(image, of: copy, accountId: accountId, key: file.key)
         return image
+    }
+
+    /// A tall result's 4:3 top at a tile's width, kept like `image`.
+    static func tallTop(_ file: SealedFileRef, accountId: String, maxPixelWidth: Int) async throws -> UIImage? {
+        let key = "\(file.key)#tile\(maxPixelWidth)"
+        if let kept = SealedFiles.shared?.picture(accountId: accountId, key: key) as? UIImage { return kept }
+        let (data, copy) = try await bytes(file, accountId: accountId)
+        let tile = await Task.detached(priority: .userInitiated) {
+            DownsampledImage.decode(data, maxPixelWidth: maxPixelWidth)?.tallTopTile()
+        }.value
+        guard copy.isOpen else { throw SealedFileError.stopped }
+        if let tile { keep(tile, of: copy, accountId: accountId, key: key) }
+        return tile
+    }
+
+    private static func keep(_ image: UIImage, of copy: SealedFileCopy, accountId: String, key: String) {
+        let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+        SealedFiles.shared?.keep(image, of: copy, accountId: accountId, key: key, cost: max(cost, 1))
     }
 
     /// At full size up to THE viewer's pixel budget, smaller beyond it.
@@ -137,7 +154,7 @@ enum SealedFilePresenter {
             guard await playable(copy) else { return present(share(copy), copy) }
             if Task.isCancelled || !copy.isOpen { return }
             let player = SealedFilePlayer(copy)
-            track(MediaAssets.presentFullscreen(player: player), copy) { player.replaceCurrentItem(with: nil) }
+            track(MediaAssets.presentFullscreen(player: player), copy) { [weak player] in player?.replaceCurrentItem(with: nil) }
         case .picture:
             let item = PictureViewerItem(id: copy.info.id, src: AttachmentLinks.pathPrefix + copy.info.id, label: copy.info.name)
             let page = SealedFileController(copy) { close in

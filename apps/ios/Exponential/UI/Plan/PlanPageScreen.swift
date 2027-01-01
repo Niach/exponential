@@ -261,8 +261,8 @@ struct PlanPictureImage: View {
         }
         // #EXP-1949: THE image menu once the picture rendered; the tap opens.
         .imageActionsMenu(enabled: image != nil, onTap: onOpen) {
-            if let tile = SpecimenPicture.image(src), let png = tile.pngData() { return png }
-            return try await loader.data(ImageActions.originalSrc(src))
+            if let tile = SpecimenPicture.image(src), let png = tile.pngData() { return ImageOriginal(data: png) }
+            return try await loader.original(ImageActions.originalSrc(src))
         }
         .task(id: src) {
             image = nil

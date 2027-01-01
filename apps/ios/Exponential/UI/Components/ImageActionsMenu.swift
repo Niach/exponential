@@ -19,15 +19,22 @@ extension View {
     ///   - name: the attachment's file name, for the shared file
     ///     (`shareFileName`); nil = `image.png`.
     ///   - onTap: the picture's own tap; nil = taps pass through.
-    ///   - bytes: the picture's original bytes (cache first).
+    ///   - original: the picture's original bytes (cache first).
     func imageActionsMenu(
         enabled: Bool = true,
         name: String? = nil,
         onTap: (() -> Void)? = nil,
-        bytes: @escaping @MainActor () async throws -> Data
+        original: @escaping @MainActor () async throws -> ImageOriginal
     ) -> some View {
-        modifier(ImageActionsMenu(enabled: enabled, name: name, onTap: onTap, bytes: bytes))
+        modifier(ImageActionsMenu(enabled: enabled, name: name, onTap: onTap, original: original))
     }
+}
+
+/// A picture's original bytes, and whether they came out of an encrypted
+/// file (#EXP-2969: a file made of them stays in the account's private folder).
+struct ImageOriginal {
+    let data: Data
+    var sealed = false
 }
 
 /// #EXP-1949 (`pressMenu`): an element with a menu of its own around
@@ -67,14 +74,14 @@ private struct ImageActionsMenu: ViewModifier {
     let enabled: Bool
     let name: String?
     let onTap: (() -> Void)?
-    let bytes: @MainActor () async throws -> Data
+    let original: @MainActor () async throws -> ImageOriginal
 
     @Environment(\.toaster) private var toaster
     @Environment(\.imagePressClaim) private var claim
     @Environment(\.accountId) private var accountId
     @State private var share: ImageShareFile?
     /// The file the sheet shares, removed once it closes.
-    @State private var shared: URL?
+    @State private var shared: ImageShareFile?
 
     func body(content: Content) -> some View {
         content
@@ -106,7 +113,7 @@ private struct ImageActionsMenu: ViewModifier {
     private func copy() {
         Task { @MainActor in
             do {
-                let png = try ImageBytes.png(try await bytes())
+                let png = try ImageBytes.png(try await original().data)
                 UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
                 toaster.success(ImageActions.Copy.copied)
             } catch {
@@ -117,19 +124,30 @@ private struct ImageActionsMenu: ViewModifier {
 
     private func discardShared() {
         guard let shared else { return }
-        ImageBytes.discard(shared)
+        if shared.sealed {
+            SealedFiles.shared?.discard(shared.url.deletingLastPathComponent())
+        } else {
+            ImageBytes.discard(shared.url)
+        }
         self.shared = nil
     }
 
     private func startShare() {
         Task { @MainActor in
             do {
-                let png = try ImageBytes.png(try await bytes())
-                // #EXP-2969: beside the account's opened files, gone with them.
-                let folder = try? await SealedFiles.shared?.makeFolder(accountId: accountId)
-                let url = try ImageBytes.shareFile(png, name: name, folder: folder)
-                shared = url
-                share = ImageShareFile(url: url)
+                let original = try await original()
+                let png = try ImageBytes.png(original.data)
+                let file: ImageShareFile
+                if original.sealed {
+                    // #EXP-2969: only ever beside the account's opened files.
+                    guard let files = SealedFiles.shared else { throw SealedFileError.failed }
+                    let url = try await files.write(png, name: ImageActions.shareFileName(name), accountId: accountId)
+                    file = ImageShareFile(url: url, sealed: true)
+                } else {
+                    file = ImageShareFile(url: try ImageBytes.shareFile(png, name: name), sealed: false)
+                }
+                shared = file
+                share = file
             } catch {
                 toaster.error(ImageActions.Copy.shareFailed)
             }
@@ -139,6 +157,7 @@ private struct ImageActionsMenu: ViewModifier {
 
 private struct ImageShareFile: Identifiable {
     let url: URL
+    let sealed: Bool
     var id: String { url.path }
 }
 
@@ -160,10 +179,9 @@ enum ImageBytes {
     }
 
     /// `png` as a temporary file named `shareFileName(name)` (its own
-    /// directory, so two shares of one name never collide; `folder` = one
-    /// made for it already).
-    static func shareFile(_ png: Data, name: String?, folder: URL? = nil) throws -> URL {
-        let dir = folder ?? FileManager.default.temporaryDirectory
+    /// directory, so two shares of one name never collide).
+    static func shareFile(_ png: Data, name: String?) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("image-share", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

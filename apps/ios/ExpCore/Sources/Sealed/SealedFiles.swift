@@ -387,11 +387,22 @@ public final class SealedFiles: @unchecked Sendable {
         }
     }
 
-    /// A folder for a file made from an opened one (a shared picture), deleted
-    /// with the account's others; `discard` it when it is no longer needed.
-    public func makeFolder(accountId: String) async throws -> URL {
+    /// A file made from an opened one (a shared picture), in a folder of its
+    /// own, deleted with the account's others; `discard` the folder when it is
+    /// no longer needed.
+    public func write(_ data: Data, name: String, accountId: String) async throws -> URL {
         let account = try account(accountId)
-        return try await account.write { try account.makeFolder() }
+        return try await account.write { [opener] in
+            let folder = try account.makeFolder()
+            let url = folder.appendingPathComponent(opener.crypto.cleanFileName(name))
+            do {
+                try data.write(to: url, options: .completeFileProtection)
+            } catch {
+                account.discard(folder)
+                throw SealedFileError.failed
+            }
+            return url
+        }
     }
 
     public func discard(_ folder: URL) { trash.delete(folder) }

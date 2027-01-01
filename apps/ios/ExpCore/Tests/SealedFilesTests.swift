@@ -245,8 +245,9 @@ final class SealedFilesTests: XCTestCase {
         world.source.local.mutate { $0 = ["A": [try! world.message([a])], "B": [try! world.message([b])]] }
         let copyA = try await world.files.open(accountId: "A", attachmentId: a.id)
         let copyB = try await world.files.open(accountId: "B", attachmentId: b.id)
-        let shared = try await world.files.makeFolder(accountId: "A")
-        try Data("png".utf8).write(to: shared.appendingPathComponent("image.png"))
+        let shared = try await world.files.write(Data("png".utf8), name: "../image.png", accountId: "A")
+        XCTAssertEqual(try String(contentsOf: shared, encoding: .utf8), "png")
+        XCTAssertEqual(shared.lastPathComponent, "image.png")
         world.files.keep(NSString("picture"), of: copyA, accountId: "A", key: "k", cost: 1)
         XCTAssertNotNil(world.files.picture(accountId: "A", key: "k"))
 
@@ -257,6 +258,9 @@ final class SealedFilesTests: XCTestCase {
         XCTAssertTrue(copyB.isOpen)
         let out = await refusal { _ = try await world.files.open(accountId: "A", attachmentId: a.id) }
         XCTAssertEqual(out, .stopped)
+        let share = await refusal { _ = try await world.files.write(Data("png".utf8), name: "image.png", accountId: "A") }
+        XCTAssertEqual(share, .stopped)
+        XCTAssertEqual(world.left(), ["b.txt"])
 
         // The same account again: nothing of before is known.
         world.signedIn.mutate { $0 = ["A", "B"] }

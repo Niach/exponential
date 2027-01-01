@@ -915,7 +915,8 @@ final class PlanCardSurfaceHost: HostPlugin {
     var hasImageMenu: Bool { true }
 
     func imageMenu(_ target: ImageTarget, onTap: (() -> Void)?, content: AnyView) -> AnyView {
-        AnyView(content.imageActionsMenu(onTap: onTap, bytes: { try await target.bytes() }))
+        let sealed = SealedFileRef.of(target.src, baseURL: baseURL) != nil
+        return AnyView(content.imageActionsMenu(onTap: onTap, original: { ImageOriginal(data: try await target.bytes(), sealed: sealed) }))
     }
 
     func mediaRequest(_ src: String) -> URLRequest? {

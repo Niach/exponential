@@ -46,8 +46,8 @@ struct ResultThumbnailImage: View {
         }
         // #EXP-1949: THE image menu once the picture rendered; the tap opens.
         .imageActionsMenu(enabled: image != nil, name: picture.label, onTap: onOpen) {
-            if let sample = SpecimenPicture.image(picture.attachmentId), let png = sample.pngData() { return png }
-            return try await loader.data(src)
+            if let sample = SpecimenPicture.image(picture.attachmentId), let png = sample.pngData() { return ImageOriginal(data: png) }
+            return try await loader.original(src)
         }
         .task(id: picture.attachmentId) {
             if let sample = SpecimenPicture.image(picture.attachmentId) {

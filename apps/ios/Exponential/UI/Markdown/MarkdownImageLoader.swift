@@ -86,6 +86,12 @@ struct AttachmentImageLoader {
         return try await fetch(resolved, urlString: urlString)
     }
 
+    /// `data`, for the image menu.
+    func original(_ urlString: String) async throws -> ImageOriginal {
+        let sealed = SealedFileRef.of(urlString, baseURL: baseURL) != nil
+        return ImageOriginal(data: try await data(urlString), sealed: sealed)
+    }
+
     private func fetch(_ resolved: URL, urlString: String) async throws -> Data {
         if urlString.contains("/api/"),
            AttachmentsApi.isSameOrigin(resolved, as: baseURL),

@@ -28,6 +28,8 @@ final class MediaLoader {
     private let cache = NSCache<NSString, PlatformImage>()
     /// The decoded `app-file:` pictures (`AppFilePictures.forget`).
     private let appFiles = NSCache<NSString, PlatformImage>()
+    /// Counts the `forgetAppFiles`: a load begun before one keeps nothing.
+    private var forgotten = 0
     private var inflight: [String: Task<PlatformImage?, Never>] = [:]
     /// The fetched `data:` media files, least recently used first.
     private var files: [(key: String, url: URL)] = []
@@ -65,7 +67,10 @@ final class MediaLoader {
         store(request).object(forKey: Self.key(request) as NSString)
     }
 
-    func forgetAppFiles() { appFiles.removeAllObjects() }
+    func forgetAppFiles() {
+        forgotten += 1
+        appFiles.removeAllObjects()
+    }
 
     /// `appFile` answers an `app-file:` request (VAPP-271); without it such
     /// a request loads nothing.
@@ -76,6 +81,7 @@ final class MediaLoader {
         let session = self.session
         let limits = self.limits
         let fileId = Self.appFileOf(request)
+        let begun = forgotten
         if fileId != nil, appFile == nil { return nil }
         let task = Task<PlatformImage?, Never>.detached {
             if let fileId, let appFile { return try? await Self.fetchAppFile(fileId, appFile, limits: limits).get() }
@@ -84,7 +90,7 @@ final class MediaLoader {
         inflight[key] = task
         let image = await task.value
         inflight[key] = nil
-        if let image { store(request).setObject(image, forKey: key as NSString) }
+        if let image, fileId == nil || begun == forgotten { store(request).setObject(image, forKey: key as NSString) }
         return image
     }
 

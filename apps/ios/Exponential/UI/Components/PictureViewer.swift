@@ -301,7 +301,7 @@ private struct PictureViewerPage: View {
 
     @State private var phase: Phase = .loading
     /// #EXP-1949: the picture's original bytes (Copy image, Share).
-    @State private var original: Data?
+    @State private var original: ImageOriginal?
 
     var body: some View {
         Group {
@@ -316,7 +316,7 @@ private struct PictureViewerPage: View {
                 // #EXP-1949: THE image menu on the picture on screen (its taps,
                 // pinches and drags stay the zoom's).
                 zoomable(picture)
-                    .imageActionsMenu(name: item.label, bytes: {
+                    .imageActionsMenu(name: item.label, original: {
                         guard let original else { throw ImageBytes.Failure.undecodable }
                         return original
                     })
@@ -368,12 +368,12 @@ private struct PictureViewerPage: View {
         onZoomed(false)
         // #EXP-2740: a staged answer picture carries its bytes.
         if let data = item.data, let decoded = PictureViewerDecode(image: UIImage(data: data) ?? UIImage()) {
-            original = data
+            original = ImageOriginal(data: data)
             phase = .ready(decoded)
             return
         }
         if let tile = SpecimenPicture.image(item.src), let decoded = PictureViewerDecode(image: tile) {
-            original = tile.pngData()
+            original = tile.pngData().map { ImageOriginal(data: $0) }
             phase = .ready(decoded)
             return
         }
@@ -386,9 +386,9 @@ private struct PictureViewerPage: View {
         // Never below what the screen needs at fit-width (a tall capture's
         // rest view), so the rest view is always pixel-sharp.
         let screenPixels = Int((UIScreen.main.bounds.width * displayScale).rounded(.up))
-        guard let data = try? await loader.data(item.src),
+        guard let loaded = try? await loader.original(item.src),
               let decoded = await Task.detached(priority: .userInitiated, operation: {
-                  PictureViewerDecode.decode(data, minPixelWidth: screenPixels)
+                  PictureViewerDecode.decode(loaded.data, minPixelWidth: screenPixels)
               }).value
         else {
             if !Task.isCancelled { phase = .failed }
@@ -396,7 +396,7 @@ private struct PictureViewerPage: View {
         }
         guard !Task.isCancelled else { return }
         onTall(decoded.naturalSize.width / decoded.naturalSize.height < sessionResultTallAspect)
-        original = data
+        original = loaded
         phase = .ready(decoded)
     }
 }

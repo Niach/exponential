@@ -56,6 +56,15 @@ final class AppFileTests: XCTestCase {
         _ = await MediaLoader.shared.load(request, options: m.mediaPolicy, appFile: m.appFile)
         XCTAssertEqual(asks.all, ["blob-cached", "blob-cached"], "forgotten: asked again")
 
+        // One still loading when they are forgotten is not kept.
+        let late = try XCTUnwrap(MediaLoader.appFileRequest("blob-late"))
+        let loading = await MediaLoader.shared.load(late, options: nil, appFile: { _ in
+            await AppFilePictures.forget()
+            return png
+        })
+        XCTAssertNotNil(loading)
+        XCTAssertNil(MediaLoader.shared.cached(late))
+
         // A missing file fails like a 404.
         let missing = await MediaLoader.shared.load(MediaLoader.appFileRequest("blob-gone")!, options: nil, appFile: m.appFile)
         XCTAssertNil(missing)

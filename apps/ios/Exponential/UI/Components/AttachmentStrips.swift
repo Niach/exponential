@@ -745,7 +745,7 @@ private struct LargeAttachmentImage: View {
         )
         // #EXP-1949: THE image menu once the picture rendered; the tap opens.
         .imageActionsMenu(enabled: image != nil, name: attachment.filename, onTap: onOpen) {
-            try await loader.data(ImageActions.originalSrc(attachment.url))
+            try await loader.original(ImageActions.originalSrc(attachment.url))
         }
         .task(id: attachment.id) {
             image = try? await loader.load(attachment.url)

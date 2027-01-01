@@ -150,7 +150,7 @@ private struct SessionResultTile: View {
         )
         // #EXP-1949: THE image menu once the picture rendered; the tap opens.
         .imageActionsMenu(enabled: image != nil, name: entry.label, onTap: onOpen) {
-            try await loader.data(ImageActions.originalSrc(entry.url))
+            try await loader.original(ImageActions.originalSrc(entry.url))
         }
         .task(id: entry.attachmentId) {
             let loader = self.loader
@@ -168,6 +168,10 @@ private struct SessionResultTile: View {
 
     private func loadTallTop(_ loader: AttachmentImageLoader) async -> UIImage? {
         let maxPixelWidth = Int((width * displayScale).rounded(.up))
+        // #EXP-2969: an encrypted picture's tile goes with its account.
+        if let sealed = SealedFileRef.of(entry.url, baseURL: baseURL) {
+            return try? await SealedPictures.tallTop(sealed, accountId: accountId, maxPixelWidth: maxPixelWidth)
+        }
         let cacheKey = AttachmentURL.resolve(entry.url, baseURL: baseURL)
             .map { "\($0.absoluteString)#tile\(maxPixelWidth)" }
         if let cacheKey, let cached = MarkdownImageCache.shared.image(for: cacheKey) {
