@@ -72,9 +72,11 @@ pub struct Ede {
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
     /// What is on its way in or out on the monitors (#AOS-32).
     pub motion: crate::motion::Motion,
+    pub pointer_devices: crate::pointer_devices::PointerDevices,
+    /// #AOS-22: the screens the person switched off.
+    pub outputs_off: crate::outputs_off::OutputsOff,
     /// How much larger the monitor under the pointer is shown.
     pub zoom: crate::zoom::Zoom,
-    pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -366,8 +368,9 @@ impl Ede {
             spaces: Default::default(),
             vt_switch: None,
             motion: Default::default(),
-            zoom,
             pointer_devices: Default::default(),
+            outputs_off: Default::default(),
+            zoom,
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
@@ -613,6 +616,7 @@ impl Ede {
         self.sealed_rehome();
         self.sealed_prompts_rehome();
         self.sealed_prompts_moved(&sealed);
+        self.windows_back(output);
         self.update_x11_scale();
         self.output_changed(output.name());
     }
@@ -623,11 +627,13 @@ impl Ede {
     pub fn remove_output(&mut self, output: &Output) {
         let sealed = self.sealed_places();
         let before = self.laid_out();
+        let left = self.windows_leaving(output);
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
         self.sealed_prompts_off(output);
         self.layers_off(output);
         self.relayout(&before);
+        self.windows_left(left);
         self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();

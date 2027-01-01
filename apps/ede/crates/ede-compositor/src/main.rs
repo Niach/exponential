@@ -282,7 +282,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut h = ede_compositor::backend::headless::Headless {
                 renderer: smithay::backend::renderer::pixman::PixmanRenderer::new()?,
                 outputs: Vec::new(),
-                globals: Vec::new(),
             };
             for (i, size) in screens.into_iter().enumerate() {
                 h.add_output(&mut state, &format!("HEADLESS-{}", i + 1), size);
