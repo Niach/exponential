@@ -168,6 +168,9 @@ fn read(bytes: &[u8]) -> Result<Package, String> {
     if package.id.is_empty() || package_id7(&package.id) != package.id || package.name.is_empty() || package.version.is_empty() {
         return Err("a package needs an id, a name and a version".into());
     }
+    if !package.version.split('.').all(|part| part.parse::<u64>().is_ok()) {
+        return Err(format!("the version {} is not numbers and dots, so no update would be found", package.version));
+    }
     if package.id.starts_with(crate::save::SAVED) {
         return Err(format!("{} is the id of an app the user saved", package.id));
     }
@@ -312,6 +315,8 @@ mod tests {
         assert!(refused().contains("again.app.json"));
         std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"hello\"", "\"saved-hello\"")).unwrap();
         assert!(refused().contains("the user saved"));
+        std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("1.2.0", "v2")).unwrap();
+        assert!(refused().contains("the version v2"));
     }
 
     #[test]
