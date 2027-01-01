@@ -25,7 +25,11 @@ final class UploadRunTests: XCTestCase {
     override func record(_ issue: XCTIssue) {
         failures += 1; let n = failures
         say("STOP \(issue.compactDescription.prefix(160))")
-        MainActor.assumeIsolated { keep(XCUIApplication(), "stop-\(n)") }
+        let path = "\(out)/stop-\(n)"
+        MainActor.assumeIsolated {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(path).png"))
+            try? XCUIApplication().debugDescription.write(toFile: "\(path).txt", atomically: true, encoding: .utf8)
+        }
         super.record(issue)
     }
     @MainActor private func has(_ app: XCUIApplication, _ text: String) -> XCUIElement {
@@ -75,8 +79,8 @@ final class UploadRunTests: XCTestCase {
         settle(1)
         for i in 0..<count { pictures.element(boundBy: i).tap(); usleep(300_000) }
         keep(app, "picker")
-        let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch
-        if add.waitForExistence(timeout: 4) { add.tap() }
+        let add = app.buttons.matching(NSPredicate(format: "identifier == 'Add' AND label IN {'Add', 'Done'}")).firstMatch
+        if add.waitForExistence(timeout: 4) { add.tap(); check(add.waitForNonExistence(timeout: 10), "the picker closes") }
         settle(2)
     }
 
@@ -158,8 +162,8 @@ final class UploadRunTests: XCTestCase {
     @MainActor func testShare() {
         let app = start(); settle(4); app.terminate()
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-        photos.terminate(); photos.launch(); settle(4)
-        for label in ["Continue", "Not Now"] where photos.buttons[label].exists { photos.buttons[label].tap(); settle(1) }
+        photos.terminate(); photos.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]; photos.launch(); settle(4)
+        for label in ["Continue", "Fortfahren", "Not Now"] where photos.buttons[label].exists { photos.buttons[label].tap(); settle(1) }
         if !photos.buttons["Share"].exists { photos.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.25)).tap() }
         settle(2); keep(photos, "share-photo")
         photos.buttons["Share"].firstMatch.tap(); settle(4); keep(photos, "share-sheet")
@@ -169,9 +173,16 @@ final class UploadRunTests: XCTestCase {
         let new = has(photos, "New issue")
         for i in 1...3 where !new.waitForExistence(timeout: 8) { keep(photos, "share-to-\(i)") }
         keep(photos, "share-to"); expect(new, within: 1, "The share sheet shows no New issue"); new.tap(); settle(3); keep(photos, "share-issue")
+        // Without recent boards none is chosen.
+        let board = photos.buttons["share-issue-board"]
+        if board.exists, board.label.contains("Choose") {
+            board.tap(); settle(2); keep(photos, "share-board")
+            let option = photos.buttons.matching(NSPredicate(format: "label CONTAINS 'Mobile App'")).firstMatch
+            expect(option, within: 10, "No Mobile App board to choose"); option.tap(); settle(2)
+        }
         if photos.textFields["Issue title"].exists { photos.textFields["Issue title"].tap(); photos.typeText("Run share ") }
         mode("refuse 1")
-        let create = photos.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Create' AND label ENDSWITH 'issue'")).firstMatch
+        let create = photos.buttons["share-issue-submit"]
         for _ in 0..<4 where !(create.exists && create.isHittable) { photos.swipeUp() }
         create.tap()
         check(has(photos, "Couldn't upload").waitForExistence(timeout: 20), "share: the toast names it"); keep(photos, "share-failed")

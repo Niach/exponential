@@ -6,7 +6,7 @@
 #   RUN_TEXT   a text size category
 set -uo pipefail
 B=$1 U=$2 O=$3; shift 3; mkdir -p "$O"
-T=("$@"); if [ ${#T[@]} = 0 ]; then for t in ${RUN_TESTS:-}; do T+=("FileRunTests/$t"); done; fi
+T=("$@"); if [ ${#T[@]} = 0 ]; then for t in ${RUN_TESTS:-}; do T+=("${RUN_CLASS:-FileRunTests}/$t"); done; fi
 X=$(ls "$B"/Exponential_*.xctestrun | head -1)
 has() { grep -rq "$1" "$B"/*/ExponentialUITests-Runner.app/PlugIns/ExponentialUITests.xctest; }
 if [ ${#T[@]} = 0 ]; then
