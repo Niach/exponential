@@ -287,7 +287,9 @@ public enum ModelJobs {
             "component": .string("Select"),
             "style": .object([
                 "width": .number(280),
-                "@media (max-width: $breakpoint.sm)": .object(["width": .string("100%")]),
+                "maxWidth": .string("100%"),
+                "@media (form-factor: phone)": .object(["width": .string("100%")]),
+                "@media (min-width: 520px)": .object(["minWidth": .number(280), "maxWidth": .number(280)]),
             ]),
             "props": .object([
                 "name": .string(id),

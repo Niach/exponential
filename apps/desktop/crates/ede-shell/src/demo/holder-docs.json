@@ -2277,8 +2277,13 @@
                       "component": "Select",
                       "style": {
                         "width": 280,
-                        "@media (max-width: $breakpoint.sm)": {
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
                           "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
                         }
                       },
                       "props": {
@@ -2379,8 +2384,13 @@
                       "component": "Select",
                       "style": {
                         "width": 280,
-                        "@media (max-width: $breakpoint.sm)": {
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
                           "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
                         }
                       },
                       "props": {
@@ -2460,8 +2470,13 @@
                       "component": "Select",
                       "style": {
                         "width": 280,
-                        "@media (max-width: $breakpoint.sm)": {
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
                           "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
                         }
                       },
                       "props": {
