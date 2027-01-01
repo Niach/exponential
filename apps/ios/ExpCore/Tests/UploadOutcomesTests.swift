@@ -196,4 +196,41 @@ final class UploadOutcomesTests: XCTestCase {
         XCTAssertEqual(AttachmentsError.httpError(413, #"{"error":"File is too large"}"#).errorDescription, "File is too large")
         XCTAssertEqual(AttachmentsError.httpError(502, "<html>bad gateway</html>").errorDescription, "File transfer failed: HTTP 502")
     }
+
+    // MARK: - Uploads before the send
+
+    /// A file already on its way is never sent a second time.
+    func testTwoCallersUploadAFileOnce() async {
+        let ledger = UploadLedger<String>()
+        var sends = 0
+        func upload(_ ids: [String]) -> Task<[UploadFailure], Never> {
+            Task { @MainActor in
+                await ledger.upload(ids.map { .init(id: $0, name: $0) }, to: "t1", reason: { "\($0)" }) { id in
+                    sends += 1
+                    try await Task.sleep(for: .milliseconds(20))
+                    return "up-\(id)"
+                }
+            }
+        }
+        let early = upload(["a"])
+        let act = upload(["a", "b"])
+        let failures = await early.value + act.value
+        XCTAssertEqual(failures, [])
+        XCTAssertEqual(sends, 2)
+        XCTAssertEqual(ledger.uploaded("a", in: "t1"), "up-a")
+    }
+
+    func testARestoredFileUploadsAgainOnlyIntoAnotherTeam() async {
+        let ledger = UploadLedger<String>()
+        ledger.record("old", for: "a", in: "t1")
+        XCTAssertEqual(ledger.uploaded("a"), "old")
+        _ = await ledger.upload([.init(id: "a", name: "a")], to: "t1", reason: { "\($0)" }) { _ in "again" }
+        XCTAssertEqual(ledger.uploaded("a"), "old")
+        _ = await ledger.upload([.init(id: "a", name: "a")], to: "t2", reason: { "\($0)" }) { _ in "new" }
+        XCTAssertEqual(ledger.uploaded("a"), "new")
+        let next = UploadLedger<String>()
+        next.adopt(ledger)
+        XCTAssertEqual(next.uploaded("a", in: "t1"), "old")
+        XCTAssertEqual(next.uploaded("a"), "new")
+    }
 }
