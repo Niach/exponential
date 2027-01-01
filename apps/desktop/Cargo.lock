@@ -419,6 +419,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "updater",
  "uuid",
 ]
 

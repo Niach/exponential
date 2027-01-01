@@ -14,6 +14,8 @@ serde_json = { workspace = true }
 chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 uuid = { workspace = true }
 dirs = { workspace = true }
+# The store's list is signed and checked like a release (#AOS-5).
+updater = { path = "../updater" }
 log = "0.4"
 
 [dev-dependencies]

@@ -525,6 +525,11 @@ fn download_once(
 /// Verify `file` against its `SHA256SUMS.txt` entry (`<hex>  <name>` lines,
 /// `sha256sum` format; a leading `*` on the name marks binary mode).
 pub fn verify_sha256(file: &Path, sums_text: &str, asset_name: &str) -> Result<()> {
+    verify_sha256_of(fs::File::open(file).context("open downloaded file")?, sums_text, asset_name)
+}
+
+/// [`verify_sha256`] over what `content` reads (a small asset in memory).
+pub fn verify_sha256_of(mut content: impl std::io::Read, sums_text: &str, asset_name: &str) -> Result<()> {
     let expected = sums_text
         .lines()
         .filter_map(|line| {
@@ -536,8 +541,7 @@ pub fn verify_sha256(file: &Path, sums_text: &str, asset_name: &str) -> Result<(
         .with_context(|| format!("{asset_name} not listed in {SUMS_ASSET}"))?;
 
     let mut hasher = sha2::Sha256::new();
-    let mut reader = fs::File::open(file).context("open downloaded file")?;
-    std::io::copy(&mut reader, &mut hasher).context("hash downloaded file")?;
+    std::io::copy(&mut content, &mut hasher).context("hash downloaded file")?;
     let actual = hex_encode(&hasher.finalize());
 
     if actual != expected {

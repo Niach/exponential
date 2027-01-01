@@ -1,0 +1,22 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "engine": 1,
+  "id": "hello",
+  "packageVersion": "1.2.0",
+  "name": "Hello",
+  "description": "Says hello.",
+  "body": {
+    "screens": [{ "template": "screen", "title": "Hello" }],
+    "templates": {
+      "screen": {
+        "data": {},
+        "components": [
+          { "id": "root", "component": "Page", "title": "Hello", "children": ["text"] },
+          { "id": "text", "component": "Heading", "text": "Hello" }
+        ]
+      }
+    }
+  }
+}
