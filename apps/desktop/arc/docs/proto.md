@@ -966,7 +966,9 @@ opens them on the ARC. The computer still runs them; the ARC gets names only.
   names; both sides check.
 - **The choice** is the computer's, stored under the ARC's ed25519 key. It takes
   `apps.choose` under the same device rule as `apps.show`, and only for an ARC
-  of the user that isn't removed. An `id` it doesn't list is kept but not sent
+  of the user that isn't removed. An ARC it doesn't know may have been paired while
+  this phone was connected: it takes over that phone's device list first (2 s at
+  most). An `id` it doesn't list is kept but not sent
   to the ARC. The choice goes when the ARC is removed, and isn't carried over to
   another Exponential account.
 - **The phone** sends `apps.choose` when the person changes something, and again

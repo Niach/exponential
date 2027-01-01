@@ -30,7 +30,9 @@
 #      target (any cargo target one or two levels under ~/.cache/*-ci/: a
 #      CACHEDIR.TAG cargo wrote or a .rustc_info.json, so ~/.cache/exp-ci/
 #      desktop-touched-target too) over DISK_KEEPER_CI_TARGET_GB (25), whole,
-#      while no process works in it (the next job rebuilds it).
+#      while no process works in it (the next job rebuilds it). The same for one
+#      nothing wrote to for DISK_KEEPER_CI_TARGET_DAYS (7): a job that got a new
+#      folder leaves its old one behind (#EXP-3037).
 #   0c. SIZE CAPS, oldest output first (2026-12-15: 87 GB in exponential's shared
 #      target, 50 GB in the CI git caches, 25 GB in exp-ci's target that the
 #      `*-ci/target` glob never saw; age rules alone let each grow without bound):
@@ -141,7 +143,7 @@
 # DISK_KEEPER_RUNNERS (exp-runners-runner-1-1 exp-runners-runner-2-1), CARGO_TARGET_DIR
 # (default: <repos>/Niach/exponential.cargo-target when it exists), DISK_KEEPER_TMP
 # (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests),
-# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25), DISK_KEEPER_CI_CAP_GB (50),
+# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_DAYS (7), DISK_KEEPER_CI_TARGET_GB (25), DISK_KEEPER_CI_CAP_GB (50),
 # DISK_KEEPER_SHARED_CAP_GB (45), DISK_KEEPER_PRESSURE_GB (45), DISK_KEEPER_CI_PRESSURE_CAP_GB (25),
 # DISK_KEEPER_SHARED_PRESSURE_CAP_GB (25), DISK_KEEPER_OWN_CAP_GB (40), DISK_KEEPER_OWN_PRESSURE_CAP_GB (20),
 # DISK_KEEPER_CAP_MIN_AGE_MIN (30), DISK_KEEPER_PRESSURE_SWEEP_GB (80),
@@ -158,6 +160,7 @@ SHARED_TARGET="${CARGO_TARGET_DIR:-$REPOS/Niach/exponential.cargo-target}"
 TMP_ROOT="${DISK_KEEPER_TMP:-/tmp}"
 SESSION_DAYS="${DISK_KEEPER_SESSION_DAYS:-7}"
 CI_CACHE_DAYS="${DISK_KEEPER_CI_CACHE_DAYS:-3}"
+CI_TARGET_DAYS="${DISK_KEEPER_CI_TARGET_DAYS:-7}"
 CI_TARGET_GB="${DISK_KEEPER_CI_TARGET_GB:-25}"
 BUILD_KEEP="${DISK_KEEPER_BUILD_KEEP:-2}"
 BUILD_HASH_MIN="${DISK_KEEPER_BUILD_HASH_MIN:-120}"
@@ -355,7 +358,7 @@ ci_targets() {
   done | sort -zu
 }
 ci_caps() {
-  local d kb
+  local d kb recent
   while IFS= read -r -d '' d; do
     find "$d" -mtime -"$CI_CACHE_DAYS" -print -quit 2>/dev/null | grep -q . && continue
     busy_now "$d" && continue
@@ -363,7 +366,11 @@ ci_caps() {
   done < <(find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null)
   while IFS= read -r -d '' d; do
     kb="$(kb_of "$d")"
-    [ "$kb" -gt $((CI_TARGET_GB * 1048576)) ] || continue
+    if [ "$kb" -le $((CI_TARGET_GB * 1048576)) ]; then
+      # A search that failed found nothing out: the target stays.
+      recent="$(find "$d" -mtime -"$CI_TARGET_DAYS" -print -quit 2>/dev/null)" || continue
+      [ -z "$recent" ] || continue
+    fi
     if busy_now "$d"; then log "skipped CI target $d ($(human "$kb")): a job works in it"; continue; fi
     with_job_lock "$d" remove "$d"
     [ $? -eq 75 ] && log "skipped CI target $d ($(human "$kb")): a job works in it"

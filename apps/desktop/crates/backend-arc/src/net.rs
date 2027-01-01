@@ -90,7 +90,7 @@ fn is_phone(registry: &Registry, endpoint: &str) -> bool {
     cert.is_ok_and(|cert| cert.kind == DeviceKind::Phone)
 }
 
-/// How long a phone that comes back may take to hand over its device list:
+/// How long a phone may take to hand over its device list. When it comes back,
 /// the ARC waits 3 s for its `pong`.
 const LIST_WAIT: Duration = Duration::from_secs(2);
 
@@ -230,17 +230,9 @@ impl Net {
         };
         let (net, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
-            let sync = net.node.sync_space(net.registry.space(), from);
-            let first = match tokio::time::timeout(LIST_WAIT, sync).await {
-                // None at all: the phone holds no list (it did not join).
-                Ok(Ok(synced)) if synced.received > 0 => {
-                    net.registry.ingest().await;
-                    Input::DevicesChanged
-                }
-                failed => {
-                    log::info!("arc: no device list from a phone that came back: {failed:?}");
-                    Input::Unchecked { from: from.to_string() }
-                }
+            let first = match net.fetch_list(from).await {
+                true => Input::DevicesChanged,
+                false => Input::Unchecked { from: from.to_string() },
             };
             // Under the lock: nothing newer overtakes what was held.
             let mut r = net.returning.lock().expect("returning lock");
@@ -254,6 +246,22 @@ impl Net {
                 let _ = hub.send(Input::Relay { from, bytes });
             }
         });
+    }
+
+    /// Takes over the device list of `phone`; whether it gave one in time.
+    pub async fn fetch_list(&self, phone: EndpointId) -> bool {
+        let sync = self.node.sync_space(self.registry.space(), phone);
+        match tokio::time::timeout(LIST_WAIT, sync).await {
+            // None at all: the phone holds no list (it did not join).
+            Ok(Ok(synced)) if synced.received > 0 => {
+                self.registry.ingest().await;
+                true
+            }
+            failed => {
+                log::info!("arc: no device list from a phone: {failed:?}");
+                false
+            }
+        }
     }
 
     /// The hub's messages to one phone, in order; `arrived` counts them.

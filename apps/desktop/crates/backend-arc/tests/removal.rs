@@ -7,7 +7,7 @@ use std::time::Duration;
 use arc_proto::noise::HandshakePayload;
 use backend_arc::hub::Input;
 use backend_arc::net::{Net, RegistryTrust};
-use backend_arc::session::Trust;
+use backend_arc::session::{ArcStanding, Trust};
 use device_registry::net::now_secs;
 use device_registry::{Approver, Caps, CertRequest, DeviceCert, DeviceKind, Registry, RegistryNode, Seed};
 use enet_core::{EndpointId, Identity, NetConfig, Node};
@@ -182,4 +182,33 @@ async fn an_empty_device_list_is_no_check() {
     let space = device_registry::net::space_id(&approver.user());
     let synced = runner.sync_space(space, phone.endpoint_id()).await.expect("it answers");
     assert_eq!(synced.received, 0);
+}
+
+/// First setup: the ARC is paired while the phone is connected, and nothing
+/// tells this computer. Asked for its list, the phone hands over the ARC.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_is_asked_for_an_arc_paired_meanwhile() {
+    let approver = Approver::new(Seed::from_bytes([0x5d; 32]).user_key());
+    let certify = |device: [u8; 32], kind, caps| -> DeviceCert {
+        let req = CertRequest { device, kind, caps, name: "x".into() };
+        approver.certify(&req, now_secs(), None).unwrap()
+    };
+    let (phone, runner) = (node([31; 32]).await, node([33; 32]).await);
+    let key = |n: &Node| *n.endpoint_id().as_bytes();
+    let arc_pk = arc_proto::identity::ed25519_pk(&[34; 32]);
+    let mut list = Registry::new(approver.user());
+    list.add_cert(certify(key(&phone), DeviceKind::Phone, Caps::NONE)).unwrap();
+    list.add_cert(certify(key(&runner), DeviceKind::Runner, Caps::RUNNER)).unwrap();
+    let (tx, hub) = flume::unbounded();
+    let net = Net::start(runner.clone(), list.clone(), tx).await.unwrap();
+    // Joined to nobody, as the phone app does; only the phone knows a way.
+    let on_phone = RegistryNode::join(phone.clone(), list, vec![]).await.unwrap();
+    phone.add_ticket(&runner.ticket());
+    phone.send_chat(runner.endpoint_id(), b"1".to_vec()).await.unwrap();
+    let first = tokio::task::block_in_place(|| hub.recv_timeout(Duration::from_secs(20)));
+    assert!(matches!(first, Ok(Input::Relay { .. })));
+
+    on_phone.publish_cert(certify(arc_pk, DeviceKind::Remote, Caps::REMOTE)).await.unwrap();
+    assert!(net.fetch_list(phone.endpoint_id()).await);
+    assert_eq!(RegistryTrust(net.registry().clone()).arc(&arc_pk), ArcStanding::Mine);
 }
