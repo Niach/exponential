@@ -70,8 +70,9 @@ eui-motion = { path = "../eui-motion", default-features = false, features = ["ra
 tiny-skia = "0.11.4"
 # RenderImage frames (`image::Frame`): the version gpui and eui-motion already use.
 image = { version = "0.25", default-features = false, features = ["gif"] }
-# #ARC-134: an SVG's size before gpui paints it (gpui's own version).
-usvg = { version = "0.46", default-features = false }
+# #ARC-134: an SVG's size and memory before gpui paints it (gpui's own
+# version and features).
+usvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 # CSS-aligned break opportunities (UAX #14) for min-content and the
 # painter's own line wrapping; already in the lock via cosmic-text.
 unicode-linebreak = "0.1.5"

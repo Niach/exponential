@@ -4,16 +4,29 @@
 
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gpui::ImageFormat;
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder as _, ImageDecoder as _, ImageReader, Limits};
-use usvg::{ImageHrefResolver, ImageKind, Options, Tree};
+use usvg::{fontdb, FontResolver, ImageHrefResolver, ImageKind, Options, Tree};
 
-/// How deep SVGs may be nested: each takes a canvas of the outermost one's
-/// size while it is painted.
+mod memory;
+
+/// How deep SVGs may be nested: the parser calls itself for each.
 const MAX_NESTED: usize = 4;
+/// The most pixels held while an SVG is painted: 512 MB.
+const MAX_HELD: f64 = (512 * 1024 * 1024 / 4) as f64;
+/// The sizes of text may differ a little from what gpui paints, which also has
+/// its own fonts: what is held besides the picture counts this many times.
+const TEXT: f64 = 4.0;
+
+/// The system's fonts, loaded with the first SVG that has text.
+static FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
+    let mut fonts = fontdb::Database::new();
+    fonts.load_system_fonts();
+    Arc::new(fonts)
+});
 
 /// What gpui gets of `bytes`, if it may take `max_pixels` (width × height,
 /// times the frames of a GIF; each takes four bytes): all of them, or the
@@ -103,22 +116,31 @@ fn first_frame(mut gif: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 /// The size gpui paints an SVG at: twice its own. `None` = no SVG, or one
-/// gpui must not get: it names a file or an address, is compressed, or the
-/// pictures inside it take more than `max_pixels` together.
+/// gpui must not get: it names a file or an address, is compressed, the
+/// pictures inside it take more than `max_pixels` together, or painting it
+/// takes too much memory ([`memory`]).
 pub fn svg_size(svg: &[u8], max_pixels: u64) -> Option<(u32, u32)> {
     if compressed(svg) {
         return None;
     }
-    let inside = Inside { max_pixels, pixels: AtomicU64::new(0), depth: AtomicUsize::new(0), refused: AtomicBool::new(false) };
+    let inside = Inside { max_pixels, pixels: AtomicU64::new(0), depth: AtomicUsize::new(0), text: AtomicBool::new(false), refused: AtomicBool::new(false) };
     let options = Options {
         image_href_resolver: ImageHrefResolver {
             resolve_data: Box::new(|mime, data, options| inside.picture(mime, data, options).unwrap_or_else(|Refused| inside.refuse())),
             resolve_string: Box::new(|_, _| inside.refuse()),
         },
+        font_resolver: FontResolver { select_font: Box::new(|font, fonts| inside.font(font, fonts)), select_fallback: FontResolver::default_fallback_selector() },
         ..Options::default()
     };
-    let size = Tree::from_data(svg, &options).ok()?.size();
+    let tree = Tree::from_data(svg, &options).ok()?;
     if inside.refused.load(Ordering::Relaxed) {
+        return None;
+    }
+    let size = tree.size();
+    let (held, canvas) = memory::held(&tree, gpui::SMOOTH_SVG_SCALE_FACTOR)?;
+    let times = if inside.text.load(Ordering::Relaxed) { TEXT } else { 1.0 };
+    // The picture's own size is the caller's to judge.
+    if (held - canvas) * times + canvas > MAX_HELD.max(canvas) {
         return None;
     }
     let painted = |side: f32| (side * gpui::SMOOTH_SVG_SCALE_FACTOR).ceil() as u32;
@@ -136,6 +158,8 @@ struct Inside {
     max_pixels: u64,
     pixels: AtomicU64,
     depth: AtomicUsize,
+    /// It has text.
+    text: AtomicBool,
     refused: AtomicBool,
 }
 
@@ -143,6 +167,21 @@ impl Inside {
     fn refuse(&self) -> Option<ImageKind> {
         self.refused.store(true, Ordering::Relaxed);
         None
+    }
+
+    /// As gpui chooses one: the named font, a serif or sans-serif one, else any.
+    fn font(&self, font: &usvg::Font, fonts: &mut Arc<fontdb::Database>) -> Option<fontdb::ID> {
+        self.text.store(true, Ordering::Relaxed);
+        if fonts.is_empty() {
+            *fonts = FONTS.clone();
+        }
+        let sans = fontdb::Query { families: &[fontdb::Family::SansSerif], ..Default::default() };
+        let id = FontResolver::default_font_selector()(font, fonts).or_else(|| fonts.query(&sans)).or_else(|| fonts.faces().next().map(|f| f.id));
+        if id.is_none() {
+            // Nobody knows how large its text gets.
+            self.refuse();
+        }
+        id
     }
 
     /// What usvg itself makes of it (`None` = it paints nothing), within the
@@ -184,7 +223,7 @@ impl Inside {
         self.depth.fetch_add(1, Ordering::Relaxed);
         let tree = Tree::from_data_nested(svg, options);
         self.depth.fetch_sub(1, Ordering::Relaxed);
-        Ok(tree.ok().map(ImageKind::SVG))
+        tree.map(|tree| Some(ImageKind::SVG(tree))).map_err(|_| Refused)
     }
 }
 
@@ -325,6 +364,89 @@ mod tests {
             assert_eq!(svg_size(&svg, 5000), Some((20, 20)));
         }
         assert_eq!(svg_size(&with(&[data("image/svg+xml", &svg)]), 5000), None);
+    }
+
+    fn drawing(side: u32, inside: &str) -> Vec<u8> {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}">{inside}</svg>"#).into_bytes()
+    }
+
+    fn fits(side: u32, inside: &str) -> bool {
+        svg_size(&drawing(side, inside), 100_000_000).is_some()
+    }
+
+    #[test]
+    fn groups_count_by_their_size() {
+        let nested = |n: usize| format!(r#"{}<rect width="100%" height="100%"/>{}"#, r#"<g opacity="0.5">"#.repeat(n), "</g>".repeat(n));
+        assert!(fits(200, &nested(100)));
+        assert!(!fits(4000, &nested(100)));
+        assert!(fits(1000, &nested(3)) && !fits(200, &nested(300)), "too deep");
+        let beside = r#"<g opacity="0.5"><rect width="100%" height="100%"/></g>"#.repeat(500);
+        assert!(fits(1000, &beside), "one after the other");
+    }
+
+    #[test]
+    fn a_pattern_counts_by_its_own_size() {
+        let pattern = |side: u32, used: &str| {
+            format!(r##"<pattern id="p" patternUnits="userSpaceOnUse" width="{side}" height="{side}"><rect width="5" height="5"/></pattern>{used}"##)
+        };
+        let uses = [
+            r##"<rect width="10" height="10" fill="url(#p)"/>"##,
+            r##"<path d="M0 0h10" stroke="url(#p)"/>"##,
+            r##"<text y="10" fill="url(#p)">a</text>"##,
+            r##"<mask id="m"><rect width="10" height="10" fill="url(#p)"/></mask><rect width="10" height="10" mask="url(#m)"/>"##,
+            r##"<pattern id="q" patternUnits="userSpaceOnUse" width="5" height="5"><rect width="5" height="5" fill="url(#p)"/></pattern><rect width="10" height="10" fill="url(#q)"/>"##,
+            r##"<filter id="f"><feImage href="#r"/></filter><defs><rect id="r" width="10" height="10" fill="url(#p)"/></defs><rect width="10" height="10" filter="url(#f)"/>"##,
+        ];
+        for used in uses {
+            assert!(fits(20, &pattern(50, used)), "{used}");
+            assert!(!fits(20, &pattern(100_000, used)), "{used}");
+            let nested = data("image/svg+xml", &drawing(20, &pattern(100_000, used)));
+            assert!(svg_size(&with(&[nested]), 5000).is_none(), "nested {used}");
+        }
+    }
+
+    #[test]
+    fn filters_masks_and_clips_count() {
+        let filter = |steps: usize, side: u32| {
+            format!(r##"<filter id="f" filterUnits="userSpaceOnUse" width="{side}" height="{side}">{}</filter><rect width="10" height="10" filter="url(#f)"/>"##, r#"<feFlood/>"#.repeat(steps))
+        };
+        assert!(fits(500, &filter(5, 500)) && !fits(500, &filter(200, 500)));
+        assert!(!fits(20, &filter(1, 50_000)), "larger than any layer");
+        let rect = r#"<rect width="100%" height="100%"/>"#;
+        for (name, what) in [("mask", "mask"), ("clipPath", "clip-path")] {
+            let chain: String = (0..60).map(|i| format!(r##"<{name} id="c{i}" {what}="url(#c{})">{rect}</{name}>"##, i + 1)).collect();
+            let inside = format!(r##"{chain}<{name} id="c60">{rect}</{name}><g {what}="url(#c0)">{rect}</g>"##);
+            assert!(fits(100, &inside), "{name}");
+            assert!(!fits(2500, &inside), "{name}");
+        }
+    }
+
+    /// Each pattern uses the next one ten times.
+    #[test]
+    fn what_is_used_again_and_again_counts_again() {
+        let mut inside = String::new();
+        for i in 0..6 {
+            let rects = format!(r##"<rect width="1" height="1" fill="url(#p{})"/>"##, i + 1).repeat(10);
+            inside += &format!(r##"<pattern id="p{i}" patternUnits="userSpaceOnUse" width="2" height="2">{rects}</pattern>"##);
+        }
+        inside += r##"<pattern id="p6" patternUnits="userSpaceOnUse" width="2" height="2"><rect width="1" height="1"/></pattern><rect width="9" height="9" fill="url(#p0)"/>"##;
+        assert!(!fits(20, &inside));
+    }
+
+    /// Also the deepest one that is let through, on a thread's usual stack.
+    #[test]
+    fn what_fits_is_painted() {
+        let deep = format!(r#"{}<rect width="9" height="9"/>{}"#, r#"<g style="isolation:isolate">"#.repeat(250), "</g>".repeat(250));
+        let text = r#"<text x="2" y="15" font-size="12">Abc</text>"#;
+        for inside in [deep.as_str(), text] {
+            let svg = for_gpui(ImageFormat::Svg, drawing(20, inside), 5000).expect(inside);
+            std::thread::spawn(move || {
+                let image = Image::from_bytes(ImageFormat::Svg, svg).to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
+                assert!(image.as_bytes(0).unwrap().iter().any(|b| *b != 0));
+            })
+            .join()
+            .unwrap();
+        }
     }
 
     #[test]
