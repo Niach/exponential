@@ -18,6 +18,9 @@ export interface PendingShare {
   text: string
   url: string
   files: File[]
+  /** #EXP-3045: files that were shared and did not arrive: their names, or
+   *  how many (null = not known). Told once (`shareLossThing`). */
+  lost?: { names: string[] } | { count: number | null }
 }
 
 interface StashedFile {
@@ -29,6 +32,19 @@ interface StashedFile {
 let held: PendingShare | null = null
 
 const shareCaches = (): CacheStorage | null => (typeof caches === `undefined` ? null : caches)
+
+/** What `Couldn't attach <thing>` says about them. */
+export function shareLossThing(lost: NonNullable<PendingShare[`lost`]>): string {
+  if (`names` in lost) return lost.names.length === 1 ? lost.names[0]! : `${lost.names.length} files`
+  return lost.count === null ? `the files` : lost.count === 1 ? `the file` : `${lost.count} files`
+}
+
+/** `lost` of the redirect: a number, or anything else for "some". */
+export function parseShareLoss(value: string | undefined): PendingShare[`lost`] {
+  if (!value) return undefined
+  const count = Number(value)
+  return { count: Number.isInteger(count) && count > 0 ? count : null }
+}
 
 export function shareIsEmpty(share: PendingShare): boolean {
   return !share.title.trim() && !share.text.trim() && !share.url.trim() && share.files.length === 0
@@ -45,11 +61,14 @@ async function readStashedShare(): Promise<PendingShare | null> {
   const cache = await storage.open(SHARE_CACHE_NAME)
   const meta = await cache.match(SHARE_META_KEY)
   if (!meta) return null
-  const stashed = (await meta.json()) as Omit<PendingShare, `files`> & { files: StashedFile[] }
+  const stashed = (await meta.json()) as Omit<PendingShare, `files` | `lost`> & { files: StashedFile[]; missing?: string[] }
+  const missing = [...(stashed.missing ?? [])]
   const files = await Promise.all(
     stashed.files.map(async ({ name, type, lastModified }, index) => {
       const body = await cache.match(shareFileKey(index))
-      return body ? new File([await body.blob()], name, { type, lastModified }) : null
+      if (body) return new File([await body.blob()], name, { type, lastModified })
+      missing.push(name)
+      return null
     })
   )
   return {
@@ -57,6 +76,7 @@ async function readStashedShare(): Promise<PendingShare | null> {
     text: stashed.text,
     url: stashed.url,
     files: files.filter((file): file is File => file !== null),
+    ...(missing.length > 0 ? { lost: { names: missing } } : {}),
   }
 }
 

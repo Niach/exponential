@@ -72,7 +72,7 @@ import { IssuePropertiesTray } from "@/components/issue-properties-tray"
 import { IssueTitleField } from "@/components/issue-title-field"
 import { PrGraphBadge } from "@/components/pr-graph-badge"
 import { IssueChatsRow } from "@/components/chat/issue-chats-row"
-import { failedAction } from "@/lib/action-error"
+import { uploadableFiles, uploadEach, uploadFailedToast } from "@/lib/upload-failures"
 
 const Files = conceptIcon(`ui-files`)
 
@@ -220,6 +220,9 @@ export function IssueDetailView({
   const syncedDescriptionRef = useRef(normalizedIncoming)
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve())
+  // The issue the editor shows now (prev/next swaps it in place).
+  const shownIssueRef = useRef(issue.id)
+  shownIssueRef.current = issue.id
 
   const [description, setDescription] = useState(incomingDescription)
   const [activeUploadCount, setActiveUploadCount] = useState(0)
@@ -381,91 +384,76 @@ export function IssueDetailView({
     }
   }
 
-  // FEED-79: an upload's failure toast. A tRPC error here is the description
-  // save that follows the upload, which the mutation link already toasted.
-  const failedUpload = (thing: string, error: unknown) => {
-    if (error instanceof TRPCClientError) return
-    failedAction(`upload`, thing, error)
+  /** #EXP-3045: every file is tried; the ones that failed are named and
+   *  Retry uploads just those. */
+  const uploadFiles = async (selected: File[], upload: (file: File) => Promise<void>) => {
+    const files = uploadableFiles(selected)
+    if (files.length === 0) return
+    await enqueueUploadTask(async () => {
+      const failed = await uploadEach(files, upload)
+      uploadFailedToast(
+        failed.map(({ item, error }) => ({ file: item, error })),
+        { sticky: true, retry: () => void uploadFiles(failed.map(({ item }) => item), upload) }
+      )
+    })
   }
 
-  const handleImageFiles = async (files: File[]) => {
-    try {
-      await enqueueUploadTask(async () => {
-        for (const file of files) {
-          const { url } = await uploadIssueAttachment(issue.id, file)
-          editorRef.current?.insertImage({ alt: file.name, src: url })
-          const nextDescription =
-            editorRef.current?.getMarkdown() ?? descriptionRef.current
-          setDescriptionValue(nextDescription)
-          await queueDescriptionSave(nextDescription)
-        }
-      })
-    } catch (error) {
-      failedUpload(`the image`, error)
-    }
+  /** Puts a landed upload at the caret and saves. An issue left meanwhile
+   *  keeps it among its Files: the editor shows another text by then. */
+  const intoDescription = async (insert: (editor: MarkdownEditorRef) => void) => {
+    if (!editorRef.current || shownIssueRef.current !== issue.id) return
+    insert(editorRef.current)
+    const nextDescription = editorRef.current.getMarkdown() ?? descriptionRef.current
+    setDescriptionValue(nextDescription)
+    // A failed save raises its own toast, and the next edit saves again.
+    await queueDescriptionSave(nextDescription).catch((error: unknown) => {
+      if (!(error instanceof TRPCClientError)) throw error
+    })
   }
+
+  const handleImageFiles = (files: File[]) =>
+    uploadFiles(files, async (file) => {
+      const { url } = await uploadIssueAttachment(issue.id, file)
+      await intoDescription((editor) => editor.insertImage({ alt: file.name, src: url }))
+    })
 
   // EXP-824: video/audio → probe + poster + `.mov` remux in the browser, a
   // progress-narrated upload, then the media block `[name](url)` at the caret
   // (paste/drop/the image button). A clip that is not H.264 MP4 gets a
   // non-blocking "may not play everywhere" toast.
-  const handleMediaFiles = async (files: File[]) => {
-    try {
-      await enqueueUploadTask(async () => {
-        for (const file of files) {
-          try {
-            setUploadStatusText(`Preparing ${file.name}…`)
-            const prepared = await prepareMediaUpload(file, (stage) =>
-              setUploadStatusText(
-                stage === `remuxing`
-                  ? `Converting ${file.name} to MP4…`
-                  : `Preparing ${file.name}…`
-              )
-            )
-            setUploadStatusText(`Uploading ${prepared.file.name}…`)
-            const uploaded = await uploadIssueMediaFile(issue.id, prepared, {
-              onProgress: (percent) =>
-                setUploadStatusText(
-                  `Uploading ${prepared.file.name}… ${percent}%`
-                ),
-            })
-            editorRef.current?.insertMedia({
-              label: uploaded.filename,
-              src: uploaded.url,
-            })
-            const nextDescription =
-              editorRef.current?.getMarkdown() ?? descriptionRef.current
-            setDescriptionValue(nextDescription)
-            await queueDescriptionSave(nextDescription)
-            const hint = mediaPlayabilityHint(uploaded)
-            if (hint) toast.message(hint)
-          } finally {
-            setUploadStatusText(null)
-          }
-        }
-      })
-    } catch (error) {
-      failedUpload(`the file`, error)
-    }
-  }
+  const handleMediaFiles = (files: File[]) =>
+    uploadFiles(files, async (file) => {
+      try {
+        setUploadStatusText(`Preparing ${file.name}…`)
+        const prepared = await prepareMediaUpload(file, (stage) =>
+          setUploadStatusText(
+            stage === `remuxing`
+              ? `Converting ${file.name} to MP4…`
+              : `Preparing ${file.name}…`
+          )
+        )
+        setUploadStatusText(`Uploading ${prepared.file.name}…`)
+        const uploaded = await uploadIssueMediaFile(issue.id, prepared, {
+          onProgress: (percent) =>
+            setUploadStatusText(`Uploading ${prepared.file.name}… ${percent}%`),
+        })
+        await intoDescription((editor) =>
+          editor.insertMedia({ label: uploaded.filename, src: uploaded.url })
+        )
+        const hint = mediaPlayabilityHint(uploaded)
+        if (hint) toast.message(hint)
+      } finally {
+        setUploadStatusText(null)
+      }
+    })
 
   // Pasted/dropped files that are NOT inline-embeddable images (EXP-297), and
   // EVERY pick of the rail's "Attach file" (EXP-1247 `asFile`, images too):
   // they upload to the Files section instead of entering the markdown.
-  const handleOtherFiles = async (
-    files: File[],
-    options?: { asFile?: boolean }
-  ) => {
-    try {
-      await enqueueUploadTask(async () => {
-        for (const file of files) {
-          await uploadIssueAttachment(issue.id, file, options)
-        }
-      })
-    } catch (error) {
-      failedUpload(`the file`, error)
-    }
-  }
+  const handleOtherFiles = (files: File[], options?: { asFile?: boolean }) =>
+    uploadFiles(files, async (file) => {
+      await uploadIssueAttachment(issue.id, file, options)
+    })
 
   // EXP-1293: THE coding control is Start (readiness-gated, it opens the
   // home composer seeded with this issue): the white pill in the md+

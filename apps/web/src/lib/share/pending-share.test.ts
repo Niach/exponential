@@ -13,11 +13,13 @@ import {
   clearPendingShare,
   holdPendingShare,
   loadPendingShare,
+  parseShareLoss,
   shareChatSeed,
   shareImages,
   shareIsEmpty,
   shareIssuePrefill,
   shareIssueSeed,
+  shareLossThing,
   type PendingShare,
 } from "@/lib/share/pending-share"
 
@@ -205,6 +207,43 @@ describe(`the worker's share_target (public/sw.js)`, () => {
     expect(await pending?.files[0]?.text()).toBe(`pixels`)
   })
 
+  // #EXP-3045: a file that cannot be kept is named, the rest arrives.
+  it(`no room for one file, an empty one: the others arrive, both are named`, async () => {
+    const open = storage.open
+    storage.open = async (name) => {
+      const cache = await open(name)
+      return {
+        ...cache,
+        put: async (request, response) => {
+          if ((await response.clone().text()) === `big`) throw new Error(`QuotaExceededError`)
+          return cache.put(request, response)
+        },
+      }
+    }
+    const handlers = loadWorker(storage)
+    const files = [png(), new File([`big`], `big.mov`), new File([], `empty.txt`), pdf()]
+    const response = await dispatchFetch(handlers, postShare({ text: `body` }, files))
+    expect(response?.headers.get(`location`)).toBe(`https://app.test/share`)
+    const pending = await loadPendingShare()
+    expect(pending?.files.map((file) => file.name)).toEqual([`a.png`, `a.pdf`])
+    expect(await pending?.files[1]?.text()).toBe(`doc`)
+    expect(pending?.lost).toEqual({ names: [`big.mov`, `empty.txt`] })
+  })
+
+  it(`no cache at all: the text rides the redirect with the number of files`, async () => {
+    storage.open = async () => Promise.reject(new Error(`no storage`))
+    const handlers = loadWorker(storage)
+    const response = await dispatchFetch(handlers, postShare({ text: `body` }, [png(), pdf()]))
+    expect(response?.headers.get(`location`)).toBe(`https://app.test/share?text=body&lost=2`)
+  })
+
+  it(`what was lost, in words`, () => {
+    expect(shareLossThing({ names: [`a.png`] })).toBe(`a.png`)
+    expect(shareLossThing({ names: [`a.png`, `b.png`] })).toBe(`2 files`)
+    expect([`1`, `3`, `files`].map((value) => shareLossThing(parseShareLoss(value)!))).toEqual([`the file`, `3 files`, `the files`])
+    expect(parseShareLoss(undefined)).toBeUndefined()
+  })
+
   it(`a new share replaces the pending one`, async () => {
     const handlers = loadWorker(storage)
     await dispatchFetch(handlers, postShare({ text: `first` }, [png(), png(`b.png`)]))
@@ -215,7 +254,9 @@ describe(`the worker's share_target (public/sw.js)`, () => {
   it(`an unreadable POST still lands on /share with nothing pending`, async () => {
     const handlers = loadWorker(storage)
     const bad = new Request(`https://app.test/api/share-target`, { method: `POST`, body: `not a form` })
-    expect((await dispatchFetch(handlers, bad))?.status).toBe(303)
+    const response = await dispatchFetch(handlers, bad)
+    expect(response?.status).toBe(303)
+    expect(response?.headers.get(`location`)).toBe(`https://app.test/share?lost=files`)
     expect(await loadPendingShare()).toBeNull()
   })
 

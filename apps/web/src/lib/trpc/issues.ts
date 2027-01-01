@@ -53,6 +53,7 @@ import {
   issuePrioritySchema,
   type IssueStatus,
   issueStatusSchema,
+  SESSIONS_SEND_MAX_ATTACHMENTS,
 } from "@/lib/domain"
 import {
   canonicalizeMarkdownImageUrls,
@@ -431,7 +432,7 @@ export const issuesRouter = router({
           // (owner-less rows of the board's team the caller uploaded, the
           // `sessions.send` kind) are claimed as the issue's Files in the
           // create transaction; any other id refuses the create.
-          attachmentIds: z.array(z.string().uuid()).max(20).optional(),
+          attachmentIds: z.array(z.string().uuid()).max(SESSIONS_SEND_MAX_ATTACHMENTS).optional(),
         })
         // A brand-new issue has nothing to dedupe, and create has no canonical
         // issue to pair with — status='duplicate' + duplicateOfId=null breaks

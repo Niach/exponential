@@ -6,6 +6,7 @@ import { attachmentCollection, commentCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { uploadIssueAttachment } from "@/lib/storage/issue-image-upload"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { uploadableFiles, uploadEach, uploadFailedToast } from "@/lib/upload-failures"
 import {
   buildAttachmentDownloadUrl,
   formatAttachmentSize,
@@ -80,43 +81,22 @@ export function IssueFilesSection({
   const [uploading, setUploading] = useState(false)
 
   const handleFiles = async (selected: File[]) => {
-    const failures: string[] = []
-    const failed: File[] = []
-
     setUploading(true)
     // EXP-1247: the paperclip is a FILE path — every pick, images and clips
     // included, lands here as a Files row (`asFile`) and is never inlined.
-    // Every pick is attempted; failures are collected per file so one oversize
+    // Every pick is attempted; failures are collected per file so one failed
     // upload never silently drops the rest (parity with the native clients).
-    for (const file of selected) {
-      try {
-        await uploadIssueAttachment(issueId, file, { asFile: true })
-      } catch (uploadError) {
-        failed.push(file)
-        failures.push(
-          uploadError instanceof Error
-            ? `${file.name}: ${uploadError.message}`
-            : `${file.name}: upload failed`
-        )
-      }
-    }
+    const files = uploadableFiles(selected)
+    const failed = await uploadEach(files, async (file) => {
+      await uploadIssueAttachment(issueId, file, { asFile: true })
+    })
     setUploading(false)
 
     // FEED-79: a toast; Retry uploads only the files that failed.
-    if (failures.length > 0) {
-      failedAction(
-        `upload`,
-        failed.length === 1 ? `the file` : `${failed.length} files`,
-        undefined,
-        {
-          description:
-            failures.length === selected.length
-              ? failures.join(` · `)
-              : `${failures.length} of ${selected.length} files failed: ${failures.join(` · `)}`,
-          retry: () => void handleFiles(failed),
-        }
-      )
-    }
+    uploadFailedToast(
+      failed.map(({ item, error }) => ({ file: item, error })),
+      { sticky: true, retry: () => void handleFiles(failed.map(({ item }) => item)) }
+    )
   }
 
   const handleDelete = async (file: FilesSectionFile) => {
@@ -144,10 +124,13 @@ export interface FilesSectionFile {
   filename: string
   contentType: string
   sizeBytes: number
-  url: string
+  /** null = not uploaded (yet): it can only be removed. */
+  url: string | null
   /** EXP-1247: uploaded through a FILE path (lists here even as an image). */
   asFile?: boolean
 }
+
+export type UploadedFilesSectionFile = FilesSectionFile & { url: string }
 
 /**
  * EXP-1170: the Files section's PRESENTATION — the issue detail
@@ -174,7 +157,7 @@ export function FilesSectionView({
   )
   const [deleting, setDeleting] = useState(false)
   // EXP-955: the `.md` row being previewed in the markdown dialog.
-  const [previewFile, setPreviewFile] = useState<FilesSectionFile | null>(null)
+  const [previewFile, setPreviewFile] = useState<UploadedFilesSectionFile | null>(null)
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete) return
@@ -224,6 +207,7 @@ export function FilesSectionView({
         <ul className="flex flex-col gap-1">
           {files.map((file) => {
             const Icon = getAttachmentIcon(file.contentType)
+            const uploaded = file.url === null ? null : { ...file, url: file.url }
 
             return (
               <GlassRow
@@ -242,13 +226,13 @@ export function FilesSectionView({
                   {/* EXP-955: a markdown file previews in the app — the
                       byte route would only download it. Everything else
                       opens in a tab (the route renders what a browser can). */}
-                  {isMarkdownAttachment(file.contentType, file.filename) ? (
+                  {!uploaded ? null : isMarkdownAttachment(file.contentType, file.filename) ? (
                     <IconTooltip label="Preview">
                       <Button
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Preview ${file.filename}`}
-                        onClick={() => setPreviewFile(file)}
+                        onClick={() => setPreviewFile(uploaded)}
                       >
                         <Eye />
                       </Button>
@@ -257,7 +241,7 @@ export function FilesSectionView({
                     <IconTooltip label="Open">
                       <Button variant="ghost" size="icon-sm" asChild>
                         <a
-                          href={file.url}
+                          href={uploaded.url}
                           target="_blank"
                           rel="noreferrer"
                           aria-label={`Open ${file.filename}`}
@@ -267,10 +251,11 @@ export function FilesSectionView({
                       </Button>
                     </IconTooltip>
                   )}
+                  {uploaded && (
                   <IconTooltip label="Download">
                     <Button variant="ghost" size="icon-sm" asChild>
                       <a
-                        href={buildAttachmentDownloadUrl(file.url)}
+                        href={buildAttachmentDownloadUrl(uploaded.url)}
                         download={file.filename}
                         aria-label={`Download ${file.filename}`}
                       >
@@ -278,6 +263,7 @@ export function FilesSectionView({
                       </a>
                     </Button>
                   </IconTooltip>
+                  )}
                   {!readOnly && (
                     <IconTooltip label="Delete">
                       <Button

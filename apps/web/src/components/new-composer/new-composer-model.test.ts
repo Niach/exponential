@@ -1,3 +1,4 @@
+import type { PendingAttachment } from "@/lib/pending-images"
 import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/new-composer.json"
 import { restoreComposerState } from "@exp/domain-contract/composer-draft"
@@ -222,8 +223,9 @@ describe(`the draft's files, back from their ids`, () => {
     })
     expect(fetcher).toHaveBeenCalledWith(`/api/attachments/att-1`, { credentials: `same-origin` })
     expect(restored).toMatchObject({ kind: `image`, url: `blob:att-1`, uploadedId: `att-1`, uploadedName: `shot.png`, uploadTeamId: `t1` })
-    expect(restored?.file.name).toBe(`shot.png`)
-    expect(restored?.file.type).toBe(`image/png`)
+    const file = (restored as PendingAttachment).file
+    expect(file.name).toBe(`shot.png`)
+    expect(file.type).toBe(`image/png`)
     vi.unstubAllGlobals()
   })
 
@@ -232,5 +234,12 @@ describe(`the draft's files, back from their ids`, () => {
     expect(await restoreDraftAttachment(`att-x`, { fetcher: gone, classify: () => `image` })).toBeNull()
     const ok = vi.fn(async () => new Response(new Blob([`x`]))) as unknown as typeof fetch
     expect(await restoreDraftAttachment(`att-y`, { fetcher: ok, classify: () => null })).toBeNull()
+  })
+
+  it(`#EXP-3045: no answer, a server error or a lost sign-in is not gone`, async () => {
+    const answers = [async () => Promise.reject(new TypeError(`Failed to fetch`)), ...[500, 503, 429, 401].map((status) => async () => new Response(null, { status }))]
+    for (const answer of answers) {
+      expect(await restoreDraftAttachment(`att-z`, { fetcher: answer as unknown as typeof fetch, classify: () => `image` })).toBe(`later`)
+    }
   })
 })

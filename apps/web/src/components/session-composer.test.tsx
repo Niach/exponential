@@ -833,7 +833,7 @@ describe(`SessionComposer attachments (#EXP-1841)`, () => {
     const field = renderComposer()
     paste(field, Array.from({ length: 26 }, (_, n) => png(`${n}.png`)))
     expect(screen.getAllByRole(`button`, { name: `Remove image` })).toHaveLength(25)
-    expect(mocks.toastError).toHaveBeenCalledWith(`Up to 25 images per message`)
+    expect(mocks.toastActionError).toHaveBeenCalledWith(`Couldn't attach 25.png`, expect.objectContaining({ description: `Up to 25 images per message` }))
   })
 })
 

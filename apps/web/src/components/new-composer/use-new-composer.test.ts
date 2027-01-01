@@ -16,6 +16,14 @@ const state = vi.hoisted(() => ({
   send: vi.fn(),
   draft: { text: ``, state: null as unknown },
   setState: vi.fn(),
+  boards: [] as unknown[],
+  upload: vi.fn(),
+  create: vi.fn(),
+  toastError: vi.fn(),
+}))
+vi.mock(`sonner`, async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  toast: { error: state.toastError, dismiss: vi.fn() },
 }))
 
 vi.mock(`@/hooks/use-composer-draft`, async () => {
@@ -55,7 +63,7 @@ vi.mock(`@/lib/collections`, () => ({
   promptCollection: {},
   skillCollection: {},
   deviceWorktreeCollection: {},
-  issueCollection: { get: () => undefined, utils: { awaitTxId: vi.fn() } },
+  issueCollection: { get: () => undefined, utils: { awaitTxId: vi.fn(async () => undefined) } },
   sessionCollection: { utils: { awaitTxId: vi.fn(async () => undefined) } },
   designSystemCollection: {},
   designSystemVersionCollection: {},
@@ -64,20 +72,20 @@ vi.mock(`@/lib/collections`, () => ({
 const team = { id: `t1`, name: `Acme`, slug: `acme`, iconUrl: null }
 vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamBoards: () => [],
-  useBoardsForTeams: () => ({ boards: [], boardsReady: true }),
+  useBoardsForTeams: () => ({ boards: state.boards, boardsReady: true }),
   useTeamById: () => ({ id: `t1`, slug: `acme` }),
   useTeamMemberships: () => ({ memberships: [], myTeams: [team] }),
 }))
 vi.mock(`@/hooks/use-team-statuses`, () => ({ useTeamStatuses: () => ({ resolve: () => ({ id: `s1`, status: `backlog` }) }) }))
 vi.mock(`@/hooks/use-team-repos`, () => ({ useTeamRepos: () => [] }))
 vi.mock(`@/hooks/use-mcp-servers`, () => ({ useMcpServers: () => ({ servers: null, error: null, refresh: vi.fn() }) }))
-vi.mock(`@/lib/storage/issue-image-upload`, () => ({ uploadTeamSessionImageFile: vi.fn(), uploadIssueAttachment: vi.fn() }))
+vi.mock(`@/lib/storage/issue-image-upload`, () => ({ uploadTeamSessionImageFile: state.upload }))
 vi.mock(`@/lib/trpc-client`, () => ({
-  trpc: { sessions: { send: { mutate: state.send } }, repositories: { list: { query: async () => [] } }, issues: { create: { mutate: vi.fn() } } },
+  trpc: { sessions: { send: { mutate: state.send } }, repositories: { list: { query: async () => [] } }, issues: { create: { mutate: state.create } } },
 }))
 vi.mock(`@/components/agent-login-dialog`, () => ({ requestAgentLogin: vi.fn() }))
 
-import { useNewComposer, type NewComposerSeed } from "@/components/new-composer/use-new-composer"
+import { resetKeptComposerFiles, useNewComposer, type NewComposerSeed } from "@/components/new-composer/use-new-composer"
 
 const device = (id: string, extra: Partial<SteerDevice> = {}): SteerDevice => ({
   rowId: `row-${id}`,
@@ -117,6 +125,11 @@ beforeEach(() => {
   state.draft = { text: ``, state: null }
   state.send.mockReset().mockResolvedValue({ sessionId: `s1`, txid: 1 })
   state.setState.mockReset()
+  state.boards = []
+  state.upload.mockReset()
+  state.create.mockReset().mockResolvedValue({ issue: { id: `i9`, identifier: `WEB-9` }, txId: 1 })
+  state.toastError.mockReset()
+  vi.unstubAllGlobals()
   localStorage.clear()
 })
 
@@ -230,5 +243,100 @@ describe(`the rules only new-composer.json's comment states`, () => {
     const hook = mount([device(`mint`, { online: false }), device(`macbook`)], { issueIds: [`i1`], deviceId: `mint` })
     expect(lit(hook)).toBe(`device:mint`)
     expect(hook.result.current.tabs.notice).toBe(`mint is offline.`)
+  })
+})
+
+// #EXP-3045: the files upload before the issue is created.
+describe(`the Issue tab's files`, () => {
+  const pdf = (name: string) => new File([`x`], name, { type: `application/pdf` })
+  const toasts = () => state.toastError.mock.calls as [string, { description?: string; action?: { onClick: () => void } }][]
+  let down: Set<string>
+
+  const open = async (files: File[]) => {
+    const hook = mount([], { issueIds: [], tab: `issue`, title: `Crash`, text: `It broke`, files })
+    await act(async () => {})
+    return hook
+  }
+
+  beforeEach(() => {
+    down = new Set()
+    resetKeptComposerFiles()
+    state.boards = [{ id: `b1`, slug: `web`, name: `Web`, prefix: `WEB`, teamId: `t1`, sortOrder: 1 }]
+    state.upload.mockImplementation(async (teamId: string, file: File) => {
+      if (down.has(file.name)) throw new Error(`No room`)
+      return { id: `${teamId}-${file.name}`, filename: file.name }
+    })
+  })
+
+  it(`one fails: no issue, everything stays; Retry uploads it and creates one issue`, async () => {
+    down.add(`b.pdf`)
+    const hook = await open([pdf(`a.pdf`), pdf(`b.pdf`)])
+    await submit(hook)
+    expect(state.create).not.toHaveBeenCalled()
+    expect(hook.result.current.issue.title).toBe(`Crash`)
+    expect(hook.result.current.launch.text).toBe(`It broke`)
+    expect(hook.result.current.launch.images).toHaveLength(2)
+    expect(hook.result.current.busy).toBe(false)
+    expect(toasts().at(-1)![0]).toBe(`Couldn't upload b.pdf`)
+
+    down.clear()
+    state.upload.mockClear()
+    await act(async () => toasts().at(-1)![1].action!.onClick())
+    expect(state.upload).toHaveBeenCalledTimes(1)
+    expect(state.create).toHaveBeenCalledTimes(1)
+    expect(state.create.mock.calls[0]![0]).toMatchObject({ title: `Crash`, description: `It broke`, attachmentIds: [`t1-a.pdf`, `t1-b.pdf`] })
+    expect(hook.result.current.launch.images).toEqual([])
+    expect(hook.result.current.launch.text).toBe(``)
+  })
+
+  it(`removed, the file no longer holds it back`, async () => {
+    down.add(`b.pdf`)
+    const hook = await open([pdf(`a.pdf`), pdf(`b.pdf`)])
+    act(() => void hook.result.current.launch.removeImage(hook.result.current.launch.images[1]!.url))
+    await submit(hook)
+    expect(state.create.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`t1-a.pdf`] })
+  })
+
+  it(`two presses create one issue`, async () => {
+    const hook = await open([pdf(`a.pdf`)])
+    await act(async () => void (await Promise.all([hook.result.current.submit(), hook.result.current.submit()])))
+    expect(state.create).toHaveBeenCalledTimes(1)
+  })
+
+  it(`a file picked while the issue is being created stays in the draft`, async () => {
+    const hook = await open([pdf(`a.pdf`)])
+    let created: (value: unknown) => void = () => {}
+    state.create.mockImplementation(() => new Promise((resolve) => (created = resolve)))
+    let done: Promise<void>
+    await act(async () => void (done = hook.result.current.submit()))
+    await act(async () => void hook.result.current.launch.addFiles([pdf(`late.pdf`)], 0))
+    await act(async () => {
+      created({ issue: { id: `i9`, identifier: `WEB-9` }, txId: 1 })
+      await done
+    })
+    expect(hook.result.current.launch.images.map((image) => image.file.name)).toEqual([`late.pdf`])
+  })
+
+  it(`a reopened draft offline keeps its files and sends nothing without them`, async () => {
+    state.draft = {
+      text: `It broke`,
+      state: { tab: `issue`, teams: `all`, issue: { title: `Crash`, teamId: `t1`, boardId: `b1`, status: null, priority: 0, assigneeId: null, labelIds: [] }, picks: {}, attachmentIds: [`att-1`], expanded: false },
+    }
+    const fetcher = vi.fn(async (): Promise<Response> => Promise.reject(new TypeError(`Failed to fetch`)))
+    vi.stubGlobal(`fetch`, fetcher)
+    const hook = mount([])
+    await act(async () => {})
+    act(() => hook.result.current.issue.setTitle(`Crash again`))
+    expect(state.setState.mock.lastCall![0]).toMatchObject({ attachmentIds: [`att-1`] })
+    await submit(hook)
+    expect(state.create).not.toHaveBeenCalled()
+    expect(toasts().at(-1)![0]).toBe(`Couldn't load the file`)
+
+    fetcher.mockImplementation(async () => new Response(`x`, { headers: { "Content-Type": `application/pdf` } }))
+    await act(async () => void window.dispatchEvent(new Event(`online`)))
+    await act(async () => {})
+    expect(hook.result.current.launch.images.map((image) => image.uploadedId)).toEqual([`att-1`])
+    await submit(hook)
+    expect(state.create).toHaveBeenCalledTimes(1)
   })
 })
