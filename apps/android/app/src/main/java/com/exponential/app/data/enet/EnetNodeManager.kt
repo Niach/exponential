@@ -274,14 +274,24 @@ class EnetNodeManager @Inject constructor(
      * null = `no_key`.
      */
     suspend fun callTreeKey(accountId: String, rootId: String, epoch: Int): ByteArray? {
+        if (keyLocked(accountId, rootId, epoch)) return null
         holders[accountId]?.let { return it.callSecret(rootId, epoch) }
         val held = SealedKeys.of(rootId)[epoch]?.copyOf()
         return if (identities.vault.identity(accountId, create = false) == null) held else trust.callKey(accountId, rootId, epoch, held)
     }
 
+    /** Whether this key is locked ([com.exponential.app.data.sealed.TreeKeyVault.lock]): it opens old chats here at most. */
+    fun keyLocked(accountId: String, rootId: String, epoch: Int): Boolean = treeKeys.vault.isLocked(accountId, rootId, epoch)
+
+    /** Whether the chats kept on this device may be shown: not while it waits to be approved again. */
+    fun showsStoredChats(accountId: String): Boolean = !treeKeys.vault.waits(accountId)
+
+    /** Whether this device answers others from the chats it keeps: never again once its keys were locked. */
+    fun sharesStoredChats(accountId: String): Boolean = !treeKeys.vault.hasLock(accountId)
+
     /** #EXP-1950 R2 + R3: whether a send seals to [publicKey] at [epoch] of the existing root [rootId]. */
     fun sealAllowed(accountId: String, rootId: String, publicKey: String, epoch: Int, vouch: com.exponential.app.data.sealed.Vouch?): Boolean =
-        holders[accountId]?.sealAllowed(rootId, publicKey, epoch, vouch) ?: true
+        !keyLocked(accountId, rootId, epoch) && holders[accountId]?.sealAllowed(rootId, publicKey, epoch, vouch) ?: true
 
     /** #EXP-1950 R4 over a writer's readers: this install always, the others only where the rule wraps for them. */
     fun allowedTargets(accountId: String, targets: List<Pair<WrapTarget, String?>>): List<WrapTarget> =
@@ -293,6 +303,7 @@ class EnetNodeManager @Inject constructor(
      * counts as joined; a store not reconciled yet is reconciled first).
      */
     suspend fun makesKeys(accountId: String): Boolean {
+        if (treeKeys.vault.allLocked(accountId)) return false
         holders[accountId]?.let { return it.makesKeys() }
         val installId = installIds[accountId] ?: return false
         return trust.makesKeys(accountId, installId)
@@ -421,8 +432,18 @@ class EnetNodeManager @Inject constructor(
         )
     }
 
+    /** Every account on this phone, one whose sign-in ended too: its chat keys are its own. */
+    private fun knownAccounts(): Set<String> = auth.accounts.value.map { it.id }.toSet()
+
     private fun newNode(accountId: String, userId: String): InstallNode? {
-        val identity = identities.vault.identity(accountId) ?: return null
+        val identity = identities.vault.identity(accountId, create = false) ?: run {
+            // A new device key: chat keys kept under an earlier one are locked before it is made.
+            if (!RegisterRefusal.lockForNewDeviceKey(accountId, knownAccounts(), treeKeys.vault, replaces = identities.vault.keeps(accountId))) {
+                Log.w(TAG, "the chat keys could not be locked; no new device key yet")
+                return null
+            }
+            identities.vault.identity(accountId)
+        } ?: return null
         return InstallNode(
             userId = userId,
             identity = identity,
@@ -460,12 +481,14 @@ class EnetNodeManager @Inject constructor(
         try {
             node.start()
         } catch (err: TrpcException) {
-            // Revoked (FORBIDDEN) or claimed by another account (CONFLICT):
-            // this identity can never register again, so the install gets a
-            // fresh one on the next pass.
-            if (err.code == "FORBIDDEN" || err.code == "CONFLICT") {
+            // Only the server's own word ends this device key; the next pass
+            // makes a fresh one. Nothing hands out a key from here on, the
+            // chat keys are locked, then the device key goes.
+            if (RegisterRefusal.endsDeviceKey(err)) {
                 stopQuietly(accountId)
-                identities.vault.forget(accountId)
+                if (!RegisterRefusal.apply(accountId, knownAccounts(), treeKeys.vault, identities.vault::forget)) {
+                    Log.w(TAG, "the chat keys could not be locked; the device key stays")
+                }
             }
             throw err
         }
@@ -473,7 +496,7 @@ class EnetNodeManager @Inject constructor(
 
     private suspend fun stopQuietly(accountId: String) {
         _ready.value = _ready.value - accountId
-        holders.remove(accountId)
+        holders.remove(accountId)?.close()
         installIds.remove(accountId)
         registries.remove(accountId)
         val node = nodes.remove(accountId) ?: return
