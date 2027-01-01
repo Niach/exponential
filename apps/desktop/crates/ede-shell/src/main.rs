@@ -110,6 +110,7 @@
 
 mod accent;
 mod accounts;
+mod applets;
 mod captures;
 mod clipboard;
 mod nvml;
@@ -120,6 +121,7 @@ mod holder_feeds;
 mod assistant_chat;
 mod composer;
 mod link_router;
+mod look;
 mod pages;
 mod holder_docs;
 mod voice_tray;
@@ -738,6 +740,32 @@ fn settings_reread(shell: &SharedShell, refused: bool, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// #AOS-15: a switch of Applets, or an applet dragged to another place:
+/// kept, and the panel drawn with it.
+fn applets_set(shell: &SharedShell, args: &Value, cx: &mut App) {
+    let arg = |key: &str| args.get(key).and_then(Value::as_str);
+    let now = applets::now();
+    let next = match (arg("key"), args.get("value").and_then(Value::as_bool)) {
+        (Some("move"), _) => now.with_move(arg("id").unwrap_or_default(), arg("before"), arg("after")),
+        (Some(id), Some(on)) => now.with_shown(id, on),
+        _ => Err("an applet and whether it shows".into()),
+    };
+    let demo = shell.borrow().demo;
+    let kept = next.and_then(|next| if demo { Ok(next) } else { settings::try_persist_shell(next.saved()).map(|()| next) });
+    let refused = match kept {
+        Ok(next) => {
+            applets::set(next);
+            apply_change(shell, Change::Applied { name: applets::PANEL.into(), commit: None }, cx);
+            false
+        }
+        Err(e) => {
+            failed_action(shell, "save", "the setting", &e, cx);
+            true
+        }
+    };
+    settings_reread(shell, refused, cx);
+}
+
 /// #AOS-15: `/shortcuts` as the file and the page have it.
 fn shortcuts_feed(shell: &SharedShell) {
     let feed = shell.borrow().shortcuts.feed(&settings::read_table());
@@ -1030,7 +1058,8 @@ impl HostPlugin for Host {
         // #EDE-255: the taskbar List's `move` {id, before | after} is an
         // event: its payload reaches the context, the function takes it.
         // #AOS-15: a KeyRecorder sets its own `recording` only beside an event.
-        if event.name == "ede_taskbar_move" || event.name == "ede_shortcut" {
+        // The applets' List is one of the settings (`ede_settings`).
+        if ["ede_taskbar_move", "ede_shortcut", "ede_settings"].contains(&event.name.as_str()) {
             let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args: event.context.clone() };
             self.on_function_call(&call, cx);
             return;
@@ -1651,6 +1680,11 @@ impl Host {
                     });
                 }
             }
+            // #AOS-15: Applets: which icons the panel shows, and their order.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("applets") => {
+                let args = args.clone();
+                cx.defer(move |cx| applets_set(&shell, &args, cx));
+            }
             // #AOS-26: Desktop › Icons, kept in the shell's own file.
             "ede_settings" if args.get("page").and_then(Value::as_str) == Some("desktop") => {
                 if let (Some(key), Some(on)) = (args.get("key").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_bool)) {
@@ -1690,9 +1724,14 @@ impl Host {
             "ede_settings" => {
                 let before = settings::config_text();
                 let accent = args.get("page").and_then(Value::as_str) == Some("themes");
+                // #AOS-15: GTK and Qt apps follow (the theme bridge writes them).
+                let apps = args.get("page").and_then(Value::as_str) == Some("accessibility") && matches!(args.get("key").and_then(Value::as_str), Some("high_contrast" | "large_text"));
                 match settings_pages::handle(args) {
                 Ok(settings_pages::Handled::Applied { reload }) => {
                     let refused = if reload { config_written(&self.shell, before).err() } else { None };
+                    if apps && refused.is_none() {
+                        system::launch("arcos-theme sync");
+                    }
                     cx.defer(move |cx| {
                         if let Some(e) = &refused {
                             failed_action(&shell, "save", "the setting", e, cx);
@@ -3877,6 +3916,7 @@ fn layer_rank(doc: &Document) -> (u8, String) {
 fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
     let mut doc = doc.clone();
     drawn(&mut doc);
+    applets::now().arrange(&mut doc);
     if doc.name == assistant_chat::DOCUMENT {
         chat_patch(&COMPOSER_PROPS.with(|props| props.borrow().clone()), &mut doc);
     }
@@ -6863,11 +6903,17 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         refresh(shell, cx);
         return;
     }
-    // #AOS-32: the animations switch counts at once, on what is open too.
+    // #AOS-32, #AOS-15: animations, contrast and text size count at once.
     if kind == ede_protocol::events::CONFIG_RELOADED {
-        let still = !settings::animations();
-        if cx.reduce_motion() != still {
-            shell.borrow_mut().surfaces.set_reduced_motion(still, cx);
+        let look = settings::look();
+        if look::now(cx) != look {
+            look::set(look, cx);
+        }
+        return;
+    }
+    if kind == ede_protocol::events::INPUT_METHOD_STOPPED {
+        if let Ok(method) = serde_json::from_value::<ede_protocol::input_method::InputMethod>(data) {
+            failed_action(shell, "start", method.name(), "It did not keep running.", cx);
         }
         return;
     }
@@ -7287,7 +7333,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -7461,9 +7507,7 @@ fn main() {
         gpui_component::init(cx);
         // A golden never moves: a spinner or a shimmer caught at another
         // phase is another picture.
-        if demo || !settings::animations() {
-            cx.set_reduce_motion(true);
-        }
+        look::start(if demo { look::Look { still: true, ..Default::default() } } else { settings::look() }, cx);
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
         // solid after 10 s without an edit or a move. #EDE-302: each
         // phase [`CARET_BLINK_MS`]; every keystroke or caret move keeps it
@@ -7491,6 +7535,9 @@ fn main() {
         feed.set("/thumbnails", json!({}));
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
+        if !demo {
+            applets::set(applets::Applets::open(&settings::shell_json()));
+        }
         feed.set("/pages", settings_pages::pages_json());
         feed.set("/shortcuts", shortcuts_page::Page::default().feed(&settings::read_table()));
         feed.set("/extensions", if demo { extensions_page::demo_feed(&std::env::var("EDE_SHELL_EXTENSIONS").unwrap_or_default()) } else { extensions_page::Page::default().feed(&[]) });

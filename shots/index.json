@@ -2737,8 +2737,8 @@
         "file": "shots/ede-first-run-done/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18440,
-        "sha256": "a8b0f9874572c57bfa11b503bfe1f44f91a65b21b1e651a38ee02e4d0c8164e8"
+        "bytes": 18438,
+        "sha256": "35ae825d00d0ab0e9c4c77ac04da7e2f049366cef64beb9b542cfaa0305af41c"
       }
     },
     "ede-first-run-import": {
@@ -2746,8 +2746,8 @@
         "file": "shots/ede-first-run-import/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 23542,
-        "sha256": "6ceb8eeedc16e7adfd58529b677078faf04944862f5a63a297119e5761774da7"
+        "bytes": 23570,
+        "sha256": "c22a6421239df8ed09c732df78ad19cfaa6bd6e10f0068a232e7da916d1ad968"
       }
     },
     "ede-first-run-models": {
@@ -2854,8 +2854,17 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 900,
-        "bytes": 46748,
-        "sha256": "02f4b667717bd020991281bfd618396d37591089a59a8790ff8dc1beaf61ca12"
+        "bytes": 47170,
+        "sha256": "6293a569bc24ed98bf3ca2b42f97da5f8f8b63af8679807de1cb5194a9990a0c"
+      }
+    },
+    "ede-settings-accessibility": {
+      "ede": {
+        "file": "shots/ede-settings-accessibility/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 14880,
+        "sha256": "9b5d46fee9a818227c855c7f41bfa50dee5121b618ac637eb9103771d1051768"
       }
     },
     "ede-settings-account": {
@@ -2883,6 +2892,15 @@
         "height": 900,
         "bytes": 27962,
         "sha256": "7ec5f81fcea5aa84b401332d7d45827f1ec3a2ba0aa88cfc6a561cadac720b2c"
+      }
+    },
+    "ede-settings-applets": {
+      "ede": {
+        "file": "shots/ede-settings-applets/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 19208,
+        "sha256": "dd6e5e03fcb4be64d8f5f5d6d0f46958113a5b682feabfb652473efbb72d7cc3"
       }
     },
     "ede-settings-arc": {
@@ -2957,6 +2975,24 @@
         "sha256": "b177518a27004c100288e81efa438fb8c1af0d8c182aed7a6d82529013639e88"
       }
     },
+    "ede-settings-effects": {
+      "ede": {
+        "file": "shots/ede-settings-effects/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 8676,
+        "sha256": "fa480ace4cbf77b39ce8bb7564f84c0c9c0e81d06140e4fbeebf04ce454f5fa4"
+      }
+    },
+    "ede-settings-input-method": {
+      "ede": {
+        "file": "shots/ede-settings-input-method/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 9922,
+        "sha256": "cb50d90325d1814eb15c53329e6d96d250217b5fb46cf4a2050e3900f30de37a"
+      }
+    },
     "ede-settings-local-ai": {
       "ede": {
         "file": "shots/ede-settings-local-ai/ede.webp",
@@ -3016,8 +3052,8 @@
         "file": "shots/ede-settings-themes/ede.webp",
         "width": 1280,
         "height": 900,
-        "bytes": 21132,
-        "sha256": "27a515914b56ebc1f2ed4a1a29ad351d52c21de27839adc4e292c824bc03d69c"
+        "bytes": 21020,
+        "sha256": "bc84083df4fad44c4574ba84a67ecdb55cabd62cbdcd7cc8b7b1e4a1175a7afe"
       }
     },
     "ede-settings-this-device": {

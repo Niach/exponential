@@ -331,6 +331,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(hinted) = hinted.as_mut() {
             hinted(state);
         }
+        state.typing_aids_prompts();
         // #EDE-162: after the person's frames, the spaces' captures.
         state.spaces_after_frames();
         // #EDE-315: every desk's new selection, to the clipboard manager.

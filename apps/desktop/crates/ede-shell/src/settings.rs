@@ -56,6 +56,18 @@ pub fn animations() -> bool {
     !matches!(read_table().get("effects").and_then(|e| e.get("animations")), Some(toml::Value::Boolean(false)))
 }
 
+/// `[accessibility]` (#AOS-15): what of it is the shell's own look. Large
+/// text is a quarter larger, as Cinnamon's.
+pub fn look() -> crate::look::Look {
+    let on = |key: &str| matches!(read_table().get("accessibility").and_then(|a| a.get(key)), Some(toml::Value::Boolean(true)));
+    crate::look::Look { high_contrast: on("high_contrast"), font_scale: if on("large_text") { 1.25 } else { 1.0 }, still: !animations() }
+}
+
+/// `[input_method] use` (#AOS-15); `None` = none.
+pub fn input_method() -> Option<ede_protocol::input_method::InputMethod> {
+    read_table().get("input_method").and_then(|i| i.get("use")).and_then(|u| u.as_str()).and_then(ede_protocol::input_method::InputMethod::from_id)
+}
+
 /// The table a write starts from (#EDE-69): a file that does not read or
 /// parse is the person's to mend, so the write is refused and it stays as
 /// it is; no file = an empty table.
@@ -112,19 +124,20 @@ pub fn persist_edit<R>(edit: impl FnOnce(&toml::Table) -> Result<(Option<toml::T
     Ok(out)
 }
 
-/// #AOS-15: the accent the portal tells the apps (`portal.toml`); `None` =
-/// the desktop has none of its own.
-pub fn persist_portal_accent(tone: Option<&str>) -> Result<(), String> {
+/// #AOS-15: what the portal tells the apps about the desktop's look
+/// (`portal.toml` `[appearance]`: `accent`, `high_contrast`); `None` = the
+/// desktop has none of its own.
+pub fn persist_portal_appearance(key: &str, value: Option<toml::Value>) -> Result<(), String> {
     let path = config_path().with_file_name("portal.toml");
     let mut t = table_at(&path)?;
-    match tone {
-        Some(tone) => {
+    match value {
+        Some(value) => {
             let entry = t.entry("appearance").or_insert(toml::Value::Table(toml::Table::new()));
-            entry.as_table_mut().ok_or("[appearance] is not a table")?.insert("accent".into(), toml::Value::String(tone.into()));
+            entry.as_table_mut().ok_or("[appearance] is not a table")?.insert(key.into(), value);
         }
         None => {
             let Some(appearance) = t.get_mut("appearance").and_then(|a| a.as_table_mut()) else { return Ok(()) };
-            if appearance.remove("accent").is_none() {
+            if appearance.remove(key).is_none() {
                 return Ok(());
             }
         }
@@ -215,7 +228,7 @@ fn theme_json(theme: &toml::Table) -> Value {
     let bridge = theme.get("bridge").and_then(|v| v.as_bool()).unwrap_or(true);
     let (choice, installed) = if std::env::var_os("EDE_SHELL_DEMO").is_some() {
         (
-            ede_theme::Choice { gtk: "Adwaita-dark".into(), icons: "Papirus-Dark".into(), cursor: "Adwaita".into(), cursor_size: 24, font: "Inter".into(), monospace: "JetBrains Mono".into(), font_size: 10, qt_platform_theme: "qt6ct".into() },
+            ede_theme::Choice { gtk: "Adwaita-dark".into(), icons: "Papirus-Dark".into(), cursor: "Adwaita".into(), cursor_size: 24, font: "Inter".into(), monospace: "JetBrains Mono".into(), font_size: 10, qt_platform_theme: "qt6ct".into(), high_contrast: false, large_text: false },
             ede_theme::Installed {
                 gtk_themes: vec!["Adwaita".into(), "Adwaita-dark".into(), "Mint-Y-Dark-Orange".into()],
                 icon_themes: vec!["Adwaita".into(), "Mint-Y".into(), "Papirus-Dark".into()],
@@ -269,7 +282,7 @@ fn theme_summary() -> String {
 /// `ede_settings` (settings_pages) adds `windows`.
 pub fn persist_config(args: &Value) -> Result<(), String> {
     let mut t = table_to_edit()?;
-    for section in ["keyboard", "theme", "windows", "diagnostics", "display"] {
+    for section in ["keyboard", "theme", "windows", "effects", "accessibility", "zoom", "diagnostics", "display"] {
         let Some(changes) = args.get(section).and_then(Value::as_object) else { continue };
         let entry = t.entry(section).or_insert(toml::Value::Table(toml::Table::new()));
         let Some(table) = entry.as_table_mut() else { return Err(format!("[{section}] is not a table")) };

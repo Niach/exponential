@@ -110,6 +110,10 @@ impl Ede {
         if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
             return Err("scale must be between 0.5 and 4".into());
         }
+        let off = self.outputs_off.output(name).cloned();
+        if let (Some(output), Some(mode), Some(true)) = (&off, change.mode, change.enabled) {
+            Self::known_mode(output, mode)?;
+        }
         // #AOS-22: on first, then the rest applies to it. One that is off
         // takes nothing else.
         let place = change.enabled.filter(|on| *on).and_then(|_| self.place_when_on(name)).map(|r| (r.loc.x, r.loc.y));
@@ -119,7 +123,20 @@ impl Ede {
                 return Ok(());
             }
         }
-        let position = change.position.or(place);
+        let done = self.change_output(name, &OutputChange { position: change.position.or(place), ..change.clone() });
+        if done.is_err() && off.is_some() && change.enabled == Some(true) {
+            let _ = self.switch_output(name, false);
+        }
+        done
+    }
+
+    fn known_mode(output: &Output, wanted: (i32, i32, i32)) -> Result<Mode, String> {
+        Self::find_mode(output, wanted).ok_or_else(|| format!("{} has no mode {}x{}@{}", output.name(), wanted.0, wanted.1, wanted.2 as f64 / 1000.0))
+    }
+
+    /// The output is on.
+    fn change_output(&mut self, name: &str, change: &OutputChange) -> Result<(), String> {
+        let position = change.position;
         let output = self.output_named(name).ok_or_else(|| format!("no output {name}"))?;
         // The winit window's output says it is upright: upright is no
         // change, any rotation is refused.
@@ -131,7 +148,7 @@ impl Ede {
         let sealed = self.sealed_places();
         let before = self.laid_out();
         if let Some(wanted) = change.mode {
-            let mode = Self::find_mode(&output, wanted).ok_or_else(|| format!("{name} has no mode {}x{}@{}", wanted.0, wanted.1, wanted.2 as f64 / 1000.0))?;
+            let mode = Self::known_mode(&output, wanted)?;
             if output.current_mode() != Some(mode) {
                 match self.set_mode.as_mut() {
                     Some(set) => set(&output, mode)?,

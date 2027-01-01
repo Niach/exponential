@@ -54,6 +54,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 #[cfg(target_os = "linux")]
 pub mod intake;
+pub mod input_method;
 pub mod keymap;
 pub mod process;
 pub mod prompt;
@@ -119,6 +120,9 @@ pub mod events {
     /// ([`super::Request::RecordShortcut`]): [`super::ShortcutRecording`].
     /// To the shell the compositor started alone.
     pub const SHORTCUT_RECORDING: &str = "shortcut.recording";
+    /// #AOS-15: the person's input method ended right after its start and
+    /// stays off (data: [`super::input_method::InputMethod`]).
+    pub const INPUT_METHOD_STOPPED: &str = "input_method.stopped";
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.

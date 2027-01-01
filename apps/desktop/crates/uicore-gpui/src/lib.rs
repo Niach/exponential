@@ -729,20 +729,6 @@ impl Surfaces {
     /// #EDE-235: the theme every surface paints in from now on: the open
     /// ones redraw in it (their hosted popups share their view), the next
     /// ones open in it.
-    /// Colours and overlays change at once (`on`) or softly, on what is open
-    /// and what opens later.
-    pub fn set_reduced_motion(&mut self, on: bool, cx: &mut App) {
-        cx.set_reduce_motion(on);
-        for region in self.open.values() {
-            let _ = region.handle.update(cx, |_, window, cx| {
-                region.view.update(cx, |v, cx| {
-                    let settings = SurfaceSettings { reduced_motion: on, ..v.surface().settings().clone() };
-                    v.set_settings(settings, window, cx);
-                })
-            });
-        }
-    }
-
     pub fn set_theme(&mut self, theme: std::sync::Arc<ResolvedTheme>, cx: &mut App) {
         self.theme = theme.clone();
         for region in self.open.values() {

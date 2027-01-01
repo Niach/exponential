@@ -71,16 +71,23 @@ impl Ede {
     /// binding or hotkey runs, an open switcher is cancelled; only a global
     /// shortcut they hold is told its key went up.
     fn release_person_input(&mut self) {
+        self.typing_aids_held();
+        let keys = self.desk.seat.get_keyboard().unwrap().pressed_keys().into_iter().filter(|k| !self.desk.driven.has_key(*k)).collect();
+        self.let_go_of(keys);
+        self.hotkeys_let_go();
         let time = crate::ipc::now_ms() as u32;
-        let mut keys: Vec<Keycode> = self.desk.seat.get_keyboard().unwrap().pressed_keys().into_iter().filter(|k| !self.desk.driven.has_key(*k)).collect();
+        for button in std::mem::take(&mut self.desk.hold.buttons) {
+            self.pointer_button(button, ButtonState::Released, time);
+        }
+    }
+
+    /// Releases `keys` of the person's, which is not their act.
+    pub(crate) fn let_go_of(&mut self, mut keys: Vec<Keycode>) {
+        let time = crate::ipc::now_ms() as u32;
         keys.sort_by_key(|k| k.raw());
         for key in keys {
             let shortcut = self.ipc.shortcuts.active.iter().any(|(k, ..)| *k == key.raw());
             self.key(key, KeyState::Released, time, shortcut);
-        }
-        self.hotkeys_let_go();
-        for button in std::mem::take(&mut self.desk.hold.buttons) {
-            self.pointer_button(button, ButtonState::Released, time);
         }
     }
 
@@ -163,6 +170,9 @@ impl Ede {
             return;
         }
         self.pointer_button(button, state, time);
+        if state == ButtonState::Released {
+            self.typing_aids_clicked();
+        }
     }
 
     /// The person's pointer moved to `pos`; `false` = held, nothing moved.

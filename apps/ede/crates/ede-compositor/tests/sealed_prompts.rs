@@ -734,6 +734,31 @@ fn no_binding_runs_over_a_sealed_prompt_and_the_lock_closes_it_declined() {
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
 }
 
+/// #AOS-15, slow keys: an Enter pressed before the prompt is not its answer,
+/// one pressed after it is.
+#[test]
+fn a_slow_key_from_before_a_press_prompt_never_reaches_it() {
+    let accessibility = ede_compositor::config::Accessibility { slow_keys: true, slow_delay: 1500, ..Default::default() };
+    let h = Harness::start(Config { accessibility, ..Config::default() }, &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold+keyboard", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let down = || h.with(|ede| ede.desk.seat.get_keyboard().unwrap().pressed_keys().iter().any(|k| k.raw() == KEY_ENTER + 8));
+    let mut root = h.ipc();
+    h.with(|ede| ede.keyboard_key((KEY_ENTER + 8).into(), KeyState::Pressed, 0));
+    let asker = raise(&h, &mut root, &out);
+    std::thread::sleep(Duration::from_millis(1700));
+    assert!(!down(), "the Enter from before the prompt arrived");
+    h.with(|ede| ede.keyboard_key((KEY_ENTER + 8).into(), KeyState::Released, 0));
+    h.with(|ede| ede.keyboard_key((KEY_ENTER + 8).into(), KeyState::Pressed, 0));
+    wait("an Enter held at the prompt never arrived", down);
+    h.with(|ede| ede.keyboard_key((KEY_ENTER + 8).into(), KeyState::Released, 0));
+    assert!(!down());
+    drop(asker);
+    ended(&h);
+}
+
 /// Review K3: `helper_hello` answers no connection but a helper's own
 /// channel (or the lock client's): not root, not a channel of a grant root
 /// minted, not a lock's grant from another process.

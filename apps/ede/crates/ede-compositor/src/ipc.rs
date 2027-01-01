@@ -2084,6 +2084,9 @@ impl Ede {
         // #EDE-316: whether the secrets helper runs is decided at the start.
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
+        if config.accessibility != self.config.accessibility {
+            self.typing_aids_changed();
+        }
         let zoom = self.config.zoom.clone();
         self.config = config;
         self.zoom_configured(&zoom);
@@ -2102,6 +2105,7 @@ impl Ede {
         }
         self.apply_output_settings();
         self.update_x11_scale();
+        self.settle_input_method();
         let pointers = self.pointer_devices.configure(&self.config.mouse, &self.config.touchpad);
         self.emit(events::CONFIG_RELOADED, serde_json::Value::Null);
         // Last: a device's refusal keeps nothing else back.

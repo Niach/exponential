@@ -2150,6 +2150,21 @@ hours = 24            # or 12: the panel and the lock
 animations = true
 window_shadows = true
 
+[input_method]
+use = "fcitx5"        # or "ibus"; unset = none. Started with the desktop, and told to every app it starts
+
+[accessibility]       # (#AOS-15) all off unless set
+high_contrast = true  # the shell, GTK and Qt
+large_text = true     # a quarter larger, in all three
+sticky_keys = true    # Shift, Ctrl, Alt and Super wait for the next key
+slow_keys = true      # a key counts once it was held for slow_delay
+slow_delay = 300      # ms
+bounce_keys = true    # the same key again within bounce_delay is dropped
+bounce_delay = 300    # ms
+mouse_keys = true     # the number pad moves the pointer, 5 clicks
+                      # a password or consent prompt, the lock and an agent's hold start all of these
+                      # afresh; the number pad types while a prompt or the lock is up
+
 [shortcuts]           # a command's keys instead of its own (ids: ede_protocol::keymap); [] = none
 "window.close" = ["LOGO+q"]
 

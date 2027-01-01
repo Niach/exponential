@@ -132,7 +132,7 @@ impl Kind {
             }
             Kind::Clock => ("Clock".into(), "calendar".into()),
             Kind::Accent => ("Accent colour".into(), "palette".into()),
-            Kind::Shortcuts => ("Shortcuts".into(), "a-large-small".into()),
+            Kind::Shortcuts => ("Shortcuts".into(), "zap".into()),
             Kind::Keyboard | Kind::Pointer | Kind::Display => uicore_model::settings::settings_modules().iter().find(|m| m.id == self.id()).map(|m| (m.name.clone(), m.icon.clone())).unwrap_or_default(),
         }
     }
