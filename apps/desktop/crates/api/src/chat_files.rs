@@ -242,6 +242,8 @@ fn open_folder(root: &Path) -> io::Result<Option<File>> {
             Ok(()) => Take::Try,
             // Nothing new is opened in a closed folder: that wait ends.
             Err(err) if err.kind() == ErrorKind::NotFound => Take::Alone,
+            // It was there and went while it was made.
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
             Err(err) => return Err(err),
         };
         let (mut file, held) = match lock_file(root, &take).and_then(|file| hold(root, file, &take)) {
