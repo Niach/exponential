@@ -120,6 +120,9 @@ pub struct Desk {
     pub workspaces: crate::workspaces::Workspaces,
     /// The last press on a title bar, for the double-click.
     pub title_click: Option<(Window, Instant)>,
+    /// The frame button the left button went down on: it acts when the
+    /// button comes up on it, and not when the pointer has left it.
+    pub frame_press: Option<(Window, crate::frames::Hit)>,
     /// #EDE-253: a button the compositor took (Alt+middle-click's window
     /// menu): its release never reaches the window either.
     pub swallowed_button: Option<u32>,

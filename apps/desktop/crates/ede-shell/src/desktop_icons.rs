@@ -246,18 +246,28 @@ pub fn stem_len(name: &str, folder: bool) -> usize {
     }
 }
 
-/// Renames `from` to `name` in its folder; never over a file that is there.
-pub fn rename(from: &Path, name: &str) -> Result<PathBuf, String> {
+/// Where `from` stands once it is called `name`, or what is wrong with that
+/// name: none at all, no file's, or one that is there already.
+fn renamed(from: &Path, name: &str) -> Result<PathBuf, String> {
     let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
+    if name.is_empty() {
+        return Err("Type a name.".into());
+    }
+    if name == "." || name == ".." || name.contains(['/', '\0']) {
         return Err(format!("“{name}” can't be a name."));
     }
     let to = from.with_file_name(name);
+    if to != from && std::fs::symlink_metadata(&to).is_ok() {
+        return Err(format!("“{name}” is already there."));
+    }
+    Ok(to)
+}
+
+/// Renames `from` to `name` in its folder; never over a file that is there.
+pub fn rename(from: &Path, name: &str) -> Result<PathBuf, String> {
+    let to = renamed(from, name)?;
     if to == from {
         return Ok(to);
-    }
-    if std::fs::symlink_metadata(&to).is_ok() {
-        return Err(format!("“{name}” is already there."));
     }
     std::fs::rename(from, &to).map_err(|e| e.to_string())?;
     Ok(to)
@@ -428,6 +438,8 @@ impl Colours {
 struct Renaming {
     key: String,
     input: Entity<InputState>,
+    /// Why Enter did not take the name typed; gone with the next key.
+    wrong: Option<String>,
     _events: Subscription,
 }
 
@@ -751,14 +763,31 @@ impl View {
         });
         let events = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => {
+                if this.rename_refused(cx) {
+                    return;
+                }
                 this.rename_done(true, window, cx);
                 window.focus(&this.focus, cx);
             }
             InputEvent::Blur => this.rename_done(true, window, cx),
+            InputEvent::Change => {
+                if this.renaming.as_mut().is_some_and(|r| r.wrong.take().is_some()) {
+                    cx.notify();
+                }
+            }
             _ => {}
         });
-        self.renaming = Some(Renaming { key: e.key, input, _events: events });
+        self.renaming = Some(Renaming { key: e.key, input, wrong: None, _events: events });
         cx.notify();
+    }
+
+    /// Enter on a name that cannot be: it stays open and says why.
+    fn rename_refused(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(r) = self.renaming.as_mut() else { return false };
+        let Some(e) = self.entries.iter().find(|e| e.key == r.key) else { return false };
+        r.wrong = renamed(&e.path, &r.input.read(cx).value()).err();
+        cx.notify();
+        r.wrong.is_some()
     }
 
     fn rename_done(&mut self, keep: bool, _: &mut Window, cx: &mut Context<Self>) {
@@ -853,14 +882,14 @@ impl Render for View {
         let icons = self.entries.iter().zip(&self.cells).enumerate().filter_map(|(i, (e, cell))| {
             let at = tile((*cell)?);
             let selected = self.selected.contains(&e.key);
-            let input = self.renaming.as_ref().filter(|r| r.key == e.key).map(|r| r.input.clone());
+            let input = self.renaming.as_ref().filter(|r| r.key == e.key).map(|r| (r.input.clone(), r.wrong.clone()));
             let view = cx.entity().downgrade();
             let renaming = input.is_some();
             let mut icon = placed(at).id(("desktop-icon", i)).flex().flex_col().items_center().gap(px(6.0)).pt(px(8.0)).rounded(px(10.0)).border_1();
             icon = if selected && !renaming { icon.bg(fill.opacity(0.14)).border_color(line) } else { icon.border_color(gpui::transparent_black()) };
             icon = icon.child(picture(e.icon.as_deref(), e.glyph(), ink));
             icon = match input {
-                Some(input) => {
+                Some((input, wrong)) => {
                     // As wide as a long name needs, and never past the display's edges.
                     let middle = at.0 + at.2 / 2.0;
                     let left = (middle - FIELD / 2.0).min(self.area.0 - FIELD - 4.0).max(4.0);
@@ -868,7 +897,10 @@ impl Render for View {
                         div().relative().w_full().h(px(32.0)).child(
                             div().absolute().top_0().left(px(left - at.0 - 1.0)).w(px(FIELD)).h(px(32.0)).rounded(px(10.0)).border_2().border_color(line).bg(field).flex().items_center()
                                 .child(Input::new(&input).appearance(false).text_size(px(NAME)).text_color(ink).caret_color(ink)),
-                        ),
+                        )
+                        .children(wrong.map(|why| {
+                            div().absolute().top(px(36.0)).left(px(left - at.0 - 1.0)).w(px(FIELD)).px(px(10.0)).py(px(6.0)).rounded(px(10.0)).border_1().border_color(line).bg(field).text_size(px(NAME)).line_height(px(18.0)).text_color(ink).child(why)
+                        })),
                     )
                 }
                 None => icon.child(div().flex().flex_col().items_center().whitespace_nowrap().text_size(px(NAME)).line_height(px(18.0)).text_color(ink).children(self.labels[&e.name].iter().map(|l| div().child(l.clone())))),
@@ -1254,6 +1286,8 @@ mod tests {
         std::fs::write(&b, "b").unwrap();
         assert!(rename(&a, "b.txt").unwrap_err().contains("already there"));
         assert!(rename(&a, "x/y").is_err() && rename(&a, " ").is_err() && rename(&a, "..").is_err());
+        assert_eq!(renamed(&a, " ").unwrap_err(), "Type a name.");
+        assert_eq!(renamed(&a, "a.txt").unwrap(), a, "its own name is no other file's");
         assert_eq!(rename(&a, " c.txt ").unwrap(), t.path().join("c.txt"));
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "b");
     }

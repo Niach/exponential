@@ -70,6 +70,8 @@ pub struct Ede {
 
     /// Set by a backend that owns a seat session: switch to VT n.
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
+    /// What is on its way in or out on the monitors (#AOS-32).
+    pub motion: crate::motion::Motion,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -147,6 +149,9 @@ pub struct Ede {
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
     /// #EDE-297: the frame buttons' tooltip.
+    /// The shell's layer surfaces while there is no output
+    /// ([`Ede::layers_off`]).
+    pub(crate) homeless_layers: Vec<smithay::desktop::LayerSurface>,
     pub frame_tip: crate::frames::FrameTip<(Window, crate::frames::Hit)>,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
     /// the run ends with this error.
@@ -350,11 +355,13 @@ impl Ede {
                 minimized: Vec::new(),
                 workspaces: crate::workspaces::Workspaces::default(),
                 title_click: None,
+                frame_press: None,
                 swallowed_button: None,
                 tile_preview: Default::default(),
             },
             spaces: Default::default(),
             vt_switch: None,
+            motion: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
@@ -393,6 +400,7 @@ impl Ede {
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
+            homeless_layers: Vec::new(),
             frame_tip: Default::default(),
             fatal: None,
             debug_captures: false,
@@ -483,24 +491,49 @@ impl Ede {
     /// Starts `argv` as our client: our Wayland socket, our Xwayland (never
     /// the parent session's displays).
     pub fn spawn(&self, argv: &[String]) {
-        if let Some(child) = self.spawn_with_env(argv, &[]) {
-            // Reaped by the kernel's init when it ends; nothing waits on it.
-            drop(child);
-        }
+        self.spawn_with_env(argv, &[]);
     }
 
-    /// [`Self::spawn`] with extra environment, keeping the child.
-    pub fn spawn_with_env(&self, argv: &[String], env: &[(&str, &str)]) -> Option<std::process::Child> {
-        let mut cmd = self.client_command(argv)?;
+    /// [`Self::spawn`] with extra environment.
+    pub fn spawn_with_env(&self, argv: &[String], env: &[(&str, &str)]) {
+        let Some(mut cmd) = self.client_command(argv) else { return };
         for (k, v) in env {
             cmd.env(k, v);
         }
-        match cmd.spawn() {
-            Ok(child) => Some(child),
-            Err(e) => {
-                tracing::warn!("{}: {e}", argv[0]);
-                None
+        let program = argv[0].clone();
+        // Starting a program waits until its file is read, on a busy disk
+        // for a while: never on the main loop. The thread then waits for
+        // its end, so none is left behind as a zombie.
+        let started = std::thread::Builder::new().name("spawn".into()).stack_size(128 * 1024).spawn(move || match cmd.spawn() {
+            Ok(mut child) => {
+                let _ = child.wait();
             }
+            Err(e) => tracing::warn!("{program}: {e}"),
+        });
+        if let Err(e) = started {
+            tracing::warn!("{}: no thread to start it: {e}", argv[0]);
+        }
+    }
+
+    /// Collects `child` once it ends (nothing else waits for it): without
+    /// this it stays a zombie for as long as the session runs. `ended` runs
+    /// before its process number is free for another program.
+    pub(crate) fn reap_later(&self, mut child: std::process::Child, ended: impl Fn() + 'static) {
+        use smithay::reexports::{
+            calloop::{generic::Generic, Interest, Mode, PostAction},
+            rustix,
+        };
+        let pidfd = rustix::process::Pid::from_raw(child.id() as i32).and_then(|pid| rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok());
+        let Some(pidfd) = pidfd else { return tracing::warn!("process {}: no pidfd, not reaped", child.id()) };
+        let inserted = self.loop_handle.insert_source(Generic::new(pidfd, Interest::READ, Mode::Level), move |_, _, _| {
+            ended();
+            match child.try_wait() {
+                Ok(None) => Ok(PostAction::Continue),
+                _ => Ok(PostAction::Remove),
+            }
+        });
+        if let Err(e) = inserted {
+            tracing::warn!("a started program is not reaped: {e}");
         }
     }
 
@@ -561,8 +594,12 @@ impl Ede {
             Some([x, y]) => (x, y),
             None => (self.desk.space.outputs().filter_map(|o| self.desk.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0), 0),
         };
+        let first = self.desk.space.outputs().next().is_none();
         self.place_output(output, at.into());
         layer_map_for_output(output).arrange();
+        if first {
+            self.first_output_back(output);
+        }
         // #EDE-318: the configured primary takes the taskbar as it comes.
         if settings.as_ref().is_some_and(|s| s.primary) {
             self.set_primary(output, true);
@@ -583,9 +620,12 @@ impl Ede {
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
         self.sealed_prompts_off(output);
+        self.layers_off(output);
         self.relayout(&before);
+        self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();
+        self.output_changed(output.name());
     }
 
     /// Windows in `also`, and any whose centre is on no output, reopen on
@@ -613,7 +653,8 @@ impl Ede {
     pub fn rehome(&mut self, window: &Window, output: &Output) {
         let st = window_state(window);
         let size = st.restore.or(st.fullscreen).map_or(window.geometry().size, |r| r.size);
-        let Some(loc) = self.free_spot(window, size, output) else { return };
+        let at = self.reopened(window, Rectangle::from_size(size), output);
+        let (loc, asked, size) = (at.loc, size, at.size);
         if st.fullscreen.is_some() {
             set_window_state(window, WindowState { fullscreen: Some(Rectangle::new(loc, size)), tile: None, restore: None, ..st });
             self.fit_fullscreen(window, output);
@@ -621,6 +662,9 @@ impl Ede {
         }
         self.untile(window, None);
         self.relocate_window(window, loc);
+        if asked != size {
+            self.resize_floating(window, at);
+        }
     }
 
     /// Where a `size` window (its title bar not counted) opens in
@@ -635,16 +679,41 @@ impl Ede {
     }
 
     /// `r` moved by `delta` along with `output`; one `output` no longer
-    /// holds (it shrank) gets a free spot on it instead.
-    pub(crate) fn moved_along(&self, window: &Window, r: Rect, delta: Point<i32, Logical>, output: &Output) -> Rect {
+    /// holds (it shrank) gets a free spot on it instead. A size its work
+    /// area has no room for is cut to it.
+    ///
+    /// #AOS-28: on an output `was` another size (its mode or scale changed)
+    /// it keeps its share of the way across the work area, so one in the
+    /// middle stays in the middle.
+    pub(crate) fn moved_along(&self, window: &Window, r: Rect, was: Option<Rect>, output: &Output) -> Rect {
+        let now = self.desk.space.output_geometry(output);
+        let delta = was.zip(now).map_or_else(Point::default, |(was, now)| now.loc - was.loc);
+        if let (Some(was), Some(now), Some(area)) = (was, now, self.work_area(output)) {
+            if was.size != now.size {
+                // What the panel and the margins take is the same as before.
+                let before = Rectangle::new(was.loc + (area.loc - now.loc), was.size - (now.size - area.size));
+                let (before, area) = (self.without_frame(window, before), self.without_frame(window, area));
+                let size = self.fitted(window, r.size, self.work_area(output).unwrap_or(area));
+                return Rectangle::new(layout::same_share(r, before, size, area), size);
+            }
+        }
         let r = Rectangle::new(r.loc + delta, r.size);
         let center = r.loc.to_f64() + r.size.to_f64().to_point().downscale(2.0);
         if self.desk.space.output_geometry(output).is_some_and(|g| g.to_f64().contains(center)) {
             // #EDE-317: an output that got narrower (a rotation, a smaller
             // mode) slides the window back into its work area.
-            return self.work_area(output).map_or(r, |area| Rectangle::new(slid_into(r, area), r.size));
+            return self.work_area(output).map_or(r, |area| {
+                let r = Rectangle::new(r.loc, self.fitted(window, r.size, area));
+                Rectangle::new(slid_into(r, self.without_frame(window, area)), r.size)
+            });
         }
-        self.free_spot(window, r.size, output).map_or(r, |loc| Rectangle::new(loc, r.size))
+        self.reopened(window, r, output)
+    }
+
+    /// `r` at a free spot on `output`, cut to its work area.
+    pub(crate) fn reopened(&self, window: &Window, r: Rect, output: &Output) -> Rect {
+        let size = self.work_area(output).map_or(r.size, |area| self.fitted(window, r.size, area));
+        self.free_spot(window, size, output).map_or(r, |loc| Rectangle::new(loc, size))
     }
 
     /// The output's area minus exclusive layer-shell zones (a panel), inset
@@ -830,18 +899,46 @@ impl Ede {
         }
     }
 
+    /// `size` cut to what `area` holds beside `window`'s title bar, never
+    /// below its own minimum.
+    pub(crate) fn fitted(&self, window: &Window, size: Size<i32, Logical>, area: Rect) -> Size<i32, Logical> {
+        let room = self.without_frame(window, area).size;
+        let (min, _) = size_limits(window);
+        (size.w.min(room.w.max(min.w)), size.h.min(room.h.max(min.h))).into()
+    }
+
+    /// Asks a floating `window` to take `rect`.
+    pub(crate) fn resize_floating(&self, window: &Window, rect: Rect) {
+        self.configure_window(window, Some(rect), None, false);
+    }
+
     /// First buffer arrived: pick a spot on the pointer's output and map.
-    pub fn place_new_window(&mut self, desk: DeskId, window: Window) {
+    /// #AOS-18: `floats` = it opens neither maximized nor fullscreen, so
+    /// one bigger than the work area is asked to shrink into it (Muffin's
+    /// rule), down to its own minimum size.
+    pub fn place_new_window(&mut self, desk: DeskId, window: Window, floats: bool) {
         self.desk_mut(desk).unmapped.retain(|w| w != &window);
         let pointer = self.desk(desk).seat.get_pointer().unwrap().current_location();
         let mut st = window_state(&window);
         st.workspace = self.desk(desk).workspaces.active;
         set_window_state(&window, st);
         let fh = self.frame_height(&window);
-        let loc = match self.output_at(pointer).and_then(|o| self.work_area(&o)) {
+        let mut shrink = None;
+        let output = self.output_at(pointer);
+        let loc = match output.as_ref().and_then(|o| self.work_area(o)) {
             Some(area) => {
                 let taken: Vec<_> = self.desk(desk).space.elements().filter_map(|w| self.desk(desk).space.element_location(w)).collect();
                 let mut size = window.geometry().size;
+                // A frameless window of exactly the screen's size (a
+                // borderless game) means to cover it.
+                let covers = fh == 0 && output.as_ref().and_then(|o| self.desk.space.output_geometry(o)).is_some_and(|g| g.size == size);
+                if floats && !covers {
+                    let fitted = self.fitted(&window, size, area);
+                    if fitted != size {
+                        shrink = Some(fitted);
+                        size = fitted;
+                    }
+                }
                 size.h += fh;
                 let mut at = layout::place_new(size, area, &taken, 32);
                 at.y += fh;
@@ -856,6 +953,9 @@ impl Ede {
         let person = self.person_started(&window) || self.is_portal_dialog(&window);
         let takes = self.takes_keyboard(&window) || (person && self.exclusive_prompt().is_none());
         self.move_window(&window, loc, takes);
+        if let Some(size) = shrink {
+            self.resize_floating(&window, Rectangle::new(loc, size));
+        }
         self.send_preferred_scale(&window);
         self.window_event(ede_protocol::events::WINDOW_OPENED, &window);
         if takes {
@@ -1011,8 +1111,18 @@ impl Ede {
     /// Fullscreen covers the whole output, panel included, and the output
     /// then draws only that window (games, video).
     pub fn set_fullscreen(&mut self, window: &Window, on: bool) {
+        self.set_fullscreen_on(window, on, None);
+    }
+
+    /// [`Self::set_fullscreen`] on `wanted`, the output the app named; one
+    /// fullscreen elsewhere moves there. None = the one it is on.
+    pub fn set_fullscreen_on(&mut self, window: &Window, on: bool, wanted: Option<&Output>) {
         let mut st = window_state(window);
+        let wanted = wanted.filter(|w| self.desk.space.outputs().any(|o| o == *w));
         if on == st.fullscreen.is_some() {
+            if let (true, Some(output)) = (on, wanted) {
+                self.fit_fullscreen(window, output);
+            }
             return;
         }
         if on {
@@ -1023,7 +1133,7 @@ impl Ede {
                 return;
             };
             let center = geo.loc.to_f64() + geo.size.to_f64().to_point().downscale(2.0);
-            let Some(out) = self.output_at(center).and_then(|o| self.desk.space.output_geometry(&o)) else { return };
+            let Some(out) = wanted.cloned().or_else(|| self.output_at(center)).and_then(|o| self.desk.space.output_geometry(&o)) else { return };
             st.fullscreen = Some(geo);
             set_window_state(window, st);
             self.configure_window(window, Some(out), None, true);

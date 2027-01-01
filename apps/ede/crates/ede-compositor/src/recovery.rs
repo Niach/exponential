@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::renderer::{element::texture::TextureRenderElement, ImportMem, Renderer},
+    backend::renderer::{ImportMem, Renderer},
     output::Output,
     utils::{Logical, Point},
 };
@@ -73,7 +73,7 @@ impl Ede {
     }
 
     /// The message centred on `output`, when it shows.
-    pub fn recovery_elements<R>(&mut self, renderer: &mut R, output: &Output) -> Vec<TextureRenderElement<R::TextureId>>
+    pub fn recovery_elements<R>(&mut self, renderer: &mut R, output: &Output) -> Vec<crate::motion::Piece<R::TextureId>>
     where
         R: Renderer + ImportMem,
         R::TextureId: Clone + 'static,
@@ -87,7 +87,7 @@ impl Ede {
         let Some(geo) = self.desk.space.output_geometry(output) else { return vec![] };
         let scale = output.current_scale().fractional_scale();
         let at: Point<i32, Logical> = ((geo.size.w - WIDTH) / 2, (geo.size.h - HEIGHT) / 2).into();
-        let element = self.recovery.cache.element(renderer, text::key_of(&scale.to_bits()), (WIDTH, HEIGHT).into(), at.to_f64().to_physical(scale), || draw(scale));
+        let element = self.recovery.cache.element(renderer, text::key_of(&scale.to_bits()), (WIDTH, HEIGHT).into(), at.to_f64().to_physical(scale), scale, || draw(scale));
         element.into_iter().collect()
     }
 }

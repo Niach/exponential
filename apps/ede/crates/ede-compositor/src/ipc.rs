@@ -1034,7 +1034,7 @@ impl Ede {
                     let info = CaptureInfo { width: 0, height: 0, stride: 0, format: "argb8888".into(), serial: self.frame_serial, unchanged: true, notice: None };
                     return Ok(Some((serde_json::to_value(info).unwrap(), None)));
                 }
-                use crate::backend::readback::{Key, Later};
+                use crate::backend::readback::{Key, Later, Waiter};
                 let key = match target {
                     CaptureTarget::Output { name } => {
                         if !self.desk.space.outputs().any(|o| o.name() == name) {
@@ -1061,7 +1061,8 @@ impl Ede {
                 // #PERF-24: on the backend's GLES renderer the loop never
                 // waits for the GPU: answered when the readback is done.
                 if self.capture_gles.is_some() {
-                    if let Later::Waiting = self.capture_later(key.clone(), crate::spaces::scope::Caller { conn: id, call: call_id })? {
+                    let mut waiters = vec![Waiter::Call(crate::spaces::scope::Caller { conn: id, call: call_id })];
+                    if let Later::Waiting = self.capture_later(key.clone(), &mut waiters)? {
                         return Ok(None);
                     }
                 }
@@ -1424,8 +1425,12 @@ impl Ede {
             // #EXP-2898: the computer-use tray's rows and their Stop, and
             // Settings' screen permission: the shell the compositor started,
             // by connection.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
-                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one or switches the screen permission"))
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
+                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one, switches the screen permission or places the window buttons"))
+            }
+            Request::SetWindowButtons { buttons } => {
+                self.motion.buttons = buttons.into_iter().map(|b| (b.window, smithay::utils::Rectangle::new((b.x, b.y).into(), (b.width.max(1), b.height.max(1)).into()))).collect();
+                json(serde_json::Value::Null)
             }
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_runs()).unwrap()),
             Request::TakeBackScreen { session } => {
@@ -1569,7 +1574,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-340: the shell's tray and Settings alone.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };

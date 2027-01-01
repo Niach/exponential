@@ -61,9 +61,7 @@ impl Ede {
     /// [`Self::spawn`] for a launch the person made here (a hotkey).
     pub fn spawn_for_person(&mut self, argv: &[String]) {
         let token = self.mint_launch_token();
-        if let Some(child) = self.spawn_with_env(argv, &[("XDG_ACTIVATION_TOKEN", &token), ("DESKTOP_STARTUP_ID", &token)]) {
-            drop(child);
-        }
+        self.spawn_with_env(argv, &[("XDG_ACTIVATION_TOKEN", &token), ("DESKTOP_STARTUP_ID", &token)]);
     }
 }
 
@@ -391,7 +389,13 @@ impl Ede {
                 if let Some(state) = client.get_data::<crate::state::ClientState>() {
                     state.helper_pid.store(pid, std::sync::atomic::Ordering::Relaxed);
                 }
-                drop(child);
+                // What it left behind may still hold its connection: that
+                // is no longer the process of this number.
+                self.reap_later(child, move || {
+                    if let Some(state) = client.get_data::<crate::state::ClientState>() {
+                        state.helper_pid.store(0, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
                 Ok(pid)
             }
             Err(e) => {

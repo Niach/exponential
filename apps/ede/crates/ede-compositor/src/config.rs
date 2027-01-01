@@ -43,6 +43,8 @@ pub struct Config {
     pub display: Display,
     /// `[hot_corners]` (#EDE-246): Cinnamon's, all off by default.
     pub hot_corners: HotCorners,
+    /// `[effects]` (#AOS-32): motion and window shadows, both on by default.
+    pub effects: Effects,
     /// `[secrets]` (#EDE-316): the secret manager, off by default.
     pub secrets: Secrets,
 }
@@ -105,6 +107,22 @@ impl HotCorners {
     /// Cinnamon refuses it.
     pub fn corner(&self, i: usize) -> Option<crate::hot_corners::Corner> {
         (self.layout.len() == 4).then(|| self.layout.get(i).and_then(|c| crate::hot_corners::Corner::parse(c))).flatten()
+    }
+}
+
+/// `[effects]` (#AOS-32), applied on a config reload.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Effects {
+    /// Windows, menus and workspaces fade, zoom and slide.
+    pub animations: bool,
+    /// The active floating window casts a shadow.
+    pub window_shadows: bool,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self { animations: true, window_shadows: true }
     }
 }
 
@@ -380,6 +398,7 @@ impl Default for Config {
             control: Control::default(),
             display: Display::default(),
             hot_corners: HotCorners::default(),
+            effects: Effects::default(),
             secrets: Secrets::default(),
         }
     }

@@ -286,3 +286,21 @@ fn a_launch_token_brings_back_a_minimized_or_parked_window() {
         active == Some(1) && browser_info(&h).focused
     });
 }
+
+/// A program that ended is collected, whichever way it was started: before,
+/// each one stayed a zombie for as long as the session ran.
+#[test]
+fn an_ended_program_leaves_no_zombie() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pid");
+    let argv = vec!["sh".to_string(), "-c".to_string(), format!("echo $$ > {0}.tmp; mv {0}.tmp {0}", file.display())];
+    h.with(move |ede| ede.spawn(&argv));
+    until("the command never ran", || file.exists());
+    let spawned: u32 = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+    let launched = h.with(|ede| ede.launch_made(&["true".to_string()], None).unwrap());
+    for pid in [spawned, launched] {
+        let of_ours = || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.rsplit(") ").next().is_some_and(|rest| rest.split(' ').nth(1) == Some(&std::process::id().to_string())));
+        until(&format!("process {pid} was never collected"), || !of_ours());
+    }
+}

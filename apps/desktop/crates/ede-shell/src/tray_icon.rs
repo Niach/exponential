@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 
-/// The taskbar's height (`taskbar.express`: `size: {height: 48}`).
-pub const PANEL_HEIGHT: f32 = 48.0;
+/// The taskbar's height (`taskbar.express`: `size: {height: 40}`).
+pub const PANEL_HEIGHT: f32 = 40.0;
 
 /// `org.cinnamon` `panel-zone-icon-sizes`' right zone.
 const FULLCOLOR_DEFAULT: u32 = 24;
@@ -283,7 +283,7 @@ mod tests {
     fn the_taskbar_draws_the_icons_at_the_rule_s_size() {
         // taskbar.express's tray Images are literal sizes: they must be the rule's.
         let doc = include_str!("../../../../ede/ui/taskbar.express");
-        assert!(doc.contains("size: {height: 48}"), "PANEL_HEIGHT is the taskbar's height");
+        assert!(doc.contains("size: {height: 40}"), "PANEL_HEIGHT is the taskbar's height");
         let size = icon_size(PANEL_HEIGHT, false);
         for line in doc.lines().filter(|l| l.starts_with("tray_") && l.contains("Image(")) {
             assert!(line.contains(&format!("width={size}, height={size}")), "{line}");

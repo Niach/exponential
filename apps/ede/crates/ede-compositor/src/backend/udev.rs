@@ -421,6 +421,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         }
     }
     let mut session_for_vt = session.clone();
+    state.motion.live = true;
     state.vt_switch = Some(Box::new(move |vt| {
         if let Err(e) = session_for_vt.change_vt(vt) {
             tracing::warn!("VT {vt}: {e}");
@@ -1042,7 +1043,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         // not every refresh (~60 empty render attempts a second per output
         // on an idle desktop).
         Ok(_) => {
-            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates) {
+            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates || state.motion.running(&output)) {
                 idle_refresh(udev, state, surface, &output, node, crtc);
             }
         }

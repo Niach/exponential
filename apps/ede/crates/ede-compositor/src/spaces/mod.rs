@@ -419,6 +419,7 @@ impl Ede {
             minimized: Vec::new(),
             workspaces: Default::default(),
             title_click: None,
+            frame_press: None,
             swallowed_button: None,
             tile_preview: Default::default(),
         };
