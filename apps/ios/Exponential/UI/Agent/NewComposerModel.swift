@@ -84,6 +84,8 @@ final class NewComposerModel {
             seed: AgentComposerSeed(promptId: seed.promptId, deviceId: seed.deviceId, text: seed.text, repositoryId: seed.repositoryId)
         )
         if let filter = moved?.filter { teamFilter = filter }
+        // #EXP-3045: the picked files come along; they upload on this server.
+        if let moved { chat.takeAttachments(images: moved.images, files: moved.files) }
         if NewComposer.kind(start ?? "") == .issue { ensureIssue() }
         if let title = moved?.title, !title.isEmpty { ensureIssue(); issue?.title = title }
     }
@@ -170,6 +172,8 @@ final class NewComposerModel {
 
     func pick(_ tab: String) {
         guard tab != pickedTab else { return }
+        // Its Retry was the other tab's send.
+        chat.dismissErrorToast()
         target.pick(tab)
         pendingPicks = nil
         if NewComposer.kind(tab) == .issue { ensureIssue() }
@@ -257,7 +261,7 @@ final class NewComposerModel {
     /// carrying the text, the attachments and the device / repository picks.
     private func rebindIfNeeded() {
         let teamId = composerTeamId
-        guard chat.teamId != teamId, !chat.isStartInFlight else { return }
+        guard chat.teamId != teamId, !chat.isStartInFlight, !creating else { return }
         let previous = chat
         previous.release()
         let next = Self.makeChat(teamId: teamId, accountId: accountId, deps: deps, devicesModel: devicesModel, seed: .empty)
@@ -479,6 +483,7 @@ final class NewComposerModel {
     /// says so), an empty one is dropped.
     func leave() -> NewComposer.DismissResult {
         let result = NewComposer.composerDismiss(how: .close, hasContent: !finished && hasContent)
+        chat.dismissErrorToast()
         guard !finished else { return result }
         if result.keep { persist(now: true) } else if restored { dropDraft() }
         return result
@@ -489,6 +494,7 @@ final class NewComposerModel {
         _ = NewComposer.composerDismiss(how: .discard, hasContent: hasContent)
         dropDraft()
         finished = true
+        chat.dismissErrorToast()
         chat.draftText = ""
         for image in chat.pendingImages { chat.removeAttachment(id: image.id) }
         for file in chat.pendingFiles { chat.removeAttachment(id: file.id) }
@@ -513,7 +519,7 @@ final class NewComposerModel {
     var canAct: Bool {
         switch kind {
         case .issue: issue?.canCreate == true && !creating
-        case .agent, .device: tabs.state == .ready && chat.canSubmit
+        case .agent, .device: tabs.state == .ready && chat.canSubmit && !creating
         }
     }
 
@@ -537,28 +543,40 @@ final class NewComposerModel {
     }
 
     /// Create issue through the EXISTING create path: the composer's text is
-    /// the description, its picked files ride along (uploaded onto the new
-    /// issue).
+    /// the description. #EXP-3045: its files upload into the board's team
+    /// FIRST and go along with the create; one that fails stops it, with
+    /// everything still here, and Retry uploads only the rest.
     private func create() {
-        guard let issue, issue.canCreate, !creating else { return }
+        guard kind == .issue, let issue, issue.canCreate, let teamId = issue.board?.teamId, !creating else { return }
         creating = true
-        issue.setDescription(chat.draftText)
-        issue.holdFiles(
-            chat.pendingImages.map {
-                IssueDraftFile(id: $0.id.uuidString, filename: $0.filename, contentType: $0.contentType, sizeBytes: $0.data.count, heldData: $0.data)
-            } + chat.pendingFiles.map {
-                IssueDraftFile(id: $0.id.uuidString, filename: $0.filename, contentType: $0.contentType, sizeBytes: $0.data.count, heldData: $0.data)
-            }
-        )
+        let chat = chat
         Task {
-            let id = await issue.create()
+            let uploaded = await chat.uploadPending(teamId: teamId) { [weak self] in self?.create() }
+            guard let uploaded else {
+                creating = false
+                followTab()
+                return
+            }
+            // A file or a board of another team picked meanwhile: once more,
+            // with the strip as it is now.
+            let strip = chat.pendingImages.map(\.id.uuidString) + chat.pendingFiles.map(\.id.uuidString)
+            guard strip == uploaded.picks, issue.board?.teamId == teamId else {
+                creating = false
+                create()
+                return
+            }
+            issue.setDescription(chat.draftText)
+            let id = await issue.create(attachmentIds: uploaded.attachmentIds)
             creating = false
             if let id {
                 sent()
                 createdIssueId = id
-            } else if let message = issue.error {
-                Toaster.shared.error(message)
-                issue.error = nil
+            } else {
+                if let message = issue.error {
+                    Toaster.shared.error(message)
+                    issue.error = nil
+                }
+                followTab()
             }
         }
     }
@@ -567,11 +585,13 @@ final class NewComposerModel {
 /// #EXP-2782: the New composer moving to another signed-in server (a team
 /// of that server picked in its team filter): what the new composer starts
 /// with besides the seed (the text and tab ride it).
-struct NewComposerMove: Equatable {
+struct NewComposerMove {
     let accountId: String
     let filter: NewComposer.TeamFilter
     let seed: AgentComposerSeed
     let title: String
     /// The tab's target's name (its device may not be on that server).
     var tabName: String?
+    var images: [PendingSteerImage] = []
+    var files: [PendingSteerFile] = []
 }

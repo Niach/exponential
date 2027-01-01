@@ -438,10 +438,22 @@ public enum AttachmentsError: Error, LocalizedError, Sendable {
         switch self {
         case .noInstanceUrl: "No instance URL configured"
         case .invalidUrl: "Invalid attachment URL"
-        // A 412 is the team's storage being full. Keep the raw body on the
+        // The route's own sentence (`{"error": "…"}`) as it is, a proxy's
+        // error page never. A 412 is the team's storage being full. Keep the raw body on the
         // case for debugging and show the short sentence instead.
         case let .httpError(code, message):
-            code == 412 ? storageFullNeutralMessage : "File transfer failed: HTTP \(code) \(message)"
+            code == 412 ? storageFullNeutralMessage : Self.reason(message) ?? "File transfer failed: HTTP \(code)\(Self.detail(message))"
         }
+    }
+
+    private static func reason(_ body: String) -> String? {
+        let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any]
+        guard let text = json?["error"] as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func detail(_ body: String) -> String {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text.hasPrefix("<") ? "" : " \(text)"
     }
 }

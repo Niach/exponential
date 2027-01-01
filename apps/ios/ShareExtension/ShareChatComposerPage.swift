@@ -36,6 +36,7 @@ struct ShareChatComposerPage: View {
     @State private var deviceId: String?
     @State private var showPlus = false
     @State private var sending = false
+    @State private var uploadToast = UploadToast()
     @State private var error: String?
 
     init(
@@ -114,7 +115,6 @@ struct ShareChatComposerPage: View {
         .sheet(isPresented: $showPlus) {
             ShareComposerPlusSheet(devices: context.devices, deviceId: $deviceId)
         }
-        .onAppear { strip.releaseToasts() }
     }
 
     /// What stands under the card: the send's failure and the composer's "no
@@ -138,7 +138,7 @@ struct ShareChatComposerPage: View {
                 .accessibilityIdentifier("agent-composer-field")
         } strip: {
             if !strip.attachments.isEmpty {
-                thumbnails
+                ShareAttachmentStrip(attachments: strip.attachments) { strip.removeAttachment(id: $0) }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
             }
@@ -163,10 +163,41 @@ struct ShareChatComposerPage: View {
         .accessibilityIdentifier("agent-composer")
     }
 
-    private var thumbnails: some View {
+    private func send() {
+        guard canSend, let destination else { return }
+        sending = true
+        error = nil
+        uploadToast.dismiss()
+        Task {
+            do {
+                try await onSend(destination, strip.draft, strip.attachments)
+                onComplete()
+            } catch let failed as ShareUploadsFailed {
+                sending = false
+                uploadToast.show(failed.failures) { send() }
+            } catch {
+                self.error = error.localizedDescription
+                sending = false
+            }
+        }
+    }
+}
+
+/// #EXP-3045: some files could not be uploaded, nothing was sent.
+struct ShareUploadsFailed: Error {
+    let failures: [UploadFailure]
+}
+
+/// The share's images and files, each with its X (the composer's card and the
+/// New issue page).
+struct ShareAttachmentStrip: View {
+    let attachments: [ShareAttachment]
+    let onRemove: (UUID) -> Void
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(strip.attachments) { attachment in
+                ForEach(attachments) { attachment in
                     tile(attachment)
                 }
             }
@@ -190,7 +221,7 @@ struct ShareChatComposerPage: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .topTrailing) {
             Button {
-                strip.removeAttachment(id: attachment.id)
+                onRemove(attachment.id)
             } label: {
                 AppIcon(AppIcons.uiClose, size: 10)
                     .foregroundStyle(.white)
@@ -202,35 +233,18 @@ struct ShareChatComposerPage: View {
             .accessibilityLabel("Remove \(attachment.filename)")
         }
     }
-
-    private func send() {
-        guard canSend, let destination else { return }
-        sending = true
-        error = nil
-        Task {
-            do {
-                try await onSend(destination, strip.draft, strip.attachments)
-                onComplete()
-            } catch {
-                self.error = error.localizedDescription
-                sending = false
-            }
-        }
-    }
 }
 
 /// #EXP-1845: the share as THE composer strip (`ComposerAttachmentStaging`,
 /// composer-attachments.json): every shared image drops its `[Image #N]` at
-/// the end of the prefilled text, the caps and the rejection toast are the app
-/// composer's, and the thumbnail's X renumbers like the app's.
+/// the end of the prefilled text (what the share leaves out is told before,
+/// `SharedPayload.refusals`), and the thumbnail's X renumbers like the app's.
 @MainActor
 @Observable
 final class ShareComposerStrip: ComposerAttachmentStaging {
     var draft: String
     private(set) var images: [ShareAttachment] = []
     private(set) var files: [ShareAttachment] = []
-    /// The share's toasts, held until the page is on screen.
-    @ObservationIgnored private var heldToasts: [String]? = []
 
     var attachments: [ShareAttachment] { images + files }
 
@@ -238,30 +252,7 @@ final class ShareComposerStrip: ComposerAttachmentStaging {
         draft = ShareTargets.shareChatText(
             text: payload.text, subject: payload.subject, url: payload.url, hasImages: !payload.images.isEmpty
         )
-        // A share is one pick: its images, its files, then what the
-        // extractor left out (unread past the shared cap, over the size limit).
-        var picks: [ComposerPick<ShareAttachment>] = payload.images.map { image in
-            image.data.count > AttachmentFiles.maxImageUploadBytes ? .rejected : .image(ShareAttachment(
-                data: image.data, filename: image.filename, contentType: image.contentType, isImage: true
-            ))
-        }
-        picks += payload.files.map { file in
-            .file(ShareAttachment(data: file.data, filename: file.filename, contentType: file.contentType, isImage: false))
-        }
-        // Images / files the extractor left unread past the cap: one more
-        // pick of that kind, over the cap by construction, so its toast fires.
-        if payload.moreImages {
-            picks.append(.image(ShareAttachment(data: Data(), filename: "", contentType: "", isImage: true)))
-        }
-        if payload.moreFiles { picks.append(.file(ShareAttachment(data: Data(), filename: "", contentType: "", isImage: false))) }
-        picks += Array(repeating: .rejected, count: payload.rejected)
-        stageAttachments(picks)
-    }
-
-    func releaseToasts() {
-        guard let held = heldToasts else { return }
-        heldToasts = nil
-        showAttachmentToasts(held)
+        stageAttachments(payload.attachments.map { $0.isImage ? .image($0) : .file($0) })
     }
 
     // MARK: ComposerAttachmentStaging
@@ -283,16 +274,6 @@ final class ShareComposerStrip: ComposerAttachmentStaging {
     func removeStaged(id: UUID) {
         images.removeAll { $0.id == id }
         files.removeAll { $0.id == id }
-    }
-
-    func showAttachmentToasts(_ messages: [String]) {
-        if heldToasts != nil {
-            heldToasts?.append(contentsOf: messages)
-        } else {
-            for message in messages {
-                Toaster.shared.show(ToastItem(kind: .error, title: message))
-            }
-        }
     }
 }
 

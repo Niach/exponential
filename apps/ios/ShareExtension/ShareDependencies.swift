@@ -13,6 +13,7 @@ final class ShareDependencies {
     let trpc: TrpcClient
     let issuesApi: IssuesApi
     let attachmentsApi: AttachmentsApi
+    let issueDraftsApi: IssueDraftsApi
     let repositoriesApi: RepositoriesApi
     /// EXP-1635: a chat send is sealed like any of the app's (`SendSealing`):
     /// the install identity and the tree secrets are in the shared keychain
@@ -29,6 +30,7 @@ final class ShareDependencies {
         self.trpc = trpc
         self.issuesApi = IssuesApi(trpc: trpc)
         self.attachmentsApi = AttachmentsApi(httpClient: httpClient, trpc: trpc, auth: auth)
+        self.issueDraftsApi = IssueDraftsApi(trpc: trpc)
         self.repositoriesApi = RepositoriesApi(trpc: trpc)
 
         let crypto = ShareSealedCrypto()
