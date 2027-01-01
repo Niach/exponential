@@ -1465,6 +1465,14 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     if let Some(handle) = control.take() {
                         handle.stop();
                     }
+                    // Its rows are read by nobody until the daemon starts
+                    // anew. One the server ended may still work.
+                    if account_state.ended_at.is_none() {
+                        daemon_sync.stop();
+                        ctx.backend.set_store(None);
+                        // A pass under way may just have set it again.
+                        daemon_worker.send(DaemonWork::Pickup).ok();
+                    }
                 }
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
@@ -3591,11 +3599,12 @@ impl DaemonHost {
     /// One pass. Every failure mode degrades to "do nothing this beat" — the
     /// next nudge or tick retries from fresh state.
     fn beat(&mut self) {
-        let Some(store) = self.pickup.store() else {
+        // #EXP-2750: the store is the backend's work source.
+        let store = self.pickup.store();
+        self.pickup.ctx.backend.set_store(store.clone());
+        let Some(store) = store else {
             return;
         };
-        // #EXP-2750: the store is the backend's work source.
-        self.pickup.ctx.backend.set_store(Some(Arc::clone(&store)));
         if self.synced.ready(PICKUP_SHAPES) {
             // #EXP-1821: only the messages of the sessions this pass acts on.
             // EXP-1542: the server's move records (empty until synced).
@@ -3977,6 +3986,53 @@ mod memory_probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pass after the sync stopped gives the store back: nobody holds
+    /// its file any more.
+    #[test]
+    fn a_pass_without_a_store_lets_go_of_it() {
+        let (dir, ctx) = crate::launch::tests::temp_ctx("daemon-store");
+        let db = ctx.data_dir.join("sync-cli.sqlite");
+        let (ctx, manager) = (Arc::new(ctx), Arc::new(sync::SyncManager::new()));
+        let config = {
+            let (account_id, db_path) = (ctx.account.id.clone(), db.clone());
+            move || sync::AccountSyncConfig {
+                account_id: account_id.clone(),
+                base_url: "http://127.0.0.1:9".to_string(),
+                db_path: db_path.clone(),
+                token: Arc::new(|| None),
+                shapes: Some(&[]),
+            }
+        };
+        let daemon_sync = DaemonSync::start(Arc::clone(&manager), config, || {});
+        let (nudge, _passes) = flume::unbounded();
+        let mut host = DaemonHost {
+            pickup: Arc::new(DaemonPickup {
+                ctx: Arc::clone(&ctx),
+                runtime: None,
+                personal_key: None,
+                sessions: Arc::default(),
+                live: Arc::default(),
+                sync: Some(Arc::clone(&manager)),
+                device_id: "device".to_string(),
+                in_flight: Arc::default(),
+                backoff: Mutex::default(),
+                reclaiming: Mutex::default(),
+                reclaim_until: Instant::now(),
+            }),
+            synced: Arc::default(),
+            nudge,
+            reconciled: false,
+        };
+        let store = Arc::downgrade(&manager.store(&ctx.account.id).expect("the store is open"));
+        host.beat();
+        daemon_sync.stop();
+        assert!(store.upgrade().is_some(), "the backend still reads from it");
+        host.beat();
+        assert!(store.upgrade().is_none());
+        std::fs::remove_file(&db).unwrap();
+        drop(dir);
+    }
 
     /// #EXP-2939: the synced row carries the teams as Postgres' array text.
     #[test]

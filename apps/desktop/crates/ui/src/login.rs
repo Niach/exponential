@@ -532,6 +532,7 @@ impl LoginView {
 
         self.error = None;
         self.copy_url = None;
+        crate::reset::somebody_comes();
         self.sending_code = true;
         cx.notify();
 
@@ -669,6 +670,7 @@ impl LoginView {
     ) {
         self.error = None;
         self.copy_url = None;
+        crate::reset::somebody_comes();
         Store::global(cx).clone().begin_sign_in(cx);
         cx.notify();
 
