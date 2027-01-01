@@ -91,14 +91,15 @@ impl Page {
         };
         let installed: Vec<Value> = there.iter().map(|p| row(p, self.offered().iter().any(|o| o.id == p.id && o.is_newer(p)), true)).collect();
         let available: Vec<Value> = self.offered().iter().filter(|o| !there.iter().any(|p| p.id == o.id)).map(|p| row(p, false, false)).collect();
+        let empty = matches!(self.store, Some(Ok(_))) && installed.is_empty() && available.is_empty();
+        let groups = [("Installed", installed), ("Available", available)];
         let error = self.store.as_ref().and_then(|s| s.as_ref().err());
         let removing = self.removing.as_ref().and_then(|id| there.iter().find(|p| &p.id == id));
         json!({
             "loading": self.store.is_none(),
             "error": error.map_or("", String::as_str),
-            "empty": matches!(self.store, Some(Ok(_))) && installed.is_empty() && available.is_empty(),
-            "installed": installed,
-            "available": available,
+            "empty": empty,
+            "groups": groups.into_iter().filter(|(_, rows)| !rows.is_empty()).map(|(title, rows)| json!({"id": title, "title": title, "rows": rows})).collect::<Vec<_>>(),
             "remove": {"open": removing.is_some(), "title": removing.map_or(String::new(), |p| format!("Remove {}?", p.name))},
         })
     }
@@ -143,10 +144,14 @@ mod tests {
         Package { id: id.into(), name: id.to_uppercase(), description: format!("About {id}."), version: version.into(), icon: None }
     }
 
+    fn group(feed: &Value, title: &str) -> Vec<Value> {
+        feed["groups"].as_array().unwrap().iter().find(|g| g["title"] == title).map_or(Vec::new(), |g| g["rows"].as_array().unwrap().clone())
+    }
+
     /// What a row shows: its text and the controls that are there.
-    fn rows(feed: &Value, list: &str) -> Vec<(String, Vec<&'static str>)> {
+    fn rows(feed: &Value, title: &str) -> Vec<(String, Vec<&'static str>)> {
         let shown = |row: &Value| ["busy", "install", "update", "remove"].into_iter().filter(|key| row[*key] == true).collect();
-        feed[list].as_array().unwrap().iter().map(|row| (row["text"].as_str().unwrap().to_string(), shown(row))).collect()
+        group(feed, title).iter().map(|row| (row["text"].as_str().unwrap().to_string(), shown(row))).collect()
     }
 
     #[test]
@@ -157,19 +162,19 @@ mod tests {
         page.read(Ok(vec![package("mail", "1.1.0"), package("notes", "1.0.0")]));
 
         let about = |id: &str| format!("About {id}.");
-        assert_eq!(rows(&page.feed(&[]), "available"), [(about("mail"), vec!["install"]), (about("notes"), vec!["install"])]);
+        assert_eq!(rows(&page.feed(&[]), "Available"), [(about("mail"), vec!["install"]), (about("notes"), vec!["install"])]);
         assert!(page.install("mail") && !page.install("mail") && !page.install("other"));
-        assert_eq!(rows(&page.feed(&[]), "available")[0].1, ["busy"]);
+        assert_eq!(rows(&page.feed(&[]), "Available")[0].1, ["busy"]);
         assert_eq!(page.installed("mail", Ok(())), None);
 
         let old = [package("mail", "1.0.0")];
-        assert_eq!(rows(&page.feed(&old), "installed"), [(about("mail"), vec!["update", "remove"])]);
-        assert_eq!(rows(&page.feed(&old), "available").len(), 1);
+        assert_eq!(rows(&page.feed(&old), "Installed"), [(about("mail"), vec!["update", "remove"])]);
+        assert_eq!(rows(&page.feed(&old), "Available").len(), 1);
         assert!(page.install("mail"));
-        assert_eq!(rows(&page.feed(&old), "installed")[0].1, ["busy"]);
+        assert_eq!(rows(&page.feed(&old), "Installed")[0].1, ["busy"]);
         page.installed("mail", Ok(()));
         let new = [package("mail", "1.1.0")];
-        assert_eq!(rows(&page.feed(&new), "installed")[0].1, ["remove"]);
+        assert_eq!(rows(&page.feed(&new), "Installed")[0].1, ["remove"]);
 
         page.ask_remove(Some("mail"));
         assert_eq!(page.feed(&new)["remove"], json!({"open": true, "title": "Remove MAIL?"}));
@@ -183,11 +188,11 @@ mod tests {
         page.read(Ok(vec![package("mail", "1.1.0")]));
         page.install("mail");
         assert_eq!(page.installed("mail", Err("The store can't be read.".into())), Some(("MAIL".into(), "The store can't be read.".into())));
-        assert_eq!(rows(&page.feed(&[]), "available")[0].1, ["install"]);
+        assert_eq!(rows(&page.feed(&[]), "Available")[0].1, ["install"]);
         page.install("mail");
         assert_eq!(page.installed("mail", Err(store::too_new("MAIL"))), None);
-        assert_eq!(rows(&page.feed(&[]), "available"), [("MAIL needs a newer version of arcOS.".to_string(), vec![])]);
-        assert_eq!(rows(&page.feed(&[package("mail", "1.0.0")]), "installed")[0].1, ["remove"]);
+        assert_eq!(rows(&page.feed(&[]), "Available"), [("MAIL needs a newer version of arcOS.".to_string(), vec![])]);
+        assert_eq!(rows(&page.feed(&[package("mail", "1.0.0")]), "Installed")[0].1, ["remove"]);
     }
 
     #[test]
@@ -197,7 +202,7 @@ mod tests {
         page.read(Err(store::UNREACHABLE.into()));
         let feed = page.feed(&[package("mail", "1.0.0")]);
         assert_eq!((feed["error"].as_str(), feed["empty"].as_bool()), (Some(store::UNREACHABLE), Some(false)));
-        assert_eq!(rows(&feed, "installed")[0].1, ["remove"]);
+        assert_eq!(rows(&feed, "Installed")[0].1, ["remove"]);
         assert!(page.open(), "Try again");
         assert_eq!(page.feed(&[])["error"], "");
         page.read(Ok(Vec::new()));
@@ -206,14 +211,14 @@ mod tests {
 
     #[test]
     fn an_icon_this_arcos_does_not_have_is_a_puzzle_piece() {
-        let with = |icon: Option<&str>| Page::default().feed(&[Package { icon: icon.map(String::from), ..package("mail", "1.0.0") }])["installed"][0]["icon"].clone();
+        let with = |icon: Option<&str>| group(&Page::default().feed(&[Package { icon: icon.map(String::from), ..package("mail", "1.0.0") }]), "Installed")[0]["icon"].clone();
         assert_eq!([with(Some("mail")), with(Some("no-such-icon")), with(None)], ["mail", "puzzle", "puzzle"]);
     }
 
     #[test]
     fn every_icon_of_the_sample_is_one_of_ours() {
         let feed = demo_feed("list");
-        for row in feed["installed"].as_array().unwrap().iter().chain(feed["available"].as_array().unwrap()) {
+        for row in [group(&feed, "Installed"), group(&feed, "Available")].concat() {
             assert_ne!(row["icon"], "puzzle", "{row}");
         }
     }

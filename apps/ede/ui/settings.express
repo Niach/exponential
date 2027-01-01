@@ -42,7 +42,7 @@ $/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", fon
 $/desktopIcons = {icons: true, home: true, trash: true, drives: true}
 $/designer/view = "preview"
 $/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
-$/extensions = {loading: true, error: "", empty: false, installed: [], available: [], remove: {open: false, title: ""}}
+$/extensions = {loading: true, error: "", empty: false, groups: [], remove: {open: false, title: ""}}
 $/installs/code = ""
 $/installs/waiting = false
 $/notifications/count = 0
@@ -711,21 +711,18 @@ sc_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", child
 sc_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_shortcut(action="close")})
 sc_dialog_ok = Button(label=$/shortcuts/editor/confirm, variant="default", disabled=or(values=[eq(a=$/shortcuts/editor/name, b=""), eq(a=$/shortcuts/editor/command, b="")]), on={press: ede_shortcut(action="save", name=$/shortcuts/editor/name, value=$/shortcuts/editor/command)})
 mod_keyboard = Stack(direction="vertical", gap="xl", children=[keyboard_repeat, keyboard_layouts, shortcuts, sc_dialog], visible=eq(a=$/settings/module, b="keyboard"))
-# Extensions (#AOS-5): our app store. The shell feeds /extensions {loading, error, empty, installed, available,
-# remove} (extensions_page.rs) and takes ede_settings {page: extensions, key: open|install|remove|keep|confirm, value: id}.
+# Extensions (#AOS-5): our app store. The shell feeds /extensions {loading, error, empty, groups: [{id, title,
+# rows}], remove} (extensions_page.rs) and takes ede_settings {page: extensions, key: open|install|remove|keep|confirm, value: id}.
 # The catalogue lists it as later until the store is online, so nothing leads here yet.
 ext_offline = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card"}, children=[ext_offline_i, ext_offline_t, ext_offline_c], visible=not(value=eq(a=$/extensions/error, b="")))
 ext_offline_i = Icon(name="ui-offline", size="sm")
 ext_offline_t = Text(text=$/extensions/error, style={flexGrow: 1, minWidth: 0})
 ext_offline_c = Button(label="Try again", variant="outline", on={press: ede_settings(page="extensions", key="open", value="")})
-ext_installed = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[ext_installed_t, ext_installed_f], visible=not(value=eq(a=len(value=$/extensions/installed), b=0)))
-ext_installed_t = Text(text="Installed", variant="title")
-ext_installed_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[ext_installed_l])
-ext_installed_l = List(gap="none", divided=true, children=_template($/extensions/installed, ext_row, key="id"))
-ext_available = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[ext_available_t, ext_available_f], visible=not(value=eq(a=len(value=$/extensions/available), b=0)))
-ext_available_t = Text(text="Available", variant="title")
-ext_available_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[ext_available_l])
-ext_available_l = List(gap="none", divided=true, children=_template($/extensions/available, ext_row, key="id"))
+ext_groups = Stack(direction="vertical", gap="xl", children=_template($/extensions/groups, ext_group, key="id"), visible=not(value=eq(a=len(value=$/extensions/groups), b=0)))
+ext_group = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[ext_group_t, ext_group_f])
+ext_group_t = Text(text=$title, variant="title")
+ext_group_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[ext_group_l])
+ext_group_l = List(gap="none", divided=true, children=_template($rows, ext_row, key="id"))
 ext_loading = Skeleton(rows=4, rowHeight=74, visible=$/extensions/loading)
 ext_row = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.md", paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 74}, children=[ext_tile, ext_words, ext_busy, ext_update, ext_remove, ext_install])
 ext_tile = Box(style={display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, flexShrink: 0, borderRadius: "$radius.md", backgroundColor: "$color.muted"}, children=[ext_icon])
@@ -747,7 +744,7 @@ ext_dialog_t = Text(text=$/extensions/remove/title, variant="title")
 ext_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", children=[ext_dialog_x, ext_dialog_ok])
 ext_dialog_x = Button(label="Cancel", variant="outline", on={press: ede_settings(page="extensions", key="keep", value="")})
 ext_dialog_ok = Button(label="Remove", variant="destructive", on={press: ede_settings(page="extensions", key="confirm", value="")})
-mod_extensions = Stack(direction="vertical", gap="xl", children=[ext_offline, ext_installed, ext_available, ext_loading, ext_empty, ext_dialog], visible=and(values=[eq(a=$/settings/kind, b="module"), eq(a=$/settings/module, b="extensions")]))
+mod_extensions = Stack(direction="vertical", gap="xl", children=[ext_offline, ext_groups, ext_loading, ext_empty, ext_dialog], visible=and(values=[eq(a=$/settings/kind, b="module"), eq(a=$/settings/module, b="extensions")]))
 mouse_group = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[mouse_group_t, mouse_group_f])
 mouse_group_t = Text(text="Mouse", variant="title")
 mouse_group_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[mouse_speed, mouse_natural_s, mouse_natural])
