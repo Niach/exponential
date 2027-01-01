@@ -17,8 +17,8 @@ step() { echo "[${SECONDS}s] $*"; }
 
 if [ -z "${PG_URL:-}" ]; then
   PGDIR=$RUN_DIR/pg
-  initdb -D "$PGDIR" -U postgres -A trust -E UTF8 --locale=C > "$RUN_DIR/pg.log"
-  pg_ctl -D "$PGDIR" -w -l "$RUN_DIR/pg.log" -o "-p 54461 -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=off" start >/dev/null
+  LC_ALL=C initdb -D "$PGDIR" -U postgres -A trust -E UTF8 --locale=C > "$RUN_DIR/pg.log"
+  LC_ALL=C pg_ctl -D "$PGDIR" -w -l "$RUN_DIR/pg.log" -o "-p 54461 -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=off" start >/dev/null
   PG_URL=postgresql://postgres@127.0.0.1:54461/postgres; PSQL="psql $PG_URL"
 fi
 secret() { openssl rand -hex 32; }
