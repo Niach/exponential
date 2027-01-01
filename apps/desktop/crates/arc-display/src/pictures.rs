@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use eui_micro::{MicroSurface, Picture, Wanted};
 
@@ -133,7 +133,21 @@ pub(crate) struct Pictures {
     bad: HashMap<[u8; 32], HashSet<u32>>,
     /// Nobody has a session: whose the pictures were last, and how long they
     /// are kept for it.
-    kept: Option<([u8; 32], Instant)>,
+    kept: Option<Kept>,
+}
+
+/// Until when, by both clocks: `Instant` stands still while the computer
+/// sleeps, the wall clock may be set back. Whichever comes first.
+struct Kept {
+    arc: [u8; 32],
+    until: Instant,
+    wall: SystemTime,
+}
+
+impl Kept {
+    fn too_long(&self, now: Instant) -> bool {
+        now >= self.until || SystemTime::now() >= self.wall
+    }
 }
 
 impl Pictures {
@@ -159,7 +173,7 @@ impl Pictures {
     /// old.
     pub fn session(&mut self, arc: [u8; 32], paints: bool, now: Instant) -> bool {
         self.bad.remove(&arc);
-        let gone = self.kept.take().is_some_and(|(of, until)| !paints || of != arc || now >= until);
+        let gone = self.kept.take().is_some_and(|kept| !paints || kept.arc != arc || kept.too_long(now));
         if gone {
             self.forget();
         }
@@ -179,18 +193,18 @@ impl Pictures {
             return false;
         }
         self.slots.retain(|_, s| matches!(s, Slot::Ready(_)));
-        self.kept = Some((*arc, now + KEPT_FOR));
+        self.kept = Some(Kept { arc: *arc, until: now + KEPT_FOR, wall: SystemTime::now() + KEPT_FOR });
         true
     }
 
     /// The ARC they are kept for while nobody has a session.
     pub fn kept_for(&self) -> Option<[u8; 32]> {
-        self.kept.map(|(arc, _)| arc)
+        self.kept.as_ref().map(|kept| kept.arc)
     }
 
     /// They were kept long enough.
     pub fn kept_too_long(&self, now: Instant) -> bool {
-        self.kept.is_some_and(|(_, until)| now >= until)
+        self.kept.as_ref().is_some_and(|kept| kept.too_long(now))
     }
 
     pub fn paints(&self, arc: &[u8; 32]) -> bool {
@@ -504,9 +518,9 @@ mod tests {
     #[test]
     fn a_kept_picture_goes_after_five_minutes_or_with_what_it_was_for() {
         fn age(d: &mut Display, by: Duration) {
-            d.pictures.kept.as_mut().unwrap().1 -= by;
+            d.pictures.kept.as_mut().unwrap().until -= by;
         }
-        let gone: [(&str, fn(&mut Display)); 8] = [
+        let gone: [(&str, fn(&mut Display)); 9] = [
             ("another ARC", |d| drop(d.established_with(OTHER, true))),
             ("it paints none any more", |d| drop(d.established_with(ARC, false))),
             ("switched off, another agent", |d| d.forget_pictures()),
@@ -519,6 +533,10 @@ mod tests {
                 d.tick();
                 assert!(!d.pictures.slots.is_empty(), "not yet");
                 age(d, Duration::from_secs(5));
+                d.tick();
+            }),
+            ("five minutes asleep", |d| {
+                d.pictures.kept.as_mut().unwrap().wall -= KEPT_FOR;
                 d.tick();
             }),
         ];
