@@ -746,6 +746,50 @@ fn screens_that_all_come_back_have_their_windows_again() {
     assert_eq!(places(&h), before);
 }
 
+/// One closed while its screen was away is forgotten; on a screen that comes
+/// back smaller, or larger in scale, the others fit it.
+#[test]
+fn a_screen_that_comes_back_different_has_its_windows_in_sight() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    let mut gone = Session::connect(h.connect());
+    for id in ["edge", "tiled", "parked"] {
+        open(&h, &mut c, id, BLUE);
+    }
+    open(&h, &mut gone, "closed", RED);
+    h.with(|ede| {
+        for (id, x) in [("edge", 2780), ("tiled", 1500), ("parked", 2700), ("closed", 1400)] {
+            ede.move_window(&window(ede, id), (x, 700).into(), false);
+        }
+        ede.tile(&window(ede, "tiled"), Tile::Right);
+        ede.minimize_window(&window(ede, "parked"));
+    });
+    assert_eq!(geometry(&h, "edge").loc, (2780, 700).into());
+
+    for (size, scale, logical) in [((1024, 768), 1.0, (1024, 768)), ((1920, 1080), 2.0, (960, 540)), ((1920, 1080), 1.0, (1920, 1080))] {
+        h.with_backend(|ede, backend| backend.remove_output(ede, 1));
+        if windows(&h).iter().any(|(n, _)| n == "closed") {
+            gone = Session::connect(h.connect());
+            wait_for(&mut gone, |_| !windows(&h).iter().any(|(n, _)| n == "closed"));
+        }
+        h.with_backend(move |ede, backend| {
+            ede.config = ede_compositor::config::Config::parse(&format!("[[outputs]]\nname = \"HEADLESS-2\"\nscale = {scale:?}\n")).unwrap();
+            backend.add_output(ede, "HEADLESS-2", size);
+        });
+        let screen = Rectangle::new((1280, 0).into(), logical.into());
+        for id in ["edge", "tiled"] {
+            assert!(screen.contains_rect(geometry(&h, id)), "{id} {:?} on {screen:?}", geometry(&h, id));
+        }
+        assert!(h.with(|ede| ede_compositor::state::window_state(&window(ede, "tiled")).tile.is_some()));
+        assert_eq!(windows(&h).len(), 2);
+    }
+    h.with(|ede| {
+        let w = ede.desk.minimized[0].clone();
+        ede.restore_window(&w);
+    });
+    assert!(geometry(&h, "parked").loc.x >= 1280);
+}
+
 /// "60" in Settings is the screen's own 59.94, not the 60.00 beside it.
 #[test]
 fn a_rounded_refresh_means_the_preferred_mode() {
