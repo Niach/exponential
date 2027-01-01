@@ -539,15 +539,9 @@ pub fn reset_ide_data(cx: &mut App) {
                 over_within(&running, RESET_WAITS);
                 api::chat_files::wipe_all(&chat_files);
                 for root in roots {
-                    match std::fs::remove_dir_all(&root) {
-                        Ok(()) => {}
-                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(err) => {
-                            log::warn!(
-                                "[ui] reset: could not fully delete {}: {err}",
-                                root.display()
-                            );
-                        }
+                    // Goes on after a file another program has open.
+                    if !api::chat_files::delete(&root) {
+                        log::warn!("[ui] reset: could not fully delete {}", root.display());
                     }
                 }
             })
