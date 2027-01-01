@@ -730,7 +730,7 @@ ext_words = Box(style={display: "flex", flexDirection: "column", gap: 2, flexGro
 ext_name = Text(text=$name, variant="label", truncate="end")
 ext_text = Text(text=$text, variant="muted")
 ext_busy = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm"}, children=[ext_busy_s, ext_busy_t], visible=$busy)
-ext_busy_s = Spinner(size="xs")
+ext_busy_s = Spinner(size="sm")
 ext_busy_t = Text(text="Installing…", variant="muted")
 ext_update = Button(label="Update", variant="default", visible=$update, on={press: ede_settings(page="extensions", key="install", value=$id)})
 ext_remove = Button(label="Remove", variant="outline", visible=$remove, on={press: ede_settings(page="extensions", key="remove", value=$id)})
