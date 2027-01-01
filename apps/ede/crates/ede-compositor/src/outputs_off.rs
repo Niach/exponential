@@ -138,6 +138,7 @@ impl Ede {
         }
         if self.a_wanted_output_is_on() {
             for output in self.desk.space.outputs().filter(|o| self.wants_off(&o.name())).cloned().collect::<Vec<_>>() {
+                crate::outputs::unmark_primary(&output);
                 self.remove_output(&output);
                 self.withdraw_output(&output);
                 off.push(Off { output, device: None });

@@ -635,3 +635,24 @@ fn a_new_place_counts_over_the_saved_one() {
     h.ipc().set_output("HEADLESS-2", None, None, Some((1280, -280))).unwrap();
     assert_eq!(h.with(|ede| ede.desk.space.output_geometry(&ede.output_named("HEADLESS-2").unwrap()).unwrap()), rect(1280, -280, 1920, 1080));
 }
+
+/// #AOS-22: the primary screen goes off and on: the panel goes and comes
+/// back only as that screen is made the primary one again.
+#[test]
+fn the_panel_follows_a_primary_screen_that_goes_off_and_on() {
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    make_primary(&h, "HEADLESS-1");
+    let mut c = Session::connect(h.connect());
+    c.roundtrip();
+    let panel = c.layer("panel", Anchor::Bottom | Anchor::Left | Anchor::Right, (0, 48), 48);
+    c.draw_layer(&panel, BLUE);
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-1"]);
+    switch(&h, "HEADLESS-1", false).unwrap();
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-2"]);
+    let primary = |h: &Harness| h.ipc().outputs().unwrap().into_iter().find(|o| o.primary).unwrap().name;
+    switch(&h, "HEADLESS-1", true).unwrap();
+    assert_eq!((layer_outputs(&h, "panel"), primary(&h)), (vec!["HEADLESS-2".to_string()], "HEADLESS-2".to_string()));
+    make_primary(&h, "HEADLESS-1");
+    assert_eq!((layer_outputs(&h, "panel"), primary(&h)), (vec!["HEADLESS-1".to_string()], "HEADLESS-1".to_string()));
+}

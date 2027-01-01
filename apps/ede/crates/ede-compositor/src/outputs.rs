@@ -49,6 +49,14 @@ pub struct OnPrimary;
 #[derive(Default)]
 struct Primary(Mutex<bool>);
 
+/// `output` goes off (#AOS-22): one that comes back is the primary one only
+/// when it is made so again, which moves the taskbar with it.
+pub(crate) fn unmark_primary(output: &Output) {
+    if let Some(p) = output.user_data().get::<Primary>() {
+        *p.0.lock().unwrap() = false;
+    }
+}
+
 fn is_marked_primary(output: &Output) -> bool {
     output.user_data().get::<Primary>().is_some_and(|p| *p.0.lock().unwrap())
 }
