@@ -65,12 +65,13 @@ pub struct SurfaceRoot {
     pub fill: bool,
     /// #EDE-305: a dialog window: Escape closes it as its frame's × does
     /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
-    /// The host's own Escape comes first ([`Surfaces::set_escape`]).
-    pub escape: Option<(String, Rc<RefCell<Vec<String>>>, Option<Escape>)>,
+    /// The host's own Escape comes first ([`Surfaces::set_escape`]); any
+    /// other window has that alone (no closed list).
+    pub escape: Option<(String, Option<Rc<RefCell<Vec<String>>>>, Option<Escape>)>,
 }
 
-/// A dialog's Escape as the host takes it (`true` = taken, it stays open).
-/// The dialog's window is busy meanwhile: what changes it is deferred.
+/// A window's Escape as the host takes it (`true` = taken, a dialog stays
+/// open). The window is busy meanwhile: what changes it is deferred.
 pub type Escape = Rc<dyn Fn(&str, &mut App) -> bool>;
 
 /// The input region a window was last given.
@@ -161,6 +162,7 @@ impl Render for SurfaceRoot {
                             if host.as_ref().is_some_and(|host| host(&name, cx)) {
                                 return cx.stop_propagation();
                             }
+                            let Some(closed) = &closed else { return };
                             closed.borrow_mut().push(name.clone());
                             window.remove_window();
                             cx.stop_propagation();
@@ -663,8 +665,8 @@ impl Surfaces {
         self.dialogs = names.iter().map(|n| n.to_string()).collect();
     }
 
-    /// #AOS-3: asked at a dialog's Escape before it closes (a step back
-    /// inside it).
+    /// #AOS-3: asked at a window's Escape (a step back inside it), before
+    /// it closes a dialog.
     pub fn set_escape(&mut self, escape: Escape) {
         self.escape = Some(escape);
     }
@@ -815,7 +817,7 @@ impl Surfaces {
         };
         let fill = is_window && !dialog;
         let closed = is_window.then(|| self.closed.clone());
-        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone(), self.escape.clone()));
+        let escape = (dialog || is_window && self.escape.is_some()).then(|| (doc.name.clone(), dialog.then(|| self.closed.clone()), self.escape.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {

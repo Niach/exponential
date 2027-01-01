@@ -140,6 +140,7 @@ pub struct Ede {
     pub ipc: crate::ipc::Ipc,
     /// Alt+Tab, Super, the media keys: what the shell answers ([`crate::hotkeys`]).
     pub hotkeys: crate::hotkeys::Hotkeys,
+    pub drag_keys: crate::drag_keys::DragKeys,
     /// #EDE-246: the pointer against the hot corners.
     pub corners: crate::hot_corners::HotCorners,
     /// The windows Show desktop sent to the taskbar ([`Ede::toggle_desktop`]).
@@ -405,6 +406,7 @@ impl Ede {
             virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, on_person_input_method),
             input_methods: crate::InputMethods::system(),
             ipc: crate::ipc::Ipc::default(),
+            drag_keys: Default::default(),
             hotkeys: crate::hotkeys::Hotkeys::default(),
             corners: Default::default(),
             desktop_shown: Vec::new(),

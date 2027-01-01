@@ -2,7 +2,7 @@
 //! which order (`shell.json` `applets`). The panel's document stays as it
 //! is: the shell takes the hidden ones out of its `right` row and puts the
 //! others in the person's order as it draws it ([`arrange`]). What is not
-//! in the list keeps its place: the sessions, the apps' widgets, the
+//! in the list keeps its place: the apps' widgets, the
 //! computer use icon (it says that an agent has the screen) and the strip
 //! that shows the desktop.
 
@@ -212,7 +212,7 @@ mod tests {
     fn every_applet_is_in_the_panel_in_this_order() {
         let has = ids(&mut panel());
         let listed: Vec<&str> = APPLETS.iter().flat_map(|a| a.parts).copied().collect();
-        let fixed = ["sessions", "dock_right", "widget_menu", "cu_tray_menu_tip", "corner_bar"];
+        let fixed = ["widget_menu", "cu_tray_menu_tip", "corner_bar"];
         assert_eq!(has.iter().map(String::as_str).filter(|id| !fixed.contains(id)).collect::<Vec<_>>(), listed);
         assert!(fixed.iter().all(|id| has.iter().any(|h| h == id)));
     }
@@ -230,7 +230,7 @@ mod tests {
         let has = ids(&mut doc);
         let at = |id: &str| has.iter().position(|h| h == id);
         assert_eq!(at("applet_sound_tip"), None);
-        assert!(at("session") < at("tray") && at("dock_right") < at("session"), "{has:?}");
+        assert!(at("session").is_some() && at("session") < at("tray"), "{has:?}");
         assert_eq!(at("bell_tip"), at("applet_network_tip").map(|p| p + 1));
         assert_eq!(at("bell_count"), at("bell_tip").map(|p| p + 1), "its count stays on it");
         assert_eq!(has.last().map(String::as_str), Some("corner_bar"));

@@ -17,6 +17,7 @@ pub mod config;
 pub mod consent;
 pub mod desk;
 pub mod doctor;
+pub mod drag_keys;
 pub mod fallback;
 pub mod focus;
 pub mod frames;

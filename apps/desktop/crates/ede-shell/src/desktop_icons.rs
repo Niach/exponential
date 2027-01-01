@@ -20,7 +20,7 @@ use eui_gpui::paint::parts::theme_color;
 use gpui::{
     div, img,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, DragMoveEvent, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
@@ -636,12 +636,18 @@ impl View {
 
     /// The selected icons dropped at `at`: into a folder, the trash or a
     /// drive, else to new places.
-    fn dropped(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn dropped(&mut self, at: Point<Pixels>, keys: Modifiers, cx: &mut Context<Self>) {
         let from = self.pressed.take().map(|(p, _)| p);
         let onto = self.hit(at).map(|i| self.entries[i].clone()).filter(|e| !self.selected.contains(&e.key));
         if let Some(onto) = onto.filter(Entry::takes_files) {
             let files: Vec<PathBuf> = self.selection().into_iter().filter(|e| e.is_file()).map(|e| e.path.clone()).collect();
-            return self.give(&onto, files, true, cx);
+            // To another disk a drop copies, as file managers do; Ctrl copies, Shift moves.
+            let cut = match (keys.control, keys.shift) {
+                (true, false) => false,
+                (false, true) => true,
+                _ => !matches!(onto.kind, Kind::Drive { .. }),
+            };
+            return self.give(&onto, files, cut, cx);
         }
         let Some(from) = from else { return };
         let grid = self.grid();
@@ -676,16 +682,26 @@ impl View {
         let (shell, kind, dir) = (self.shell.clone(), onto.kind.clone(), onto.path.clone());
         cx.defer(move |cx| match kind {
             Kind::Trash => trash(&shell, files, cx),
-            // To another disk a drop copies, as file managers do.
-            Kind::Drive { .. } => put(&shell, dir, files, false, cx),
             _ => put(&shell, dir, files, cut, cx),
         });
     }
 
+    /// Files of another app over `at`: within one disk they would be moved,
+    /// else copied; Ctrl copies, Shift moves (the compositor's choice).
+    fn files_over(&mut self, paths: &ExternalPaths, at: Point<Pixels>) {
+        let onto = self.hit(at).map(|i| &self.entries[i]).filter(|e| e.takes_files());
+        let moves = match onto {
+            Some(onto) if onto.kind == Kind::Trash => true,
+            onto => desktop_files::on_one_disk(paths.paths(), &onto.map_or_else(desktop_files::dir, |e| e.path.clone())),
+        };
+        gpui_linux::prefer_drop_move(moves);
+    }
+
     fn files_dropped(&mut self, paths: &ExternalPaths, at: Point<Pixels>, cx: &mut Context<Self>) {
         let files: Vec<PathBuf> = paths.paths().to_vec();
+        let cut = gpui_linux::dropped_as_move();
         match self.hit(at).map(|i| self.entries[i].clone()).filter(Entry::takes_files) {
-            Some(onto) => self.give(&onto, files, false, cx),
+            Some(onto) => self.give(&onto, files, cut, cx),
             None => {
                 // They stand where they were dropped.
                 let mut taken: HashSet<Cell> = self.cells.iter().flatten().copied().collect();
@@ -700,7 +716,7 @@ impl View {
                     self.places.insert(key, to);
                 }
                 let shell = self.shell.clone();
-                cx.defer(move |cx| put(&shell, desktop_files::dir(), files, false, cx));
+                cx.defer(move |cx| put(&shell, desktop_files::dir(), files, cut, cx));
             }
         }
     }
@@ -948,7 +964,11 @@ impl Render for View {
             .on_mouse_move(cx.listener(|this, ev, _, cx| this.mouse_move(ev, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, ev, _, cx| this.mouse_up(ev, cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, ev, _, cx| this.mouse_up(ev, cx)))
-            .on_drop(cx.listener(|this, _: &Rc<Dragged>, window, cx| this.dropped(window.mouse_position(), cx)))
+            .on_drop(cx.listener(|this, _: &Rc<Dragged>, window, cx| this.dropped(window.mouse_position(), window.modifiers(), cx)))
+            .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
+                let paths = ev.drag(cx).clone();
+                this.files_over(&paths, ev.event.position);
+            }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.files_dropped(paths, window.mouse_position(), cx)))
             .children(icons)
             .children(band)

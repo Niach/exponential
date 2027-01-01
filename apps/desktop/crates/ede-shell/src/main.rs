@@ -1960,7 +1960,6 @@ impl Host {
 /// file manager), Version history (the shell's edit history), and the
 /// Exponential app when it is installed (it has its own desktop entry).
 const FILES_APP: &str = "at.exponential.files";
-const FILE_MANAGER: &str = "nemo";
 const HISTORY_APP: &str = "at.exponential.history";
 
 fn builtin_apps(demo: bool) -> Vec<apps::App> {
@@ -3179,8 +3178,8 @@ fn pinned_as(app: &str, standalone: &[String]) -> String {
 /// entry is the file manager's where that has one ([`builtin_apps`]).
 fn saved_as(installed: &[apps::App], app: &str, standalone: &[String]) -> String {
     let own = app.trim_end_matches(".desktop");
-    if own == FILES_APP && !installed.iter().any(|a| a.id.trim_end_matches(".desktop") == FILES_APP) {
-        return FILE_MANAGER.to_string();
+    if let Some(files) = desktop_files::file_manager(installed).filter(|_| own == FILES_APP) {
+        return files.to_string();
     }
     apps::panel_id(installed, &pinned_as(app, standalone))
 }
@@ -7384,7 +7383,8 @@ fn main() {
     tracing::info!(?standalone, "the person's own app entries left out for the component");
     let mut installed = scanned.apps;
     // One "Files": the file manager's own entry, whose windows it names.
-    let has_files = !demo && installed.iter().any(|a| a.id.trim_end_matches(".desktop") == FILE_MANAGER);
+    let has_files = !demo && desktop_files::file_manager(&installed).is_some();
+    apps::tell_apart(&mut installed);
     installed.extend(builtin_apps(demo).into_iter().filter(|a| !has_files || a.id.trim_end_matches(".desktop") != FILES_APP));
     // #VAPP-273: the apps on the Engine: the factory ones, then the person's
     // (the goldens: with EDE_APPS_DIR, or the shipped widgets for [`demo_widgets`]).
@@ -7849,6 +7849,8 @@ fn main() {
         let opener = Rc::downgrade(&shell);
         holder_doc.borrow_mut().token = Some(Rc::new(move || start_menu_token(&opener.upgrade()?)));
         let for_escape = shell.clone();
+        // The desktop's icons are the only files the shell lets out.
+        gpui_linux::drag_files_as_icons();
         shell.borrow_mut().surfaces.set_escape(Rc::new(move |document, cx| designer::escape(&for_escape, document, cx)));
         clipboard_feed(&shell);
         history_refresh(&shell);
@@ -9277,6 +9279,9 @@ mod ide_launch {
         assert_eq!(saved_as(&installed, "firefox.desktop", &standalone), "firefox");
         assert_eq!(saved_as(&installed, "at.exponential.files.desktop", &standalone), "nemo");
         assert_eq!(saved_as(&builtin_apps(true), "at.exponential.files", &standalone), "at.exponential.files");
+        let mut nautilus = uicore_data::apps::demo();
+        nautilus.iter_mut().filter(|a| a.id.starts_with("nemo")).for_each(|a| a.id = "org.gnome.Nautilus.desktop".into());
+        assert_eq!(saved_as(&nautilus, "at.exponential.files", &standalone), "org.gnome.Nautilus", "GNOME's is Files too");
         // Not in the favourites either: the start menu lists no entry of it.
         let apps = [uicore_model::StartMenuApp { id: "firefox".into(), name: "Firefox".into(), comment: String::new(), categories: vec![], keywords: String::new() }];
         let mut menu = model.clone();

@@ -413,6 +413,7 @@ impl Ede {
             }
             decided
         });
+        self.drag_keys_changed(time);
         if chord {
             self.pointer_keep_release();
         }

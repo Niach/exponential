@@ -38,6 +38,9 @@ pub use read_only_a11y::refuse_accessibility_actions;
 // Exponential patch (#EDE-316).
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub use platform::set_clipboard_read_timeout;
+// Exponential patch (#AOS-28): a file drop as a move.
+#[cfg(feature = "wayland")]
+pub use wayland::{drag_files_as_icons, dropped_as_move, prefer_drop_move};
 #[allow(unused_imports)]
 pub(crate) use handed_activation::take_handed_activation_token;
 pub(crate) use display_connection::{Backend, DisplayConnection, select_backend, select_backends};
