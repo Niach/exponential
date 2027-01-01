@@ -6,7 +6,7 @@
 //! ```text
 //! arcos-ctl windows                          the open windows as JSON lines
 //! arcos-ctl outputs                          the outputs
-//! arcos-ctl output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary]  change one (as the Display page does)
+//! arcos-ctl output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] [--on | --off]  change one (as the Display page does)
 //! arcos-ctl capture [--output NAME | --window ID] --png FILE   a capture as a PNG
 //! arcos-ctl capture --png FILE --expect-drawn                  …and fail unless something is drawn
 //! arcos-ctl key <keycode> [--pressed|--released] [--bindings]  a key by evdev code (both edges by default; --bindings = as the person's, through Alt+Tab, Super, the media keys)
@@ -44,7 +44,7 @@ use std::{
 
 use ede_protocol::{Capability, CaptureTarget, Client, ErrorCode, InputEvent, SessionId, SpaceId, WindowId};
 
-const USAGE: &str = "usage: arcos-ctl windows | outputs | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | clipboard set [--mime M] [--hint] (--file F | TEXT) | session (those commands from stdin, one per line)";
+const USAGE: &str = "usage: arcos-ctl windows | outputs [--off] | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] [--on | --off] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | clipboard set [--mime M] [--hint] (--file F | TEXT) | session (those commands from stdin, one per line)";
 
 /// A command that does not parse.
 #[derive(Debug)]
@@ -209,7 +209,12 @@ fn run(ede: &mut Client, mut args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
         "outputs" => {
-            for o in ede.outputs()? {
+            let list = match args.next().as_deref() {
+                None => ede.outputs()?,
+                Some("--off") => ede.off_outputs()?,
+                Some(_) => return Err(Usage.into()),
+            };
+            for o in list {
                 println!("{}", serde_json::to_string(&o)?);
             }
         }
@@ -217,10 +222,12 @@ fn run(ede: &mut Client, mut args: impl Iterator<Item = String>) -> Result<()> {
             let name = next(&mut args)?;
             let mut set = ede_protocol::OutputSet::default();
             while let Some(flag) = args.next() {
-                let ede_protocol::OutputSet { mode, scale, position, transform, primary } = &mut set;
+                let ede_protocol::OutputSet { mode, scale, position, transform, primary, enabled } = &mut set;
                 match flag.as_str() {
                     "--transform" => *transform = Some(next(&mut args)?),
                     "--primary" => *primary = Some(true),
+                    "--on" => *enabled = Some(true),
+                    "--off" => *enabled = Some(false),
                     "--scale" => *scale = Some(next(&mut args)?.parse::<f64>().map_err(|e| format!("--scale: {e}"))?),
                     "--mode" => *mode = Some(next(&mut args)?),
                     "--position" => {

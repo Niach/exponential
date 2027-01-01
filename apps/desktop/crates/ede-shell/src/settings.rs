@@ -333,11 +333,21 @@ fn output_entry<'a>(list: &'a mut Vec<toml::Value>, name: &str) -> Result<&'a mu
 
 /// `[[outputs]]` for `name`: the mode, scale, position and/or rotation
 /// (#EDE-317; `"normal"` drops the key), the rest kept.
-pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>, transform: Option<&str>) -> Result<(), String> {
+pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>, transform: Option<&str>, enabled: Option<bool>) -> Result<(), String> {
     let mut t = table_to_edit()?;
     let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
     let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
     let table = output_entry(list, name)?;
+    // #AOS-22: on is what a screen is without the key.
+    match enabled {
+        Some(true) => {
+            table.remove("enabled");
+        }
+        Some(false) => {
+            table.insert("enabled".into(), toml::Value::Boolean(false));
+        }
+        None => {}
+    }
     match transform {
         Some("normal") => {
             table.remove("transform");
@@ -385,7 +395,15 @@ fn mode_label(m: &ede_protocol::ModeInfo) -> String {
 /// The Displays page's outputs: the person's (#EDE-91).
 pub fn outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
     let fractional = display_flags(&read_table()).fractional_scaling;
-    outputs.iter().filter(|o| o.is_persons()).enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
+    // By connector: a screen keeps its number when another goes off and on.
+    let mut persons: Vec<_> = outputs.iter().filter(|o| o.is_persons()).collect();
+    persons.sort_by(|a, b| a.name.cmp(&b.name));
+    persons.into_iter().enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
+}
+
+/// The screens that are switched off (#AOS-22), as the page binds them.
+pub fn off_outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
+    outputs.iter().map(|o| json!({"name": o.name, "label": output_label(o), "enabled": false, "x": o.x, "y": o.y})).collect()
 }
 
 /// An output as the Displays page binds it.
@@ -395,7 +413,7 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
     let scale_text = scale_text(o.scale);
     json!({
         "name": o.name,
-        "summary": format!("{} {} · {}×{} at {}× ({}, {})", o.make, o.model, o.width, o.height, o.scale, o.x, o.y).trim().to_string(),
+        "summary": format!("{} · {}×{} at {}× ({}, {})", output_label(o), o.width, o.height, o.scale, o.x, o.y),
         "current": current,
         "modeOptions": options,
         "scale": o.scale,
@@ -412,12 +430,15 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
         "transform": o.transform.as_deref().unwrap_or("normal"),
         "rotationOptions": rotation_options(),
         "primary": o.primary,
+        "enabled": true,
     })
 }
 
 /// "LG HDR 4K" from make and model, the connector when both are empty.
 fn output_label(o: &ede_protocol::OutputInfo) -> String {
-    let label = format!("{} {}", o.make, o.model).trim().to_string();
+    // The compositor's word for a maker it can't read.
+    let make = Some(o.make.as_str()).filter(|m| *m != "Unknown").unwrap_or_default();
+    let label = format!("{make} {}", o.model).trim().to_string();
     if label.is_empty() { o.name.clone() } else { label }
 }
 
@@ -531,8 +552,8 @@ pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
     // the Display page shows its arrangement. It is the page's data only: the
     // layers stand on the first.
     vec![
-        json!({"name": "HEADLESS-1", "summary": format!("arcOS (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "arcOS (headless)", "title": "1  arcOS (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true}),
-        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false}),
+        json!({"name": "HEADLESS-1", "summary": format!("arcOS (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "arcOS (headless)", "title": "1  arcOS (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true, "enabled": true}),
+        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false, "enabled": true}),
     ]
 }
 
@@ -603,8 +624,8 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("arcos")).unwrap();
         std::fs::write(config_path(), "background = \"#102030\"\n[windows]\nsnap_threshold = 4\n").unwrap();
         persist_config(&json!({"keyboard": {"layout": "de", "repeat_rate": 40}})).unwrap();
-        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None).unwrap();
-        persist_output("DP-1", None, Some(2.0), Some((2560, 0)), Some("90")).unwrap();
+        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None, None).unwrap();
+        persist_output("DP-1", None, Some(2.0), Some((2560, 0)), Some("90"), None).unwrap();
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert!(text.contains("background = \"#102030\""), "{text}");
         assert!(text.contains("snap_threshold = 4"));
@@ -615,7 +636,12 @@ mod tests {
         assert!(text.contains("transform = \"90\""), "{text}");
         persist_primary("HDMI-A-1").unwrap();
         persist_primary("DP-1").unwrap();
-        persist_output("DP-1", None, None, None, Some("normal")).unwrap();
+        persist_output("DP-1", None, None, None, Some("normal"), None).unwrap();
+        // #AOS-22: switched off and on again.
+        persist_output("DP-1", None, None, None, None, Some(false)).unwrap();
+        assert!(std::fs::read_to_string(config_path()).unwrap().contains("enabled = false"));
+        persist_output("DP-1", None, None, None, None, Some(true)).unwrap();
+        assert!(!std::fs::read_to_string(config_path()).unwrap().contains("enabled"));
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert_eq!(text.matches("primary = true").count(), 1, "{text}");
         assert!(!text.contains("transform"), "normal drops the key: {text}");
@@ -643,7 +669,7 @@ mod tests {
         for refused in [
             persist_config(&json!({"keyboard": {"repeat_rate": 40}})),
             persist_key("lock", "on_suspend", toml::Value::Boolean(false)),
-            persist_output("DP-1", None, Some(2.0), None, None),
+            persist_output("DP-1", None, Some(2.0), None, None, None),
         ] {
             assert!(refused.unwrap_err().contains("compositor.toml"));
         }
