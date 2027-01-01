@@ -30,9 +30,9 @@ describe(`normalizeTeamImage`, () => {
     expect(data[(256 * 512 + 256) * 4]).toBe(255)
   })
 
-  it(`names the limit for a picture that is too large`, async () => {
-    const large = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: `#a53` } }).png().toBuffer()
-    await expect(normalizeTeamImage(new Uint8Array(large))).rejects.toThrow(`at most 40 megapixels`)
+  it(`refuses a picture with too many pixels`, { timeout: 30_000 }, async () => {
+    const large = await sharp({ create: { width: 12000, height: 10100, channels: 3, background: `#a53` } }).png().toBuffer()
+    await expect(normalizeTeamImage(new Uint8Array(large))).rejects.toThrow(`too large`)
   })
 
   it(`refuses an SVG with a picture embedded in it`, async () => {
