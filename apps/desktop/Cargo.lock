@@ -3418,11 +3418,11 @@ dependencies = [
 
 [[package]]
 name = "ede-dirs"
-version = "0.2.32"
+version = "0.2.68"
 
 [[package]]
 name = "ede-observability"
-version = "0.2.32"
+version = "0.2.68"
 dependencies = [
  "crash-monitor",
  "libc",
@@ -3449,7 +3449,7 @@ dependencies = [
 
 [[package]]
 name = "ede-secrets"
-version = "0.2.32"
+version = "0.2.68"
 dependencies = [
  "base64 0.22.1",
  "crypto_box",
@@ -3465,7 +3465,7 @@ dependencies = [
 
 [[package]]
 name = "ede-services"
-version = "0.2.32"
+version = "0.2.68"
 dependencies = [
  "ede-dirs",
  "ede-observability",
@@ -3544,7 +3544,7 @@ dependencies = [
 
 [[package]]
 name = "ede-theme"
-version = "0.2.32"
+version = "0.2.68"
 dependencies = [
  "ede-dirs",
  "serde_json",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "ede-ui"
-version = "0.2.32"
+version = "0.2.68"
 dependencies = [
  "ede-dirs",
  "ede-protocol",
