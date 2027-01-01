@@ -6,9 +6,10 @@
 // `sessionKeys.due` names it `stranded` to every approved reader, and the
 // first one online makes the next epoch. Router-free (scripts + suites).
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
-import { parseBodyEnvelope, parseSealedValue } from "@exp/domain-contract/sealed-content"
+import { parseFileEnvelope } from "@exp/domain-contract/sealed-file"
 import { installs, messages, sessionKeys, sessions } from "@/db/schema"
 import { waitingInstallIds } from "@/lib/install-approvals"
+import { isSealedBody } from "@/lib/sessions/sealed"
 import type { Tx } from "@/lib/sessions/tx"
 import type { Reader } from "@/lib/sessions/tree-keys"
 
@@ -63,9 +64,9 @@ export async function findStrandedKeys(database: Reader): Promise<StrandedRoot[]
     const ids = stranded.slice(at, at + MESSAGE_CHUNK).map((root) => root.id)
     const rows = await database.select({ rootId: messages.rootId, body: messages.body, card: messages.card }).from(messages).where(inArray(messages.rootId, ids))
     for (const row of rows) {
-      const body = parseBodyEnvelope(row.body)
+      const body = isSealedBody(row.body) ? parseFileEnvelope(row.body) : null
       const sealedCard = (row.card as { sealed?: unknown } | null)?.sealed
-      const card = typeof sealedCard === `string` ? parseSealedValue(sealedCard) : null
+      const card = typeof sealedCard === `string` ? parseFileEnvelope(sealedCard) : null
       const epochs = [body, card].flatMap((value) => (value?.kind === `sealed` ? [value.epoch] : []))
       if (epochs.some((epoch) => !approved.get(row.rootId)?.has(epoch))) lost.set(row.rootId, (lost.get(row.rootId) ?? 0) + 1)
     }

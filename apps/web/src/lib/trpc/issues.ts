@@ -1838,6 +1838,8 @@ export async function claimUploadsAsIssueFilesInTx(
         inArray(attachments.id, ids),
         eq(attachments.teamId, args.teamId),
         eq(attachments.uploaderId, args.uploaderId),
+        eq(attachments.sealed, false),
+        isNull(attachments.removingAt),
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         isNull(attachments.messageId),

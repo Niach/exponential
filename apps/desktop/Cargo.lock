@@ -475,9 +475,11 @@ dependencies = [
  "eui-core",
  "eui-micro",
  "hex",
+ "image",
  "log",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -995,13 +997,16 @@ dependencies = [
  "etalk-crispasr",
  "eui-core",
  "eui-micro",
+ "exp-http",
  "flume 0.11.1",
  "genui-local",
  "getrandom 0.4.3",
  "hex",
+ "image",
  "libc",
  "log",
  "qrcode",
+ "reqwest",
  "runner-core",
  "runner-service",
  "serde",
@@ -4336,6 +4341,7 @@ dependencies = [
  "resvg 0.46.0",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tiny-skia",
  "ttf-parser",
 ]

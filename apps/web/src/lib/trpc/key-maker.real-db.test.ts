@@ -15,6 +15,7 @@ import { devices, messages, sessionKeys, sessions, teamMembers, teams } from "@/
 import { probeRealDb } from "@/test/real-db"
 import { installX25519Of, KEY_MAKER_REFUSAL, signApproval, signRegistration } from "@exp/domain-contract/install-trust"
 import { generateTreeKey, sealBody, wrapTreeKey } from "@exp/domain-contract/sealed-content"
+import { sealFile, sealMessage } from "@exp/domain-contract/sealed-file"
 import { endpointIdOf } from "@exp/domain-contract/wrap-signature"
 
 // The callers here have no sign-in row.
@@ -189,13 +190,17 @@ describe.skipIf(!ready.ok)(`#EXP-2123 the repair: stranded chats are found, flag
     const rootId = await chat(teamId, me)
     const lost = await strand(rootId, N)
     await message(rootId, teamId, me, sealBody(lost.publicKey, 1, `only the waiting install opens this`))
+    const { sealed: _bytes, ...file } = sealFile(new Uint8Array(3))
+    const files = [{ ...file, attachmentId: crypto.randomUUID(), name: `a.txt`, type: `text/plain` }]
+    await message(rootId, teamId, me, sealMessage(lost.publicKey, 1, { rootId, sender: me, text: `nor this, with files`, files }))
     await message(rootId, teamId, me, `a server line in clear`)
+    await message(rootId, teamId, me, sealBody(lost.publicKey, 1, `x`).slice(`exp-sealed:`.length))
     // A healthy chat beside it is never found.
     const healthy = await chat(teamId, me)
     await write(A, healthy, 1).call
 
     const mine = async () => (await findStrandedKeys(db)).filter((root) => root.teamId === teamId)
-    expect(await mine()).toEqual([{ rootId, teamId, epoch: 1, kind: `waiting`, holders: [N.installId], flagged: false, messages: 1 }])
+    expect(await mine()).toEqual([{ rootId, teamId, epoch: 1, kind: `waiting`, holders: [N.installId], flagged: false, messages: 2 }])
     // Not flagged yet: nobody is named it.
     expect(await keys(me).due({ installId: A.installId })).toEqual([])
 

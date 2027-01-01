@@ -1,7 +1,7 @@
 // #EXP-2969: sealed chat files (fixtures/sealed-file.json is the spec). A
 // file is encrypted on the sender's device with a key of its own; the keys
 // travel INSIDE the sealed message or card (envelope v2). Pure JS (@noble),
-// so it runs in the browser too. Nothing uses it yet.
+// so it runs in the browser too.
 
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js"
 import runtime from "../fixtures-runtime/sealed-file.json" with { type: "json" }
@@ -20,6 +20,7 @@ import {
   SEALED_VERSION,
   splitCard,
   type OpenStatus,
+  type SealedValue,
   type TreeKeys,
 } from "./sealed-content"
 
@@ -47,6 +48,16 @@ const blockCount = (size: number) => Math.max(1, Math.ceil(size / BLOCK_BYTES))
 /** The exact length of a file of `size` bytes once sealed. */
 export function sealedFileBytes(size: number): number {
   return HEADER_BYTES + size + TAG_BYTES * blockCount(size)
+}
+
+/** Whether `stored` can be a sealed file at all: this format's header and a
+ *  length one can have. All the server can check. */
+export function looksLikeSealedFile(stored: Uint8Array): boolean {
+  if (stored.length < sealedFileBytes(0) || stored.length > sealedFileBytes(runtime.maxFileBytes)) return false
+  if (!sameBytes(stored.subarray(0, 4), MAGIC) || stored[4] !== VERSION) return false
+  if (new DataView(stored.buffer, stored.byteOffset).getUint32(5) !== BLOCK_BYTES) return false
+  const blocks = Math.ceil((stored.length - HEADER_BYTES) / (BLOCK_BYTES + TAG_BYTES))
+  return sealedFileBytes(stored.length - HEADER_BYTES - TAG_BYTES * blocks) === stored.length
 }
 
 function header(fileId: Uint8Array): Uint8Array {
@@ -214,6 +225,19 @@ function sealV2(ephSecret: Uint8Array, treePublic: string, epoch: number, info: 
   return `${V2}:${epoch}:${b64urlEncode(pushSealWith(ephSecret, publicKey, plaintext, info))}`
 }
 
+const isV2 = (value: string) => value === V2 || value.startsWith(`${V2}:`)
+
+/** A body (`messages.body`) or a card's `sealed` that is an envelope with files. */
+export function isFileEnvelope(value: string): boolean {
+  return isV2(value.startsWith(SEALED_BODY_PREFIX) ? value.slice(SEALED_BODY_PREFIX.length) : value)
+}
+
+/** `v2:<epoch>:<payload>`; the grammar after the version is v1's. */
+export function parseFileEnvelope(value: string): SealedValue {
+  const bare = value.startsWith(SEALED_BODY_PREFIX) ? value.slice(SEALED_BODY_PREFIX.length) : value
+  return parseSealedValue(isV2(bare) ? `${SEALED_VERSION}${bare.slice(V2.length)}` : bare)
+}
+
 type Unopened = Exclude<OpenStatus, `plain` | `opened`>
 
 /** The JSON object inside a `v2:<epoch>:<payload>` value. */
@@ -222,8 +246,7 @@ function openV2(
   keys: TreeKeys,
   info: Uint8Array
 ): { status: `opened`; epoch: number; content: Record<string, unknown> } | { status: Unopened; epoch: number | null } {
-  // The grammar after the version is v1's.
-  const parsed = parseSealedValue(`${SEALED_VERSION}${value.slice(V2.length)}`)
+  const parsed = parseFileEnvelope(value)
   if (parsed.kind !== `sealed`) return { status: parsed.kind, epoch: null }
   const { epoch, sealed } = parsed
   const secret = keys.get(epoch)
@@ -238,8 +261,6 @@ function openV2(
   }
   return { status: `refused`, epoch }
 }
-
-const isV2 = (value: string) => value === V2 || value.startsWith(`${V2}:`)
 
 /** `sealMessage` with a fixed ephemeral secret: test vectors only. */
 export function sealMessageWith(ephSecret: Uint8Array, treePublic: string, epoch: number, content: SealedMessageContent): string {

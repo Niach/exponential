@@ -24,6 +24,7 @@ enum eui_micro_op {
     EUI_OP_TEXT = 4,   /* [4, x, baseline, font, color, text] */
     EUI_OP_ICON = 5,   /* [5, x, y, icon, size, color] */
     EUI_OP_CLIP = 6,   /* [6, x, y, w, h] | [6] */
+    EUI_OP_IMAGE = 7,  /* [7, x, y, w, h, r, pic] (pic = the first 4 bytes of the file's SHA-256, big endian) */
 };
 
 /* A wire colour: RGB565 in bits 0-15, 255 - alpha in bits 16-23. */

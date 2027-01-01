@@ -7,6 +7,7 @@ import { getObject, toResponseBody } from "@/lib/storage"
 import {
   buildContentDispositionHeader,
   isInlineSafeContentType,
+  SEALED_FILE_NOT_READABLE,
 } from "@/lib/storage/issue-attachments"
 import { verifyAttachmentToken } from "@/lib/storage/attachment-token"
 import { db } from "@/db/connection"
@@ -157,6 +158,13 @@ async function getAttachment({
     if (!(`issueId` in attachment) && !(`draftId` in attachment)) await assertSessionAttachmentReadable(attachment, session!.user.id)
   }
 
+  // #EXP-2969: encrypted bytes only for an app that says it can open them;
+  // an older one would show or save them as the file.
+  const sealed = `sealed` in attachment && attachment.sealed
+  if (sealed && new URL(request.url).searchParams.get(`sealed`) !== `1`) {
+    throw new TRPCError({ code: `PRECONDITION_FAILED`, message: SEALED_FILE_NOT_READABLE })
+  }
+
   // #EXP-2115: a swept image somebody still reads is kept.
   if (`sweptAt` in attachment && attachment.sweptAt) await keepReadImage(attachment.attachmentId)
 
@@ -207,7 +215,7 @@ async function getAttachment({
   // Only a narrow allowlist may render in a browsing context; everything else
   // (text/html, image/svg+xml, unknown types) downloads instead (EXP-297).
   const disposition =
-    !forceDownload && isInlineSafeContentType(contentType)
+    !sealed && !forceDownload && isInlineSafeContentType(contentType)
       ? `inline`
       : `attachment`
 

@@ -2469,6 +2469,397 @@
           ]
         }
       ]
+    },
+    {
+      "name": "pictures: a quiet area, the IMAGE op once it is ready, the description when it didn't work",
+      "specimen": "micro-image",
+      "pictures": true,
+      "decoded": true,
+      "steps": [
+        {
+          "tMs": 0,
+          "wanted": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 328,
+              "h": 328,
+              "r": 24
+            }
+          ],
+          "bytes": [
+            41
+          ],
+          "patches": [
+            [
+              0,
+              0,
+              368,
+              448
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              1,
+              1,
+              0,
+              1,
+              2029753121,
+              [
+                0,
+                0,
+                368,
+                448,
+                2113,
+                [
+                  1,
+                  20,
+                  60,
+                  328,
+                  328,
+                  24,
+                  16121855
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701010100011a78fb93218600001901701901c0190841870114183c19014819014818181a00f5ffff"
+          ]
+        },
+        {
+          "tMs": 0,
+          "pictures": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 328,
+              "h": 328,
+              "pic": 4022250974
+            }
+          ],
+          "wanted": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 328,
+              "h": 328,
+              "r": 24
+            }
+          ],
+          "bytes": [
+            60
+          ],
+          "patches": [
+            [
+              20,
+              60,
+              328,
+              328
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              0,
+              2,
+              0,
+              1,
+              2029753121,
+              [
+                20,
+                60,
+                328,
+                328,
+                2113,
+                [
+                  1,
+                  20,
+                  60,
+                  328,
+                  328,
+                  24,
+                  16121855
+                ],
+                [
+                  7,
+                  20,
+                  60,
+                  328,
+                  328,
+                  24,
+                  4022250974
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701000200011a78fb93218714183c190148190148190841870114183c19014819014818181a00f5ffff870714183c19014819014818181aefbeadde"
+          ]
+        },
+        {
+          "tMs": 0,
+          "pictures": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 328,
+              "h": 328,
+              "failed": true
+            }
+          ],
+          "wanted": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 328,
+              "h": 328,
+              "r": 24
+            }
+          ],
+          "bytes": [
+            57
+          ],
+          "patches": [
+            [
+              20,
+              60,
+              328,
+              328
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              0,
+              3,
+              0,
+              1,
+              2029753121,
+              [
+                20,
+                60,
+                328,
+                328,
+                2113,
+                [
+                  4,
+                  37,
+                  234,
+                  2,
+                  65503,
+                  "The sun over two hills"
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701000300011a78fb93218614183c1901481901481908418604182518ea0219ffdf765468652073756e206f7665722074776f2068696c6c73"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pictures: a reset sends the IMAGE op in the keyframe",
+      "specimen": "micro-image-round",
+      "pictures": true,
+      "decoded": true,
+      "steps": [
+        {
+          "tMs": 0,
+          "pictures": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 466,
+              "h": 466,
+              "pic": 1
+            },
+            {
+              "src": "https://example.com/hills.png",
+              "w": 368,
+              "h": 368,
+              "pic": 1
+            }
+          ],
+          "wanted": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 368,
+              "h": 368,
+              "r": 0
+            }
+          ],
+          "bytes": [
+            53
+          ],
+          "patches": [
+            [
+              0,
+              0,
+              368,
+              448
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              1,
+              1,
+              0,
+              1,
+              2029753121,
+              [
+                0,
+                0,
+                368,
+                448,
+                2113,
+                [
+                  1,
+                  0,
+                  40,
+                  368,
+                  368,
+                  0,
+                  16121855
+                ],
+                [
+                  7,
+                  0,
+                  40,
+                  368,
+                  368,
+                  0,
+                  1
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701010100011a78fb93218700001901701901c01908418701001828190170190170001a00f5ffff87070018281901701901700001"
+          ]
+        },
+        {
+          "tMs": 0,
+          "reset": true,
+          "pictures": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 466,
+              "h": 466,
+              "pic": 1
+            },
+            {
+              "src": "https://example.com/hills.png",
+              "w": 368,
+              "h": 368,
+              "pic": 1
+            }
+          ],
+          "wanted": [
+            {
+              "src": "https://example.com/hills.png",
+              "w": 368,
+              "h": 368,
+              "r": 0
+            }
+          ],
+          "bytes": [
+            53
+          ],
+          "patches": [
+            [
+              0,
+              0,
+              368,
+              448
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              1,
+              2,
+              0,
+              1,
+              2029753121,
+              [
+                0,
+                0,
+                368,
+                448,
+                2113,
+                [
+                  1,
+                  0,
+                  40,
+                  368,
+                  368,
+                  0,
+                  16121855
+                ],
+                [
+                  7,
+                  0,
+                  40,
+                  368,
+                  368,
+                  0,
+                  1
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701010200011a78fb93218700001901701901c01908418701001828190170190170001a00f5ffff87070018281901701901700001"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pictures: a screen that paints none shows the description",
+      "specimen": "micro-image",
+      "decoded": true,
+      "steps": [
+        {
+          "tMs": 0,
+          "bytes": [
+            56
+          ],
+          "patches": [
+            [
+              0,
+              0,
+              368,
+              448
+            ]
+          ],
+          "decoded": [
+            [
+              1,
+              1,
+              1,
+              0,
+              1,
+              2029753121,
+              [
+                0,
+                0,
+                368,
+                448,
+                2113,
+                [
+                  4,
+                  37,
+                  234,
+                  2,
+                  65503,
+                  "The sun over two hills"
+                ]
+              ]
+            ]
+          ],
+          "messages": [
+            "8701010100011a78fb93218600001901701901c01908418604182518ea0219ffdf765468652073756e206f7665722074776f2068696c6c73"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -91,12 +91,30 @@ impl ScreenSpec {
     pub fn shows(&self, rect: &Rect) -> bool {
         rect.intersect(&self.rect()) == *rect && (!self.round || inside_circle(rect, self.w))
     }
+
+    /// [`Self::shows`] of a rectangle with corner radius `r`: a circle as
+    /// large as a round screen is fully visible.
+    pub fn shows_rounded(&self, rect: &Rect, r: i32) -> bool {
+        let r = r.min(rect.w.min(rect.h) / 2);
+        if r <= 0 || !self.round {
+            return self.shows(rect);
+        }
+        rect.intersect(&self.rect()) == *rect && rounded_inside_circle(rect, r, self.w)
+    }
 }
 
 fn inside_circle(rect: &Rect, edge: i32) -> bool {
     let c = edge as f32 / 2.0;
     let (x0, y0, x1, y1) = (rect.x as f32 + 0.5, rect.y as f32 + 0.5, (rect.x + rect.w) as f32 - 0.5, (rect.y + rect.h) as f32 - 0.5);
     [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().all(|(x, y)| (x - c).powi(2) + (y - c).powi(2) <= c * c)
+}
+
+/// [`inside_circle`] of a rounded rectangle: its corner circles lie inside.
+fn rounded_inside_circle(rect: &Rect, r: i32, edge: i32) -> bool {
+    let c = edge as f32 / 2.0;
+    let (r, half) = (r as f32, 0.5);
+    let (x0, y0, x1, y1) = (rect.x as f32 + r, rect.y as f32 + r, rect.right() as f32 - r, rect.bottom() as f32 - r);
+    [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().all(|(x, y)| (x - c).hypot(y - c) + r <= c + half)
 }
 
 /// A colour on the wire: RGB565 in the low 16 bits, `255 − alpha` in bits
@@ -230,6 +248,11 @@ pub enum Op {
     Text { x: i32, baseline: i32, font: u8, color: Color, text: String },
     /// `5`: an icon's baked `size` px alpha mask at (`x`, `y`), tinted.
     Icon { x: i32, y: i32, icon: u16, size: u8, color: Color },
+    /// `7`: a picture, unscaled, in a rounded rectangle (`r` clamped to half
+    /// the shorter edge) of exactly its own size. `pic` = the first 4 bytes of
+    /// its file's SHA-256, big endian. The painter gets the file another way;
+    /// until it has it, it paints nothing here.
+    Image { rect: Rect, r: i32, pic: u32 },
 }
 
 impl Op {
@@ -240,6 +263,7 @@ impl Op {
             Op::Arc { .. } => 3,
             Op::Text { .. } => 4,
             Op::Icon { .. } => 5,
+            Op::Image { .. } => 7,
         }
     }
 }

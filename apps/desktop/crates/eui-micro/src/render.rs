@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use crate::assets::{Assets, Font};
 use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, ScreenSpec, SCALE};
 use crate::input::{Painted, Target};
+use crate::picture::{Picture, Wanted, MAX_AREA, MAX_EDGE, MAX_PICTURES};
 use crate::text;
 
 /// The spinner's turn (ms), gpui's.
@@ -32,7 +33,7 @@ fn device(f: &PlacedFrame, dx: f32, dy: f32) -> Rect {
 /// The bounds an op can touch (antialiasing included).
 pub fn op_bounds(assets: &Assets, op: &Op) -> Rect {
     match op {
-        Op::Fill { rect, .. } | Op::Stroke { rect, .. } => *rect,
+        Op::Fill { rect, .. } | Op::Stroke { rect, .. } | Op::Image { rect, .. } => *rect,
         Op::Arc { cx, cy, r, width, .. } => {
             let e = r + (width + 1) / 2 + 1;
             Rect::new(cx - e, cy - e, 2 * e, 2 * e)
@@ -56,6 +57,18 @@ pub fn op_bounds(assets: &Assets, op: &Op) -> Rect {
     }
 }
 
+/// Whether all of `op` is visible on `screen` (a rounded shape by its round
+/// corners).
+pub fn on_screen(assets: &Assets, screen: ScreenSpec, op: &Op) -> bool {
+    match op {
+        Op::Fill { rect, r, .. } | Op::Stroke { rect, r, .. } | Op::Image { rect, r, .. } => screen.shows_rounded(rect, *r),
+        _ => screen.shows(&op_bounds(assets, op)),
+    }
+}
+
+/// What became of each picture, by source and size in device px.
+pub type Pictures = HashMap<(String, i32, i32), Picture>;
+
 /// The resolved recipe of `component/part` for a node's props.
 pub fn part_props(theme: Option<&ResolvedTheme>, mode: Mode, component: &str, part: &str, props: &Map<String, Value>) -> Map<String, Value> {
     let Some(theme) = theme else { return Map::new() };
@@ -77,6 +90,13 @@ struct Painter<'a> {
     icons: u16,
     /// The whole screen: nothing is painted or hit outside it.
     canvas: Rect,
+    round: bool,
+    /// `None` = the screen paints no pictures.
+    pictures: Option<&'a Pictures>,
+    wanted: Vec<Wanted>,
+    /// How many pictures the screen has so far, and their pixels.
+    count: usize,
+    area: i64,
     theme: Option<&'a ResolvedTheme>,
     mode: Mode,
     t_ms: f64,
@@ -90,7 +110,7 @@ struct Painter<'a> {
     /// What [`Target::painted`] compares: the items, with a stand-in for what
     /// an animation paints. Filled only while `targets` is.
     painted: Vec<Painted>,
-    /// Inside an animation: its items are not content.
+    /// Inside an animation or a picture: its items are not content.
     moving: bool,
     /// The `default` Buttons on the surface: the node of each.
     defaults: Vec<u32>,
@@ -109,6 +129,7 @@ impl Painter<'_> {
     fn push(&mut self, op: Op, cx: &Cx) {
         let c = match &op {
             Op::Fill { color, .. } | Op::Stroke { color, .. } | Op::Arc { color, .. } | Op::Text { color, .. } | Op::Icon { color, .. } => *color,
+            Op::Image { .. } => color(0, 0, 0, if cx.alpha > 0.0 { 255 } else { 0 }),
         };
         if crate::display::alpha(c) == 0 {
             return;
@@ -126,6 +147,7 @@ impl Painter<'_> {
             Op::Arc { cx: x, cy, r, width, start, sweep, color } => Op::Arc { cx: x, cy, r, width, start, sweep, color: fade(color, cx.alpha) },
             Op::Text { x, baseline, font, color, text } => Op::Text { x, baseline, font, color: fade(color, cx.alpha), text },
             Op::Icon { x, y, icon, size, color } => Op::Icon { x, y, icon, size, color: fade(color, cx.alpha) },
+            image @ Op::Image { .. } => image,
         };
         let item = Item { op, clip: cx.clip, bounds };
         if self.targets.is_some() && !self.moving {
@@ -138,6 +160,12 @@ impl Painter<'_> {
     /// the same from frame to frame.
     fn animation(&mut self, rect: Rect, what: &str, cx: &Cx, paint: impl FnOnce(&mut Self)) {
         self.animates = true;
+        self.stand_in(rect, what, cx, paint);
+    }
+
+    /// `paint` draws something that counts as `what` in a target's content,
+    /// however far it is.
+    fn stand_in(&mut self, rect: Rect, what: &str, cx: &Cx, paint: impl FnOnce(&mut Self)) {
         if self.targets.is_some() {
             self.painted.push(Painted::Animation { rect, clip: cx.clip, color: fade(cx.ink, cx.alpha), what: what.to_string() });
         }
@@ -199,6 +227,7 @@ impl Painter<'_> {
             "Spinner" => self.spinner(rect, &cx),
             // core-micro: VoiceWave = the bars meter; no child is painted.
             "VoiceWave" => return self.bars(n, f, rect, &cx),
+            "Image" => return self.image(n, v, rect, &cx),
             _ if n.kind == NodeKind::Leaf => self.label(s, index, n, v, rect, &cx),
             _ => {}
         }
@@ -351,6 +380,82 @@ impl Painter<'_> {
         }
     }
 
+    /// A picture in its place: a quiet area, over it the picture once it is
+    /// ready. Its description when the screen paints none, it didn't come, it
+    /// is too large or one too many.
+    fn image(&mut self, n: &PlacedNode, v: &Visual, rect: Rect, cx: &Cx) {
+        // Inside the border, like any content.
+        let border = v.border_width.filter(|_| v.border_widths.is_none()).map_or(0, |b| if b > 0.0 { d(b).max(1) } else { 0 });
+        let rect = rect.inflate(-border);
+        if rect.is_empty() || cx.alpha <= 0.0 || cx.clip.map_or(rect, |c| c.intersect(&rect)).intersect(&self.canvas).is_empty() {
+            return;
+        }
+        let half = rect.w.min(rect.h) / 2;
+        // A picture that covers a round screen is as round as it.
+        let r = if self.round && rect == self.canvas { half } else { v.border_radius.map_or(0, |r| (d(r) - border).clamp(0, half)) };
+        let src = n.props.get("src").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let state = match (self.pictures, src) {
+            (Some(pictures), Some(src)) if rect.w <= MAX_EDGE && rect.h <= MAX_EDGE && self.count < MAX_PICTURES && self.area + rect.area() <= MAX_AREA => {
+                self.count += 1;
+                self.area += rect.area();
+                if !self.wanted.iter().any(|w| (w.src.as_str(), w.w, w.h) == (src, rect.w, rect.h)) {
+                    self.wanted.push(Wanted { src: src.to_string(), w: rect.w, h: rect.h, r });
+                }
+                pictures.get(&(src.to_string(), rect.w, rect.h)).copied().unwrap_or_default()
+            }
+            _ => Picture::Failed,
+        };
+        let pic = match state {
+            Picture::Failed => return self.description(n, rect, r, cx),
+            Picture::Pending => None,
+            Picture::Ready(pic) => Some(pic),
+        };
+        let quiet = self.token_color("$color.muted").unwrap_or_else(|| fade(cx.ink, 0.04));
+        // What a tap was aimed at stays the same when the picture arrives.
+        self.stand_in(rect, &format!("picture {}", src.unwrap_or_default()), cx, |p| {
+            p.push(Op::Fill { rect, r, color: quiet }, cx);
+            if let Some(pic) = pic {
+                p.push(Op::Image { rect, r, pic }, cx);
+            }
+        });
+    }
+
+    /// An Image's `alt` in its place: centred, as many lines as fit.
+    fn description(&mut self, n: &PlacedNode, rect: Rect, r: i32, cx: &Cx) {
+        let Some(alt) = n.props.get("alt").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()) else { return };
+        // The rectangle inscribed in the rounded one.
+        let inset = (r as f64 * (1.0 - std::f64::consts::FRAC_1_SQRT_2)).ceil() as i32;
+        let room = rect.inflate(-inset);
+        let faces = [(14.0, 20.0), (12.0, 16.0)].map(|(size, line)| text::face(self.assets, size, 400, line));
+        let lines_in = |fid: u8, line_px: i32| {
+            let font = self.assets.font(fid);
+            let shown = text::prepare(font, alt, None);
+            let max = (room.h / line_px).max(0) as usize;
+            let mut lines = text::wrap(font, &shown, Some(room.w), None);
+            let whole = lines.len() <= max;
+            if !whole && max > 0 {
+                lines = text::wrap(font, &shown, Some(room.w), Some(max as u32));
+            }
+            (max, whole, lines)
+        };
+        // The larger face when it holds all of it.
+        let [large, small] = faces;
+        let ((fid, line_px), (max, _, lines)) = match lines_in(large.0, large.1) {
+            fits if fits.1 => (large, fits),
+            _ => (small, lines_in(small.0, small.1)),
+        };
+        if max == 0 || room.w <= 0 {
+            return;
+        }
+        let font = self.assets.font(fid);
+        let top = room.y + (room.h - lines.len() as i32 * line_px).div_euclid(2);
+        let base = text::baseline_in(font, line_px);
+        for (i, line) in lines.into_iter().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
+            let x = room.x + (room.w - text::width(font, &line)).div_euclid(2);
+            self.push(Op::Text { x, baseline: top + i as i32 * line_px + base, font: fid, color: cx.ink, text: line }, cx);
+        }
+    }
+
     /// The loader-circle glyph as an arc: radius 9/24, stroke 2/24 of the
     /// box, 288° from 3 o'clock, turning once per [`SPINNER_PERIOD_MS`].
     fn spinner(&mut self, rect: Rect, cx: &Cx) {
@@ -404,10 +509,21 @@ pub fn background(s: &Surface) -> Color {
     s.effective_theme().and_then(|t| t.modes.get(s.mode()).color.get("background").and_then(|c| parse_color(c))).unwrap_or(color(0, 0, 0, 255))
 }
 
+/// One paint of a surface.
+pub struct Frame {
+    pub list: DisplayList,
+    /// Whether anything on it moves by itself.
+    pub animates: bool,
+    /// What a tap can hit (only with `input`).
+    pub targets: Vec<Target>,
+    /// The pictures it shows or waits for (only with `pictures`).
+    pub wanted: Vec<Wanted>,
+}
+
 /// The display list of a surface laid out for `screen` at time `t_ms` (Spinner,
-/// VoiceWave); also whether anything on it animates and, with `input`, what
-/// a tap can hit.
-pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, icons: u16, screen: ScreenSpec, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
+/// VoiceWave). `pictures`: what became of each, `None` = the screen paints none.
+#[allow(clippy::too_many_arguments)]
+pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, icons: u16, screen: ScreenSpec, t_ms: f64, input: bool, pictures: Option<&Pictures>) -> Frame {
     let nodes = s.nodes();
     let s: &Surface = s;
     let theme = s.effective_theme().cloned();
@@ -415,6 +531,11 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, icons:
         assets,
         icons,
         canvas: screen.rect(),
+        round: screen.is_round(),
+        pictures,
+        wanted: Vec::new(),
+        count: 0,
+        area: 0,
         theme: theme.as_deref(),
         mode: s.mode(),
         t_ms,
@@ -449,5 +570,5 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, icons:
             t.primary = true;
         }
     }
-    (DisplayList { screen, background: background(s), items: p.items }, animates, targets)
+    Frame { list: DisplayList { screen, background: background(s), items: p.items }, animates, targets, wanted: p.wanted }
 }

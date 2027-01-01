@@ -1720,6 +1720,41 @@ export const SEALED_BODY_PREFIX = `exp-sealed:`
 /** A body's cap: `max` for plaintext, its sealed size for an envelope. */
 export const bodyWithin = (max: number) => (value: string) =>
   value.length <= (value.startsWith(SEALED_BODY_PREFIX) ? sealedBodyMax(max) : max)
+/** #EXP-2969 (sealed-file.json `message`): the envelope of a message or card
+ *  WITH files, and what its file list may add to the length. */
+export const SEALED_FILES_VERSION = `v2:`
+export const SEALED_FILES_LIST_MAX = 131072
+/** Its attachments: 25 files and a poster for each. */
+export const SEALED_FILES_MAX_ATTACHMENTS = 50
+export const isFilesBody = (value: string | null | undefined): boolean =>
+  !!value?.startsWith(`${SEALED_BODY_PREFIX}${SEALED_FILES_VERSION}`)
+/** `bodyWithin`, for the writers whose messages can carry files. */
+const sendTextWithin = (max: number) => (value: string) =>
+  isFilesBody(value) ? value.length <= sealedBodyMax(max) + SEALED_FILES_LIST_MAX : bodyWithin(max)(value)
+
+/** `ANSWER_ATTACHMENTS_MAX`, but for an answer that is such an envelope. */
+export function answerAttachmentCap(
+  input: { attachmentIds?: string[]; sealedCard?: { sealed: string } },
+  ctx: z.RefinementCtx
+): void {
+  const sealedFiles = !!input.sealedCard?.sealed.startsWith(SEALED_FILES_VERSION)
+  const tooMany = attachmentCapIssue(input.attachmentIds, ANSWER_ATTACHMENTS_MAX, sealedFiles)
+  if (tooMany) ctx.addIssue(tooMany)
+}
+
+/** The cap of a list of attachments: `max`, more for an envelope with files. */
+export function attachmentCapIssue(ids: readonly string[] | undefined, max: number, sealedFiles: boolean) {
+  if (!ids || sealedFiles || ids.length <= max) return null
+  return {
+    code: `too_big` as const,
+    origin: `array`,
+    maximum: max,
+    inclusive: true,
+    path: [`attachmentIds`],
+    input: ids,
+    message: `Too big: expected array to have <=${max} items`,
+  }
+}
 /** EXP-1458: the people a (sealed) message mentions; the issues it names. */
 export const SESSIONS_SEND_MAX_MENTIONS = 50
 export const AGENT_NAME_MAX = 64
@@ -1837,16 +1872,16 @@ export const sessionAnswerSchema = z.object({
   // the clear part only, stamps `answered_at`, sets clear `answered`, and
   // keeps first-answer-wins.
   sealedCard: z
-    .object({ kind: z.string().max(32), sealed: z.string().min(1).max(sealedBodyMax(MESSAGE_BODY_MAX)) })
+    .object({ kind: z.string().max(32), sealed: z.string().min(1).max(sealedBodyMax(MESSAGE_BODY_MAX) + SEALED_FILES_LIST_MAX) })
     .passthrough()
     .optional(),
   // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
   // and files (uploaded ids, or files of messages the caller can read);
   // the agent reads them like a message's attachments.
-  attachmentIds: z.array(sendUuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
+  attachmentIds: z.array(sendUuid).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
   // #EXP-2740 (annotation.json): the annotated pictures among them.
   annotations: z.array(answerAnnotationSchema).max(ANNOTATION_MAX).optional(),
-})
+}).superRefine(answerAttachmentCap)
 export type SessionAnswerInput = z.infer<typeof sessionAnswerSchema>
 
 /**
@@ -1911,13 +1946,24 @@ export const sessionsSendInputSchema = z
     // metadata below.
     text: z
       .string()
-      .max(sealedBodyMax(SESSIONS_SEND_TEXT_MAX))
-      .refine(bodyWithin(SESSIONS_SEND_TEXT_MAX), `text is too long`)
+      .max(sealedBodyMax(SESSIONS_SEND_TEXT_MAX) + SEALED_FILES_LIST_MAX)
+      .refine(sendTextWithin(SESSIONS_SEND_TEXT_MAX), `text is too long`)
       .refine((value) => !value.includes(`\u0000`), `contains NUL bytes`)
       .optional(),
     // Rendered beside the body (`messages.attachment_ids`); a plaintext
     // body also gets an embed line per file it does not reference.
-    attachmentIds: z.array(sendUuid).max(SESSIONS_SEND_MAX_ATTACHMENTS).optional(),
+    attachmentIds: z.array(sendUuid).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
+    // #EXP-2969: the chat (root session) an envelope with files names
+    // inside. A start gives the new root this id, one the sender picks;
+    // a message that would land in another chat is refused.
+    rootId: sendUuid.optional(),
+    // #EXP-2969: an envelope with files passes on sealed files of messages
+    // the sender can read: `from` copied under `to`, an id the sender picks
+    // (the envelope names it) and lists in `attachmentIds`.
+    sealedCopies: z.array(z.object({ from: sendUuid, to: sendUuid })).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
+    // #EXP-2969: the readable uploads (`id`) this message sends sealed
+    // (`by`, one of `attachmentIds`): removed once nothing needs them.
+    sealedFrom: z.array(z.object({ id: sendUuid, by: sendUuid })).max(SEALED_FILES_MAX_ATTACHMENTS).optional(),
     // EXP-1458: the members the text mentions (user ids; a sealed body's
     // `@email`s are unreadable to the server): who is notified. Plaintext
     // mentions are still parsed from the text.
@@ -2006,6 +2052,14 @@ export const sessionsSendInputSchema = z
   .superRefine((input, ctx) => {
     const issue = (message: string) =>
       ctx.addIssue({ code: z.ZodIssueCode.custom, message })
+    const tooMany = attachmentCapIssue(input.attachmentIds, SESSIONS_SEND_MAX_ATTACHMENTS, isFilesBody(input.text))
+    if (tooMany) ctx.addIssue(tooMany)
+    if (isFilesBody(input.text) !== (input.rootId !== undefined)) issue(`an encrypted message with files names its chat in rootId, and only it does`)
+    const sealedIds = [...(input.sealedCopies ?? []).map((copy) => copy.to), ...(input.sealedFrom ?? []).map((file) => file.by)]
+    if (sealedIds.length > 0) {
+      if (!isFilesBody(input.text)) issue(`sealedCopies and sealedFrom go with an encrypted message with files`)
+      if (sealedIds.some((id) => !input.attachmentIds?.includes(id))) issue(`sealedCopies and sealedFrom name files of attachmentIds`)
+    }
     if (input.scopeTeamIds !== undefined && input.appId) issue(`a Teams pick is never a message to an app`)
     const rootFacets = input.promptId !== undefined || input.repositoryId !== undefined
     if (input.designSystemId) {

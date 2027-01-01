@@ -12,7 +12,7 @@ import { commentAudienceValues, issueRelationTypeValues, issueStatusCategoryDisp
 import { getAttachmentTeamContext, getIssueTeamContext, resolveTeamAccess } from "@/lib/team-membership"
 import { canonicalizeRelation } from "@/lib/issue-relations"
 import { getObject } from "@/lib/storage"
-import { isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
+import { isAcceptedImageContentType, SEALED_FILE_NOT_READABLE } from "@/lib/storage/issue-attachments"
 import { mintAttachmentToken } from "@/lib/storage/attachment-token"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { activityWire } from "@/lib/activity/wire"
@@ -101,6 +101,7 @@ export function registerTrackerTools(scope: ToolScope) {
                 filename: attachments.filename,
                 sizeBytes: attachments.sizeBytes,
                 durationMs: attachments.durationMs,
+                sealed: attachments.sealed,
               })
               .from(attachments)
               .innerJoin(messages, eq(messages.id, attachments.messageId))
@@ -119,6 +120,8 @@ export function registerTrackerTools(scope: ToolScope) {
           }
         )
         await resolveTeamAccess(user.id, attachment.teamId)
+        // #EXP-2969: no link to bytes only the message's reader can open.
+        if (`sealed` in attachment && attachment.sealed) throw new Error(SEALED_FILE_NOT_READABLE)
 
         // EXP-704: the token is minted only after the grant + membership
         // checks above, bound to this one attachment — the URL is a complete

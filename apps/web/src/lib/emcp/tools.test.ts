@@ -1735,6 +1735,24 @@ describe(`exponential_attachments_get`, () => {
     expect(membership.resolveTeamAccess).toHaveBeenCalledWith(USER.id, WS)
   })
 
+  // #EXP-2969: encrypted bytes are no use to the caller; no link, no read.
+  it(`refuses an encrypted file and gives no link to it`, async () => {
+    membership.getAttachmentTeamContext.mockResolvedValue({
+      teamId: WS,
+      boardId: PROJ,
+      contentType: `application/octet-stream`,
+      filename: `file`,
+      sizeBytes: 123,
+      storageKey: `k`,
+      sealed: true,
+    } as never)
+    const result = await tool(`exponential_attachments_get`)({ id: UUID })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain(`This file is encrypted. Update Exponential to open it.`)
+    expect(JSON.stringify(result)).not.toContain(`token=`)
+    expect(h.getObject).not.toHaveBeenCalled()
+  })
+
   it(`keeps the inline image block AND adds the metadata payload`, async () => {
     membership.getAttachmentTeamContext.mockResolvedValue({
       teamId: WS,

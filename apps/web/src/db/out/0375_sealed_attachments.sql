@@ -1,0 +1,2 @@
+ALTER TABLE "attachments" ADD COLUMN "sealed" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "attachments" ADD CONSTRAINT "attachments_sealed_check" CHECK (NOT sealed OR num_nonnulls(issue_id, draft_id, comment_id, app_id) = 0);

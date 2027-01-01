@@ -1,3 +1,4 @@
+import { ROOT_ID_TAKEN } from "@/lib/sessions/sealed"
 import { TRPCError } from "@trpc/server"
 import { and, desc, eq, isNull } from "drizzle-orm"
 import { editorBrief } from "@exp/domain-contract/apps"
@@ -85,7 +86,9 @@ export async function createEditorSessionInTx(
   app: App,
   userId: string,
   deviceId: string,
-  runner: { cli?: string | null; account?: string | null; model?: string | null }
+  runner: { cli?: string | null; account?: string | null; model?: string | null },
+  /** #EXP-2969: the id its first message already names. */
+  newId?: string
 ): Promise<{ session: Session; created: { ownerId: string; deviceId: string } | null }> {
   const agent = await appAgentOf(tx, app)
   const slot = agent && agentRunner(agent).deviceId ? agentRunner(agent) : null
@@ -93,7 +96,7 @@ export async function createEditorSessionInTx(
   const device = await resolveSessionDevice(userId, app.teamId, target)
   // #EXP-2231: on a teammate's slot the member's editor runs in its sandbox.
   const sandboxed = startSandboxed(device, userId)
-  const id = crypto.randomUUID()
+  const id = newId ?? crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
     .values({
@@ -121,7 +124,7 @@ export async function createEditorSessionInTx(
     .returning()
   if (!session) {
     const raced = await findEditorSession(tx, app.id, userId)
-    if (!raced) throw new TRPCError({ code: `CONFLICT`, message: `The editor session just changed; try again.` })
+    if (!raced) throw new TRPCError({ code: `CONFLICT`, message: newId ? ROOT_ID_TAKEN : `The editor session just changed; try again.` })
     return { session: raced, created: null }
   }
   return { session, created: { ownerId: device.ownerId, deviceId: target } }

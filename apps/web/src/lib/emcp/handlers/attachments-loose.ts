@@ -30,6 +30,7 @@ export async function loadLooseAttachment(input: {
       sizeBytes: attachments.sizeBytes,
       durationMs: attachments.durationMs,
       uploaderId: attachments.uploaderId,
+      sealed: attachments.sealed,
       rootId: sessions.rootId,
     })
     .from(attachments)
@@ -40,7 +41,8 @@ export async function loadLooseAttachment(input: {
         isNull(attachments.issueId),
         isNull(attachments.draftId),
         isNull(attachments.messageId),
-        isNull(attachments.appId)
+        isNull(attachments.appId),
+        isNull(attachments.removingAt)
       )
     )
     .limit(1)
