@@ -180,7 +180,7 @@ fn app_catalog() -> Option<eui_core::ExtensionDef> {
 
 /// The factory apps the package installs (`$EDE_FACTORY_APPS_DIR`, else
 /// `/usr/share/arcos/apps`); a person's file of the same name
-/// in [`apps_dir`] replaces one.
+/// or app in [`apps_dir`] replaces one.
 pub const FACTORY_APPS_DIR: &str = "/usr/share/arcos/apps";
 
 pub fn factory_apps_dir() -> PathBuf {
@@ -261,16 +261,16 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The apps of the factory directory, then the person's own, a file of the
-/// same name in the person's directory replacing the factory one (never an
-/// older format's: it would not open); by file name.
+/// The apps of the factory directory, then the person's own, one with the
+/// same file name or id in the person's directory replacing the factory one
+/// (never an older format's: it would not open); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
     for app in scan(personal) {
         if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
             continue;
         }
-        apps.retain(|a| a.path.file_name() != app.path.file_name());
+        apps.retain(|a| a.path.file_name() != app.path.file_name() && !a.is(&app.id));
         apps.push(app);
     }
     apps.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name()));
@@ -941,6 +941,20 @@ mod tests {
         std::fs::write(personal.path().join("todo.app.json"), r#"{"formatVersion": 6, "id": "todo", "name": "To do"}"#).unwrap();
         let apps = scan_installed(factory.path(), personal.path());
         assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.outdated())).collect::<Vec<_>>(), [("Notes", false), ("Notes", false), ("To do", true)]);
+    }
+
+    /// The store names a file after its app, the factory's are short.
+    #[test]
+    fn a_persons_app_replaces_the_factory_one_by_id_until_it_goes() {
+        let factory = tempfile::tempdir().unwrap();
+        let personal = tempfile::tempdir().unwrap();
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
+        let store = personal.path().join("at-exponential-notes.app.json");
+        std::fs::write(&store, SAMPLE.replace("\"name\": \"Notes\"", "\"name\": \"New notes\"")).unwrap();
+        let names = || scan_installed(factory.path(), personal.path()).into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["New notes"]);
+        std::fs::remove_file(store).unwrap();
+        assert_eq!(names(), ["Notes"]);
     }
 
     #[test]
