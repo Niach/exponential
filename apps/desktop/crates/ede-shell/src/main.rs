@@ -655,6 +655,21 @@ fn allowed(shell: &Shell, document: &str, function: &str) -> bool {
     ui.document(document).is_some_and(|d| d.surface.functions().iter().any(|f| f == function))
 }
 
+/// Who calls a host function: a document only what its header lists, the
+/// shell itself also for a row it made (an app of the start menu, whose
+/// document lists no `ede_launch`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Caller {
+    Document,
+    Shell,
+}
+
+impl Caller {
+    fn may(self, listed: impl FnOnce() -> bool) -> bool {
+        self == Caller::Shell || listed()
+    }
+}
+
 fn with_ede<R>(shell: &SharedShell, f: impl FnOnce(&mut ede_protocol::Client) -> Result<R, ede_protocol::Error>) -> Option<R> {
     let mut s = shell.borrow_mut();
     let Some(ede) = s.ede.as_mut() else {
@@ -1090,15 +1105,62 @@ impl HostPlugin for Host {
         }
     }
 
+    /// The launcher's search box (`/query` filters `/apps`) and the start
+    /// menu's (`/shell/startMenu/query`).
+    fn on_input(&self, event: &InputEvent, cx: &mut App) {
+        let query = event.value.as_str().unwrap_or_default().to_string();
+        let shell = self.shell.clone();
+        match event.path.as_deref() {
+            Some("/query") => cx.defer(move |cx| {
+                {
+                    let mut s = shell.borrow_mut();
+                    let filtered = apps::filter(&s.apps, &query);
+                    s.feed.set("/query", json!(query));
+                    s.feed.set("/apps", Value::Array(filtered));
+                }
+                refresh(&shell, cx);
+            }),
+            Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
+            // #EDE-315: the clipboard's search.
+            Some("/clipboard/query") => cx.defer(move |cx| {
+                {
+                    let mut s = shell.borrow_mut();
+                    let s = &mut *s;
+                    s.clipboard.popup.set_query(&s.clipboard.history, &query);
+                }
+                clipboard_changed(&shell, cx);
+            }),
+            Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
+            _ => {}
+        }
+    }
+
+    /// VAPP-281: the document's hosted Popover / Menu layers become popup
+    /// windows (the main loop opens and closes them).
+    fn on_hosted_popups(&self, layers: &[Layer]) {
+        let _ = self.hosted_tx.send((self.document.clone(), layers.to_vec()));
+    }
+
+    /// App icons are files in the icon themes; thumbnails are `data:` URLs.
+    fn media_options(&self) -> MediaOptions {
+        MediaOptions { schemes: Some(vec!["https".into(), "http".into(), "data".into(), "file".into()]), ..Default::default() }
+    }
+
     fn on_function_call(&self, event: &FunctionCallEvent, cx: &mut App) {
+        self.call(event, Caller::Document, cx);
+    }
+}
+
+impl Host {
+    fn call(&self, event: &FunctionCallEvent, caller: Caller, cx: &mut App) {
         // #EDE-75: as `on_action`.
         if self.shell.try_borrow_mut().is_err() {
             let (host, event) = (self.clone(), event.clone());
-            cx.defer(move |cx| host.on_function_call(&event, cx));
+            cx.defer(move |cx| host.call(&event, caller, cx));
             return;
         }
         let (name, args) = (event.name.as_str(), &event.args);
-        if !allowed(&self.shell.borrow(), &event.surface_id, name) {
+        if !caller.may(|| allowed(&self.shell.borrow(), &event.surface_id, name)) {
             tracing::warn!(document = %event.surface_id, function = name, "refused: not in the document's surface.functions");
             return;
         }
@@ -1831,47 +1893,6 @@ impl HostPlugin for Host {
             }
             other => tracing::warn!(function = other, "unknown host function"),
         }
-    }
-
-    /// The launcher's search box (`/query` filters `/apps`) and the start
-    /// menu's (`/shell/startMenu/query`).
-    fn on_input(&self, event: &InputEvent, cx: &mut App) {
-        let query = event.value.as_str().unwrap_or_default().to_string();
-        let shell = self.shell.clone();
-        match event.path.as_deref() {
-            Some("/query") => cx.defer(move |cx| {
-                {
-                    let mut s = shell.borrow_mut();
-                    let filtered = apps::filter(&s.apps, &query);
-                    s.feed.set("/query", json!(query));
-                    s.feed.set("/apps", Value::Array(filtered));
-                }
-                refresh(&shell, cx);
-            }),
-            Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
-            // #EDE-315: the clipboard's search.
-            Some("/clipboard/query") => cx.defer(move |cx| {
-                {
-                    let mut s = shell.borrow_mut();
-                    let s = &mut *s;
-                    s.clipboard.popup.set_query(&s.clipboard.history, &query);
-                }
-                clipboard_changed(&shell, cx);
-            }),
-            Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
-            _ => {}
-        }
-    }
-
-    /// VAPP-281: the document's hosted Popover / Menu layers become popup
-    /// windows (the main loop opens and closes them).
-    fn on_hosted_popups(&self, layers: &[Layer]) {
-        let _ = self.hosted_tx.send((self.document.clone(), layers.to_vec()));
-    }
-
-    /// App icons are files in the icon themes; thumbnails are `data:` URLs.
-    fn media_options(&self) -> MediaOptions {
-        MediaOptions { schemes: Some(vec!["https".into(), "http".into(), "data".into(), "file".into()]), ..Default::default() }
     }
 }
 
@@ -5148,12 +5169,18 @@ fn start_menu_activate(shell: &SharedShell, cx: &mut App) -> Option<Value> {
     }
 }
 
+/// An app's row: the shell's own call.
+fn start_menu_launch(app: &str, event: &FunctionCallEvent) -> (FunctionCallEvent, Caller) {
+    (FunctionCallEvent { name: "ede_launch".into(), args: json!({"app": app}), ..event.clone() }, Caller::Shell)
+}
+
 impl Host {
     /// #EDE-258: a row's target: an app launches as a press on it in the
     /// menu did (`ede_launch`); the rest is [`start_menu_open`].
     fn start_menu_open(&self, target: Value, event: &FunctionCallEvent, cx: &mut App) {
         if let Some(app) = target["app"].as_str() {
-            self.on_function_call(&FunctionCallEvent { name: "ede_launch".into(), args: json!({"app": app}), ..event.clone() }, cx);
+            let (launch, caller) = start_menu_launch(app, event);
+            self.call(&launch, caller, cx);
             close(&self.shell, "start-menu", cx);
             dispatch(&self.shell, ShellEvent::StartMenuClose, cx);
             return;
@@ -9202,6 +9229,24 @@ mod start_menu_document {
     }
 }
 
+
+#[cfg(test)]
+mod start_menu_apps {
+    use super::*;
+
+    /// #851 took `ede_launch` from the menu's document, and no app started.
+    #[test]
+    fn an_app_of_the_start_menu_starts_though_its_document_may_not_launch() {
+        let doc = uicore_gpui::inline::document(uicore_docs::DOCS.iter().find(|d| d.name == "start-menu").expect("start-menu"));
+        let listed = |name: &str| doc.surface.functions().iter().any(|f| f == name);
+        let press = FunctionCallEvent { surface_id: "start-menu".into(), component_id: "app".into(), name: "ede_start_menu".into(), args: json!({"open": "app:xed.desktop"}) };
+        assert!(Caller::Document.may(|| listed(&press.name)));
+        let (launch, caller) = start_menu_launch("xed.desktop", &press);
+        assert_eq!((launch.name.as_str(), &launch.args), ("ede_launch", &json!({"app": "xed.desktop"})));
+        assert!(caller.may(|| listed(&launch.name)));
+        assert!(!Caller::Document.may(|| listed(&launch.name)), "the document itself may not");
+    }
+}
 
 #[cfg(test)]
 mod failed_actions {
