@@ -18,7 +18,11 @@ extension ChatStoreHub {
         guard let sessionId = row.sessionId, !sessionId.isEmpty, let createdAt = ChatStoreWire.isoMs(row.createdAt) else { return nil }
         let rootId = row.rootId.isEmpty ? sessionId : row.rootId
         let body: Any
-        if SealedEnvelope.isSealedBody(row.body) {
+        if SealedEnvelope.isFileBody(row.body) {
+            // #EXP-2969: the text alone; its files' names stay out of the store.
+            let opened = opener.crypto.openFileBody(row.body, row: row.sealedRow, keys: opener.ring.keys(rootId: rootId))
+            body = opened.status.isReadable ? (opened.text ?? "") as Any : NSNull()
+        } else if SealedEnvelope.isSealedBody(row.body) {
             let opened = opener.crypto.openBody(row.body, keys: opener.ring.keys(rootId: rootId))
             body = opened.status.isReadable ? (opened.text ?? "") as Any : NSNull()
         } else {

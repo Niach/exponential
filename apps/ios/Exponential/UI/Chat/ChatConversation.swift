@@ -335,6 +335,8 @@ struct ChatAskCard: View {
         let busy = isAnswering(card.id)
         let attachments = DecisionDrafts.shared.attachments(card.id, sessionId: card.sessionId)
         return AnyView(VStack(alignment: .leading, spacing: Self.answerGap) {
+            // #EXP-2969: the card's pictures and files don't open.
+            if card.sealedFiles == .refused { SealedFilesRefusedLine() }
             if let surface = card.surface {
                 // Closed: the person's stamped `surfaceData` over the agent's
                 // initial values (web `data={row.surfaceData}`).
@@ -347,6 +349,7 @@ struct ChatAskCard: View {
             }
             if !card.options.isEmpty || card.custom {
                 PlanCardQuestionBlock(
+                    takesFiles: card.sealedFiles == .none,
                     questionId: "",
                     prompt: nil,
                     caption: card.multi && !card.answered && !card.options.isEmpty ? PlanCard.Copy.chooseAny : nil,

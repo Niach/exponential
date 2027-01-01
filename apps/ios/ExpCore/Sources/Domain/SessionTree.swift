@@ -366,6 +366,12 @@ public struct TreeSuggestionItem: Equatable, Sendable, Identifiable {
     public var isOpen: Bool { sessionId == nil && !here && issueId == nil && !dismissed }
 }
 
+/// #EXP-2969: the files of an encrypted card: none of its own, `listed` ones,
+/// or ones that don't open (`SealedFileText.refused`).
+public enum SealedCardFiles: Equatable, Sendable {
+    case none, listed, refused
+}
+
 /// A message's `card` jsonb (contract `messageCardKindValues`), read
 /// tolerantly: every field the rows use, nil when absent or mistyped.
 public struct TreeMessageCard: Equatable, Sendable {
@@ -464,6 +470,8 @@ public struct TreeMessageCard: Equatable, Sendable {
     /// #EXP-2331 question / plan: the design system version its surfaces
     /// paint with (plan-card.json `designSystem`; nil = the default theme).
     public let designSystem: CardDesignSystem?
+    /// #EXP-2969: what opening the card said, never the card itself.
+    public private(set) var sealedFiles: SealedCardFiles = .none
 
     public init(
         kind: String?,
@@ -697,6 +705,13 @@ public struct TreeMessageCard: Equatable, Sendable {
             answerAnnotations: Annotations.read(object["answerAnnotations"]).filter { !$0.marks.isEmpty },
             designSystem: PlanCard.cardDesignSystem(object)
         )
+    }
+
+    /// #EXP-2969: an opened card with what its opening said of its files.
+    public init?(opened: SealedMessage.Content?) {
+        guard let opened, let card = TreeMessageCard.parse(opened.card) else { return nil }
+        self = card
+        if opened.cardHasFiles, opened.cardStatus == .opened { sealedFiles = opened.cardFilesRefused ? .refused : .listed }
     }
 
     /// The synced jsonb TEXT; nil/`null`/a non-object = no card.
@@ -1127,7 +1142,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil,
-                designSystem: card.designSystem
+                designSystem: card.designSystem,
+                sealedFiles: card.sealedFiles
             ))
         case "plan":
             // #EXP-2296: pages + title always set; `plan` = the pages as one
@@ -1151,7 +1167,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil,
-                designSystem: card.designSystem
+                designSystem: card.designSystem,
+                sealedFiles: card.sealedFiles
             ))
         default:
             return nil
@@ -1213,6 +1230,8 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     /// #EXP-2331 (plan-card.json `designSystem`): the version its surfaces
     /// paint with; nil = not pinned (the default theme).
     public let designSystem: CardDesignSystem?
+    /// #EXP-2969: the files of an encrypted card.
+    public let sealedFiles: SealedCardFiles
 
     public init(
         id: String,
@@ -1232,9 +1251,11 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
         withdrawnReason: String? = nil,
-        designSystem: CardDesignSystem? = nil
+        designSystem: CardDesignSystem? = nil,
+        sealedFiles: SealedCardFiles = .none
     ) {
         self.designSystem = designSystem
+        self.sealedFiles = sealedFiles
         self.withdrawn = withdrawn
         self.withdrawnReason = withdrawnReason
         self.dismissed = dismissed
@@ -1306,6 +1327,8 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     /// #EXP-2331 (plan-card.json `designSystem`): the version its surfaces
     /// paint with; nil = not pinned (the default theme).
     public let designSystem: CardDesignSystem?
+    /// #EXP-2969: the files of an encrypted card.
+    public let sealedFiles: SealedCardFiles
 
     public init(
         id: String,
@@ -1324,9 +1347,11 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
         withdrawnReason: String? = nil,
-        designSystem: CardDesignSystem? = nil
+        designSystem: CardDesignSystem? = nil,
+        sealedFiles: SealedCardFiles = .none
     ) {
         self.designSystem = designSystem
+        self.sealedFiles = sealedFiles
         self.id = id
         self.sessionId = sessionId
         self.plan = plan
@@ -2621,6 +2646,14 @@ public enum SessionTree {
                 if let row = SessionChatRow.surfaceCard(message) { rows.append(row) }
             default:
                 break
+            }
+            // #EXP-2969: a card whose files don't open says so below it (a
+            // question and a plan inside their card).
+            if card.sealedFiles == .refused, card.kind != "question", card.kind != "plan" {
+                rows.append(.message(
+                    id: "\(message.id)#files", author: "agent", authorId: nil, body: SealedFileText.refused,
+                    queued: false, authorSessionId: nil
+                ))
             }
         }
 

@@ -48,13 +48,31 @@ public final class HTTPClient: Sendable {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw HTTPError.invalidResponse
         }
+        await gate(request, status: httpResponse.statusCode, body: data, accountId: accountId)
+        return (data, httpResponse)
+    }
+
+    /// #EXP-2969: a response's body as a file in the system's temporary folder
+    /// (the caller moves or deletes it), behind the same gates as `perform`.
+    public func download(_ request: URLRequest, accountId: String) async throws -> (URL, HTTPURLResponse) {
+        let (file, response) = try await session.download(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            try? FileManager.default.removeItem(at: file)
+            throw HTTPError.invalidResponse
+        }
+        let refused = httpResponse.statusCode == 426 ? (try? Data(contentsOf: file)) : nil
+        await gate(request, status: httpResponse.statusCode, body: refused ?? Data(), accountId: accountId)
+        return (file, httpResponse)
+    }
+
+    private func gate(_ request: URLRequest, status: Int, body: Data, accountId: String) async {
         // Client-version gate (EXP-104): a 426 means this build is below THIS
         // server's minimum. Trip the update gate for this account only
         // (defensive decode — min/latest may be absent, and the decode must
         // never throw) and fall through to the caller's existing error handling
         // unchanged.
-        if httpResponse.statusCode == 426 {
-            let info = try? JSONDecoder().decode(ClientUpgradeResponse.self, from: data)
+        if status == 426 {
+            let info = try? JSONDecoder().decode(ClientUpgradeResponse.self, from: body)
             await UpdateGate.shared.trigger(accountId: accountId, min: info?.min, latest: info?.latest)
         }
         // Dead-session gate: a 401 on a request that DID carry this account's
@@ -63,11 +81,10 @@ public final class HTTPClient: Sendable {
         // 401ing forever. Gated on the header, not on the status alone — an
         // unauthenticated call has nothing to invalidate. Status only, never
         // message text; the tRPC error body is not a stable signal.
-        if httpResponse.statusCode == 401,
+        if status == 401,
            request.value(forHTTPHeaderField: "Authorization") != nil {
             SessionGate.shared.invalidate(accountId: accountId)
         }
-        return (data, httpResponse)
     }
 
     public func get(_ url: URL, accountId: String) async throws -> (Data, HTTPURLResponse) {

@@ -98,6 +98,7 @@ struct ExponentialApp: App {
                         PhoneRunnerBackground.schedule(host: dependencies.phoneRunner)
                     case .active:
                         dependencies.syncManager.sceneDidBecomeActive()
+                        SealedFiles.shared?.retryDeleting()
                         // #ERR-59: drafts a killed process never sent, and failed ones.
                         let drafts = dependencies.composerDrafts
                         SessionOutbox.shared.drafts = drafts

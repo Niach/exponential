@@ -431,13 +431,17 @@ final class AppMarkdownHost: HostPlugin {
     }
 
     func imageSize(_ src: String) -> CGSize? {
-        guard let info = attachmentInfo(src), let w = info.width, let h = info.height, w > 0, h > 0 else { return nil }
+        guard let info = attachmentInfo(src), let w = info.width, let h = info.height, w > 0, h > 0 else {
+            return SealedPictures.size(src, baseURL: baseURL)
+        }
         return CGSize(width: w, height: h)
     }
 
     func attachment(_ href: String) -> MarkdownAttachmentInfo? {
-        guard let info = attachmentInfo(href) else { return nil }
-        let kind = info.isVideo ? "video" : info.isAudio ? "audio" : "file"
+        // #EXP-2969: an encrypted file is THE file row; `openUrl` opens it.
+        let info = SealedFileRef.of(href, baseURL: baseURL) == nil ? attachmentInfo(href) : nil
+        guard info != nil || SealedFileRef.of(href, baseURL: baseURL) != nil else { return nil }
+        let kind = info?.isVideo == true ? "video" : info?.isAudio == true ? "audio" : "file"
         let label = labels[href]?.trimmingCharacters(in: .whitespaces) ?? ""
         let name = label.isEmpty ? (href.split(separator: "/").last.map(String.init) ?? href) : label
         return MarkdownAttachmentInfo(kind: kind, name: name)
@@ -457,7 +461,7 @@ final class AppMarkdownHost: HostPlugin {
     }
 
     var mediaOptions: MediaOptions? {
-        let schemes = ["https"] + (baseURL?.scheme == "http" ? ["http"] : []) + ["data"]
+        let schemes = ["https"] + (baseURL?.scheme == "http" ? ["http"] : []) + ["data", SealedPictures.scheme]
         return MediaOptions(baseUrl: origin, schemes: schemes, allowPrivate: baseURL?.host.map { [$0] })
     }
 
@@ -498,6 +502,10 @@ final class AppMarkdownHost: HostPlugin {
         if let specimen = Self.specimen(src) { return specimen }
         // #EXP-1949: only our attachments, data images and local sources load.
         guard ImageActions.imageSourceAllowed(src, origin: origin ?? "") else { return nil }
+        // #EXP-2969: an encrypted picture comes from `appFile`.
+        if SealedFileRef.of(src, baseURL: baseURL) != nil {
+            return SealedPictures.request(src, baseURL: baseURL, accountId: accountId)
+        }
         guard AttachmentLinks.attachmentId(fromUrl: src, baseURL: baseURL) != nil else {
             return policyMediaRequest(src, options: mediaOptions)
         }
@@ -507,6 +515,8 @@ final class AppMarkdownHost: HostPlugin {
         for (k, v) in resolved.headers { request.setValue(v, forHTTPHeaderField: k) }
         return request
     }
+
+    var appFile: AppFileLoader? { SealedPictures.loader(accountId: accountId) }
 
     func openUrl(_ url: String) {
         if url.hasPrefix(Self.issueScheme) {

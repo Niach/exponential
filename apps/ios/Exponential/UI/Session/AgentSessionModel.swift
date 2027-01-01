@@ -2119,7 +2119,7 @@ final class AgentSessionModel {
             // #EXP-1954: a sealed own row draws its opened text (or the locked
             // copy), and the outbox and handoff matches compare plaintext.
             let bodies = Dictionary(
-                (rows + consumed).map { ($0.id, SealedMessage.shownBody($0.body, rootId: $0.rootId)) },
+                (rows + consumed).map { ($0.id, SealedMessage.shownBody($0.body, row: $0.sealedRow)) },
                 uniquingKeysWith: { first, _ in first }
             )
             return (rows, consumed, bodies, outbox)

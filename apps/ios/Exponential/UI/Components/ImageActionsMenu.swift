@@ -71,6 +71,7 @@ private struct ImageActionsMenu: ViewModifier {
 
     @Environment(\.toaster) private var toaster
     @Environment(\.imagePressClaim) private var claim
+    @Environment(\.accountId) private var accountId
     @State private var share: ImageShareFile?
     /// The file the sheet shares, removed once it closes.
     @State private var shared: URL?
@@ -124,7 +125,9 @@ private struct ImageActionsMenu: ViewModifier {
         Task { @MainActor in
             do {
                 let png = try ImageBytes.png(try await bytes())
-                let url = try ImageBytes.shareFile(png, name: name)
+                // #EXP-2969: beside the account's opened files, gone with them.
+                let folder = try? await SealedFiles.shared?.makeFolder(accountId: accountId)
+                let url = try ImageBytes.shareFile(png, name: name, folder: folder)
                 shared = url
                 share = ImageShareFile(url: url)
             } catch {
@@ -157,9 +160,10 @@ enum ImageBytes {
     }
 
     /// `png` as a temporary file named `shareFileName(name)` (its own
-    /// directory, so two shares of one name never collide).
-    static func shareFile(_ png: Data, name: String?) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
+    /// directory, so two shares of one name never collide; `folder` = one
+    /// made for it already).
+    static func shareFile(_ png: Data, name: String?, folder: URL? = nil) throws -> URL {
+        let dir = folder ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("image-share", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

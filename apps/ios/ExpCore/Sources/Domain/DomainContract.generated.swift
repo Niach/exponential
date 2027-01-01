@@ -194,6 +194,7 @@ public enum DomainContract {
     public static let imageActionsLinkHost: String = "Image: {host}"
     public static let imageActionsUnavailable: String = "Image unavailable"
     public static let imageActionsUnavailableNamed: String = "Image unavailable: {name}"
+    public static let sealedFilesRefused: String = "The files of this message can't be opened."
 
     public static let issueStatusCategoryBacklog: String = "backlog"
     public static let issueStatusCategoryUnstarted: String = "unstarted"

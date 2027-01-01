@@ -26,6 +26,8 @@ typealias PlatformImage = NSImage
 final class MediaLoader {
     static let shared = MediaLoader()
     private let cache = NSCache<NSString, PlatformImage>()
+    /// The decoded `app-file:` pictures (`AppFilePictures.forget`).
+    private let appFiles = NSCache<NSString, PlatformImage>()
     private var inflight: [String: Task<PlatformImage?, Never>] = [:]
     /// The fetched `data:` media files, least recently used first.
     private var files: [(key: String, url: URL)] = []
@@ -55,15 +57,21 @@ final class MediaLoader {
         return "\(request.url?.absoluteString ?? "")|\(headers)"
     }
 
-    func cached(_ request: URLRequest) -> PlatformImage? {
-        cache.object(forKey: Self.key(request) as NSString)
+    private func store(_ request: URLRequest) -> NSCache<NSString, PlatformImage> {
+        Self.appFileOf(request) == nil ? cache : appFiles
     }
+
+    func cached(_ request: URLRequest) -> PlatformImage? {
+        store(request).object(forKey: Self.key(request) as NSString)
+    }
+
+    func forgetAppFiles() { appFiles.removeAllObjects() }
 
     /// `appFile` answers an `app-file:` request (VAPP-271); without it such
     /// a request loads nothing.
     func load(_ request: URLRequest, options: MediaOptions?, appFile: AppFileLoader? = nil) async -> PlatformImage? {
         let key = Self.key(request)
-        if let hit = cache.object(forKey: key as NSString) { return hit }
+        if let hit = cached(request) { return hit }
         if let running = inflight[key] { return await running.value }
         let session = self.session
         let limits = self.limits
@@ -76,7 +84,7 @@ final class MediaLoader {
         inflight[key] = task
         let image = await task.value
         inflight[key] = nil
-        if let image { cache.setObject(image, forKey: key as NSString) }
+        if let image { store(request).setObject(image, forKey: key as NSString) }
         return image
     }
 
@@ -418,6 +426,14 @@ final class MediaLoader {
         return .success(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
         #endif
     }
+}
+
+/// The decoded pictures of app files (`HostPlugin.appFile`) in memory.
+public enum AppFilePictures {
+    /// Drops them all: each is asked of its host again. For a host whose
+    /// files went away.
+    @MainActor
+    public static func forget() { MediaLoader.shared.forgetAppFiles() }
 }
 
 /// An image loaded through the host's media request; `placeholder` while

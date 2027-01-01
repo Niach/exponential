@@ -253,6 +253,8 @@ extension ChatCardAnswer {
 /// shown. Focus scrolls it into view (`decisionRevealField`).
 struct DecisionAnswerField: View {
     let attachments: DecisionAttachments
+    /// false = text only: no paperclip, no pasted picture.
+    var takesFiles = true
     let key: String
     let text: String
     let placeholder: String
@@ -287,6 +289,7 @@ struct DecisionAnswerField: View {
                 // Return = a newline (the field stays ONE block).
                 onReturn: { newline(editor) },
                 onPasteImage: { image in
+                    guard takesFiles else { return }
                     attachments.target = key
                     attachments.ingestPastedImage(image)
                 },
@@ -295,19 +298,21 @@ struct DecisionAnswerField: View {
                 returnKeyType: .default
             )
         } trailing: {
-            GhostIconButton(
-                AppIcons.uiAttach, accessibilityLabel: DecisionCard.Copy.attach,
-                size: 24, glyphSize: 14, tint: DesignTokens.Palette.mutedForeground,
-                enabled: !attachments.attachFull
-            ) {
-                attachments.target = key
-                UIApplication.endEditing()
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { menu = true }
+            if takesFiles {
+                GhostIconButton(
+                    AppIcons.uiAttach, accessibilityLabel: DecisionCard.Copy.attach,
+                    size: 24, glyphSize: 14, tint: DesignTokens.Palette.mutedForeground,
+                    enabled: !attachments.attachFull
+                ) {
+                    attachments.target = key
+                    UIApplication.endEditing()
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { menu = true }
+                }
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { anchor = $0 }
+                .accessibilityIdentifier(DecisionCard.TestIds.attach)
             }
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { anchor = $0 }
-            .accessibilityIdentifier(DecisionCard.TestIds.attach)
         }
         .id(key)
         // Typing (and a marker landing) writes the field into the draft;

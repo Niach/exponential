@@ -347,6 +347,13 @@ const swiftImageActions = imageActionsStrings
 const kotlinImageActions = imageActionsStrings
   .map(([k, v]) => `    const val imageActions${capFirst(k)}: String = ${JSON.stringify(v)}`)
   .join("\n")
+// #EXP-2969 (fixtures/sealed-file.json): the line under a message whose files
+// do not open.
+const sealedFile = JSON.parse(
+  readFileSync(join(__dirname, "..", "fixtures", "sealed-file.json"), "utf8")
+) as { copy: { filesRefused: string } }
+const swiftSealedFile = `    public static let sealedFilesRefused: String = ${JSON.stringify(sealedFile.copy.filesRefused)}`
+
 const rustImageActions = imageActionsStrings
   .map(([k, v]) => `pub const IMAGE_ACTIONS_${screaming(k)}: &str = ${JSON.stringify(v)};`)
   .join("\n")
@@ -691,6 +698,7 @@ ${swiftStringArray("codingSessionLaunchKeys", contract.codingSession.launchKeys)
 ${swiftDiffUi}
 ${swiftComposerUi}
 ${swiftImageActions}
+${swiftSealedFile}
 
 ${swiftNamedValues("issueStatusCategory", contract.issueStatusCategory.values)}
 ${swiftNamedValues("issueSource", contract.issueSource.values)}

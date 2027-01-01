@@ -123,11 +123,17 @@ struct NarrationBubble: View {
             // `/login` flow publishes the claude sign-in URL as narration
             // (EXP-430) — now via cmark's GFM autolink rather than the hand
             // tokenizer this replaced.
-            AgentMarkdownText(
-                text: text,
-                context: context,
-                streaming: streaming
-            )
+            let shown = SealedFileText.splitRefused(text)
+            VStack(alignment: .leading, spacing: 4) {
+                if !shown.text.isEmpty || !shown.refused {
+                    AgentMarkdownText(
+                        text: shown.text,
+                        context: context,
+                        streaming: streaming
+                    )
+                }
+                if shown.refused { SealedFilesRefusedLine() }
+            }
         }
     }
 }
@@ -158,17 +164,19 @@ struct UserMessageBubble: View {
     /// keeps the full markdown block render, markers and all: a marker with no
     /// picture behind it is prose, and chipping it would promise a preview
     /// that does not exist (web's `MarkerText` `count` gate).
-    private var parsed: SteerImageMessage.Parsed { SteerImageMessage.parse(text) }
-
     var body: some View {
-        let parsed = parsed
+        // #EXP-2969: files that don't open say so in one small line below.
+        let (text, refused) = SealedFileText.splitRefused(text)
+        let parsed = SteerImageMessage.parse(text)
         // Wave D: trailing file lines split off exactly like the embeds.
         let hasImages = !parsed.attachmentIds.isEmpty || !parsed.files.isEmpty
         let hasCaption = (caption?.isEmpty == false) || status != nil
         return MessageBubble(side: .own, hasFooter: hasCaption, tail: tail) {
             VStack(alignment: .leading, spacing: 4) {
                 Group {
-                    if !hasImages {
+                    if text.isEmpty, refused {
+                        EmptyView()
+                    } else if !hasImages {
                         AgentMarkdownText(
                             text: text,
                             context: context,
@@ -209,6 +217,7 @@ struct UserMessageBubble: View {
                     }
                     .padding(.top, parsed.text.isEmpty && parsed.attachmentIds.isEmpty ? 0 : 4)
                 }
+                if refused { SealedFilesRefusedLine() }
             }
         } footer: {
             BubbleCaptionLine(caption: caption, status: status, actions: actions, onAction: onAction)

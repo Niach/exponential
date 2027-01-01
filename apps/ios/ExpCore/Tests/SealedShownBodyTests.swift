@@ -41,21 +41,21 @@ final class SealedShownBodyTests: XCTestCase {
         ring.add([("r1", 1, Data(repeating: 1, count: 32))])
         let opener = SealedOpener(crypto: FakeCrypto(), ring: ring)
         let row = ownRow(body: "exp-sealed:v1:1:hello from the phone")
-        XCTAssertEqual(SealedMessage.shownBody(row.body, rootId: row.rootId, opener: opener), "hello from the phone")
+        XCTAssertEqual(SealedMessage.shownBody(row.body, row: row.sealedRow, opener: opener), "hello from the phone")
     }
 
     func testASealedOwnRowWithoutTheKeyShowsTheLockedPlaceholder() {
         let opener = SealedOpener(crypto: FakeCrypto(), ring: SealedKeyRing(persistence: .memory))
         let row = ownRow(body: "exp-sealed:v1:1:hello from the phone")
-        let shown = SealedMessage.shownBody(row.body, rootId: row.rootId, opener: opener)
+        let shown = SealedMessage.shownBody(row.body, row: row.sealedRow, opener: opener)
         XCTAssertEqual(shown, SealedPlaceholder.copy(.noKey))
         XCTAssertFalse(shown.contains("exp-sealed:"))
-        let malformed = SealedMessage.shownBody("exp-sealed:v1:x", rootId: row.rootId, opener: opener)
+        let malformed = SealedMessage.shownBody("exp-sealed:v1:x", row: row.sealedRow, opener: opener)
         XCTAssertEqual(malformed, SealedPlaceholder.copy(.unreadable))
     }
 
     func testAPlainOwnRowPassesUntouched() {
         let opener = SealedOpener(crypto: FakeCrypto(), ring: SealedKeyRing(persistence: .memory))
-        XCTAssertEqual(SealedMessage.shownBody("plain", rootId: "r1", opener: opener), "plain")
+        XCTAssertEqual(SealedMessage.shownBody("plain", row: ownRow(body: "plain").sealedRow, opener: opener), "plain")
     }
 }

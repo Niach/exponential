@@ -84,6 +84,15 @@ public struct SessionMessage: FetchableRecord, Identifiable, Equatable, Sendable
     }
 }
 
+extension MessageEntity {
+    /// #EXP-2969: what its content with files opens against.
+    public var sealedRow: SealedRow {
+        SealedRow(
+            rootId: rootId, authorKind: authorKind, authorId: authorId, authorSessionId: authorSessionId, attachmentIds: attachmentIds
+        )
+    }
+}
+
 // MARK: - PullRequest (EXP-1291)
 
 extension PullRequestEntity {

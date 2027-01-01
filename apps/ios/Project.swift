@@ -266,6 +266,7 @@ let shareExtensionSources: SourceFilesList = [
     // #EXP-2227: the code reads' wire types (RepositoriesApi's code reads).
     "ExpCore/Sources/Domain/CodeTypes.swift",
     "ExpCore/Sources/Sealed/SealedContent.swift",
+    "ExpCore/Sources/Sealed/SealedFileContent.swift",
     "ExpCore/Sources/Sealed/SealedKeyRing.swift",
     "ExpCore/Sources/Sealed/TreeKeyHolder.swift",
     // #EXP-1950: the holder's signer type; the extension has none (unsigned).

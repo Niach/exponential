@@ -160,8 +160,8 @@ struct OwnPendingBubble: Identifiable, Equatable {
     /// nil = another card or none.
     static func actionName(_ row: MessageEntity) -> String? {
         guard let card = row.card else { return nil }
-        let opened = SealedOpener.shared.card(card, rootId: row.rootId)
-        guard let parsed = TreeMessageCard.parse(opened.json), parsed.kind == "action" else { return nil }
+        let opened = SealedMessage.open(body: "", card: card, row: row.sealedRow)
+        guard let parsed = TreeMessageCard.parse(opened.card), parsed.kind == "action" else { return nil }
         return parsed.eventName ?? ""
     }
 

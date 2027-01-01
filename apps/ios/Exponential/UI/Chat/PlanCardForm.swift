@@ -115,6 +115,8 @@ final class PlanCardDraft {
 /// under it, the options `optionsGap` under that, then THE `custom` answer
 /// field (#EXP-2550: the card's draft text, typed in place).
 struct PlanCardQuestionBlock: View {
+    /// #EXP-2969: false = the answer is text only.
+    var takesFiles = true
     let questionId: String
     /// nil = no prompt line (a question card's prompt is the card body).
     let prompt: String?
@@ -203,6 +205,7 @@ struct PlanCardQuestionBlock: View {
         if editable {
             DecisionAnswerField(
                 attachments: attachments,
+                takesFiles: takesFiles,
                 key: DecisionAttachments.customKey(questionId),
                 text: customText,
                 placeholder: PlanCard.Copy.custom,
@@ -888,7 +891,7 @@ final class PlanCardSurfaceHost: HostPlugin {
         // plain http) only for its attachments.
         MediaOptions(
             baseUrl: base,
-            schemes: ["https"] + (baseURL?.scheme == "http" ? ["http"] : []),
+            schemes: ["https"] + (baseURL?.scheme == "http" ? ["http"] : []) + [SealedPictures.scheme],
             allowPrivate: ownPrivateHosts
         )
     }
@@ -917,6 +920,10 @@ final class PlanCardSurfaceHost: HostPlugin {
 
     func mediaRequest(_ src: String) -> URLRequest? {
         guard let base else { return nil }
+        // #EXP-2969: an encrypted picture comes from `appFile`.
+        if SealedFileRef.of(src, baseURL: baseURL) != nil {
+            return SealedPictures.request(src, baseURL: baseURL, accountId: accountId)
+        }
         let attachments = "\(base)/api/attachments/"
         if src.hasPrefix("/api/attachments/") || src.hasPrefix(attachments) {
             let absolute = src.hasPrefix("/") ? base + src : src
@@ -927,5 +934,7 @@ final class PlanCardSurfaceHost: HostPlugin {
         guard src.lowercased().hasPrefix("https://") else { return nil }
         return policyMediaRequest(src, options: MediaOptions(schemes: ["https"]))
     }
+
+    var appFile: AppFileLoader? { SealedPictures.loader(accountId: accountId) }
 }
 #endif

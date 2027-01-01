@@ -47,6 +47,10 @@ public final class AuthRepository: @unchecked Sendable {
     /// Called synchronously, with the signed-in account's id.
     public var onNewAccount: ((String) -> Void)?
 
+    /// #EXP-2969: after every change of `accounts` (a sign-in, and each way an
+    /// account leaves). Called synchronously.
+    public var onAccountsChanged: (() -> Void)?
+
     public init(accountStore: AccountStore) {
         self.accountStore = accountStore
         self.accounts = accountStore.accounts
@@ -251,6 +255,7 @@ public final class AuthRepository: @unchecked Sendable {
         userId = active?.userId
         isAdmin = active?.isAdmin ?? false
         needsOnboarding = active?.needsOnboarding ?? false
+        onAccountsChanged?()
     }
 
     private func normalizeBaseUrl(_ input: String) -> String {

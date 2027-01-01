@@ -119,7 +119,7 @@ struct PlanPageBody: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { paneHeight = $0 }
         .pictureViewer($lightbox)
         .modifier(PlanPageDropState())
-        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: answering && !busy)
+        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: answering && !busy && model.takesFiles)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(PlanPage.TestIds.page)
     }

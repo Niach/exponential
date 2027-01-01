@@ -33,18 +33,20 @@ enum MediaAssets {
     /// native Done button, rotation and picture-in-picture for free. The
     /// same `AVPlayer` keeps playing, so leaving fullscreen resumes inline.
     @MainActor
-    static func presentFullscreen(player: AVPlayer) {
-        guard let presenter = topViewController() else { return }
+    @discardableResult
+    static func presentFullscreen(player: AVPlayer) -> UIViewController? {
+        guard let presenter = topViewController() else { return nil }
         let controller = AVPlayerViewController()
         controller.player = player
         controller.modalPresentationStyle = .fullScreen
         presenter.present(controller, animated: true) {
             player.play()
         }
+        return controller
     }
 
     @MainActor
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = scenes.flatMap(\.windows).first { $0.isKeyWindow }
             ?? scenes.first?.windows.first

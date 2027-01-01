@@ -1391,7 +1391,12 @@ extension Chats {
             let authorKind = text(m["authorKind"]) ?? ""
             let createdAt = text(m["createdAt"]) ?? ""
             let raw = (body: text(m["body"]) ?? "", card: m["card"] as? [String: Any], status: SealStatus.plain)
-            let opened = opener.map { SealedMessage.open(body: raw.body, card: raw.card, rootId: rootId, opener: $0) } ?? raw
+            // #EXP-2969: a digest does not say which files the row still names.
+            let row = SealedRow(
+                rootId: rootId, authorKind: authorKind, authorId: text(m["authorId"]),
+                authorSessionId: text(m["authorSessionId"]), attachmentIds: nil
+            )
+            let opened = opener.map { SealedMessage.open(body: raw.body, card: raw.card, row: row, opener: $0) } ?? raw
             let card = opened.card.map(TreeMessageCard.init(object:))
             out.append(TreeMessage(
                 id: id,

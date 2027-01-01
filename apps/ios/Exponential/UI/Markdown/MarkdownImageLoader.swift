@@ -61,6 +61,9 @@ struct AttachmentImageLoader {
         guard let resolved = AttachmentURL.resolve(urlString, baseURL: baseURL) else {
             throw LoadError.noData
         }
+        if let sealed = SealedFileRef.of(urlString, baseURL: baseURL) {
+            return try await SealedPictures.image(sealed, accountId: accountId)
+        }
         let cacheKey = resolved.absoluteString
         if let cached = MarkdownImageCache.shared.image(for: cacheKey) { return cached }
 
@@ -76,6 +79,9 @@ struct AttachmentImageLoader {
     func data(_ urlString: String) async throws -> Data {
         guard let resolved = AttachmentURL.resolve(urlString, baseURL: baseURL) else {
             throw LoadError.noData
+        }
+        if let sealed = SealedFileRef.of(urlString, baseURL: baseURL) {
+            return try await SealedPictures.bytes(sealed, accountId: accountId).0
         }
         return try await fetch(resolved, urlString: urlString)
     }

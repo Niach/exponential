@@ -39,8 +39,12 @@ public final class ChatsIndex: @unchecked Sendable {
         guard var digest = SessionTree.jsonObject(raw) else { return raw }
         func open(_ entry: Any?) -> Any? {
             guard var m = entry as? [String: Any] else { return entry }
+            let row = SealedRow(
+                rootId: rootId, authorKind: m["authorKind"] as? String ?? "", authorId: m["authorId"] as? String,
+                authorSessionId: m["authorSessionId"] as? String, attachmentIds: nil
+            )
             let opened = SealedMessage.open(
-                body: m["body"] as? String ?? "", card: m["card"] as? [String: Any], rootId: rootId, opener: opener
+                body: m["body"] as? String ?? "", card: m["card"] as? [String: Any], row: row, opener: opener
             )
             m["body"] = opened.body
             m["card"] = opened.card ?? NSNull()

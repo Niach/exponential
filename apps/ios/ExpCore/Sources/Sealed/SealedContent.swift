@@ -100,6 +100,19 @@ public protocol SealedCrypto: Sendable {
     func openBody(_ body: String, keys: [UInt32: Data]) -> OpenedText
     func sealCard(treePublicKey: String, epoch: UInt32, cardJson: String) throws -> String
     func openCard(_ cardJson: String, keys: [UInt32: Data]) -> OpenedCardJson
+
+    // #EXP-2969: messages and cards with files (`SealedFileContent.swift`,
+    // with a default for a build that can't open any).
+    func openFileBody(_ body: String, row: SealedRow, keys: [UInt32: Data]) -> OpenedFileBody
+    func openFileCard(_ cardJson: String, rootId: String, keys: [UInt32: Data]) -> OpenedFileCard
+    func sealFileCard(
+        treePublicKey: String, epoch: UInt32, rootId: String, cardJson: String, files: [SealedFile], answerFiles: [String]
+    ) throws -> String
+    func fileDisplay(_ contentType: String) -> SealedFileDisplay
+    func cleanFileName(_ name: String) -> String
+    /// How long the stored file of `object` is.
+    func storedBytes(_ object: SealedFileObject) -> UInt64
+    func openFile(_ object: SealedFileObject, source: URL, target: URL) throws
 }
 
 public enum SealedEnvelope {
@@ -329,7 +342,7 @@ public struct EnetSealedCrypto: SealedCrypto {
         }
     }
 
-    private static func epochKeys(_ keys: [UInt32: Data]) -> [EnetEpochKey] {
+    static func epochKeys(_ keys: [UInt32: Data]) -> [EnetEpochKey] {
         keys.filter { $0.value.count == 32 }.map { EnetEpochKey(epoch: $0.key, secret: $0.value) }
     }
 }

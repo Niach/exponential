@@ -289,7 +289,7 @@ final class SteerFeedScaleTests: XCTestCase {
             let fetchMs = Self.ms(start)
             start = DispatchTime.now()
             let tree = messages.map { row in
-                let opened = SealedMessage.open(body: row.body, card: row.card, rootId: row.message.rootId)
+                let opened = SealedMessage.open(body: row.body, card: row.card, row: row.message.sealedRow)
                 return TreeMessage(
                     id: row.id, sessionId: row.sessionId, authorKind: row.authorKind, authorId: row.authorId,
                     body: opened.body, card: TreeMessageCard.parse(opened.card),
@@ -329,7 +329,7 @@ final class SteerFeedScaleTests: XCTestCase {
             let windowedFetchMs = Self.ms(start)
             start = DispatchTime.now()
             let windowedTree = windowed.map { row in
-                let opened = SealedMessage.open(body: row.body, card: row.card, rootId: row.message.rootId)
+                let opened = SealedMessage.open(body: row.body, card: row.card, row: row.message.sealedRow)
                 return TreeMessage(
                     id: row.id, sessionId: row.sessionId, authorKind: row.authorKind, authorId: row.authorId,
                     body: opened.body, card: TreeMessageCard.parse(opened.card),

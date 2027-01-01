@@ -46,6 +46,10 @@ final class SealedContentFixtureTests: XCTestCase {
         try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
     }
 
+    static func row(_ rootId: String) -> SealedRow {
+        SealedRow(rootId: rootId, authorKind: "user", authorId: "me", authorSessionId: nil, attachmentIds: nil)
+    }
+
     private func crypto() throws -> SealedCrypto {
         #if ENET_NODE
         return EnetSealedCrypto()
@@ -166,7 +170,7 @@ final class SealedContentFixtureTests: XCTestCase {
             let opener = SealedOpener(crypto: crypto, ring: ring)
             let message = try XCTUnwrap(c["message"] as? [String: Any])
             let card = message["card"] is NSNull ? nil : try (message["card"]).map(Self.json)
-            let opened = SealedMessage.open(body: try XCTUnwrap(message["body"] as? String), card: card, rootId: "r", opener: opener)
+            let opened = SealedMessage.open(body: try XCTUnwrap(message["body"] as? String), card: card, row: Self.row("r"), opener: opener)
             let expected = try XCTUnwrap(c["expected"] as? [String: Any])
             XCTAssertEqual(SealedPlaceholder.reason(opened.status)?.rawValue, expected["locked"] as? String, name)
             XCTAssertEqual(opened.body, expected["body"] as? String, name)
@@ -199,7 +203,7 @@ final class SealedContentFixtureTests: XCTestCase {
         XCTAssertEqual(opener.title(sealedTitle: envelope, title: "Session", rootId: "r1"), body["text"] as? String)
         XCTAssertEqual(opener.title(sealedTitle: envelope, title: "Session", rootId: "r2"), "Session")
 
-        let message = SealedMessage.open(body: envelope, card: nil as String?, rootId: "r2", opener: opener)
+        let message = SealedMessage.open(body: envelope, card: nil as String?, row: Self.row("r2"), opener: opener)
         XCTAssertEqual(message.body, "")
         XCTAssertEqual(message.status, .noKey)
     }

@@ -117,6 +117,13 @@ public final class SealedOpener: @unchecked Sendable {
     private let lock = NSLock()
     private var bodies: [String: OpenedText] = [:]
     private var cards: [String: OpenedCardJson] = [:]
+    /// #EXP-2969: contents with files, as the views read them, per row.
+    private var fileBodies: [RowKey: OpenedBody] = [:]
+    private var fileCards: [RowKey: OpenedBody] = [:]
+    private struct RowKey: Hashable {
+        let row: SealedRow
+        let content: String
+    }
     private var cacheVersion = -1
     private var missing: (@Sendable (String) -> Void)?
 
@@ -132,7 +139,9 @@ public final class SealedOpener: @unchecked Sendable {
 
     private func cacheReset() {
         let version = ring.version
-        if version != cacheVersion || bodies.count + cards.count > 4000 {
+        if version != cacheVersion || bodies.count + cards.count + fileBodies.count + fileCards.count > 4000 {
+            fileBodies.removeAll(keepingCapacity: true)
+            fileCards.removeAll(keepingCapacity: true)
             bodies.removeAll(keepingCapacity: true)
             cards.removeAll(keepingCapacity: true)
             cacheVersion = version
@@ -178,6 +187,70 @@ public final class SealedOpener: @unchecked Sendable {
         return opened
     }
 
+    /// #EXP-2969: an opened content with its files named in it. `content` =
+    /// the text or the card JSON; nil = a locked text. `filesRefused` = it has files that don't open.
+    struct OpenedBody {
+        let status: SealStatus
+        let content: String?
+        var hasFiles = false
+        var filesRefused = false
+        var files: [SealedFile] = []
+    }
+
+    private func memo(
+        _ store: ReferenceWritableKeyPath<SealedOpener, [RowKey: OpenedBody]>, _ key: RowKey, _ open: ([UInt32: Data]) -> OpenedBody
+    ) -> OpenedBody {
+        if let hit = lock.withLock({ () -> OpenedBody? in
+            cacheReset()
+            return self[keyPath: store][key]
+        }) { return hit }
+        let opened = open(key.row.rootId.map { ring.keys(rootId: $0) } ?? [:])
+        lock.withLock { self[keyPath: store][key] = opened }
+        report(opened.status, rootId: key.row.rootId)
+        return opened
+    }
+
+    /// A row's body, with the files of one that has some.
+    func body(_ body: String, row: SealedRow) -> OpenedBody {
+        guard SealedEnvelope.isFileBody(body) else {
+            let opened = self.body(body, rootId: row.rootId)
+            return OpenedBody(status: opened.status, content: opened.text)
+        }
+        return memo(\.fileBodies, RowKey(row: row, content: body)) { keys in
+            let opened = crypto.openFileBody(body, row: row, keys: keys)
+            guard let text = opened.text else { return OpenedBody(status: opened.status, content: nil, hasFiles: true) }
+            return OpenedBody(
+                status: opened.status,
+                content: SealedFileText.body(text, files: opened.files, stored: row.attachmentIds, crypto: crypto),
+                hasFiles: true, filesRefused: opened.files == nil, files: opened.files ?? []
+            )
+        }
+    }
+
+    /// A row's card JSON, with the files of one that has some.
+    func card(_ json: String, row: SealedRow) -> OpenedBody {
+        guard SealedEnvelope.isFileCard(json) else {
+            let opened = card(json, rootId: row.rootId)
+            return OpenedBody(status: opened.status, content: opened.json)
+        }
+        return memo(\.fileCards, RowKey(row: row, content: json)) { keys in
+            let opened = crypto.openFileCard(json, rootId: row.rootId ?? "", keys: keys)
+            guard opened.status.isReadable else { return OpenedBody(status: opened.status, content: opened.json, hasFiles: true) }
+            return OpenedBody(
+                status: opened.status,
+                content: SealedFileText.card(opened, stored: row.attachmentIds, crypto: crypto),
+                hasFiles: true, filesRefused: opened.files == nil, files: opened.files ?? []
+            )
+        }
+    }
+
+    /// The ids of a card's own files, when it has some that open.
+    func cardFiles(_ json: String, rootId: String?) -> [String]? {
+        guard SealedEnvelope.isFileCard(json) else { return nil }
+        let row = SealedRow(rootId: rootId, authorKind: "", authorId: nil, authorSessionId: nil, attachmentIds: nil)
+        return card(json, row: row).files.map(\.id)
+    }
+
     /// A session's display title: the opened `sealed_title`, else the clear
     /// `title` (a neutral fallback once titles are sealed).
     public func title(sealedTitle: String?, title: String?, rootId: String?) -> String? {
@@ -191,30 +264,54 @@ public struct SealedMessage {
     public let body: String
     public let status: SealStatus
 
-    /// A row's body + card JSON TEXT: the opened body ("" when locked), the
-    /// opened card JSON (or its clear part) and the worse of the two statuses.
-    public static func open(body: String, card: String?, rootId: String?, opener: SealedOpener = .shared) -> (body: String, card: String?, status: SealStatus) {
-        let text = opener.body(body, rootId: rootId)
-        let opened = card.map { opener.card($0, rootId: rootId) }
-        return (text.text ?? "", opened?.json ?? card, worse(text.status, opened?.status))
+    /// #EXP-2969: what a row's message reads as.
+    public struct Content: Sendable {
+        /// "" when locked.
+        public let body: String
+        /// The opened card JSON, or its clear part.
+        public let card: String?
+        public let status: SealStatus
+        public let cardStatus: SealStatus
+        /// The body or the card names its own files: the row's list is not shown.
+        public let hasFiles: Bool
+        /// The card has files of its own / and they don't open.
+        public let cardHasFiles: Bool
+        public let cardFilesRefused: Bool
+        /// What `SealedFiles` may open.
+        public let files: [SealedFile]
+    }
+
+    /// A row's body + card JSON TEXT opened against the row: the one reader of
+    /// contents with files. Any other content opens as it always did.
+    public static func open(body: String, card: String?, row: SealedRow, opener: SealedOpener = .shared) -> Content {
+        let text = opener.body(body, row: row)
+        let opened = card.map { opener.card($0, row: row) }
+        let status = worse(text.status, opened?.status)
+        let files = status.isReadable ? text.files + (opened?.files ?? []) : []
+        return Content(
+            body: text.content ?? "", card: opened?.content ?? card, status: status, cardStatus: opened?.status ?? .plain,
+            hasFiles: status.isReadable && (text.hasFiles || opened?.hasFiles == true),
+            cardHasFiles: opened?.hasFiles ?? false, cardFilesRefused: opened?.filesRefused ?? false,
+            files: files.filter { row.attachmentIds?.contains($0.id) == true }
+        )
     }
 
     /// The text a bubble draws for a body (#EXP-1954): the opened text, or
     /// the locked placeholder copy, never the envelope.
-    public static func shownBody(_ body: String, rootId: String?, opener: SealedOpener = .shared) -> String {
-        let opened = opener.body(body, rootId: rootId)
-        return SealedPlaceholder.reason(opened.status).map(SealedPlaceholder.copy) ?? opened.text ?? ""
+    public static func shownBody(_ body: String, row: SealedRow, opener: SealedOpener = .shared) -> String {
+        let opened = opener.body(body, row: row)
+        return SealedPlaceholder.reason(opened.status).map(SealedPlaceholder.copy) ?? opened.content ?? ""
     }
 
     /// A digest entry (its card is already an object).
-    public static func open(body: String, card: [String: Any]?, rootId: String?, opener: SealedOpener = .shared) -> (body: String, card: [String: Any]?, status: SealStatus) {
+    public static func open(body: String, card: [String: Any]?, row: SealedRow, opener: SealedOpener = .shared) -> (body: String, card: [String: Any]?, status: SealStatus) {
         guard let card, card["sealed"] != nil,
               let data = try? JSONSerialization.data(withJSONObject: card, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
-            let text = opener.body(body, rootId: rootId)
-            return (text.text ?? "", card, text.status)
+            let text = opener.body(body, row: row)
+            return (text.content ?? "", card, text.status)
         }
-        let opened = open(body: body, card: json, rootId: rootId, opener: opener)
+        let opened = open(body: body, card: json, row: row, opener: opener)
         let object = opened.card.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
         return (opened.body, object, opened.status)
     }
@@ -223,14 +320,30 @@ public struct SealedMessage {
     /// 2026-10-30: the origin card sealed to the mirror's tree), opened with
     /// that tree's key; nil = not a mirror carrying one, or not readable.
     public static func escalatedCard(_ card: String?, rootId: String?, opener: SealedOpener = .shared) -> String? {
+        guard let json = escalatedEnvelope(card) else { return nil }
+        let opened = opener.card(json, rootId: rootId)
+        return opened.status == .opened ? opened.json : nil
+    }
+
+    /// The `sealedCard` of an `ask` mirror as it is stored; nil = it has none.
+    static func escalatedEnvelope(_ card: String?) -> String? {
         guard let card, card.contains("\"sealedCard\""),
               let object = (try? JSONSerialization.jsonObject(with: Data(card.utf8))) as? [String: Any],
               object["kind"] as? String == "ask",
               let sealed = object["sealedCard"] as? [String: Any], sealed["sealed"] != nil,
               let data = try? JSONSerialization.data(withJSONObject: sealed, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return nil }
-        let opened = opener.card(json, rootId: rootId)
-        return opened.status == .opened ? opened.json : nil
+        return json
+    }
+
+    /// #EXP-2969: `escalatedCard` read for the views. The mirror does not say
+    /// which files the origin's row still names, so none is known to be gone.
+    public static func escalated(_ card: String?, rootId: String?, opener: SealedOpener = .shared) -> Content? {
+        guard let json = escalatedEnvelope(card) else { return nil }
+        let listed = opener.cardFiles(json, rootId: rootId)
+        let row = SealedRow(rootId: rootId, authorKind: "", authorId: nil, authorSessionId: nil, attachmentIds: listed)
+        let opened = open(body: "", card: json, row: row, opener: opener)
+        return opened.cardStatus == .opened ? opened : nil
     }
 
     static func worse(_ a: SealStatus, _ b: SealStatus?) -> SealStatus {

@@ -405,7 +405,7 @@ public final class PhoneRunnerHost {
         let authorSessionId: String?
         let card: String?
         let body: String
-        let rootId: String
+        let row: SealedRow
     }
 
     @ObservationIgnored private var earlierLines: [Line] = []
@@ -418,7 +418,7 @@ public final class PhoneRunnerHost {
             try MessageEntity.fetchAll(db, sql: """
                 SELECT * FROM "messages" WHERE "session_id" = ? ORDER BY "created_at", "id"
                 """, arguments: [sessionId]).map {
-                Line(id: $0.id, authorKind: $0.authorKind, authorSessionId: $0.authorSessionId, card: $0.card, body: $0.body, rootId: $0.rootId)
+                Line(id: $0.id, authorKind: $0.authorKind, authorSessionId: $0.authorSessionId, card: $0.card, body: $0.body, row: $0.sealedRow)
             }
         }) ?? []
         let picked = pick(lines)
@@ -431,7 +431,7 @@ public final class PhoneRunnerHost {
     /// waited for a little).
     private func open(_ lines: [Line]) async -> [String]? {
         for attempt in 0..<10 {
-            let opened = lines.map { opener.text($0.body, rootId: $0.rootId) }
+            let opened = lines.map { opener.body($0.body, row: $0.row).content }
             if opened.allSatisfy({ $0 != nil }) { return opened.compactMap { $0 } }
             if attempt < 9 { try? await Task.sleep(for: .seconds(2)) }
         }
@@ -453,7 +453,7 @@ public final class PhoneRunnerHost {
             return
         }
         let earlier = earlierLines.compactMap { line -> EarlierLine? in
-            opener.text(line.body, rootId: line.rootId).map { EarlierLine(fromPerson: line.authorKind == "user", text: $0) }
+            opener.body(line.body, row: line.row).content.map { EarlierLine(fromPerson: line.authorKind == "user", text: $0) }
         }
         let reply = await run(sessionId: sessionId, model: model, earlier: earlier, text: PhoneRunnerSpec.turnText(texts))
         if !reply.isEmpty {

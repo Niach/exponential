@@ -103,6 +103,10 @@ struct DecisionModel {
     /// #EXP-2331: the card's pinned design system (its surfaces paint with it).
     var designSystem: CardDesignSystem? { plan?.designSystem ?? question?.designSystem }
 
+    /// #EXP-2969: an answer to a card with encrypted files takes none of its own.
+    var takesFiles: Bool { sealedFiles == .none }
+    var sealedFiles: SealedCardFiles { plan?.sealedFiles ?? question?.sealedFiles ?? .none }
+
     /// THE viewer over every picture of the card (its pages in order, a
     /// question's prompt), starting at `src`; #EXP-2740: `annotate` = the
     /// card waits on this viewer, so its pictures take the Annotate target
@@ -131,7 +135,7 @@ struct DecisionModel {
         return PictureViewerSet(
             items: items,
             start: start ?? 0,
-            annotate: annotate ? PictureAnnotateTarget(cardId: self.id, sessionId: sessionId, field: fieldKey(step), labels: labels) : nil
+            annotate: annotate && takesFiles ? PictureAnnotateTarget(cardId: self.id, sessionId: sessionId, field: fieldKey(step), labels: labels) : nil
         )
     }
 
@@ -264,6 +268,7 @@ struct DecisionStepBody: View {
                 pageMarkdown(text)
             }
         }
+        if step.index == 0, model.sealedFiles == .refused { SealedFilesRefusedLine() }
         // The card's inline surface sits under its FIRST page (band card and
         // plan page alike); its data model rides with the decision.
         if step.index == 0, let surface = model.plan?.surface ?? model.question?.surface {
@@ -362,6 +367,7 @@ struct DecisionStepBody: View {
             if question.custom, editable {
                 DecisionAnswerField(
                     attachments: attachments,
+                    takesFiles: model.takesFiles,
                     key: DecisionAttachments.customKey(question.id),
                     text: draft.custom[question.id] ?? "",
                     placeholder: PlanCard.Copy.custom
@@ -398,6 +404,7 @@ struct DecisionStepBody: View {
                     .foregroundStyle(DesignTokens.Palette.foreground)
                 DecisionAnswerField(
                     attachments: attachments,
+                    takesFiles: model.takesFiles,
                     key: DecisionAttachments.notesKey,
                     text: draft.feedback,
                     placeholder: DecisionCard.Copy.notesPlaceholder
@@ -606,7 +613,7 @@ struct DecisionCardView: View {
         let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
         let step = drafts.step(model.id, steps: model.steps.count)
         card
-            .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+            .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy && model.takesFiles)
             .environment(\.markdownImageTapHandler) { src in
                 lightbox = model.pictureSet(src: src, annotate: canAnswer && !busy, step: step)
             }

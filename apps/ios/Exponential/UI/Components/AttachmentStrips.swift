@@ -247,6 +247,8 @@ struct SystemCamera: UIViewControllerRepresentable {
 /// drawn as the comment's file row (glyph + name, tap = Quick Look
 /// over a temp download) — never a broken image. Session files are not
 /// synced rows, so the glyph reads the filename's extension.
+/// #EXP-2969: an encrypted file opens through `SealedFilePresenter`; an
+/// encrypted video with a first picture is drawn as that picture.
 struct SteerFileLinkRow: View {
     let file: SteerImageMessage.File
 
@@ -255,6 +257,10 @@ struct SteerFileLinkRow: View {
     @Environment(\.toaster) private var toaster
     @State private var previewURL: URL?
     @State private var downloading = false
+    @State private var poster: UIImage?
+    @State private var opening: Task<Void, Never>?
+
+    private var sealed: Bool { SealedFileRef.isSealed(file.id) }
 
     private var contentType: String {
         AttachmentFiles.canonicalContentType(
@@ -263,6 +269,37 @@ struct SteerFileLinkRow: View {
     }
 
     var body: some View {
+        if sealed, let hint = SealedFileHints.shared.hint(file.id), hint.hasPoster {
+            video(hint)
+        } else {
+            row
+        }
+    }
+
+    private func video(_ hint: SealedFileHints.Hint) -> some View {
+        let size = SealedPictures.size(AttachmentLinks.pathPrefix + file.id, baseURL: nil)
+        return Button {
+            open()
+        } label: {
+            VideoPosterTile(
+                poster: poster, aspectRatio: size.map { $0.width / $0.height } ?? 16 / 9,
+                durationMs: hint.durationMs, dimmed: downloading
+            )
+            .frame(maxHeight: AppMarkdownStyle.chatImageMaxHeight, alignment: .leading)
+            .overlay { if downloading { InlineSpinner(size: InlineSpinner.regular, color: .white) } }
+            .clipShape(RoundedRectangle(cornerRadius: GlassTokens.fieldRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(file.name)
+        .accessibilityIdentifier("steer-file-\(file.id)")
+        .onDisappear { opening?.cancel() }
+        .task(id: file.id) {
+            poster = try? await SealedPictures.image(SealedFileRef(id: file.id, poster: true), accountId: accountId)
+        }
+    }
+
+    private var row: some View {
         Button {
             open()
         } label: {
@@ -288,11 +325,19 @@ struct SteerFileLinkRow: View {
         .accessibilityLabel(file.name)
         .accessibilityIdentifier("steer-file-\(file.id)")
         .quickLookPreview($previewURL)
+        .onDisappear { opening?.cancel() }
     }
 
     private func open() {
         guard !downloading else { return }
         downloading = true
+        if sealed {
+            opening = Task {
+                defer { downloading = false }
+                await SealedFilePresenter.open(file.id, accountId: accountId, deps: deps, toaster: toaster)
+            }
+            return
+        }
         Task {
             defer { downloading = false }
             let directory = FileManager.default.temporaryDirectory

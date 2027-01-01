@@ -297,12 +297,27 @@ public final class SessionSealer: @unchecked Sendable {
     /// the card the server's tree holds, `card` its JSON, `rootId` its tree).
     func sealAnswer(accountId: String, _ input: AnswerMessageInput, card cardJson: String, rootId: String) async throws -> SealedAnswerInput? {
         guard SealedEnvelope.mayBeSealedCard(cardJson) else { return nil }
-        let opened = opener.card(cardJson, rootId: rootId)
-        if opened.status == .plain { return nil }
-        guard crypto.isAvailable else { throw SealedOnlyError() }
-        // An escalated card this install can't open in its own tree: the
-        // mirror's `sealedCard` (sealed to the watching tree) stands in.
-        let json = opened.status == .opened ? opened.json : escalatedCard(accountId: accountId, messageId: input.messageId)
+        let json: String?
+        /// #EXP-2969: the card's own files, sealed again with the answer.
+        var files: OpenedFileCard?
+        if SealedEnvelope.isFileCard(cardJson) {
+            guard crypto.isAvailable else { throw SealedOnlyError() }
+            let opened = fileCard(cardJson, rootId: rootId) ?? escalatedFileCard(accountId: accountId, messageId: input.messageId)
+            // An answer never drops files it can't read, and brings none of
+            // its own: those would be stored readable.
+            guard let opened, input.attachmentIds?.isEmpty != false, input.annotations?.isEmpty != false
+            else { throw SealedOnlyError() }
+            guard opened.files != nil else { throw SealedFileError.refused }
+            files = opened
+            json = opened.json
+        } else {
+            let opened = opener.card(cardJson, rootId: rootId)
+            if opened.status == .plain { return nil }
+            guard crypto.isAvailable else { throw SealedOnlyError() }
+            // An escalated card this install can't open in its own tree: the
+            // mirror's `sealedCard` (sealed to the watching tree) stands in.
+            json = opened.status == .opened ? opened.json : escalatedCard(accountId: accountId, messageId: input.messageId)
+        }
         guard let json,
               let card = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { throw SealedOnlyError() }
         let root = read(accountId) { db in try SessionEntity.fetchOne(db, key: rootId) }
@@ -319,7 +334,12 @@ public final class SessionSealer: @unchecked Sendable {
         if let annotations = input.annotations, !annotations.isEmpty { answered["answerAnnotations"] = annotations.map(\.any) }
         guard let data = try? JSONSerialization.data(withJSONObject: answered, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8),
-              let envelope = try? crypto.sealCard(treePublicKey: key.publicKey, epoch: key.epoch, cardJson: json),
+              let envelope = try? files.map({
+                  try crypto.sealFileCard(
+                      treePublicKey: key.publicKey, epoch: key.epoch, rootId: rootId, cardJson: json,
+                      files: $0.files ?? [], answerFiles: $0.answerFiles
+                  )
+              }) ?? crypto.sealCard(treePublicKey: key.publicKey, epoch: key.epoch, cardJson: json),
               let object = try? JSONSerialization.jsonObject(with: Data(envelope.utf8)),
               let sealedCard = CardJSON(any: object) else { throw SealedOnlyError() }
         return SealedAnswerInput(
@@ -338,19 +358,31 @@ public final class SessionSealer: @unchecked Sendable {
 
     /// The opened `sealedCard` of an `ask` mirror escalating `messageId`.
     private func escalatedCard(accountId: String, messageId: String) -> String? {
+        mirrors(accountId: accountId, of: messageId).lazy
+            .compactMap { SealedMessage.escalatedCard($0.card, rootId: $0.rootId, opener: self.opener) }
+            .first
+    }
+
+    /// The same of a card with files.
+    private func escalatedFileCard(accountId: String, messageId: String) -> OpenedFileCard? {
+        mirrors(accountId: accountId, of: messageId).lazy
+            .compactMap { mirror in SealedMessage.escalatedEnvelope(mirror.card).flatMap { self.fileCard($0, rootId: mirror.rootId) } }
+            .first
+    }
+
+    private func fileCard(_ json: String, rootId: String) -> OpenedFileCard? {
+        guard SealedEnvelope.isFileCard(json) else { return nil }
+        let opened = crypto.openFileCard(json, rootId: rootId, keys: opener.ring.keys(rootId: rootId))
+        return opened.status == .opened ? opened : nil
+    }
+
+    private func mirrors(accountId: String, of messageId: String) -> [MessageEntity] {
         let mirrors = read(accountId) { db in
             try MessageEntity
                 .filter(Column("card").like("%\"sealedCard\"%") && Column("card").like("%\(messageId)%"))
                 .fetchAll(db)
         } ?? []
-        for mirror in mirrors {
-            guard let object = (try? JSONSerialization.jsonObject(with: Data((mirror.card ?? "").utf8))) as? [String: Any],
-                  object["messageId"] as? String == messageId,
-                  let json = SealedMessage.escalatedCard(mirror.card, rootId: mirror.rootId, opener: opener)
-            else { continue }
-            return json
-        }
-        return nil
+        return mirrors.filter { SessionTree.jsonObject($0.card)?["messageId"] as? String == messageId }
     }
 }
 

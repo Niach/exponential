@@ -242,6 +242,23 @@ final class AppDependencies: @unchecked Sendable {
         ))
         let opener = SealedOpener(crypto: SealedCryptoFactory.make(), ring: keyRing)
         SealedOpener.shared = opener
+        // #EXP-2969: the files of encrypted messages, for the signed-in
+        // accounts alone; what an earlier run opened goes first.
+        let signedIn = SignedInAccounts(auth.authenticatedAccountIds)
+        let sealedFiles = SealedFiles(
+            root: SealedFiles.defaultRoot,
+            source: SealedFileStoreSource(db: db, auth: auth, httpClient: httpClient, trpc: trpc),
+            opener: opener,
+            isSignedIn: { signedIn.has($0) },
+            unlocked: { await PhoneLock.opened() }
+        )
+        sealedFiles.start()
+        SealedFiles.shared = sealedFiles
+        auth.onAccountsChanged = {
+            signedIn.set(auth.authenticatedAccountIds)
+            guard sealedFiles.accountsChanged() else { return }
+            Task { @MainActor in SealedFilePresenter.accountsChanged() }
+        }
         // #EXP-1950: the pin store (the app's own keychain group); decision
         // (e): an account signed in under this build, and every account of an
         // identity this build mints, gets its empty store BEFORE the install

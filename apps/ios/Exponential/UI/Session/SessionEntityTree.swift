@@ -62,23 +62,27 @@ extension TreeMessage {
     /// its `card` jsonb parsed tolerantly; EXP-1459: a sealed body/card opens
     /// with the tree's key (locked = `sealStatus` says why).
     init(messageRow row: SessionMessage) {
-        let opened = SealedMessage.open(body: row.body, card: row.card, rootId: row.message.rootId)
+        let opened = SealedMessage.open(body: row.body, card: row.card, row: row.message.sealedRow)
+        let mirrored = SealedMessage.escalated(row.card, rootId: row.message.rootId)
+        SealedFileHints.shared.note(opened.files + (mirrored?.files ?? []), messageId: row.id)
         self.init(
             id: row.id,
             sessionId: row.sessionId,
             authorKind: row.authorKind,
             authorId: row.authorId,
             body: opened.body,
-            card: TreeMessageCard.parse(opened.card),
+            card: TreeMessageCard(opened: opened),
             answeredAt: row.answeredAt,
             consumedAt: row.consumedAt,
             createdAt: row.createdAt,
             authorSessionId: row.authorSessionId,
             sealStatus: opened.status,
-            escalated: TreeMessageCard.parse(SealedMessage.escalatedCard(row.card, rootId: row.message.rootId)),
-            attachmentIds: row.attachmentIds,
+            escalated: TreeMessageCard(opened: mirrored),
+            // #EXP-2969: encrypted content names its own files; one only the
+            // row names is not shown.
+            attachmentIds: opened.hasFiles ? [] : row.attachmentIds,
             // #EXP-1958: the card's own status (the opener caches it).
-            cardSealStatus: row.card.map { SealedOpener.shared.card($0, rootId: row.message.rootId).status } ?? .plain
+            cardSealStatus: opened.cardStatus
         )
     }
 }

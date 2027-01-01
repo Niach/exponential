@@ -67,6 +67,10 @@ enum LinkOpener {
     private static func action(
         _ written: String, team: String?, origin: String, accountId: String, deps: AppDependencies
     ) -> (() -> Void)? {
+        // #EXP-2969: a browser can't open an encrypted file.
+        if let file = SealedFileRef.of(written, baseURL: URL(string: origin)) {
+            return { Task { await SealedFilePresenter.open(file.id, accountId: accountId, deps: deps) } }
+        }
         let link = AppLink.classify(written, origin: origin, team: team)
         switch link {
         case .ignore:
