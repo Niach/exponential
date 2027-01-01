@@ -57,6 +57,24 @@ final class NewComposerModel {
     /// A send or Create went out, or the draft was discarded: leaving
     /// never toasts and nothing more is written.
     private(set) var finished = false
+    /// #EXP-3045: the saved draft's files that are not in the strip yet.
+    let draftFiles = ComposerDraftFiles()
+    /// The person changed the draft since it was shown: only then does an
+    /// emptied field delete the row, and no other device's row shows here.
+    @ObservationIgnored private var edited = false
+    /// The draft as the row (or nothing) showed it.
+    @ObservationIgnored private var shown = ""
+    @ObservationIgnored private var shownPlace = ""
+    /// What shows came from the synced row (it goes when the row does).
+    @ObservationIgnored private var rowShown = false
+    @ObservationIgnored private var rowTask: Task<Void, Never>?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// Picks uploading now, and the ones that failed: those wait for Retry,
+    /// the send or the next close.
+    @ObservationIgnored private var uploading: Set<UUID> = []
+    @ObservationIgnored private var uploadFailed: Set<UUID> = []
+    @ObservationIgnored private var loadingForAct = false
     /// Create is in flight.
     private(set) var creating = false
     /// #EXP-2782: the filter a move from another server's composer starts on
@@ -85,7 +103,10 @@ final class NewComposerModel {
         )
         if let filter = moved?.filter { teamFilter = filter }
         // #EXP-3045: the picked files come along; they upload on this server.
-        if let moved { chat.takeAttachments(images: moved.images, files: moved.files) }
+        if let moved {
+            chat.takeAttachments(images: moved.images, files: moved.files)
+            edited = true
+        }
         if NewComposer.kind(start ?? "") == .issue { ensureIssue() }
         if let title = moved?.title, !title.isEmpty { ensureIssue(); issue?.title = title }
     }
@@ -342,9 +363,12 @@ final class NewComposerModel {
         NewComposer.composerHasContent(
             text: chat.draftText,
             title: title,
-            attachmentIds: (chat.pendingImages.map(\.id.uuidString) + chat.pendingFiles.map(\.id.uuidString))
+            attachmentIds: chat.stripIds.map(\.uuidString) + draftFiles.missing
         )
     }
+
+    /// The files a saved draft names: what landed, and what is still missing.
+    private var savedFiles: [String] { draftFiles.saved(landed: chat.landedIds) }
 
     /// What reopening restores besides the text.
     var draftState: ComposerDraft.State {
@@ -374,9 +398,7 @@ final class NewComposerModel {
                     : launch.effort == LaunchVocabulary.cliDefault || isLocal ? nil : launch.effort,
                 repositoryId: isLocal ? nil : chat.repoPick
             ),
-            // Picked files stay only while the composer is open (they upload
-            // at the send).
-            attachmentIds: [],
+            attachmentIds: savedFiles,
             expanded: false
         )
     }
@@ -389,12 +411,36 @@ final class NewComposerModel {
     /// What a write compares (text + state).
     var draftStamp: String { "\(chat.draftText)\u{1}\(title)\u{1}\(draftState.jsonText)" }
 
-    /// Write the row (debounced, or `now`); an emptied draft deletes it.
+    /// What the person writes: the text, the title and the picked files.
+    private var content: String {
+        "\(chat.draftText)\u{1}\(title)\u{1}\(chat.stripIds.map(\.uuidString).joined(separator: ","))"
+    }
+
+    /// Where it goes, as far as the person picks it.
+    private var place: String {
+        var state = draftState
+        state.picks = .init()
+        state.attachmentIds = []
+        state.issue?.title = ""
+        return state.jsonText
+    }
+
+    private func noticeEdit() {
+        if content != shown { edited = true }
+    }
+
+    /// Write the row (debounced, or `now`); an emptied draft deletes it. A
+    /// draft only opened is not written back: a newer row may be on its way.
     func persist(now: Bool = false) {
-        guard restored, !finished, let key = draftKey, let teamId = draftTeamId else { return }
-        let content = NewComposer.composerHasContent(text: chat.draftText, title: title)
+        guard restored, !finished else { return }
+        noticeEdit()
+        draftFiles.know(chat.landedIds)
+        guard let key = draftKey else { return }
+        let content = NewComposer.composerHasContent(text: chat.draftText, title: title, attachmentIds: savedFiles)
+        guard edited || (content && (now || place != shownPlace)) else { return }
+        // No team known yet: it stays on this device until one is.
         deps.composerDrafts.writer(accountId: accountId).write(
-            key: key, teamId: teamId, text: chat.draftText, state: draftState.jsonText, hasContent: content, now: now
+            key: key, teamId: draftTeamId ?? "", text: chat.draftText, state: draftState.jsonText, hasContent: content, now: now
         )
     }
 
@@ -410,10 +456,26 @@ final class NewComposerModel {
     /// opener's seed tab wins over the restored one). Old `newChat:` rows are
     /// read once as the text, then dropped.
     func restore() async {
+        // Its own task: a page that closes meanwhile never cuts the read
+        // short, which would pass for "there is no draft".
+        let task = restoring ?? Task { await readDraft() }
+        restoring = task
+        await task.value
+    }
+
+    private func readDraft() async {
         guard !restored else { return }
+        edited = edited || !chat.stripIds.isEmpty || !title.isEmpty
+            || (!chat.draftText.isEmpty && chat.draftText != seed.text)
         defer {
+            shown = content
             restored = true
             followTab()
+            shownPlace = place
+            persist()
+            uploadEagerly()
+            loadDraftFiles()
+            followRow()
         }
         guard let key = draftKey else { return }
         // The pools first: a restored team, device or repository is clamped
@@ -425,7 +487,20 @@ final class NewComposerModel {
         await writer.restored()
         let row = await deps.composerDrafts.row(accountId: accountId, key: key)
         let text = writer.local(key) ?? row?.text
-        let stateJSON = writer.localState(key) ?? row?.state
+        let pending = writer.local(key) != nil
+        let stateJSON = pending ? writer.localState(key) : row?.state
+        // The delete of a draft that went out is still on its way: its row
+        // brings no files back.
+        if pending, stateJSON == nil { draftFiles.know(Self.fileIds(row?.state)) }
+        rowShown = row != nil && !pending
+        // Not on the server yet: it goes out again from here.
+        if pending { edited = true }
+        // The files the last composer could not upload before it closed.
+        if let unsaved = deps.composerDrafts.takeUnsaved(accountId: accountId) {
+            chat.takeAttachments(images: unsaved.images, files: unsaved.files, uploads: unsaved.uploads)
+            draftFiles.know(chat.landedIds)
+            edited = true
+        }
         if row == nil, writer.local(key) == nil {
             // #EXP-2696: an old New chat draft becomes this one's text.
             let legacy = await deps.composerDrafts.legacyNewChatRows(accountId: accountId)
@@ -475,18 +550,234 @@ final class NewComposerModel {
             if let effort = state.picks.effort { chat.launch.effort = effort }
         }
         if let repositoryId = state.picks.repositoryId { chat.repoPick = repositoryId }
+        draftFiles.expect(state.attachmentIds)
     }
+
+    // MARK: - The draft's files (#EXP-3045)
+
+    /// The team the act would upload into.
+    private var uploadTeamId: String? {
+        switch kind {
+        case .issue: issue?.board?.teamId ?? chat.teamId
+        case .agent: selectedAgent?.teamId ?? chat.teamId
+        case .device: chat.teamId
+        }
+    }
+
+    /// Changes with the strip's picks to upload and the team they go into.
+    var uploadStamp: String {
+        "\(uploadTeamId ?? "")|\(chat.unsavedIds.map(\.uuidString).joined(separator: ","))"
+    }
+
+    /// Picked files upload as they are picked, so the saved draft names them.
+    func uploadEagerly(retrying: Bool = false) {
+        guard restored, !finished, let teamId = uploadTeamId else { return }
+        if retrying { uploadFailed = [] }
+        let ids = chat.unsavedIds.filter { !uploading.contains($0) && !uploadFailed.contains($0) }
+        guard !ids.isEmpty else { return }
+        uploading.formUnion(ids)
+        let chat = chat
+        Task {
+            let failed = await chat.uploadEarly(ids, teamId: teamId)
+            uploading.subtract(ids)
+            uploadFailed.formUnion(failed.map(\.id))
+            // A send (or the closing page) says it itself.
+            let kept = failed.filter { self.chat.stripIds.contains($0.id) }.map(\.failure)
+            guard !kept.isEmpty, !finished, !closing, !actionPending else { return }
+            self.chat.showUploadFailures(kept) { [weak self] in self?.uploadEagerly(retrying: true) }
+        }
+    }
+
+    /// Asks for the missing files once; true = the strip has them all. One
+    /// the server no longer has is named and leaves the draft.
+    private func loadOnce() async -> Bool {
+        guard !draftFiles.missing.isEmpty else { return true }
+        let api = deps.attachmentsApi
+        let accountId = accountId
+        let gone = await draftFiles.load({ id -> ComposerDraftFiles.Answer<DownloadedAttachment> in
+            do {
+                return .file(try await api.downloadFile(accountId: accountId, attachmentId: id))
+            } catch {
+                return ComposerDraftFiles.isGone(error) ? .gone : .later(error)
+            }
+        }, take: { files in
+            noticeEdit()
+            for (id, file) in files { chat.restoreAttachment(id: id, file) }
+            shown = content
+        })
+        if gone > 0 {
+            edited = true
+            persist()
+            Toaster.shared.error(Self.loadTitle(gone))
+        }
+        return gone == 0 && draftFiles.missing.isEmpty
+    }
+
+    private static func loadTitle(_ count: Int) -> String {
+        FeedbackStates.Errors.title(verb: "load", thing: count == 1 ? "the file" : "\(count) files")
+    }
+
+    /// Loads the draft's files while the composer is open, again and again
+    /// while there is no answer.
+    private func loadDraftFiles() {
+        guard loadTask == nil, !draftFiles.missing.isEmpty else { return }
+        loadTask = Task { [weak self] in
+            var pause = 2
+            while let self, !self.finished, !self.closing, !self.draftFiles.missing.isEmpty, !Task.isCancelled {
+                _ = await self.loadOnce()
+                if self.draftFiles.missing.isEmpty { break }
+                try? await Task.sleep(for: .seconds(pause))
+                pause = min(pause * 2, 30)
+            }
+            self?.loadTask = nil
+        }
+    }
+
+    /// Nothing goes out without the draft's files: runs `then` once they are
+    /// all here, else says so.
+    func withFiles(_ then: @escaping @MainActor @Sendable () -> Void) {
+        guard !draftFiles.missing.isEmpty else { return then() }
+        guard !loadingForAct else { return }
+        loadingForAct = true
+        Task {
+            let all = await loadOnce()
+            loadingForAct = false
+            guard !finished, !closing else { return }
+            if all { return then() }
+            let left = draftFiles.missing.count
+            guard left > 0 else { return }
+            Toaster.shared.show(ToastItem(
+                kind: .error,
+                title: Self.loadTitle(left),
+                description: draftFiles.lastError?.userFacingMessage,
+                action: ToastAction(label: FeedbackStates.Errors.retry) { [weak self] in
+                    Task { @MainActor in self?.withFiles(then) }
+                }
+            ))
+        }
+    }
+
+    /// composer-draft.json `fields`: a row that arrives late, or changes
+    /// elsewhere, shows while the draft here was not edited.
+    private func followRow() {
+        rowTask?.cancel()
+        guard restored, !finished, let key = draftKey, let rows = deps.composerDrafts.rows(accountId: accountId, key: key) else { return }
+        rowTask = Task { [weak self] in
+            do {
+                for try await row in rows {
+                    guard let self, !self.finished else { return }
+                    self.rowArrived(row, key: key)
+                }
+            } catch {}
+        }
+    }
+
+    private func rowArrived(_ row: ComposerDrafts.SyncedRow?, key: String) {
+        guard !actionPending, !closing, row != nil || rowShown else { return }
+        noticeEdit()
+        let pending = deps.composerDrafts.writer(accountId: accountId).local(key) != nil
+        let ids = Self.fileIds(row?.state)
+        switch ComposerDraftFiles.arrival(edited: edited, writePending: pending) {
+        case .ignore:
+            return
+        case .adopt:
+            guard draftFiles.expect(ids) else { return }
+            edited = true
+            persist()
+        case .show:
+            rowShown = row != nil
+            for id in chat.stripIds {
+                guard let file = chat.uploads.uploaded(id.uuidString)?.id, !ids.contains(file) else { continue }
+                chat.removeStaged(id: id)
+            }
+            // A play button's text stays.
+            let seeded = seed.text?.isEmpty == false && chat.draftText == seed.text
+            let text = row?.text ?? ""
+            if !seeded, chat.draftText != text { chat.draftText = text }
+            let state = Self.fields(row?.state)
+            let title = state.issue?.title ?? ""
+            if title != self.title {
+                ensureIssue(state.issue)
+                issue?.title = title
+            }
+            draftFiles.show(ids, landed: chat.landedIds)
+            shown = content
+        }
+        loadDraftFiles()
+    }
+
+    /// A row's state without the picks a restore clamps.
+    private static func fields(_ json: String?) -> ComposerDraft.State {
+        ComposerDraft.restore(json: json, available: .init(teamIds: [], deviceIds: [], repositoryIds: []))
+    }
+
+    private static func fileIds(_ json: String?) -> [String] { fields(json).attachmentIds }
 
     // MARK: - Leaving
 
-    /// The page is leaving (Back): a draft with content stays (the toast
-    /// says so), an empty one is dropped.
-    func leave() -> NewComposer.DismissResult {
-        let result = NewComposer.composerDismiss(how: .close, hasContent: !finished && hasContent)
+    /// The page is closing: what still uploads is the closing's to name.
+    @ObservationIgnored private var closing = false
+
+    /// The page is leaving (Back): a draft with content stays, an empty one is
+    /// dropped. `saved` = it stays WITH its files: at once, or when the last
+    /// one landed (#EXP-3045).
+    func leave(saved: @escaping @MainActor @Sendable () -> Void) {
         chat.dismissErrorToast()
-        guard !finished else { return result }
-        if result.keep { persist(now: true) } else if restored { dropDraft() }
-        return result
+        guard !finished else { return }
+        guard restored else {
+            // Closed within the first moment: the draft is read first.
+            Task {
+                await restore()
+                leave(saved: saved)
+            }
+            return
+        }
+        noticeEdit()
+        let result = NewComposer.composerDismiss(how: .close, hasContent: hasContent)
+        rowTask?.cancel()
+        guard result.keep else {
+            if edited { dropDraft() }
+            return
+        }
+        persist(now: true)
+        guard !chat.unsavedIds.isEmpty || actionPending else {
+            if result.toast { saved() }
+            return
+        }
+        let files = ComposerDrafts.UnsavedFiles(images: chat.pendingImages, files: chat.pendingFiles, uploads: chat.uploads)
+        deps.composerDrafts.keep(files, accountId: accountId)
+        finishSaving(files, saved: saved)
+    }
+
+    /// The closed page's files: the draft names them once they landed. The
+    /// next composer may take them over; then they are its own.
+    private func finishSaving(_ files: ComposerDrafts.UnsavedFiles, saved: @escaping @MainActor @Sendable () -> Void) {
+        closing = true
+        let drafts = deps.composerDrafts
+        Task {
+            let failed: [UploadFailure] = if let teamId = uploadTeamId ?? draftTeamId {
+                await chat.uploadEarly(chat.unsavedIds, teamId: teamId).map(\.failure)
+            } else {
+                // No team is known: the server was never heard from.
+                chat.unsaved(reason: TransportErrors.kind(.refused, online: NetworkReachability.isOnline).copy)
+            }
+            // A send that was under way goes first: it may take them along.
+            while actionPending { try? await Task.sleep(for: .milliseconds(200)) }
+            guard drafts.unsaved[accountId] === files else { return }
+            let went = chat.landedRootId != nil || chat.landedAgentId != nil
+            guard !finished, !went, hasContent else {
+                drafts.keep(nil, accountId: accountId)
+                if !finished { dropDraft() }
+                return
+            }
+            persist(now: true)
+            if chat.unsavedIds.isEmpty {
+                drafts.keep(nil, accountId: accountId)
+                saved()
+            } else {
+                chat.showUploadFailures(failed) { self.finishSaving(files, saved: saved) }
+            }
+        }
     }
 
     /// `···` › Discard draft: drop it all.
@@ -494,6 +785,8 @@ final class NewComposerModel {
         _ = NewComposer.composerDismiss(how: .discard, hasContent: hasContent)
         dropDraft()
         finished = true
+        rowTask?.cancel()
+        draftFiles.drop()
         chat.dismissErrorToast()
         chat.draftText = ""
         for image in chat.pendingImages { chat.removeAttachment(id: image.id) }
@@ -501,16 +794,40 @@ final class NewComposerModel {
         issue?.title = ""
     }
 
-    /// The page is back on screen after a send or Create: what is typed now
-    /// is a new draft.
+    /// The page is back on screen: after a send or Create, what is typed now
+    /// is a new draft; one that closed takes its files back.
     func reopened() {
-        if finished, !hasContent { finished = false }
+        if finished, !hasContent {
+            finished = false
+            shown = content
+            edited = false
+        }
+        guard closing else { return }
+        closing = false
+        _ = deps.composerDrafts.takeUnsaved(accountId: accountId)
+        uploadFailed = []
+        uploadEagerly()
+        loadDraftFiles()
+        followRow()
     }
 
-    /// A send went out (the chat model's landing): the draft goes.
+    /// A message went out (the chat model's landing): the draft goes. What was
+    /// typed or picked meanwhile is a new one.
     func sent() {
-        _ = NewComposer.composerDismiss(how: .sent, hasContent: hasContent)
+        issue?.title = ""
+        filed()
+        guard hasContent else { return }
+        finished = false
+        edited = true
+        persist(now: true)
+        uploadEagerly()
+    }
+
+    /// The draft became a message or an issue.
+    private func filed() {
         dropDraft()
+        draftFiles.drop()
+        rowTask?.cancel()
         finished = true
     }
 
@@ -527,6 +844,10 @@ final class NewComposerModel {
 
     /// Send (an agent or a device tab) or Create (the Issue tab).
     func act() {
+        withFiles { [weak self] in self?.goOut() }
+    }
+
+    private func goOut() {
         switch kind {
         case .agent, .device:
             followTab()
@@ -569,7 +890,7 @@ final class NewComposerModel {
             let id = await issue.create(attachmentIds: uploaded.attachmentIds)
             creating = false
             if let id {
-                sent()
+                filed()
                 createdIssueId = id
             } else {
                 if let message = issue.error {

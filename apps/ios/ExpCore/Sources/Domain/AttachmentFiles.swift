@@ -49,6 +49,18 @@ public enum AttachmentFiles {
     /// Fallback content type for a pick whose extension maps to no UTI.
     public static let fallbackContentType = "application/octet-stream"
 
+    /// The filename of a `Content-Disposition` header (RFC 5987 first).
+    public static func dispositionFilename(_ header: String?) -> String? {
+        guard let header else { return nil }
+        if let star = header.firstMatch(of: /(?i)filename\*\s*=\s*UTF-8''([^;]+)/),
+           let name = String(star.1).trimmingCharacters(in: .whitespaces).removingPercentEncoding, !name.isEmpty {
+            return name
+        }
+        guard let plain = header.firstMatch(of: /(?i)filename\s*=\s*"?([^";]+)"?/) else { return nil }
+        let name = String(plain.1).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
     /// EXACT string match, mirroring the server, web, and desktop — a stored
     /// `image/PNG` or parameterized type is a Files row everywhere, and
     /// classifying it inline here would hide it on iOS only. Client-derived

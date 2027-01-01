@@ -111,7 +111,7 @@ final class AgentComposerModel {
     /// The error toast still up, dismissed by the next send.
     private var errorToastId: UUID?
     /// #EXP-3045: what landed in which team, and the toast about the rest.
-    @ObservationIgnored private var uploads = UploadLedger<SteerImageMessage.File>()
+    @ObservationIgnored private(set) var uploads = UploadLedger<SteerImageMessage.File>()
     @ObservationIgnored private let uploadToast = UploadToast()
 
     /// The repo registry — one tRPC read; a free request and the `repo`
@@ -351,10 +351,84 @@ final class AgentComposerModel {
         touched = true
     }
 
-    /// The files of a composer on another server.
-    func takeAttachments(images: [PendingSteerImage], files: [PendingSteerFile]) {
-        pendingImages = images
-        pendingFiles = files
+    /// Files from elsewhere (a composer on another server, a saved draft),
+    /// behind the strip's own; `uploads` = what of them landed already.
+    func takeAttachments(
+        images: [PendingSteerImage], files: [PendingSteerFile], uploads known: UploadLedger<SteerImageMessage.File>? = nil
+    ) {
+        if let known, known !== uploads {
+            known.adopt(uploads)
+            uploads = known
+        }
+        pendingImages += images
+        pendingFiles += files
+    }
+
+    /// A saved draft's file, back from its id: nothing uploads it again
+    /// unless the send goes into another team.
+    func restoreAttachment(id: String, _ file: DownloadedAttachment) {
+        let pick: UUID
+        if AttachmentFiles.isInlineImage(contentType: file.contentType) {
+            let image = PendingSteerImage(data: file.data, filename: file.filename, contentType: file.contentType)
+            pick = image.id
+            record(id: id, name: file.filename, pick: pick)
+            pendingImages.append(image)
+        } else {
+            let other = PendingSteerFile(data: file.data, filename: file.filename, contentType: file.contentType)
+            pick = other.id
+            record(id: id, name: file.filename, pick: pick)
+            pendingFiles.append(other)
+        }
+    }
+
+    private func record(id: String, name: String, pick: UUID) {
+        uploads.record(.init(id: id, name: name), for: pick.uuidString, in: UploadTeams.team(of: id) ?? "")
+    }
+
+    /// The strip's picks, images first.
+    var stripIds: [UUID] { pendingImages.map(\.id) + pendingFiles.map(\.id) }
+
+    /// The ids a saved draft names for the strip.
+    var landedIds: [String] { stripIds.compactMap { uploads.uploaded($0.uuidString)?.id } }
+
+    /// The strip's picks that are on no server yet.
+    var unsavedIds: [UUID] { stripIds.filter { uploads.uploaded($0.uuidString) == nil } }
+
+    /// composer-draft.json: picks upload before the send, so the draft can
+    /// name them. Each is tried; answers the ones that failed.
+    func uploadEarly(_ ids: [UUID], teamId: String) async -> [(id: UUID, failure: UploadFailure)] {
+        var failed: [(id: UUID, failure: UploadFailure)] = []
+        for id in ids where stripIds.contains(id) && uploads.uploaded(id.uuidString) == nil {
+            failed += await upload(id, teamId: teamId).map { (id, $0) }
+        }
+        return failed
+    }
+
+    /// The picks that are on no server yet, as failures of one reason.
+    func unsaved(reason: String) -> [UploadFailure] {
+        let open = Set(unsavedIds)
+        return pendingImages.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+            + pendingFiles.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+    }
+
+    private func upload(_ id: UUID, teamId: String) async -> [UploadFailure] {
+        let image = pendingImages.first { $0.id == id }
+        let file = pendingFiles.first { $0.id == id }
+        guard let data = image?.data ?? file?.data, let name = image?.filename ?? file?.filename,
+              let type = image?.contentType ?? file?.contentType else { return [] }
+        let api = deps.attachmentsApi
+        let accountId = accountId
+        return await uploads.upload([.init(id: id.uuidString, name: name)], to: teamId, reason: { $0.userFacingMessage }) { _ in
+            let uploaded = try await api.uploadTeamSessionImage(
+                accountId: accountId, teamId: teamId, data: data, filename: name, contentType: type
+            )
+            UploadTeams.remember(uploaded.id, teamId: teamId)
+            return SteerImageMessage.File(id: uploaded.id, name: uploaded.filename)
+        }
+    }
+
+    func showUploadFailures(_ failures: [UploadFailure], retry: @escaping @MainActor @Sendable () -> Void) {
+        uploadToast.show(failures, retry: retry)
     }
 
     // MARK: - Load
@@ -1142,27 +1216,17 @@ final class AgentComposerModel {
         uploadToast.dismiss()
         let images = pendingImages
         let files = pendingFiles
-        var payloads: [String: (data: Data, filename: String, contentType: String)] = [:]
-        for image in images { payloads[image.id.uuidString] = (image.data, image.filename, image.contentType) }
-        for file in files { payloads[file.id.uuidString] = (file.data, file.filename, file.contentType) }
-        let items = images.map { UploadLedger<SteerImageMessage.File>.Item(id: $0.id.uuidString, name: $0.filename) }
-            + files.map { .init(id: $0.id.uuidString, name: $0.filename) }
-        let api = deps.attachmentsApi
-        let accountId = accountId
         var removed = false
         var failures: [UploadFailure] = []
-        for item in items {
-            let failed = await uploads.upload([item], to: teamId, reason: { $0.userFacingMessage }) { id in
-                guard let payload = payloads[id] else { throw CancellationError() }
-                let uploaded = try await api.uploadTeamSessionImage(
-                    accountId: accountId, teamId: teamId,
-                    data: payload.data, filename: payload.filename, contentType: payload.contentType
-                )
-                return SteerImageMessage.File(id: uploaded.id, name: uploaded.filename)
+        let picks = images.map(\.id) + files.map(\.id)
+        for id in picks {
+            guard stripIds.contains(id) else {
+                if uploads.uploaded(id.uuidString, in: teamId) == nil { removed = true }
+                continue
             }
+            let failed = await upload(id, teamId: teamId)
             guard !failed.isEmpty else { continue }
-            let kept = pendingImages.contains { $0.id.uuidString == item.id } || pendingFiles.contains { $0.id.uuidString == item.id }
-            if kept { failures += failed } else { removed = true }
+            if stripIds.contains(id) { failures += failed } else { removed = true }
         }
         guard failures.isEmpty else {
             uploadToast.show(failures, retry: retry)
@@ -1174,7 +1238,7 @@ final class AgentComposerModel {
             return nil
         }
         return Uploaded(
-            picks: items.map(\.id),
+            picks: picks.map(\.uuidString),
             imageIds: images.compactMap { uploads.uploaded($0.id.uuidString, in: teamId)?.id },
             files: files.compactMap { uploads.uploaded($0.id.uuidString, in: teamId) }
         )

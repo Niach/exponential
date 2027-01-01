@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // #EXP-3045: what a person hears about a file that did not go along, the same
 // wherever files are picked. Two cases: the upload failed (the file stays,
@@ -70,9 +71,29 @@ private enum UploadWords {
     }
 }
 
-/// What landed where: a file is uploaded ONCE per place (a team, a draft),
-/// every file is tried, and a failure never stops the rest.
+/// One at a time, first come first served.
 @MainActor
+final class Turns {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        guard busy else {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+}
+
+/// What landed where: a file is uploaded ONCE per place (a team, a draft),
+/// every file is tried, and a failure never stops the rest. Uploads take
+/// turns, so two callers never send the same file at once.
+@MainActor @Observable
 public final class UploadLedger<Uploaded: Sendable> {
     public struct Item: Sendable {
         public let id: String
@@ -90,8 +111,26 @@ public final class UploadLedger<Uploaded: Sendable> {
     }
 
     private var landed: [Key: Uploaded] = [:]
+    private var newest: [String: Uploaded] = [:]
+    @ObservationIgnored private let turns = Turns()
 
     public init() {}
+
+    /// Its newest upload, in any place.
+    public func uploaded(_ id: String) -> Uploaded? { newest[id] }
+
+    /// It is in `place` already (a saved draft's file).
+    public func record(_ uploaded: Uploaded, for id: String, in place: String) {
+        landed[Key(place: place, id: id)] = uploaded
+        newest[id] = uploaded
+    }
+
+    /// Everything `other` knows, too.
+    public func adopt(_ other: UploadLedger) {
+        guard other !== self else { return }
+        landed.merge(other.landed) { mine, _ in mine }
+        newest.merge(other.newest) { mine, _ in mine }
+    }
 
     public func uploaded(_ id: String, in place: String) -> Uploaded? {
         landed[Key(place: place, id: id)]
@@ -106,6 +145,7 @@ public final class UploadLedger<Uploaded: Sendable> {
 
     public func forget(_ id: String, in place: String) {
         landed[Key(place: place, id: id)] = nil
+        newest[id] = landed.first { $0.key.id == id }?.value
     }
 
     /// Uploads the items of `place` that did not land yet; answers the ones
@@ -116,8 +156,11 @@ public final class UploadLedger<Uploaded: Sendable> {
     ) async -> [UploadFailure] {
         var failures: [UploadFailure] = []
         for item in items where uploaded(item.id, in: place) == nil {
+            await turns.enter()
+            defer { turns.leave() }
+            guard uploaded(item.id, in: place) == nil else { continue }
             do {
-                landed[Key(place: place, id: item.id)] = try await send(item.id)
+                record(try await send(item.id), for: item.id, in: place)
             } catch {
                 failures.append(UploadFailure(name: item.name, reason: reason(error)))
             }
