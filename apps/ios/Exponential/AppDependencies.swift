@@ -236,9 +236,11 @@ final class AppDependencies: @unchecked Sendable {
         // sealed pushes with them later); the views open through `shared`.
         let treeKeyStore = TreeKeyStore()
         let keyRing = SealedKeyRing(persistence: TreeKeyPersistence(
-            load: { treeKeyStore.load() },
+            load: { try treeKeyStore.load() },
             save: { treeKeyStore.save(rootId: $0, epoch: $1, secret: $2) },
-            removeAll: { treeKeyStore.removeAll() }
+            removeAll: { treeKeyStore.removeAll() },
+            readNote: { try treeKeyStore.readNote($0.rawValue) },
+            writeNote: { treeKeyStore.writeNote($0.rawValue, $1) }
         ))
         let opener = SealedOpener(crypto: SealedCryptoFactory.make(), ring: keyRing)
         SealedOpener.shared = opener
@@ -275,10 +277,27 @@ final class AppDependencies: @unchecked Sendable {
             ),
             label: deviceLabel,
             platform: devicePlatform,
-            onIdentityRotated: {
+            lockKeys: { removed in
+                keyRing.lockAll(
+                    removed: removed,
+                    trustOf: { accountId in
+                        guard auth.authenticatedAccountIds.contains(accountId), let data = try? trustPersistence.load(accountId) else { return nil }
+                        return try? JSONDecoder().decode(TrustStore.self, from: data)
+                    },
+                    accountsOf: { ChatOwners.read(db, rootIds: $0) }
+                )
+            },
+            onIdentityReplaced: { old, new in
+                guard let trustCrypto else { return }
+                keyRing.keepApprovals {
+                    KeptTrust.approval(old: old, new: new, store: $0, trust: trustCrypto, sealed: opener.crypto)
+                }
+            },
+            onSignedOut: { keyRing.signedOut(accountId: $0) },
+            onIdentityRotated: { why in
                 pushTokenManager.resetRegistrations()
-                // The wraps were for the old key: fetched again for the new one.
-                keyRing.removeAll()
+                // A server's answer never deletes chat keys: they stay, locked.
+                if why == .signedOut { keyRing.removeAll() }
             }
         )
         self.installNode = installNode
@@ -303,7 +322,8 @@ final class AppDependencies: @unchecked Sendable {
                         )
                     }
                     return sight ?? .unknown
-                }
+                },
+                onApproved: { keyRing.approve(accountId: $0, signedIn: Set(auth.authenticatedAccountIds)) }
             )
         }
         let treeKeyHolder = TreeKeyHolder(

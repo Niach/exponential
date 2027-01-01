@@ -94,7 +94,10 @@ extension InstallNodeCoordinator {
         identity: InstallIdentitySource,
         label: String?,
         platform: String?,
-        onIdentityRotated: @escaping @Sendable () -> Void
+        lockKeys: @escaping @Sendable (_ removed: Set<String>) async -> Bool,
+        onIdentityReplaced: @escaping @Sendable (_ old: Data, _ new: Data) -> Void,
+        onSignedOut: @escaping @Sendable (_ accountId: String) -> Void,
+        onIdentityRotated: @escaping @Sendable (IdentityRotation) -> Void
     ) -> InstallNodeCoordinator? {
         #if ENET_NODE
         let service = InstallNodeService(
@@ -103,6 +106,9 @@ extension InstallNodeCoordinator {
             identity: identity,
             label: label,
             platform: platform,
+            lockKeys: lockKeys,
+            onIdentityReplaced: onIdentityReplaced,
+            onSignedOut: onSignedOut,
             onIdentityRotated: onIdentityRotated,
             startNode: { try await EnetInstallNode.start(identity: $0) }
         )

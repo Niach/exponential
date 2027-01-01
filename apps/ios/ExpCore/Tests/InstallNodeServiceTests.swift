@@ -115,6 +115,64 @@ final class InstallNodeServiceTests: XCTestCase {
         XCTAssertEqual(harness.started.count, 2)
         XCTAssertEqual(registry.registered.count, 1)
         XCTAssertNotEqual(harness.started[0], harness.started[1])
+        XCTAssertEqual(harness.whys, [.removed])
+        XCTAssertEqual(harness.events.prefix(2), ["lock", "rotate"])
+    }
+
+    /// Only the server's own "This install was revoked" is a removal.
+    func testAnyOtherRefusalKeepsTheIdentityAndIsAskedAgain() async {
+        let proxy = [
+            TrpcError.httpError(403, "<html>Forbidden</html>"), .httpError(403, ""),
+            .httpError(403, #"{"error":{"code":"FORBIDDEN"}}"#),
+            .httpError(403, #"{"error":{"message":"No access","data":{"code":"FORBIDDEN"}}}"#),
+            .httpError(403, #"{"message":"This install was revoked"}"#),
+            .httpError(409, #"{"error":{"message":"This install was revoked","data":{"code":"CONFLICT"}}}"#),
+            .httpError(426, #"{"error":{"message":"Update the app","data":{"code":"PRECONDITION_FAILED"}}}"#),
+        ]
+        for answer in proxy {
+            let registry = FakeRegistry(teams: [:])
+            registry.refuse("acc", answer)
+            let harness = Harness(registry: registry)
+            let account = InstallAccount(accountId: "acc", userId: "u1", teamIds: [])
+            let landed = await harness.service.sync([account])
+            XCTAssertFalse(landed, "\(answer)")
+            XCTAssertEqual(harness.events, [], "\(answer)")
+            XCTAssertEqual(harness.whys, [], "\(answer)")
+            registry.refuse("acc", nil)
+            let after = await harness.service.sync([account])
+            XCTAssertTrue(after, "\(answer)")
+            XCTAssertEqual(harness.started.count, 1, "\(answer)")
+        }
+    }
+
+    func testTheIdentityStaysWhenTheLockCannotBeSaved() async {
+        let registry = FakeRegistry(teams: [:])
+        let harness = Harness(registry: registry)
+        harness.locksSave = false
+        registry.refuse("acc", FakeRegistry.revokedAnswer)
+        let account = InstallAccount(accountId: "acc", userId: "u1", teamIds: [])
+        let landed = await harness.service.sync([account])
+        XCTAssertFalse(landed)
+        XCTAssertEqual(harness.events, ["lock"])
+        XCTAssertEqual(harness.rotations.count, 0)
+        XCTAssertEqual(registry.revoked, [])
+    }
+
+    /// Two accounts on different servers, one removes this install: the other
+    /// one's server lets the old identity go, then both register the new one.
+    func testARemovalOnOneServerLocksOnceAndRegistersBothAgain() async {
+        let registry = FakeRegistry(teams: [:])
+        let harness = Harness(registry: registry)
+        let accounts = [InstallAccount(accountId: "a1", userId: "u1", teamIds: []), InstallAccount(accountId: "a2", userId: "u2", teamIds: [])]
+        registry.revoke(endpointId: String(repeating: "ab", count: 32), of: "a1")
+        let landed = await harness.service.sync(accounts)
+        XCTAssertTrue(landed)
+        XCTAssertEqual(harness.events, ["lock", "rotate", "lock"])
+        XCTAssertEqual(harness.removed, [["a1"], ["a1"]])
+        XCTAssertEqual(harness.replacements, [harness.started])
+        XCTAssertEqual(harness.whys, [.removed])
+        XCTAssertEqual(registry.revoked, ["install-1"])
+        XCTAssertEqual(registry.registered.count, 3)
     }
 
     /// #EXP-1950 decision (e): a minted identity writes every account's pin
@@ -122,6 +180,7 @@ final class InstallNodeServiceTests: XCTestCase {
     func testAMintedIdentityWritesTheStoresBeforeItRegisters() async {
         let registry = FakeRegistry(teams: [:])
         let minted = Locked(true)
+        let locked = Locked(0)
         let events = Locked<[String]>([])
         let seed = Data(repeating: 7, count: 32)
         let service = InstallNodeService(
@@ -138,11 +197,22 @@ final class InstallNodeServiceTests: XCTestCase {
             ),
             label: nil,
             platform: nil,
+            lockKeys: { removed in
+                XCTAssertEqual(removed, [])
+                locked.mutate { $0 += 1 }
+                return locked.value > 1
+            },
             startNode: { _ in FakeNode(endpointId: "self") }
         )
         let accounts = [InstallAccount(accountId: "a1", userId: "u1", teamIds: []), InstallAccount(accountId: "a2", userId: "u2", teamIds: [])]
+        // Older chat keys are locked first: nothing goes on while that fails.
+        let first = await service.sync(accounts)
+        XCTAssertFalse(first)
+        XCTAssertEqual(events.value, [])
+        XCTAssertEqual(registry.registered.count, 0)
         await service.sync(accounts)
         await service.sync(accounts)
+        XCTAssertEqual(locked.value, 2)
         XCTAssertEqual(events.value, ["stores a1,a2+registered 0"])
         XCTAssertEqual(registry.registered.count, 2)
     }
@@ -155,6 +225,9 @@ final class InstallNodeServiceTests: XCTestCase {
         XCTAssertEqual(registry.revoked, ["install-1"])
         XCTAssertTrue(harness.node.isShutDown)
         XCTAssertEqual(harness.rotations.count, 1)
+        XCTAssertEqual(harness.whys, [.signedOut])
+        XCTAssertEqual(harness.signedOutAccounts, ["acc"])
+        XCTAssertEqual(harness.events, ["rotate"])
         let endpoint = await harness.service.endpointId
         XCTAssertNil(endpoint)
     }
@@ -194,6 +267,15 @@ private final class FakeRegistry: InstallsRegistry, @unchecked Sendable {
     private var _revoked: [String] = []
     private var _failList = false
     private var _forbidOnce = false
+    private var _refusals: [String: TrpcError] = [:]
+    private var _revokedIds: [String: String] = [:]
+
+    /// The server's own answer for an install it removed.
+    static let revokedAnswer = TrpcError.httpError(403, #"{"error":{"message":"This install was revoked","code":-32003,"data":{"code":"FORBIDDEN","httpStatus":403}}}"#)
+    /// An account's server refuses every registration with this.
+    func refuse(_ accountId: String, _ error: TrpcError?) { lock.withLock { _refusals[accountId] = error } }
+    /// An account's server removed the install of this endpoint id.
+    func revoke(endpointId: String, of accountId: String) { lock.withLock { _revokedIds[accountId] = endpointId } }
     private var _failRegister = false
 
     init(teams: [String: [InstallEntry]]) { _teams = teams }
@@ -221,9 +303,11 @@ private final class FakeRegistry: InstallsRegistry, @unchecked Sendable {
         try lock.withLock {
             if _forbidOnce {
                 _forbidOnce = false
-                throw TrpcError.httpError(403, #"{"error":{"code":"FORBIDDEN"}}"#)
+                throw Self.revokedAnswer
             }
             if _failRegister { throw URLError(.timedOut) }
+            if let refusal = _refusals[accountId] { throw refusal }
+            if _revokedIds[accountId] == input.endpointId { throw Self.revokedAnswer }
             _registered.append(input)
             return RegisterInstallResult(installId: "install-\(_registered.count)")
         }
@@ -265,6 +349,33 @@ private final class Harness: @unchecked Sendable {
     private var _started: [Data] = []
     private var _rotations: [Data] = []
     private var _node: FakeNode?
+    private var _whys: [IdentityRotation] = []
+    /// What `lockKeys` did, in order with the rotations.
+    private var _events: [String] = []
+    private var _locksSave = true
+
+    var whys: [IdentityRotation] { lock.withLock { _whys } }
+    var events: [String] { lock.withLock { _events } }
+    var locksSave: Bool {
+        get { lock.withLock { _locksSave } }
+        set { lock.withLock { _locksSave = newValue } }
+    }
+    private var _removed: [Set<String>] = []
+    private var _replaced: [[Data]] = []
+    private var _signedOut: [String] = []
+    var removed: [Set<String>] { lock.withLock { _removed } }
+    var replacements: [[Data]] { lock.withLock { _replaced } }
+    var signedOutAccounts: [String] { lock.withLock { _signedOut } }
+    private func replaced(_ old: Data, _ new: Data) { lock.withLock { _replaced.append([old, new]) } }
+    private func signedOut(_ accountId: String) { lock.withLock { _signedOut.append(accountId) } }
+    private func lockKeys(_ removed: Set<String>) -> Bool {
+        lock.withLock {
+            _removed.append(removed)
+            _events.append("lock")
+            return _locksSave
+        }
+    }
+    private func rotated(_ why: IdentityRotation) { lock.withLock { _whys.append(why) } }
 
     var started: [Data] { lock.withLock { _started } }
     var rotations: [Data] { lock.withLock { _rotations } }
@@ -282,6 +393,10 @@ private final class Harness: @unchecked Sendable {
             ),
             label: "iPhone",
             platform: "iOS 27.1",
+            lockKeys: { box.harness!.lockKeys($0) },
+            onIdentityReplaced: { box.harness!.replaced($0, $1) },
+            onSignedOut: { box.harness!.signedOut($0) },
+            onIdentityRotated: { box.harness!.rotated($0) },
             startNode: { seed in box.harness!.start(seed) }
         )
         self.service = service
@@ -298,6 +413,7 @@ private final class Harness: @unchecked Sendable {
     private func rotate() {
         lock.withLock {
             if let identity { _rotations.append(identity) }
+            _events.append("rotate")
             identity = nil
         }
     }
