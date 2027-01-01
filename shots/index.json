@@ -2948,6 +2948,15 @@
         "sha256": "3c8ca5e0d6a861c5fc22959573c3a3586996b653b67d505ab9fb8331ad4930a0"
       }
     },
+    "ede-settings-display": {
+      "ede": {
+        "file": "shots/ede-settings-display/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 22114,
+        "sha256": "b177518a27004c100288e81efa438fb8c1af0d8c182aed7a6d82529013639e88"
+      }
+    },
     "ede-settings-local-ai": {
       "ede": {
         "file": "shots/ede-settings-local-ai/ede.webp",
