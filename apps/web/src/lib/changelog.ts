@@ -25,14 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2027-01-01-desktop-0-14-231`,
+    id: `2027-01-01-desktop-0-14-232`,
     date: `2027-01-01`,
-    title: `Exponential 0.14.231 for Mac, Windows and Linux`,
+    title: `Exponential 0.14.232 for Mac, Windows and Linux`,
     summary: `Exponential has a light look, and questions that don't fit on your ARC are no longer cut off.`,
     body: `- **Light look**: on the web and on Mac, Windows and Linux, choose Light, Dark or System under Settings > Account > Appearance. Each device keeps its own choice, and dark stays the default.
 - **ARC**: a question that doesn't fit on the ARC is no longer cut off there. Claude or Codex asks again in one short sentence, and a question from your Assistant stays open in Exponential.
 - **Codex**: questions show the description of each option.
-- **Quit and updates**: after Quit, an update no longer stops the background service while sessions are paused for it.
+- **Models**: Settings > Models is the one place to choose what draws interfaces and uses the computer, for all your computers.
+- **Quit and updates**: after Quit, an update no longer stops the background service while sessions are paused for it. Quit also says when it stops ARC on this computer.
 - **Background service**: starts again by itself when it hangs, and tries again when its local database doesn't open.
 - **Boards that moved**: an older chat works against the repository its board uses now.
 - **Devices**: a device that was signed out says "Sign in again".
