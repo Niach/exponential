@@ -1,5 +1,5 @@
 {
-  "$comment": "#AOS-4 ONE MODEL PER JOB, the spec ×4 (TS reference `src/model-jobs.ts`; every mirror replays the case lists). It replaces `launch_defaults.computerUseModel`, `genuiModel`, `genuiFallback` and arcd's `genui.json`. SETTING {interface?, computerUse?, fallback?}, each a PICK: {kind: off} | {kind: local, id (`locals`)} | {kind: account, agent, email?, model (`models`)}. A job without a pick reads as its `preset`; Off is stored as {kind: off}. An account = agent + email (trimmed, case-insensitive); no email = any signed-in login of that agent (a login that has none, or a value from before #AOS-4). `jobs[]`: off = Off is offered; local = it takes the local models of `locals`, which always run with our adapter, never without; account false = the login can't be chosen (Computer use is a subagent of the session, on the session's own login): each model once, no email stored or shown; fallsBack = the Emergency fallback is tried after it; whenLocal = the job is there only once a local model is listed or a pick is stored for it: no row and never tried before that. LOCALS, in both contexts = [{id, installed}]: a model is listed only where its adapter is (on this computer; on a client: any computer's report lists it), installed = the model is there too. Interface = what `generate_ui` draws with (genui-model.json `tool`); the fallback is a job of its own, tied to no tool. STORAGE: one server-only row per person (`user_model_jobs`), read with `modelJobs.get`, written with `modelJobs.update` {jobs: only the changed ones, expectedUpdatedAt?}, and on every heartbeat as `modelJobs` {jobs, updatedAt} (null = no row; the key missing = an older server). A computer keeps its copy in its data dir and reads only that, so it works with no account. A client's save sends no `expectedUpdatedAt`. A computer's push always does (the stamp it last took over, null = there was none); a stamp that moved = `conflict` and the server's copy wins, except that a pick made here for a job the server has none for is pushed again. A push with no pick in it creates no row. A computer uses its OWNER's setting for every session it runs; a second Exponential account on it is a backend with a data dir, a copy and a row of its own. CLAMP (`clampCases`; server + every reader): an unknown job, kind, model or local id is dropped, never an error; a retired model reads as its successor (contract.json `codingModel.retired`). VIEW (`viewCases`) = one row per job that is there, in order: {job, title, subtitle, icon, value, options [{key, label, description, pick}]}: Off, the listed local models, then every model of every signed-in login; description = the email, or for a local model copy.local.here on the computer itself, .elsewhere on another client, .absent when it isn't installed (it can still be picked). A stored pick nothing offers now stays the last option. CHAIN (`chainCases`) = what a job runs on, on this computer: {on, chain, skipped [{pick, reason}]}: the pick, then the fallback when it fallsBack, usable ones only: noLogin (that account isn't signed in here), noAdapter (not listed), notDownloaded, noRuntime; repeats left out. LOW RAM: below `localLowRam.belowRamMb` (total RAM in MiB, null = unknown) `insteadOf` runs as `model` when that one is installed. BEFORE #AOS-4 (`legacyCases`): a computer converts each old file once (settings.json; the ARC's genui.json) and only in its main folder, never in a second account's, which began as a copy of it; what it finds fills the jobs that have no pick yet. A value that equals the old default (`legacy.model`) is no choice, so an untouched desktop app or CLI converts to {} and creates no row. The default fallback goes along only with a local interface model that is taken over; any other fallback is a choice and always kept. An ARC whose genui.json was never written did draw: where our adapter for a model of `locals` is on it, it converts `local` and then `legacy.model`; without one, `legacy.model` alone, on the login it draws with. An imported `local:<id>` becomes the 2B when it ends in one of `legacy.smallLocal`, else the 4B.",
+  "$comment": "#AOS-4 ONE MODEL PER JOB, the spec ×4 (TS reference `src/model-jobs.ts`; every mirror replays the case lists). It replaces `launch_defaults.computerUseModel`, `genuiModel`, `genuiFallback` and arcd's `genui.json`. SETTING {interface?, computerUse?, fallback?}, each a PICK: {kind: off} | {kind: local, id (`locals`)} | {kind: account, agent, email?, model (`models`)}. A job without a pick reads as its `preset`; Off is stored as {kind: off}. An account = agent + email (trimmed, case-insensitive); no email = any signed-in login of that agent (a login that has none, or a value from before #AOS-4). `jobs[]`: off = Off is offered; local = it takes the local models of `locals`, which always run with our adapter, never without; account false = the login can't be chosen (Computer use is a subagent of the session, on the session's own login): each model once, no email stored or shown; fallsBack = the Emergency fallback is tried after it; whenLocal = the job is there only once a local model is listed or a pick is stored for it: no row and never tried before that. LOCALS, in both contexts = [{id, installed}]: a model is listed only where its adapter is (on this computer; on a client: any computer's report lists it), installed = the model is there too. Interface = what `generate_ui` draws with (genui-model.json `tool`); the fallback is a job of its own, tied to no tool. STORAGE: one server-only row per person (`user_model_jobs`), read with `modelJobs.get`, written with `modelJobs.update` {jobs: only the changed ones, expectedUpdatedAt?}, and on every heartbeat as `modelJobs` {jobs, updatedAt} (null = no row; the key missing = an older server). A computer keeps its copy in its data dir and reads only that, so it works with no account. A client's save sends no `expectedUpdatedAt`. A computer's push always does (the stamp it last took over, null = there was none); a stamp that moved = `conflict` and the server's copy wins, except that a pick made here for a job the server has none for is pushed again. A push with no pick in it creates no row. A computer uses its OWNER's setting for every session it runs; a second Exponential account on it is a backend with a data dir, a copy and a row of its own. CLAMP (`clampCases`; server + every reader): an unknown job, kind, model or local id is dropped, never an error; a retired model reads as its successor (contract.json `codingModel.retired`). VIEW (`viewCases`) = one row per job that is there, in order: {job, title, subtitle, icon, value, options [{key, label, description, pick}]}: Off, the listed local models, then every model of every signed-in login; description = the email, or for a local model copy.local.here on the computer itself, .elsewhere on another client, .absent when it isn't installed (it can still be picked). A stored pick nothing offers now stays the last option. DOCUMENT (`treeCases`): `modelJobsTree` + `modelJobsData` over the rows = the ONE genUI document every client and arcOS draw; a pick fires `modelJob`. FLEET (`fleetCases`) = `accounts` and `locals` for a client that isn't the computer: from the person's OWN devices ({agentAccounts, models} as synced): each agent of `models` its `profiles`, else the entry itself, the ones signed in and neither `signed_out` nor `needs_relogin` by `health`, one per email (lower case), by email, one without an email first; the `ui` items of `locals` any device lists, installed = on any. CHAIN (`chainCases`) = what a job runs on, on this computer: {on, chain, skipped [{pick, reason}]}: the pick, then the fallback when it fallsBack, usable ones only: noLogin (that account isn't signed in here), noAdapter (not listed), notDownloaded, noRuntime; repeats left out. LOW RAM: below `localLowRam.belowRamMb` (total RAM in MiB, null = unknown) `insteadOf` runs as `model` when that one is installed. SAVES (`saveCases`; web, iOS, Android, the desktop app): a pick shows at once and is sent on its own; picks are numbered from 1 in the order they were made. Shown = the last saved picks with every sent one on top, the newest last. Saved = it is the job's last saved pick, and an older one still on its way no longer counts. Failed = only that pick leaves, so the job shows its newest one still on its way, else the last SAVED one, never a pick that failed. BEFORE #AOS-4 (`legacyCases`): a computer converts each old file once (settings.json; the ARC's genui.json) and only in its main folder, never in a second account's, which began as a copy of it; what it finds fills the jobs that have no pick yet. A value that equals the old default (`legacy.model`) is no choice, so an untouched desktop app or CLI converts to {} and creates no row. The default fallback goes along only with a local interface model that is taken over; any other fallback is a choice and always kept. An ARC whose genui.json was never written did draw: where our adapter for a model of `locals` is on it, it converts `local` and then `legacy.model`; without one, `legacy.model` alone, on the login it draws with. An imported `local:<id>` becomes the 2B when it ends in one of `legacy.smallLocal`, else the 4B.",
   "jobs": [
     {
       "job": "interface",
@@ -1298,6 +1298,553 @@
       ]
     }
   ],
+  "treeCases": [
+    {
+      "name": "an account's model picked, a local model on a computer",
+      "ctx": {
+        "jobs": {
+          "interface": {
+            "kind": "account",
+            "agent": "claude",
+            "email": "sam@example.com",
+            "model": "opus"
+          }
+        },
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": [
+          {
+            "id": "qwen3.5-4b",
+            "installed": true
+          }
+        ],
+        "here": false
+      },
+      "expect": {
+        "tree": {
+          "id": "model_jobs",
+          "component": "Section",
+          "children": [
+            {
+              "id": "model_job_interface",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
+              },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_interface_icon",
+                  "component": "Icon",
+                  "props": {
+                    "name": "layout-grid",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_interface_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Interface"
+                  },
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_interface_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
+                      },
+                      "props": {
+                        "name": "model_job_interface",
+                        "value": {
+                          "@path": "/jobs/interface"
+                        },
+                        "options": [
+                          {
+                            "label": "Off",
+                            "value": "off"
+                          },
+                          {
+                            "label": "Qwen3.5 4B",
+                            "value": "local:qwen3.5-4b",
+                            "description": "On your computers",
+                            "selectedLabel": "Qwen3.5 4B · On your computers"
+                          },
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Fable · sam@example.com"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Opus · sam@example.com"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Haiku · sam@example.com"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "interface"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "model_job_computerUse",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
+              },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_computerUse_icon",
+                  "component": "Icon",
+                  "props": {
+                    "name": "monitor",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_computerUse_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Computer use"
+                  },
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_computerUse_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
+                      },
+                      "props": {
+                        "name": "model_job_computerUse",
+                        "value": {
+                          "@path": "/jobs/computerUse"
+                        },
+                        "options": [
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "computerUse"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "model_job_fallback",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "align": "center",
+                "gap": "sm"
+              },
+              "style": {
+                "paddingLeft": "$spacing.md"
+              },
+              "children": [
+                {
+                  "id": "model_job_fallback_icon",
+                  "component": "Icon",
+                  "props": {
+                    "name": "circle-dot",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "model_job_fallback_row",
+                  "component": "SettingsRow",
+                  "props": {
+                    "label": "Emergency fallback",
+                    "description": "Draws interfaces when the usual model isn't available"
+                  },
+                  "style": {
+                    "flexGrow": 1,
+                    "flexShrink": 1,
+                    "minWidth": 0,
+                    "paddingLeft": 0,
+                    "paddingRight": "$spacing.md",
+                    "paddingTop": "$spacing.sm",
+                    "paddingBottom": "$spacing.sm"
+                  },
+                  "children": [
+                    {
+                      "id": "model_job_fallback_pick",
+                      "component": "Select",
+                      "style": {
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
+                      },
+                      "props": {
+                        "name": "model_job_fallback",
+                        "value": {
+                          "@path": "/jobs/fallback"
+                        },
+                        "options": [
+                          {
+                            "label": "Off",
+                            "value": "off"
+                          },
+                          {
+                            "label": "Qwen3.5 4B",
+                            "value": "local:qwen3.5-4b",
+                            "description": "On your computers",
+                            "selectedLabel": "Qwen3.5 4B · On your computers"
+                          },
+                          {
+                            "label": "Claude Fable",
+                            "value": "account:claude:fable:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Fable · sam@example.com"
+                          },
+                          {
+                            "label": "Claude Opus",
+                            "value": "account:claude:opus:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Opus · sam@example.com"
+                          },
+                          {
+                            "label": "Claude Haiku",
+                            "value": "account:claude:haiku:sam@example.com",
+                            "description": "sam@example.com",
+                            "selectedLabel": "Claude Haiku · sam@example.com"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "modelJob",
+                            "context": {
+                              "job": "fallback"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "data": {
+          "jobs": {
+            "interface": "account:claude:opus:sam@example.com",
+            "computerUse": "account:claude:haiku:",
+            "fallback": "local:qwen3.5-4b"
+          }
+        }
+      }
+    }
+  ],
+  "fleetCases": [
+    {
+      "name": "no computer yet",
+      "devices": [],
+      "expect": {
+        "accounts": [],
+        "locals": []
+      }
+    },
+    {
+      "name": "a computer that never reported, and one with malformed reports",
+      "devices": [
+        {
+          "agentAccounts": null,
+          "models": null
+        },
+        {
+          "agentAccounts": [
+            "x"
+          ],
+          "models": {
+            "items": "x"
+          }
+        }
+      ],
+      "expect": {
+        "accounts": [],
+        "locals": []
+      }
+    },
+    {
+      "name": "the logins of every computer once, by email; the signed-out ones left out",
+      "devices": [
+        {
+          "agentAccounts": {
+            "claude": {
+              "signedIn": true,
+              "email": "sam@example.com",
+              "profiles": [
+                {
+                  "id": "a",
+                  "signedIn": true,
+                  "email": "sam@example.com"
+                },
+                {
+                  "id": "b",
+                  "signedIn": true,
+                  "email": "ada@example.com",
+                  "health": "ok"
+                },
+                {
+                  "id": "c",
+                  "signedIn": true,
+                  "email": "old@example.com",
+                  "health": "needs_relogin"
+                },
+                {
+                  "id": "d",
+                  "signedIn": false,
+                  "email": "off@example.com"
+                }
+              ]
+            }
+          },
+          "models": null
+        },
+        {
+          "agentAccounts": {
+            "claude": {
+              "signedIn": true,
+              "email": "Sam@Example.com"
+            },
+            "codex": {
+              "signedIn": true,
+              "email": "sam@example.com"
+            }
+          },
+          "models": null
+        }
+      ],
+      "expect": {
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "ada@example.com",
+            "signedIn": true
+          },
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": []
+      }
+    },
+    {
+      "name": "signed out on one computer, signed in on the other: there",
+      "devices": [
+        {
+          "agentAccounts": {
+            "claude": {
+              "signedIn": true,
+              "email": "sam@example.com",
+              "health": "signed_out"
+            }
+          },
+          "models": null
+        },
+        {
+          "agentAccounts": {
+            "claude": {
+              "signedIn": true,
+              "email": "sam@example.com"
+            }
+          },
+          "models": null
+        }
+      ],
+      "expect": {
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": []
+      }
+    },
+    {
+      "name": "a login without an email comes first",
+      "devices": [
+        {
+          "agentAccounts": {
+            "claude": {
+              "signedIn": true,
+              "email": "sam@example.com",
+              "profiles": [
+                {
+                  "id": "a",
+                  "signedIn": true,
+                  "email": "sam@example.com"
+                },
+                {
+                  "id": "b",
+                  "signedIn": true
+                }
+              ]
+            }
+          },
+          "models": null
+        }
+      ],
+      "expect": {
+        "accounts": [
+          {
+            "agent": "claude",
+            "email": null,
+            "signedIn": true
+          },
+          {
+            "agent": "claude",
+            "email": "sam@example.com",
+            "signedIn": true
+          }
+        ],
+        "locals": []
+      }
+    },
+    {
+      "name": "local models: any computer lists one, any computer has it; other models are none of ours",
+      "devices": [
+        {
+          "agentAccounts": null,
+          "models": {
+            "dir": "/m",
+            "items": [
+              {
+                "id": "qwen3.5-2b",
+                "kind": "ui",
+                "state": "absent"
+              },
+              {
+                "id": "qwen3.5-4b",
+                "kind": "ui",
+                "state": "downloading"
+              },
+              {
+                "id": "r9-4b",
+                "kind": "ui",
+                "state": "installed"
+              }
+            ]
+          }
+        },
+        {
+          "agentAccounts": null,
+          "models": {
+            "dir": "/m",
+            "items": [
+              {
+                "id": "qwen3.5-4b",
+                "kind": "ui",
+                "state": "installed"
+              },
+              {
+                "id": "runtime.genui",
+                "kind": "runtime",
+                "state": "installed"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "accounts": [],
+        "locals": [
+          {
+            "id": "qwen3.5-4b",
+            "installed": true
+          },
+          {
+            "id": "qwen3.5-2b",
+            "installed": false
+          }
+        ]
+      }
+    }
+  ],
   "chainCases": [
     {
       "name": "Interface is Off until picked",
@@ -1934,6 +2481,377 @@
           }
         ],
         "skipped": []
+      }
+    }
+  ],
+  "saveCases": [
+    {
+      "name": "a pick shows before it is saved",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "opus"
+        }
+      }
+    },
+    {
+      "name": "two picks in a row fail: back to the saved one",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "failed": 1
+        },
+        {
+          "failed": 2
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "off"
+        }
+      }
+    },
+    {
+      "name": "the same, the newer one fails first",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "failed": 2
+        },
+        {
+          "failed": 1
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "off"
+        }
+      }
+    },
+    {
+      "name": "nothing was saved before: no pick is left",
+      "saved": {},
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "failed": 1
+        }
+      ],
+      "expect": {}
+    },
+    {
+      "name": "a newer pick stays when an older one fails",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "failed": 1
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "fable"
+        }
+      }
+    },
+    {
+      "name": "the newer one fails, the older one is saved",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "failed": 2
+        },
+        {
+          "saved": 1
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "opus"
+        }
+      }
+    },
+    {
+      "name": "a saved pick is what the next failure goes back to",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "saved": 1
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "failed": 2
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "opus"
+        }
+      }
+    },
+    {
+      "name": "an older answer after a newer save changes nothing",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "saved": 2
+        },
+        {
+          "saved": 1
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "account",
+          "agent": "claude",
+          "email": "sam@example.com",
+          "model": "fable"
+        }
+      }
+    },
+    {
+      "name": "a failure leaves the other jobs alone",
+      "saved": {
+        "interface": {
+          "kind": "off"
+        },
+        "computerUse": {
+          "kind": "account",
+          "agent": "claude",
+          "model": "haiku"
+        }
+      },
+      "steps": [
+        {
+          "pick": {
+            "job": "computerUse",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "pick": {
+            "job": "interface",
+            "pick": {
+              "kind": "account",
+              "agent": "claude",
+              "email": "sam@example.com",
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "saved": 1
+        },
+        {
+          "failed": 2
+        }
+      ],
+      "expect": {
+        "interface": {
+          "kind": "off"
+        },
+        "computerUse": {
+          "kind": "account",
+          "agent": "claude",
+          "model": "opus"
+        }
       }
     }
   ],

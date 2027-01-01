@@ -30,7 +30,7 @@ object SettingsNavGroups {
         Group("agents", "Agents", items = listOf(AGENTS, NEW_AGENT, "mcp", "skills")),
         Group("apps", "Apps", items = listOf(APPS, NEW_APP)),
         Group("device", "This device", platforms = listOf("desktop"), items = listOf("tools", "coding-clis", "worktrees", "sessions", "models")),
-        Group("personal", "Personal", items = listOf("account", ASSISTANT, "notifications", "security", "about")),
+        Group("personal", "Personal", items = listOf("account", ASSISTANT, "model-jobs", "notifications", "security", "about")),
     )
 
     val CHILDREN: Map<String, List<String>> = mapOf("issues" to listOf("labels", "statuses"))
@@ -46,6 +46,7 @@ object SettingsNavGroups {
         "models" to Page("Models", "settings-models", "all", listOf("desktop")),
         "account" to Page("Account", "settings-account", "all"),
         ASSISTANT to Page("Assistant", "settings-agents", "all"),
+        "model-jobs" to Page("Models", "settings-models", "all"),
         "notifications" to Page("Notifications", "settings-notifications", "all"),
         "security" to Page("Security", "settings-api", "all"),
         // #EXP-2519: the desktop personal nav's row to this device's settings page.
@@ -61,7 +62,7 @@ object SettingsNavGroups {
 
     /** #EXP-2109 `nav.phone`: the Settings page's pages (#EXP-2171: Devices
      *  moved to the More tab), and a team's settings page in order. */
-    val PHONE_SETTINGS: List<String> = listOf("account", ASSISTANT, "notifications", "security", "about")
+    val PHONE_SETTINGS: List<String> = listOf("account", ASSISTANT, "model-jobs", "notifications", "security", "about")
     val PHONE_TEAM: List<String> = listOf("general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills")
 
     /** The Settings page's rows in their groups (account… · about). */

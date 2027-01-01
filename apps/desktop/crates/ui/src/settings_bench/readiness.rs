@@ -23,10 +23,10 @@ enum BlockKind {
     /// not, `busy` rows spinning.
     Case { case: &'static str, local: bool, toggle: bool, busy: &'static [&'static str] },
     /// The device settings dialog: another device's block with the switch
-    /// on, the Computer use model + Work screen rows under it and a
-    /// finished update's note under Codex; `model` / `screen` the
-    /// pickers' values (`None` = Auto).
-    Device { model: &'static str, screen: Option<&'static str> },
+    /// on, the Work screen row under it and a
+    /// finished update's note under Codex; `screen` the
+    /// picker's value (`None` = Auto).
+    Device { screen: Option<&'static str> },
     /// The device settings dialog for an older build (no doctor): the bare
     /// switch row and its tail.
     DeviceBare,
@@ -46,15 +46,14 @@ struct BlockShot {
 
 impl BlockShot {
     fn new(kind: BlockKind, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let settings = coding::Settings::default();
-        let (model, screen) = match kind {
-            BlockKind::Device { model, screen } => (model.to_string(), screen),
-            _ => (settings.computer_use_model.clone(), None),
+        let screen = match kind {
+            BlockKind::Device { screen } => screen,
+            _ => None,
         };
         let screens = domain::work_screen::work_screen_options(&crate::coding_selects::demo_displays(), screen, false);
         Self {
             kind,
-            tail: crate::device_settings::computer_use_tail(model, crate::coding_selects::work_screen_value(screen).to_string(), &screens),
+            tail: crate::device_settings::computer_use_tail(crate::coding_selects::work_screen_value(screen).to_string(), &screens),
             block: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("shot", window, cx)),
             press: None,
         }
@@ -98,29 +97,22 @@ fn settings_readiness_loading() {
 #[test]
 #[ignore]
 fn settings_readiness_device() {
-    block("readiness-device", BlockKind::Device { model: coding::settings::DEFAULT_COMPUTER_USE_MODEL, screen: None });
+    block("readiness-device", BlockKind::Device { screen: None });
 }
 
-/// #EXP-1771: the pickers at other values (Opus, the second display).
+/// #EXP-1771: the picker at another value (the second display).
 #[test]
 #[ignore]
 fn settings_readiness_device_picked() {
-    block("readiness-device-picked", BlockKind::Device { model: "opus", screen: Some("uuid-b") });
+    block("readiness-device-picked", BlockKind::Device { screen: Some("uuid-b") });
 }
 
 /// A device block picker's menu open: its trigger pressed by node id (a
 /// headless click never opened the IDE Select's popup, so these have no
 /// earlier picture).
 fn device_menu(name: &str, trigger: &'static str) {
-    let kind = BlockKind::Device { model: coding::settings::DEFAULT_COMPUTER_USE_MODEL, screen: Some("uuid-b") };
+    let kind = BlockKind::Device { screen: Some("uuid-b") };
     shoot_pane_settled(name, move |window, cx| BlockShot { press: Some((trigger, 2)), ..BlockShot::new(kind, window, cx) }, |_, _| {}, Some(std::time::Duration::from_millis(1200)));
-}
-
-/// #EXP-1771: the Computer use model picker open.
-#[test]
-#[ignore]
-fn settings_readiness_menu_model() {
-    device_menu("readiness-menu-model", "readiness_computer_use_computer_use_model.trigger");
 }
 
 /// #EXP-1771: the Work screen picker open.

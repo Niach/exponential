@@ -46,3 +46,10 @@ export async function loadSecuritySettings() {
   const { keys } = await trpc.users.listPersonalApiKeys.query()
   return { keys }
 }
+
+/** #AOS-4: the picks, and the local models of the person's computers (never
+ *  part of the synced device rows). */
+export async function loadModelJobs() {
+  const [stored, computers] = await Promise.all([trpc.modelJobs.get.query(), trpc.devices.privateModels.query()])
+  return { jobs: stored?.jobs ?? {}, models: computers.devices }
+}
