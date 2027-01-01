@@ -1464,7 +1464,8 @@ mod tests {
         assert!(!path.exists() && session.exists());
         let path = play();
         wipe(&dir.0, ACCOUNT);
-        assert!(!path.exists() && !dir.folder().exists());
+        assert!(!path.exists());
+        assert_nothing_left(&dir);
         assert!(opening(&dir.0, ACCOUNT).is_err());
     }
 }
