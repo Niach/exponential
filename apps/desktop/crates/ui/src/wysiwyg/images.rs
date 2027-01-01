@@ -15,7 +15,7 @@ use gpui_markdown_editor::{
 use crate::markdown::image_paste::{
     new_draft_url, pasted_image_parts, read_image_file, validate_image, DRAFT_SCHEME,
 };
-use crate::markdown::{sniff_format, StagedImage};
+use crate::markdown::{encoded_image, StagedImage};
 
 /// State shared between the vendored editor (via `Send + Sync` trait objects
 /// in its environment) and the wrapper on the UI thread.
@@ -148,12 +148,9 @@ impl ImagePasteHandler for WysiwygPasteHandler {
         validate_image(&content_type, bytes.len()).map_err(|message| anyhow!(message))?;
 
         let draft_url = new_draft_url();
-        let image = Arc::new(gpui::Image::from_bytes(
-            sniff_format(&content_type, &bytes),
-            bytes.clone(),
-        ));
+        let image = encoded_image(&content_type, bytes.clone());
         if let Ok(mut resolutions) = self.state.resolutions.lock() {
-            resolutions.insert(draft_url.clone(), ImageSourceResolution::Decoded(image));
+            resolutions.insert(draft_url.clone(), image.map_or(ImageSourceResolution::Failed, ImageSourceResolution::Decoded));
         }
         // EXP-285: size the paste on its very first frame — the wrapper's
         // sync re-derives (and memoizes) this, but the first render happens

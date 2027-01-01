@@ -476,9 +476,11 @@ impl ImageCache {
 
     /// Register locally-staged bytes (a `draft://` image) for rendering.
     pub fn insert_bytes(&mut self, url: String, content_type: &str, bytes: Vec<u8>) {
-        let format = sniff_format(content_type, &bytes);
-        let image = CachedImage::unshared(Arc::new(gpui::Image::from_bytes(format, bytes)));
-        self.slots.insert(url, ImageSlot::Ready(image));
+        let slot = match encoded_image(content_type, bytes) {
+            Some(image) => ImageSlot::Ready(CachedImage::unshared(image)),
+            None => ImageSlot::Unrenderable,
+        };
+        self.slots.insert(url, slot);
     }
 
     /// Re-key staged bytes once the upload resolved `draft://x` → real URL.
@@ -549,10 +551,13 @@ impl ImageCache {
                                 }
                             }
                         }
-                        Ok(bytes) => {
-                            let format = sniff_format("", &bytes);
-                            Fetched::Encoded(Arc::new(gpui::Image::from_bytes(format, bytes)))
-                        }
+                        Ok(bytes) => match encoded_image("", bytes) {
+                            Some(image) => Fetched::Encoded(image),
+                            None => {
+                                log::warn!("picture too large for {log_url}");
+                                Fetched::Slot(ImageSlot::Unrenderable)
+                            }
+                        },
                         Err(error) => {
                             log::warn!("attachment fetch failed for {log_url}: {error}");
                             Fetched::Slot(ImageSlot::Failed(std::time::Instant::now()))
@@ -599,6 +604,14 @@ pub(crate) fn sniff_format(content_type: &str, bytes: &[u8]) -> gpui::ImageForma
     } else {
         gpui::ImageFormat::from_mime_type(content_type).unwrap_or(gpui::ImageFormat::Png)
     }
+}
+
+/// The picture as gpui gets it; `None` = too large to show
+/// ([`crate::picture_size`]).
+pub(crate) fn encoded_image(content_type: &str, bytes: Vec<u8>) -> Option<Arc<gpui::Image>> {
+    let format = sniff_format(content_type, &bytes);
+    let bytes = crate::picture_size::for_gpui(format, bytes)?;
+    Some(Arc::new(gpui::Image::from_bytes(format, bytes)))
 }
 
 /// Editor-side hooks for one image slot (EXP-256): identify the block for
