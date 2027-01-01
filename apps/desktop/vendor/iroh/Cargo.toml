@@ -76,6 +76,7 @@ metrics = [
     "iroh-metrics/metrics",
     "iroh-relay/metrics",
 ]
+fault-injection = []
 platform-verifier = ["iroh-relay/platform-verifier"]
 portmapper = ["dep:portmapper"]
 qlog = ["noq/qlog"]

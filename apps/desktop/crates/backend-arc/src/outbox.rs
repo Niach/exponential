@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arc_proto::relay::Channel;
+use enet_core::ChatMessage;
 use tokio::sync::{mpsc, watch};
 
 use crate::hub::{Input, Output};
@@ -49,11 +50,11 @@ pub enum Went {
 /// Delivers one phone's messages.
 pub trait Deliver: Send + Sync + 'static {
     /// `run` in this order; `arrived` counts them, also if this is dropped.
-    fn deliver(&self, to: String, run: Vec<Vec<u8>>, arrived: Arc<AtomicUsize>) -> Sending<Went>;
+    fn deliver(&self, to: String, run: Vec<ChatMessage>, arrived: Arc<AtomicUsize>) -> Sending<Went>;
 }
 
 impl Deliver for Arc<Net> {
-    fn deliver(&self, to: String, run: Vec<Vec<u8>>, arrived: Arc<AtomicUsize>) -> Sending<Went> {
+    fn deliver(&self, to: String, run: Vec<ChatMessage>, arrived: Arc<AtomicUsize>) -> Sending<Went> {
         let net = self.clone();
         Box::pin(async move { net.send(&to, &run, &arrived).await })
     }
@@ -66,7 +67,8 @@ enum Ask {
 }
 
 struct Item {
-    bytes: Vec<u8>,
+    /// Stays the same when it goes again: the phone knows it by its id.
+    message: ChatMessage,
     speech: bool,
     at: Instant,
     /// It was in a run whose link broke.
@@ -112,7 +114,7 @@ impl Outbox {
             self.phones.insert(to.clone(), Queue { tx, _here: here });
         }
         let _ = self.phones[&to].tx.send(Ask::Send(Item {
-            bytes,
+            message: ChatMessage::new(bytes),
             speech: channel == Channel::Call,
             at: Instant::now(),
             again: false,
@@ -144,7 +146,7 @@ fn take(queue: &mut VecDeque<Item>, ask: Ask) {
 fn run_of(queue: &VecDeque<Item>) -> usize {
     let mut bytes = 0;
     let fits = queue.iter().take(RUN).take_while(|item| {
-        bytes += item.bytes.len();
+        bytes += item.message.body.len();
         bytes <= RUN_BYTES
     });
     fits.count().max(1)
@@ -160,7 +162,7 @@ async fn run(
     let lost = |item: Item| {
         if !item.speech {
             let to = phone.clone();
-            let _ = hub.send(Input::Undelivered { to, bytes: item.bytes });
+            let _ = hub.send(Input::Undelivered { to, bytes: item.message.body });
         }
     };
     let mut queue = VecDeque::new();
@@ -177,12 +179,12 @@ async fn run(
             continue;
         }
         let n = run_of(&queue);
-        let bytes = queue.iter().take(n).map(|item| item.bytes.clone()).collect();
+        let messages = queue.iter().take(n).map(|item| item.message.clone()).collect();
         let arrived = Arc::new(AtomicUsize::new(0));
         let went = tokio::select! {
             biased;
             _ = gone.changed() => None,
-            went = net.deliver(phone.clone(), bytes, arrived.clone()) => Some(went),
+            went = net.deliver(phone.clone(), messages, arrived.clone()) => Some(went),
         };
         let arrived = if went == Some(Went::All) { n } else { arrived.load(Ordering::SeqCst).min(n) };
         queue.drain(..arrived);
@@ -221,6 +223,8 @@ mod tests {
     struct Phones {
         got: Mutex<Vec<(String, u8)>>,
         runs: Mutex<Vec<usize>>,
+        /// The ids of each run, arrived or not.
+        ids: Mutex<Vec<Vec<[u8; 16]>>>,
         /// After this many messages it never answers again.
         dead: Mutex<HashMap<String, usize>>,
         /// The link breaks after this many of the next run, once each.
@@ -229,15 +233,16 @@ mod tests {
     }
 
     impl Deliver for Arc<Phones> {
-        fn deliver(&self, to: String, run: Vec<Vec<u8>>, arrived: Arc<AtomicUsize>) -> Sending<Went> {
+        fn deliver(&self, to: String, run: Vec<ChatMessage>, arrived: Arc<AtomicUsize>) -> Sending<Went> {
             let me = self.clone();
             Box::pin(async move {
                 if *me.nowhere.lock().unwrap() {
                     return Went::Nowhere;
                 }
                 me.runs.lock().unwrap().push(run.len());
+                me.ids.lock().unwrap().push(run.iter().map(|message| message.id).collect());
                 let cut = me.cuts.lock().unwrap().pop();
-                for (i, bytes) in run.iter().enumerate() {
+                for (i, message) in run.iter().enumerate() {
                     if cut == Some(i) {
                         return Went::Cut;
                     }
@@ -245,7 +250,7 @@ mod tests {
                     if left == Some(0) {
                         std::future::pending::<()>().await;
                     }
-                    me.got.lock().unwrap().push((to.clone(), bytes[0]));
+                    me.got.lock().unwrap().push((to.clone(), message.body[0]));
                     arrived.fetch_add(1, Ordering::SeqCst);
                 }
                 Went::All
@@ -335,7 +340,7 @@ mod tests {
 
     #[test]
     fn a_big_message_goes_alone() {
-        let item = |len| Item { bytes: vec![0; len], speech: false, at: Instant::now(), again: false };
+        let item = |len| Item { message: ChatMessage::new(vec![0; len]), speech: false, at: Instant::now(), again: false };
         assert_eq!(run_of(&[item(RUN_BYTES + 1), item(1)].into()), 1);
         assert_eq!(run_of(&[item(1), item(RUN_BYTES), item(1)].into()), 1);
         assert_eq!(run_of(&[item(1), item(1)].into()), 2);
@@ -350,6 +355,10 @@ mod tests {
         r.settle();
         assert_eq!(r.got("a"), [0, 1, 2, 3, 4]);
         assert!(r.undelivered().is_empty());
+        {
+            let ids = r.phones.ids.lock().unwrap();
+            assert_eq!(ids[1], ids[0][2..], "the same messages: the phone may have had them");
+        }
 
         // Broken twice: the message is given back, the speech is gone.
         *r.phones.cuts.lock().unwrap() = vec![0, 0];
@@ -384,7 +393,7 @@ mod tests {
     #[test]
     fn old_speech_is_not_sent_any_more() {
         let old = Instant::now().checked_sub(LATE).expect("the clock runs long enough");
-        let item = |speech, at| Item { bytes: vec![], speech, at, again: false };
+        let item = |speech, at| Item { message: ChatMessage::new(vec![]), speech, at, again: false };
         assert!(item(true, old).is_late());
         assert!(!item(true, Instant::now()).is_late());
         assert!(!item(false, old).is_late());

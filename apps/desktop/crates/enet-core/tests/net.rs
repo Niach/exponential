@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use enet_core::{CallEndReason, Clock, Event, Identity, NetConfig, NetError, Node, PathKind, Record, RelayChoice, Ticket, IDLE_TIMEOUT};
+use enet_core::{CallEndReason, ChatMessage, Clock, Event, Identity, NetConfig, NetError, Node, PathKind, Record, RelayChoice, Ticket, IDLE_TIMEOUT};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -96,7 +96,7 @@ async fn a_run_of_chat_messages_arrives_in_order() {
     let (b, mut eb) = node().await;
     pair(&a, &b);
     let arrived = AtomicUsize::new(0);
-    let run = |from: u8, to: u8| (from..to).map(|i| vec![i; 100]).collect::<Vec<_>>();
+    let run = |from: u8, to: u8| (from..to).map(|i| ChatMessage::new(vec![i; 100])).collect::<Vec<_>>();
     assert!(a.send_chat_run(b.endpoint_id(), &run(0, 40), &arrived).await.unwrap());
     let link = a.chat_link_id(&b.endpoint_id());
     a.send_chat(b.endpoint_id(), vec![40]).await.unwrap();
@@ -110,6 +110,22 @@ async fn a_run_of_chat_messages_arrives_in_order() {
         })
         .await;
         assert_eq!(got, want);
+    }
+
+    // ARC-88: a run whose acks got lost goes again, a full one too: handed on
+    // once, and what follows it is still in order.
+    let again: Vec<_> = (0..enet_core::MAX_CHAT_RUN).map(|i| ChatMessage::new(vec![100 + i as u8])).collect();
+    for _ in 0..2 {
+        assert!(a.send_chat_run(b.endpoint_id(), &again, &AtomicUsize::new(0)).await.unwrap());
+    }
+    a.send_chat(b.endpoint_id(), vec![100 + again.len() as u8]).await.unwrap();
+    for want in 0..=again.len() {
+        let got = next_matching(&mut eb, |e| match e {
+            Event::Chat { message, .. } => Some(message.body[0]),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, 100 + want as u8);
     }
 
     // It lets us in no more: said at once, and nothing counts as arrived.
@@ -565,4 +581,78 @@ async fn a_relay_only_node_is_found_over_the_real_relay() {
             computer.shutdown().await.unwrap();
         }
     }
+}
+
+/// ARC-88: a dial that takes long is started a second time, and the peer may
+/// see both. The one that is dropped unused must not close the link in use.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unused_second_dial_closes_no_link() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let ib = b.endpoint_id();
+    a.send_chat(ib, b"1".to_vec()).await.unwrap();
+    let link = a.chat_link_id(&ib).expect("a's link");
+    let unused = a.endpoint().connect(ib, enet_core::CHAT_ALPN).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    a.send_chat(ib, b"2".to_vec()).await.unwrap();
+    assert_eq!(a.chat_link_id(&ib), Some(link), "the link in use was closed");
+    drop(unused);
+    a.send_chat(ib, b"3".to_vec()).await.unwrap();
+    assert_eq!(a.chat_link_id(&ib), Some(link));
+    for n in [b"1", b"2", b"3"] {
+        let got = next_matching(&mut eb, |e| match e {
+            Event::Chat { message, .. } => Some(message.body),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, n);
+    }
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}
+
+/// ARC-88: a link that dies before the ack makes the sender send again, on a
+/// new link with the same id. The receiver acks the repeat and does not hand
+/// it on a second time; the same words sent anew still arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_again_is_handed_on_once() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let ib = b.endpoint_id();
+    let mut frame = vec![7u8; 16];
+    frame.extend_from_slice(&1u64.to_be_bytes());
+    frame.extend_from_slice(b"stop");
+    for _ in 0..2 {
+        let conn = a.endpoint().connect(ib, enet_core::CHAT_ALPN).await.unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        send.write_all(&(frame.len() as u32).to_be_bytes()).await.unwrap();
+        send.write_all(&frame).await.unwrap();
+        let mut ack = [0u8; 16];
+        tokio::time::timeout(WAIT, recv.read_exact(&mut ack)).await.expect("ack in time").unwrap();
+        assert_eq!(ack, [7u8; 16], "a repeat is acked too");
+    }
+    for _ in 0..2 {
+        a.send_chat(ib, b"stop".to_vec()).await.unwrap();
+    }
+    let mut ids = Vec::new();
+    while ids.len() < 3 {
+        ids.push(
+            next_matching(&mut eb, |e| match e {
+                Event::Chat { message, .. } => Some(message.id),
+                _ => None,
+            })
+            .await,
+        );
+    }
+    let extra = tokio::time::timeout(Duration::from_millis(300), async {
+        next_matching(&mut eb, |e| matches!(e, Event::Chat { .. }).then_some(())).await
+    })
+    .await;
+    assert!(extra.is_err(), "the repeat was handed on");
+    assert_eq!(ids[0], [7u8; 16]);
+    assert!(ids[1] != ids[2] && !ids[1..].contains(&ids[0]), "{ids:?}");
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
 }

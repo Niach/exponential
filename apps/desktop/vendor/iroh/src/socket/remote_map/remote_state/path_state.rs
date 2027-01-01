@@ -3,6 +3,7 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
+    time::Duration,
 };
 
 use n0_error::e;
@@ -22,6 +23,26 @@ pub(super) const MAX_NON_RELAY_PATHS: usize = 30;
 /// These are paths that at one point been opened and are now closed.
 pub(super) const MAX_INACTIVE_NON_RELAY_PATHS: usize = 10;
 
+/// Exponential patch (ARC-88): how long a direct address on which we stopped hearing the
+/// remote, while we heard it over the relay, is left alone. Doubled each time it happens again
+/// soon, up to [`MAX_SILENT_HOLD`].
+pub(super) const SILENT_HOLD: Duration = Duration::from_secs(30);
+pub(super) const MAX_SILENT_HOLD: Duration = Duration::from_secs(5 * 60);
+
+/// Exponential patch (ARC-88): a dial tries every address but the silent ones first. The remote
+/// answers a handshake only on the path whose copy came first, and if we hear nothing there, that
+/// handshake never ends. So one begun from here on goes over the relay alone...
+pub(super) const RELAY_ALONE_AFTER: Duration = Duration::from_secs(2);
+
+/// Exponential patch (ARC-88): ...until here. Then everything is tried, the silent addresses as
+/// well (the relay may be gone), and the relay alone again (it may be back), [`STAGE`] each. Two
+/// handshakes begun one [`STAGE`] apart, as enet-core does, never both miss the relay's turn.
+pub(super) const EVERYTHING_AFTER: Duration = Duration::from_secs(5);
+pub(super) const STAGE: Duration = Duration::from_secs(3);
+
+/// Exponential patch (ARC-88): datagrams further apart than this belong to different dials.
+const DIAL_GAP: Duration = Duration::from_secs(5);
+
 /// Map of all paths that we are aware of for a remote endpoint.
 ///
 /// Also stores a list of resolve requests which are triggered once at least one path is known,
@@ -35,6 +56,8 @@ pub(super) struct RemotePathState {
     paths: FxHashMap<transports::Addr, PathState>,
     /// Pending resolve requests from [`Self::resolve_remote`].
     pending_resolve_requests: VecDeque<oneshot::Sender<Result<(), AddressLookupFailed>>>,
+    /// Exponential patch (ARC-88): the running dial's first and last datagram.
+    dialing: Option<(Instant, Instant)>,
     metrics: Arc<SocketMetrics>,
 }
 
@@ -59,6 +82,7 @@ impl RemotePathState {
         Self {
             paths: Default::default(),
             pending_resolve_requests: Default::default(),
+            dialing: None,
             metrics,
         }
     }
@@ -123,6 +147,81 @@ impl RemotePathState {
                 }
             }
         }
+    }
+
+    /// Exponential patch (ARC-88): a direct path to `addr` timed out although the relay path
+    /// was there.
+    pub(super) fn went_silent(&mut self, addr: &transports::Addr) {
+        let now = Instant::now();
+        if let Some(state) = self.paths.get_mut(addr) {
+            let hold = match state.silent {
+                Some(Silent { until, hold }) if now < until + MAX_SILENT_HOLD => {
+                    (hold * 2).min(MAX_SILENT_HOLD)
+                }
+                _ => SILENT_HOLD,
+            };
+            state.silent = Some(Silent { until: now + hold, hold });
+        }
+    }
+
+    /// Exponential patch (ARC-88): whether `addr` went silent and is left alone.
+    pub(super) fn is_silent(&self, addr: &transports::Addr) -> bool {
+        self.paths
+            .get(addr)
+            .and_then(|state| state.silent)
+            .is_some_and(|silent| Instant::now() < silent.until)
+    }
+
+    /// Exponential patch (ARC-88): whether any address is left alone now.
+    pub(super) fn any_silent(&self) -> bool {
+        self.paths.keys().any(|addr| self.is_silent(addr))
+    }
+
+    /// Exponential patch (ARC-88): the network changed.
+    pub(super) fn forget_silent(&mut self) {
+        for state in self.paths.values_mut() {
+            state.silent = None;
+        }
+    }
+
+    /// Exponential patch (ARC-88): asked for every datagram of a dial: where this one goes.
+    pub(super) fn dial_stage(&mut self) -> DialStage {
+        let now = Instant::now();
+        let first = match self.dialing {
+            Some((first, last)) if now.duration_since(last) < DIAL_GAP => first,
+            _ => now,
+        };
+        self.dialing = Some((first, now));
+        let since = now.duration_since(first);
+        if !self.paths.keys().any(|addr| addr.is_relay()) {
+            DialStage::Everything
+        } else {
+            stage_after(since)
+        }
+    }
+
+    /// Exponential patch (ARC-88): a connection is up; the next datagram starts a new dial.
+    /// `true`: it took the relay alone, so the direct addresses did not answer. They count as
+    /// silent, but only for the shortest time: maybe the way was just long.
+    pub(super) fn dial_succeeded(&mut self, over_relay: bool) -> bool {
+        let now = Instant::now();
+        let Some((first, _)) = self.dialing.take() else {
+            return false;
+        };
+        if !over_relay || now.duration_since(first) < RELAY_ALONE_AFTER {
+            return false;
+        }
+        let mut any = false;
+        for (addr, state) in &mut self.paths {
+            if matches!(addr, transports::Addr::Ip(_)) {
+                any = true;
+                if state.silent.is_none_or(|silent| silent.until < now + SILENT_HOLD) {
+                    let hold = state.silent.map_or(SILENT_HOLD, |silent| silent.hold);
+                    state.silent = Some(Silent { until: now + SILENT_HOLD, hold });
+                }
+            }
+        }
+        any
     }
 
     /// Inserts multiple addresses of unknown status into our list of potential paths.
@@ -232,6 +331,36 @@ pub(super) struct PathState {
     pub(super) sources: HashMap<Source, Instant>,
     /// The usability status of this path.
     pub(super) status: PathStatus,
+    /// Exponential patch (ARC-88): we stopped hearing the remote on it.
+    pub(super) silent: Option<Silent>,
+}
+
+/// Exponential patch (ARC-88): until when an address is left alone, and how long that was.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Silent {
+    until: Instant,
+    hold: Duration,
+}
+
+/// Exponential patch (ARC-88): the addresses a datagram of a dial goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DialStage {
+    NotSilent,
+    RelayAlone,
+    Everything,
+}
+
+/// Exponential patch (ARC-88): the stage of a dial that began `since` ago.
+fn stage_after(since: Duration) -> DialStage {
+    if since < RELAY_ALONE_AFTER {
+        DialStage::NotSilent
+    } else if since < EVERYTHING_AFTER {
+        DialStage::RelayAlone
+    } else if ((since - EVERYTHING_AFTER).as_millis() / STAGE.as_millis()) % 2 == 0 {
+        DialStage::Everything
+    } else {
+        DialStage::RelayAlone
+    }
 }
 
 /// Prunes the non-relay paths in the paths HashMap.
@@ -331,6 +460,7 @@ mod tests {
         PathState {
             sources: HashMap::new(),
             status: PathStatus::Inactive(closed),
+            silent: None,
         }
     }
 
@@ -338,6 +468,7 @@ mod tests {
         PathState {
             sources: HashMap::new(),
             status: PathStatus::Unusable,
+            silent: None,
         }
     }
 
@@ -687,5 +818,37 @@ mod tests {
             resolved,
             Err(AddressLookupFailed::NoResults { .. })
         ));
+    }
+
+    /// Exponential patch (ARC-88).
+    #[test]
+    fn of_two_dials_a_stage_apart_one_begins_on_the_relay_alone() {
+        for tenth in 0..600 {
+            let since = Duration::from_millis(tenth * 100);
+            assert!(
+                [since, since + STAGE].map(stage_after).contains(&DialStage::RelayAlone),
+                "{since:?}"
+            );
+        }
+        assert_eq!(stage_after(Duration::ZERO), DialStage::NotSilent);
+        assert_eq!(stage_after(EVERYTHING_AFTER), DialStage::Everything);
+    }
+
+    /// Exponential patch (ARC-88).
+    #[test]
+    fn an_address_that_goes_silent_again_is_left_alone_longer() {
+        let addr = ip_addr(1);
+        let mut paths = RemotePathState::new(Default::default());
+        paths.paths.insert(addr.clone(), path_state_unusable());
+        let hold = |paths: &RemotePathState| paths.paths[&addr].silent.unwrap().hold;
+        for secs in [30, 60, 120, 240, 300, 300] {
+            paths.went_silent(&addr);
+            assert_eq!(hold(&paths), Duration::from_secs(secs));
+            assert!(paths.is_silent(&addr) && paths.any_silent());
+        }
+        paths.forget_silent();
+        assert!(!paths.any_silent());
+        paths.went_silent(&addr);
+        assert_eq!(hold(&paths), Duration::from_secs(30));
     }
 }

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use arc_proto::noise::HandshakePayload;
 use device_registry::{Caps, Change, DeviceKind, Registry, RegistryNode};
-use enet_core::{CallId, EndpointId, Event, Node, PathKind};
+use enet_core::{CallId, ChatMessage, EndpointId, Event, Node, PathKind};
 
 use crate::hub::Input;
 use crate::outbox::Went;
@@ -257,7 +257,7 @@ impl Net {
     }
 
     /// The hub's messages to one phone, in order; `arrived` counts them.
-    pub async fn send(&self, to: &str, run: &[Vec<u8>], arrived: &AtomicUsize) -> Went {
+    pub async fn send(&self, to: &str, run: &[ChatMessage], arrived: &AtomicUsize) -> Went {
         let Ok(peer) = EndpointId::from_str(to) else {
             log::warn!("arc: bad peer id {to}");
             return Went::Nowhere;
