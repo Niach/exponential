@@ -72,6 +72,7 @@ pub struct Ede {
     pub vt_switch: Option<Box<dyn FnMut(i32)>>,
     /// What is on its way in or out on the monitors (#AOS-32).
     pub motion: crate::motion::Motion,
+    pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -362,6 +363,7 @@ impl Ede {
             spaces: Default::default(),
             vt_switch: None,
             motion: Default::default(),
+            pointer_devices: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,

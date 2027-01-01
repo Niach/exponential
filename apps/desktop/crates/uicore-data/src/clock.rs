@@ -1,17 +1,48 @@
-//! The clock the documents bind: `/time` (`HH:MM`, local), `/date`
+//! The clock the documents bind: `/time` (`HH:MM` or, by [`set_hours`],
+//! `H:MM PM`, local), `/date`
 //! (`yyyy-mm-dd`, local) and `/dateText` (the calendar applet's words for
 //! the same day, #EDE-43). `EDE_SHELL_CLOCK` pins the time (the goldens,
 //! #EDE-11) and `EDE_SHELL_DATE` the date.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde_json::{json, Value};
 
-/// `HH:MM` local time; `EDE_SHELL_CLOCK` pins it.
+/// #AOS-15: the person's 12-hour clock (`[clock] hours`); 24 until told.
+static TWELVE: AtomicBool = AtomicBool::new(false);
+
+/// `12` = every time from here on reads `3:05 PM`; anything else `15:05`.
+pub fn set_hours(hours: u8) {
+    TWELVE.store(hours == 12, Ordering::Relaxed);
+}
+
+/// `hour:minute` as `twelve` says it.
+pub fn words(hour: i32, minute: i32, twelve: bool) -> String {
+    if !twelve {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let half = if hour < 12 { "AM" } else { "PM" };
+    format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
+}
+
+fn shown(hour: i32, minute: i32) -> String {
+    words(hour, minute, TWELVE.load(Ordering::Relaxed))
+}
+
+/// The local time; `EDE_SHELL_CLOCK` (`HH:MM`) pins it.
 pub fn time() -> String {
+    time_as(TWELVE.load(Ordering::Relaxed))
+}
+
+/// The local time as a 12- or a 24-hour clock shows it (Settings' sample).
+pub fn time_as(twelve: bool) -> String {
     if let Some(fixed) = std::env::var_os("EDE_SHELL_CLOCK").filter(|v| !v.is_empty()) {
-        return fixed.to_string_lossy().into_owned();
+        let fixed = fixed.to_string_lossy().into_owned();
+        let parts = fixed.split_once(':').and_then(|(h, m)| Some((h.parse().ok()?, m.parse().ok()?)));
+        return parts.map_or(fixed, |(h, m)| words(h, m, twelve));
     }
     let tm = local();
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    words(tm.tm_hour, tm.tm_min, twelve)
 }
 
 /// `yyyy-mm-dd` local date; `EDE_SHELL_DATE` pins it.
@@ -23,16 +54,16 @@ pub fn date() -> String {
     format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
 }
 
-/// `HH:MM` local for a unix time, as [`time`] writes now: cut to the minute.
+/// Local for a unix time, as [`time`] writes now: cut to the minute.
 pub fn time_at(epoch: i64) -> String {
     let tm = local_at(epoch);
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    shown(tm.tm_hour, tm.tm_min)
 }
 
-/// `yyyy-mm-dd HH:MM` local for a unix time (a history entry).
+/// `yyyy-mm-dd` and the time, local, for a unix time (a history entry).
 pub fn stamp(epoch: i64) -> String {
     let tm = local_at(epoch);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+    format!("{:04}-{:02}-{:02} {}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, shown(tm.tm_hour, tm.tm_min))
 }
 
 /// `/dateText`: `{weekday, date, long}` for [`date`] (`Friday`,
@@ -86,6 +117,16 @@ fn local() -> libc::tm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_as_both_clocks_say_it() {
+        assert_eq!(words(15, 5, false), "15:05");
+        assert_eq!(words(0, 0, false), "00:00");
+        assert_eq!(words(15, 5, true), "3:05 PM");
+        assert_eq!(words(0, 7, true), "12:07 AM");
+        assert_eq!(words(12, 0, true), "12:00 PM");
+        assert_eq!(words(11, 59, true), "11:59 AM");
+    }
 
     #[test]
     fn the_words_of_a_date() {
