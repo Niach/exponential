@@ -54,6 +54,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 #[cfg(target_os = "linux")]
 pub mod intake;
+pub mod input_method;
 pub mod keymap;
 pub mod process;
 pub mod prompt;
@@ -119,6 +120,19 @@ pub mod events {
     /// ([`super::Request::RecordShortcut`]): [`super::ShortcutRecording`].
     /// To the shell the compositor started alone.
     pub const SHORTCUT_RECORDING: &str = "shortcut.recording";
+    /// #AOS-15: the person's keys changed the magnifier (Super+Alt+8, = and
+    /// -): [`super::Magnifier`], for the shell to keep as the setting.
+    pub const MAGNIFIER: &str = "magnifier.changed";
+    /// #AOS-15: the person's input method ended right after its start and
+    /// stays off (data: [`super::input_method::InputMethod`]).
+    pub const INPUT_METHOD_STOPPED: &str = "input_method.stopped";
+}
+
+/// `[zoom]` as the person's keys left it ([`events::MAGNIFIER`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Magnifier {
+    pub enabled: bool,
+    pub percent: u32,
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.
@@ -264,6 +278,11 @@ pub enum Request {
         /// stop being it); `Some(false)` hands it back to the first output.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         primary: Option<bool>,
+        /// #AOS-22: `Some(false)` switches it off (its windows move to a
+        /// screen that stays on; the only one on refuses), `Some(true)` on
+        /// again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
     },
     /// Start receiving events.
     Subscribe,
@@ -399,6 +418,10 @@ pub enum Request {
     RecordShortcut { on: bool },
     /// #AOS-15: what the mice and touchpads can be set to ([`PointerDevices`]).
     PointerDevices,
+    /// #AOS-22: the connected screens the person switched off, each a
+    /// [`OutputInfo`] at the place it comes back to. [`Request::ListOutputs`]
+    /// never lists them: nothing is shown there.
+    ListOffOutputs,
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -1195,7 +1218,7 @@ impl Request {
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => None,
             // #EDE-340: by the connection, never by a capability (the arms check).
             Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } => None,
-            Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::PointerDevices => Some(Capability::Ui),
+            Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::PointerDevices | Request::ListOffOutputs => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
             Request::Input { .. } | Request::HoldInput | Request::ReleaseInput => Some(Capability::InputPerson),
@@ -1228,7 +1251,7 @@ impl Request {
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => false,
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices => false,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
@@ -1259,7 +1282,7 @@ impl Request {
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => false,
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices => false,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1635,6 +1658,7 @@ pub struct OutputSet {
     pub position: Option<(i32, i32)>,
     pub transform: Option<String>,
     pub primary: Option<bool>,
+    pub enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2522,6 +2546,11 @@ impl Client {
         self.call_as(Request::PointerDevices)
     }
 
+    /// [`Request::ListOffOutputs`] (#AOS-22).
+    pub fn off_outputs(&mut self) -> Result<Vec<OutputInfo>, Error> {
+        self.call_as(Request::ListOffOutputs)
+    }
+
     /// [`Request::ListScreenRuns`] (#EDE-340): the shell's alone.
     pub fn screen_runs(&mut self) -> Result<Vec<ScreenRunInfo>, Error> {
         self.call_as(Request::ListScreenRuns)
@@ -2582,8 +2611,8 @@ impl Client {
 
     /// [`Request::SetOutput`] with every field, rotation and primary too.
     pub fn set_output_with(&mut self, name: &str, set: &OutputSet) -> Result<(), Error> {
-        let OutputSet { mode, scale, position, transform, primary } = set.clone();
-        self.call(Request::SetOutput { name: name.into(), mode, scale, position, transform, primary }).map(|_| ())
+        let OutputSet { mode, scale, position, transform, primary, enabled } = set.clone();
+        self.call(Request::SetOutput { name: name.into(), mode, scale, position, transform, primary, enabled }).map(|_| ())
     }
 
     /// The next event (blocks until one arrives).
@@ -2886,8 +2915,8 @@ mod tests {
         let old: OldOutputInfo = serde_json::from_value(v).unwrap();
         assert_eq!(old.name, "DP-1");
         let r: Request = serde_json::from_str(r#"{"op":"set_output","name":"DP-1","scale":2.0}"#).unwrap();
-        assert_eq!(r, Request::SetOutput { name: "DP-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None });
-        let r = Request::SetOutput { name: "DP-1".into(), mode: None, scale: None, position: None, transform: Some("270".into()), primary: Some(true) };
+        assert_eq!(r, Request::SetOutput { name: "DP-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None, enabled: None });
+        let r = Request::SetOutput { name: "DP-1".into(), mode: None, scale: None, position: None, transform: Some("270".into()), primary: Some(true), enabled: None };
         assert_eq!(serde_json::from_value::<Request>(serde_json::to_value(&r).unwrap()).unwrap(), r);
     }
 
@@ -3248,7 +3277,7 @@ mod tests {
             (Request::ListWorkspaces, false),
             (Request::SwitchWorkspace { index: 0 }, false),
             (Request::MoveToWorkspace { window: w(), index: 0 }, false),
-            (Request::SetOutput { name: "space-1".into(), mode: None, scale: None, position: None, transform: None, primary: None }, false),
+            (Request::SetOutput { name: "space-1".into(), mode: None, scale: None, position: None, transform: None, primary: None, enabled: None }, false),
             (Request::Subscribe, false),
             (Request::MintGrant { session_id: SessionId::new("run-1").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None, service: None, label: None }, false),
             (Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() }, false),
@@ -3287,6 +3316,7 @@ mod tests {
             (Request::SetWindowButtons { buttons: vec![] }, false),
             (Request::RecordShortcut { on: true }, false),
             (Request::PointerDevices, false),
+            (Request::ListOffOutputs, false),
             (Request::TakeBackScreen { session: SessionId::new("run").unwrap() }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
@@ -3295,7 +3325,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 66, "one row per variant at least");
+        assert_eq!(seen.len(), 67, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1, service: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3381,6 +3411,7 @@ mod tests {
             Request::SetWindowButtons { .. } => "set_window_buttons",
             Request::RecordShortcut { .. } => "record_shortcut",
             Request::PointerDevices => "pointer_devices",
+            Request::ListOffOutputs => "list_off_outputs",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3532,6 +3563,7 @@ mod tests {
             (Request::TakeBackScreen { session: SessionId::new("run-1").unwrap() }, serde_json::json!({"id": 1, "op": "take_back_screen", "session": "run-1"})),
             (Request::RecordShortcut { on: true }, serde_json::json!({"id": 1, "op": "record_shortcut", "on": true})),
             (Request::PointerDevices, serde_json::json!({"id": 1, "op": "pointer_devices"})),
+            (Request::ListOffOutputs, serde_json::json!({"id": 1, "op": "list_off_outputs"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3651,7 +3683,7 @@ mod tests {
             Request::ListWorkspaces,
             Request::SwitchWorkspace { index: 0 },
             Request::MoveToWorkspace { window: w(), index: 0 },
-            Request::SetOutput { name: "o".into(), mode: None, scale: None, position: None, transform: None, primary: None },
+            Request::SetOutput { name: "o".into(), mode: None, scale: None, position: None, transform: None, primary: None, enabled: None },
             Request::Subscribe,
             Request::MintGrant { session_id: SessionId::new("x").unwrap(), run_id: None, capabilities: vec![], expires_at: None, service: None, label: None },
             Request::RevokeGrant { token: token() },
@@ -3670,6 +3702,7 @@ mod tests {
             Request::SetWindowButtons { buttons: vec![] },
             Request::RecordShortcut { on: true },
             Request::PointerDevices,
+            Request::ListOffOutputs,
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3701,7 +3734,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 66, "every op has a row");
+        assert_eq!(seen.len(), 67, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

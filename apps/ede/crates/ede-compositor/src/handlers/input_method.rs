@@ -25,10 +25,10 @@ use std::{
 
 use smithay::{
     backend::input::{Event, InputEvent, KeyboardKeyEvent},
-    desktop::{PopupKind, PopupManager},
+    desktop::{layer_map_for_output, utils::bbox_from_surface_tree, PopupKind, PopupManager, WindowSurfaceType},
     input::keyboard::XkbConfig,
     reexports::wayland_server::{protocol::wl_surface::WlSurface, Client},
-    utils::{Logical, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, Size, SERIAL_COUNTER},
     wayland::{
         input_method::{InputMethodHandler, InputMethodSeat, PopupSurface},
         text_input::{TextInputActivation, TextInputSeat},
@@ -186,12 +186,15 @@ pub(crate) fn on_person_input_method(client: &Client) -> bool {
 
 impl InputMethodHandler for Ede {
     fn new_popup(&mut self, surface: PopupSurface) {
+        self.place_input_popup(&surface);
         if let Err(e) = self.popups.track_popup(PopupKind::from(surface)) {
             tracing::warn!("input method popup: {e}");
         }
     }
 
-    fn popup_repositioned(&mut self, _surface: PopupSurface) {}
+    fn popup_repositioned(&mut self, surface: PopupSurface) {
+        self.place_input_popup(&surface);
+    }
 
     fn dismiss_popup(&mut self, surface: PopupSurface) {
         if let Some(parent) = surface.get_parent().map(|p| p.surface.clone()) {
@@ -199,8 +202,55 @@ impl InputMethodHandler for Ede {
         }
     }
 
+    /// The part of its surface a window counts as: what the popup's place is
+    /// drawn from, as an xdg popup's is.
     fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
-        self.window_for_surface(parent).and_then(|w| self.desk.space.element_geometry(&w)).unwrap_or_default()
+        self.window_for_surface(parent).map(|w| w.geometry()).unwrap_or_default()
+    }
+}
+
+/// #AOS-15: where an input method's list of `size` goes: under the line with
+/// the caret, above it where `room` ends, and never past `room`'s sides.
+fn beside(caret: Rectangle<i32, Logical>, size: Size<i32, Logical>, room: Option<Rectangle<i32, Logical>>) -> Point<i32, Logical> {
+    let under = caret.loc.y + caret.size.h;
+    let Some(room) = room else { return (caret.loc.x, under).into() };
+    let x = caret.loc.x.min(room.loc.x + room.size.w - size.w).max(room.loc.x);
+    let above = caret.loc.y - size.h;
+    let y = if under + size.h > room.loc.y + room.size.h && above >= room.loc.y { above } else { under };
+    (x, y).into()
+}
+
+impl Ede {
+    /// An input method drew its popup: its size may be another one.
+    pub(crate) fn input_popup_committed(&mut self, surface: &WlSurface) {
+        if let Some(PopupKind::InputMethod(popup)) = self.popups.find_popup(surface) {
+            self.place_input_popup(&popup);
+        }
+    }
+
+    fn place_input_popup(&self, popup: &PopupSurface) {
+        let Some(parent) = popup.get_parent().map(|p| p.surface.clone()) else { return };
+        let caret = popup.text_input_rectangle();
+        let size = bbox_from_surface_tree(popup.wl_surface(), (0, 0)).size;
+        // The output the caret is on, seen from the parent's surface.
+        let room = self.surface_origin(&parent).and_then(|origin| {
+            let at = origin + caret.loc;
+            let output = self.desk.space.outputs().find_map(|o| self.desk.space.output_geometry(o).filter(|g| g.contains(at)))?;
+            Some(Rectangle::new(output.loc - origin, output.size))
+        });
+        popup.set_location(beside(caret, size, room));
+    }
+
+    /// Where a window's or a panel's surface starts on the desktop.
+    fn surface_origin(&self, surface: &WlSurface) -> Option<Point<i32, Logical>> {
+        if let Some(w) = self.window_for_surface(surface) {
+            return Some(self.desk.space.element_location(&w)? - w.geometry().loc);
+        }
+        self.desk.space.outputs().find_map(|o| {
+            let map = layer_map_for_output(o);
+            let layer = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?;
+            Some(self.desk.space.output_geometry(o)?.loc + map.layer_geometry(layer)?.loc)
+        })
     }
 }
 
@@ -307,6 +357,17 @@ impl VirtualKeyboardHandler for Ede {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_input_methods_list_stays_beside_the_caret_and_on_the_output() {
+        let caret = |x, y| Rectangle::new((x, y).into(), (1, 20).into());
+        let room = Some(Rectangle::new((-100, -50).into(), (1000, 700).into()));
+        let at = |c, room| { let p = beside(c, (300, 40).into(), room); (p.x, p.y) };
+        assert_eq!(at(caret(50, 100), room), (50, 120), "under the line");
+        assert_eq!(at(caret(50, 100), None), (50, 120));
+        assert_eq!(at(caret(50, 620), room), (50, 580), "above it at the foot of the output");
+        assert_eq!(at(caret(850, 100), room), (600, 120), "never past its side");
+    }
 
     #[test]
     fn the_list_names_absolute_paths_and_nothing_else() {

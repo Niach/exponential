@@ -99,6 +99,9 @@ RUN bun install --frozen-lockfile --filter '@exp/web' \
 # the model beside it (see the first stage).
 COPY --from=builder /app/apps/web/embedder apps/web/embedder
 COPY --from=embedding-model /embedder/models apps/web/embedder/models
+# Pictures are opened by a process of their own, unbundled as well
+# (apps/web/src/lib/storage/picture-process.ts).
+COPY --from=builder /app/apps/web/pictures apps/web/pictures
 RUN touch apps/web/.env
 # EXP-376: Apache-2.0 section 4(a) requires giving every recipient of the work a
 # copy of the License. This image is published PUBLICLY as

@@ -171,6 +171,15 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// #AOS-15: the same for eyes that need more: black and white, and
+    /// edges that are seen.
+    fn contrasted(&self) -> Palette {
+        let (black, white) = (Rgb(0, 0, 0), Rgb(255, 255, 255));
+        Palette { background: black, foreground: white, card: black, popover: black, primary: white, primary_foreground: black, muted_foreground: Rgb(220, 220, 224), border: Rgb(150, 150, 156), input: Rgb(150, 150, 156), ring: white, sidebar: black, ..self.clone() }
+    }
+}
+
 /// What is installed, as far as the choice needs: theme directories and
 /// font families. [`Installed::scan`] reads the machine; tests build one.
 #[derive(Debug, Default, Clone)]
@@ -302,6 +311,9 @@ pub struct Overrides {
     pub font: Option<String>,
     pub monospace: Option<String>,
     pub font_size: Option<u32>,
+    /// `[accessibility]` (#AOS-15).
+    pub high_contrast: bool,
+    pub large_text: bool,
 }
 
 impl Overrides {
@@ -310,6 +322,7 @@ impl Overrides {
         let theme = table.get("theme").and_then(|v| v.as_table()).cloned().unwrap_or_default();
         let s = |k: &str| theme.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(String::from);
         let n = |k: &str| theme.get(k).and_then(|v| v.as_integer()).filter(|v| *v > 0).map(|v| v as u32);
+        let aid = |k: &str| table.get("accessibility").and_then(|a| a.get(k)).and_then(|v| v.as_bool()).unwrap_or(false);
         Overrides {
             bridge: theme.get("bridge").and_then(|v| v.as_bool()).unwrap_or(true),
             gtk: s("gtk"),
@@ -319,6 +332,8 @@ impl Overrides {
             font: s("font"),
             monospace: s("monospace"),
             font_size: n("font_size"),
+            high_contrast: aid("high_contrast"),
+            large_text: aid("large_text"),
         }
     }
 
@@ -339,7 +354,12 @@ pub struct Choice {
     pub font_size: u32,
     /// `QT_QPA_PLATFORMTHEME`: `qt6ct`, `qt5ct` or Qt's own `gtk3`.
     pub qt_platform_theme: String,
+    pub high_contrast: bool,
+    pub large_text: bool,
 }
+
+/// Large text: a quarter larger, as Cinnamon's and the shell's.
+const LARGE_TEXT: f64 = 1.25;
 
 /// Preferences, best first; the first installed wins, the last is the
 /// fallback when nothing is (#EDE-196: with snaps, the first installed one
@@ -375,6 +395,8 @@ impl Choice {
             monospace: pick(overrides.monospace.as_ref(), MONOSPACE, &installed.fonts, None),
             font_size: overrides.font_size.unwrap_or(10),
             qt_platform_theme: if installed.qt6ct { "qt6ct" } else if installed.qt5ct { "qt5ct" } else { "gtk3" }.into(),
+            high_contrast: overrides.high_contrast,
+            large_text: overrides.large_text,
         }
     }
 
@@ -436,6 +458,13 @@ pub struct Plan {
 /// gsetting over `settings.ini`, and GNOME's default shows close only.
 pub const DECORATION_LAYOUT: &str = ":minimize,maximize,close";
 const BUTTON_LAYOUT: &str = "org.gnome.desktop.wm.preferences:button-layout";
+
+const HIGH_CONTRAST: &str = "org.gnome.desktop.a11y.interface:high-contrast";
+
+/// A [`Plan::gsettings`] value as GVariant text.
+fn gvariant(value: &str) -> String {
+    if value == "true" || value == "false" || value.parse::<f64>().is_ok() { value.to_string() } else { format!("'{value}'") }
+}
 
 /// The schema and the key of a [`Plan::gsettings`] entry.
 fn schema_key(key: &str) -> (&str, &str) {
@@ -584,8 +613,9 @@ fn qt_colours(p: &Palette) -> String {
 }
 
 fn qtct_conf(choice: &Choice, colours: &Path, qt6: bool) -> String {
+    let size = if choice.large_text { (f64::from(choice.font_size) * LARGE_TEXT).round() as u32 } else { choice.font_size };
     // Qt 6 font strings carry 16 fields, Qt 5 ten.
-    let font = |family: &str| if qt6 { format!("\"{family},{},-1,5,400,0,0,0,0,0,0,0,0,0,0,1,Regular\"", choice.font_size) } else { format!("\"{family},{},-1,5,50,0,0,0,0,0,Regular\"", choice.font_size) };
+    let font = |family: &str| if qt6 { format!("\"{family},{},-1,5,400,0,0,0,0,0,0,0,0,0,0,1,Regular\"", size) } else { format!("\"{family},{},-1,5,50,0,0,0,0,0,Regular\"", size) };
     format!(
         "# {MARKER}\n[Appearance]\ncolor_scheme_path={}\ncustom_palette=true\nicon_theme={}\nstandard_dialogs=xdgdesktopportal\nstyle=Fusion\n\n[Fonts]\nfixed={}\ngeneral={}\n\n[Interface]\nactivate_item_on_single_click=1\nbuttonbox_layout=3\ncursor_flash_time=1000\ndouble_click_interval=400\ngui_effects=@Invalid()\nkeyboard_scheme=2\nmenus_have_icons=true\nshow_shortcuts_in_context_menus=true\nstylesheets=@Invalid()\ntoolbutton_style=4\nunderline_shortcut=1\nwheel_scroll_lines=3\n",
         colours.display(),
@@ -597,6 +627,7 @@ fn qtct_conf(choice: &Choice, colours: &Path, qt6: bool) -> String {
 
 impl Plan {
     pub fn build(paths: &Paths, palette: &Palette, choice: Choice) -> Plan {
+        let palette = &if choice.high_contrast { palette.contrasted() } else { palette.clone() };
         let c = &paths.config;
         let qt5_colours = c.join("qt5ct/colors/ede.conf");
         let qt6_colours = c.join("qt6ct/colors/ede.conf");
@@ -622,7 +653,7 @@ impl Plan {
                 text: format!("# {MARKER}\n[Icon Theme]\nName=Default\nComment=arcOS cursor theme\nInherits={}\n", choice.cursor),
             },
         ];
-        let gsettings = vec![
+        let mut gsettings = vec![
             ("color-scheme".to_string(), "prefer-dark".to_string()),
             ("gtk-theme".to_string(), choice.gtk.clone()),
             ("icon-theme".to_string(), choice.icons.clone()),
@@ -632,6 +663,13 @@ impl Plan {
             ("monospace-font-name".to_string(), format!("{} {}", choice.monospace, choice.font_size)),
             (BUTTON_LAYOUT.to_string(), DECORATION_LAYOUT.to_string()),
         ];
+        // Named only while they are on: off, the person's own value is back.
+        if choice.high_contrast {
+            gsettings.push((HIGH_CONTRAST.to_string(), "true".to_string()));
+        }
+        if choice.large_text {
+            gsettings.push(("text-scaling-factor".to_string(), LARGE_TEXT.to_string()));
+        }
         Plan { choice, files, env, gsettings }
     }
 }
@@ -680,6 +718,12 @@ pub fn apply(paths: &Paths, plan: &Plan, options: Options) -> Result<Vec<PathBuf
         // is recorded on its first apply.
         let before = paths.before();
         let mut previous: BTreeMap<String, String> = fs::read_to_string(&before).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // One the plan names no more is the person's again.
+        let given_back: Vec<(String, String)> = previous.extract_if(.., |key, _| !plan.gsettings.iter().any(|(k, _)| k == key)).collect();
+        for (key, literal) in &given_back {
+            let (schema, name) = schema_key(key);
+            let _ = Command::new("gsettings").args(["set", schema, name, literal]).status();
+        }
         let known = previous.len();
         for (key, _) in &plan.gsettings {
             if previous.contains_key(key) {
@@ -692,16 +736,15 @@ pub fn apply(paths: &Paths, plan: &Plan, options: Options) -> Result<Vec<PathBuf
                 }
             }
         }
-        if !before.exists() || previous.len() != known {
+        if !before.exists() || previous.len() != known || !given_back.is_empty() {
             if let Some(dir) = before.parent() {
                 let _ = fs::create_dir_all(dir);
             }
             let _ = fs::write(&before, serde_json::to_string_pretty(&previous).unwrap_or_default());
         }
         for (key, value) in &plan.gsettings {
-            let literal = if value.chars().all(|c| c.is_ascii_digit()) { value.clone() } else { format!("'{value}'") };
             let (schema, name) = schema_key(key);
-            let _ = Command::new("gsettings").args(["set", schema, name, &literal]).status();
+            let _ = Command::new("gsettings").args(["set", schema, name, &gvariant(value)]).status();
         }
     }
     Ok(written)
@@ -934,6 +977,24 @@ mod tests {
         assert_eq!(schema_key(&layout.0), ("org.gnome.desktop.wm.preferences", "button-layout"));
         assert_eq!(layout.1, ":minimize,maximize,close");
         assert_eq!(schema_key("color-scheme"), ("org.gnome.desktop.interface", "color-scheme"));
+    }
+
+    /// #AOS-15: large text and high contrast reach GTK and Qt, and leave
+    /// nothing behind when they are off.
+    #[test]
+    fn apps_follow_the_accessibility_page() {
+        let paths = Paths::under(Path::new("/h"));
+        let plan = |config: &str| Plan::build(&paths, &Palette::from_tokens(), Choice::resolve(&Overrides::from_config(config), &installed()));
+        let on = plan("[accessibility]\nhigh_contrast = true\nlarge_text = true\n");
+        let value = |plan: &Plan, key: &str| plan.gsettings.iter().find(|(k, _)| k == key).map(|(_, v)| gvariant(v));
+        assert_eq!(value(&on, HIGH_CONTRAST).as_deref(), Some("true"));
+        assert_eq!(value(&on, "text-scaling-factor").as_deref(), Some("1.25"));
+        let text = |plan: &Plan, end: &str| plan.files.iter().find(|f| f.path.ends_with(end)).unwrap().text.clone();
+        assert!(text(&on, "qt6ct/qt6ct.conf").contains(",13,-1,5"), "{}", text(&on, "qt6ct/qt6ct.conf"));
+        let off = plan("");
+        assert_ne!(text(&on, "gtk-3.0/gtk.css"), text(&off, "gtk-3.0/gtk.css"));
+        assert!(value(&off, HIGH_CONTRAST).is_none() && value(&off, "text-scaling-factor").is_none());
+        assert_eq!([gvariant("Yaru"), gvariant("24")], ["'Yaru'", "24"]);
     }
 
     #[test]

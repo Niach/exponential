@@ -8,10 +8,11 @@
 // read the issue. So the inline copy is BOUNDED here: full resolution is what
 // the signed `downloadUrl` is for, the inline copy only has to be readable.
 //
-// Side-effect free apart from the lazy `sharp` import and its turn, so the whole
-// policy is unit-testable without an object store.
+// The picture is opened in a process of its own (lib/storage/picture-process.ts);
+// no object store here, so the whole policy is unit-testable.
 
-import { asRefusal, openPicture, pictureInput, pictureKind, type PictureRefusal, PictureRefused, pictureTimeout } from "@/lib/storage/open-picture"
+import { asRefusal, pictureKind, type PictureRefusal, PictureRefused } from "@/lib/storage/open-picture"
+import { openInOwnProcess, PicturesUnavailable } from "@/lib/storage/picture-process"
 
 /** Anything at or under this stays exactly as it is (EXP-704's text twin). */
 const MAX_INLINE_IMAGE_BYTES = 300 * 1024
@@ -43,34 +44,7 @@ const NOT_SHOWN: Record<PictureRefusal, string> = {
   nested: `This file can't be shown as a picture. Open it with its link.`,
 }
 
-// eslint-disable-next-line quotes -- esbuild rejects template literals inside typeof import()
-type SharpFactory = typeof import("sharp").default
-
-let sharpLoad: Promise<SharpFactory | null> | undefined
-let loggedLoadFailure = false
-
-/** Lazy so a deployment without a usable libvips still serves every other
- *  tool: the handler falls back to the ORIGINAL bytes when this returns null
- *  (never dropping the inline image, EXP-511). */
-async function loadSharp(): Promise<SharpFactory | null> {
-  const pending =
-    sharpLoad ??
-    (sharpLoad = (async () => {
-      try {
-        return (await import(`sharp`)).default
-      } catch (error) {
-        if (!loggedLoadFailure) {
-          loggedLoadFailure = true
-          console.warn(
-            `[mcp] sharp unavailable, inlining images unbounded`,
-            error
-          )
-        }
-        return null
-      }
-    })())
-  return pending
-}
+let loggedUnavailable = false
 
 /**
  * Bound one image for inline MCP delivery.
@@ -90,75 +64,25 @@ export async function inlineImageForContext(
   bytes: Uint8Array,
   contentType: string
 ): Promise<InlineImage | PictureNotShown> {
-  const sharp = await loadSharp()
-  if (!sharp) return { data: bytes, mimeType: contentType, downscaled: false }
-
-  const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   try {
     if (pictureKind(bytes) !== `raster`) throw new PictureRefused(`unreadable`)
-    return await openPicture(() => bound(sharp, input, bytes, contentType))
+    const { same, data, width, height } = await openInOwnProcess(bytes, {
+      do: `inline`,
+      edge: MAX_INLINE_IMAGE_EDGE,
+      maxBytes: MAX_INLINE_IMAGE_BYTES,
+      qualities: WEBP_QUALITY_LADDER,
+    })
+    return same
+      ? { data: bytes, mimeType: contentType, width, height, downscaled: false }
+      : { data, mimeType: `image/webp`, width, height, downscaled: true }
   } catch (error) {
+    if (error instanceof PicturesUnavailable) {
+      if (!loggedUnavailable) console.warn(`[mcp] sharp unavailable, inlining images unbounded`, error)
+      loggedUnavailable = true
+      return { data: bytes, mimeType: contentType, downscaled: false }
+    }
     const refusal = asRefusal(error)
     console.warn(`[mcp] ${refusal.message}`)
     return { notShown: NOT_SHOWN[refusal.reason] }
   }
-}
-
-async function bound(
-  sharp: SharpFactory,
-  input: Buffer,
-  bytes: Uint8Array,
-  contentType: string
-): Promise<InlineImage> {
-  // `animated: false` (the default) reads the FIRST frame of a GIF/WebP
-  // sequence, which is also what the re-encode below emits.
-  const metadata = await sharp(input, pictureInput).metadata()
-  const width = metadata.width
-  const height = metadata.height
-  const longestEdge = Math.max(width ?? 0, height ?? 0)
-
-  if (
-    longestEdge > 0 &&
-    longestEdge <= MAX_INLINE_IMAGE_EDGE &&
-    bytes.byteLength <= MAX_INLINE_IMAGE_BYTES
-  ) {
-    return {
-      data: bytes,
-      mimeType: contentType,
-      width,
-      height,
-      downscaled: false,
-    }
-  }
-
-  let best: InlineImage | undefined
-  for (const quality of WEBP_QUALITY_LADDER) {
-    const encoded = await sharp(input, pictureInput)
-      // EXIF orientation applied, so a portrait phone shot does not reach
-      // the agent on its side (and the resize below sees the real edges).
-      .rotate()
-      .resize({
-        width: MAX_INLINE_IMAGE_EDGE,
-        height: MAX_INLINE_IMAGE_EDGE,
-        fit: `inside`,
-        withoutEnlargement: true,
-      })
-      .webp({ quality })
-      .timeout(pictureTimeout)
-      .toBuffer({ resolveWithObject: true })
-    best = {
-      data: new Uint8Array(
-        encoded.data.buffer,
-        encoded.data.byteOffset,
-        encoded.data.byteLength
-      ),
-      mimeType: `image/webp`,
-      width: encoded.info.width,
-      height: encoded.info.height,
-      downscaled: true,
-    }
-    if (encoded.data.byteLength <= MAX_INLINE_IMAGE_BYTES) return best
-  }
-  // Every rung tried; the smallest one is still the right answer.
-  return best!
 }

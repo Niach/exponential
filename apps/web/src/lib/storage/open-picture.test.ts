@@ -72,8 +72,9 @@ describe(`pictureKind`, () => {
   })
 })
 
-it(`asRefusal names a pipeline that took too long`, () => {
+it(`asRefusal names a pipeline that took too long or too much memory`, () => {
   expect(asRefusal(new Error(`timeout: 20% complete`)).reason).toBe(`busy`)
+  expect(asRefusal(new Error(`vips_tracked: out of memory -- size == 411MB`)).reason).toBe(`too-large`)
 })
 
 describe(`svgIsPlain`, () => {

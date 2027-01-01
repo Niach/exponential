@@ -132,7 +132,7 @@ impl Kind {
             }
             Kind::Clock => ("Clock".into(), "calendar".into()),
             Kind::Accent => ("Accent colour".into(), "palette".into()),
-            Kind::Shortcuts => ("Shortcuts".into(), "a-large-small".into()),
+            Kind::Shortcuts => ("Shortcuts".into(), "zap".into()),
             Kind::Keyboard | Kind::Pointer | Kind::Display => uicore_model::settings::settings_modules().iter().find(|m| m.id == self.id()).map(|m| (m.name.clone(), m.icon.clone())).unwrap_or_default(),
         }
     }
@@ -798,7 +798,7 @@ pub fn display_changes(monitors: &[Monitor], outputs: &[Value]) -> Vec<(String, 
                 .filter_map(|v| Some((v, v.strip_prefix(&size)?.parse::<f64>().ok()?)))
                 .min_by(|a, b| (a.1 - m.refresh).abs().total_cmp(&(b.1 - m.refresh).abs()))
                 .map(|(v, _)| v.to_string());
-            Some((m.connector.clone(), OutputSetting { mode, scale: Some(m.scale), position: Some((m.x, m.y)), transform: Some(m.transform.to_string()) }))
+            Some((m.connector.clone(), OutputSetting { mode, scale: Some(m.scale), position: Some((m.x, m.y)), transform: Some(m.transform.to_string()), enabled: None, primary: None }))
         })
         .collect()
 }
@@ -1153,7 +1153,7 @@ mod tests {
             json!({"name": "HDMI-A-1", "modeOptions": [{"value": "1280x720@60"}]}),
         ];
         let changes = display_changes(&monitors, &outputs);
-        assert_eq!(changes[0], ("DP-1".into(), OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(1.25), position: Some((0, 0)), transform: Some("normal".into()) }));
+        assert_eq!(changes[0], ("DP-1".into(), OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(1.25), position: Some((0, 0)), transform: Some("normal".into()), enabled: None, primary: None }));
         assert_eq!(changes[1].1.mode, None, "a size the output doesn't offer keeps its mode");
         assert_eq!(changes[1].1.transform.as_deref(), Some("90"));
     }

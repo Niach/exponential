@@ -246,12 +246,17 @@ pub fn back(shell: &SharedShell, cx: &mut App) -> bool {
     true
 }
 
-/// The wizard's Escape: Back inside its designer first.
+/// Escape in a window that shows the designer: Back inside it first.
 pub fn escape(shell: &SharedShell, document: &str, cx: &mut App) -> bool {
     let inside = {
         let s = shell.borrow();
         let inside = s.widgets.borrow().designer.view.back().is_some();
-        document == first_run::DOCUMENT && s.first_run.step == first_run::Step::Desktop && inside
+        let here = match document {
+            first_run::DOCUMENT => s.first_run.step == first_run::Step::Desktop,
+            system_settings::DOCUMENT => s.settings_nav.state.module == MODULE,
+            _ => false,
+        };
+        here && inside
     };
     if inside {
         let shell = shell.clone();

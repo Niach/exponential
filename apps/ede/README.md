@@ -178,7 +178,7 @@ Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; **Super+Alt+8** zooms the
 monitor under the pointer in and out around it, **Super+Alt++** and **-** step
-(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`; captures stay as they are); the **volume, microphone
+(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`, which the shell keeps as the keys leave it; captures stay as they are); the **volume, microphone
 and brightness keys** change the level (WirePlumber's `wpctl`, sysfs or
 `brightnessctl`) and show the OSD; play/next/previous go to `playerctl`.
 With no shell listening (dead, not started) the compositor falls back:
@@ -997,6 +997,7 @@ scale = 2.0             # 0.5…4, fractional too (1.25, 1.5): wp-fractional-sca
 position = [0, 0]       # logical px; unset = next to the previous output
 transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
 primary = true          # the taskbar's output; at most one entry; unset = the first output
+enabled = false         # switched off, while another screen is on; unset = on
 [[outputs]]
 name = "DP-2"
 scale = 2.0
@@ -1006,8 +1007,8 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?, transform?, primary?}` (`system`; `arcos-ctl output
-NAME --transform 90 --primary`) applies a change live, the Displays page
+scale?, position?, transform?, primary?, enabled?}` (`system`; `arcos-ctl output
+NAME --transform 90 --primary`, `--on`, `--off`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
 headless outputs resize. A connector that changes while connected (udev's
@@ -1021,6 +1022,13 @@ stays on its output (#EDE-139): it goes along as the output moves, tiled
 and fullscreen windows fill it again, one it no longer holds comes back
 inside it, and the windows of an output that went away reopen on the
 primary one (a fullscreen one fullscreen there). Nothing is raised.
+
+A screen that is switched off (#AOS-22, `outputs_off.rs`) is gone for the
+desktop as an unplugged one is: its `wl_output`, its windows and (udev) its
+CRTC. `list_outputs` leaves it out, `list_off_outputs` (`ui`) has it at the
+place it comes back to. It stays off only while a screen that is not
+switched off is on, so the last picture never goes: `set_output` refuses to
+switch that one off, and when it is unplugged the others are lit again.
 
 Rotation (#EDE-317): a turned output is laid out on its side (a 90°
 1920×1080 monitor takes 1080×1920 logical px) and `list_outputs` says its
@@ -1167,7 +1175,8 @@ modes; with the X11 setup's virtual 5K the equivalent is
 
 The compositor opens one window on the running X11 (or Wayland) session and
 serves `$XDG_RUNTIME_DIR/wayland-N`. Close the window to quit.
-`--headless 1920x1080` runs without a window (pixman, no GPU).
+`--headless 1920x1080` runs without a window (pixman, no GPU);
+`--headless 1920x1080,1280x1024` has two screens.
 
 Bindings (#EDE-243: Cinnamon's defaults): Alt+drag moves a window, Alt+right-drag
 resizes it, dropping it on a side edge tiles it to a half (corners = quarter,
@@ -1461,9 +1470,12 @@ validator at boot (a refused one is logged and skipped) and run as an
 exported app would run on the desktop runner: the same `app`, `consent`,
 `permissions` and `toast` surfaces (`packages/eengine/fixtures/runner.json`),
 the identity `local` (this device, no account), the host kind `ede`.
-Records of every app live in one `SqliteRecordStore`
-(`~/.local/share/arcos/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
-overrides), their files next to it, each app's grants in the keyring (or
+Records of every installed app live in one `SqliteRecordStore` per computer
+(`~/.local/share/arcos/apps/system/records.sqlite`; `EDE_APPS_DATA_DIR`
+overrides the `apps` folder), signed in or not, whatever desktop is open. An
+app that never wrote there takes its set once from where it was before
+#AOS-5: the current Local desktop's `apps` folder, else the one used last;
+the originals stay. Their files lie next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
 - **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
@@ -1473,8 +1485,9 @@ its `vault.json` without one).
   lists it). A button that messages the
   agent is refused; `set` and `openUrl` work. The shell watches the folder:
   a package that comes, changes or goes is in the start menu, or out of it,
-  without a restart. An app with no records of its own runs whatever desktop
-  is open, on the login too; any other installed one on a Local desktop only.
+  without a restart. Like every installed app the shell serves, it runs
+  whatever desktop is open, on the login too. Only a Local desktop's own agent
+  gets the installed apps' tools; signed in nothing does.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced
@@ -2140,6 +2153,21 @@ hours = 24            # or 12: the panel and the lock
 [effects]             # (#AOS-32)
 animations = true
 window_shadows = true
+
+[input_method]
+use = "fcitx5"        # or "ibus"; unset = none. Started with the desktop, and told to every app it starts
+
+[accessibility]       # (#AOS-15) all off unless set
+high_contrast = true  # the shell, GTK and Qt
+large_text = true     # a quarter larger, in all three
+sticky_keys = true    # Shift, Ctrl, Alt and Super wait for the next key
+slow_keys = true      # a key counts once it was held for slow_delay
+slow_delay = 300      # ms
+bounce_keys = true    # the same key again within bounce_delay is dropped
+bounce_delay = 300    # ms
+mouse_keys = true     # the number pad moves the pointer, 5 clicks
+                      # a password or consent prompt, the lock and an agent's hold start all of these
+                      # afresh; the number pad types while a prompt or the lock is up
 
 [shortcuts]           # a command's keys instead of its own (ids: ede_protocol::keymap); [] = none
 "window.close" = ["LOGO+q"]

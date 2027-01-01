@@ -31,6 +31,11 @@ pub const OLD_FILE: &str = "genui.json";
 /// How long a claude login check is trusted.
 const LOGIN_TTL: Duration = Duration::from_secs(300);
 
+/// How long a model may take for one screen. Somebody stands in front of the
+/// ARC, and the agent's own CLI gives the tool up after about 90 s: then it
+/// never hears why. Haiku takes a few seconds.
+const CALL: Duration = Duration::from_secs(45);
+
 /// The computer's setting as it is now.
 pub type Setting = Arc<dyn Fn() -> ModelJobs + Send + Sync>;
 /// What the computer can draw with now, of what the setting names.
@@ -253,10 +258,11 @@ impl Claude {
                 .account
                 .and_then(|id| local.store()?.launch_env(CodingAgent::Claude, &id))
                 .unwrap_or_default(),
-            path_env: None,
+            // As the agent itself is found: a service's own PATH may lack it.
+            path_env: Some(eagent::spawn::login_path()),
             scratch: std::env::temp_dir().join(format!("arcd-genui-{}", std::process::id())),
         };
-        tool::ask_claude(&runner, model, prompt)
+        tool::ask_claude(&runner, model, prompt, CALL)
     }
 }
 

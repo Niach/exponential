@@ -99,6 +99,24 @@ pub struct Scan {
     pub standalone: Vec<String>,
 }
 
+/// Several apps of one name (two file managers called "Files") carry what
+/// their ids end in too: "Files (Nemo)", "Files (Nautilus)".
+pub fn tell_apart(apps: &mut [App]) {
+    let names: Vec<String> = apps.iter().map(|a| a.name.to_lowercase()).collect();
+    for (i, app) in apps.iter_mut().enumerate() {
+        if names.iter().filter(|n| **n == names[i]).count() < 2 {
+            continue;
+        }
+        let own = app.id.trim_end_matches(".desktop").rsplit('.').next().unwrap_or_default();
+        let mut own = own.chars();
+        let Some(first) = own.next() else { continue };
+        let own: String = first.to_uppercase().chain(own).collect();
+        if own.to_lowercase() != names[i] {
+            app.name = format!("{} ({own})", app.name);
+        }
+    }
+}
+
 /// The entries of `dirs` (each with an `applications` folder, the first
 /// file of an id wins). `component` = eDE's component runs as the
 /// session's helper (#EDE-227): the person's own app entries (the
@@ -643,6 +661,17 @@ mod tests {
         assert!(matches!(parse("a.desktop", "[Desktop Entry]\nType=Link\nURL=x\n", "Exponential"), Parsed::NotAnApp));
         let Parsed::Shown(term) = parse("t.desktop", &format!("{CALC}Terminal=true\n"), "Exponential") else { panic!() };
         assert_eq!(term.exec, "x-terminal-emulator -e gnome-calculator");
+    }
+
+    #[test]
+    fn apps_of_one_name_are_told_apart() {
+        let app = |id: &str, name: &str| match parse(id, &CALC.replace("Name=Calculator", &format!("Name={name}")), "Exponential") {
+            Parsed::Shown(app) => app,
+            _ => panic!("{id}"),
+        };
+        let mut apps = vec![app("nemo.desktop", "Files"), app("org.gnome.Nautilus.desktop", "Files"), app("firefox.desktop", "Firefox"), app("org.mozilla.firefox.desktop", "Firefox"), app("xed.desktop", "Text Editor")];
+        tell_apart(&mut apps);
+        assert_eq!(apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Files (Nemo)", "Files (Nautilus)", "Firefox", "Firefox", "Text Editor"]);
     }
 
     #[test]

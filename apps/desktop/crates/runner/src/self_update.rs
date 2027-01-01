@@ -392,6 +392,8 @@ pub fn exec_self() {
     if crate::daemon::shutdown_requested() {
         return;
     }
+    // #AOS-4: nobody would look after the local interface model any more.
+    coding::genui_tool::shutdown();
     let Ok(exe) = running_exe() else {
         return;
     };
@@ -405,6 +407,8 @@ pub fn exec_self() {
 /// with its status. Returns only when that child did not start.
 #[cfg(not(unix))]
 pub fn exec_self() {
+    // #AOS-4, as above.
+    coding::genui_tool::shutdown();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if runner_service::supervised(&args) {
         std::process::exit(runner_service::EXIT_RESTART);

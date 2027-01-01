@@ -94,14 +94,22 @@ describe(`inlineImageForContext`, () => {
     expect(inlined!.height).toBe(MAX_EDGE)
   })
 
-  it(`does not open a picture over the pixel limit`, async () => {
-    const large = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: `#a53` } })
+  it(`does not open a picture over the pixel limit`, { timeout: 30_000 }, async () => {
+    const large = await sharp({ create: { width: 12000, height: 10100, channels: 3, background: `#a53` } })
       .png()
       .toBuffer()
 
     expect(await inlineOrNot(new Uint8Array(large), `image/png`)).toEqual({
       notShown: `This picture is too large to show here. Open it with its link.`,
     })
+  })
+
+  it(`takes the full picture of a phone camera`, { timeout: 30_000 }, async () => {
+    const photo = await sharp({ create: { width: 12000, height: 9000, channels: 3, background: `#a53` } })
+      .jpeg()
+      .toBuffer()
+
+    expect(await inlineOrNot(new Uint8Array(photo), `image/jpeg`)).toMatchObject({ width: 1280, height: 960, downscaled: true })
   })
 
   it(`goes by the bytes, not by the content type`, async () => {

@@ -15,7 +15,7 @@
 # (#EDE-13), /outputs, /config, /user, /shell, /notifications, /accounts, /installs, /sharing and
 # /pages (#EDE-47). Controls are two-way bound and call a host function with the new value:
 # ede_shortcut {action, id, name, value} (#AOS-15, Keyboard › Shortcuts: /shortcuts, a key recorded by the compositor),
-# ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?, primary?} or {action: keep|revert}
+# ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?, primary?, enabled?} or {action: keep|revert}
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. #EDE-359: a
 # holder module (Agents) is the Exponential app's own settings page, served by the holder over the
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
@@ -42,16 +42,23 @@ $/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", fon
 $/desktopIcons = {icons: true, home: true, trash: true, drives: true}
 $/designer/view = "preview"
 $/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
+$/extensions = {loading: true, error: "", empty: false, groups: [], remove: {open: false, title: ""}}
 $/installs/code = ""
 $/installs/waiting = false
 $/notifications/count = 0
 $/outputs = []
-$/display/layout = {size: [720, 300], shapes: [], screens: [], selected: "", dirty: false, multiple: false}
+$/outputsOff = []
+$/display/layout = {size: [720, 300], shapes: [], screens: [], selected: "", dirty: false, multiple: false, last: true}
 $/pages/datetime/clock = "24"
 $/pages/datetime/ntp = false
 $/pages/datetime/timeZone = ""
 $/pages/datetime/zones = []
+$/pages/applets/list = []
 $/pages/defaults/roles = []
+$/pages/effects = {animations: true, window_shadows: true}
+$/pages/accessibility = {high_contrast: false, large_text: false, sticky_keys: false, slow_keys: false, slow_delay: 300, bounce_keys: false, bounce_delay: 300, mouse_keys: false}
+$/pages/zoom = {enabled: false, percent: 200}
+$/pages/inputMethod = {use: "none", options: [], any: false, settings: ""}
 $/pages/keyboard/layouts = []
 $/pages/pointer = {hasTouchpad: false, mouse: {speed: 50, speedText: "Default", natural_scroll: false, tap: false, canTap: false, scroll: "", canChooseScroll: false}, touchpad: {speed: 50, speedText: "Default", natural_scroll: false, tap: false, canTap: false, scroll: "", canChooseScroll: false}}
 $/pages/themes = {accent: "default", accents: []}
@@ -210,7 +217,7 @@ tile_administration_m = Text(text=$match, variant="caption", truncate="end", sty
 tile_administration_e = Icon(name="ui-external-link", size="sm", label="Opens its own tool", style={color: "$color.mutedForeground"}, visible=eq(a=$kind, b="launch"))
 no_results = EmptyState(icon="search-x", title="No results", size="list", visible=$/settings/empty)
 modules = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", padding: "$spacing.xl"}, children=[module_column], visible=$/settings/inModule)
-module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_desktop, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_no_device, mod_unavailable, mod_later, mod_missing, mod_users])
+module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_desktop, mod_extensions, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_effects, mod_applets, mod_accessibility, mod_input_method, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_no_device, mod_unavailable, mod_later, mod_missing, mod_users])
 mod_desktop = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md"}, children=[designer, desktop_foot, desk_items], visible=eq(a=$/settings/module, b="desktop"))
 designer = Box(style={width: "100%"}, children=[])
 desk_items = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", marginTop: "$spacing.lg"}, children=[desk_items_t, desk_items_f], visible=eq(a=$/designer/view, b="preview"))
@@ -272,7 +279,8 @@ themes_bridge_f = Box(style={display: "flex", flexDirection: "column", borderWid
 theme_bridge = SettingsRow(label="Theme GTK and Qt apps to match", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_bridge_c])
 theme_bridge_c = Switch(label="", name="bridge", checked=$/config/theme/bridge, on={change: ede_config(theme={bridge: $/config/theme/bridge})})
 themes_bridge_s1 = Separator()
-theme_summary = Row(title="Resolved", value=$/config/theme/summary, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+theme_summary = SettingsRow(label="In use", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_summary_c])
+theme_summary_c = Text(text=$/config/theme/summary, variant="muted", lines=2, align="end", style={maxWidth: 460})
 themes_frames = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[themes_frames_t, themes_frames_f])
 themes_frames_t = Text(text="Window frames", variant="title")
 themes_frames_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[theme_frames])
@@ -611,20 +619,32 @@ display_confirm_caption = Text(text=$/display/confirm/caption, variant="muted")
 display_confirm_actions = Toolbar(children=[display_revert, display_keep])
 display_revert = Button(label="Revert", variant="outline", on={press: ede_output(action="revert")})
 display_keep = Button(label="Keep changes", on={press: ede_output(action="keep")})
-display_arrange = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[display_arrange_t, display_canvas_f, display_arrange_actions], visible=$/display/layout/multiple)
+display_arrange = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[display_arrange_t, display_canvas_f, display_off, display_arrange_actions], visible=$/display/layout/multiple)
 display_arrange_t = Text(text="Arrangement", variant="title")
 display_canvas_f = Box(style={display: "flex", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[display_canvas])
 display_canvas = Canvas(size=[720, 300], shapes=$/display/layout/shapes, pointer=true, label="Screen arrangement: press a screen to select it, drag it to move it", style={width: "100%", height: 260, cursor: "pointer"}, on={press: ede_display(event="press", x=$x, y=$y), move: ede_display(event="move", x=$x, y=$y), release: ede_display(event="release", x=$x, y=$y), leave: ede_display(event="leave")})
-display_arrange_actions = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm"}, children=[display_arrange_hint, display_arrange_fill, display_reset, display_apply])
+display_off = Box(style={display: "flex", flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: "$spacing.sm"}, children=[display_off_t, display_off_list], visible=not(value=eq(a=len(value=$/outputsOff), b=0)))
+display_off_t = Text(text="Turned off", variant="muted")
+display_off_list = Stack(direction="horizontal", gap="sm", wrap=true, children=_template($/outputsOff, display_off_one, key="name"))
+display_off_one = Stack(direction="horizontal", children=[display_off_picked, display_off_pick])
+display_off_picked = Chip(label=$label, icon="monitor-off", selected=true, visible=eq(a=$name, b=$/display/layout/selected))
+display_off_pick = Chip(label=$label, icon="monitor-off", pressable=true, on={press: ede_display(action="select", name=$name)}, visible=not(value=eq(a=$name, b=$/display/layout/selected)))
+display_arrange_actions = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm"}, children=[display_arrange_hint, display_arrange_fill, display_identify, display_reset, display_apply])
 display_arrange_hint = Text(text=cond(if=$/display/layout/dirty, then="Apply to use the new arrangement", else="Drag a screen to arrange"), variant="muted")
 display_arrange_fill = Box(style={flexGrow: 1})
+display_identify = Button(label="Identify", variant="outline", on={press: ede_display(action="identify")})
 display_reset = Button(label="Reset", variant="outline", disabled=not(value=$/display/layout/dirty), on={press: ede_display(action="reset")})
 display_apply = Button(label="Apply", disabled=not(value=$/display/layout/dirty), on={press: ede_display(action="apply")})
+outputs_all = Stack(direction="vertical", gap="none", children=[outputs, outputs_off])
 outputs = Stack(direction="vertical", gap="xl", children=_template($/outputs, output, key="name"))
 output = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[output_t, output_f], visible=eq(a=$name, b=$/display/layout/selected))
 output_t = Text(text=$title, variant="title")
-output_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[output_summary, output_s1, mode_row, output_s2, scale_row, output_s3, rotation_row, output_s4, primary_row])
+output_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[output_summary, output_s0, enabled_row, output_s1, mode_row, output_s2, scale_row, output_s3, rotation_row, output_s4, primary_row])
 output_summary = Row(title=$summary, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+output_s0 = Separator(visible=$/display/layout/multiple)
+enabled_row = SettingsRow(label="Turned on", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[enabled, enabled_only], visible=$/display/layout/multiple)
+enabled = Switch(label="", name="enabled", checked=$enabled, visible=not(value=$/display/layout/last), on={change: ede_output(enabled=$enabled, name=$name)})
+enabled_only = Switch(label="", name="enabled_only", checked=true, disabled=true, visible=$/display/layout/last)
 output_s1 = Separator()
 output_s2 = Separator()
 output_s3 = Separator()
@@ -638,13 +658,19 @@ rotation = Select(name="rotation", options=$rotationOptions, value=$transform, s
 primary_row = SettingsRow(label="Primary display", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[primary_badge, make_primary])
 primary_badge = Badge(text="Primary", variant="secondary", visible=cond(if=$primary, then=true, else=false))
 make_primary = Button(label="Make primary", variant="outline", on={press: ede_output(name=$name, primary=true)}, visible=not(value=cond(if=$primary, then=true, else=false)))
+outputs_off = Stack(direction="vertical", gap="xl", children=_template($/outputsOff, off, key="name"))
+off = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[off_t, off_f], visible=eq(a=$name, b=$/display/layout/selected))
+off_t = Text(text=$label, variant="title")
+off_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[off_row])
+off_row = SettingsRow(label="Turned on", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[off_enabled])
+off_enabled = Switch(label="", name="off_enabled", checked=$enabled, on={change: ede_output(enabled=$enabled, name=$name)})
 no_outputs = Text(text="No display", variant="muted", visible=eq(a=len(value=$/outputs), b=0))
 display_options = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[display_options_t, display_options_f])
 display_options_t = Text(text="Settings", variant="title")
 display_options_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[display_fractional])
 display_fractional = SettingsRow(label="Fractional scaling", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[display_fractional_c])
 display_fractional_c = Switch(label="", name="fractional", checked=$/config/display/fractional_scaling, on={change: ede_config(display={fractional_scaling: $/config/display/fractional_scaling})})
-mod_display = Stack(direction="vertical", gap="xl", children=[display_confirm, display_arrange, outputs, no_outputs, display_options], visible=eq(a=$/settings/module, b="display"))
+mod_display = Stack(direction="vertical", gap="xl", children=[display_confirm, display_arrange, outputs_all, no_outputs, display_options], visible=eq(a=$/settings/module, b="display"))
 keyboard_repeat = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[keyboard_repeat_t, keyboard_repeat_f], visible=eq(a=$/settings/tab, b="typing"))
 keyboard_repeat_t = Text(text="Typing", variant="title")
 keyboard_repeat_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[repeat, keyboard_repeat_s1, delay, keyboard_test_s, keyboard_test])
@@ -710,6 +736,40 @@ sc_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", child
 sc_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_shortcut(action="close")})
 sc_dialog_ok = Button(label=$/shortcuts/editor/confirm, variant="default", disabled=or(values=[eq(a=$/shortcuts/editor/name, b=""), eq(a=$/shortcuts/editor/command, b="")]), on={press: ede_shortcut(action="save", name=$/shortcuts/editor/name, value=$/shortcuts/editor/command)})
 mod_keyboard = Stack(direction="vertical", gap="xl", children=[keyboard_repeat, keyboard_layouts, shortcuts, sc_dialog], visible=eq(a=$/settings/module, b="keyboard"))
+# Extensions (#AOS-5): our app store. The shell feeds /extensions {loading, error, empty, groups: [{id, title,
+# rows}], remove} (extensions_page.rs) and takes ede_settings {page: extensions, key: open|install|remove|keep|confirm, value: id}.
+# The catalogue lists it as later until the store is online, so nothing leads here yet.
+ext_offline = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card"}, children=[ext_offline_i, ext_offline_t, ext_offline_c], visible=not(value=eq(a=$/extensions/error, b="")))
+ext_offline_i = Icon(name="ui-offline", size="sm")
+ext_offline_t = Text(text=$/extensions/error, style={flexGrow: 1, minWidth: 0})
+ext_offline_c = Button(label="Try again", variant="outline", on={press: ede_settings(page="extensions", key="open", value="")})
+ext_groups = Stack(direction="vertical", gap="xl", children=_template($/extensions/groups, ext_group, key="id"), visible=not(value=eq(a=len(value=$/extensions/groups), b=0)))
+ext_group = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[ext_group_t, ext_group_f])
+ext_group_t = Text(text=$title, variant="title")
+ext_group_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[ext_group_l])
+ext_group_l = List(gap="none", divided=true, children=_template($rows, ext_row, key="id"))
+ext_loading = Skeleton(rows=4, rowHeight=74, visible=$/extensions/loading)
+ext_row = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.md", paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 74}, children=[ext_tile, ext_words, ext_busy, ext_update, ext_remove, ext_install])
+ext_tile = Box(style={display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, flexShrink: 0, borderRadius: "$radius.md", backgroundColor: "$color.muted"}, children=[ext_icon])
+ext_icon = Icon(name=$icon, size="default")
+ext_words = Box(style={display: "flex", flexDirection: "column", gap: 2, flexGrow: 1, minWidth: 0}, children=[ext_name, ext_text])
+ext_name = Text(text=$name, variant="label", truncate="end")
+ext_text = Text(text=$text, variant="muted")
+ext_busy = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm"}, children=[ext_busy_s, ext_busy_t], visible=$busy)
+ext_busy_s = Spinner(size="sm")
+ext_busy_t = Text(text="Installing…", variant="muted")
+ext_update = Button(label="Update", variant="default", visible=$update, on={press: ede_settings(page="extensions", key="install", value=$id)})
+ext_remove = Button(label="Remove", variant="outline", visible=$remove, on={press: ede_settings(page="extensions", key="remove", value=$id)})
+ext_install = Button(label="Install", variant="outline", visible=$install, on={press: ede_settings(page="extensions", key="install", value=$id)})
+ext_empty = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[ext_empty_i, ext_empty_t], visible=$/extensions/empty)
+ext_empty_i = Icon(name="puzzle", size="xl", tone="neutral")
+ext_empty_t = Text(text="No extensions available yet.", variant="muted")
+ext_dialog = Dialog(open=$/extensions/remove/open, slots={footer: "ext_dialog_actions"}, children=[ext_dialog_t], on={change: ede_settings(page="extensions", key="keep", value="")})
+ext_dialog_t = Text(text=$/extensions/remove/title, variant="title")
+ext_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", children=[ext_dialog_x, ext_dialog_ok])
+ext_dialog_x = Button(label="Cancel", variant="outline", on={press: ede_settings(page="extensions", key="keep", value="")})
+ext_dialog_ok = Button(label="Remove", variant="destructive", on={press: ede_settings(page="extensions", key="confirm", value="")})
+mod_extensions = Stack(direction="vertical", gap="xl", children=[ext_offline, ext_groups, ext_loading, ext_empty, ext_dialog], visible=and(values=[eq(a=$/settings/kind, b="module"), eq(a=$/settings/module, b="extensions")]))
 mouse_group = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[mouse_group_t, mouse_group_f])
 mouse_group_t = Text(text="Mouse", variant="title")
 mouse_group_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[mouse_speed, mouse_natural_s, mouse_natural])
@@ -959,6 +1019,60 @@ mod_unavailable = Box(style={display: "flex", flexDirection: "column", alignItem
 unavailable_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 unavailable_title = Text(text=$/settings/title, variant="title")
 unavailable_text = Text(text="Not available right now", variant="muted")
+effects_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[effects_motion, effects_s1, effects_shadows])
+effects_s1 = Separator()
+effects_motion = SettingsRow(label="Animations", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[effects_motion_c])
+effects_motion_c = Switch(label="", name="animations", checked=$/pages/effects/animations, on={change: ede_settings(key="animations", page="effects", value=$/pages/effects/animations)})
+effects_shadows = SettingsRow(label="Window shadows", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[effects_shadows_c])
+effects_shadows_c = Switch(label="", name="window_shadows", checked=$/pages/effects/window_shadows, on={change: ede_settings(key="window_shadows", page="effects", value=$/pages/effects/window_shadows)})
+mod_effects = Stack(direction="vertical", gap="xl", children=[effects_f], visible=eq(a=$/settings/module, b="effects"))
+applets_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[applets_list])
+applets_list = List(gap="none", divided=true, reorderable=true, children=_template($/pages/applets/list, applet_row, key="id"), on={move: Event("ede_settings", {page: "applets", key: "move"})})
+applet_row = Row(title=$name, icon=$icon, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46}, slots={trailing: "applet_switch"})
+applet_switch = Switch(label="", name="applet", checked=$shown, on={change: ede_settings(key=$id, page="applets", value=$shown)})
+mod_applets = Stack(direction="vertical", gap="xl", children=[applets_f], visible=eq(a=$/settings/module, b="applets"))
+aid_seeing = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[aid_seeing_t, aid_seeing_f])
+aid_seeing_t = Text(text="Seeing", variant="title")
+aid_seeing_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[aid_contrast, aid_seeing_s1, aid_text, aid_seeing_s2, aid_zoom, aid_zoom_level])
+aid_seeing_s1 = Separator()
+aid_seeing_s2 = Separator()
+aid_contrast = SettingsRow(label="High contrast", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_contrast_c])
+aid_contrast_c = Switch(label="", name="high_contrast", checked=$/pages/accessibility/high_contrast, on={change: ede_settings(key="high_contrast", page="accessibility", value=$/pages/accessibility/high_contrast)})
+aid_text = SettingsRow(label="Large text", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_text_c])
+aid_text_c = Switch(label="", name="large_text", checked=$/pages/accessibility/large_text, on={change: ede_settings(key="large_text", page="accessibility", value=$/pages/accessibility/large_text)})
+aid_zoom = SettingsRow(label="Magnifier", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_zoom_c])
+aid_zoom_c = Switch(label="", name="zoom_enabled", checked=$/pages/zoom/enabled, on={change: ede_settings(key="enabled", page="zoom", value=$/pages/zoom/enabled)})
+aid_zoom_level = SettingsRow(label="Zoom level", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_zoom_level_c], visible=$/pages/zoom/enabled)
+aid_zoom_level_c = Slider(min=150, max=1000, step=50, value=$/pages/zoom/percent, endLabel=concat(values=[$/pages/zoom/percent, " %"]), showValue=false, style={width: 220}, on={change: ede_settings(key="percent", page="zoom", value=$/pages/zoom/percent)})
+aid_typing = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[aid_typing_t, aid_typing_f])
+aid_typing_t = Text(text="Typing", variant="title")
+aid_typing_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[aid_sticky, aid_typing_s1, aid_slow, aid_slow_delay, aid_typing_s2, aid_bounce, aid_bounce_delay])
+aid_typing_s1 = Separator()
+aid_typing_s2 = Separator()
+aid_sticky = SettingsRow(label="Sticky keys", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_sticky_c])
+aid_sticky_c = Switch(label="", name="sticky_keys", checked=$/pages/accessibility/sticky_keys, on={change: ede_settings(key="sticky_keys", page="accessibility", value=$/pages/accessibility/sticky_keys)})
+aid_slow = SettingsRow(label="Slow keys", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_slow_c])
+aid_slow_c = Switch(label="", name="slow_keys", checked=$/pages/accessibility/slow_keys, on={change: ede_settings(key="slow_keys", page="accessibility", value=$/pages/accessibility/slow_keys)})
+aid_slow_delay = SettingsRow(label="Hold for", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_slow_delay_c], visible=$/pages/accessibility/slow_keys)
+aid_slow_delay_c = Slider(min=100, max=1000, step=50, value=$/pages/accessibility/slow_delay, endLabel=concat(values=[$/pages/accessibility/slow_delay, " ms"]), showValue=false, style={width: 220}, on={change: ede_settings(key="slow_delay", page="accessibility", value=$/pages/accessibility/slow_delay)})
+aid_bounce = SettingsRow(label="Bounce keys", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_bounce_c])
+aid_bounce_c = Switch(label="", name="bounce_keys", checked=$/pages/accessibility/bounce_keys, on={change: ede_settings(key="bounce_keys", page="accessibility", value=$/pages/accessibility/bounce_keys)})
+aid_bounce_delay = SettingsRow(label="Ignore repeats within", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_bounce_delay_c], visible=$/pages/accessibility/bounce_keys)
+aid_bounce_delay_c = Slider(min=100, max=1000, step=50, value=$/pages/accessibility/bounce_delay, endLabel=concat(values=[$/pages/accessibility/bounce_delay, " ms"]), showValue=false, style={width: 220}, on={change: ede_settings(key="bounce_delay", page="accessibility", value=$/pages/accessibility/bounce_delay)})
+aid_pointing = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[aid_pointing_t, aid_pointing_f])
+aid_pointing_t = Text(text="Pointer", variant="title")
+aid_pointing_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[aid_mouse])
+aid_mouse = SettingsRow(label="Move with the number pad", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[aid_mouse_c])
+aid_mouse_c = Switch(label="", name="mouse_keys", checked=$/pages/accessibility/mouse_keys, on={change: ede_settings(key="mouse_keys", page="accessibility", value=$/pages/accessibility/mouse_keys)})
+mod_accessibility = Stack(direction="vertical", gap="xl", children=[aid_seeing, aid_typing, aid_pointing], visible=eq(a=$/settings/module, b="accessibility"))
+input_method_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, visible=$/pages/inputMethod/any, children=[input_method, input_method_s1, input_method_open])
+input_method = SettingsRow(label="Input method", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[input_method_c])
+input_method_s1 = Separator(visible=not(value=eq(a=$/pages/inputMethod/settings, b="")))
+input_method_open = SettingsRow(label="Languages and keys", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[input_method_open_c], visible=not(value=eq(a=$/pages/inputMethod/settings, b="")))
+input_method_open_c = Button(label="Set up", variant="outline", on={press: ede_launch(command=$/pages/inputMethod/settings)})
+input_method_c = Select(name="input_method", options=$/pages/inputMethod/options, value=$/pages/inputMethod/use, style={width: 240}, on={change: ede_settings(key="use", page="input-method", value=$/pages/inputMethod/use)})
+input_method_none = EmptyState(icon="square-pen", title="No input method installed", visible=not(value=$/pages/inputMethod/any))
+mod_input_method = Stack(direction="vertical", gap="xl", children=[input_method_f, input_method_none], visible=eq(a=$/settings/module, b="input-method"))
 mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[later_icon, later_title, later_text, later_history], visible=eq(a=$/settings/kind, b="later"))
 later_icon = Icon(name="hourglass", size="xl", tone="neutral")
 later_title = Text(text=$/settings/title, variant="title")

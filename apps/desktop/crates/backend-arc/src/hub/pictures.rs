@@ -67,10 +67,11 @@ impl Hub {
     }
 
     /// Another account is signed in on this computer, or none.
-    pub(super) fn on_account(&mut self, account: Option<String>) {
-        if self.web_pictures.as_mut().is_some_and(|s| s.signed_in(account)) {
+    pub(super) fn on_account(&mut self, accounts: &[String]) {
+        if self.web_pictures.as_mut().is_some_and(|s| s.signed_in(accounts)) {
             self.pictures_switched();
         }
+        self.display.forget_kept_pictures();
     }
 
     /// Takes effect at once, both ways: what a screen has is dropped and asked

@@ -282,13 +282,14 @@ export function actionErrorTitle(verb: string, thing: string): string {
  *  Pass `retry` only when re-running the same call is safe. */
 export function toastActionError(
   title: string,
-  options: { description?: string; retry?: () => void; id?: string | number } = {}
+  options: { description?: string; retry?: () => void; id?: string | number; duration?: number } = {}
 ): string | number {
-  const { description, retry, id } = options
+  const { description, retry, id, duration } = options
   return toast.error(title, {
     id,
     description,
     action: retry ? { label: FEEDBACK_ERRORS.retry, onClick: () => retry() } : undefined,
+    ...(duration !== undefined ? { duration } : {}),
   })
 }
 

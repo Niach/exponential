@@ -258,6 +258,7 @@ mod pr_rows;
 mod queries;
 mod repo_resolver;
 mod repo_scope;
+mod reset;
 mod resize_edge;
 // EXP-746: the ONE agent-run row (EXP-1294: the rail's Running rows).
 mod run_rows;

@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   mintSteerTicket: vi.fn((_config: unknown, seed: unknown) => ({ ticket: `t`, url: `u`, seed })),
   loadSessionForUser: vi.fn(),
   sessionDeviceOwner: vi.fn(async () => `host-owner`),
+  signInApproval: vi.fn(async () => `approved` as `approved` | `old` | `waiting` | `none`),
+  accountHadApproved: vi.fn(async () => true),
   root: [{ sealPublicKey: `k` }] as Array<{ sealPublicKey: string | null }>,
 }))
 
@@ -23,6 +25,8 @@ vi.mock(`@/lib/sessions/access`, () => ({
   loadSessionForUser: h.loadSessionForUser,
   sessionDeviceOwner: h.sessionDeviceOwner,
 }))
+
+vi.mock(`@/lib/auth/approved-sign-in`, () => ({ signInApproval: h.signInApproval, accountHadApproved: h.accountHadApproved }))
 
 const { steerRouter } = await import(`@/lib/trpc/steer`)
 
@@ -98,5 +102,29 @@ describe(`steer.tunnelTicket (#EXP-1525)`, () => {
     h.loadSessionForUser.mockRejectedValue(Object.assign(new Error(`nf`), { code: `NOT_FOUND` }))
     await expect(caller(`stranger`).tunnelTicket({ sessionId: SESSION_ID })).rejects.toThrow()
     expect(h.mintSteerTicket).not.toHaveBeenCalled()
+  })
+
+  it(`refuses a sign-in without a vouched device, as a 403, and never loads the session`, async () => {
+    for (const state of [`waiting`, `none`] as const) {
+      h.signInApproval.mockResolvedValueOnce(state)
+      await expect(caller(`waiter`).tunnelTicket({ sessionId: SESSION_ID })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    }
+    expect(h.loadSessionForUser).not.toHaveBeenCalled()
+    expect(h.mintSteerTicket).not.toHaveBeenCalled()
+  })
+
+  it(`lets an approved or a pre-cut-off (old) device open the tunnel`, async () => {
+    for (const state of [`approved`, `old`] as const) {
+      h.signInApproval.mockResolvedValueOnce(state)
+      await caller(`viewer`).tunnelTicket({ sessionId: SESSION_ID })
+    }
+    expect(h.mintSteerTicket).toHaveBeenCalledTimes(2)
+  })
+
+  it(`still serves the first device of an account that has no vouched device yet`, async () => {
+    h.signInApproval.mockResolvedValue(`waiting`)
+    h.accountHadApproved.mockResolvedValue(false)
+    await caller(`newcomer`).tunnelTicket({ sessionId: SESSION_ID })
+    expect(h.mintSteerTicket).toHaveBeenCalledTimes(1)
   })
 })

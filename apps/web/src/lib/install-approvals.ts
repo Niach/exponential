@@ -10,6 +10,7 @@ import { TRPCError } from "@trpc/server"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { installApprovals, installs, teamMembers, teams, type Install } from "@/db/schema"
 import type { Reader } from "@/lib/sessions/tree-keys"
+import { APPROVAL_CUTOFF, reachableFromRoot } from "@/lib/auth/approved-sign-in"
 import { approvedSpaceInstallIds, SPACE_APPROVAL_KIND, SPACE_INSTALL_KIND } from "@/lib/spaces/grant"
 
 export const APPROVAL_SIGNATURE_REFUSAL = `An approval's signature is not your install's over this install`
@@ -207,6 +208,15 @@ export async function approveInstall(
     if (await installWaits(database, approver)) throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_INSTALL_REFUSAL })
   } else if (input.kind === `approve`) {
     if (subject.userId !== userId) throw notFound()
+    // The approver must itself be trusted: reachable from a valid `root` of
+    // the account (removed approvers still count as links), or a device from
+    // before the approval cut-off. Two brand-new devices can no longer sign
+    // each other in out of "waiting". The app-and-service-on-one-computer
+    // case (#FEED-399) is unaffected: the trusted one is the approver.
+    const reach = await reachableFromRoot(database, userId)
+    if (!reach.has(approver.id) && approver.createdAt.getTime() >= APPROVAL_CUTOFF.getTime()) {
+      throw new TRPCError({ code: `FORBIDDEN`, message: `Approve this device on one of your trusted devices first.` })
+    }
   } else {
     if (subject.userId === userId || !(await trustUserIds(database, userId)).includes(subject.userId)) throw notFound()
     const [root] = await database
