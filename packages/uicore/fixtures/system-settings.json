@@ -134,7 +134,7 @@
       "id": "input-method",
       "name": "Input Method",
       "category": "preferences",
-      "icon": "square-pen",
+      "icon": "keyboard",
       "keywords": "input, method, ime, chinese, japanese, korean, ibus, fcitx",
       "kind": "module"
     },
@@ -278,7 +278,7 @@
       "id": "keyboard",
       "name": "Keyboard",
       "category": "hardware",
-      "icon": "a-large-small",
+      "icon": "keyboard",
       "keywords": "keyboard, shortcut, hotkey, layout",
       "kind": "module",
       "tabs": [
@@ -669,7 +669,7 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "square-pen",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -819,7 +819,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1167,7 +1167,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1479,7 +1479,7 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "square-pen",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1629,7 +1629,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
