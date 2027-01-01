@@ -280,9 +280,14 @@ finished file, checks it and paints it.
   the ARC never scales. `r` = the corner radius, at most half of the shorter side
   (a circle: `r` = `w`/2). `pic` = the first 4 bytes of the file's SHA-256, big
   endian.
-- `pic` is only there to find transfer errors. So pictures always go when the
-  session ends or another agent is picked, on both sides. The list of pictures
+- `pic` is only there to find transfer errors. So the ARC always forgets its
+  pictures when the session ends or another agent is picked. The list of pictures
   that failed (`pic.bad`) ends with the session too.
+- Whoever lays out the screen forgets them with another agent as well. After the
+  session of the last ARC it keeps the finished ones for that ARC, in memory only
+  and at most 5 minutes, so that a short break doesn't load them again. They go
+  before that with a new screen, when loading from the web is switched off, when
+  that ARC is removed or another one connects, and when somebody else is signed in.
 - The ARC has one request open at a time: COMMAND `pic.get {id, off, n}`, with
   `id` = `pic`. The answer is up to `n` EVENTs `pic.part {id, size, off, d}`, one
   after another from byte `off` on, or `pic.none {id}` when that picture isn't on

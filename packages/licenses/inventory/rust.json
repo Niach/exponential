@@ -16383,7 +16383,7 @@
     },
     {
       "name": "roxmltree",
-      "version": "0.21.1",
+      "version": "0.21.2",
       "declared": "MIT OR Apache-2.0",
       "licenses": [
         "MIT"
