@@ -37,11 +37,18 @@ impl Ede {
         Stand { at: at.map(|p| (p.x, p.y)), tile: st.tile, fullscreen: st.fullscreen.is_some() }
     }
 
+    /// The ones nobody moved since.
+    pub(crate) fn windows_still_left(&mut self) -> Vec<Left> {
+        let mut left = std::mem::take(&mut self.outputs_off.left);
+        left.retain(|l| l.window.alive() && l.now == Some(self.stand(&l.window)));
+        left
+    }
+
     /// The windows on `output`, before it goes. One that came from another
     /// screen that is gone still belongs to that one.
     pub(crate) fn windows_leaving(&mut self, output: &Output) -> Vec<Left> {
-        let mut known = std::mem::take(&mut self.outputs_off.left);
-        known.retain(|l| l.window.alive() && l.output != output.name() && l.now == Some(self.stand(&l.window)));
+        let mut known = self.windows_still_left();
+        known.retain(|l| l.output != output.name());
         if let Some(screen) = self.desk.space.output_geometry(output) {
             for window in self.all_windows() {
                 let state = window_state(&window);

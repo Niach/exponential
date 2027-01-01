@@ -707,6 +707,45 @@ fn a_screen_that_comes_back_has_its_windows_again() {
     assert_eq!(states(&h), before);
 }
 
+/// All of them go (monitors that sleep drop their link) and come back one by
+/// one, in either order; or the only lit one goes while another is off.
+#[test]
+fn screens_that_all_come_back_have_their_windows_again() {
+    let h = harness(&[]);
+    h.with_backend(|ede, backend| {
+        ede.config = ede_compositor::config::Config::parse("[[outputs]]\nname = \"A\"\nposition = [0, 0]\n[[outputs]]\nname = \"B\"\nposition = [1280, 0]\n").unwrap();
+        backend.add_output(ede, "A", (1280, 800));
+        backend.add_output(ede, "B", (1920, 1080));
+    });
+    let mut c = Session::connect(h.connect());
+    for (id, x) in [("one", 100), ("two", 1400)] {
+        open(&h, &mut c, id, BLUE);
+        h.with(move |ede| ede.move_window(&window(ede, id), (x, 200).into(), false));
+    }
+    let places = |h: &Harness| ["one", "two"].map(|id| geometry(h, id).loc);
+    let before = places(&h);
+    for order in [["A", "B"], ["B", "A"]] {
+        h.with_backend(move |ede, backend| {
+            backend.remove_output(ede, 0);
+            backend.remove_output(ede, 0);
+            for name in order {
+                backend.add_output(ede, name, if name == "A" { (1280, 800) } else { (1920, 1080) });
+            }
+        });
+        assert_eq!(places(&h), before, "{order:?}");
+    }
+
+    // B is first in the backend now.
+    switch(&h, "A", false).unwrap();
+    let before = places(&h);
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert!(places(&h).iter().all(|p| p.x < 1280), "{:?}", places(&h));
+    h.with_backend(|ede, backend| {
+        backend.add_output(ede, "B", (1920, 1080));
+    });
+    assert_eq!(places(&h), before);
+}
+
 /// "60" in Settings is the screen's own 59.94, not the 60.00 beside it.
 #[test]
 fn a_rounded_refresh_means_the_preferred_mode() {

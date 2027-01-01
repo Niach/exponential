@@ -244,7 +244,10 @@ impl Ede {
     /// window fits it (it may be smaller than the one before).
     pub(crate) fn first_output_back(&mut self, output: &Output) {
         self.rehome_primary_layers(output);
+        // What another screen takes back is still its own (#AOS-22).
+        let left = self.windows_still_left();
         self.relayout(&[]);
+        self.windows_left(left);
     }
 
     /// The pointer never stays where no output is (its screen went away or
