@@ -3,7 +3,7 @@
 # `serve` example exactly as a host's run goes: the release suite's
 # `epilot-space-live` job, and the flip's proof by hand on its VM.
 #
-#   space-live.sh <exponential-compositor> <the serve example>
+#   space-live.sh <arcos-compositor> <the serve example>
 #
 # On a machine that is ready for agent spaces: this user's systemd user
 # manager (lingering on, as the installed daemon has it), the space guard
@@ -62,7 +62,7 @@ within() {
 }
 
 [ -S "$runtime/systemd/private" ] || fail "no systemd user manager in $runtime"
-[ -S /run/exponential-space-guard.sock ] || fail "the space guard is not installed (exponential-space-guard.socket)"
+[ -S /run/exponential-space-guard.sock ] || fail "the space guard is not installed (arcos-space-guard.socket)"
 [ -f /usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules ] || [ -f /etc/polkit-1/rules.d/00-00-exponential-agent-spaces.rules ] || fail "polkit has no rule for agent spaces"
 linger=$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null || echo unknown)
 echo "space-live: user manager in $runtime, lingering $linger"
@@ -75,7 +75,7 @@ printf 'background = "#102030"\n' > "$work/compositor.toml"
 cpid=$!
 within 20 '[ -s "$work/display" ]' || fail "the compositor never opened its socket"
 display=$(cat "$work/display")
-echo "space-live: exponential-compositor $cpid on $display"
+echo "space-live: arcos-compositor $cpid on $display"
 
 cat > "$work/launch.json" <<JSON
 {"argv": ["sh", "-c", "echo \$\$ > $work/launched.tmp && mv $work/launched.tmp $work/launched; exec sleep 300"]}
@@ -128,7 +128,7 @@ echo "space-live: launched $pid in $(cut -d: -f3 "/proc/$pid/cgroup")"
 
 # The end, as a session ends it: serve goes (its grant is the space's for up
 # to five minutes), the compositor gets SIGTERM, and once it has ended
-# exponential-session runs `space-end` for it, whatever ended it. Then
+# arcos-session runs `space-end` for it, whatever ended it. Then
 # nothing of the slice is left, also with the user manager lingering on.
 kill "$spid" 2>/dev/null || true
 spid=

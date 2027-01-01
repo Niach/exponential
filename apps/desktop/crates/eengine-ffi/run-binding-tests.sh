@@ -2,8 +2,8 @@
 # #VAPP-263: run the Swift and/or Kotlin binding suites on the HOST against the
 # release dylib (what `build-ios.sh` / `build-android.sh` wrap for devices):
 # both run an app through the facade with native providers (the lifecycle,
-# writes, the consent round trip) and replay providers.json's validateCases.
-# `swift` also runs the capabilities suite (#VAPP-265, capabilities.json), the
+# writes, a device call) and replay providers.json's validateCases.
+# `swift` also runs the capabilities suite (#VAPP-265, device-ports.json), the
 # App Express replay (#VAPP-317, express-*.json) and
 # typechecks their UIKit half for iOS when Xcode has the iPhone SDK.
 #   bash apps/desktop/crates/eengine-ffi/run-binding-tests.sh [swift|kotlin|all]
@@ -35,7 +35,7 @@ if [ "$WHICH" = swift ] || [ "$WHICH" = all ]; then
 
   # #VAPP-265: the capabilities as the SwiftPM products lay them out (Package.swift):
   # the binding = module ExponentialEngine; #VAPP-268: the shared core, then one
-  # module per capability, then the umbrella; the suite against fakes + capabilities.json.
+  # module per capability, then the umbrella; the suite against fakes + device-ports.json.
   echo "== swift capabilities"
   SWIFT="$HERE/swift"
   CAPS=(ExponentialEnginePhotos ExponentialEngineFiles ExponentialEngineShare ExponentialEnginePrint ExponentialEngineNotifications)
@@ -56,7 +56,7 @@ if [ "$WHICH" = swift ] || [ "$WHICH" = all ]; then
   LINKS=(); for m in ExponentialEngine ExponentialEngineCapabilityCore "${CAPS[@]}" ExponentialEngineCapabilities; do LINKS+=("-l$m"); done
   swiftc -module-name CapabilitiesSuite "${FFI[@]}" -I "$MODS" -L "$MODS" "${LINKS[@]}" \
     "$HERE/tests/swift-capabilities/main.swift" -o "$OUT/swift-capabilities-suite"
-  DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-capabilities-suite" "$(dirname "$FIXTURE")/capabilities.json"
+  DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-capabilities-suite" "$(dirname "$FIXTURE")/device-ports.json"
   # #VAPP-317: App Express's engine replays every express-*.json case, then
   # one action through the app's wrapper (apps/ios AppExpress.swift);
   # #VAPP-324: presses through the iOS host (ExpCore AppExpressHost.swift)

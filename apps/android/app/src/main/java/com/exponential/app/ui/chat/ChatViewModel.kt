@@ -36,6 +36,7 @@ import com.exponential.app.data.scope.ScopeSurface
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.outbox.AnswerOutbox
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.PullRequestEntity
@@ -130,6 +131,7 @@ class ChatViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val sessionsApi: SessionsApi,
+    private val answerOutbox: AnswerOutbox,
     private val sender: SessionSender,
     private val issuesApi: IssuesApi,
     private val imagesApi: IssueImagesApi,
@@ -231,6 +233,38 @@ class ChatViewModel @Inject constructor(
                 if (db == null || id == null) flowOf(emptyList()) else db.pullRequestCheckDao().observeByPullRequest(id)
             }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** #EXP-2994 (pr-checks.json FIRST): who put the live Guide PR's checks
+     *  first (null = they go in turn). */
+    val guideFirst: StateFlow<com.exponential.app.domain.PrChecks.First?> =
+        combine(dbFlow, pullRequests.map(::liveGuidePr).distinctUntilChanged()) { db, pr -> db to pr }
+            .flatMapLatest { (db, pr) ->
+                val by = pr?.checksFirstBy
+                when {
+                    pr?.checksFirstAt == null -> flowOf(null)
+                    db == null || by == null -> flowOf(com.exponential.app.domain.PrChecks.First(null))
+                    else -> db.userDao().observeById(by).map { com.exponential.app.domain.PrChecks.First(it?.name?.takeIf(String::isNotBlank)) }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** #EXP-2994: a run of our own CI of the live Guide PR is still pending. */
+    val guideWaiting: StateFlow<Boolean> =
+        combine(dbFlow, pullRequests.map { liveGuidePr(it)?.id }.distinctUntilChanged()) { db, id -> db to id }
+            .flatMapLatest { (db, id) ->
+                if (db == null || id == null) {
+                    flowOf(false)
+                } else {
+                    db.ciRunDao().observeForPullRequest(id, null)
+                        .map { runs -> runs.any { it.state == "pending" && it.provider == "exponential" } }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private fun liveGuidePr(rows: List<PullRequestEntity>): PullRequestEntity? =
+        SessionTree.guidePullRequest(rows)?.takeIf { it.state == "open" || it.state == "draft" }
 
     /** #EXP-2512 (pr-checks.json `prHeld`): the Guide PR's wait on a runner
      *  that declined its job, off the synced CI runs + jobs (null = none). */
@@ -599,26 +633,32 @@ class ChatViewModel @Inject constructor(
         messageId: String,
         answer: com.exponential.app.ui.chat.AskAnswer,
         settled: (Boolean) -> Unit = {},
-    ) = run("answer", "the question", settled = settled) { accountId ->
-        sessionsApi.answer(
-            accountId,
-            AnswerInput(
-                messageId = messageId,
-                answer = answer.answer,
-                answers = answer.answers?.let(AnswerInput::questionAnswers),
-                surfaceData = answer.surfaceData,
-                attachmentIds = answer.attachmentIds,
-                annotations = answer.annotations,
-            ),
-        )
-    }
+    ) = answerCard(
+        "the question",
+        AnswerInput(
+            messageId = messageId,
+            answer = answer.answer,
+            answers = answer.answers?.let(AnswerInput::questionAnswers),
+            surfaceData = answer.surfaceData,
+            attachmentIds = answer.attachmentIds,
+            annotations = answer.annotations,
+        ),
+        settled,
+    )
 
     /** #EXP-1561 (waiting-cards.json DISMISS): dismiss a waiting question or
      *  plan card through THE answer path (`dismissed: true` alone). */
     fun dismissCard(messageId: String, settled: (Boolean) -> Unit = {}) =
-        run("dismiss", "the card", settled = settled) { accountId ->
-            sessionsApi.answer(accountId, AnswerInput.dismiss(messageId))
+        answerCard("the card", AnswerInput.dismiss(messageId), settled, verb = "dismiss")
+
+    /** #EXP-2937: a KEPT answer settles false (the card keeps its picks); the
+     *  outbox locks the card and says so. */
+    private fun answerCard(thing: String, input: AnswerInput, settled: (Boolean) -> Unit, verb: String = "answer") {
+        var sent = false
+        run(verb, thing, settled = { ok -> settled(ok && sent) }) { accountId ->
+            sent = answerOutbox.answer(accountId, input, thing) is AnswerOutbox.Result.Sent
         }
+    }
 
     // ── EXP-1323: read marks, suggested tasks, the live tail ────────────────
 
@@ -874,23 +914,22 @@ class ChatViewModel @Inject constructor(
         /** #EXP-2740: the annotated pictures among them. */
         annotations: kotlinx.serialization.json.JsonArray? = null,
     ) =
-        run("answer", "the plan", settled = settled) { accountId ->
-            sessionsApi.answer(
-                accountId,
-                AnswerInput(
-                    messageId = messageId,
-                    decision = if (approved) "approved" else "rejected",
-                    // ask-dock.json: only an approval starts fresh.
-                    fresh = if (approved && fresh) true else null,
-                    feedback = feedback?.takeIf { it.isNotBlank() },
-                    // EXP-1280: the questions' picks (empty ones left out).
-                    answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
-                    surfaceData = surfaceData,
-                    attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
-                    annotations = annotations?.takeIf { it.isNotEmpty() },
-                ),
-            )
-        }
+        answerCard(
+            "the plan",
+            AnswerInput(
+                messageId = messageId,
+                decision = if (approved) "approved" else "rejected",
+                // ask-dock.json: only an approval starts fresh.
+                fresh = if (approved && fresh) true else null,
+                feedback = feedback?.takeIf { it.isNotBlank() },
+                // EXP-1280: the questions' picks (empty ones left out).
+                answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
+                surfaceData = surfaceData,
+                attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
+                annotations = annotations?.takeIf { it.isNotEmpty() },
+            ),
+            settled,
+        )
 
     // ── session 58cb32df: the chat's menu (chats.json MENUS) ─────────────────
 
@@ -994,6 +1033,13 @@ class ChatViewModel @Inject constructor(
     /** #EXP-1710: Hold auto-merge ([hold] true) / Resume auto-merge. */
     fun holdPullRequest(pullRequestId: String, hold: Boolean) =
         run(if (hold) "hold" else "resume", "auto-merge") { pullRequestsApi.hold(it, pullRequestId, hold) }
+
+    /** #EXP-2994: an owner's Run checks first ([first] true) / Stop running
+     *  first; the server's refusal toasts too. */
+    fun runChecksFirst(pullRequestId: String, first: Boolean) = run("update", "the order of the checks") { accountId ->
+        pullRequestsApi.runFirst(accountId, pullRequestId, first)
+            ?.let { _failure.value = FailedAction("update", "the order of the checks", it) }
+    }
 
     /** #EXP-2079: the chat teams' boards, team by team in order. */
     private val teamBoards: Flow<List<BoardEntity>> =

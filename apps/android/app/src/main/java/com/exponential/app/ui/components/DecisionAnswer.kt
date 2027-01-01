@@ -139,13 +139,18 @@ internal fun AnswerField(
         if (focused) {
             hadFocus = true
             draft.target = field
+            draft.focused = field
             focusHost?.value = field
-        } else if (focusHost?.value == field) {
-            focusHost.value = null
+        } else {
+            if (draft.focused == field) draft.focused = null
+            if (focusHost?.value == field) focusHost.value = null
         }
     }
     androidx.compose.runtime.DisposableEffect(field) {
-        onDispose { if (focusHost?.value == field) focusHost.value = null }
+        onDispose {
+            if (draft.focused == field) draft.focused = null
+            if (focusHost?.value == field) focusHost.value = null
+        }
     }
     // Blurred while empty (and no paperclip menu open): back to the row.
     LaunchedEffect(focused, menuOpen, value.text.isEmpty()) {

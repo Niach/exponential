@@ -86,7 +86,8 @@ static LIVE: OnceLock<Result<Live, String>> = OnceLock::new();
 fn live() -> Result<&'static Live, String> {
     LIVE.get_or_init(|| {
         let call: server::Call = Arc::new(|name, arguments| {
-            let store = RUNNING.lock().unwrap().as_ref().map(|memory| memory.store.clone());
+            // #EXP-2898: the Computer use switch is the one gate (off = nothing goes out).
+            let store = RUNNING.lock().unwrap().as_ref().map(|memory| memory.store.clone()).filter(|_| epilot::state() != epilot::State::Off);
             // Only frames of a display that is a work display NOW go out.
             let work = match store {
                 Some(_) => epilot::screen_view().map(|view| view.work).unwrap_or_default(),
@@ -94,9 +95,7 @@ fn live() -> Result<&'static Live, String> {
             };
             tool::call(store.as_deref(), name, arguments, engine::now_ms(), &work)
         });
-        // #EXP-2818: every call first asks whether THIS run may see the
-        // person's screen now (the same yes as for the live screen).
-        let server = server::serve(call, Arc::new(epilot::screen_memory_gate))?;
+        let server = server::serve(call)?;
         log::info!("[screen] serving screen memory on {}", server.url());
         Ok(Live { server })
     })
@@ -132,15 +131,6 @@ pub fn ticket() -> Ticket {
     Ticket(STOPS.load(Ordering::Acquire))
 }
 
-/// #EXP-2827: while held, a start waits (the update's notice says why macOS
-/// is about to ask before anything asks); a stop meanwhile cancels it.
-static HELD: AtomicBool = AtomicBool::new(false);
-
-/// Hold every start until released (the app, around its update notice).
-pub fn hold_starts(on: bool) {
-    HELD.store(on, Ordering::SeqCst);
-}
-
 /// Start capturing into this process's memory; a no-op while running.
 /// `data_dir` holds no frame: only the capturer's state (the Linux portal's
 /// restore token), and an older build's plain store there is deleted first.
@@ -153,12 +143,6 @@ pub fn start(data_dir: PathBuf) -> Result<(), String> {
 /// ([`CANCELLED`]); one that comes while the capturer opens (the portal's
 /// dialog) does not wait for it: the capturer, once open, is closed at once.
 pub fn start_with(data_dir: PathBuf, ticket: Ticket) -> Result<(), String> {
-    while HELD.load(Ordering::SeqCst) {
-        if STOPS.load(Ordering::Acquire) != ticket.0 {
-            return Err(CANCELLED.to_string());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
     let state_dir = data_dir.clone();
     start_inner(data_dir, ticket, move || capture::open(&state_dir), Box::new(epilot::visible::screen_look), Box::new(epilot::visible::display_epoch))
 }
@@ -260,43 +244,16 @@ pub fn set_hotkey_paused(paused: bool) {
     HOTKEY.store(paused, Ordering::Release);
 }
 
-/// What the desktop's prompt names the one run that reads screen memory
-/// (only the member's private conversation with their Assistant gets a
-/// grant; the host decides that).
-const READER: &str = "Your Assistant";
-
-/// [`grant`] on `server`. #EXP-2818: `mark` (the run now holds screen
-/// memory: its question for the person's screen names it) is called FIRST,
-/// before either endpoint is chosen: a grant that returned without it would
-/// leave the run never asked in those words, and every call refused.
-fn admit(server: &emcp::Server, id: &emcp::SessionId, session_id: &str, mark: &dyn Fn(&str)) -> Result<Grant, String> {
-    mark(session_id);
-    // #EXP-2805: the LOCAL endpoint where there is one (the run's own
-    // process tree reaches it; the token never leaves this process).
-    if emcp::local::supported() {
-        let url = server.local_url()?;
-        return Ok(Grant { url, token: server.grant_local(id, READER).into() });
-    }
-    Ok(Grant { url: server.url().to_string(), token: server.grant(id, READER).into() })
-}
-
 /// Admit `session_id` (the voice agent's conversation run) to
 /// `get_screenshots`; `Err` while screen memory is off. A grant held over
 /// a stop answers `copy.off` until screen memory is on again.
 pub fn grant(session_id: &str) -> Result<Grant, String> {
-    grant_of(session_id, false)
-}
-
-/// [`grant`]; `call` = the session is a CALL's own (#EXP-2818): it reads
-/// only while this desk's own microphone holds that call
-/// (`epilot::set_screen_memory_reader_of`).
-pub fn grant_of(session_id: &str, call: bool) -> Result<Grant, String> {
     if RUNNING.lock().unwrap().is_none() {
         return Err(fixture::copy("off").to_string());
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader_of(session_id, call))
+    Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, session_id).into() })
 }
 
 /// The run ended: its token is dead.
@@ -305,7 +262,6 @@ pub fn revoke(session_id: &str) {
     if let (Some(Ok(live)), Ok(id)) = (LIVE.get(), emcp::SessionId::new(session_id)) {
         live.server.revoke(&id);
     }
-    epilot::set_screen_memory_reader(session_id, false);
 }
 
 #[cfg(test)]

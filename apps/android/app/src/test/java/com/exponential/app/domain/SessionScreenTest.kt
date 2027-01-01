@@ -160,6 +160,7 @@ class SessionScreenTest {
                     sessions = counts.getValue("sessions").jsonPrimitive.int,
                     results = counts.getValue("results").jsonPrimitive.int,
                 ),
+                blank = input["blank"]?.jsonPrimitive?.boolean ?: false,
             )
             assertEquals(case.str("name"), case.getValue("expected"), encode(actual))
         }

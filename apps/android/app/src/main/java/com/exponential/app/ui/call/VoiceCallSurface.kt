@@ -82,6 +82,7 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
+import com.exponential.app.ui.theme.SystemBars
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -468,6 +469,7 @@ fun VoiceCallHost(
             decorFitsSystemWindows = false,
         ),
     ) {
+        SystemBars()
         // The screen never dims on its own while a call runs.
         val window = LocalView.current
         DisposableEffect(window) {
@@ -590,24 +592,24 @@ class AgentCallViewModel @Inject constructor(
             me: String?,
             now: Long,
         ): VoiceCall.TargetInput {
-            fun own(kind: String) = if (settings == null || me == null) {
+            fun own(ofKind: (DeviceEntity) -> Boolean) = if (settings == null || me == null) {
                 emptyList()
             } else {
-                rows.filter { it.kind == kind && it.userId == me }
+                rows.filter { ofKind(it) && it.userId == me }
                     .sortedByDescending { it.lastSeenAt?.let(WireTimestamps::parseEpochMs) ?: Long.MIN_VALUE }
                     .map { row ->
                         VoiceCall.TargetDevice(
                             id = row.deviceId,
                             name = row.label.ifBlank { row.deviceId },
-                            online = DeviceLiveness.isOnline(row.lastSeenAt, now),
+                            online = DeviceLiveness.isOnline(row, now),
                             speech = VoiceCall.callSpeech(parseDeviceDoctor(row.doctor)),
                             meeting = settings.meetingStartedAt != null && row.deviceId == settings.voiceDeviceId,
                         )
                     }
             }
-            val desktops = own("desktop")
+            val desktops = own { com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) }
             // EXP-1858: the member's own servers (only the agent's counts).
-            val servers = own("server")
+            val servers = own { it.kind == "server" && !com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) }
             return VoiceCall.TargetInput(here = null, agentDevice = agentDevice, desktops = desktops, busy = false, servers = servers)
         }
     }

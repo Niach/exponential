@@ -6,6 +6,7 @@ pub struct Page {
     pub label: &'static str,
     pub icon: &'static str,
     pub description: &'static str,
+    pub scope: Option<&'static str>,
     pub visible: &'static str,
     pub platforms: Option<&'static [&'static str]>,
 }
@@ -26,53 +27,57 @@ pub struct IndexRow {
 pub const SIDEBAR_WIDTH: f32 = 256.0;
 
 pub const PAGES: &[Page] = &[
-    Page { id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", visible: "all", platforms: None },
-    Page { id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", visible: "all", platforms: None },
-    Page { id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", visible: "all", platforms: None },
-    Page { id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", visible: "all", platforms: None },
-    Page { id: "device", label: "General", icon: "ui-device", description: "{device}'s name, sharing and defaults.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "Run your team's pipelines on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "models", label: "Models & voice", icon: "settings-models", description: "Local models and voice on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "The coding agents {device} runs sessions with.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "tools", label: "Tools", icon: "settings-tools", description: "The tools sessions on {device} may use.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "Where {device} keeps repositories and session worktrees.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "sessions", label: "Sessions", icon: "settings-sessions", description: "How sessions start and run on {device}.", visible: "all", platforms: Some(&["desktop"]) },
-    Page { id: "general", label: "General", icon: "settings-general", description: "{team}'s name, avatar and Danger zone.", visible: "owner", platforms: None },
-    Page { id: "members", label: "Members", icon: "settings-members", description: "Who is in {team}, and their roles.", visible: "all", platforms: None },
-    Page { id: "issues", label: "Issues", icon: "settings-issues", description: "Estimates and pull request automation in {team}.", visible: "all", platforms: None },
-    Page { id: "labels", label: "Labels", icon: "settings-labels", description: "The labels {team}'s issues can carry.", visible: "all", platforms: None },
-    Page { id: "statuses", label: "Statuses", icon: "settings-statuses", description: "The statuses {team}'s issues move through.", visible: "all", platforms: None },
-    Page { id: "repositories", label: "Repositories", icon: "settings-repositories", description: "The repositories {team} works in.", visible: "all", platforms: None },
-    Page { id: "prompts", label: "Prompts", icon: "nav-actions", description: "Saved prompts anyone in {team} can start.", visible: "all", platforms: None },
-    Page { id: "design-systems", label: "Design systems", icon: "settings-design-systems", description: "{team}'s design systems for generated UI.", visible: "all", platforms: None },
-    Page { id: "mcp", label: "MCP", icon: "settings-mcp", description: "{team}'s MCP endpoint, servers and clients.", visible: "all", platforms: None },
-    Page { id: "skills", label: "Skills", icon: "ui-docs", description: "{team}'s skill library for agents.", visible: "all", platforms: None },
-    Page { id: "widget", label: "Widget", icon: "settings-widget", description: "The feedback widget for {team}'s sites.", visible: "owner", platforms: None },
-    Page { id: "storage", label: "Storage", icon: "settings-storage", description: "What {team} stores, against its limit.", visible: "owner", platforms: None },
-    Page { id: "import", label: "Import", icon: "settings-import", description: "Bring issues into {team}.", visible: "owner", platforms: Some(&["web", "web-mobile"]) },
-    Page { id: "all-boards", label: "All boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: None },
-    Page { id: "boards", label: "Boards", icon: "settings-boards", description: "{team}'s boards, archived boards and trash.", visible: "all", platforms: Some(&["ios", "android", "web-mobile"]) },
-    Page { id: "agents", label: "Agents", icon: "settings-agents", description: "{team}'s agents.", visible: "all", platforms: None },
-    Page { id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", visible: "all", platforms: Some(&["desktop", "ios", "android"]) },
+    Page { id: "account", label: "Account", icon: "settings-account", description: "Your name, email, sign-in methods and timezone.", scope: None, visible: "all", platforms: None },
+    Page { id: "assistant", label: "Assistant", icon: "settings-agents", description: "Your Assistant: where it runs, its model and its voice.", scope: None, visible: "all", platforms: None },
+    Page { id: "notifications", label: "Notifications", icon: "settings-notifications", description: "What reaches you, and how often.", scope: None, visible: "all", platforms: None },
+    Page { id: "security", label: "Security", icon: "settings-api", description: "API keys that act as you.", scope: None, visible: "all", platforms: None },
+    Page { id: "device", label: "General", icon: "ui-device", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "ci-runner", label: "CI runner", icon: "nav-ci", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "models", label: "Models & voice", icon: "settings-models", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "coding-clis", label: "Coding CLIs", icon: "settings-agents", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "tools", label: "Tools", icon: "settings-tools", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "worktrees", label: "Worktrees", icon: "settings-local-repos", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "sessions", label: "Sessions", icon: "settings-sessions", description: "", scope: Some("device"), visible: "all", platforms: Some(&["desktop"]) },
+    Page { id: "general", label: "General", icon: "settings-general", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "members", label: "Members", icon: "settings-members", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "issues", label: "Issues", icon: "settings-issues", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "labels", label: "Labels", icon: "settings-labels", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "statuses", label: "Statuses", icon: "settings-statuses", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "repositories", label: "Repositories", icon: "settings-repositories", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "prompts", label: "Prompts", icon: "nav-actions", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "mcp", label: "MCP", icon: "settings-mcp", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "skills", label: "Skills", icon: "ui-docs", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "widget", label: "Widget", icon: "settings-widget", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "storage", label: "Storage", icon: "settings-storage", description: "", scope: Some("team"), visible: "owner", platforms: None },
+    Page { id: "import", label: "Import", icon: "settings-import", description: "", scope: Some("team"), visible: "owner", platforms: Some(&["web", "web-mobile"]) },
+    Page { id: "all-boards", label: "All boards", icon: "settings-boards", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "boards", label: "Boards", icon: "settings-boards", description: "", scope: Some("team"), visible: "all", platforms: Some(&["ios", "android", "web-mobile"]) },
+    Page { id: "agents", label: "Agents", icon: "settings-agents", description: "", scope: Some("team"), visible: "all", platforms: None },
+    Page { id: "about", label: "About", icon: "settings-about", description: "Version, licences and links.", scope: None, visible: "all", platforms: Some(&["desktop", "ios", "android"]) },
 ];
 
 pub const GROUPS: &[Group] = &[
     Group { id: "personal", label: None, platforms: None, switcher: false, items: &["account", "assistant", "notifications", "security"] },
     Group { id: "this-device", label: Some("This device · {device}"), platforms: Some(&["desktop"]), switcher: false, items: &["device", "ci-runner", "models", "coding-clis", "tools", "worktrees", "sessions"] },
     Group { id: "devices", label: Some("Devices"), platforms: None, switcher: false, items: &["@devices"] },
-    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "design-systems", "mcp", "skills", "widget", "storage", "import", "all-boards"] },
+    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "mcp", "skills", "widget", "storage", "import", "all-boards"] },
     Group { id: "about", label: None, platforms: None, switcher: false, items: &["about"] },
 ];
 
 pub const PHONE_GROUPS: &[Group] = &[
     Group { id: "personal", label: None, platforms: None, switcher: false, items: &["account", "assistant", "notifications", "security"] },
     Group { id: "devices", label: Some("Devices"), platforms: None, switcher: false, items: &["@devices"] },
-    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"] },
+    Group { id: "team", label: Some("Team"), platforms: None, switcher: true, items: &["general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"] },
     Group { id: "about", label: None, platforms: None, switcher: false, items: &["about"] },
 ];
 pub const PHONE_WEB_ONLY: &[&str] = &["issues", "statuses", "widget", "storage", "import"];
 
-pub const DEVICE_DESCRIPTION: &str = "Settings of {device}.";
+pub mod head {
+    pub const TEAM_ICON: &str = "ui-team";
+    pub const DEVICE_ICON: &str = "ui-device";
+    pub const SEPARATOR: &str = "›";
+    pub const SCOPE_MAX: usize = 12;
+}
 
 pub const ALIASES: &[(&str, &str)] = &[("boards", "all-boards"), ("voice", "assistant"), ("billing", "storage"), ("mcp-servers", "mcp"), ("this-device", "device")];
 pub const PHONE_ALIASES: &[(&str, &str)] = &[("all-boards", "boards")];
@@ -103,11 +108,11 @@ pub mod test_ids {
 }
 
 pub const INDEX: &[(&str, &[IndexRow])] = &[
-    ("account", &[IndexRow { label: "Name", description: None }, IndexRow { label: "Email", description: None }, IndexRow { label: "Timezone", description: None }, IndexRow { label: "Sign-in methods", description: None }, IndexRow { label: "Email code", description: None }, IndexRow { label: "Change email", description: None }, IndexRow { label: "Add passkey", description: Some("Passkeys need an https instance address.") }, IndexRow { label: "Send diagnostics", description: None }, IndexRow { label: "Delete account", description: Some("Permanently delete your account and every team where you are the only member.") }]),
+    ("account", &[IndexRow { label: "Name", description: None }, IndexRow { label: "Email", description: None }, IndexRow { label: "Timezone", description: None }, IndexRow { label: "Sign-in methods", description: None }, IndexRow { label: "Email code", description: None }, IndexRow { label: "Change email", description: None }, IndexRow { label: "Add passkey", description: Some("Passkeys need an https instance address.") }, IndexRow { label: "Send diagnostics", description: None }, IndexRow { label: "Delete account", description: Some("Permanently delete your account and every team where nobody else has joined.") }]),
     ("assistant", &[IndexRow { label: "Name", description: None }, IndexRow { label: "Device", description: None }, IndexRow { label: "Account", description: None }, IndexRow { label: "Model", description: None }, IndexRow { label: "Skills", description: None }, IndexRow { label: "MCP servers", description: None }, IndexRow { label: "Check in", description: Some("Off · Every 15 minutes · Every 30 minutes · Every hour · Every day") }, IndexRow { label: "Language", description: None }, IndexRow { label: "Voice", description: Some("Upload a voice clip") }, IndexRow { label: "Transcript", description: Some("What the clip says") }, IndexRow { label: "Wake phrase", description: Some("Hey {agent}") }, IndexRow { label: "Wake word", description: None }, IndexRow { label: "Push to talk", description: None }]),
     ("notifications", &[IndexRow { label: "Personal Assistant", description: None }, IndexRow { label: "Temporary sessions", description: None }, IndexRow { label: "Email notifications", description: Some("Notifications still unread are bundled into one digest email.") }, IndexRow { label: "Delivery", description: Some("Hourly digest · Daily digest") }, IndexRow { label: "Send time", description: None }, IndexRow { label: "New feedback", description: Some("A new issue is filed in your team via the feedback widget.") }, IndexRow { label: "Assigned to you", description: Some("Someone assigns an issue to you.") }, IndexRow { label: "Comments", description: Some("New comments on issues you're subscribed to.") }, IndexRow { label: "Mentions", description: Some("Someone @mentions you in a description or comment.") }, IndexRow { label: "Status changes", description: Some("An issue you're subscribed to changes status.") }, IndexRow { label: "Pull request opened", description: Some("A PR is opened for an issue you follow.") }, IndexRow { label: "Pull request merged", description: Some("A PR for an issue you follow is merged.") }, IndexRow { label: "Reporter replies", description: Some("A widget reporter answered on an issue in your teams.") }, IndexRow { label: "Messages from teammates' agents", description: Some("Let other members' agents send you a notification over MCP.") }]),
     ("security", &[IndexRow { label: "Login sessions", description: Some("Signed in · last active") }, IndexRow { label: "API keys", description: None }, IndexRow { label: "Create key", description: None }]),
-    ("device", &[IndexRow { label: "Machine name", description: None }, IndexRow { label: "Default device", description: None }, IndexRow { label: "Share with team", description: Some("Teammates of a shared team can start sessions on this device.") }, IndexRow { label: "Members' Assistants", description: Some("Let members run their Assistant here.") }, IndexRow { label: "Sandbox", description: Some("Teammates' sessions see only their own worktree.") }, IndexRow { label: "Allowed hosts", description: Some("host:port") }, IndexRow { label: "Auto-rotate accounts", description: Some("Applies when the device comes online.") }, IndexRow { label: "Computer use", description: None }, IndexRow { label: "Computer use model", description: None }, IndexRow { label: "Work screen", description: Some("Auto · Primary · Display {number}") }, IndexRow { label: "genUI model", description: Some("Off") }, IndexRow { label: "If it's unavailable", description: Some("Model busy, not loaded, or a screen fails the checks twice") }, IndexRow { label: "Update", description: Some("Ask the daemon to self-update (it restarts when idle)") }, IndexRow { label: "Remove device", description: Some("Remove this device until Exponential starts on it again.") }]),
+    ("device", &[IndexRow { label: "Machine name", description: None }, IndexRow { label: "Default device", description: None }, IndexRow { label: "Run in the background", description: Some("Starts with the computer. Sessions, CI, voice and ARC keep working when the app is closed.") }, IndexRow { label: "Share with team", description: Some("Teammates of a shared team can start sessions on this device.") }, IndexRow { label: "Members' Assistants", description: Some("Let members run their Assistant here.") }, IndexRow { label: "Sandbox", description: Some("Teammates' sessions see only their own worktree.") }, IndexRow { label: "Allowed hosts", description: Some("host:port") }, IndexRow { label: "Auto-rotate accounts", description: Some("Applies when the device comes online.") }, IndexRow { label: "Computer use", description: None }, IndexRow { label: "Computer use model", description: None }, IndexRow { label: "Work screen", description: Some("Auto · Primary · Display {number}") }, IndexRow { label: "genUI model", description: Some("Off") }, IndexRow { label: "If it's unavailable", description: Some("Model busy, not loaded, or a screen fails the checks twice") }, IndexRow { label: "Update", description: Some("Ask the daemon to self-update (it restarts when idle)") }, IndexRow { label: "Remove device", description: Some("Remove this device until someone signs in on it again.") }]),
     ("ci-runner", &[IndexRow { label: "Run CI jobs", description: Some("Runs your team's pipelines on this device.") }, IndexRow { label: "Labels", description: Some("Jobs that ask for these run here.") }, IndexRow { label: "Parallel jobs", description: None }, IndexRow { label: "Job timeout", description: None }, IndexRow { label: "Memory per job", description: None }, IndexRow { label: "Pause for games", description: Some("Waits while a full-screen app runs.") }]),
     ("models", &[IndexRow { label: "Models folder", description: Some("Open folder") }, IndexRow { label: "Speech to text", description: None }, IndexRow { label: "Voice activity", description: None }, IndexRow { label: "Speech", description: None }, IndexRow { label: "Wake word", description: None }, IndexRow { label: "Speech runtime", description: None }]),
     ("coding-clis", &[IndexRow { label: "Claude Code", description: None }, IndexRow { label: "Codex", description: None }, IndexRow { label: "CLI path", description: None }, IndexRow { label: "Model", description: None }, IndexRow { label: "Effort", description: None }, IndexRow { label: "Reasoning", description: None }]),
@@ -121,7 +126,6 @@ pub const INDEX: &[(&str, &[IndexRow])] = &[
     ("statuses", &[IndexRow { label: "Add status", description: Some("A team can have at most a few started statuses.") }]),
     ("repositories", &[IndexRow { label: "Add repository", description: None }, IndexRow { label: "Connect GitHub", description: Some("No GitHub account connected") }, IndexRow { label: "Install the app", description: Some("The Exponential app isn't installed on any of your GitHub accounts yet.") }, IndexRow { label: "Configure", description: Some("Repositories come from these accounts. Configure one to grant more.") }, IndexRow { label: "Disconnect GitHub", description: Some("This unlinks GitHub from your account.") }, IndexRow { label: "Default branch", description: None }]),
     ("prompts", &[IndexRow { label: "New prompt", description: None }]),
-    ("design-systems", &[IndexRow { label: "New design system", description: None }, IndexRow { label: "Import CSS variables", description: None }, IndexRow { label: "Import Tailwind config", description: None }, IndexRow { label: "Import from an app", description: None }, IndexRow { label: "Import App Express package", description: None }, IndexRow { label: "Import a screenshot", description: None }]),
     ("mcp", &[IndexRow { label: "Endpoint", description: Some("MCP servers your team's sessions, agents and apps can call.") }, IndexRow { label: "Add server", description: None }, IndexRow { label: "Exponential", description: Some("Built-in") }, IndexRow { label: "Team apps", description: Some("Built-in") }, IndexRow { label: "Everyone else", description: Some("None · Read only · Full") }, IndexRow { label: "Clients", description: Some("Mine · Everyone") }, IndexRow { label: "Activity", description: None }]),
     ("skills", &[IndexRow { label: "New skill", description: None }, IndexRow { label: "Pre-select in new sessions", description: None }]),
     ("widget", &[IndexRow { label: "New widget", description: None }]),

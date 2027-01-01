@@ -92,40 +92,54 @@ fn dimmed(color: Hsla) -> Hsla {
 // No design token exists for magenta/cyan (documented intentional — see
 // module docs). Tailwind fuchsia-500 / cyan-500 + their 400 brights, the same
 // scale RED/GREEN/YELLOW/BLUE are drawn from.
-const MAGENTA: crate::Srgb8 = crate::Srgb8 { r: 0xd9, g: 0x46, b: 0xef, a: 0xff }; // fuchsia-500
-const BRIGHT_MAGENTA: crate::Srgb8 = crate::Srgb8 { r: 0xe8, g: 0x79, b: 0xf9, a: 0xff }; // fuchsia-400
-const CYAN: crate::Srgb8 = crate::Srgb8 { r: 0x06, g: 0xb6, b: 0xd4, a: 0xff }; // cyan-500
-const BRIGHT_CYAN: crate::Srgb8 = crate::Srgb8 { r: 0x22, g: 0xd3, b: 0xee, a: 0xff }; // cyan-400
+const MAGENTA: crate::Token = crate::Token { dark: crate::Srgb8 { r: 0xd9, g: 0x46, b: 0xef, a: 0xff }, light: crate::Srgb8 { r: 0xa2, g: 0x1c, b: 0xaf, a: 0xff } }; // fuchsia-500 / 700
+const BRIGHT_MAGENTA: crate::Token = crate::Token { dark: crate::Srgb8 { r: 0xe8, g: 0x79, b: 0xf9, a: 0xff }, light: crate::Srgb8 { r: 0x86, g: 0x19, b: 0x8f, a: 0xff } }; // fuchsia-400 / 800
+const CYAN: crate::Token = crate::Token { dark: crate::Srgb8 { r: 0x06, g: 0xb6, b: 0xd4, a: 0xff }, light: crate::Srgb8 { r: 0x0e, g: 0x74, b: 0x90, a: 0xff } }; // cyan-500 / 700
+const BRIGHT_CYAN: crate::Token = crate::Token { dark: crate::Srgb8 { r: 0x22, g: 0xd3, b: 0xee, a: 0xff }, light: crate::Srgb8 { r: 0x15, g: 0x5e, b: 0x75, a: 0xff } }; // cyan-400 / 800
+// ANSI black: zinc-500, the mid grey RING used to be. #275 lifted RING to
+// zinc-400, level with MUTED_FOREGROUND, so bright black lost its step above
+// black; no token holds the mid grey any more.
+const BLACK: crate::Srgb8 = crate::Srgb8 { r: 0x71, g: 0x71, b: 0x7a, a: 0xff }; // zinc-500
 
 /// Build the Exponential terminal palette from the generated design tokens.
 /// Pure — no gpui `App` required (unit-testable, §6.2).
 pub fn terminal_palette() -> TerminalPalette {
-    let foreground = t::FOREGROUND.to_hsla();
+    terminal_palette_in(crate::mode())
+}
+
+/// [`terminal_palette`] in either appearance. On the light ground the bright
+/// variants step AWAY from white (darker), and ANSI white is a grey that shows.
+pub fn terminal_palette_in(mode: crate::Mode) -> TerminalPalette {
+    let light = mode == crate::Mode::Light;
+    let token = |token: crate::Token| token.at(mode).to_hsla();
+    // Dim = toward the ground: darker on dark, lighter on light.
+    let dimmed = |color: Hsla| if light { lighter(color, (1.0 - color.l) / 3.0) } else { dimmed(color) };
+    let brighter = |color: Hsla| if light { lighter(color, -0.08) } else { lighter(color, 0.08) };
+    let foreground = token(t::FOREGROUND);
     // EXP-277: the terminal was the one opaque near-black (#0a0a0a) surface
     // left on the glass gradient — it read as a hole in the blended page.
     // Anchor it to the gradient's bottom stop instead (the dock sits at the
     // window bottom, so opaque #18181B blends near-seamlessly; translucency is
     // out — the element paints its background twice, so alpha would
     // double-composite).
-    let background = t::glass::BACKGROUND_BOTTOM.to_hsla();
+    let background = token(t::glass::BACKGROUND_BOTTOM);
 
     // EXP-281: ANSI black must ACTUALLY stay visible on the near-black
     // background. SECONDARY (#262626) only managed 1.17:1 against the glass
-    // bottom stop — effectively invisible — so black is the ring gray
-    // (3.7:1) and bright black steps up to the muted-foreground gray
-    // (both token-locked). Most dark terminal themes render ANSI black as a
+    // bottom stop — effectively invisible — so black is zinc-500 (3.9:1)
+    // and bright black steps up to the muted-foreground gray. Most dark terminal themes render ANSI black as a
     // dark-to-mid grey for exactly this reason; the guard test below asserts
     // the contrast ratio, not a lightness ordering.
-    let black = t::RING.to_hsla();
-    let bright_black = t::MUTED_FOREGROUND.to_hsla();
-    let red = t::RED.to_hsla();
-    let green = t::GREEN.to_hsla();
-    let yellow = t::YELLOW.to_hsla();
-    let blue = t::BLUE.to_hsla();
-    let magenta = MAGENTA.to_hsla();
-    let cyan = CYAN.to_hsla();
+    let black = BLACK.to_hsla();
+    let bright_black = token(t::MUTED_FOREGROUND);
+    let red = token(t::RED);
+    let green = token(t::GREEN);
+    let yellow = token(t::YELLOW);
+    let blue = token(t::BLUE);
+    let magenta = token(MAGENTA);
+    let cyan = token(CYAN);
     // White < bright-white, mirroring the primary/foreground token pair.
-    let white = t::PRIMARY.to_hsla();
+    let white = if light { black } else { token(t::PRIMARY) };
     let bright_white = foreground;
 
     let ansi = [
@@ -138,12 +152,12 @@ pub fn terminal_palette() -> TerminalPalette {
         cyan,
         white,
         bright_black,
-        lighter(red, 0.08),
-        lighter(green, 0.08),
-        lighter(yellow, 0.08),
-        lighter(blue, 0.08),
-        BRIGHT_MAGENTA.to_hsla(),
-        BRIGHT_CYAN.to_hsla(),
+        brighter(red),
+        brighter(green),
+        brighter(yellow),
+        brighter(blue),
+        token(BRIGHT_MAGENTA),
+        token(BRIGHT_CYAN),
         bright_white,
     ];
 
@@ -183,7 +197,7 @@ mod tests {
         assert_eq!(p.background, t::glass::BACKGROUND_BOTTOM.to_hsla());
         // EXP-281: black is the ring gray, bright black the muted-foreground
         // gray — SECONDARY was invisible (1.17:1) on the glass bottom stop.
-        assert_eq!(p.ansi(0), t::RING.to_hsla());
+        assert_eq!(p.ansi(0), BLACK.to_hsla());
         assert_eq!(p.ansi(8), t::MUTED_FOREGROUND.to_hsla());
         assert_eq!(p.ansi(1), t::RED.to_hsla());
         assert_eq!(p.ansi(2), t::GREEN.to_hsla());
@@ -240,6 +254,17 @@ mod tests {
             bright_black > black,
             "bright black ({bright_black:.2}:1) must out-contrast black ({black:.2}:1)"
         );
+    }
+
+    /// #EXP-2976: every colour a program can print reads on the light ground.
+    #[test]
+    fn the_light_palette_reads_on_paper() {
+        let p = terminal_palette_in(crate::Mode::Light);
+        for (index, color) in p.ansi.iter().enumerate() {
+            let ratio = contrast_ratio(*color, p.background);
+            assert!(ratio >= 3.0, "ansi {index} on light: {ratio:.2}");
+        }
+        assert!(contrast_ratio(p.foreground, p.background) >= 7.0);
     }
 
     #[test]

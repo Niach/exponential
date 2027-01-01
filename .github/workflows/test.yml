@@ -144,10 +144,10 @@ jobs:
           echo "ios=$(grep -qE "$ios" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1680: the app and what it links. Not test.yml: an unrelated gate
           # edit must not take a Mac for this.
-          ios_app='^(apps/ios/|packages/exponential-ui-swift/|apps/desktop/crates/(exponential-ui-ffi|exponential-net-ffi|eengine|eengine-ffi|exponential-mobile-ffi|domain|domain-ffi)/|\.github/workflows/test-ios\.yml$|\.github/scripts/select-xcode\.sh$)'
+          ios_app='^(apps/ios/|packages/exponential-ui-swift/|apps/desktop/crates/(exponential-ui-ffi|exponential-net-ffi|eengine|eengine-plan|eengine-ffi|exponential-mobile-ffi|domain|domain-ffi)/|\.github/workflows/test-ios\.yml$|\.github/scripts/select-xcode\.sh$)'
           echo "ios_app=$(grep -qE "$ios_app" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-268: the iOS runner, the Engine's Swift facade + capabilities, what it paints with.
-          ios_runner='^(apps/runner/ios/|apps/desktop/crates/(eengine|eengine-ffi|eengine-bundle|exponential-ui-ffi)/|packages/eengine/|packages/exponential-ui-swift/|scripts/lanes/runner-ios\.sh$|scripts/runner-kits/ios\.sh$|\.github/workflows/ios-runner\.yml$)'
+          ios_runner='^(apps/runner/ios/|apps/desktop/crates/(eengine|eengine-core|eengine-express|eengine-plan|eengine-ffi|eengine-bundle|exponential-ui-ffi)/|packages/eengine/|samples/apps/v7/photobook/|packages/exponential-ui-swift/|scripts/lanes/runner-ios\.sh$|scripts/runner-kits/ios\.sh$|\.github/workflows/ios-runner\.yml$)'
           echo "ios_runner=$(grep -qE "$ios_runner" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1544: the app, the Compose eUI modules it includes, every
           # generator that writes Kotlin into it, the fixtures and vectors its
@@ -155,16 +155,17 @@ jobs:
           # the host library the tests load through JNA).
           # #EXP-2499: every crate the five JVM host libs link (cargo metadata's
           # path deps of each -ffi) and every fixture or sample the suite reads.
-          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|eengine|emcp|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/(fixtures|samples)/|packages/ui/exponential-ui/extension\.json$|samples/apps/|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eui-core|eui-motion|eengine|eengine-core|eengine-express|eengine-ffi|chat-store|chat-store-ffi|exponential-mobile-ffi|domain|domain-ffi|uicore-model)/|apps/desktop/vendor/iroh/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
+          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|eengine|emcp|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/(fixtures|samples)/|packages/ui/exponential-ui/extension\.json$|samples/apps/|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eui-core|eui-motion|eengine|eengine-core|eengine-express|eengine-plan|eengine-ffi|chat-store|chat-store-ffi|exponential-mobile-ffi|domain|domain-ffi|uicore-model)/|apps/desktop/vendor/iroh/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
           echo "android=$(grep -qE "$android" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-267: the Android runner, the modules it builds from (eUI
           # Compose, the Engine AAR + its facade and core) and the fixtures its
           # JVM tests replay.
-          runner_android='^(apps/runner/android/|packages/(exponential-ui-compose|eengine|icons)/|apps/desktop/crates/(eengine|eengine-ffi|exponential-ui-ffi|eengine-bundle)/|scripts/runner-kits/android\.sh$|apps/android/app/src/main/java/com/exponential/app/ui/icons/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
+          runner_android='^(apps/runner/android/|packages/(exponential-ui-compose|eengine|icons)/|apps/desktop/crates/(eengine|eengine-core|eengine-express|eengine-plan|eengine-ffi|exponential-ui-ffi|eengine-bundle)/|samples/apps/v7/photobook/|scripts/runner-kits/android\.sh$|apps/android/app/src/main/java/com/exponential/app/ui/icons/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
           echo "runner_android=$(grep -qE "$runner_android" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
-          # exponential.at: the site, what it renders (eUI, Motion's WASM,
-          # the shot store) and the repo markdown its reference pages read.
-          site='^(apps/site/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/main\.rs$|\.github/workflows/test\.yml$)'
+          # exponential.at and the ARC docs: the sites, their shared kit, what
+          # they render (eUI, Motion's WASM, the shot store) and the repo
+          # markdown their reference pages read.
+          site='^(apps/site/|apps/arc-docs/|packages/docs-kit/|apps/desktop/crates/arc-core/skill/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/lib\.rs$|\.github/workflows/test\.yml$)'
           echo "site=$(grep -qE "$site" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1677: every package, not the web app's closure: a new package
           # then builds here by default, and a stray run costs ~2 min in parallel.
@@ -198,7 +199,7 @@ jobs:
           plugins='^(integrations/|packages/plugin-kit/|packages/design-tokens/tokens\.json$|\.github/workflows/test\.yml$)'
           echo "plugins=$(grep -qE "$plugins" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-269: the Engine's TS twin and the web runner, with what they import.
-          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/desktop/crates/eengine-(core|express|express-wasm)/|apps/desktop/Cargo\.lock$|scripts/build-eengine-express-wasm\.sh$|apps/runner/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
+          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/desktop/crates/eengine-(core|express|express-wasm)/|apps/desktop/Cargo\.lock$|scripts/build-eengine-express-wasm\.sh$|apps/runner/|samples/apps/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "engine_ts=$(grep -qE "$engine_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-65: the shared contract's fixtures and TS references (every
           # client replays them; their own suite ran only on release tags).
@@ -435,7 +436,7 @@ jobs:
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample -p eengine-provider
           -p eagent -p eagent-hub-core -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p backend-arc -p arc-core -p arc-proto -p arc-audio -p arc-voice -p arc-display -p device-registry -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-tree -p epilot-wrap -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
-          --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
+          --features eengine/sqlite,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
       # #EXP-2444: the domain core's phone facade replays the CI page group's
       # fixtures through its exports (+ exports.json in step); the group's
@@ -810,7 +811,7 @@ jobs:
       - name: Computer Use on the real compositor
         working-directory: apps/desktop
         run: |
-          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_COMPOSITOR_REQUIRED=1 \
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" EDE_COMPOSITOR_REQUIRED=1 \
             cargo test --locked -p epilot --lib headless_ede
       # #EDE-27: apps launched in a space show their accessibility tree
       # (GTK3, GTK4, Qt over AT-SPI): read, acted on, mapped to the space's
@@ -818,7 +819,7 @@ jobs:
       - name: Accessibility trees in a space
         working-directory: apps/desktop
         run: |
-          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_ATSPI_REQUIRED=1 \
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" EDE_ATSPI_REQUIRED=1 \
             cargo test --locked -p epilot-tree --test space --test hostile -- --test-threads=1
 
   # #EDE-138: what an agent space launches runs in a systemd scope of the
@@ -940,18 +941,18 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/bun-install
       # #EDE-83: the lock's end-to-end tests against the REAL lock client
-      # (`exponential-sealed lock`, a stub libpam.so.0 built with cc): a wrong
+      # (`arcos-sealed lock`, a stub libpam.so.0 built with cc): a wrong
       # password stays locked, the right one unlocks, a stolen grant is
       # refused, the prompt covers every output. `#[ignore]` elsewhere: they
       # need the binary from the desktop workspace, which only this job has
       # next to the compositor (the capture below builds the same ede-shell).
-      - name: Build the lock client (exponential-sealed)
+      - name: Build the lock client (arcos-sealed)
         working-directory: apps/desktop
-        run: cargo build --locked -p ede-shell --bin exponential-sealed
+        run: cargo build --locked -p ede-shell --bin arcos-sealed
       - name: The lock's end-to-end tests (real lock client, stub PAM)
         working-directory: apps/ede
         run: |
-          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/exponential-sealed" \
+          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/arcos-sealed" \
             cargo test --locked -p ede-compositor --test sealed_unlock --test sealed_client -- --ignored
       - name: Capture ede-notification-center, ede-settings, ede-panel-menu
         run: bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed --golden
@@ -1041,6 +1042,9 @@ jobs:
         run: |
           bun run apps/site/scripts/serve.ts 4391 &
           bun run apps/site/scripts/paint-check.ts http://localhost:4391 /tmp/site-shots
+      # The ARC docs (#ARC-81): same kit, served under /docs on agentremotecontrols.com.
+      - run: bun --filter @exp/arc-docs test
+      - run: bun --filter @exp/arc-docs build
       - uses: actions/upload-artifact@v4
         if: always()
         with:

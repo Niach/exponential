@@ -1,0 +1,6 @@
+- What waits for you stands first in the inbox
+- Boards and issues show a waiting question or failing checks, one tap away
+- Questions that arrive while you read collect in one row
+- Missing pictures and files say so
+- An upload waits when the file store is slow
+- Many notifications in a short time no longer make Android close the app in the background

@@ -64,9 +64,10 @@ impl Kind for ExponentialKind {
         Ok(config_of(&account))
     }
 
-    fn suggest_id(&self, config: &serde_json::Value) -> String {
-        let email = config.get("email").and_then(serde_json::Value::as_str).unwrap_or("");
-        email.split('@').next().filter(|local| !local.is_empty()).unwrap_or("exponential").to_string()
+    /// Neutral: a backend's id is in logs and folder names, so it names
+    /// nobody.
+    fn suggest_id(&self, _config: &serde_json::Value) -> String {
+        KIND.to_string()
     }
 
     fn same(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool {
@@ -79,6 +80,47 @@ impl Kind for ExponentialKind {
 
     fn updates_runner(&self) -> bool {
         true
+    }
+
+    /// #AOS-1: a machine with no registry whose one account (or the one
+    /// `EXP_ACCOUNT` names) is signed in serves it as the root backend: on
+    /// the machine's data dir, so the device id, the machine key and the
+    /// agent logins the local backend made stay this computer's.
+    fn adopt(&self, data_dir: &Path) -> Option<Entry> {
+        // A Local desktop's account (`local://`) is no Exponential account.
+        let signed_in: Vec<Account> =
+            AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().into_iter().filter(|account| !account.is_local()).collect();
+        let account = match std::env::var("EXP_ACCOUNT").ok().filter(|value| !value.is_empty()) {
+            Some(selector) => find_account(&signed_in, &selector)?,
+            None => match signed_in.as_slice() {
+                [only] => only.clone(),
+                _ => return None,
+            },
+        };
+        let config = config_of(&account);
+        Some(Entry {
+            id: runner_core::backends::free_id(&self.suggest_id(&config), &[crate::local_kind::KIND]),
+            kind: KIND.to_string(),
+            config,
+            agents: Default::default(),
+            added_at: Some(chrono::Utc::now().to_rfc3339()),
+            root: true,
+            adopted: false,
+        })
+    }
+
+    /// #AOS-1: the adopted root serves the signed-in account: its own signed
+    /// out and another the one [`Kind::adopt`] would take, that one.
+    fn follow(&self, entry: &Entry, data_dir: &Path) -> Option<Entry> {
+        if !entry.root || !entry.adopted || entry.kind != KIND {
+            return None;
+        }
+        let own = entry.config_str(ACCOUNT_ID)?;
+        if AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().iter().any(|account| account.id == own) {
+            return None;
+        }
+        let adopted = self.adopt(data_dir)?;
+        Some(Entry { config: adopted.config, ..entry.clone() })
     }
 
     fn describe(&self, entry: &Entry) -> String {
@@ -96,6 +138,7 @@ impl Kind for ExponentialKind {
         if !worker.entry.root {
             prepare(&worker.data_dir, &worker.dir, &account_id);
         }
+        worker.alive();
         let auth = AuthStore::load(worker.dir.clone());
         let account = auth
             .signed_in_accounts()
@@ -169,7 +212,7 @@ pub fn mirror_account(machine_dir: &Path, dir: &Path, account_id: &str) {
                 log::info!(
                     "backend dir {}: {} {}",
                     dir.display(),
-                    account.email,
+                    account.id,
                     if token.is_some() { "signed in" } else { "signed out" }
                 );
             }
@@ -177,7 +220,7 @@ pub fn mirror_account(machine_dir: &Path, dir: &Path, account_id: &str) {
                 log::warn!("backend dir {}: {err}", dir.display());
             }
         }
-        Err(err) => log::warn!("backend dir {}: mirroring {}: {err}", dir.display(), account.email),
+        Err(err) => log::warn!("backend dir {}: mirroring {}: {err}", dir.display(), account.id),
     }
 }
 
@@ -214,7 +257,7 @@ mod tests {
         let kind = ExponentialKind;
         let config = config_of(&account("localhost--u1", "Work@x.at"));
         assert_eq!(config[ACCOUNT_ID], "localhost--u1");
-        assert_eq!(kind.suggest_id(&config), "Work");
+        assert_eq!(kind.suggest_id(&config), "exponential", "never a part of the address");
         assert!(kind.same(&config, &config_of(&account("localhost--u1", "other@x.at"))));
         assert!(!kind.same(&config, &config_of(&account("localhost--u2", "Work@x.at"))));
         let accounts = [account("a", "a@x.at"), account("b", "b@x.at")];

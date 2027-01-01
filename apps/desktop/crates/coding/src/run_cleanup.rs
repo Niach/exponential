@@ -399,6 +399,8 @@ fn finish_locked(cleanup: &RunCleanup, live: &LiveHolders, session_id8: &str, pu
             log::info!("run finish {}: the WIP snapshot stays on origin: {detail}", cleanup.branch);
         }
     }
+    // Its session is found by the worktree, so before that goes.
+    crate::auto_push::tell_kept(&own);
     // Everything worth keeping is on `origin` now; untracked debris goes
     // with the worktree (EXP-1536 A: refused when locked or changed since;
     // content first, `.git` last).
@@ -466,7 +468,14 @@ fn has_origin(clone: &Path) -> bool {
 /// Commits on `HEAD` no `origin/*` remote-tracking ref has. Stale tracking
 /// refs only ever over-count (a leftover push of already-pushed work), the
 /// safe direction.
+///
+/// #EXP-2863: not in a worktree that follows its board to another address:
+/// the shared checkout's fetches fill the tracking refs from ITS origin, so
+/// the one the worktree pushes to is asked itself.
 fn unpushed_count(worktree: &Path) -> Option<usize> {
+    if crate::follow_repository::followed_address(worktree).is_some() {
+        return crate::follow_repository::unpushed_count(worktree);
+    }
     run_git(
         Some(worktree),
         &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"],
@@ -502,13 +511,15 @@ fn landed_bases(cleanup: &RunCleanup) -> Vec<String> {
 /// network-bounded): a squash merged minutes ago is on origin, not yet in
 /// the clone's tracking ref.
 fn refresh_landed_bases(cleanup: &RunCleanup) {
+    // Through the worktree: its `origin` may be another address (#EXP-2863).
+    let cwd = if cleanup.worktree.is_dir() { &cleanup.worktree } else { &cleanup.clone };
     for base in landed_bases(cleanup) {
         if validate_branch_arg(&base, "landed base").is_err() {
             continue;
         }
         let refspec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
         if let Err(err) = run_git(
-            Some(&cleanup.clone),
+            Some(cwd),
             &["fetch", "--quiet", "--no-tags", "origin", &refspec],
             None,
             &format!("git fetch origin {base}"),

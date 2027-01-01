@@ -33,6 +33,11 @@ pub mod copy {
     pub const ASSISTANT: &str = "Personal Assistant";
     pub const TEMPORARY: &str = "Temporary sessions";
     pub const AGENTS_BAND: &str = "Team agents";
+    pub const EMAIL_UNAVAILABLE: &str = "Email notifications unavailable";
+    pub const EMAIL_UNAVAILABLE_HINT: &str = "Your server administrator needs to set up email delivery.";
+    pub const EMAIL_SETUP: &str = "Setup details";
+    pub const EMAIL_SETUP_BODY: &str = "Set AWS_SES_REGION or SMTP_HOST on the server.";
+    pub const EMAIL_SAVED: &str = "Saved preferences";
 }
 
 /// The fixture's `channels` (Android; mirrored for the ×4 replay).
@@ -45,9 +50,13 @@ pub mod channels {
     pub const AGENTS_GROUP_ID: &str = "team-agents";
     pub const AGENTS_GROUP_NAME: &str = "Team agents";
     pub const FALLBACK: &str = "issues_default";
+    pub const APP_PREFIX: &str = "source-app-";
+    pub const APPS_GROUP_ID: &str = "apps";
+    pub const APPS_GROUP_NAME: &str = "Apps";
 }
 
 const AGENT_PREFIX: &str = "agent:";
+const APP_PREFIX: &str = "app:";
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|v| !v.is_empty())
@@ -65,6 +74,7 @@ pub fn notification_thread(
     issue_id: Option<&str>,
     session_root_id: Option<&str>,
     device_id: Option<&str>,
+    app_id: Option<&str>,
 ) -> String {
     if let Some(issue_id) = non_empty(issue_id) {
         return format!("issue:{issue_id}");
@@ -76,6 +86,10 @@ pub fn notification_thread(
         if let Some(device_id) = non_empty(device_id) {
             return format!("device:{device_id}");
         }
+    }
+    // #VAPP-356: an app's own notification.
+    if let Some(app_id) = non_empty(app_id) {
+        return format!("app:{app_id}");
     }
     INBOX_THREAD.to_string()
 }
@@ -356,6 +370,11 @@ pub fn android_channel(source: Option<&str>, source_name: Option<&str>) -> Andro
             name: Some(non_empty(source_name).unwrap_or(channels::AGENTS_GROUP_NAME).to_string()),
             group: Some(channels::AGENTS_GROUP_ID.to_string()),
         },
+        Some(source) if source.starts_with(APP_PREFIX) => AndroidChannel {
+            id: format!("{}{}", channels::APP_PREFIX, &source[APP_PREFIX.len()..]),
+            name: Some(non_empty(source_name).unwrap_or(channels::APPS_GROUP_NAME).to_string()),
+            group: Some(channels::APPS_GROUP_ID.to_string()),
+        },
         _ => AndroidChannel { id: channels::FALLBACK.to_string(), name: None, group: None },
     }
 }
@@ -434,19 +453,26 @@ mod tests {
         assert_eq!(c["assistant"], json!(copy::ASSISTANT));
         assert_eq!(c["temporary"], json!(copy::TEMPORARY));
         assert_eq!(c["agentsBand"], json!(copy::AGENTS_BAND));
+        assert_eq!(c["emailUnavailable"], json!(copy::EMAIL_UNAVAILABLE));
+        assert_eq!(c["emailUnavailableHint"], json!(copy::EMAIL_UNAVAILABLE_HINT));
+        assert_eq!(c["emailSetup"], json!(copy::EMAIL_SETUP));
+        assert_eq!(c["emailSetupBody"], json!(copy::EMAIL_SETUP_BODY));
+        assert_eq!(c["emailSaved"], json!(copy::EMAIL_SAVED));
         let ch = &f["channels"];
         assert_eq!(ch["assistant"], json!({"id": channels::ASSISTANT_ID, "name": channels::ASSISTANT_NAME}));
         assert_eq!(ch["temporary"], json!({"id": channels::TEMPORARY_ID, "name": channels::TEMPORARY_NAME}));
         assert_eq!(ch["agentPrefix"], json!(channels::AGENT_PREFIX));
         assert_eq!(ch["agentsGroup"], json!({"id": channels::AGENTS_GROUP_ID, "name": channels::AGENTS_GROUP_NAME}));
         assert_eq!(ch["fallback"], json!(channels::FALLBACK));
+        assert_eq!(ch["appPrefix"], json!(channels::APP_PREFIX));
+        assert_eq!(ch["appsGroup"], json!({"id": channels::APPS_GROUP_ID, "name": channels::APPS_GROUP_NAME}));
     }
 
     #[test]
     fn thread_cases() {
         for case in cases("threadCases") {
             let i = &case["input"];
-            let got = notification_thread(opt(&i["type"]), opt(&i["issueId"]), opt(&i["sessionRootId"]), opt(&i["deviceId"]));
+            let got = notification_thread(opt(&i["type"]), opt(&i["issueId"]), opt(&i["sessionRootId"]), opt(&i["deviceId"]), opt(&i["appId"]));
             assert_eq!(got, case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
     }

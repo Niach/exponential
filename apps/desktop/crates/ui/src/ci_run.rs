@@ -73,11 +73,11 @@ pub(crate) fn mount_layered(surface_id: &str, host: Rc<dyn HostPlugin>, layer_pr
         layer_priority,
         surface_id: surface_id.to_string(),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
+        mode: theme::mode(),
         host,
         width: None,
         settings: Some(eui_core::surface::SurfaceSettings {
-            mode: eui_core::theme::ModeSetting::Dark,
+            mode: crate::exponential_ui_host::mode_setting(),
             reduced_motion: theme::motion::reduce_motion(),
             ..Default::default()
         }),
@@ -120,6 +120,62 @@ pub(crate) fn set_data(view: &Entity<SurfaceView>, path: &str, value: Value, cx:
     });
 }
 
+/// #EDE-359: a section's document, drawn by its own view or (headless)
+/// embedded in a page's one document ([`crate::device_settings`]): the
+/// tree and data as last shown, and where its actions go.
+pub(crate) struct Part {
+    view: Option<Entity<SurfaceView>>,
+    tree: Value,
+    data: serde_json::Map<String, Value>,
+    on_action: Rc<dyn Fn(ActionEvent, &mut App)>,
+}
+
+impl Part {
+    /// Drawn by its own view ([`mount`]).
+    pub(crate) fn mounted(surface_id: &str, on_action: Rc<dyn Fn(ActionEvent, &mut App)>, window: &mut Window, cx: &mut App) -> Self {
+        let view = mount(surface_id, on_action.clone(), window, cx);
+        Self { view: Some(view), tree: Value::Null, data: Default::default(), on_action }
+    }
+
+    /// Kept for a page's document.
+    pub(crate) fn headless(on_action: Rc<dyn Fn(ActionEvent, &mut App)>) -> Self {
+        Self { view: None, tree: Value::Null, data: Default::default(), on_action }
+    }
+
+    pub(crate) fn show(&mut self, tree: Value, cx: &mut App) {
+        match &self.view {
+            Some(view) => show(view, &mut self.tree, tree, cx),
+            None => self.tree = tree,
+        }
+    }
+
+    /// `path` = `/<key>`.
+    pub(crate) fn set_data(&mut self, path: &str, value: Value, cx: &mut App) {
+        self.data.insert(path.trim_start_matches('/').to_string(), value.clone());
+        if let Some(view) = &self.view {
+            set_data(view, path, value, cx);
+        }
+    }
+
+    pub(crate) fn view(&self) -> Option<Entity<SurfaceView>> {
+        self.view.clone()
+    }
+
+    pub(crate) fn tree(&self) -> &Value {
+        &self.tree
+    }
+
+    pub(crate) fn data(&self) -> &serde_json::Map<String, Value> {
+        &self.data
+    }
+
+    /// Where its document's actions go (a page routes them here; cloned
+    /// so the section is free to update itself).
+    pub(crate) fn actor(&self) -> Rc<dyn Fn(ActionEvent, &mut App)> {
+        self.on_action.clone()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The run page
 // ---------------------------------------------------------------------------
@@ -135,6 +191,8 @@ pub(crate) const EVENT_MENU: &str = "ci-run-menu";
 pub(crate) const EVENT_FILTER: &str = "ci-filter-jobs";
 /// #EXP-2665: a JobGraph node was picked (payload `id`).
 pub(crate) const EVENT_GRAPH: &str = "ci-graph-select";
+/// #EXP-2997: show the diagnostic's log line (context `job`, `line`).
+pub(crate) const EVENT_GO_TO_LINE: &str = "ci-go-to-line";
 
 /// The run page's input (ci-run-view.json `ciRun`).
 pub(crate) struct PageInput<'a> {
@@ -154,10 +212,16 @@ pub(crate) struct PageInput<'a> {
     pub pull_request: Option<(i64, &'a str)>,
     /// The author's name, when known.
     pub author: Option<&'a str>,
+    /// #EXP-2994: its pull request goes first (`by` = who chose it); an owner
+    /// `may_first` change that.
+    pub first: Option<&'a domain::pr_checks::ChecksFirst>,
+    pub may_first: bool,
     /// Phones: drilled into the selected job (the tree is its Card alone).
     pub job_open: bool,
     /// #EXP-2439: the jobs filter field's text (empty = every job).
     pub filter: &'a str,
+    /// #EXP-2997: the selected job's log line asked for (`ci_line_anchor`).
+    pub anchor: Option<&'a str>,
     /// #EXP-2214 (ci-page.json `ciRunContext`): its kind (a Badge first in
     /// the chips), a merge queue run's batch title and What happened.
     pub context: Option<&'a domain::ci_page::CiRunContext>,
@@ -187,7 +251,7 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
     } else {
         let max_lines = model::CI_RUN["logMaxLines"][if input.phone { "phone" } else { "wide" }].clone();
         let steps = model::ci_steps_of(job.steps.as_ref());
-        json!({
+        let mut node = json!({
             "id": log_id,
             "component": "LogView",
             "props": {
@@ -196,7 +260,11 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
                 "follow": running,
                 "maxLines": max_lines,
             },
-        })
+        });
+        if let Some(anchor) = input.anchor {
+            node["props"]["selection"] = json!(anchor);
+        }
+        node
     };
     let children = vec![log_node];
     let runner = (input.runner_label)(job);
@@ -214,6 +282,48 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
     let mut all = vec![head];
     all.extend(children);
     json!({"id": card, "component": "Stack", "props": {"direction": "vertical", "gap": "md", "align": "stretch"}, "children": all})
+}
+
+/// #EXP-2997 (web `failureNode`): the diagnostic (where, which test, what it
+/// says) over Go to line; the plain Alert when the log names none.
+fn failure_node(failure: &model::CiFailureSummary, job: &str) -> Value {
+    let id = model::test_id("failure");
+    let Some(line) = failure.line else {
+        return json!({"id": id, "component": "Alert", "props": {"type": "error", "title": failure.title, "message": failure.message}});
+    };
+    let text = |part: &str, text: &str, variant: &str| json!({"id": format!("{id}.{part}"), "component": "Text", "props": {"text": text, "variant": variant}});
+    let mut children = vec![json!({
+        "id": format!("{id}.head"),
+        "component": "Stack",
+        "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
+        "children": [
+            {"id": format!("{id}.glyph"), "component": "Icon", "props": {"name": domain::ci_page::status_tone(model::CiRunStatus::Failed).0, "tone": "danger", "size": "sm"}},
+            {"id": format!("{id}.title"), "component": "Text", "props": {"text": failure.title, "variant": "label", "tone": "danger"}},
+        ],
+    })];
+    children.extend(failure.file.as_deref().map(|file| text("file", file, "code")));
+    children.extend(failure.test.as_deref().map(|test| text("test", test, "label")));
+    let mut message = text("message", &failure.message, "code");
+    message["props"]["lines"] = json!(model::failure_lines());
+    children.push(message);
+    let mut foot = vec![json!({
+        "id": model::test_id("goToLine"),
+        "component": "Button",
+        "props": {"label": model::copy("failure.goToLine").replace("{line}", &line.to_string()), "icon": "arrow-down", "variant": "outline", "size": "sm"},
+        "on": {"press": {"event": {"name": EVENT_GO_TO_LINE, "context": {"job": job, "line": line}}}},
+    })];
+    foot.extend(failure.exit_code.as_deref().map(|code| text("exit", &model::copy("failure.exitCode").replace("{code}", code), "muted")));
+    children.push(json!({
+        "id": format!("{id}.foot"),
+        "component": "Stack",
+        "props": {"direction": "horizontal", "gap": "sm", "align": "center", "justify": "between"},
+        "children": foot,
+    }));
+    json!({
+        "id": id,
+        "component": "Card",
+        "children": [{"id": format!("{id}.lines"), "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": children}],
+    })
 }
 
 /// #EXP-2439: where the jobs filter field keeps its text (renderer data).
@@ -271,7 +381,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         .map(|context| json!({"id": format!("{}.kind", id("chips")), "component": "Badge", "props": {"text": context.badge, "variant": "outline"}}));
     let chips: Vec<Value> = kind
         .into_iter()
-        .chain(model::ci_run_chips(run, input.jobs, input.runner_label, input.pull_request, input.author, input.now_ms).iter().map(|chip| {
+        .chain(model::ci_run_chips(run, input.jobs, input.runner_label, input.pull_request, input.author, input.first, input.now_ms).iter().map(|chip| {
             let mut props = json!({"label": chip.label});
             if let Some(icon) = chip.icon {
                 props["icon"] = json!(icon);
@@ -283,7 +393,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         }))
         .collect();
     let chips = json!({"id": id("chips"), "component": "Stack", "props": {"direction": "horizontal", "gap": "xs", "align": "center", "wrap": true}, "children": chips});
-    let actions = model::ci_run_actions(run);
+    let actions = model::ci_run_actions(run, input.may_first.then_some(input.first.is_some()));
     let busy = input.busy.is_some();
     let button = |key: &str, label: &str, event: &str, busy_key: Option<&str>, extra: Value| -> Value {
         let mut props = json!({"label": label, "size": "sm"});
@@ -309,7 +419,7 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         let items: Vec<Value> = actions
             .menu
             .iter()
-            .map(|item| json!({"label": if *item == "rerunAll" { model::copy("rerunAll") } else { model::copy("openExternal") }, "value": item}))
+            .map(|item| json!({"label": model::copy(item), "value": item}))
             .collect();
         buttons.push(json!({
             "id": id("more"),
@@ -377,8 +487,8 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         .as_deref()
         .and_then(job_of)
         .filter(|job| model::ci_job_status(&job.status, job.conclusion.as_deref()) == model::CiRunStatus::Failed);
-    if let Some((title, message)) = model::ci_failure_summary(failed.map(|job| job.check.as_str()), failed.and(input.log)) {
-        children.push(json!({"id": id("failure"), "component": "Alert", "props": {"type": "error", "title": title, "message": message}}));
+    if let Some((job, failure)) = failed.and_then(|job| Some((job, model::ci_failure_summary(Some(&job.check), input.log)?))) {
+        children.push(failure_node(&failure, &job.id));
     }
     if input.jobs.is_empty() {
         return page(children);
@@ -550,6 +660,8 @@ pub(crate) struct CiRunView {
     busy: Option<&'static str>,
     /// #EXP-2439: the jobs filter field's text.
     filter: String,
+    /// #EXP-2997: the log line asked for, of one job.
+    asked: Option<(String, String)>,
     /// #EXP-2724: a finished run's jobs read on demand (the run they are of).
     read_jobs: Option<(String, Vec<CiJobRow>)>,
     /// The `ci.runJobs` read in flight (the run it reads).
@@ -588,6 +700,7 @@ impl CiRunView {
                 let collections = store.collections().clone();
                 subscriptions.push(cx.observe(&collections.ci_runs, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.ci_jobs, |_, _, cx| cx.notify()));
+                subscriptions.push(cx.observe(&collections.pull_requests, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.devices, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.merge_trains, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
@@ -600,6 +713,7 @@ impl CiRunView {
             tail: None,
             busy: None,
             filter: String::new(),
+            asked: None,
             read_jobs: None,
             reading: None,
             view,
@@ -621,6 +735,13 @@ impl CiRunView {
 
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
         match event.name.as_str() {
+            EVENT_GO_TO_LINE => {
+                if let (Some(job), Some(line)) = (event.context["job"].as_str(), event.context["line"].as_f64()) {
+                    let anchor = model::ci_line_anchor(line as i64, self.anchor_of(Some(job)));
+                    self.asked = Some((job.to_string(), anchor));
+                    cx.notify();
+                }
+            }
             EVENT_SELECT => {
                 // A phone fold closing selects nothing new.
                 if event.context["open"].as_bool() != Some(false) {
@@ -646,6 +767,12 @@ impl CiRunView {
             EVENT_CANCEL if self.busy.is_none() => self.cancel(cx),
             EVENT_MENU => match event.payload.as_ref().and_then(|payload| payload["value"].as_str()) {
                 Some("rerunAll") if self.busy.is_none() => self.rerun(false, cx),
+                // #EXP-2994: its pull request goes first, or stops that.
+                Some(value @ ("runFirst" | "stopFirst")) => {
+                    if let Some(id) = self.live_run(cx).and_then(|run| run.pull_request_id) {
+                        crate::pr_merge::run_train_op(id, crate::pr_merge::TrainOp::First(value == "runFirst"), cx);
+                    }
+                }
                 Some("openExternal") => {
                     if let Some(url) = self.live_run(cx).and_then(|run| run.external_url).filter(|url| !url.is_empty()) {
                         cx.open_url(&url);
@@ -668,6 +795,11 @@ impl CiRunView {
             }
             _ => {}
         }
+    }
+
+    /// #EXP-2997: the log line asked for of the job `selected`.
+    fn anchor_of(&self, selected: Option<&str>) -> Option<&str> {
+        self.asked.as_ref().filter(|(job, _)| Some(job.as_str()) == selected).map(|(_, anchor)| anchor.as_str())
     }
 
     fn run_id(&self) -> Option<String> {
@@ -820,8 +952,11 @@ impl CiRunView {
                     repository: specimen["repository"].as_str(),
                     pull_request: specimen["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
                     author: specimen["author"].as_str(),
+                    first: None,
+                    may_first: false,
                     job_open: false,
                     filter: &self.filter,
+                    anchor: self.anchor_of(selected.as_deref()),
                     context: context.as_ref(),
                     runner_label: &|job| job.runner_device_id.clone(),
                 }))
@@ -842,6 +977,16 @@ impl CiRunView {
                     .pull_request_id
                     .as_deref()
                     .and_then(|id| collections.pull_requests.read(cx).get(id).and_then(|pr| Some((pr.number?, pr.base.clone().unwrap_or_default()))));
+                // #EXP-2994: only our own runners' order can be changed.
+                let live = run
+                    .pull_request_id
+                    .as_deref()
+                    .filter(|_| run.provider.as_deref() != Some("github"))
+                    .and_then(|id| collections.pull_requests.read(cx).get(id))
+                    .filter(|pr| pr.is_open() || pr.is_draft());
+                let first = live.and_then(|pr| crate::pr_checks::checks_first_of(pr, cx));
+                let may_first = live.and_then(|pr| pr.team_id.as_deref()).is_some_and(|team_id| crate::settings::is_owner(cx, team_id))
+                    && (first.is_some() || run.state == "pending");
                 let author: Option<String> = run
                     .created_by_user_id
                     .as_deref()
@@ -865,8 +1010,11 @@ impl CiRunView {
                     repository: repository.as_deref(),
                     pull_request: pull_request.as_ref().map(|(number, base)| (*number, base.as_str())),
                     author: author.as_deref(),
+                    first: first.as_ref(),
+                    may_first,
                     job_open: false,
                     filter: &self.filter,
+                    anchor: self.anchor_of(selected.as_deref()),
                     context: Some(&context),
                     runner_label: &label,
                 });
@@ -970,22 +1118,12 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
         return json!({"id": id("section"), "component": "Text", "props": {"text": copy("unavailable"), "variant": "muted"}});
     }
     let disabled = !runner.owner;
-    let switch_disabled = disabled;
     let mut children = Vec::new();
     if let Some(notice) = model::runner_notice(&runner.client, &runner.caps, kind, platform) {
         children.push(runner_inline_notice("runner-notice", notice));
     }
-    children.push(json!({
-        "id": "runner-enabled-row",
-        "component": "SettingsRow",
-        "props": {"label": copy("enabled.label"), "description": copy("enabled.description")},
-        "children": [{
-            "id": id("switch"),
-            "component": "Switch",
-            "props": {"label": "", "name": id("switch"), "checked": runner.settings.enabled, "disabled": switch_disabled},
-            "on": change(EVENT_ENABLED),
-        }],
-    }));
+    // #EXP-2305 (device-sharing.json): no on/off switch: the device's
+    // Teams › CI picker turns the runner on; this section holds its settings.
     if runner.settings.enabled {
         let limits = &model::RUNNER_SETTINGS["limits"];
         let suggestions: Vec<Value> = model::runner_os_label(runner.platform.as_deref())
@@ -1146,7 +1284,7 @@ pub(crate) fn runner_settings_after(current: &RunnerSettings, event: &str, paylo
 pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings) -> api::ci::RunnerSettingsInput {
     api::ci::RunnerSettingsInput {
         device_id: device.device_id.clone().unwrap_or_default(),
-        enabled: settings.enabled,
+        enabled: Some(settings.enabled),
         labels: settings.labels.clone(),
         slots: settings.slots,
         timeout_min: settings.timeout_min,
@@ -1170,19 +1308,43 @@ pub(crate) struct RunnerSection {
     /// The settings as last written here, until the row echoes them.
     pending: Option<RunnerSettings>,
     refused: bool,
-    view: Entity<SurfaceView>,
-    last: Value,
+    part: Part,
     last_data: Value,
 }
 
 impl RunnerSection {
     pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let part = Part::mounted(surface_id, Self::actions(cx), window, cx);
+        Self { input: None, pending: None, refused: false, part, last_data: Value::Null }
+    }
+
+    /// #EDE-359: kept for a page's document (no view of its own).
+    pub(crate) fn headless(cx: &mut Context<Self>) -> Self {
+        let part = Part::headless(Self::actions(cx));
+        Self { input: None, pending: None, refused: false, part, last_data: Value::Null }
+    }
+
+    fn actions(cx: &mut Context<Self>) -> Rc<dyn Fn(ActionEvent, &mut App)> {
         let weak = cx.entity().downgrade();
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+        Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
-        });
-        let view = mount(surface_id, on_action, window, cx);
-        Self { input: None, pending: None, refused: false, view, last: Value::Null, last_data: Value::Null }
+        })
+    }
+
+    pub(crate) fn part(&self) -> &Part {
+        &self.part
+    }
+
+    /// The document as the input reads now.
+    pub(crate) fn sync(&mut self, cx: &mut Context<Self>) {
+        if let Some(runner) = self.model() {
+            let data = json!(runner.settings.labels);
+            self.part.show(runner_tree(&runner), cx);
+            if data != self.last_data {
+                self.last_data = data.clone();
+                self.part.set_data(LABELS_PATH, data, cx);
+            }
+        }
     }
 
     /// The device to show (every render of the host).
@@ -1216,7 +1378,7 @@ impl RunnerSection {
             self.refused = refused;
             // The stored list goes back into the field: a refused entry leaves it.
             let labels = next.as_ref().map(|next| next.labels.clone()).unwrap_or(current.labels);
-            set_data(&self.view, LABELS_PATH, json!(labels), cx);
+            self.part.set_data(LABELS_PATH, json!(labels), cx);
         }
         let Some(next) = next else {
             cx.notify();
@@ -1228,7 +1390,8 @@ impl RunnerSection {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else { return };
-        let write = runner_write(&input.device, &next);
+        // #EXP-2305: the section never sends `enabled` (Teams › CI owns it).
+        let write = api::ci::RunnerSettingsInput { enabled: None, ..runner_write(&input.device, &next) };
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
             if let Err(err) = result {
@@ -1259,15 +1422,8 @@ impl RunnerSection {
 impl Render for RunnerSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RunnerSection").entered();
-        if let Some(runner) = self.model() {
-            let data = json!(runner.settings.labels);
-            show(&self.view, &mut self.last, runner_tree(&runner), cx);
-            if data != self.last_data {
-                self.last_data = data.clone();
-                set_data(&self.view, LABELS_PATH, data, cx);
-            }
-        }
-        div().w_full().min_w_0().child(self.view.clone())
+        self.sync(cx);
+        div().w_full().min_w_0().children(self.part.view())
     }
 }
 
@@ -1374,8 +1530,11 @@ mod tests {
             repository: model_json["repository"].as_str(),
             pull_request: model_json["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
             author: model_json["author"].as_str(),
+            first: serde_json::from_value::<Option<domain::pr_checks::ChecksFirst>>(model_json["first"].clone()).unwrap().as_ref(),
+            may_first: model_json["mayFirst"] == true,
             job_open: case["jobOpen"].as_bool() == Some(true),
             filter: case["filter"].as_str().unwrap_or_default(),
+            anchor: case["anchor"].as_str(),
             context: context.as_ref(),
             runner_label: &|job| job.runner_device_id.clone(),
         })

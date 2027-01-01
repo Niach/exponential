@@ -7,14 +7,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -26,6 +25,7 @@ import com.exponential.app.data.intents.AppIntentRunner
 import com.exponential.app.data.push.DeepLinkBus
 import com.exponential.app.data.push.NotificationActions
 import com.exponential.app.data.push.PushDeepLinks
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.data.push.QuestionPush
 import com.exponential.app.data.share.ShareIntentParser
 import com.exponential.app.data.share.ShareIntentPlan
@@ -35,6 +35,7 @@ import com.exponential.app.domain.WidgetLinks
 import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.navigation.AppNavHost
+import com.exponential.app.ui.theme.AppMode
 import com.exponential.app.ui.theme.ExponentialTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -72,10 +73,8 @@ class MainActivity : ComponentActivity() {
         // activity leaves Theme.Exponential.Splash once the content view is set.
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        AppMode.follow(resources.configuration)
+        AppMode.applySystemBars(this)
         // Intents are only consumed on a FRESH delivery: a recreation (config
         // change or process-death restore) redelivers the same launcher intent,
         // and EVERY branch of handleIntent publishes a one-shot navigation
@@ -93,6 +92,7 @@ class MainActivity : ComponentActivity() {
         )
         maybeRequestNotificationPermission()
         setContent {
+            LaunchedEffect(AppMode.light) { AppMode.applySystemBars(this@MainActivity) }
             ExponentialTheme {
                 // EXP-1521/1522: the test tags double as resource ids, so the
                 // Macrobenchmarks (UiAutomator, another process) find the
@@ -190,7 +190,8 @@ class MainActivity : ComponentActivity() {
         if (data.scheme != "exponential") return
         // #EXP-1830: a home widget's header or row (an explicit intent, so no
         // manifest filter): THE back stack rule, unlike a push's link.
-        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false)) {
+        // An app's widget (#VAPP-358) opens like its push: `app` below.
+        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false) && data.host != "app") {
             handleWidgetLink(data)
             return
         }
@@ -230,6 +231,14 @@ class MainActivity : ComponentActivity() {
             "device" -> data.pathSegments.firstOrNull()?.let {
                 pushAccount(linkUserId)?.let { account -> deepLinkBus.openDevice(it, rooted = true, account = account.id) }
             }
+            // an app's own push tap (#VAPP-356): the app on its screen.
+            "app" -> InboxRoute.appTarget(
+                data.pathSegments.firstOrNull(),
+                data.getQueryParameter(InboxRoute.PushAppKeys.SCREEN),
+                data.getQueryParameter(InboxRoute.PushAppKeys.PARAMS),
+            )?.let { app ->
+                pushAccount(linkUserId)?.let { account -> deepLinkBus.openApp(app, rooted = true, account = account.id) }
+            }
             // Fired by the server's post-GitHub-App-install page: closes the
             // Custom Tab (singleTask clear-top) and lands back on the repo
             // picker, which consumes this and re-fetches the repo list. The
@@ -258,6 +267,11 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(NotificationActions.KEY_CARD_KIND),
                 intent.getStringExtra(QuestionPush.ROOT_ID_KEY),
             ),
+            app = InboxRoute.appTarget(
+                intent.getStringExtra(InboxRoute.PushAppKeys.APP_ID),
+                intent.getStringExtra(InboxRoute.PushAppKeys.SCREEN),
+                intent.getStringExtra(InboxRoute.PushAppKeys.PARAMS),
+            ),
         ) ?: return
         val account = pushAccount(intent.getStringExtra("userId"))?.id ?: return
         // Belt-and-braces beside the savedInstanceState gate: an in-process
@@ -278,6 +292,10 @@ class MainActivity : ComponentActivity() {
             is PushDeepLinks.Target.Device -> {
                 intent.removeExtra("deviceId")
                 deepLinkBus.openDevice(target.deviceId, rooted = true, account = account)
+            }
+            is PushDeepLinks.Target.App -> {
+                intent.removeExtra(InboxRoute.PushAppKeys.APP_ID)
+                deepLinkBus.openApp(target.app, rooted = true, account = account)
             }
             PushDeepLinks.Target.Inbox -> {
                 intent.removeExtra("type")
@@ -346,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     authRepository.finishLink(null, OauthReturn.linkErrorMessage(result.reason))
                 } else {
                     authRepository.consumeOauthVerifier() // this attempt is over
-                    authRepository.reportLoginError(oauthErrorMessage(result.reason))
+                    authRepository.reportLoginError(OauthReturn.signInErrorMessage(result.reason))
                 }
                 return
             }
@@ -409,18 +427,6 @@ class MainActivity : ComponentActivity() {
         if (!ok) {
             authRepository.reportLoginError("Couldn't verify your account. Please try again.")
         }
-    }
-
-    // Human copy for the server's error reason (REV2-53). Mirrors the web's
-    // `oauthErrorMessage` and iOS `LoginViewModel.oauthErrorMessage`; unknown
-    // reasons get the generic line so a new server slug is never shown raw.
-    private fun oauthErrorMessage(reason: String): String = when (reason) {
-        "access_denied" -> "Sign-in was cancelled."
-        "state_missing", "state_invalid", "state_mismatch", "state_not_found",
-        "please_restart_the_process" -> "That sign-in link expired. Please try again."
-        "no_session", "session_cookie_missing" ->
-            "Sign-in didn't complete on the server. Please try again."
-        else -> "Couldn't complete sign-in. Please try again."
     }
 
     private fun maybeRequestNotificationPermission() {

@@ -311,6 +311,7 @@
           "apps/desktop/crates/eengine/**",
           "apps/desktop/crates/eengine-core/**",
           "apps/desktop/crates/eengine-express/**",
+          "apps/desktop/crates/eengine-plan/**",
           "apps/desktop/crates/eengine-ffi/**",
           "apps/desktop/crates/chat-store/**",
           "apps/desktop/crates/chat-store-ffi/**",

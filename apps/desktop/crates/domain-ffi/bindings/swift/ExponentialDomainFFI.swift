@@ -3076,6 +3076,60 @@ public func FfiConverterTypeDcCheckInEdit_lower(_ value: DcCheckInEdit) -> RustB
 }
 
 
+/**
+ * #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+ * a user id on the CI page's input, a name on the run page.
+ */
+public struct DcChecksFirst: Equatable, Hashable {
+    public var by: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(by: String?) {
+        self.by = by
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChecksFirst: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChecksFirst: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChecksFirst {
+        return
+            try DcChecksFirst(
+                by: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChecksFirst, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.by, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChecksFirst_lift(_ buf: RustBuffer) throws -> DcChecksFirst {
+    return try FfiConverterTypeDcChecksFirst.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChecksFirst_lower(_ value: DcChecksFirst) -> RustBuffer {
+    return FfiConverterTypeDcChecksFirst.lower(value)
+}
+
+
 public struct DcChildStream: Equatable, Hashable {
     public var phase: DcChildStreamPhase
     public var replayed: Bool
@@ -3137,12 +3191,26 @@ public func FfiConverterTypeDcChildStream_lower(_ value: DcChildStream) -> RustB
 public struct DcCiFailureSummary: Equatable, Hashable {
     public var title: String
     public var message: String
+    /**
+     * #EXP-2997: only with a recognised diagnostic (`line` is some).
+     */
+    public var file: String?
+    public var test: String?
+    public var line: Int64?
+    public var exitCode: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(title: String, message: String) {
+    public init(title: String, message: String, 
+        /**
+         * #EXP-2997: only with a recognised diagnostic (`line` is some).
+         */file: String?, test: String?, line: Int64?, exitCode: String?) {
         self.title = title
         self.message = message
+        self.file = file
+        self.test = test
+        self.line = line
+        self.exitCode = exitCode
     }
 
     
@@ -3162,13 +3230,21 @@ public struct FfiConverterTypeDcCiFailureSummary: FfiConverterRustBuffer {
         return
             try DcCiFailureSummary(
                 title: FfiConverterString.read(from: &buf), 
-                message: FfiConverterString.read(from: &buf)
+                message: FfiConverterString.read(from: &buf), 
+                file: FfiConverterOptionString.read(from: &buf), 
+                test: FfiConverterOptionString.read(from: &buf), 
+                line: FfiConverterOptionInt64.read(from: &buf), 
+                exitCode: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: DcCiFailureSummary, into buf: inout [UInt8]) {
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.message, into: &buf)
+        FfiConverterOptionString.write(value.file, into: &buf)
+        FfiConverterOptionString.write(value.test, into: &buf)
+        FfiConverterOptionInt64.write(value.line, into: &buf)
+        FfiConverterOptionString.write(value.exitCode, into: &buf)
     }
 }
 
@@ -3958,10 +4034,17 @@ public struct DcCiPagePr: Equatable, Hashable {
     public var mergeAttempts: Int64
     public var mergePosition: Int64?
     public var mergeTrainId: String?
+    /**
+     * #EXP-2994: its checks go first; `by` = the user who chose it.
+     */
+    public var first: DcChecksFirst?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, number: Int64, title: String, repositoryId: String, rootSessionId: String?, base: String, state: String, mergeState: String?, mergeWait: String?, mergeHold: String?, mergeNow: Bool, mergeAttempts: Int64, mergePosition: Int64?, mergeTrainId: String?) {
+    public init(id: String, number: Int64, title: String, repositoryId: String, rootSessionId: String?, base: String, state: String, mergeState: String?, mergeWait: String?, mergeHold: String?, mergeNow: Bool, mergeAttempts: Int64, mergePosition: Int64?, mergeTrainId: String?, 
+        /**
+         * #EXP-2994: its checks go first; `by` = the user who chose it.
+         */first: DcChecksFirst? = nil) {
         self.id = id
         self.number = number
         self.title = title
@@ -3976,6 +4059,7 @@ public struct DcCiPagePr: Equatable, Hashable {
         self.mergeAttempts = mergeAttempts
         self.mergePosition = mergePosition
         self.mergeTrainId = mergeTrainId
+        self.first = first
     }
 
     
@@ -4007,7 +4091,8 @@ public struct FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer {
                 mergeNow: FfiConverterBool.read(from: &buf), 
                 mergeAttempts: FfiConverterInt64.read(from: &buf), 
                 mergePosition: FfiConverterOptionInt64.read(from: &buf), 
-                mergeTrainId: FfiConverterOptionString.read(from: &buf)
+                mergeTrainId: FfiConverterOptionString.read(from: &buf), 
+                first: FfiConverterOptionTypeDcChecksFirst.read(from: &buf)
         )
     }
 
@@ -4026,6 +4111,7 @@ public struct FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.mergeAttempts, into: &buf)
         FfiConverterOptionInt64.write(value.mergePosition, into: &buf)
         FfiConverterOptionString.write(value.mergeTrainId, into: &buf)
+        FfiConverterOptionTypeDcChecksFirst.write(value.first, into: &buf)
     }
 }
 
@@ -5063,17 +5149,25 @@ public struct DcCiRunLimits: Equatable, Hashable {
      * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
      */
     public var jobFilterAbove: Int64
+    /**
+     * #EXP-2997: the most lines a diagnostic's message takes.
+     */
+    public var failureLines: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(liveTailMs: Int64, logMaxLinesWide: Int64, logMaxLinesPhone: Int64, 
         /**
          * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
-         */jobFilterAbove: Int64) {
+         */jobFilterAbove: Int64, 
+        /**
+         * #EXP-2997: the most lines a diagnostic's message takes.
+         */failureLines: Int64) {
         self.liveTailMs = liveTailMs
         self.logMaxLinesWide = logMaxLinesWide
         self.logMaxLinesPhone = logMaxLinesPhone
         self.jobFilterAbove = jobFilterAbove
+        self.failureLines = failureLines
     }
 
     
@@ -5095,7 +5189,8 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
                 liveTailMs: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesWide: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesPhone: FfiConverterInt64.read(from: &buf), 
-                jobFilterAbove: FfiConverterInt64.read(from: &buf)
+                jobFilterAbove: FfiConverterInt64.read(from: &buf), 
+                failureLines: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -5104,6 +5199,7 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.logMaxLinesWide, into: &buf)
         FfiConverterInt64.write(value.logMaxLinesPhone, into: &buf)
         FfiConverterInt64.write(value.jobFilterAbove, into: &buf)
+        FfiConverterInt64.write(value.failureLines, into: &buf)
     }
 }
 
@@ -5397,7 +5493,9 @@ public func FfiConverterTypeDcCiRunOutcome_lower(_ value: DcCiRunOutcome) -> Rus
  * #EXP-2453: everything ONE draw of the run page reads, from one crossing
  * of the run and its jobs (the page asked ten functions before, each taking
  * the jobs across again). `selected` = the job the page shows (`None` = the
- * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ * default job); `selected_steps` = its steps, `log` = its log as read so far;
+ * `first` / `may_first` (#EXP-2994) = its pull request goes first (`by` = a
+ * name) / the viewer may change that.
  */
 public struct DcCiRunPage: Equatable, Hashable {
     /**
@@ -5780,7 +5878,7 @@ public struct DcCiRunsRow: Equatable, Hashable {
      */
     public var phoneDetail: String
     /**
-     * The duration, else copy.runs.queued.
+     * The duration, else its status label.
      */
     public var meta: String
 
@@ -5794,7 +5892,7 @@ public struct DcCiRunsRow: Equatable, Hashable {
          * Phones: `repo · ref` (the age follows, drawn relative).
          */phoneDetail: String, 
         /**
-         * The duration, else copy.runs.queued.
+         * The duration, else its status label.
          */meta: String) {
         self.row = row
         self.detail = detail
@@ -12820,9 +12918,11 @@ public enum DcPromptRequest: Equatable, Hashable {
     case deleteTrigger
     case deleteAction(name: String
     )
-    case removeDevice(name: String
+    case removeDevice(name: String, devices: String?
     )
     case removeDeviceShare(name: String
+    )
+    case unshareDevice(team: String
     )
     case deleteTeam(name: String
     )
@@ -12910,57 +13010,60 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
         case 12: return .deleteAction(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 13: return .removeDevice(name: try FfiConverterString.read(from: &buf)
+        case 13: return .removeDevice(name: try FfiConverterString.read(from: &buf), devices: try FfiConverterOptionString.read(from: &buf)
         )
         
         case 14: return .removeDeviceShare(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 15: return .deleteTeam(name: try FfiConverterString.read(from: &buf)
+        case 15: return .unshareDevice(team: try FfiConverterString.read(from: &buf)
         )
         
-        case 16: return .trashBoard(name: try FfiConverterString.read(from: &buf)
+        case 16: return .deleteTeam(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 17: return .deleteLabel(name: try FfiConverterString.read(from: &buf)
+        case 17: return .trashBoard(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 18: return .removeMember(name: try FfiConverterString.read(from: &buf)
+        case 18: return .deleteLabel(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 19: return .leaveTeam(name: try FfiConverterString.read(from: &buf)
+        case 19: return .removeMember(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 20: return .makeOwner(name: try FfiConverterString.read(from: &buf)
+        case 20: return .leaveTeam(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 21: return .makeMember(name: try FfiConverterString.read(from: &buf)
+        case 21: return .makeOwner(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 22: return .removeRepository(fullName: try FfiConverterString.read(from: &buf)
+        case 22: return .makeMember(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 23: return .unlinkSignInMethod(provider: try FfiConverterString.read(from: &buf)
+        case 23: return .removeRepository(fullName: try FfiConverterString.read(from: &buf)
         )
         
-        case 24: return .removePassword
-        
-        case 25: return .removePasskey(name: try FfiConverterOptionString.read(from: &buf)
+        case 24: return .unlinkSignInMethod(provider: try FfiConverterString.read(from: &buf)
         )
         
-        case 26: return .deleteAccount(server: try FfiConverterOptionString.read(from: &buf)
+        case 25: return .removePassword
+        
+        case 26: return .removePasskey(name: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 27: return .removeServer(server: try FfiConverterString.read(from: &buf)
+        case 27: return .deleteAccount(server: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 28: return .rotateWebhookSecret(hook: try FfiConverterString.read(from: &buf)
+        case 28: return .removeServer(server: try FfiConverterString.read(from: &buf)
         )
         
-        case 29: return .revokeMcpClient(client: try FfiConverterString.read(from: &buf)
+        case 29: return .rotateWebhookSecret(hook: try FfiConverterString.read(from: &buf)
         )
         
-        case 30: return .exponentialUiConsent(tool: try FfiConverterString.read(from: &buf), destructive: try FfiConverterBool.read(from: &buf)
+        case 30: return .revokeMcpClient(client: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 31: return .exponentialUiConsent(tool: try FfiConverterString.read(from: &buf), destructive: try FfiConverterBool.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -13032,9 +13135,10 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeDevice(name):
+        case let .removeDevice(name,devices):
             writeInt(&buf, Int32(13))
             FfiConverterString.write(name, into: &buf)
+            FfiConverterOptionString.write(devices, into: &buf)
             
         
         case let .removeDeviceShare(name):
@@ -13042,82 +13146,87 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .deleteTeam(name):
+        case let .unshareDevice(team):
             writeInt(&buf, Int32(15))
-            FfiConverterString.write(name, into: &buf)
+            FfiConverterString.write(team, into: &buf)
             
         
-        case let .trashBoard(name):
+        case let .deleteTeam(name):
             writeInt(&buf, Int32(16))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .deleteLabel(name):
+        case let .trashBoard(name):
             writeInt(&buf, Int32(17))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeMember(name):
+        case let .deleteLabel(name):
             writeInt(&buf, Int32(18))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .leaveTeam(name):
+        case let .removeMember(name):
             writeInt(&buf, Int32(19))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .makeOwner(name):
+        case let .leaveTeam(name):
             writeInt(&buf, Int32(20))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .makeMember(name):
+        case let .makeOwner(name):
             writeInt(&buf, Int32(21))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeRepository(fullName):
+        case let .makeMember(name):
             writeInt(&buf, Int32(22))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .removeRepository(fullName):
+            writeInt(&buf, Int32(23))
             FfiConverterString.write(fullName, into: &buf)
             
         
         case let .unlinkSignInMethod(provider):
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(24))
             FfiConverterString.write(provider, into: &buf)
             
         
         case .removePassword:
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(25))
         
         
         case let .removePasskey(name):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(26))
             FfiConverterOptionString.write(name, into: &buf)
             
         
         case let .deleteAccount(server):
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(27))
             FfiConverterOptionString.write(server, into: &buf)
             
         
         case let .removeServer(server):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(28))
             FfiConverterString.write(server, into: &buf)
             
         
         case let .rotateWebhookSecret(hook):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(29))
             FfiConverterString.write(hook, into: &buf)
             
         
         case let .revokeMcpClient(client):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(30))
             FfiConverterString.write(client, into: &buf)
             
         
         case let .exponentialUiConsent(tool,destructive):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(tool, into: &buf)
             FfiConverterBool.write(destructive, into: &buf)
             
@@ -13715,6 +13824,30 @@ fileprivate struct FfiConverterOptionTypeDcChatSessionsPatch: FfiConverterRustBu
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcChatSessionsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcChecksFirst: FfiConverterRustBuffer {
+    typealias SwiftType = DcChecksFirst?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChecksFirst.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChecksFirst.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -16233,6 +16366,17 @@ public func agentWithCheckIn(triggers: [DcAgentTrigger], id: String, tz: String?
 })
 }
 /**
+ * `First · Ann`, the name when known.
+ */
+public func checksFirstText(by: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_checks_first_text(
+        FfiConverterOptionString.lower(by),uniffiCallStatus
+    )
+})
+}
+/**
  * ci-page.json `copy.<path>` (dotted), `""` when absent.
  */
 public func ciPageCopy(path: String)throws  -> String  {
@@ -16401,20 +16545,22 @@ public func ciPageTestId(key: String)throws  -> String  {
 })
 }
 /**
- * `actions`: the primary button, the ⋯ menu.
+ * `actions`: the primary button, the ⋯ menu; `first` (#EXP-2994) = whether
+ * its pull request goes first, for a team owner.
  */
-public func ciRunActions(run: DcCiRun)throws  -> DcCiRunActions  {
+public func ciRunActions(run: DcCiRun, first: Bool?)throws  -> DcCiRunActions  {
     return try  FfiConverterTypeDcCiRunActions_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_actions(
-        FfiConverterTypeDcCiRun_lower(run),uniffiCallStatus
+        FfiConverterTypeDcCiRun_lower(run),
+        FfiConverterOptionBool.lower(first),uniffiCallStatus
     )
 })
 }
 /**
- * `chips`: status · ref → base · sha · #PR · author · duration · runners.
+ * `chips`: status · First · ref → base · sha · #PR · author · duration · runners.
  */
-public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64)throws  -> [DcCiRunChip]  {
+public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, first: DcChecksFirst?, nowMs: Int64)throws  -> [DcCiRunChip]  {
     return try  FfiConverterSequenceTypeDcCiRunChip.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_chips(
@@ -16422,6 +16568,7 @@ public func ciRunChips(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullReque
         FfiConverterSequenceTypeDcCiJob.lower(jobs),
         FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
         FfiConverterOptionString.lower(author),
+        FfiConverterOptionTypeDcChecksFirst.lower(first),
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 })
@@ -16450,7 +16597,7 @@ public func ciRunDefaultJob(jobs: [DcCiJob], requested: String?)throws  -> Strin
 })
 }
 /**
- * `failureSummary`: `Failed in {job}` and the log's first error line.
+ * `failureSummary`: the failed step's diagnostic, else its first error line.
  */
 public func ciRunFailureSummary(check: String?, log: String?)throws  -> DcCiFailureSummary?  {
     return try  FfiConverterOptionTypeDcCiFailureSummary.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
@@ -16582,7 +16729,7 @@ public func ciRunLogView(text: String)throws  -> DcCiLogView  {
 /**
  * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
  */
-public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
+public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, first: DcChecksFirst?, mayFirst: Bool, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
     return try  FfiConverterTypeDcCiRunPage_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_page(
@@ -16590,6 +16737,8 @@ public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullReques
         FfiConverterSequenceTypeDcCiJob.lower(jobs),
         FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
         FfiConverterOptionString.lower(author),
+        FfiConverterOptionTypeDcChecksFirst.lower(first),
+        FfiConverterBool.lower(mayFirst),
         FfiConverterInt64.lower(nowMs),
         FfiConverterOptionString.lower(selected),
         FfiConverterSequenceTypeDcCiStep.lower(selectedSteps),
@@ -17593,6 +17742,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_agent_with_check_in() != 46596) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_domain_ffi_checksum_func_checks_first_text() != 53131) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_domain_ffi_checksum_func_ci_page_copy() != 61651) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17635,10 +17787,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_page_test_id() != 25325) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_actions() != 59104) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_actions() != 51099) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_chips() != 11425) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_chips() != 55921) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_copy() != 810) {
@@ -17647,7 +17799,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_default_job() != 21532) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_failure_summary() != 9988) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_failure_summary() != 42121) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_job_graph() != 55051) {
@@ -17680,7 +17832,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_log_view() != 46990) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 15747) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 18418) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_status() != 65163) {

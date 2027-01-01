@@ -31,6 +31,7 @@ eengine = { path = "../eengine", features = ["listener"] }
 eengine-core = { path = "../eengine-core" }
 # #VAPP-324: the format 7 host boundary + the engine as JSON (synced apps).
 eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
 erechner-sample = { path = "../erechner-sample", optional = true }
 # Ed25519 for the format 7 envelope check (the curve is the host's).
 ring = "0.17"
@@ -101,11 +102,7 @@ imagesize = "0.13"
 # screenshot) and cut it into strips — see tall_image.rs. Already in the tree
 # via gpui; default features stay off, only the accepted formats.
 image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "bmp"] }
-# #LOGS-5: the Home dawn's mark rendered off the main thread as gpui would
-# (dawn_mark.rs): gpui's resvg, the PNG encoder `image` uses, base64. All
-# already in the tree.
 resvg = { version = "0.46", default-features = false, features = ["text"] }  # #EXP-2740: annotation labels
-png = "0.18"
 base64 = "0.22"
 # §4.7 ExpIcon: icon_named!(ExpIcon, "../../assets/icons") — the project-local
 # Lucide set (status circles, priority signal bars, …).
@@ -143,7 +140,7 @@ gpui-markdown-editor = { path = "../gpui-markdown-editor" }
 # glass controls live in the painter crate now (`controls`, `chrome`), the
 # kitchen-sink dev screen paints the core catalog through `SurfaceView`.
 eui-core = { path = "../eui-core" }
-eui-gpui = { path = "../eui-gpui", features = ["overlay-anchor", "vendored-spinner", "audio"] }
+eui-gpui = { path = "../eui-gpui", features = ["overlay-anchor", "vendored-spinner", "vendored-caret", "audio"] }
 # #EXP-1725: the IDE's regions are the shell documents (ide = shell + uicore).
 elocal = { path = "../elocal" }
 uicore-data = { path = "../uicore-data" }

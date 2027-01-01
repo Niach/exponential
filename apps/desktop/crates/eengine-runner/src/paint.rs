@@ -3,21 +3,21 @@
 //! desktop, its window and its widgets): the main-thread context that turns
 //! [`Inbound`] events into the runner core's [`Paint`]s, the genUI host whose
 //! functions and `records:` sources route into the instance, and the view
-//! that layers `app`, `consent`, `permissions` and `toast`.
+//! that layers `app` and `toast`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use eengine::CallFrom;
 use eengine::{CallResult, FormFactor, LifecycleEvent};
 use eui_core::theme::{Mode, ResolvedTheme};
 use eui_gpui::host::HostPlugin;
-use eui_gpui::runtime::{Emit, ExponentialHost, HostFunction, HostOptions, SourceResolver};
-use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Window};
+use eui_gpui::runtime::{Emit, ExponentialHost, ExpressActionPlan, ExpressActionRequest, HostFunction, HostOptions, SourceResolver};
+use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Task, Window};
 use serde_json::{json, Map, Value};
 
+use eengine_plan::Devices;
 use crate::events;
 use crate::runner::{self, Dispatch, LiveSurfaces, Paint, Runner};
 
@@ -25,16 +25,18 @@ pub type Reply = flume::Sender<Result<Value, String>>;
 
 /// Everything that reaches the main thread, in order.
 pub enum Inbound {
-    /// A client message the host sent (the shell's events are `action`s).
+    /// A client message the host sent (the shell's event is an `action`).
     Sent(Value),
     Call { ticket: u64, name: String, args: Value, reply: Reply },
     Navigate { screen: String, params: Map<String, Value> },
-    /// A brokered call answered on its worker thread.
-    Answered { ticket: u64, name: String, args: Value, result: CallResult },
+    /// A call answered on its worker thread.
+    Answered { ticket: u64, result: CallResult },
     Link(String),
     Tap(Value),
     StoreChanged,
     Toast(String),
+    /// The app's own toast: its words and tone.
+    Say(String, String),
     Resize(f32),
     Activation(bool),
     /// A later start without a link (Linux, Windows): come to the front.
@@ -103,7 +105,6 @@ impl Ctx {
                         self.refresh();
                     }
                 }
-                Paint::Settle(ticket, result) => self.reply(ticket, result),
             }
         }
     }
@@ -128,36 +129,32 @@ impl Ctx {
         }
     }
 
-    fn finish(&self, ticket: u64, name: &str, args: &Value, result: CallResult) -> Vec<Paint> {
+    fn finish(&self, ticket: u64, result: CallResult) -> Vec<Paint> {
         let (answer, paints) = match self.runner.borrow_mut().as_mut() {
-            Some(r) => r.finish(ticket, name, args, result),
+            Some(r) => r.finish(result),
             None => return Vec::new(),
         };
-        if let Some(answer) = answer {
-            self.reply(ticket, answer);
-        }
+        self.reply(ticket, answer);
         paints
+    }
+
+    /// `call` on a worker thread (a dialog, the server): never the main one.
+    fn answer(&self, ticket: u64, call: impl FnOnce() -> CallResult + Send + 'static) -> Vec<Paint> {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Inbound::Answered { ticket, result: call() });
+        });
+        Vec::new()
     }
 
     pub fn handle(&self, event: Inbound, cx: &mut App) {
         let paints = match event {
             Inbound::Sent(message) => {
-                let Some(event) = events::runner_event(&message) else { return };
-                let (paints, answer) = match self.runner.borrow_mut().as_mut() {
-                    Some(r) => r.runner_event(event),
+                let Some(screen) = events::navigates(&message) else { return };
+                match self.runner.borrow_mut().as_mut() {
+                    Some(r) => r.navigate(screen),
                     None => return,
-                };
-                if let Some((pending, answer)) = answer {
-                    let broker = self.runner.borrow().as_ref().map(|r| r.instance().broker().clone());
-                    if let Some(broker) = broker {
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            let result = runner::brokered(broker.answer(CallFrom::Ui, None, &pending.name, &pending.args, &pending.verdict, answer));
-                            let _ = tx.send(Inbound::Answered { ticket: pending.ticket, name: pending.name, args: pending.args, result });
-                        });
-                    }
                 }
-                paints
             }
             Inbound::Call { ticket, name, args, reply } => {
                 self.replies.borrow_mut().insert(ticket, reply);
@@ -166,38 +163,22 @@ impl Ctx {
                     None => return self.reply(ticket, Err("no app".into())),
                 };
                 match dispatch {
-                    Dispatch::Done(result) => self.finish(ticket, &name, &args, result),
-                    Dispatch::Broker(broker) => {
-                        // The natives block on their dialogs: never the main thread.
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            let result = runner::brokered(broker.call(CallFrom::Ui, None, &name, &args));
-                            let _ = tx.send(Inbound::Answered { ticket, name, args, result });
-                        });
-                        Vec::new()
-                    }
-                    Dispatch::Synced { synced, entry } => {
-                        // The server may take a while: never the main thread.
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            let result = runner::submitted(&synced, entry);
-                            let _ = tx.send(Inbound::Answered { ticket, name, args, result });
-                        });
-                        Vec::new()
-                    }
+                    Dispatch::Done(result) => self.finish(ticket, result),
+                    Dispatch::Device(devices) => self.answer(ticket, move || runner::answered(devices.call(&name, &args))),
+                    Dispatch::Synced { synced, entry } => self.answer(ticket, move || runner::submitted(&synced, entry)),
                 }
             }
-            Inbound::Answered { ticket, name, args, result } => self.finish(ticket, &name, &args, result),
+            Inbound::Answered { ticket, result } => self.finish(ticket, result),
             Inbound::Navigate { screen, params } => {
                 let args = json!({"screen": screen, "params": params});
                 let result = match self.runner.borrow_mut().as_mut() {
                     Some(r) => match r.dispatch("app_navigate", &args) {
                         Dispatch::Done(result) => result,
-                        Dispatch::Broker(_) | Dispatch::Synced { .. } => return,
+                        Dispatch::Device(_) | Dispatch::Synced { .. } => return,
                     },
                     None => return,
                 };
-                self.finish(0, "app_navigate", &args, result)
+                self.finish(0, result)
             }
             Inbound::Link(link) => {
                 self.front(cx);
@@ -216,6 +197,7 @@ impl Ctx {
                 return;
             }
             Inbound::Toast(message) => runner::toast_paints(&message),
+            Inbound::Say(message, tone) => runner::say_paints(&message, &tone),
             Inbound::Resize(width) => match self.runner.borrow_mut().as_mut() {
                 Some(r) => r.resize(width),
                 None => return,
@@ -273,8 +255,8 @@ pub fn locale() -> String {
 }
 
 /// The package's theme (a built-in id or a theme JSON), else Exponential's.
-pub fn theme_of(file: Option<&Value>) -> Arc<ResolvedTheme> {
-    file.map(eengine::package::package_of)
+pub fn theme_of(package: Option<&Value>) -> Arc<ResolvedTheme> {
+    package
         .and_then(|pkg| pkg.get("theme"))
         .and_then(|t| eui_gpui::runtime::resolve_surface_theme(t).ok())
         .or_else(|| eui_core::themes::builtin_theme("exponential"))
@@ -310,7 +292,8 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
         }));
     }
     if let Some(r) = booted {
-        for name in runner::function_names(r.instance().package()) {
+        options.zone = Some(r.zone());
+        for name in ["records_upsert", "records_delete", "records_batch"].map(String::from).into_iter().chain(r.devices().functions().iter().cloned()) {
             let (tx, slot, key) = (tx.clone(), ctx_slot.clone(), name.clone());
             let f: HostFunction = Rc::new(move |args: Value, _call, cx: &mut App| {
                 let (reply, answer) = flume::bounded(1);
@@ -319,6 +302,26 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
                 cx.background_executor().spawn(async move { answer.recv_async().await.unwrap_or_else(|_| Err("closed".into())) })
             });
             options.functions.insert(key, f);
+        }
+        {
+            // The app's actions: planned by the engine, landed by eui-gpui.
+            let (tx, slot) = (tx.clone(), ctx_slot.clone());
+            options.express_action = Some(Rc::new(move |request: &ExpressActionRequest, cx: &mut App| {
+                let ctx = slot.borrow().clone();
+                let run = ctx.and_then(|c| c.runner.borrow().as_ref().map(|r| (r.action(&request.action, &request.args), r.devices().clone())));
+                let Some((run, devices)) = run else { return Task::ready(Err("closed".into())) };
+                let tx = tx.clone();
+                // An app without devices is answered here; a device blocks on
+                // its dialog: never the main thread.
+                if devices.functions().is_empty() {
+                    return Task::ready(run.and_then(|r| r.run()).map(|p| landed(p, devices, tx)));
+                }
+                let (done, answer) = flume::bounded(1);
+                std::thread::spawn(move || {
+                    let _ = done.send(run.and_then(|r| r.run()));
+                });
+                cx.spawn(async move |_| answer.recv_async().await.unwrap_or_else(|_| Err("closed".into())).map(|p| landed(p, devices, tx)))
+            }));
         }
         let slot = ctx_slot.clone();
         let next = bindings_next.clone();
@@ -342,7 +345,40 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
     options
 }
 
-/// The window's content: `app` at the window's height, the overlays on top.
+/// What a run lands: after the commit its device calls in order, then its
+/// toasts and the navigation; a failed call (the toast) or one the person
+/// cancelled (nothing) stops there.
+fn landed(planned: eengine_plan::Planned, devices: Devices, tx: flume::Sender<Inbound>) -> ExpressActionPlan {
+    let eengine_plan::Planned { writes, sets, toasts, navigate, calls } = planned;
+    let calls_device = !calls.is_empty();
+    let after = move || {
+        for inbound in follow(&devices, &calls, toasts, navigate) {
+            let _ = tx.send(inbound);
+        }
+    };
+    ExpressActionPlan {
+        writes,
+        sets,
+        after: Some(Box::new(move |_: &mut App| {
+            if calls_device {
+                std::thread::spawn(after);
+            } else {
+                after();
+            }
+        })),
+    }
+}
+
+/// The device calls of a committed run, then what is left to show.
+pub(crate) fn follow(devices: &Devices, calls: &[Value], toasts: Vec<(String, String)>, navigate: Option<(String, Map<String, Value>)>) -> Vec<Inbound> {
+    match devices.run(calls) {
+        Ok(true) => toasts.into_iter().map(|(message, tone)| Inbound::Say(message, tone)).chain(navigate.map(|(screen, params)| Inbound::Navigate { screen, params })).collect(),
+        Ok(false) => Vec::new(),
+        Err(reason) => vec![Inbound::Toast(reason)],
+    }
+}
+
+/// The window's content: `app` at the window's height, the toast on top.
 pub struct RunnerView {
     pub ctx: Rc<Ctx>,
     pub theme: Arc<ResolvedTheme>,
@@ -370,7 +406,7 @@ impl Render for RunnerView {
         let host = self.ctx.host.read(cx);
         let surfaces = self.ctx.surfaces.borrow();
         let app = host.surface(surfaces.live(runner::APP));
-        let overlays: Vec<_> = [runner::CONSENT, runner::PERMISSIONS, runner::TOAST].into_iter().filter_map(|id| host.surface(surfaces.live(id))).collect();
+        let toast = host.surface(surfaces.live(runner::TOAST));
         drop(surfaces);
         // runner.json SURFACES: `app` is laid out at the window's height, so
         // the shell fills the window and the page scrolls inside it.
@@ -382,35 +418,6 @@ impl Render for RunnerView {
             });
         }
         div().size_full().relative().bg(bg).child(div().id(runner::APP).size_full().children(app))
-            .children(overlays.into_iter().map(|s| div().absolute().top_0().left_0().w_full().child(s)))
-    }
-}
-
-/// A widget's surface (#VAPP-273): one template of the package on its own
-/// surface id, painted transparent over the desktop at its size class.
-pub struct WidgetView {
-    pub ctx: Rc<Ctx>,
-    pub surface_id: String,
-    _subscriptions: Vec<gpui::Subscription>,
-}
-
-impl WidgetView {
-    pub fn new(ctx: Rc<Ctx>, surface_id: String, subscriptions: Vec<gpui::Subscription>) -> Self {
-        WidgetView { ctx, surface_id, _subscriptions: subscriptions }
-    }
-}
-
-impl Render for WidgetView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let host = self.ctx.host.read(cx);
-        let surface = host.surface(self.ctx.surfaces.borrow().live(&self.surface_id));
-        if let Some(surface) = &surface {
-            let height = f32::from(window.viewport_size().height);
-            surface.update(cx, |v, cx| {
-                v.set_viewport_height(height, cx);
-                v.set_fill_height(true, cx);
-            });
-        }
-        div().size_full().children(surface)
+            .children(toast.map(|s| div().absolute().top_0().left_0().w_full().child(s)))
     }
 }

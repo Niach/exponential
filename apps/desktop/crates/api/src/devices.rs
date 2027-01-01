@@ -244,10 +244,19 @@ pub struct HeartbeatResult {
     /// NEW-67: the member's voice settings, on every beat.
     #[serde(default)]
     pub voice: Option<etalk::voice::VoiceSettings>,
+    /// #AOS-4: the person's model per job, on every beat: `Some(None)` = no
+    /// row yet, `None` = an older server.
+    #[serde(default, deserialize_with = "stated")]
+    pub model_jobs: Option<Option<crate::model_jobs::StoredModelJobs>>,
     /// EXP-1417: `ok: false` because the owner REMOVED the machine: do not
     /// re-register until the next launch (the server refuses it anyway).
     #[serde(default)]
     pub removed: bool,
+}
+
+/// Tells a stated null from a missing key.
+fn stated<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 /// `devices.heartbeat` — bump `last_seen_at`, report the live-session count
@@ -401,6 +410,35 @@ pub fn latest_versions(trpc: &TrpcClient) -> Result<LatestVersions, ApiError> {
     trpc.query("devices.latestVersions")
 }
 
+/// #AOS-2 `devices.mine` row: one of the caller's own computers, for arcOS's
+/// join screen (which logins and computers Exponential already has).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MyDevice {
+    pub device_id: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub public_key: Option<String>,
+    /// As stored; a NULL column decodes to empty.
+    #[serde(default, deserialize_with = "null_map")]
+    pub agent_accounts: serde_json::Map<String, serde_json::Value>,
+}
+
+fn null_map<'de, D>(deserializer: D) -> Result<serde_json::Map<String, serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<serde_json::Map<String, serde_json::Value>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// `devices.mine` — query, no input: the caller's own device rows, ordered
+/// by label.
+pub fn mine(trpc: &TrpcClient) -> Result<Vec<MyDevice>, ApiError> {
+    trpc.query("devices.mine")
+}
+
 /// EXP-1111 `devices.createInstallToken` output: the one-time `expi_…` token
 /// the server card's install command carries as `EXP_INSTALL_TOKEN`, and its
 /// ISO-8601 expiry (15 minutes).
@@ -415,6 +453,18 @@ pub struct InstallToken {
 /// server-side; callers treat any failure as "no token" (EXP-1169).
 pub fn create_install_token(trpc: &TrpcClient) -> Result<InstallToken, ApiError> {
     trpc.mutation_no_input("devices.createInstallToken")
+}
+
+#[derive(Deserialize)]
+struct RemoveSignsOut {
+    devices: Option<String>,
+}
+
+/// `devices.removeSignsOut`: the other listed devices a Remove signs out, in
+/// words (`None` = none).
+pub fn remove_signs_out(trpc: &TrpcClient, device_id: &str) -> Result<Option<String>, ApiError> {
+    let answer: RemoveSignsOut = trpc.query_with_input("devices.removeSignsOut", &DeviceIdInput { device_id })?;
+    Ok(answer.devices)
 }
 
 /// `devices.remove` — drop the registry row. A still-running daemon
@@ -620,6 +670,58 @@ pub fn set_default(trpc: &TrpcClient, device_id: &str, is_default: bool) -> Resu
         },
     )?;
     Ok(())
+}
+
+/// `devices.merge` (#EXP-2919): moves what the desktop app's device `from`
+/// held onto its computer's service `into`. Both installs' keys sign
+/// [`merge_message`], so only a process on that computer can ask.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeDevices {
+    pub from: String,
+    pub into: String,
+    pub signed_at: String,
+    pub machine: MachineProof,
+    pub install: InstallProof,
+    /// Only name what would move.
+    pub dry_run: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineProof {
+    pub public_key: String,
+    pub signature: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallProof {
+    pub endpoint_id: String,
+    pub signature: String,
+}
+
+/// The bytes both keys sign, byte for byte the server's `deviceMergeMessage`.
+pub fn merge_message(user_id: &str, from: &str, into: &str, public_key: &str, endpoint_id: &str, signed_at: &str) -> String {
+    format!("exponential-device-merge:v1\n{user_id}\n{from}\n{into}\n{public_key}\n{endpoint_id}\n{signed_at}")
+}
+
+/// `devices.merge`'s answer; `moved` / `left_out` = the ids, as sent.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum MergeAnswer {
+    /// `from` is no device of the account (any more).
+    Nothing,
+    /// Ask again: `from` still reports, or the service is not ready.
+    Waiting { reason: String },
+    #[serde(rename_all = "camelCase")]
+    Planned { moved: serde_json::Value, left_out: serde_json::Value },
+    #[serde(rename_all = "camelCase")]
+    Merged { moved: serde_json::Value, left_out: serde_json::Value },
+}
+
+pub fn merge(trpc: &TrpcClient, input: &MergeDevices) -> Result<MergeAnswer, ApiError> {
+    trpc.mutation("devices.merge", input)
 }
 
 /// `devices.setLaunchDefaults` output (EXP-481). `conflict: true` = the CAS
@@ -1134,6 +1236,16 @@ pub fn get_command(trpc: &TrpcClient, command_id: &str) -> Result<CommandRow, Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #AOS-4: no row yet and a server that doesn't know the key are two.
+    #[test]
+    fn a_beat_tells_no_model_row_from_an_older_server() {
+        let read = |json: &str| serde_json::from_str::<HeartbeatResult>(json).unwrap().model_jobs;
+        assert_eq!(read(r#"{"ok":true}"#), None);
+        assert_eq!(read(r#"{"ok":true,"modelJobs":null}"#), Some(None));
+        let row = read(r#"{"ok":true,"modelJobs":{"jobs":{"fallback":{"kind":"off"}},"updatedAt":"s"}}"#);
+        assert_eq!(row.unwrap().unwrap().jobs.fallback, Some(domain::model_jobs::ModelPick::Off));
+    }
     use crate::trpc::tests::one_shot_server;
     use crate::StaticToken;
     use std::sync::Arc;
@@ -1141,6 +1253,67 @@ mod tests {
 
     fn client(base: &str) -> TrpcClient {
         TrpcClient::new(base, Arc::new(StaticToken("tok".to_string())))
+    }
+
+    /// The same bytes as the server's (`lib/device-merge.test.ts`).
+    #[test]
+    fn merge_message_is_the_servers() {
+        let (key, endpoint) = ("aa".repeat(32), "bb".repeat(32));
+        assert_eq!(
+            merge_message("user-1", "app-1", "service-1", &key, &endpoint, "2026-12-22T04:00:00.000Z"),
+            format!("exponential-device-merge:v1\nuser-1\napp-1\nservice-1\n{key}\n{endpoint}\n2026-12-22T04:00:00.000Z")
+        );
+    }
+
+    #[test]
+    fn merge_answers_decode() {
+        let of = |json: &str| serde_json::from_str::<MergeAnswer>(json).unwrap();
+        assert_eq!(of(r#"{"status":"nothing"}"#), MergeAnswer::Nothing);
+        assert_eq!(of(r#"{"status":"waiting","reason":"busy"}"#), MergeAnswer::Waiting { reason: "busy".into() });
+        let empty = serde_json::json!({});
+        assert_eq!(
+            of(r#"{"status":"merged","moved":{},"leftOut":{}}"#),
+            MergeAnswer::Merged { moved: empty.clone(), left_out: empty }
+        );
+    }
+
+    #[test]
+    fn mine_queries_the_wire_path_and_decodes_null_key_and_accounts() {
+        let (base, captured) = one_shot_server(
+            200,
+            r#"{"result":{"data":[{"deviceId":"dev-a","label":"a-mac","kind":"desktop","publicKey":"abcd","agentAccounts":{"claude":{"profiles":[]}}},{"deviceId":"dev-b","label":"b-box","kind":"server","publicKey":null,"agentAccounts":null},{"deviceId":"dev-c","label":"c"}]}}"#,
+        );
+        let rows = mine(&client(&base)).unwrap();
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.starts_with("GET /api/trpc/devices.mine HTTP/1.1"), "{request}");
+        let mut accounts = serde_json::Map::new();
+        accounts.insert("claude".into(), serde_json::json!({ "profiles": [] }));
+        assert_eq!(
+            rows,
+            vec![
+                MyDevice {
+                    device_id: "dev-a".into(),
+                    label: "a-mac".into(),
+                    kind: "desktop".into(),
+                    public_key: Some("abcd".into()),
+                    agent_accounts: accounts,
+                },
+                MyDevice {
+                    device_id: "dev-b".into(),
+                    label: "b-box".into(),
+                    kind: "server".into(),
+                    public_key: None,
+                    agent_accounts: serde_json::Map::new(),
+                },
+                MyDevice {
+                    device_id: "dev-c".into(),
+                    label: "c".into(),
+                    kind: String::new(),
+                    public_key: None,
+                    agent_accounts: serde_json::Map::new(),
+                },
+            ]
+        );
     }
 
     #[test]

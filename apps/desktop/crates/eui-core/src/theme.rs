@@ -47,6 +47,23 @@ pub enum Mode {
     Dark,
 }
 
+static HOST_LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The appearance the host app draws in, for this process: dark until
+/// [`set_host_mode`]. A painter's surface without a mode of its own uses it.
+pub fn host_mode() -> Mode {
+    if HOST_LIGHT.load(std::sync::atomic::Ordering::Relaxed) {
+        Mode::Light
+    } else {
+        Mode::Dark
+    }
+}
+
+/// The host app switched its appearance (its person's Light / Dark / System).
+pub fn set_host_mode(mode: Mode) {
+    HOST_LIGHT.store(mode == Mode::Light, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Mode {
     pub const ALL: [Mode; 2] = [Mode::Light, Mode::Dark];
     pub fn as_str(self) -> &'static str {
@@ -1136,7 +1153,8 @@ fn with_alpha(hex: &str, factor: f64) -> String {
 /// alpha in light and 20 % in dark (web's destructive menu item highlight,
 /// `bg-destructive/10` / `dark:bg-destructive/20`); #EXP-2419
 /// `secondaryFill` = `secondary`, `destructiveFill` = `destructive`; #EXP-2420
-/// `strokeSection` = `border`; #EXP-2455 `destructiveBorder` /
+/// `strokeSection` = `border`; #EXP-2941 `switchTrack` = `accent`,
+/// `switchThumb` = `foreground`; #EXP-2455 `destructiveBorder` /
 /// `destructiveSubtle` = `destructive` at 50 % / 10 % alpha.
 fn derive_colors(theme: &mut ResolvedTheme) {
     for mode in Mode::ALL {
@@ -1163,7 +1181,7 @@ fn derive_colors(theme: &mut ResolvedTheme) {
                 }
             }
         }
-        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive"), ("strokeSection", "border"), ("dialog", "popover")] {
+        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive"), ("strokeSection", "border"), ("dialog", "popover"), ("switchTrack", "accent"), ("switchThumb", "foreground")] {
             if !m.color.contains_key(name) {
                 if let Some(value) = m.color.get(from).cloned() {
                     m.color.insert(name.to_string(), value);
@@ -1690,7 +1708,7 @@ mod tests {
         // #EDE-65 (catalog/tokens.json `color.borderStrong`).
         let exp = builtin_theme("exponential").unwrap();
         assert_eq!(exp.modes.dark.color["borderStrong"], "#ffffff1f");
-        assert_eq!(exp.modes.light.color["borderStrong"], "#d4d4d4");
+        assert_eq!(exp.modes.light.color["borderStrong"], "#0000002e");
         assert_eq!(builtin_theme("orange").unwrap().modes.dark.color["borderStrong"], "#ffffff1f");
         for id in ["neutral", "playful"] {
             let t = builtin_theme(id).unwrap();
@@ -1719,7 +1737,7 @@ mod tests {
         // #EXP-1629 (catalog/tokens.json `color.ghostHover`).
         let exp = builtin_theme("exponential").unwrap();
         assert_eq!(exp.modes.dark.color["ghostHover"], "#ffffff0e");
-        assert_eq!(exp.modes.light.color["ghostHover"], "#f5f5f5");
+        assert_eq!(exp.modes.light.color["ghostHover"], "#0000000a");
         for id in ["neutral", "playful"] {
             let t = builtin_theme(id).unwrap();
             assert_eq!(t.modes.light.color["ghostHover"], t.modes.light.color["accent"]);
@@ -1742,12 +1760,25 @@ mod tests {
         // catalog/tokens.json `color.strokeActive` (a focused box Input's stroke).
         let exp = builtin_theme("exponential").unwrap();
         assert_eq!(exp.modes.dark.color["strokeActive"], "#ffffff29");
-        assert_eq!(exp.modes.light.color["strokeActive"], exp.modes.light.color["ring"]);
+        assert_eq!(exp.modes.light.color["strokeActive"], "#00000073");
         for id in ["neutral", "playful"] {
             let t = builtin_theme(id).unwrap();
             assert_eq!(t.modes.light.color["strokeActive"], t.modes.light.color["ring"]);
             assert_eq!(t.modes.dark.color["strokeActive"], t.modes.dark.color["ring"]);
         }
+    }
+
+    #[test]
+    fn an_off_switch_is_a_solid_grey_in_exponential_light_and_the_accent_elsewhere() {
+        // #EXP-2941 (catalog/tokens.json `color.switchTrack` / `switchThumb`).
+        let exp = builtin_theme("exponential").unwrap();
+        assert_eq!(exp.modes.dark.color["switchTrack"], exp.modes.dark.color["accent"]);
+        assert_eq!(exp.modes.dark.color["switchThumb"], exp.modes.dark.color["foreground"]);
+        assert_eq!(exp.modes.light.color["switchTrack"], "#8a8a90");
+        assert_eq!(exp.modes.light.color["switchThumb"], "#ffffff");
+        let t = builtin_theme("neutral").unwrap();
+        assert_eq!(t.modes.light.color["switchTrack"], t.modes.light.color["accent"]);
+        assert_eq!(t.modes.dark.color["switchThumb"], t.modes.dark.color["foreground"]);
     }
 
     #[test]

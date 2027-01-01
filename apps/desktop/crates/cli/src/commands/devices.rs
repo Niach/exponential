@@ -5,6 +5,11 @@
 //!
 //! Also the shared `--device <label|id>` resolver behind `code`, `run` and
 //! `sessions`.
+//!
+//! #EXP-2305 (device-sharing.json): `exponential devices share <device>
+//! <team> [--ci]` / `unshare`: without `--ci` the Sessions set
+//! (`devices.setShared`), with it the CI set (ONE `ci.setRunnerTeams`, the
+//! whole set); the listing shows both sets.
 
 use std::collections::HashMap;
 use std::process::ExitCode;
@@ -12,15 +17,103 @@ use std::process::ExitCode;
 use anyhow::{bail, Context as _};
 use api::mcp_tools::{self, RemoteDevice, RemoteSession, SessionsQuery};
 
-use super::{reject_unknown_flags, take_value, CommandResult};
+use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::context::{self, Ctx};
 
+const SHARE_USAGE: &str = "usage: exponential devices share|unshare <device> <team> [--ci]";
+
+/// `devices share|unshare`'s arguments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShareArgs {
+    pub device: String,
+    pub team: String,
+    /// The CI set (`runner_team_ids`), else Sessions (`shared_team_ids`).
+    pub ci: bool,
+    /// share = add, unshare = remove.
+    pub on: bool,
+}
+
+/// Parses `share|unshare <device> <team> [--ci]` (`args` after the verb).
+pub fn parse_share(on: bool, args: &[String]) -> anyhow::Result<ShareArgs> {
+    let mut args = args.to_vec();
+    let ci = take_flag(&mut args, "--ci");
+    reject_unknown_flags(&args)?;
+    match args.as_slice() {
+        [device, team] if !device.trim().is_empty() && !team.trim().is_empty() => {
+            Ok(ShareArgs { device: device.trim().to_string(), team: team.trim().to_string(), ci, on })
+        }
+        _ => bail!("{SHARE_USAGE}"),
+    }
+}
+
+/// A team by id, slug or (case-insensitive) name.
+pub fn resolve_team<'a>(teams: &'a [mcp_tools::RemoteTeam], selector: &str) -> anyhow::Result<&'a mcp_tools::RemoteTeam> {
+    let wanted = selector.trim();
+    teams
+        .iter()
+        .find(|team| team.id == wanted)
+        .or_else(|| teams.iter().find(|team| team.slug.eq_ignore_ascii_case(wanted)))
+        .or_else(|| teams.iter().find(|team| team.name.trim().eq_ignore_ascii_case(wanted)))
+        .ok_or_else(|| {
+            let known = teams.iter().map(|team| team.slug.as_str()).collect::<Vec<_>>().join(", ");
+            anyhow::anyhow!("You are not a member of a team `{wanted}` (your teams: {known}).")
+        })
+}
+
+/// The set after the change, or `None` when it already reads so.
+pub fn next_set(current: &[String], team_id: &str, on: bool) -> Option<Vec<String>> {
+    let has = current.iter().any(|id| id == team_id);
+    match (on, has) {
+        (true, false) => Some(current.iter().cloned().chain(std::iter::once(team_id.to_string())).collect()),
+        (false, true) => Some(current.iter().filter(|id| *id != team_id).cloned().collect()),
+        _ => None,
+    }
+}
+
+fn share(args: ShareArgs) -> CommandResult {
+    let ctx = context::load()?;
+    // Only your own devices (no `--team`: the teammates' rows stay out).
+    let devices: Vec<RemoteDevice> = mcp_tools::devices_list(&ctx.trpc, None)
+        .map_err(tool_error)
+        .context("list devices")?
+        .into_iter()
+        .filter(|device| device.owner.is_none())
+        .collect();
+    let device = resolve_device(&devices, &args.device)?;
+    let teams = mcp_tools::teams_list(&ctx.trpc).map_err(tool_error).context("list your teams")?;
+    let team = resolve_team(&teams, &args.team)?;
+    let (set, what) = if args.ci { (&device.runner_team_ids, "CI") } else { (&device.shared_team_ids, "sessions") };
+    let label = display_label(device);
+    let Some(next) = next_set(set, &team.id, args.on) else {
+        let state = if args.on { "already" } else { "not" };
+        println!("{label} is {state} shared with {} ({what}).", team.name);
+        return Ok(ExitCode::SUCCESS);
+    };
+    if args.ci {
+        api::ci::set_runner_teams(&ctx.trpc, &device.device_id, &next)
+            .map_err(tool_error)
+            .context("update the device's CI teams")?;
+    } else {
+        api::devices::set_shared(&ctx.trpc, &device.device_id, &team.id, args.on)
+            .map_err(tool_error)
+            .context("update the device's sharing")?;
+    }
+    let verb = if args.on { "Shared" } else { "Stopped sharing" };
+    println!("{verb} {label} with {} ({what}).", team.name);
+    Ok(ExitCode::SUCCESS)
+}
+
 pub fn run(args: &[String]) -> CommandResult {
+    match args.first().map(String::as_str) {
+        Some("share") => return share(parse_share(true, &args[1..])?),
+        Some("unshare") => return share(parse_share(false, &args[1..])?),
+        _ => {}
+    }
     let mut args = args.to_vec();
     let team = take_value(&mut args, "--team").filter(|team| !team.is_empty());
     reject_unknown_flags(&args)?;
     if let Some(extra) = args.first() {
-        bail!("unexpected argument `{extra}` (usage: exponential devices [--team <team-id>])");
+        bail!("unexpected argument `{extra}` (usage: exponential devices [--team <team-id>], {SHARE_USAGE})");
     }
     let ctx = context::load()?;
     let devices = mcp_tools::devices_list(&ctx.trpc, team.as_deref())
@@ -31,10 +124,14 @@ pub fn run(args: &[String]) -> CommandResult {
     let running = running_sessions(&ctx)
         .map(|rows| running_counts(&rows))
         .unwrap_or_default();
+    // The sets' team names (ids when the teams can't be read).
+    let names: HashMap<String, String> = mcp_tools::teams_list(&ctx.trpc)
+        .map(|teams| teams.into_iter().map(|team| (team.id, team.name)).collect())
+        .unwrap_or_default();
     if devices.is_empty() {
         println!("No devices registered yet.");
     } else {
-        print!("{}", render_devices(&devices, &running, &ctx.device_id()));
+        print!("{}", render_devices(&devices, &running, &ctx.device_id(), &names));
     }
     if !devices
         .iter()
@@ -75,11 +172,21 @@ pub fn running_counts(rows: &[RemoteSession]) -> HashMap<String, usize> {
     counts
 }
 
-/// The device table (pure, unit-tested). `*` marks the default device.
+/// A team set's cell: the names (`names`, else the id), `-` for none.
+fn teams_cell(ids: &[String], names: &HashMap<String, String>) -> String {
+    if ids.is_empty() {
+        return "-".to_string();
+    }
+    ids.iter().map(|id| names.get(id).cloned().unwrap_or_else(|| id.clone())).collect::<Vec<_>>().join(", ")
+}
+
+/// The device table (pure, unit-tested). `*` marks the default device;
+/// SESSIONS and CI = its two team sets (#EXP-2305).
 pub fn render_devices(
     devices: &[RemoteDevice],
     running: &HashMap<String, usize>,
     this_device_id: &str,
+    names: &HashMap<String, String>,
 ) -> String {
     let rows: Vec<Vec<String>> = devices
         .iter()
@@ -108,12 +215,14 @@ pub fn render_devices(
                     .copied()
                     .unwrap_or(0)
                     .to_string(),
+                teams_cell(&device.shared_team_ids, names),
+                teams_cell(&device.runner_team_ids, names),
                 device.device_id.clone(),
             ]
         })
         .collect();
     render_table(
-        &["DEVICE", "KIND", "STATUS", "AGENTS", "RUNNING", "ID"],
+        &["DEVICE", "KIND", "STATUS", "AGENTS", "RUNNING", "SESSIONS", "CI", "ID"],
         &rows,
     )
 }
@@ -340,14 +449,58 @@ mod tests {
         let mut laptop = device("desk-2", "", false);
         laptop.kind = "desktop".to_string();
         laptop.agents.clear();
+        main.shared_team_ids = vec!["t1".to_string(), "t9".to_string()];
+        main.runner_team_ids = vec!["t1".to_string()];
         let running = HashMap::from([("cli-1".to_string(), 2)]);
-        let table = render_devices(&[main, laptop], &running, "cli-1");
+        let names = HashMap::from([("t1".to_string(), "Acme".to_string())]);
+        let table = render_devices(&[main, laptop], &running, "cli-1", &names);
         let expected = [
-            "DEVICE                      KIND     STATUS   AGENTS                      RUNNING  ID",
-            "build box * (this machine)  cli      online   claude, codex (signed out)  2        cli-1",
-            "desk-2                      desktop  offline  none                        0        desk-2",
+            "DEVICE                      KIND     STATUS   AGENTS                      RUNNING  SESSIONS  CI    ID",
+            "build box * (this machine)  cli      online   claude, codex (signed out)  2        Acme, t9  Acme  cli-1",
+            "desk-2                      desktop  offline  none                        0        -         -     desk-2",
         ];
         assert_eq!(table, format!("{}\n", expected.join("\n")));
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|item| item.to_string()).collect()
+    }
+
+    /// #EXP-2305: `share|unshare <device> <team> [--ci]`.
+    #[test]
+    fn share_and_unshare_parse_their_arguments() {
+        assert_eq!(
+            parse_share(true, &strings(&["build box", "acme"])).unwrap(),
+            ShareArgs { device: "build box".into(), team: "acme".into(), ci: false, on: true }
+        );
+        assert_eq!(
+            parse_share(false, &strings(&["--ci", "cli-1", "acme"])).unwrap(),
+            ShareArgs { device: "cli-1".into(), team: "acme".into(), ci: true, on: false }
+        );
+        assert_eq!(parse_share(true, &strings(&["cli-1", "acme", "--ci"])).unwrap().ci, true);
+        assert!(parse_share(true, &strings(&["cli-1"])).unwrap_err().to_string().contains("usage: exponential devices share|unshare"));
+        assert!(parse_share(true, &strings(&["cli-1", "acme", "extra"])).is_err());
+        assert_eq!(parse_share(true, &strings(&["cli-1", "acme", "--all"])).unwrap_err().to_string(), "unknown option `--all`");
+    }
+
+    #[test]
+    fn the_ci_set_is_written_whole() {
+        assert_eq!(next_set(&strings(&["t1"]), "t2", true), Some(strings(&["t1", "t2"])));
+        assert_eq!(next_set(&strings(&["t1", "t2"]), "t1", false), Some(strings(&["t2"])));
+        assert_eq!(next_set(&strings(&["t1"]), "t1", true), None);
+        assert_eq!(next_set(&[], "t1", false), None);
+    }
+
+    #[test]
+    fn a_team_resolves_by_id_slug_or_name() {
+        let teams = vec![
+            mcp_tools::RemoteTeam { id: "t1".into(), name: "Acme Corp".into(), slug: "acme".into(), role: "owner".into() },
+            mcp_tools::RemoteTeam { id: "t2".into(), name: "Ops".into(), slug: "ops".into(), role: "member".into() },
+        ];
+        assert_eq!(resolve_team(&teams, "t2").unwrap().id, "t2");
+        assert_eq!(resolve_team(&teams, "ACME").unwrap().id, "t1");
+        assert_eq!(resolve_team(&teams, "acme corp").unwrap().id, "t1");
+        assert!(resolve_team(&teams, "nope").unwrap_err().to_string().contains("your teams: acme, ops"));
     }
 
     #[test]

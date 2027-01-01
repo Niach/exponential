@@ -291,8 +291,8 @@ impl Engine<'_> {
     /// applied + the drifted lockfiles.
     fn compose_unit(&mut self, unit: &TrainPipelineUnit) -> Step<(Vec<String>, Vec<String>)> {
         let (mut resolved, mut drifted) = (vec![], vec![]);
-        for pr in &unit.prs {
-            let (r, d) = self.apply(&pr.head_sha, unit.method.unwrap_or_default())?;
+        for (i, pr) in unit.prs.iter().enumerate() {
+            let (r, d) = self.apply_pr(unit, i)?;
             resolved.extend(r);
             drifted.extend(d);
             if !self.pending_commit()? {
@@ -313,8 +313,8 @@ impl Engine<'_> {
         self.git.must(&["checkout", "--quiet", "--detach", base])?;
         self.git.must(&["reset", "--quiet", "--hard", base])?;
         let attempt = (|| -> Step<bool> {
-            for pr in &unit.prs {
-                self.apply(&pr.head_sha, unit.method.unwrap_or_default())?;
+            for (i, pr) in unit.prs.iter().enumerate() {
+                self.apply_pr(unit, i)?;
                 if !self.pending_commit()? {
                     continue;
                 }
@@ -347,6 +347,44 @@ impl Engine<'_> {
         Ok(self.git.run(&["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])?.ok || !self.git.run(&["diff", "--cached", "--quiet"])?.ok)
     }
 
+    /// The unit's PR `i` onto the tip, uncommitted. A stack's upper PR is
+    /// merged against the head of the PR below it: that one sits on the tip
+    /// as a squash git knows nothing of, so from the history alone every line
+    /// of it the upper PR changes again would conflict. For the merge the tip
+    /// gets the lower head as a second parent; the commit that lands does not.
+    fn apply_pr(&mut self, unit: &TrainPipelineUnit, i: usize) -> Step<(Vec<String>, Vec<String>)> {
+        let method = unit.method.unwrap_or_default();
+        let head = &unit.prs[i].head_sha;
+        if i == 0 || method == TrainMergeMethod::Merge {
+            return self.apply(head, method);
+        }
+        let below = &unit.prs[i - 1].head_sha;
+        let tip = self.git.must(&["rev-parse", "HEAD"])?;
+        let joined = self.git.must(&["commit-tree", &format!("{tip}^{{tree}}"), "-p", &tip, "-p", below, "-m", "exp-train: a stack's merge base"])?;
+        self.git.must(&["reset", "--quiet", "--soft", &joined])?;
+        let applied = self.apply(head, method)?;
+        self.git.must(&["reset", "--quiet", "--soft", &tip])?;
+        Ok(applied)
+    }
+
+    /// The paths that differ at `rev` from EVERY merge base: with several (a
+    /// stack's upper PR that merged a newer base itself), a path equal to one
+    /// of them came from there. `filter` = a `--diff-filter`.
+    fn changed_since(&self, bases: &[String], rev: &str, filter: Option<&str>) -> Result<Vec<String>> {
+        let mut changed: Option<Vec<String>> = None;
+        for base in bases {
+            let mut args = vec!["diff", "--name-only"];
+            args.extend(filter);
+            args.extend([base.as_str(), rev]);
+            let these = self.git.lines(&args)?;
+            changed = Some(match changed {
+                None => these,
+                Some(so_far) => so_far.into_iter().filter(|p| these.contains(p)).collect(),
+            });
+        }
+        Ok(changed.unwrap_or_default())
+    }
+
     /// Squash (or merge) one head onto the tip, uncommitted, resolving
     /// generated files.
     fn apply(&mut self, head: &str, method: TrainMergeMethod) -> Step<(Vec<String>, Vec<String>)> {
@@ -362,9 +400,9 @@ impl Engine<'_> {
         // A regenerate/renumber rule BOTH the train and this unit touched (a
         // claimed path or one of its `inputs`, #EXP-2580) is stale even when
         // git merged it cleanly: it runs too, with or without a path of the unit's.
-        let merge_base = git.must(&["merge-base", &tip, head])?;
-        let our_changes = git.lines(&["diff", "--name-only", &merge_base, &tip])?;
-        let their_changes = git.lines(&["diff", "--name-only", &merge_base, head])?;
+        let merge_bases = git.lines(&["merge-base", "--all", &tip, head])?;
+        let our_changes = self.changed_since(&merge_bases, &tip, None)?;
+        let their_changes = self.changed_since(&merge_bases, head, None)?;
         let generated = self.config.generated.clone();
         let rule = |p: &str| rule_of(p, &generated);
         let rules = stale_rules(&generated, &our_changes, &their_changes);
@@ -389,8 +427,8 @@ impl Engine<'_> {
         for step in &steps {
             let rule = generated.iter().find(|r| r.name == step.name).expect("a step names its rule");
             if step.strategy == ResolveStrategy::Renumber {
-                let added: Vec<String> = git
-                    .lines(&["diff", "--name-only", "--diff-filter=A", &merge_base, head])?
+                let added: Vec<String> = self
+                    .changed_since(&merge_bases, head, Some("--diff-filter=A"))?
                     .into_iter()
                     .filter(|p| file_number(p).is_some() && rule.paths.iter().any(|g| train_glob_match(g, p)))
                     .collect();
@@ -412,7 +450,7 @@ impl Engine<'_> {
             } else {
                 for p in &step.paths {
                     if conflicted.contains(p) {
-                        pick_by(git, p, step.strategy, &tip)?;
+                        pick_by(git, p, step.strategy, &tip, &merge_bases)?;
                     } else if step.strategy == ResolveStrategy::Regenerate {
                         pick(git, p, Side::Ours, &tip)?;
                     }
@@ -550,17 +588,43 @@ fn pick(git: &Git, path: &str, side: Side, tip: &str) -> Result<()> {
     Ok(())
 }
 
-fn pick_by(git: &Git, path: &str, strategy: ResolveStrategy, tip: &str) -> Step<()> {
+/// What both sides started from. Several merge bases (`apply_pr`) are merged
+/// by the file's own rule: git's own merge of them (stage 1) may hold conflict
+/// markers. A conflict when they don't merge: only this unit bounces.
+fn base_text(git: &Git, path: &str, strategy: ResolveStrategy, bases: &[String]) -> Step<Option<String>> {
+    if bases.len() == 1 {
+        return Ok(git.stage(1, path)?);
+    }
+    let mut merged: Option<String> = None;
+    for rev in bases {
+        merged = match (merged, git.show(rev, path)?) {
+            (Some(a), Some(b)) => {
+                let root = git.show(&git.must(&["merge-base", &bases[0], rev])?, path)?;
+                let text = match strategy {
+                    ResolveStrategy::JsonUnion => json_union(root.as_deref(), &a, &b).ok(),
+                    ResolveStrategy::JsonSum => json_sum(root.as_deref(), &a, &b).ok(),
+                    _ => prepend_union(root.as_deref().unwrap_or(""), &a, &b),
+                };
+                Some(text.ok_or_else(|| Fail::Conflict(vec![path.to_string()]))?)
+            }
+            (a, b) => a.or(b),
+        };
+    }
+    Ok(merged)
+}
+
+fn pick_by(git: &Git, path: &str, strategy: ResolveStrategy, tip: &str, bases: &[String]) -> Step<()> {
     match strategy {
         ResolveStrategy::Regenerate | ResolveStrategy::Renumber => return Ok(pick(git, path, Side::Ours, tip)?),
         ResolveStrategy::TakeLater => return Ok(pick(git, path, Side::Theirs, tip)?),
         _ => {}
     }
-    let (base, ours, theirs) = (git.stage(1, path)?, git.stage(2, path)?, git.stage(3, path)?);
+    let (ours, theirs) = (git.stage(2, path)?, git.stage(3, path)?);
     let (ours, theirs) = match (ours, theirs) {
         (Some(ours), Some(theirs)) => (ours, theirs),
         (_, theirs) => return Ok(pick(git, path, if theirs.is_none() { Side::Ours } else { Side::Theirs }, tip)?),
     };
+    let base = base_text(git, path, strategy, bases)?;
     let text = if matches!(strategy, ResolveStrategy::JsonUnion | ResolveStrategy::JsonSum) {
         let merge = if strategy == ResolveStrategy::JsonSum { json_sum } else { json_union };
         merge(base.as_deref(), &ours, &theirs).map_err(|e| Fail::Error(Error::Invalid(format!("{path}: {e}"))))?

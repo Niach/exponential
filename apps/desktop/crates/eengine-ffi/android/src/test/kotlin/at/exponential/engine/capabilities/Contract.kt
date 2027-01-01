@@ -1,4 +1,4 @@
-// #VAPP-265: the contract the tests check against: capabilities.json (read from
+// #VAPP-265: the contract the tests check against: device-ports.json (read from
 // the repo, `eengine.fixtures` set by build.gradle.kts) and a minimal JSON
 // Schema checker for the keywords `nativeOutputSchema` uses.
 package at.exponential.engine.capabilities
@@ -10,17 +10,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 
 object Contract {
-    val fixture: Map<*, *> by lazy {
+    private fun read(name: String): Map<*, *> {
         val dir = System.getProperty("eengine.fixtures") ?: "../../../../../packages/eengine/fixtures"
-        Json.parse(File(dir, "capabilities.json").readText()) as Map<*, *>
+        return Json.parse(File(dir, name).readText()) as Map<*, *>
     }
 
-    /** #VAPP-273: the capabilities one host alone provides (`host: "ede"`): no module here, their tools stay out. */
-    val hostOnlyCapabilities: Set<String> get() = (fixture["capabilities"] as List<*>).map { it as Map<*, *> }.filter { it["host"] != null }.map { it["name"] as String }.toSet()
+    val fixture: Map<*, *> by lazy { read("device-ports.json") }
+
+    /** #VAPP-273: the capabilities eDE's shell alone provides: no module here, their tools stay out. */
+    private val edeCapabilities: List<*> get() = fixture["ede"] as List<*>
 
     private fun capabilityOf(tool: String): String = tool.takeWhile { it != '.' && it != '_' }
 
-    val tools: List<Map<*, *>> get() = (fixture["tools"] as List<*>).map { it as Map<*, *> }.filter { capabilityOf(it["name"] as String) !in hostOnlyCapabilities }
+    val tools: List<Map<*, *>> get() = (fixture["tools"] as List<*>).map { it as Map<*, *> }.filter { capabilityOf(it["name"] as String) !in edeCapabilities }
 
     fun tool(name: String): Map<*, *> = tools.first { it["name"] == name }
 

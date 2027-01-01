@@ -143,3 +143,23 @@ fn with_diagnostics_off_the_file_is_written_and_no_event() {
     assert!(file.exists());
     assert!(events(&data_dir.join("crashes")).is_empty());
 }
+
+/// Windows sets no `HOME`: the home directory a stall event shortens is
+/// still found. In a process of its own, for the environment.
+#[test]
+fn the_home_directory_is_found_without_home() {
+    const INSIDE: &str = "EXP_TEST_WITHOUT_HOME";
+    if std::env::var_os(INSIDE).is_some() {
+        let home = observability::home().expect("a home directory without HOME");
+        assert!(Path::new(&home).is_absolute(), "{home}");
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "the_home_directory_is_found_without_home"])
+        .env(INSIDE, "1")
+        .env_remove("HOME")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+}

@@ -1,10 +1,12 @@
 //! The runner's side of the app: `exponential __tray`, a child process that
 //! prints what to show as JSON lines and reads what was pressed.
 //!
-//! Out: first `{"package"}`, the genUI package with every screen, then the
-//! whole state on each line: `{"setup": {"screen", "data"} | null, "tray":
-//! {…}, "settings": {…}, "height": {…}, "front": true?}` (`front`: the app
-//! was started a second time). In: `{"do": "<event>", …its context}`.
+//! Out: first `{"package", "dark", "setupPackage"}`, the genUI package with
+//! every screen, the popup's and the setup window's, then the whole state on each line: `{"setup": {"screen", "data"} | null, "page":
+//! "home", "home": {…}, "settings": {…}, …, "height": {…}, "icon": {"title",
+//! "svg", "tint"}?, "front": true?}` (`page`: the popup's, its template and
+//! its data; `front`: the app was started a second time). In: `{"do":
+//! "<event>", …its context}`.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,11 @@ use disclaim::background_command;
 use serde_json::Value;
 
 const NAME: &str = if cfg!(windows) { "exponential.exe" } else { "exponential" };
+
+/// Beside the installed runner: this app brought it, nobody else, and where
+/// the app is (`{"app": "/Applications/ARC.app/Contents/MacOS"}`). Nothing
+/// reads it yet (#ARC-113). `install.sh` and `exponential uninstall` delete it.
+const NOTE: &str = ".exponential-from-arc";
 
 /// The runner this app starts: the installed one, which updates itself and
 /// which the service runs. The one that came with the app is copied there
@@ -30,9 +37,15 @@ fn exe() -> PathBuf {
     let installed = install_dir().map(|dir| dir.join(NAME));
     match (own, installed) {
         (Some(own), Some(installed)) if own != installed => {
+            let brings = nothing_at(&installed);
             let newer = !installed.is_file() || version(&own) > version(&installed);
             match newer.then(|| copy(&own, &installed)).transpose() {
-                Ok(_) => installed,
+                Ok(_) => {
+                    if let Err(err) = note(&own, &installed, brings) {
+                        log::warn!("note who brought the runner: {err}");
+                    }
+                    installed
+                }
                 Err(err) => {
                     log::error!("install the runner: {err}");
                     own
@@ -75,6 +88,29 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(&next, to)
 }
 
+/// Not a link either, whose target may be away just now: that is somebody's.
+fn nothing_at(path: &Path) -> bool {
+    path.symlink_metadata().is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Keeps [`NOTE`]: written when the app brought the runner, then only
+/// followed when the app moves. A runner that was there before gets none, also
+/// when a newer one replaced it.
+fn note(own: &Path, installed: &Path, brought: bool) -> std::io::Result<()> {
+    let file = installed.with_file_name(NOTE);
+    if !brought && !file.is_file() {
+        return Ok(());
+    }
+    let app = own.parent().unwrap_or(own);
+    let text = format!("{}\n", serde_json::json!({ "app": app.to_string_lossy() }));
+    if std::fs::read_to_string(&file).is_ok_and(|kept| kept == text) {
+        return Ok(());
+    }
+    let next = installed.with_file_name(format!("{NOTE}.new"));
+    std::fs::write(&next, text)?;
+    std::fs::rename(&next, &file)
+}
+
 /// The copy keeps the app's "downloaded from the internet" mark, which
 /// Gatekeeper asks about when the service starts it; the app it came with
 /// was already opened, so the copy goes without it.
@@ -93,13 +129,33 @@ pub struct Runner {
     presses: flume::Sender<Value>,
 }
 
-/// Starts it; `on` hears every state, then `None` once it ended. `hidden`:
-/// nobody opened the app just now, so no setup by itself.
-pub fn start(hidden: bool, on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
+/// Who the runner starts for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// The person opened the app.
+    Opened,
+    /// The system started it: no setup by itself.
+    Hidden,
+    /// The runner ended (an update) under an app the person opened.
+    Again,
+}
+
+impl Start {
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Start::Opened => &["--pages"],
+            Start::Hidden => &["--pages", "--hidden"],
+            Start::Again => &["--pages", "--hidden", "--opened"],
+        }
+    }
+}
+
+/// Starts it; `on` hears every state, then `None` once it ended.
+pub fn start(start: Start, on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
     // On macOS the runner answers for itself: its file is one the person's
     // other programs can write, so it never borrows ARC.app's permissions.
     let mut command = background_command(exe());
-    command.arg("__tray").args(hidden.then_some("--hidden")).stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.arg("__tray").args(start.args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("piped");
     let mut stdin = child.stdin.take().expect("piped");
@@ -147,6 +203,32 @@ mod tests {
     fn versions_compare_by_number() {
         assert!(numbers("exponential 0.14.212") > numbers("exponential 0.14.99"));
         assert!(numbers("exponential 0.14.1") > numbers(""));
+    }
+
+    #[test]
+    fn the_note_says_who_brought_the_runner() {
+        let dir = std::env::temp_dir().join(format!("arc-tray-note-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (installed, file) = (dir.join(NAME), dir.join(NOTE));
+        let app = |file: &Path| serde_json::from_str::<Value>(&std::fs::read_to_string(file).unwrap()).unwrap()["app"].clone();
+        assert!(nothing_at(&installed));
+        #[cfg(unix)]
+        {
+            // The person's own build, on a disk that is away.
+            std::os::unix::fs::symlink(dir.join("away/exponential"), &installed).unwrap();
+            assert!(!installed.is_file() && !nothing_at(&installed));
+            std::fs::remove_file(&installed).unwrap();
+        }
+        // It was there before: the person's own.
+        note(Path::new("/Applications/ARC.app/exponential"), &installed, false).unwrap();
+        assert!(!file.exists());
+        note(Path::new("/Applications/ARC.app/exponential"), &installed, true).unwrap();
+        assert_eq!(app(&file), "/Applications/ARC.app");
+        // The app moved.
+        note(Path::new("/Users/anna/ARC.app/exponential"), &installed, false).unwrap();
+        assert_eq!(app(&file), "/Users/anna/ARC.app");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

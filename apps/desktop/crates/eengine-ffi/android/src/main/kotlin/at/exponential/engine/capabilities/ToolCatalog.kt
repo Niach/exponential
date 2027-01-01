@@ -1,4 +1,4 @@
-// #VAPP-265: GENERATED from packages/eengine/fixtures/capabilities.json `tools`
+// #VAPP-265: GENERATED from packages/eengine/fixtures/device-ports.json `tools`
 // (the `runs: native` ones): every native tool as an MCP tool object with its
 // app-facing description and inputSchema (what an agent lists). ToolCatalogTest
 // locks it to the fixture; regenerate with tool-catalog.py when it changes.

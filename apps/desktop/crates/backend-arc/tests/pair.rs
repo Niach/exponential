@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use backend_arc::pair::{pair, Pairing, Progress};
+use backend_arc::pair::{pair, pair_until, PairError, Pairing, Progress};
 use device_registry::net::now_secs;
 use device_registry::{Answer, Approver, Caps, PairMessage, Registry, ScanLink, ScanRefusal, ScannedOffer, Seed};
 use enet_core::{Event, Identity, NetConfig, Node};
@@ -104,6 +104,9 @@ async fn a_scan_pairs_without_comparing() {
     assert_eq!(pairing.answer, Answer::Exponential);
     assert_eq!(scanned, ["Anna's iPhone"]);
     assert_eq!(pairing.paired.cert.caps, Caps::RUNNER);
+    // This phone may sign the computer in (#ARC-44).
+    let phone = Identity::from_bytes([0x41; 32]).endpoint_id();
+    assert_eq!(pairing.scanned.as_ref(), Some(phone.as_bytes()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -121,6 +124,91 @@ async fn a_wrong_secret_falls_back_to_comparing() {
     .await;
     assert_eq!(pairing.answer, Answer::Unset);
     assert_eq!(seen, [phone_code.await.unwrap()]);
+    assert_eq!(pairing.scanned, None, "a compared code signs nobody in");
+}
+
+/// What the person at the computer does while the codes show.
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    SaysNo,
+    /// Nothing, until the time is up.
+    Nothing,
+    /// Closes the window: the question goes, and with it the pairing.
+    Leaves,
+}
+
+/// The phone compares, says yes and hears no from the computer. Another
+/// grant after that pairs nothing either.
+async fn the_phone_hears_no(does: Does, timeout: Duration) -> PairError {
+    let (show, shown) = tokio::sync::oneshot::channel();
+    let (asked, ask) = tokio::sync::oneshot::channel();
+    let (leave, left) = tokio::sync::oneshot::channel::<()>();
+    let (mut show, mut asked) = (Some(show), Some(asked));
+    let computer = node(COMPUTER).await;
+    let stop = async { drop(left.await) };
+    let pairing = pair_until(computer.clone(), COMPUTER, "MacBook Pro", timeout, stop, |progress| match progress {
+        Progress::Waiting(waiting) => {
+            if let Some(show) = show.take() {
+                let _ = show.send(waiting.link);
+            }
+        }
+        Progress::Scanned { .. } => panic!("nothing was scanned"),
+        Progress::Compare { same, .. } => {
+            let _ = asked.take().expect("asked once").send(same);
+        }
+    });
+    let phone = async {
+        let mut phone = Phone::scan(&shown.await.unwrap()).await;
+        let user = phone.approver.user();
+        phone.send(PairMessage::Offer { user }).await;
+        let PairMessage::Request(request) = phone.heard().await else { panic!("a request") };
+        let grant = PairMessage::Grant {
+            cert: phone.approver.approve(&request, Caps::RUNNER, now_secs(), None).unwrap(),
+            registry: Registry::new(user).export(),
+        };
+        phone.send(grant.clone()).await;
+        let same = ask.await.unwrap();
+        // Kept, the question stays open.
+        let _open = match does {
+            Does::SaysNo => {
+                same.send(false).unwrap();
+                (None, Some(leave))
+            }
+            Does::Nothing => (Some(same), Some(leave)),
+            Does::Leaves => {
+                drop(same);
+                leave.send(()).unwrap();
+                (None, None)
+            }
+        };
+        assert_eq!(phone.heard().await, PairMessage::Decline);
+        // It may be out of reach by now.
+        let to = phone.link.ticket.endpoint_id;
+        let _ = tokio::time::timeout(Duration::from_secs(2), phone.node.send_chat(to, grant.encode())).await;
+        // Its leave stays open until the pairing ended by itself.
+        (phone, _open)
+    };
+    let (pairing, (phone, _open)) =
+        tokio::time::timeout(WAIT, async { tokio::join!(pairing, phone) }).await.expect("in time");
+    assert!(!computer.access().allowed_peers().contains(&phone.node.endpoint_id()), "it keeps no access");
+    pairing.err().expect("nothing was paired")
+}
+
+/// #ARC-3 amendments 26: the person here says no. The phone hears it, and its
+/// grant, sent before or after, pairs nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_tells_the_phone_and_refuses_its_grant() {
+    let err = the_phone_hears_no(Does::SaysNo, Duration::from_secs(5)).await;
+    assert!(matches!(err, PairError::Timeout(_)), "{err}");
+}
+
+/// The pairing ends while the codes show: the phone hears a no as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unanswered_question_is_a_no() {
+    let err = the_phone_hears_no(Does::Nothing, Duration::from_secs(3)).await;
+    assert!(matches!(err, PairError::Timeout(_)), "{err}");
+    let err = the_phone_hears_no(Does::Leaves, WAIT).await;
+    assert_eq!(err, PairError::Stopped);
 }
 
 /// A stand-in phone for trying the tray app by hand: reads what it scans (a

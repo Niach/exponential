@@ -36,6 +36,7 @@ pub(crate) struct Shared {
     pub(crate) calls: call::CallState,
     pub(crate) records: records::RecordsState,
     pub(crate) links: Links,
+    access: Access,
     #[cfg(all(feature = "xfer", not(wasm_browser)))]
     pub(crate) xfer: crate::xfer::XferState,
     events: mpsc::UnboundedSender<Event>,
@@ -55,6 +56,9 @@ impl Shared {
     pub(crate) async fn connect(&self, peer: EndpointId, alpn: &[u8]) -> Result<Connection> {
         if peer == self.endpoint.id() {
             return Err(NetError::Invalid("cannot connect to self".into()));
+        }
+        if self.access.is_cut_off(&peer) {
+            return Err(NetError::Refused(format!("{} was cut off", peer.fmt_short())));
         }
         self.endpoint.connect(peer, alpn).await.map_err(|e| {
             let reason = e.to_string();
@@ -143,6 +147,15 @@ impl EndpointHooks for AccessHook {
             self.access.admitted(conn);
         }
         self.links.track(conn, self.events.clone());
+        // Refused while this handshake ran: closing the peer's links missed it.
+        let peer = conn.remote_id();
+        let refused = match conn.side() {
+            Side::Client => self.access.is_cut_off(&peer),
+            Side::Server => !self.access.is_allowed(&peer, conn.alpn()),
+        };
+        if refused {
+            return AfterHandshakeOutcome::Reject { error_code: NOT_ALLOWED_CODE.into(), reason: b"not allowed".to_vec() };
+        }
         AfterHandshakeOutcome::Accept
     }
 }
@@ -176,6 +189,9 @@ impl Node {
         if relays.is_empty() {
             return Err(NetError::Invalid("browsers need a relay".into()));
         }
+        if relays.is_empty() && config.relay_only {
+            return Err(NetError::Invalid("only through a relay, and none is set".into()));
+        }
         let access = Access::default();
         access.set_open(config.allow_all);
         for p in &config.allowed_peers {
@@ -195,6 +211,11 @@ impl Node {
         if let Some(addr) = config.bind_addr {
             builder = builder.bind_addr(addr).map_err(|e| NetError::Bind(e.to_string()))?;
         }
+        #[cfg(not(wasm_browser))]
+        if config.relay_only {
+            // No router is asked for a port either: that searches the network.
+            builder = builder.clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
+        }
         let endpoint = builder.bind().await.map_err(|e| NetError::Bind(e.to_string()))?;
         let store = blobs::open_store(&config).await?;
         let gossip = Gossip::builder().max_message_size(GOSSIP_MAX_MESSAGE).alpn(GOSSIP_ALPN).spawn(endpoint.clone());
@@ -209,6 +230,7 @@ impl Node {
             calls: Default::default(),
             records: Default::default(),
             links,
+            access: access.clone(),
             #[cfg(all(feature = "xfer", not(wasm_browser)))]
             xfer: Default::default(),
             events: tx,
@@ -287,6 +309,14 @@ impl Node {
     pub fn disconnect(&self, peer: &EndpointId) -> usize {
         self.shared.links.close(peer)
     }
+    /// `peer` may no longer reach this node, nor be dialed by it, until it is
+    /// allowed again: every connection closes, and a send that is waiting on
+    /// one fails instead of dialing afresh ([`Access::revoke`] alone leaves
+    /// this node's own connections to the peer open).
+    pub fn cut_off(&self, peer: &EndpointId) {
+        self.access.cut_off(peer);
+        self.shared.links.close(peer);
+    }
     /// The app came back (foreground, network up, wake from sleep): tells
     /// iroh to re-probe its network and migrate its paths (Android reports
     /// no network change to native code; a suspended iOS app misses it).
@@ -308,6 +338,14 @@ impl Node {
     /// Sends a message and waits for the peer's acknowledgement.
     pub async fn send_chat(&self, peer: EndpointId, body: Vec<u8>) -> Result<ChatMessage> {
         chat::send(&self.shared, peer, body).await
+    }
+    /// Several chat messages in this order, in one round trip (#ARC-128: for
+    /// what [`Node::send_chat`], one at a time, is too slow for). `arrived`
+    /// counts those the peer acknowledged, while they are under way too.
+    /// `Ok(false)` = the link broke before the last one: the rest may be sent
+    /// again. Nothing is sent twice by itself.
+    pub async fn send_chat_run(&self, peer: EndpointId, bodies: &[Vec<u8>], arrived: &std::sync::atomic::AtomicUsize) -> Result<bool> {
+        chat::send_run(&self.shared, peer, bodies, arrived).await
     }
 
     /// The path our chat link to `peer` runs on right now (`None` = no
@@ -406,8 +444,8 @@ impl Node {
         }
         Ok(n)
     }
-    /// Pulls a space's state from one peer now; returns how many records won.
-    pub async fn sync_space(&self, space: SpaceId, peer: EndpointId) -> Result<usize> {
+    /// Pulls a space's state from one peer now; `received: 0` = it holds none.
+    pub async fn sync_space(&self, space: SpaceId, peer: EndpointId) -> Result<records::Synced> {
         records::sync_from(&self.shared, space, peer).await
     }
 

@@ -1,5 +1,5 @@
 //! Apps on the Engine (#VAPP-273): the shell hosts `eengine` for every
-//! package in `$XDG_CONFIG_HOME/exponential-desktop/apps/*.app.json` (next
+//! package in `$XDG_CONFIG_HOME/arcos/apps/*.app.json` (next
 //! to the `ui/` documents; `EDE_APPS_DIR` overrides). One `SqliteRecordStore`
 //! and one `FsBlobStore` under the data directory serve them all, keyed by
 //! app id; the identity is `local` (this device, no account); the host kind
@@ -7,13 +7,10 @@
 //! the same `app`, `consent`, `permissions` and `toast` surfaces as an
 //! exported app) in ONE genUI host per app; its window is a plain toplevel
 //! of the shell process (the compositor and the taskbar see it by its app
-//! id), and each `screens[].widget` is a layer surface on the `bottom`
-//! layer, stacked down the top-right of the ground (shell-layout.json
-//! `widgets`), live while the window is closed. The capabilities: the
-//! desktop's natives (files, notifications, photos, print) plus eDE's own
-//! `windows`, `focus` and `launch` over ede-protocol ([`capabilities`]).
+//! id), and a `screens[].widget` the person placed paints on a surface of its
+//! own (`widgets.rs`), live while the window is closed. Every app is a format 7
+//! envelope; an older package is only listed, for its toast.
 
-pub mod capabilities;
 // #EDE-239: the Local desktop agent's MCP tools (#EDE-58); its runner went
 // with the chat overlay, the tools stay for its return.
 #[allow(dead_code)]
@@ -23,23 +20,20 @@ pub mod shell_edit;
 pub mod synced;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use eengine::{FormFactor, FsBlobStore, NetworkPolicy, RunnerConfig, SqliteRecordStore};
-use eengine_runner::paint::{self, Ctx, Inbound, RunnerView, WidgetView};
-use eengine_runner::runner::{Providers, Runner};
+use eengine_runner::paint::{self, Ctx, Inbound, RunnerView};
+use eengine_runner::runner::{is_envelope, local_zone, Providers, Runner};
 use eengine_runner::vault::RunnerVault;
-use eui_core::host::PackageWidget;
+use eui_core::host::{ParsedSource, ResolvedScreen};
 use eui_core::theme::ResolvedTheme;
 use eui_gpui::host::HostPlugin;
-use eui_gpui::runtime::ExponentialHost;
-use gpui::{
-    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Subscription, Task, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowId, WindowKind, WindowOptions,
-};
+use eui_gpui::runtime::{sync_function, Emit, ExponentialHost, ZoneFn};
+use gpui::{prelude::*, px, size, AnyWindowHandle, App, Bounds, Subscription, Task, TitlebarOptions, WindowBounds, WindowId, WindowKind, WindowOptions};
 use serde_json::{json, Value};
 use uicore_data::apps;
 use uicore_model::layout::shell_layout;
@@ -52,7 +46,7 @@ pub struct EngineApp {
     pub description: String,
     pub version: String,
     pub path: PathBuf,
-    /// The package file as read (a signed file or a bare package).
+    /// The format 7 envelope as read.
     pub file: Value,
     /// #VAPP-273: on a connected team, the server's app id (the key of its
     /// records in the synced store); `None` on a Local desktop.
@@ -61,11 +55,54 @@ pub struct EngineApp {
     pub team: Option<String>,
 }
 
+/// The factory Notes was `at.exponential.notes` before format 7, whose ids
+/// take no dots: its records, folder, keystore entry and pins stay under that id.
+const KEPT_ID: (&str, &str) = ("at-exponential-notes", "at.exponential.notes");
+
 impl EngineApp {
+    /// The app of a format 7 envelope; `None` = another format or no id.
+    fn of(file: Value, path: PathBuf) -> Option<EngineApp> {
+        let text = |k: &str| file.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let id = Some(text("id")).filter(|id| is_envelope(&file) && !id.is_empty())?;
+        let (name, version) = (text("name"), text("packageVersion"));
+        Some(EngineApp {
+            name: if name.is_empty() { id.clone() } else { name },
+            description: text("description"),
+            version: if version.is_empty() { "0.0.0".into() } else { version },
+            id,
+            path,
+            file,
+            store_key: None,
+            team: None,
+        })
+    }
+
+    /// The app of an older format's package: named, never run.
+    fn older(file: &Value, path: PathBuf) -> Option<EngineApp> {
+        let id = file.get("id").and_then(Value::as_str).filter(|id| !id.is_empty() && file.get("formatVersion").is_some())?;
+        let text = |k: &str| file.get(k).and_then(Value::as_str).filter(|t| !t.is_empty());
+        Some(EngineApp {
+            id: id.into(),
+            name: text("name").unwrap_or(id).into(),
+            description: text("description").unwrap_or_default().into(),
+            version: String::new(),
+            path,
+            file: Value::Null,
+            store_key: None,
+            team: None,
+        })
+    }
+
     /// #EXP-2782: the one running app this is: the server's app id on the
     /// login (two teams may publish the same package), else the package id.
     pub fn key(&self) -> &str {
         self.store_key.as_deref().unwrap_or(&self.id)
+    }
+
+    /// Is this the app a window, a pin or a menu entry names (`app`): its
+    /// key or its package, Notes also by the id it was pinned under before.
+    pub fn is(&self, app: &str) -> bool {
+        self.key() == app || self.id == app || (self.id == KEPT_ID.0 && app == KEPT_ID.1)
     }
 
     /// The app's entry in the platform keystore: a team's app has its own
@@ -76,12 +113,75 @@ impl EngineApp {
             None => self.id.clone(),
         }
     }
+
+    /// An app without a format 7 package: no client runs it until it is
+    /// published again.
+    pub fn outdated(&self) -> bool {
+        !is_envelope(&self.file)
+    }
+
+    /// Does the app read this computer (the `system` port)? Such an app is
+    /// its widgets and their details alone: no window, no start menu entry.
+    pub fn reads_system(&self) -> bool {
+        self.file["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(|p| p["kind"] == "system"))
+    }
+
+    /// Does the shell serve everything the app uses: its own records and the
+    /// `ui` port? An app that also reads or calls Exponential, a team's MCP
+    /// server or another app's records, or that has files (they live on the
+    /// server), would open here with empty parts, so it opens in the
+    /// Exponential app ([`Self::holder_key`]).
+    pub fn served(&self) -> bool {
+        let body = &self.file["body"];
+        let records = |s: &Value| s.as_str().is_some_and(|s| s.starts_with("records:"));
+        let file_field = |f: &Value| f["type"].as_str().is_some_and(|t| matches!(t.trim_end_matches('?'), "File" | "List<File>"));
+        !self.outdated()
+            && body["sources"].as_array().is_none_or(|sources| sources.iter().all(records))
+            && body["ports"].as_object().is_none_or(|ports| ports.values().all(|p| p["kind"] == "ui"))
+            && body["records"].as_object().is_none_or(|kinds| !kinds.values().filter_map(|k| k["fields"].as_object()).flat_map(|f| f.values()).any(file_field))
+            && !reaches_out(&body["templates"])
+            && !reaches_out(&body["queries"])
+    }
+
+    /// Does the app run for the shell's life, whatever desktop is open? One
+    /// that reads this computer, or one with no records of its own (#AOS-5:
+    /// a saved screen).
+    pub fn lasts(&self) -> bool {
+        self.reads_system() || (self.served() && self.file["body"]["records"].as_object().is_none_or(|kinds| kinds.is_empty()))
+    }
+
+    /// The app's page in the Exponential app, as its window key.
+    pub fn holder_key(app: &str) -> String {
+        format!("app:{app}")
+    }
+}
+
+/// Does a screen (any part of its JSON) read another app's records (a
+/// `records:` source's `app`, bound as its param, or a query's) or use
+/// the app's files (a `FileUpload`, an `app-file:` picture)?
+fn reaches_out(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.contains("app-file:") || eui_core::host::parse_source(s).is_some_and(|s| s.scheme == "records" && s.params.contains_key("app")),
+        Value::Array(items) => items.iter().any(reaches_out),
+        Value::Object(o) => {
+            o.get("component").is_some_and(|c| c == "FileUpload")
+                || (o.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("records:")) && o.get("params").is_some_and(|p| p.get("app").is_some()))
+                || (o.contains_key("from") && o.contains_key("app"))
+                || o.values().any(reaches_out)
+        }
+        _ => false,
+    }
+}
+
+/// The Exponential app's component catalogue, the definition every client installs.
+fn app_catalog() -> Option<eui_core::ExtensionDef> {
+    eui_core::extension::parse_extension(app_painters::APP_EXTENSION_JSON).map_err(|e| tracing::error!("the app catalogue does not parse: {e}")).ok()
 }
 
 /// The factory apps the package installs (`$EDE_FACTORY_APPS_DIR`, else
-/// `/usr/share/exponential-desktop/apps`); a person's file of the same name
+/// `/usr/share/arcos/apps`); a person's file of the same name
 /// in [`apps_dir`] replaces one.
-pub const FACTORY_APPS_DIR: &str = "/usr/share/exponential-desktop/apps";
+pub const FACTORY_APPS_DIR: &str = "/usr/share/arcos/apps";
 
 pub fn factory_apps_dir() -> PathBuf {
     std::env::var_os("EDE_FACTORY_APPS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(FACTORY_APPS_DIR))
@@ -96,7 +196,7 @@ pub fn apps_dir() -> PathBuf {
     ui.parent().map(Path::to_path_buf).unwrap_or(ui).join("apps")
 }
 
-/// `$EDE_APPS_DATA_DIR`, else `$XDG_DATA_HOME/exponential-desktop/apps`: the
+/// `$EDE_APPS_DATA_DIR`, else `$XDG_DATA_HOME/arcos/apps`: the
 /// records store, the files and each app's vault file.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("EDE_APPS_DATA_DIR").filter(|v| !v.is_empty()) {
@@ -106,7 +206,7 @@ pub fn data_dir() -> PathBuf {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"));
-    data.join("exponential-desktop").join("apps")
+    data.join("arcos").join("apps")
 }
 
 /// Beside the old shared store once a Local desktop took a copy of it.
@@ -162,10 +262,14 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// The apps of the factory directory, then the person's own, a file of the
-/// same name in the person's directory replacing the factory one; by file name.
+/// same name in the person's directory replacing the factory one (never an
+/// older format's: it would not open); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
     for app in scan(personal) {
+        if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
+            continue;
+        }
         apps.retain(|a| a.path.file_name() != app.path.file_name());
         apps.push(app);
     }
@@ -173,12 +277,17 @@ pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     apps
 }
 
-/// Every `*.app.json` of `dir` that parses and names a package id, by file
-/// name; whether it VALIDATES is the Engine's call at boot (a refused one is
-/// logged and skipped, the others run).
+/// Is it an app package's file (by name)?
+pub fn is_package_file(path: &Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))
+}
+
+/// Every `*.app.json` of `dir` with an id, by file name: a format 7 envelope
+/// (whether it VALIDATES is the Engine's call at boot: a refused one is
+/// logged and skipped, the others run), an older format as [`EngineApp::outdated`].
 pub fn scan(dir: &Path) -> Vec<EngineApp> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))).collect();
+    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_package_file(p)).collect();
     files.sort();
     let mut out = Vec::new();
     for path in files {
@@ -190,13 +299,14 @@ pub fn scan(dir: &Path) -> Vec<EngineApp> {
                 continue;
             }
         };
-        let pkg = eengine::package::package_of(&file);
-        let Some(id) = pkg.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
-            tracing::warn!(path = %path.display(), "an app package without an id");
+        let Some(mut app) = EngineApp::of(file.clone(), path.clone()).or_else(|| EngineApp::older(&file, path.clone())) else {
+            tracing::warn!(path = %path.display(), "not an app package");
             continue;
         };
-        let text = |k: &str| pkg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        out.push(EngineApp { id: id.to_string(), name: if text("name").is_empty() { id.to_string() } else { text("name") }, description: text("description"), version: if text("version").is_empty() { "0.0.0".into() } else { text("version") }, path, file, store_key: None, team: None });
+        if app.id == KEPT_ID.0 {
+            app.id = KEPT_ID.1.into();
+        }
+        out.push(app);
     }
     out
 }
@@ -252,7 +362,36 @@ impl HostPlugin for Plugin {
     }
 }
 
-/// One app as it runs: its runner context, its window (when open) and its widget surfaces.
+/// What the shell does for the apps it runs.
+pub trait Desk {
+    /// A press in the widget `placement` (`details`: in its details) goes to
+    /// a screen; false = the app's window shows it.
+    fn navigate(&self, app: &str, placement: &str, details: bool, screen: &str, params: &serde_json::Map<String, Value>, cx: &mut App) -> bool;
+    /// The app follows a `system:` source; the subscription's id.
+    fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64>;
+    fn unbind(&self, id: u64);
+    /// The `system` port's `call` (`eengine_runner::runner::SYSTEM_CALLS`)
+    /// from the widget `placement`.
+    fn call(&self, app: &str, placement: &str, call: &str, cx: &mut App) -> Result<(), String>;
+}
+
+/// The surfaces of a placed widget: its own and its details'.
+pub fn widget_surface(placement: &str) -> String {
+    format!("widget-{placement}")
+}
+
+pub fn details_surface(placement: &str) -> String {
+    format!("details-{placement}")
+}
+
+/// The placement whose widget (or details: true) paints on a live surface.
+fn placement_of(ctx: &Ctx, live: &str) -> Option<(String, bool)> {
+    let surfaces = ctx.surfaces.borrow();
+    let name = surfaces.name(live);
+    name.strip_prefix("widget-").map(|id| (id.to_string(), false)).or_else(|| Some((name.strip_prefix("details-")?.to_string(), true)))
+}
+
+/// One app as it runs: its runner context and its window (when open).
 pub struct Running {
     pub app: EngineApp,
     pub ctx: Rc<Ctx>,
@@ -260,9 +399,6 @@ pub struct Running {
     pub me: String,
     pub theme: Arc<ResolvedTheme>,
     pub window: Option<AnyWindowHandle>,
-    /// `(widget, surface id)` for every `screens[].widget`.
-    pub widgets: Vec<(PackageWidget, String)>,
-    pub widget_windows: Vec<AnyWindowHandle>,
     _store: Option<eengine::Subscription>,
     /// The host's handle on the context (its functions and sources reach
     /// the app through it); emptied at shutdown (#EDE-141).
@@ -271,15 +407,37 @@ pub struct Running {
     _pump: Task<()>,
 }
 
+impl Running {
+    /// The package as the screens see it.
+    pub fn package(&self) -> Value {
+        self.ctx.runner.borrow().as_ref().map(|r| r.instance().package().clone()).unwrap_or(Value::Null)
+    }
+
+    /// The app's screen `screen` with `params` over its own.
+    pub fn screen(&self, screen: &str, params: &serde_json::Map<String, Value>) -> Option<ResolvedScreen> {
+        eui_core::host::resolve_screen(&self.package(), Some(screen), Some(&Value::Object(params.clone()))).filter(|s| s.screen == screen)
+    }
+}
+
+/// Paints `template`, without the window's navigation, on `surface` of a
+/// running app, live from now on.
+pub fn paint(ctx: &Ctx, surface: &str, template: &str, params: &serde_json::Map<String, Value>, cx: &mut App) {
+    let Some(app_id) = ctx.runner.borrow().as_ref().map(|r| r.app_id().to_string()) else { return };
+    ctx.always_live.set(true);
+    ctx.receive(&json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface, "templateId": eengine_runner::runner::bare_template(template), "packageId": app_id, "data": {"params": params}}}), cx);
+}
+
 #[derive(Default)]
 pub struct Engine {
     pub running: Vec<Running>,
+    /// The shell the apps run on (none in a test that needs none).
+    pub desk: Option<Rc<dyn Desk>>,
     /// The most an app window takes (the ground's free area: the output
     /// minus the sidebar, the taskbar and the panel margins); the runner's
     /// 1024×720 when it fits. The shell sets it at start and on an output change.
     pub window_max: (u32, u32),
-    /// The packages the Engine refused (key, version): not tried again as the login's apps move.
-    refused: HashSet<(String, String)>,
+    /// The packages the Engine refused, by key: not tried again until another one comes.
+    refused: HashMap<String, Value>,
     /// A closed app window sends its app to the background; it ends with the engine (#EDE-141).
     _closed: Option<Subscription>,
 }
@@ -292,12 +450,12 @@ pub type SharedEngine = Rc<RefCell<Engine>>;
 impl Engine {
     /// An app of this package id (or key) runs.
     pub fn has(&self, app: &str) -> bool {
-        self.running.iter().any(|r| r.app.id == app || r.app.key() == app)
+        self.running.iter().any(|r| r.app.is(app))
     }
 
-    /// Runs already, or was refused at this version.
+    /// Runs already, or was refused, as this very package.
     fn settled(&self, app: &EngineApp) -> bool {
-        self.running.iter().any(|r| r.app.key() == app.key()) || self.refused.contains(&(app.key().to_string(), app.version.clone()))
+        self.running.iter().any(|r| r.app.key() == app.key() && r.app.file == app.file) || self.refused.get(app.key()) == Some(&app.file)
     }
 
     /// The window's title: the app's name, with its team's when another
@@ -311,17 +469,17 @@ impl Engine {
     }
 }
 
-/// What every app shares: the stores under the data directory and eDE's
-/// capabilities; a team's (#VAPP-273 `synced`) have the viewer and the
+/// What every app shares: the stores under the data directory; a team's (#VAPP-273 `synced`) have the viewer and the
 /// login's synced store instead of the local records. Every team has its
 /// own (#EXP-2782: files, vaults and viewer), the synced store is the login's.
 pub struct Stores {
     pub data_dir: PathBuf,
     pub storage: Arc<SqliteRecordStore>,
     pub blobs: Arc<FsBlobStore>,
-    pub capabilities: Vec<Arc<dyn eengine::Capability>>,
     pub identity: Option<Arc<dyn eengine::Identity>>,
     pub synced: Option<Arc<synced::LoginStores>>,
+    /// The zone the apps' days are in: the team's, else the computer's.
+    pub zone: ZoneFn,
     /// An app's vault in its folder: the platform keystore, `vault.json`
     /// beside it ([`RunnerVault::platform`]); a test's stays in memory.
     pub vault: fn(&EngineApp, &Path) -> Arc<dyn eengine::Vault>,
@@ -333,30 +491,26 @@ fn platform_vault(app: &EngineApp, app_dir: &Path) -> Arc<dyn eengine::Vault> {
 
 impl Stores {
     /// Opens (or creates) the stores under `data_dir`.
-    pub fn open(data_dir: PathBuf, capabilities: Vec<Arc<dyn eengine::Capability>>) -> Result<Self, String> {
+    pub fn open(data_dir: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         let storage = SqliteRecordStore::open(data_dir.join("records.sqlite")).map_err(|e| e.to_string())?;
         let blobs = FsBlobStore::new(data_dir.join("files"));
-        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), capabilities, identity: None, synced: None, vault: platform_vault })
+        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), identity: None, synced: None, zone: local_zone(), vault: platform_vault })
     }
 
     /// The same stores for a team of the login: the viewer and the login's synced store.
-    pub fn connected(mut self, identity: Arc<dyn eengine::Identity>, login: Arc<synced::LoginStores>) -> Self {
+    pub fn connected(mut self, identity: Arc<synced::MemberIdentity>, login: Arc<synced::LoginStores>) -> Self {
+        self.zone = identity.zone();
         self.identity = Some(identity);
         self.synced = Some(login);
         self
     }
 }
 
-/// The surface a widget paints on: one per screen, never the window's `app`.
-fn widget_surface_id(widget: &PackageWidget) -> String {
-    format!("widget-{}", widget.screen)
-}
-
 /// Boots every app: one Engine instance and one genUI host each, the
-/// first screen opened on `app` (the window shows it when it opens) and
-/// every widget's template applied on its own surface. A package the
-/// Engine refuses is logged and left out.
+/// first screen opened on `app` (the window shows it when it opens). A
+/// package the Engine refuses is logged and left out.
+#[cfg(test)]
 pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine {
     let engine = empty(cx);
     add(&engine, apps, stores, cx);
@@ -364,27 +518,22 @@ pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine
 }
 
 /// Boots `apps` into a running engine (#EXP-2782: a team's, next to the
-/// other teams'), leaving out those that already run or were refused; true
-/// = one came up.
+/// other teams'), leaving out those that already run or were refused. A
+/// newly published package replaces the one that runs, in its open window.
+/// True = the running set moved.
 pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> bool {
-    let before = engine.borrow().running.len();
+    let mut moved = false;
+    let catalog = app_catalog();
     for app in apps {
         if engine.borrow().settled(&app) {
             continue;
         }
+        // Its window stays where it is for the new package.
+        let window = engine.borrow_mut().running.iter_mut().find(|r| r.app.key() == app.key()).and_then(|r| r.window.take());
+        moved |= retain(engine, |a| a.key() != app.key(), cx);
         let (tx, rx) = flume::unbounded::<Inbound>();
         let app_dir = stores.data_dir.join(app.key());
         let _ = std::fs::create_dir_all(&app_dir);
-        let on_tap: eengine_desktop::OnTap = {
-            let tx = tx.clone();
-            Arc::new(move |tap: Value| {
-                let _ = tx.send(Inbound::Tap(tap));
-            })
-        };
-        let mut desktop = eengine_desktop::DesktopConfig::new(app.name.clone(), on_tap);
-        desktop.app_id = Some(app.id.clone());
-        let mut capabilities = eengine_desktop::desktop_capabilities(desktop);
-        capabilities.extend(stores.capabilities.iter().cloned());
         let synced = match (&stores.synced, &app.store_key) {
             (Some(login), Some(key)) => Some(eengine_runner::runner::Synced { store: login.store.clone(), app: key.clone(), online: login.online.clone() }),
             _ => None,
@@ -402,9 +551,12 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             storage: stores.storage.clone(),
             blobs: stores.blobs.clone(),
             vault,
-            capabilities,
+            // A format 7 app declares none (its permissions are ports).
+            capabilities: Vec::new(),
             identity: stores.identity.clone(),
             synced,
+            extensions: catalog.iter().map(|c| c.id.clone()).collect(),
+            zone: stores.zone.clone(),
         };
         if let Some(login) = &stores.synced {
             login.pumps.lock().unwrap_or_else(|p| p.into_inner()).push(tx.clone());
@@ -414,14 +566,23 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             Ok(r) => r,
             Err(kind) => {
                 tracing::warn!(app = %app.id, path = %app.path.display(), ?kind, "the Engine refused the package");
-                engine.borrow_mut().refused.insert((app.key().to_string(), app.version.clone()));
+                engine.borrow_mut().refused.insert(app.key().to_string(), app.file.clone());
+                if let Some(window) = window {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                }
                 continue;
             }
         };
-        let theme = paint::theme_of(Some(&app.file));
+        let theme = paint::theme_of(Some(runner.instance().package()));
         let ctx_slot: Rc<RefCell<Option<Rc<Ctx>>>> = Rc::new(RefCell::new(None));
         let plugin = Rc::new(Plugin { files: runner.app_files() });
-        let options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
+        let mut options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
+        options.extensions = catalog.iter().cloned().collect();
+        options.painters = app_painters::painters(Rc::new(crate::assets::icon_path));
+        let desk = engine.borrow().desk.clone();
+        if let Some(desk) = desk {
+            serve(&mut options, &app, desk, &ctx_slot);
+        }
         let host = cx.new(|cx| ExponentialHost::new(options, cx));
         let ctx = Rc::new(Ctx::new(host, tx.clone()));
         *ctx_slot.borrow_mut() = Some(ctx.clone());
@@ -431,29 +592,25 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
                 let _ = tx.send(Inbound::StoreChanged);
             }))
         };
-        let widgets: Vec<(PackageWidget, String)> = eui_core::host::package_widgets(runner.instance().package()).into_iter().map(|w| (w.clone(), widget_surface_id(&w))).collect();
-        if !widgets.is_empty() {
-            ctx.always_live.set(true);
-        }
         let paints = runner.launch(Vec::new());
         let app_id = runner.app_id().to_string();
         *ctx.runner.borrow_mut() = Some(runner);
         ctx.apply(paints, cx);
-        for (widget, surface_id) in &widgets {
-            let message = json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface_id, "templateId": widget.template, "packageId": app_id, "data": {"params": widget.params}}});
-            ctx.receive(&message, cx);
+        if app.reads_system() {
+            // No window will show it, and what no widget shows is not read.
+            ctx.receive(&eengine_runner::runner::delete_message(eengine_runner::runner::APP), cx);
         }
-        ctx.refresh();
-        tracing::info!(app = %app_id, widgets = widgets.len(), "app booted");
+        tracing::info!(app = %app_id, "app booted");
         // The pump: every inbound event of this app on the main thread, in
-        // order; a navigation (a widget's press, a notification tap) opens the
-        // window. #EDE-141: its task is the app's ([`Running`]): the context's
-        // own sender keeps the channel open, so the loop never ends by itself.
+        // order; a navigation (a widget's press the shell left to the app)
+        // opens the window. #EDE-141: its task is the app's ([`Running`]): the
+        // context's own sender keeps the channel open, so the loop never ends
+        // by itself.
         let pump = {
             let (ctx, engine, key) = (ctx.clone(), Rc::downgrade(engine), app.key().to_string());
             cx.spawn(async move |cx| {
                 while let Ok(event) = rx.recv_async().await {
-                    let navigated = matches!(event, Inbound::Navigate { .. } | Inbound::Link(_) | Inbound::Tap(_));
+                    let navigated = matches!(event, Inbound::Navigate { .. } | Inbound::Link(_));
                     let _ = cx.update(|cx| {
                         ctx.handle(event, cx);
                         if let Some(engine) = engine.upgrade().filter(|_| navigated) {
@@ -463,15 +620,64 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
                 }
             })
         };
-        engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, widgets, widget_windows: Vec::new(), _store: Some(store), ctx_slot, _pump: pump });
+        let key = app.key().to_string();
+        engine.borrow_mut().refused.remove(&key);
+        engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, _store: Some(store), ctx_slot, _pump: pump });
+        if let Some(window) = window {
+            take_window(engine, &key, window, cx);
+        }
+        moved = true;
     }
-    let after = engine.borrow().running.len();
-    after > before
+    moved
+}
+
+/// The shell's part of an app's host: where its widgets' presses go and,
+/// for an app with the `system` port, this computer's readings (never
+/// stored: they reach the surface alone).
+fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc<dyn Desk>, ctx_slot: &Rc<RefCell<Option<Rc<Ctx>>>>) {
+    let key = app.key().to_string();
+    let placement = {
+        let slot = ctx_slot.clone();
+        move |live: &str| slot.borrow().as_ref().and_then(|ctx| placement_of(ctx, live))
+    };
+    {
+        let (desk, key, placement, window) = (desk.clone(), key.clone(), placement.clone(), options.navigate.take());
+        options.navigate = Some(Rc::new(move |to, cx| {
+            let shown = placement(&to.surface_id).is_some_and(|(id, details)| desk.navigate(&key, &id, details, &to.screen, &to.params, cx));
+            shown || window.as_ref().is_some_and(|window| window(to, cx))
+        }));
+    }
+    if !app.reads_system() {
+        return;
+    }
+    {
+        let (desk, key) = (desk.clone(), key.clone());
+        options.sources.insert(
+            "system".into(),
+            Box::new(move |source, emit| {
+                let bound = desk.bind(&key, &source, emit);
+                let desk = desk.clone();
+                Box::new(move || {
+                    if let Some(id) = bound {
+                        desk.unbind(id);
+                    }
+                })
+            }),
+        );
+    }
+    for name in eengine_runner::runner::SYSTEM_CALLS {
+        let (desk, key, placement) = (desk.clone(), key.clone(), placement.clone());
+        let run = sync_function(move |_, call, cx| {
+            let (id, _) = placement(&call.surface_id).ok_or("only a widget calls this computer")?;
+            desk.call(&key, &id, name, cx).map(|()| Value::Null)
+        });
+        options.functions.insert(format!("system_{name}"), run);
+    }
 }
 
 /// An engine no app runs on yet.
 pub fn empty(cx: &mut App) -> SharedEngine {
-    let engine: SharedEngine = Rc::new(RefCell::new(Engine { running: Vec::new(), window_max: WINDOW_SIZE, refused: HashSet::new(), _closed: None }));
+    let engine: SharedEngine = Rc::new(RefCell::new(Engine { window_max: WINDOW_SIZE, ..Default::default() }));
     // A closed window: the app goes to the background and may be opened
     // again. #EDE-141: one handler per engine, gone with it.
     let closed = {
@@ -492,7 +698,7 @@ pub fn empty(cx: &mut App) -> SharedEngine {
     engine
 }
 
-/// Every app's windows and widgets go (another desktop was picked); the
+/// Every app's windows go (another desktop was picked); the
 /// instances with them. #EDE-141: nothing of them stays: the runner (its
 /// record store, vault and synced store) leaves its context, the host lets
 /// go of the context, and the app's pump ends with its task.
@@ -511,7 +717,7 @@ pub fn retain(engine: &SharedEngine, keep: impl Fn(&EngineApp) -> bool, cx: &mut
     };
     let any = !gone.is_empty();
     for r in gone {
-        for handle in r.window.into_iter().chain(r.widget_windows) {
+        if let Some(handle) = r.window {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         }
         let runner = r.ctx.runner.borrow_mut().take();
@@ -539,7 +745,7 @@ pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
             (r, server, storage, package)
         })
         .filter_map(|(r, server, storage, package)| {
-            Some(Arc::new(exposes::AppTools { id: r.app.id.clone(), server, package, storage: storage?, me: r.me.clone(), writes: Arc::new(exposes::PumpWrites(r.ctx.tx.clone())) }))
+            Some(Arc::new(exposes::AppTools { id: r.app.id.clone(), server, package: exposes::with_actions(package, &r.app.file["body"]), storage: storage?, me: r.me.clone(), writes: Arc::new(exposes::PumpWrites(r.ctx.tx.clone())) }))
         })
         .collect()
 }
@@ -547,22 +753,23 @@ pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
 /// The window of every running app of package `app` (or the one of that
 /// key): #EXP-2782: a package several teams publish opens each team's
 /// (their titles name the team), none is picked for the person.
-pub fn open_app(engine: &SharedEngine, app: &str, cx: &mut App) {
-    let keys: Vec<String> = engine.borrow().running.iter().filter(|r| r.app.id == app || r.app.key() == app).map(|r| r.app.key().to_string()).collect();
-    for key in keys {
-        open_window(engine, &key, cx);
+pub fn open_app(engine: &SharedEngine, app: &str, cx: &mut App) -> Vec<String> {
+    let keys: Vec<String> = engine.borrow().running.iter().filter(|r| r.app.is(app)).map(|r| r.app.key().to_string()).collect();
+    for key in &keys {
+        open_window(engine, key, cx);
     }
+    keys
 }
 
 /// The app's window: a plain toplevel of the shell process (its app id is
-/// the package id, so the taskbar groups it under the launcher's entry);
+/// the app's key, so the taskbar groups it under its pin and entry);
 /// an open one comes to the front.
 pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
     let Some(i) = engine.borrow().running.iter().position(|r| r.app.key() == key) else { return };
     let (ctx, app_id, theme, title, existing) = {
         let e = engine.borrow();
         let r = &e.running[i];
-        (r.ctx.clone(), r.app.id.clone(), r.theme.clone(), e.title(i), r.window)
+        (r.ctx.clone(), key.to_string(), r.theme.clone(), e.title(i), r.window)
     };
     if let Some(window) = existing {
         let _ = window.update(cx, |_, window, _| window.activate_window());
@@ -575,30 +782,51 @@ pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
         kind: WindowKind::Normal,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
-        app_id: Some(app_id.clone()),
+        app_id: Some(app_id),
         ..Default::default()
     };
-    let host = ctx.host.clone();
-    let view_ctx = ctx.clone();
-    let opened = cx.open_window(options, |window, cx| {
-        cx.new(|cx| {
-            let mut subs = vec![cx.observe(&host, |_, _, cx| cx.notify())];
-            let tx = view_ctx.tx.clone();
-            subs.push(cx.observe_window_activation(window, move |_, window, _| {
-                let _ = tx.send(Inbound::Activation(window.is_window_active()));
-            }));
-            RunnerView::new(view_ctx.clone(), theme.clone(), None, subs)
-        })
-    });
+    let opened = cx.open_window(options, |window, cx| cx.new(|cx| window_view(&ctx, theme, window, cx)));
     match opened {
         Ok(handle) => {
             let any: AnyWindowHandle = handle.into();
             ctx.window.set(Some(any));
             engine.borrow_mut().running[i].window = Some(any);
             let _ = any.update(cx, |_, window, _| window.activate_window());
-            tracing::info!(app = %app_id, key, "app window opened");
+            tracing::info!(key, "app window opened");
         }
-        Err(e) => tracing::warn!(app = %app_id, key, "app window: {e}"),
+        Err(e) => tracing::warn!(key, "app window: {e}"),
+    }
+}
+
+/// What an app's window shows.
+fn window_view(ctx: &Rc<Ctx>, theme: Arc<ResolvedTheme>, window: &mut gpui::Window, cx: &mut gpui::Context<RunnerView>) -> RunnerView {
+    let mut subs = vec![cx.observe(&ctx.host, |_, _, cx| cx.notify())];
+    let tx = ctx.tx.clone();
+    subs.push(cx.observe_window_activation(window, move |_, window, _| {
+        let _ = tx.send(Inbound::Activation(window.is_window_active()));
+    }));
+    RunnerView::new(ctx.clone(), theme, None, subs)
+}
+
+/// The app takes over the window of the package it replaces: same place,
+/// same size, no focus asked for.
+fn take_window(engine: &SharedEngine, key: &str, window: AnyWindowHandle, cx: &mut App) {
+    let Some(i) = engine.borrow().running.iter().position(|r| r.app.key() == key) else { return };
+    let (ctx, theme, title) = {
+        let e = engine.borrow();
+        (e.running[i].ctx.clone(), e.running[i].theme.clone(), e.title(i))
+    };
+    let taken = window.update(cx, |_, window, cx| {
+        window.replace_root(cx, |window, cx| window_view(&ctx, theme, window, cx));
+        window.set_window_title(&title);
+        window.is_window_active()
+    });
+    if let Ok(active) = taken {
+        ctx.window.set(Some(window));
+        engine.borrow_mut().running[i].window = Some(window);
+        if active {
+            let _ = ctx.tx.send(Inbound::Activation(true));
+        }
     }
 }
 
@@ -610,7 +838,7 @@ pub fn window_max(out: (u32, u32)) -> (u32, u32) {
     (out.0.saturating_sub(2 * layout.panel_margin).max(320), out.1.saturating_sub(layout.taskbar_height + 2 * layout.panel_margin).max(240))
 }
 
-/// Where the `n`th widget of the column goes: its size for its class and
+/// Where the `n`th widget of the desktop's column goes: its size for its class and
 /// the top and right margins from the output's edges (the panel's margin,
 /// then the widgets' own, then the widgets above it with the gap).
 pub fn widget_slot(n: usize, sizes: &[String]) -> (uicore_model::layout::Size, u32, u32) {
@@ -618,52 +846,6 @@ pub fn widget_slot(n: usize, sizes: &[String]) -> (uicore_model::layout::Size, u
     let margin = layout.panel_margin + layout.widgets.margin;
     let above: u32 = sizes.iter().take(n).map(|s| layout.widgets.size_px(s).height + layout.widgets.gap).sum();
     (layout.widgets.size_px(sizes.get(n).map(String::as_str).unwrap_or("s")), margin + above, margin)
-}
-
-/// Every widget on screen: one layer surface each on the `bottom` layer
-/// (over the ground, under the windows), anchored top-right. Those up
-/// already go first: the column is one stack over every app's.
-pub fn open_widgets(engine: &SharedEngine, cx: &mut App) {
-    let up: Vec<AnyWindowHandle> = engine.borrow_mut().running.iter_mut().flat_map(|r| std::mem::take(&mut r.widget_windows)).collect();
-    for handle in up {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
-    }
-    let plan: Vec<(usize, Rc<Ctx>, String, String, String)> = {
-        let e = engine.borrow();
-        e.running.iter().enumerate().flat_map(|(i, r)| r.widgets.iter().map(move |(w, sid)| (i, r.ctx.clone(), r.app.id.clone(), sid.clone(), w.size.clone()))).collect()
-    };
-    let sizes: Vec<String> = plan.iter().map(|p| p.4.clone()).collect();
-    for (n, (i, ctx, app_id, surface_id, _)) in plan.into_iter().enumerate() {
-        let (sz, top, right) = widget_slot(n, &sizes);
-        let options = WindowOptions {
-            kind: WindowKind::LayerShell(LayerShellOptions {
-                namespace: "exponential-shell:widget".into(),
-                layer: Layer::Bottom,
-                anchor: Anchor::TOP | Anchor::RIGHT,
-                exclusive_zone: None,
-                exclusive_edge: None,
-                margin: Some((px(top as f32), px(right as f32), px(0.0), px(0.0))),
-                keyboard_interactivity: KeyboardInteractivity::OnDemand,
-            }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(0.0), px(0.0)), size: size(px(sz.width as f32), px(sz.height as f32)) })),
-            titlebar: None,
-            app_id: Some(app_id.clone()),
-            focus: false,
-            is_resizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
-            ..Default::default()
-        };
-        let host = ctx.host.clone();
-        let view_ctx = ctx.clone();
-        let sid = surface_id.clone();
-        match cx.open_window(options, |_, cx| cx.new(|cx| WidgetView::new(view_ctx, sid, vec![cx.observe(&host, |_, _, cx| cx.notify())]))) {
-            Ok(handle) => {
-                engine.borrow_mut().running[i].widget_windows.push(handle.into());
-                tracing::info!(app = %app_id, surface = %surface_id, "widget opened");
-            }
-            Err(e) => tracing::warn!(app = %app_id, surface = %surface_id, "widget: {e}"),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -710,7 +892,7 @@ mod tests {
         let dir = super::local_data_dir(&first, "d3", None, &shared);
         assert_eq!(std::fs::read_to_string(dir.join("records.sqlite")).unwrap(), "old records");
         // An empty desktop's own store opens apart.
-        let stores = super::Stores::open(other.join("apps"), Vec::new()).unwrap();
+        let stores = super::Stores::open(other.join("apps")).unwrap();
         assert_eq!(stores.data_dir, other.join("apps"));
     }
 
@@ -719,22 +901,18 @@ mod tests {
     const SAMPLE: &str = include_str!("../../../../../ede/apps/notes.app.json");
 
     #[test]
-    fn the_sample_app_scans_validates_and_declares_a_widget() {
+    fn the_sample_app_scans_and_validates() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         std::fs::write(dir.path().join("broken.app.json"), "{").unwrap();
-        std::fs::write(dir.path().join("nameless.app.json"), "{\"formatVersion\": 6}").unwrap();
+        std::fs::write(dir.path().join("nameless.app.json"), "{\"format\": \"exponential-app\", \"version\": 7}").unwrap();
+        std::fs::write(dir.path().join("six.app.json"), "{\"formatVersion\": 6, \"id\": \"six\"}").unwrap();
         std::fs::write(dir.path().join("readme.json"), "{}").unwrap();
         let apps = scan(dir.path());
-        assert_eq!(apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["at.exponential.notes"]);
+        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.outdated())).collect::<Vec<_>>(), [("at.exponential.notes", false), ("six", true)], "an older format is only listed");
         let app = &apps[0];
-        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.0.0"));
-        let pkg = eengine::package::package_of(&app.file);
-        let issues = eengine::package::validate(pkg);
-        assert!(issues.is_empty(), "{issues:?}");
-        let widgets = eui_core::host::package_widgets(pkg);
-        assert_eq!(widgets.len(), 1);
-        assert_eq!((widgets[0].screen.as_str(), widgets[0].template.as_str(), widgets[0].size.as_str()), ("notes", "tile", "s"));
+        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
+        assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));
         assert!(entry.keywords.contains("notes"));
@@ -752,12 +930,17 @@ mod tests {
         let factory = tempfile::tempdir().unwrap();
         let personal = tempfile::tempdir().unwrap();
         std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
-        std::fs::write(factory.path().join("clock.app.json"), SAMPLE.replace("at.exponential.notes", "at.exponential.clock")).unwrap();
+        std::fs::write(factory.path().join("clock.app.json"), SAMPLE.replace("at-exponential-notes", "clock")).unwrap();
         std::fs::write(personal.path().join("notes.app.json"), SAMPLE.replace("\"name\": \"Notes\"", "\"name\": \"My notes\"")).unwrap();
         let apps = scan_installed(factory.path(), personal.path());
-        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("at.exponential.clock", "Notes"), ("at.exponential.notes", "My notes")]);
+        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("clock", "Notes"), ("at.exponential.notes", "My notes")]);
         assert!(apps[1].path.starts_with(personal.path()));
         assert!(scan_installed(Path::new("/nonexistent"), personal.path()).len() == 1);
+        // A copy of the old Notes does not hide the one that runs.
+        std::fs::write(personal.path().join("notes.app.json"), r#"{"formatVersion": 6, "id": "at.exponential.notes", "name": "Notes"}"#).unwrap();
+        std::fs::write(personal.path().join("todo.app.json"), r#"{"formatVersion": 6, "id": "todo", "name": "To do"}"#).unwrap();
+        let apps = scan_installed(factory.path(), personal.path());
+        assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.outdated())).collect::<Vec<_>>(), [("Notes", false), ("Notes", false), ("To do", true)]);
     }
 
     #[test]
@@ -784,7 +967,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         let apps = scan(dir.path());
-        let mut stores = Stores::open(dir.path().join("data"), Vec::new()).unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
         stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
         let (mut contexts, mut hosts, mut engines) = (Vec::new(), Vec::new(), Vec::new());
         // The desktop agent's seats on the apps, as the shell holds them.
@@ -813,6 +996,72 @@ mod tests {
         assert_eq!(Arc::strong_count(&stores.storage), 1, "the record store's holders after three picks");
     }
 
+    /// A desk that notes what the widgets ask of it.
+    #[derive(Default)]
+    struct Noted {
+        bound: RefCell<Vec<(u64, String, String, std::collections::BTreeMap<String, String>)>>,
+        next: std::cell::Cell<u64>,
+    }
+
+    impl Desk for Noted {
+        fn navigate(&self, _: &str, _: &str, _: bool, _: &str, _: &serde_json::Map<String, Value>, _: &mut App) -> bool {
+            true
+        }
+        fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64> {
+            emit(json!({"title": "", "icon": "", "value": "1", "values": [], "rows": [], "empty": false}));
+            self.next.set(self.next.get() + 1);
+            self.bound.borrow_mut().push((self.next.get(), app.to_string(), source.name.clone(), source.params.clone().into_iter().filter(|(_, v)| !v.is_empty()).collect()));
+            Some(self.next.get())
+        }
+        fn unbind(&self, id: u64) {
+            self.bound.borrow_mut().retain(|b| b.0 != id);
+        }
+        fn call(&self, _: &str, _: &str, _: &str, _: &mut App) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// #AOS-3: the shipped widgets run without a sheet, each old widget kind
+    /// is a screen of one that takes its slot, and one reads only while a
+    /// surface shows it.
+    #[gpui::test]
+    fn the_shipped_widgets_read_what_they_show(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps");
+        let apps: Vec<EngineApp> = scan(&shipped).into_iter().filter(|a| a.reads_system()).collect();
+        assert_eq!(apps.len(), 5);
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let desk = Rc::new(Noted::default());
+        let engine: SharedEngine = Rc::new(RefCell::new(Engine { desk: Some(desk.clone()), ..Default::default() }));
+        cx.update(|cx| add(&engine, apps, &stores, cx));
+        cx.run_until_parked();
+        assert_eq!(engine.borrow().running.len(), 5);
+        assert!(desk.bound.borrow().is_empty(), "nothing shown, nothing read");
+        let kinds: Value = serde_json::from_str(include_str!("../../../../../../packages/eengine/fixtures/widget-slots.json")).unwrap();
+        for (kind, reads) in [("cpu", "cpu"), ("ram", "memory"), ("temp", "temperature"), ("gpu", "gpu"), ("color", "color"), ("weather", "weather")] {
+            let (app, screen) = (kinds["kinds"][kind]["app"].as_str().unwrap(), kinds["kinds"][kind]["screen"].as_str().unwrap());
+            let (ctx, widget, params) = {
+                let e = engine.borrow();
+                let r = e.running.iter().find(|r| r.app.is(app)).unwrap();
+                let widget = eui_core::host::package_widgets(&r.package()).into_iter().find(|w| w.screen == screen).unwrap();
+                (r.ctx.clone(), widget, r.screen(screen, &serde_json::Map::from_iter([("placement".to_string(), json!("w-1")), ("sensor".to_string(), json!("k10"))])).unwrap().params)
+            };
+            assert!(widget.slots.iter().any(|s| s == "dock-right"), "{kind}");
+            cx.update(|cx| paint(&ctx, "widget-w-1", &widget.template, &params, cx));
+            cx.run_until_parked();
+            let bound: Vec<(String, String)> = desk.bound.borrow().iter().map(|b| (b.1.clone(), b.2.clone())).collect();
+            assert_eq!(bound, [(app.to_string(), reads.to_string())], "{kind}");
+            if kind == "temp" {
+                assert_eq!(desk.bound.borrow()[0].3.get("sensor").map(String::as_str), Some("k10"), "the placement's sensor");
+            }
+            cx.update(|cx| ctx.receive(&eengine_runner::runner::delete_message("widget-w-1"), cx));
+            cx.run_until_parked();
+            assert!(desk.bound.borrow().is_empty(), "{kind}: gone, read no more");
+        }
+    }
+
     /// #EXP-2782: two teams publish the same package: both run at once, each
     /// on its own records, viewer, folder, grants and hub name; a team that
     /// goes takes only its own app, one that comes joins the running ones.
@@ -834,8 +1083,8 @@ mod tests {
         let package: Value = serde_json::from_str(SAMPLE).unwrap();
         let row = |v: Value| v.as_object().cloned().unwrap();
         let rows = vec![
-            row(json!({"id": "11111111-aaaa", "team_id": "t-1", "slug": "notes", "name": "Notes", "package": package.to_string(), "published_version": 1, "deleted_at": null})),
-            row(json!({"id": "22222222-bbbb", "team_id": "t-2", "slug": "notes", "name": "Notes", "package": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "11111111-aaaa", "team_id": "t-1", "slug": "notes", "name": "Notes", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "22222222-bbbb", "team_id": "t-2", "slug": "notes", "name": "Notes", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
         ];
         let note = |id: &str, app: &str, team: &str, text: &str| row(json!({"id": id, "app_id": app, "team_id": team, "kind": "note", "data": {"text": text}, "created_by": "u1", "author_id": "u1", "created_at": "2026-12-15T10:00:00Z", "updated_at": "2026-12-15T10:00:00Z"}));
         let records = vec![note("r1", "11111111-aaaa", "t-1", "Acme's"), note("r2", "22222222-bbbb", "t-2", "Side's"), note("r3", "11111111-aaaa", "t-2", "misfiled")];
@@ -846,9 +1095,11 @@ mod tests {
         login.set_apps(&apps);
         login.store.set_all_rows(synced::record_rows(&records, &login.app_teams()));
         let stores = |team: &str, role: &str| {
-            let mut s = Stores::open(dir.path().join(team), Vec::new()).unwrap();
+            let mut s = Stores::open(dir.path().join(team)).unwrap();
             s.vault = |_, _| Arc::new(eengine::MemoryVault::default());
-            s.connected(Arc::new(synced::MemberIdentity::new(EngineIdentity::Member { user_id: "u1".into(), role: Some(role.into()), access: None })), login.clone())
+            let viewer = EngineIdentity::Member { user_id: "u1".into(), role: Some(role.into()), access: None };
+            let names = Arc::new(HashMap::from([("u1".to_string(), "Mia Weber".to_string())]));
+            s.connected(Arc::new(synced::MemberIdentity::new(synced::Membership { viewer, names, zone: None })), login.clone())
         };
         let (acme, side) = (stores("t-1", "owner"), stores("t-2", "member"));
         let of = |team: &str| apps.iter().filter(|a| a.team_id == team).map(|a| a.app.clone()).collect::<Vec<_>>();
@@ -860,13 +1111,14 @@ mod tests {
         let texts = |i: usize| {
             let e = engine.borrow();
             let runner = e.running[i].ctx.runner.borrow();
-            let notes = runner.as_ref().unwrap().records("records:note").unwrap();
+            let notes = runner.as_ref().unwrap().records("records:Note").unwrap();
             notes["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
         };
         assert_eq!((texts(0), texts(1)), (vec!["Acme's".to_string()], vec!["Side's".to_string()]));
+        assert_eq!(engine.borrow().running[0].ctx.runner.borrow().as_ref().unwrap().records("records:Note").unwrap()["rows"][0]["author"], "Mia Weber");
         {
             let e = engine.borrow();
-            assert!(e.has("at.exponential.notes") && e.has("22222222-bbbb"));
+            assert!(e.has("at-exponential-notes") && e.has("22222222-bbbb"));
             assert_eq!((e.title(0), e.title(1)), ("Notes · Acme".to_string(), "Notes · Side".to_string()));
             // The start menu lists each team's, named like its window, opening that one.
             let entries = team_entries(&apps);
@@ -880,7 +1132,9 @@ mod tests {
         }
         assert!(dir.path().join("t-1").join("11111111-aaaa").is_dir() && dir.path().join("t-2").join("22222222-bbbb").is_dir());
         // A write of one team's app shows in that app only, under its server id.
-        let entry = login.store.entry("22222222-bbbb", eengine::synced::record_call("records_upsert").unwrap(), &json!({"kind": "note", "data": {"text": "New"}}));
+        let dispatched = engine.borrow().running[1].ctx.runner.borrow_mut().as_mut().unwrap().dispatch("actions_add_note", &json!({"text": "New"}));
+        let eengine_runner::runner::Dispatch::Synced { entry, .. } = dispatched else { panic!("an action's writes go through the outbox") };
+        assert_eq!(entry.app_id, "22222222-bbbb");
         login.store.enqueue(entry, false).unwrap();
         assert_eq!((texts(0).len(), texts(1).len()), (1, 2));
 
@@ -894,12 +1148,170 @@ mod tests {
         cx.update(|cx| shutdown(&engine, cx));
     }
 
+    /// An app built on the Exponential app's catalogue runs here; one that
+    /// needs more than its own records opens in the Exponential app.
+    #[gpui::test]
+    fn a_team_app_on_the_app_catalogue_boots_and_one_the_shell_cant_serve_is_the_holders(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+        file["body"]["catalogId"] = json!(app_catalog().unwrap().id);
+        let of = |file: &Value| EngineApp::of(file.clone(), PathBuf::from("app")).unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let engine = cx.update(|cx| boot(vec![of(&file)], &stores, cx));
+        assert_eq!(engine.borrow().running.len(), 1, "the catalogue is served");
+        cx.update(|cx| shutdown(&engine, cx));
+
+        assert!(of(&file).served());
+        for (source, port) in [("exp:issues", json!({})), ("upstream:linear/whoami", json!({})), ("records:Note", json!({"api": {"kind": "exponential", "ops": ["issues.create"]}})), ("records:Note", json!({"web": {"kind": "net", "ops": ["https.get"]}}))] {
+            let mut file = file.clone();
+            file["body"]["sources"] = json!(["records:*", source]);
+            file["body"]["ports"] = port.clone();
+            assert!(!of(&file).served(), "{source} {port}");
+        }
+        // What `sources` does not show: another app's records, files.
+        let bound = |source: &str| json!([{"path": "/notes", "source": source}]);
+        for (at, part) in [
+            ("/body/templates/notes/bindings", bound("records:Note?app=crm")),
+            ("/body/templates/notes/bindings", bound("records:Note?query=recent&app=crm")),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "Button", "label": "CRM", "on": {"press": {"bind": {"path": "/notes", "source": "records:Note", "params": {"app": "crm"}}}}})),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "FileUpload", "name": "scan", "label": "Scan"})),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "Image", "src": {"@call": "concat", "args": {"values": ["app-file:", {"@path": "/id"}]}}})),
+            ("/body/queries/recent", json!({"from": "Note", "app": "crm"})),
+            ("/body/records/Note/fields/text", json!({"type": "File?"})),
+        ] {
+            let mut file = file.clone();
+            *file.pointer_mut(at).unwrap() = part.clone();
+            assert!(!of(&file).served(), "{part}");
+        }
+        let mut own = file.clone();
+        *own.pointer_mut("/body/templates/notes/bindings").unwrap() = bound("records:Note?query=recent&limit=5");
+        assert!(of(&own).served());
+    }
+
+    /// #AOS-5: a screen an agent saved is found, runs whatever desktop is
+    /// open and has a window; saved again it is replaced there.
+    #[gpui::test]
+    fn a_saved_screen_runs_as_an_app(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("apps");
+        let save = |temp: &str| {
+            let screen = json!({"name": "Weather", "data": {"temp": temp}, "components": [{"id": "root", "component": "Heading", "text": {"@path": "/temp"}}]});
+            app_host::save::save(&folder, &screen, |_, _| true).unwrap();
+            scan(&folder)
+        };
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let apps = save("12°");
+        assert!(apps.len() == 1 && apps[0].lasts() && !apps[0].reads_system());
+        assert_eq!(launcher_entry(&apps[0]).name, "Weather");
+        let engine = cx.update(|cx| boot(apps, &stores, cx));
+        assert_eq!(cx.update(|cx| open_app(&engine, "saved-weather", cx)), ["saved-weather"]);
+        let window = engine.borrow().running[0].window;
+        assert!(window.is_some());
+        assert!(cx.update(|cx| add(&engine, save("9°"), &stores, cx)));
+        assert_eq!(engine.borrow().running[0].window, window, "in the same window");
+        let notes = EngineApp::of(serde_json::from_str(SAMPLE).unwrap(), PathBuf::from("notes")).unwrap();
+        assert!(!notes.lasts(), "its records are the Local desktop's");
+        cx.update(|cx| shutdown(&engine, cx));
+    }
+
+    /// A team publishes a new version: the running app is replaced at once,
+    /// its window with it; a refused one is tried again when another comes.
+    #[gpui::test]
+    fn a_newly_published_package_replaces_the_running_one(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let of = |change: &dyn Fn(&mut Value)| {
+            let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+            change(&mut file);
+            EngineApp::of(file, PathBuf::from("app")).unwrap()
+        };
+        let (first, second) = (of(&|_| ()), of(&|f| f["body"]["screens"][0]["title"] = json!("My notes")));
+        let engine = cx.update(|cx| boot(vec![first.clone()], &stores, cx));
+        cx.update(|cx| open_app(&engine, &first.id, cx));
+        let window = engine.borrow().running[0].window.unwrap();
+        // The person is in another window.
+        let other = cx.update(|cx| cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
+        other.update(cx, |_, window, _| window.activate_window()).unwrap();
+        let ctx = engine.borrow().running[0].ctx.clone();
+        assert!(!cx.update(|cx| add(&engine, vec![first.clone()], &stores, cx)), "the same package stays");
+        assert!(Rc::ptr_eq(&engine.borrow().running[0].ctx, &ctx));
+        assert_eq!(first.version, second.version, "whatever its version says");
+        assert!(cx.update(|cx| add(&engine, vec![second.clone()], &stores, cx)));
+        {
+            let e = engine.borrow();
+            assert_eq!(e.running.len(), 1);
+            assert_eq!(e.running[0].ctx.runner.borrow().as_ref().unwrap().instance().package()["screens"][0]["title"], "My notes");
+            assert_eq!(e.running[0].window, Some(window), "in the same window");
+            assert!(window.downcast::<RunnerView>().is_some());
+        }
+        cx.run_until_parked();
+        assert!(other.update(cx, |_, window, _| window.is_window_active()).unwrap(), "the focus stays");
+        let broken = of(&|f| f["body"]["templates"] = json!({}));
+        assert!(cx.update(|cx| add(&engine, vec![broken.clone()], &stores, cx)), "the old version does not write on");
+        assert!(engine.borrow().running.is_empty());
+        assert!(!cx.update(|cx| add(&engine, vec![broken.clone()], &stores, cx)), "refused once");
+        assert!(cx.update(|cx| add(&engine, vec![second], &stores, cx)));
+        assert!(cx.update(|cx| add(&engine, vec![broken], &stores, cx)), "published again: the other one stops");
+        assert!(engine.borrow().running.is_empty());
+        cx.update(|cx| shutdown(&engine, cx));
+    }
+
+    /// An action's `today` and the day a calendar marks are the
+    /// zone's day, not UTC's: 25 hours apart, these two never agree.
     #[test]
-    fn the_sample_app_boots_on_the_engine_and_lists_its_notes() {
+    fn an_apps_day_is_its_zones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+        file["body"]["actions"]["add_note"]["params"].as_array_mut().unwrap().push(json!({"name": "today", "type": "Date"}));
+        file["body"]["actions"]["add_note"]["steps"][1]["fields"]["text"] = json!("string(today)");
+        let app = EngineApp::of(file, PathBuf::from("app")).unwrap();
+        let mut days = Vec::new();
+        for hours in [14, -11] {
+            let stores = Stores::open(dir.path().join(hours.to_string())).unwrap();
+            let providers = Providers {
+                host_kind: "ede".into(),
+                platform: "linux".into(),
+                locale: "en-US".into(),
+                storage: stores.storage.clone(),
+                blobs: stores.blobs.clone(),
+                vault: Arc::new(eengine::MemoryVault::default()),
+                capabilities: Vec::new(),
+                identity: None,
+                synced: None,
+                extensions: Vec::new(),
+                zone: Arc::new(move |_| hours * 60),
+            };
+            let config = RunnerConfig { id: app.id.clone(), name: app.name.clone(), version: app.version.clone(), network: NetworkPolicy::Any };
+            let runner = Runner::boot(config, &app.file, providers, FormFactor::Wide).expect("boots");
+            let day = || (chrono::Utc::now() + chrono::Duration::hours(hours.into())).format("%Y-%m-%d").to_string();
+            let before = day();
+            let planned = runner.plan("add_note", &json!({"text": "x"})).unwrap();
+            let written = planned.writes[0]["data"]["text"].as_str().unwrap().to_string();
+            assert!([before, day()].contains(&written), "{written} at {hours} h");
+            assert_eq!((runner.zone())(0.0), hours * 60, "the screens' zone");
+            assert_eq!(runner.records("records:Note?by=createdAt").unwrap()["month"]["today"], written.as_str(), "a calendar's");
+            days.push(written);
+        }
+        assert_ne!(days[0], days[1]);
+    }
+
+    /// Notes was a format 6 package before: what a person wrote then (kind
+    /// `note`, app `at.exponential.notes`) shows next to what they add now.
+    #[test]
+    fn the_sample_app_boots_on_the_engine_and_keeps_the_notes_of_format_6() {
+        use eengine::providers::RecordStore as _;
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         let app = scan(dir.path()).remove(0);
-        let stores = Stores::open(dir.path().join("data"), Vec::new()).unwrap();
+        let stores = Stores::open(dir.path().join("data")).unwrap();
+        let old = eengine::providers::RecordWrite::Upsert { id: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0".into(), kind: "note".into(), data: json!({"text": "From before"}).as_object().cloned().unwrap(), create: true };
+        stores.storage.write("at.exponential.notes", &eengine::providers::WriteBatch { write_id: "w1".into(), writes: vec![old], at: "2026-12-01T10:00:00.000Z".into() }, None).unwrap();
         let providers = Providers {
             host_kind: "ede".into(),
             platform: "linux".into(),
@@ -910,17 +1322,24 @@ mod tests {
             capabilities: Vec::new(),
             identity: None,
             synced: None,
+            extensions: Vec::new(),
+            zone: local_zone(),
         };
         let config = RunnerConfig { id: app.id.clone(), name: app.name.clone(), version: app.version.clone(), network: NetworkPolicy::Any };
         let mut runner = Runner::boot(config, &app.file, providers, FormFactor::Wide).expect("boots");
         let paints = runner.launch(Vec::new());
         assert!(paints.iter().any(|p| matches!(p, eengine_runner::runner::Paint::Install(_))));
         assert_eq!(runner.instance().state().screen.as_deref(), Some("notes"));
-        // The genUI host runs `actions_add`'s plan; its records step is this call.
-        let answer = runner.dispatch("records_upsert", &json!({"kind": "note", "data": {"text": "Buy milk"}}));
+        let widgets = eui_core::host::package_widgets(runner.instance().package());
+        assert_eq!(widgets.iter().map(|w| (w.screen.as_str(), w.template.as_str(), w.size.as_str())).collect::<Vec<_>>(), [("notes", "tile", "s")]);
+        assert_eq!(runner.plan("add_note", &json!({"text": ""})).unwrap_err(), "Write something first");
+        let answer = runner.dispatch("actions_add_note", &json!({"text": "Buy milk"}));
         let eengine_runner::runner::Dispatch::Done(eengine::CallResult::Value(_)) = answer else { panic!("the write lands") };
-        let notes = runner.records("records:note").expect("a records source");
-        assert_eq!(notes["count"], 1);
-        assert_eq!(notes["rows"][0]["text"], "Buy milk");
+        let notes = runner.records("records:Note").expect("a records source");
+        assert_eq!(notes["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect::<Vec<_>>(), ["Buy milk", "From before"]);
+        // An old note is still that note: a write changes it in place.
+        let edit = runner.dispatch("records_upsert", &json!({"kind": "Note", "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "data": {"text": "Edited"}}));
+        assert!(matches!(edit, eengine_runner::runner::Dispatch::Done(eengine::CallResult::Value(_))));
+        assert_eq!(runner.records("records:Note").unwrap()["count"], 2);
     }
 }

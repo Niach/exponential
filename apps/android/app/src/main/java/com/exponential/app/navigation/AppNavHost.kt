@@ -410,6 +410,17 @@ fun AppNavHost() {
                     }
                 }
             }
+            // #VAPP-356: an app's own push tap or inbox row = the app running
+            // on that screen (fixtures/inbox-route.json `app`).
+            is DeepLinkBus.Target.App -> guarded {
+                ScreenAccounts.open(target.account) {
+                    if (target.rooted) {
+                        navController.launchOnRoot(Routes.appTarget(target.app), tabSwitch)
+                    } else {
+                        navController.navigateDeepLink(Routes.appTarget(target.app))
+                    }
+                }
+            }
             // #EXP-1674: ONE LINK SYSTEM: a tapped link and a verified App Link
             // alike, by the one open rule (app-link.json `openCases`).
             is DeepLinkBus.Target.Link -> {
@@ -486,6 +497,8 @@ fun AppNavHost() {
 
     val cloudDevices = applicationCloudDeviceSource()
     LaunchedEffect(cloudDevices) { cloudDevices.run() }
+    val answerOutbox = com.exponential.app.data.outbox.applicationAnswerOutbox()
+    val answeringCards by answerOutbox.locked.collectAsStateWithLifecycle()
 
     AppBackground {
         // Every screen floats on AppBackground (a Box, not a Material Surface), so
@@ -499,9 +512,12 @@ fun AppNavHost() {
             LocalOverlayToaster provides toaster,
             // #EXP-2369: the cloud device seam (synced rows + `cloud.*`).
             com.exponential.app.ui.components.LocalCloudDeviceSource provides cloudDevices,
+            com.exponential.app.data.outbox.LocalAnsweringCards provides answeringCards,
         ) {
         // VAPP-235: a later outbox replay's refusal, toasted wherever the member is.
         com.exponential.app.ui.apps.AppOutboxRefusals()
+        // #EXP-2937: an answer kept on the phone, or refused on a later try.
+        com.exponential.app.data.outbox.AnswerOutboxNotices(answerOutbox)
         val updateRequired = state.updateRequired
         if (updateRequired != null) {
             // Highest priority: the ACTIVE account's server has 426'd this
@@ -774,6 +790,7 @@ private fun AuthenticatedNav(
                     ?: navController.selectTab(MainTabs.TEAMS, tabSwitch)
                 // Session 58cb32df: the inbox is a page, pushed.
                 EntityTarget.Inbox -> navController.navigate(MainTabs.INBOX) { launchSingleTop = true }
+                is EntityTarget.NewIssue -> navController.openNewComposer(NewComposer.ISSUE_TAB, target.boardId)
                 is EntityTarget.NewRepository -> navController.navigate(Routes.newRepository(target.teamId))
                 EntityTarget.Ci -> navController.navigate(Routes.CI) { launchSingleTop = true }
                 is EntityTarget.NewChat -> navController.navigateDeepLink(
@@ -878,7 +895,8 @@ private fun AuthenticatedNav(
                 },
                 onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
                 onOpenDesignSystem = { id -> navController.navigate(Routes.designSystem(id)) },
-                onEditDesignSystem = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+                onEditDesignSystem = { id -> navController.openDesignSystemEditor(id) },
+                onOpenDesignSystems = { teamId -> navController.navigate(Routes.designSystems(teamId)) },
                 onTeamSetup = { entry, from -> navController.navigate(Routes.teamSetup(entry, from)) },
                 chats = chatsVm,
                 viewModel = teamsVm,
@@ -1038,6 +1056,8 @@ private fun AuthenticatedNav(
             val inboxDeepLinks = applicationDeepLinkBus()
             // #EXP-2782: the inbox holds every server's rows; each opens on its own.
             val inbox: com.exponential.app.ui.inbox.InboxViewModel = hiltViewModel()
+            // #EXP-2974: THE Needs you list's own rows, the shell's one read.
+            val waiting by chatsVm.needsYou.collectAsStateWithLifecycle()
             PersonalScreen(
                 onOpenIssue = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
                 onBack = { navController.popBackStack() },
@@ -1046,8 +1066,21 @@ private fun AuthenticatedNav(
                 onOpenSession = { sessionId -> inboxDeepLinks.openSession(sessionId, account = inbox.accountOf(sessionId)) },
                 // #EXP-1534: an agent_signed_out row opens its device's settings.
                 onOpenDevice = { deviceId -> inboxDeepLinks.openDevice(deviceId, account = inbox.accountOf(deviceId)) },
+                // #VAPP-356: an app's own notification opens the app on its screen.
+                onOpenApp = { app -> inboxDeepLinks.openApp(app, account = inbox.accountOf(app.appId)) },
                 // EXP-1291: an agent message's issue row opens the issue.
                 onOpenIssueGuide = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
+                needsYou = remember(waiting) {
+                    com.exponential.app.domain.InboxRoute.inboxNeedsYou(waiting.rows, teamId = null) { row ->
+                        waiting.teamOf[row.messageId]?.takeIf { it in waiting.teams }
+                    }
+                },
+                onOpenNeedsYouRow = { id ->
+                    waiting.rows.firstOrNull { it.messageId == id }?.let { row ->
+                        ScreenAccounts.open(chatsVm.accountOf(id)) { navController.openFromNeedsYou(row) }
+                    }
+                },
+                onOpenNeedsYou = { navController.navigate(Routes.chatsNeedsYou()) { launchSingleTop = true } },
                 inboxViewModel = inbox,
             )
         }
@@ -1130,10 +1163,12 @@ private fun AuthenticatedNav(
                     defaultValue = null
                 }
             },
-        ) {
+        ) { entry ->
             // VAPP-242 (apps.json THE RUN VIEW): the published app, full screen.
             AppRunScreen(
                 onBack = { navController.popBackStack() },
+                onLeave = { navController.leaveApp(entry) },
+                onNavigate = { shown, target -> navController.openAppScreen(entry, shown, target) },
                 onEdit = { id -> navController.navigate(Routes.app(id)) },
                 onOpenTeamSettings = openReadinessTeamSettings,
             )
@@ -1245,12 +1280,6 @@ private fun AuthenticatedNav(
                 SettingsNav.MCP -> McpSettingsScreen(
                     onBack = back,
                     onOpenActivity = { navController.navigate(Routes.mcpActivity(teamId)) },
-                )
-                // #EXP-2329: Settings › Design systems (every member writes).
-                SettingsNav.DESIGN_SYSTEMS -> com.exponential.app.ui.designsystems.DesignSystemsSettingsScreen(
-                    onBack = back,
-                    onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
-                    onOpenEditor = { id, tab -> navController.navigate(Routes.designSystemEditor(id, tab)) },
                 )
                 // #EXP-1661: Settings › Skills, read only on phones.
                 SettingsNav.SKILLS -> SkillsSettingsScreen(
@@ -1421,7 +1450,11 @@ private fun AuthenticatedNav(
             ),
         ) { entry ->
             val issueId = entry.arguments?.getString("issueId").orEmpty()
+            // #EXP-2974: THE Needs you list's own rows, the shell's one read.
+            val waiting by chatsVm.needsYou.collectAsStateWithLifecycle()
             IssueScreen(
+                waitingAsks = waiting.rows,
+                onOpenAsk = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.openFromNeedsYou(row) } },
                 issueId = issueId,
                 focusCommentId = entry.arguments?.getString("comment"),
                 onBack = { navController.popBackStack() },
@@ -1541,10 +1574,19 @@ private fun AuthenticatedNav(
                 onDeleted = { navController.popBackStack() },
             )
         }
+        // #EXP-3001: the design systems' own pages.
+        composable(Routes.DESIGN_SYSTEMS_PATTERN) {
+            com.exponential.app.ui.designsystems.DesignSystemsScreen(
+                onBack = { navController.popBackStack() },
+                onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
+                onOpenEditor = { id, tab -> navController.openDesignSystemEditor(id, tab) },
+            )
+        }
         composable(Routes.DESIGN_SYSTEM_PATTERN) {
             com.exponential.app.ui.designsystems.DesignSystemPageScreen(
                 onBack = { navController.popBackStack() },
-                onEdit = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+                onEdit = { id -> navController.openDesignSystemEditor(id) },
+                onDeleted = { teamId -> navController.leaveDeletedDesignSystem(teamId) },
             )
         }
         composable(
@@ -1559,6 +1601,7 @@ private fun AuthenticatedNav(
         ) {
             com.exponential.app.ui.designsystems.DesignSystemEditorScreen(
                 onBack = { navController.popBackStack() },
+                onDeleted = { teamId -> navController.leaveDeletedDesignSystem(teamId) },
                 onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
         }
@@ -1799,11 +1842,9 @@ private fun AuthenticatedNav(
         // The lit tab keeps through the bar's exit (a detail lights none).
         val lit = remember { mutableStateOf(page.tab) }
         if (page.tab != null) lit.value = page.tab
-        val newDraft by chatsVm.newDraft.collectAsStateWithLifecycle()
         PhoneDock(
             selected = lit.value,
             newOpen = newOpen,
-            newDraft = newDraft,
             moreOpen = moreOpen,
             badges = dockBadges(chatsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->

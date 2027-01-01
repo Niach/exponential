@@ -32,6 +32,8 @@ use gpui_component::{
 };
 use serde_json::{json, Value};
 
+use eui_gpui::paint::markdown_selection;
+
 use crate::icons::registry;
 use crate::markdown::ImageCache;
 use crate::plan_card as card;
@@ -85,6 +87,110 @@ pub(crate) fn open_front(asks: &[&str], cx: &App) -> Option<String> {
         .filter(|front| asks.contains(front))
         .or_else(|| asks.last().copied())?;
     (!is_folded(front, cx)).then(|| front.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Arrivals while reading (#EXP-2974, decision-card.json)
+// ---------------------------------------------------------------------------
+
+/// THE collected row's id in the band (a banner DockCard).
+pub(crate) const COLLECTED_ROW_ID: &str = "collected";
+
+/// One open chat view's arrivals (never synced): the asks that landed while
+/// its reader was off the tail.
+pub(crate) struct BandArrivals {
+    opened_at: i64,
+    previous: Vec<String>,
+    collected: Vec<String>,
+}
+
+impl BandArrivals {
+    pub(crate) fn new(opened_at: i64) -> Self {
+        Self { opened_at, previous: Vec::new(), collected: Vec::new() }
+    }
+
+    /// Settles the band's waiting `asks` (id, created at; oldest first) for
+    /// this frame and returns the collected ones. The front stays the
+    /// band's own ([`bring_front`]); a front that is collected was asked for
+    /// (a link, Needs you, a press) and opens.
+    pub(crate) fn settle(&mut self, asks: &[(String, i64)], following: bool, window: &Window, cx: &mut App) -> Vec<String> {
+        let front = cx.try_global::<DecisionBand>().and_then(|band| band.front.clone());
+        let ids: Vec<domain::decision_card::ArrivingAsk> =
+            asks.iter().map(|(id, created_at)| domain::decision_card::ArrivingAsk { id, created_at: *created_at }).collect();
+        // Asked for: the front names a card that is collected or lands now.
+        let open = front.as_deref().filter(|id| self.collected.iter().any(|one| one == id) || !self.previous.iter().any(|one| one == id));
+        let shown = front
+            .as_deref()
+            .filter(|id| asks.iter().any(|(one, _)| one == id))
+            .or_else(|| asks.iter().rev().map(|(id, _)| id.as_str()).find(|id| !self.collected.iter().any(|one| one == id)));
+        let editing = following && !self.collected.is_empty() && shown.is_some_and(|id| card::editing(id, window, cx));
+        let next = domain::decision_card::decision_arrivals(domain::decision_card::DecisionArrivalsInput {
+            asks: &ids,
+            opened_at: self.opened_at,
+            previous: &self.previous,
+            collected: &self.collected,
+            front: front.as_deref(),
+            following,
+            editing,
+            open,
+            review: false,
+        });
+        // Back at the tail with collected asks: the newest opens, or the
+        // card being filled in stays.
+        let released = following && self.collected.iter().any(|id| asks.iter().any(|(one, _)| one == id));
+        if released && next.front != front {
+            cx.default_global::<DecisionBand>().front = next.front;
+        }
+        self.previous = asks.iter().map(|(id, _)| id.clone()).collect();
+        self.collected = next.collected;
+        self.collected.clone()
+    }
+
+    /// The collected row was pressed: its newest ask is the front card.
+    pub(crate) fn review(&mut self, cx: &mut App) {
+        if let Some(newest) = std::mem::take(&mut self.collected).pop() {
+            bring_front(&newest, cx);
+        }
+    }
+}
+
+/// THE collected row of `asks` (oldest first): a banner DockCard whose
+/// `Review` ([`collected_review_button`]) opens the newest.
+pub(crate) fn collected_dock_row(asks: &[&SessionChatRow], cx: &App) -> Option<DockRow> {
+    let words: Vec<(DecisionKind, String)> = asks
+        .iter()
+        .map(|row| {
+            let model = model_of(row, cx);
+            (model.kind, model.title)
+        })
+        .collect();
+    let row = domain::decision_card::collected_row(&words)?;
+    Some(DockRow {
+        id: COLLECTED_ROW_ID.to_string(),
+        kind: DockKind::Banner,
+        tint: DockTint::Warning,
+        icon: row.icon,
+        label: row.label,
+        caption: None,
+        meta: None,
+        title: row.title,
+        expandable: false,
+        action: Some(DECISION_CARD.copy.review.clone()),
+    })
+}
+
+/// The collected row's action, as every banner's.
+pub(crate) fn collected_review_button(on_review: impl Fn(&mut App) + 'static) -> AnyElement {
+    Button::new(SharedString::from(DECISION_CARD.test_ids.collected.clone()))
+        .outline()
+        .small()
+        .cursor_pointer()
+        .label(DECISION_CARD.copy.review.clone())
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            on_review(cx);
+        })
+        .into_any_element()
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +356,23 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
 // Pieces shared with THE plan page
 // ---------------------------------------------------------------------------
 
+/// #EXP-2936: a card's plain text (a title, a prompt) selects like its
+/// Markdown does; `id` is the text's own in its window.
+pub(crate) fn selectable_text(id: String, text: &str, cx: &App) -> AnyElement {
+    let text = SharedString::from(text.to_string());
+    let styled = gpui::StyledText::new(text.clone());
+    let layout = styled.layout().clone();
+    let unit = markdown_selection::SelectableUnit::new(id, styled.into_any_element(), layout, text, cx.theme().selection);
+    div().w_full().min_w_0().cursor_text().child(unit).into_any_element()
+}
+
+/// #EXP-2936: a scrolling region's content: a drag to the region's edge
+/// scrolls it only while content is cut off there.
+pub(crate) fn scrolled(content: AnyElement) -> gpui::Div {
+    let (enter, leave) = markdown_selection::overflow_viewport_markers();
+    div().relative().w_full().min_w_0().child(enter).child(content).child(leave)
+}
+
 fn quiet_text(text: &str, cx: &App) -> gpui::Div {
     div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(text.to_string()))
 }
@@ -313,8 +436,12 @@ fn option_row(
                 .when_some(description.filter(|text| !text.trim().is_empty()), |column, text| column.child(quiet_text(text, cx))),
         )
         .when_some(on_pick, |row, on_pick| {
-            row.cursor_pointer().when(!picked, |row| row.hover(move |style| style.bg(hover))).on_click(move |_, window, cx| {
+            row.cursor_pointer().when(!picked, |row| row.hover(move |style| style.bg(hover))).on_click(move |event, window, cx| {
                 cx.stop_propagation();
+                // #EXP-2936: a double click is one pick (its second click took it back).
+                if event.click_count() > 1 {
+                    return;
+                }
                 on_pick(window, cx);
             })
         })
@@ -479,7 +606,7 @@ pub(crate) fn question_block(
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
-                .child(SharedString::from(prompt.to_string())),
+                .child(selectable_text(format!("decision-{message_id}-{key}-prompt"), prompt, cx)),
         );
     }
     if card::option_rows(options) == OptionRows::Tiles {
@@ -964,6 +1091,7 @@ pub(crate) fn list_shell(message_id: &str, kind: DecisionKind, title: &str, chat
 fn card_shell(message_id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
     let layout = &DECISION_CARD.layout;
     v_flex()
+        .relative()
         .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.card)))
         .w_full()
         .min_w_0()
@@ -1091,7 +1219,7 @@ fn card_with(
                 );
                 crate::steer_viewer::ask_body_text(cx).text_color(foreground).child(view).into_any_element()
             } else {
-                div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(headline.text)).into_any_element()
+                div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(selectable_text(format!("decision-{message_id}-title"), &headline.text, cx)).into_any_element()
             };
             div()
                 .id(SharedString::from(format!("decision-headline-{message_id}")))
@@ -1099,7 +1227,7 @@ fn card_with(
                 .min_w_0()
                 .when_some(headline.max_height, |this, max| this.max_h(px(max)))
                 .overflow_y_scroll()
-                .child(content)
+                .child(scrolled(content))
         });
 
     // ── body: the current step ──
@@ -1136,7 +1264,7 @@ fn card_with(
             let page = &pages[step];
             if let Some(page_title) = page.title.as_deref().filter(|page_title| page_title.trim() != title.trim()) {
                 body = body.child(
-                    div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(page_title.to_string())),
+                    div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(selectable_text(format!("decision-{message_id}-{step}-title"), page_title, cx)),
                 );
             }
             match row {
@@ -1208,20 +1336,23 @@ fn card_with(
         .min_w_0()
         .max_h(px(max_body))
         .overflow_y_scroll()
-        .child(body);
+        .child(scrolled(body.into_any_element()));
 
     let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false, list: in_list }, cx);
     // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
     // on the card stages into the current step's field.
     let strip = crate::answer_attachments::strip(&message_id, cx);
+    let (enter, leave) = markdown_selection::host_viewport_markers();
     let card = card_shell(&message_id, cx)
         // Over the composer it keeps the transcript under it still; in the
         // list the page scrolls through it.
         .when(!in_list, |card| card.occlude())
+        .child(enter)
         .child(header)
         .child(body)
         .children(strip)
-        .child(footer);
+        .child(footer)
+        .child(leave);
     match drop_field {
         Some(field) => crate::answer_attachments::drop_target(card, &message_id, field).into_any_element(),
         None => card.into_any_element(),
@@ -1438,6 +1569,36 @@ mod tests {
         std::mem::forget(cx);
     }
 
+    /// #EXP-2974: reading collects; Review, a link and the tail open.
+    #[gpui::test]
+    fn arrivals_collect_while_reading(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let asks = |ids: &[&str]| -> Vec<(String, i64)> { ids.iter().map(|id| (id.to_string(), 2_000)).collect() };
+            let mut band = BandArrivals::new(1_000);
+            assert!(band.settle(&asks(&["a"]), true, window, cx).is_empty());
+            assert_eq!(band.settle(&asks(&["a", "b"]), false, window, cx), ["b"]);
+            assert_eq!(band.settle(&asks(&["a", "b", "c"]), false, window, cx), ["b", "c"]);
+            // A link to a collected ask opens that one.
+            bring_front("b", cx);
+            assert_eq!(band.settle(&asks(&["a", "b", "c"]), false, window, cx), ["c"]);
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"));
+            // Review opens the newest.
+            band.review(cx);
+            assert!(band.settle(&asks(&["a", "b", "c"]), false, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c"], cx).as_deref(), Some("c"));
+            // Back at the tail: the newest opens.
+            assert_eq!(band.settle(&asks(&["a", "b", "c", "d"]), false, window, cx), ["d"]);
+            assert!(band.settle(&asks(&["a", "b", "c", "d"]), true, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c", "d"], cx).as_deref(), Some("d"));
+            // A card being filled in keeps its place.
+            assert_eq!(band.settle(&asks(&["a", "b", "c", "d", "e"]), false, window, cx), ["e"]);
+            card::seed_draft("d", 0, &[(card::QUESTION_KEY, &["Yes"])], cx);
+            assert!(band.settle(&asks(&["a", "b", "c", "d", "e"]), true, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c", "d", "e"], cx).as_deref(), Some("d"));
+        });
+    }
+
     #[gpui::test]
     fn the_front_is_the_newest_unless_one_was_pressed(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
@@ -1451,5 +1612,152 @@ mod tests {
             bring_front("b", cx);
             assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"));
         });
+    }
+
+    /// #EXP-2936: the card as the band draws it (`list` = as one entry of
+    /// the Needs you page), under the window's selection layer; `wheels` =
+    /// every wheel the window saw (the selection's auto-scroll sends them).
+    struct SelectHost {
+        id: String,
+        list: bool,
+        images: Entity<ImageCache>,
+        wheels: Rc<std::cell::Cell<usize>>,
+    }
+
+    impl gpui::Render for SelectHost {
+        fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let message = sync::Store::global(cx).collections().messages.read(cx).get(&self.id).cloned().expect("seeded");
+            let row = domain::session_tree::ask_card_row(&message).expect("a card row");
+            let text = ChatText::default();
+            let card = if self.list {
+                let entry = ListEntry { age: "1m".into(), lead: None, open: Rc::new(|_, _| {}) };
+                list_card(&row, "Chat", entry, &text, &self.images, window, cx)
+            } else {
+                decision_card(&row, None, &text, true, &self.images, window, cx)
+            };
+            let wheels = self.wheels.clone();
+            div()
+                .size_full()
+                .child(gpui_base::TextSelectionLayer)
+                .child(div().id("page").size_full().overflow_y_scroll().child(v_flex().w(px(600.)).child(card).child(div().h(px(2000.)))))
+                // Last: a wheel the text's own guard stopped never gets here.
+                .child(gpui::canvas(|_, _, _| {}, move |_, _, window, _| {
+                    window.on_mouse_event(move |_: &gpui::ScrollWheelEvent, phase, _, _| {
+                        if phase.capture() {
+                            wheels.set(wheels.get() + 1);
+                        }
+                    });
+                }))
+        }
+    }
+
+    fn select_frames(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..3 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        }
+    }
+
+    /// The y of every text line (at x = 40) a press may select on.
+    fn selectable_lines(cx: &mut gpui::VisualTestContext) -> Vec<f32> {
+        (0..200)
+            .map(|at| at as f32 * 4.)
+            .filter(|y| {
+                // Answered for the spot under the pointer only.
+                let at = gpui::point(px(40.), px(*y));
+                cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+                cx.update(|window, cx| gpui_base::TextSelection::is_selectable_at(at, window, cx))
+            })
+            .collect()
+    }
+
+    /// `clicks` presses at (40, y), the pointer trembling 1 px while the
+    /// button is held for 200 ms: the selected text.
+    fn press_text(y: f32, clicks: usize, cx: &mut gpui::VisualTestContext) -> String {
+        use gpui::{point, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+        let at = point(px(40.), px(y));
+        for click_count in 1..=clicks {
+            cx.simulate_event(MouseDownEvent { position: at, modifiers: Modifiers::default(), button: MouseButton::Left, click_count, first_mouse: false });
+            cx.simulate_mouse_move(at + point(px(1.), px(0.)), Some(MouseButton::Left), Modifiers::default());
+            cx.executor().advance_clock(std::time::Duration::from_millis(200));
+            select_frames(cx);
+            cx.simulate_event(MouseUpEvent { position: at, modifiers: Modifiers::default(), button: MouseButton::Left, click_count });
+            select_frames(cx);
+        }
+        cx.update(|window, cx| gpui_base::TextSelection::selected_text(window, cx))
+    }
+
+    fn select_card(question: &str, text: &str) -> Value {
+        json!({
+            "kind": "question", "question": question, "text": text, "custom": false, "multi": false,
+            "options": [{ "label": "Ship it", "description": null }, { "label": "Wait", "description": null }],
+        })
+    }
+
+    /// #EXP-2936: a double click on a card's text scrolled it. A
+    /// press, a double and a triple click select and never scroll; so does a
+    /// short card on the Needs you page, whose page scrolled instead.
+    #[gpui::test]
+    fn selecting_a_cards_text_never_scrolls(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let long = (0..60).map(|n| format!("alpha{n} bravo{n} charlie{n}")).collect::<Vec<_>>().join("\n\n");
+        for (list, body) in [(false, "Two short words."), (false, long.as_str()), (true, "Two short words."), (true, long.as_str())] {
+            let id = format!("select-{list}-{}", body.len());
+            cx.update(|cx| {
+                seed_message(&id, select_card("Which release goes out?", body), cx);
+            });
+            let wheels = Rc::new(std::cell::Cell::new(0));
+            let (_host, cx) = cx.add_window_view({
+                let (id, wheels) = (id.clone(), wheels.clone());
+                move |_, cx| SelectHost { id, list, images: gpui::AppContext::new(cx, |_| ImageCache::new(None)), wheels }
+            });
+            select_frames(cx);
+            let lines = selectable_lines(cx);
+            assert!(lines.len() > 4, "{id}: the card's text selects: {lines:?}");
+            // The headline, the middle and the last visible line.
+            for y in [lines[1], lines[lines.len() / 2], *lines.last().unwrap()] {
+                let word = press_text(y, 2, cx);
+                assert!(!word.trim().is_empty() && !word.trim().contains(' '), "{id} at {y}: a double click selects one word: {word:?}");
+                assert_eq!(wheels.get(), 0, "{id} at {y}: a double click scrolled");
+                let line = press_text(y, 3, cx);
+                assert!(line.contains(' '), "{id} at {y}: a triple click selects the line: {line:?}");
+                assert_eq!(wheels.get(), 0, "{id} at {y}: a triple click scrolled");
+            }
+        }
+    }
+
+    /// A drag that reaches the edge of a card's own scrolling text still
+    /// scrolls it: the text below comes to the pointer.
+    #[gpui::test]
+    fn a_drag_to_the_edge_of_a_long_card_still_scrolls(cx: &mut gpui::TestAppContext) {
+        use gpui::{point, Modifiers, MouseButton};
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            let long = (0..60).map(|n| format!("alpha{n} bravo{n} charlie{n}")).collect::<Vec<_>>().join("\n\n");
+            seed_message("select-edge", select_card("Which release goes out?", &long), cx);
+        });
+        let wheels = Rc::new(std::cell::Cell::new(0));
+        let (_host, cx) = cx.add_window_view({
+            let wheels = wheels.clone();
+            move |_, cx| SelectHost { id: "select-edge".into(), list: false, images: gpui::AppContext::new(cx, |_| ImageCache::new(None)), wheels }
+        });
+        select_frames(cx);
+        let lines = selectable_lines(cx);
+        let (middle, last) = (lines[lines.len() / 2], *lines.last().unwrap());
+        cx.simulate_mouse_down(point(px(40.), px(middle)), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(point(px(40.), px(last)), Some(MouseButton::Left), Modifiers::default());
+        for _ in 0..10 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(20));
+            select_frames(cx);
+        }
+        cx.simulate_mouse_up(point(px(40.), px(last)), MouseButton::Left, Modifiers::default());
+        assert!(wheels.get() > 0, "the drag at the text's edge scrolls it");
     }
 }

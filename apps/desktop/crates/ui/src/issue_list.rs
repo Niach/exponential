@@ -279,6 +279,11 @@ pub struct IssueListView {
     /// their label chips to bare color dots. Global per frame, so every row
     /// keeps the same grid.
     compact: bool,
+    /// #EXP-2974 (issue-signal.json ROOM): the list is wide enough for the
+    /// signal pill.
+    signal_room: bool,
+    /// #EXP-2974: what waits on each issue, read when its inputs change.
+    signals: crate::issue_signals::Signals,
     /// EXP-698: measured width at or above [`bulk_bar_label_min_width`] — the
     /// bulk bar shows its button labels. Kept as a field only so the width
     /// probe can notify when the classification flips.
@@ -356,7 +361,15 @@ impl IssueListView {
             // this the block stays stuck on its loading state until some
             // unrelated echo happens to re-render the list.
             cx.observe(&getting_started, |_, _, cx| cx.notify()),
+            // #EXP-2974: a session writes often; only a moved signal redraws.
+            cx.observe(&collections.sessions, |this, _, cx| this.refresh_signals(cx)),
+            cx.observe(&collections.messages, |this, _, cx| this.refresh_signals(cx)),
+            cx.observe(&collections.session_issues, |this, _, cx| this.refresh_signals(cx)),
+            cx.observe(&collections.pull_requests, |this, _, cx| this.refresh_signals(cx)),
+            cx.observe(&collections.pull_request_issues, |this, _, cx| this.refresh_signals(cx)),
         ];
+        let mut signals = crate::issue_signals::Signals::default();
+        signals.refresh(cx);
 
         Self {
             nav,
@@ -370,6 +383,8 @@ impl IssueListView {
             solo_team: false,
             measured_width: Rc::new(Cell::new(px(0.))),
             compact: false,
+            signal_room: true,
+            signals,
             wide: false,
             bulk_label_min_w: bulk_bar_label_min_width(true),
             focus_handle: cx.focus_handle(),
@@ -382,6 +397,12 @@ impl IssueListView {
             scroll_handle: VirtualListScrollHandle::new(),
             empty_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
+        }
+    }
+
+    fn refresh_signals(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.signals.refresh(cx) {
+            cx.notify();
         }
     }
 
@@ -625,6 +646,18 @@ impl IssueListView {
         let any_selected = !self.selected.is_empty();
         let solo_team = self.solo_team;
         let compact = self.compact;
+        let signal = self.signals.of(&issue.id).filter(|_| self.signal_room).cloned();
+        let label_cells = labels
+            .iter()
+            .map(|label| {
+                if compact {
+                    label_dot(label, cx).into_any_element()
+                } else {
+                    label_chip(label, cx).into_any_element()
+                }
+            })
+            .collect::<Vec<_>>();
+        let (signal_labels, plain_labels) = if signal.is_some() { (label_cells, None) } else { (Vec::new(), Some(label_cells)) };
 
         div()
             // Stable per-issue ElementId (§4.6): echo/refetch keeps row
@@ -751,24 +784,38 @@ impl IssueListView {
                                 )
                             }),
                     )
+                    // #EXP-2974 ROOM: the pill, then the labels in the SAME
+                    // cell, where they shrink first: one line high and
+                    // wrapping, so a label that no longer fits drops off whole.
+                    .when_some(signal, |cell, signal| {
+                        cell.child(crate::issue_signals::pill(issue, signal, cx)).child(
+                            h_flex()
+                                .flex_wrap()
+                                .flex_shrink(1000.)
+                                .min_w_0()
+                                .h(px(24.))
+                                .ml_auto()
+                                .justify_end()
+                                .gap_x(px(6.))
+                                .overflow_hidden()
+                                .child(div().w(px(0.)).h(px(24.)))
+                                .children(signal_labels),
+                        )
+                    }),
             )
             // auto labels — the web rounded-full chips, collapsed to bare
             // color dots when the panel is narrow (EXP-439: full chips ate
             // the title and forced per-row shrinking).
-            .child(
-                h_flex()
-                    .ml_2()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .when(compact, |cell| cell.gap_1())
-                    .children(labels.iter().map(|label| {
-                        if compact {
-                            label_dot(label, cx).into_any_element()
-                        } else {
-                            label_chip(label, cx).into_any_element()
-                        }
-                    })),
-            )
+            .when_some(plain_labels, |row, labels| {
+                row.child(
+                    h_flex()
+                        .ml_2()
+                        .gap_1p5()
+                        .flex_shrink_0()
+                        .when(compact, |cell| cell.gap_1())
+                        .children(labels),
+                )
+            })
             // 28px assignee dropdown cell (web `AssigneeDropdown` — avatar or
             // dashed placeholder circle). Dropped entirely on a solo team.
             .when(!solo_team, |row| {
@@ -1432,6 +1479,7 @@ impl Render for IssueListView {
         // so a resize across the threshold re-renders exactly once.
         let measured = self.measured_width.get();
         self.compact = measured > px(0.) && measured < px(COMPACT_LIST_WIDTH);
+        self.signal_room = measured <= px(0.) || measured >= px(crate::issue_signals::min_row_width());
         // EXP-827: the bar's threshold depends on whether its optional
         // control renders (same gate as `render_bulk_bar`), so the probe
         // compares against THIS render's sum. Only while the bar is actually up,
@@ -1451,6 +1499,7 @@ impl Render for IssueListView {
         // context + tracked focus scope the select-all/clear bindings here
         // (terminal-dock pattern).
         let rendered_compact = self.compact;
+        let rendered_signal_room = self.signal_room;
         let rendered_wide = self.wide;
         let label_min_w = self.bulk_label_min_w;
         let measured_width = self.measured_width.clone();
@@ -1472,7 +1521,8 @@ impl Render for IssueListView {
                         // same probe — a resize across EITHER line re-renders
                         // exactly once.
                         let wide = bounds.size.width >= label_min_w;
-                        if compact != rendered_compact || wide != rendered_wide {
+                        let signal_room = bounds.size.width >= px(crate::issue_signals::min_row_width());
+                        if compact != rendered_compact || wide != rendered_wide || signal_room != rendered_signal_room {
                             let entity = entity.clone();
                             cx.defer(move |cx| {
                                 if let Some(list) = entity.upgrade() {
@@ -2753,7 +2803,7 @@ fn status_header_tint(tint: &StatusTint) -> gpui::Hsla {
 /// paints everywhere (hover, active, section). They map to the NEUTRAL accent
 /// instead — the same role web's `zinc-500/10` plays for backlog / cancelled /
 /// duplicate.
-fn status_tint_base(token: ColorToken) -> theme::Srgb8 {
+fn status_tint_base(token: ColorToken) -> theme::Token {
     match token {
         ColorToken::Foreground | ColorToken::MutedForeground => t::NEUTRAL,
         ColorToken::Yellow => t::YELLOW,
@@ -3008,8 +3058,8 @@ mod tests {
         // The header must never be mistaken for a hovered (glass FILL_ROW) or
         // selected (FILL_ACTIVE) issue row — those are the two white washes
         // painted on the rows right below it.
-        let hover = t::glass::FILL_ROW.a as f32 / 255.;
-        let active = t::glass::FILL_ACTIVE.a as f32 / 255.;
+        let hover = t::glass::FILL_ROW.dark.a as f32 / 255.;
+        let active = t::glass::FILL_ACTIVE.dark.a as f32 / 255.;
         assert!(
             hover < HEADER_TINT_ALPHA && HEADER_TINT_ALPHA < active,
             "hover {hover} < header {HEADER_TINT_ALPHA} < active {active}"

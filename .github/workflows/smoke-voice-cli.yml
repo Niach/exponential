@@ -1,0 +1,120 @@
+# Speech from the finished CLI and ARC packages: each one is installed as a
+# person would and runs `exponential arc voice check`, which downloads the
+# speech library and the listening model, loads them and transcribes a
+# recording. Called by build-cli.yml (a release that ships ARC waits for it),
+# and by hand on an earlier build-cli run (`run_id`).
+# Not here: Intel Macs, for which there is no library. It checks hearing only:
+# the spoken answers need a graphics card, which these machines don't have.
+name: smoke-voice-cli
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: A build-cli run whose packages to check
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  voice:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x86_64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: aarch64 }
+          - { os: macos-26, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RUN: ${{ inputs.run_id || github.run_id }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # A red Windows build holds no release (build-cli.yml): nothing to check.
+      - id: files
+        uses: actions/download-artifact@v4
+        continue-on-error: ${{ matrix.os == 'windows-latest' }}
+        with:
+          name: exp-cli-${{ matrix.target }}
+          path: dist
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      # The ARC.dmg a release carries, or a branch's unsigned one.
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          pattern: '*arc-macos*'
+          path: dist
+          merge-multiple: true
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      # A folder of its own per package, so each fetches and loads the
+      # library itself; only the big model is handed on. One more try: the
+      # model comes from another company's servers.
+      - name: How a check runs
+        if: steps.files.outcome == 'success'
+        run: |
+          mkdir -p "$RUNNER_TEMP/voice" models
+          cat > "$RUNNER_TEMP/voice/check.sh" <<'SH'
+          set -euo pipefail
+          name="$1"; program="$2"; data="$PWD/data-$name"
+          mkdir -p "$data/talk"
+          if [ -n "$(ls -A models)" ]; then cp -R models "$data/talk/models"; fi
+          for attempt in 1 2; do
+            echo "== $name: $program (attempt $attempt)"
+            if EXP_DATA_DIR="$data" "$program" arc voice check; then
+              if [ -z "$(ls -A models)" ] && [ -d "$data/talk/models" ]; then cp -R "$data/talk/models/." models/; fi
+              ls "$data/talk"
+              exit 0
+            fi
+          done
+          echo "::error::no speech from $name"
+          exit 1
+          SH
+      - name: The program by itself
+        if: steps.files.outcome == 'success'
+        run: |
+          set -euo pipefail
+          program="$PWD/dist/exponential-$TARGET"
+          [ "$RUNNER_OS" = Windows ] && program="$program.exe"
+          chmod +x "$program"
+          bash "$RUNNER_TEMP/voice/check.sh" program "$program"
+      - name: The .deb and the .rpm, each on a bare system
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          run() { docker run --rm -v "$PWD:/w" -v "$RUNNER_TEMP/voice:/v:ro" -w /w "$1" bash -c "$2"; }
+          bad=0
+          run ubuntu:24.04 "apt-get update -qq && apt-get install -y -qq ca-certificates /w/dist/ARC-$ARCH.deb >/dev/null && bash /v/check.sh deb /usr/lib/arc-computer/exponential" || bad=1
+          run fedora:45 "dnf install -y -q /w/dist/ARC-$ARCH.rpm >/dev/null && bash /v/check.sh rpm /usr/lib/arc-computer/exponential" || bad=1
+          exit $bad
+      # ARC.app runs a copy of its program from ~/.local/bin, so the copy is
+      # what must find the library (hardened runtime included).
+      - name: ARC.app's program, copied out of the app
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          dmg="$(ls dist/ARC*.dmg)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/arc" "$dmg" >/dev/null
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp "$RUNNER_TEMP/arc/ARC.app/Contents/MacOS/exponential" "$RUNNER_TEMP/bin/exponential"
+          codesign -dv "$RUNNER_TEMP/bin/exponential" 2>&1 | grep -E 'flags|TeamIdentifier'
+          bash "$RUNNER_TEMP/voice/check.sh" arc-app "$RUNNER_TEMP/bin/exponential"
+      - name: ARC-Setup.exe
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.files.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          MSYS_NO_PATHCONV=1 ./dist/ARC-Setup.exe /S
+          program="$(cygpath "$LOCALAPPDATA")/Programs/Exponential CLI/exponential.exe"
+          for _ in $(seq 30); do [ -f "$program" ] && break; sleep 2; done
+          bash "$RUNNER_TEMP/voice/check.sh" setup "$program"

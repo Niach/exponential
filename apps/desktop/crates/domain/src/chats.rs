@@ -924,6 +924,15 @@ pub fn chat_time_label(at: &str, now: &str, utc_offset_minutes: i32) -> String {
     chat_time_label_ms(ms(Some(at)).unwrap_or(0), ms(Some(now)).unwrap_or(0), utc_offset_minutes)
 }
 
+/// #EXP-2973: a row without a message has no time (its creation date read
+/// as a message's).
+fn row_time(preview: &ChatPreview, at: Option<&str>, now: &str, utc_offset_minutes: i32) -> String {
+    match at {
+        Some(at) if preview.kind != ChatPreviewKind::Empty => chat_time_label(at, now, utc_offset_minutes),
+        _ => String::new(),
+    }
+}
+
 /// [`chat_time_label`] on epoch milliseconds (#EXP-1943: the call view).
 pub fn chat_time_label_ms(at_ms: i64, now_ms: i64, utc_offset_minutes: i32) -> String {
     const DAY: i64 = 86_400_000;
@@ -1035,6 +1044,7 @@ pub fn chat_list(input: ChatListInput<'_>) -> ChatList {
                     None => ChatLead::Waiting,
                 },
             };
+            let preview = chat_preview(&row.session_id, own, row.needs_you, row.busy, input.visible_session_ids, input.me, input.members);
             ChatRow {
                 session_id: row.session_id.clone(),
                 team_id: row.team_id.clone(),
@@ -1042,9 +1052,9 @@ pub fn chat_list(input: ChatListInput<'_>) -> ChatList {
                 device_id: row.device_id.clone(),
                 group,
                 lead,
-                preview: chat_preview(&row.session_id, own, row.needs_you, row.busy, input.visible_session_ids, input.me, input.members),
+                time: row_time(&preview, Some(&row.activity_at), input.now, input.utc_offset_minutes),
+                preview,
                 activity_at: row.activity_at.clone(),
-                time: chat_time_label(&row.activity_at, input.now, input.utc_offset_minutes),
                 unread_count: unread_count(
                     &row.session_id,
                     own,
@@ -1151,11 +1161,8 @@ pub fn agent_chat_rows(input: AgentChatRowsInput<'_>) -> Vec<AgentChatRow> {
                 icon: agent.icon.clone(),
                 color: agent.color.clone(),
                 assistant: agent.assistant,
+                time: row_time(&preview, activity_at.as_deref(), input.now, input.utc_offset_minutes),
                 preview,
-                time: activity_at
-                    .as_deref()
-                    .map(|at| chat_time_label(at, input.now, input.utc_offset_minutes))
-                    .unwrap_or_default(),
                 activity_at,
                 unread_count: id.as_deref().map_or(0, |id| unread_count(id, input.messages, input.reads)),
                 needs_you: agent.needs_you,
@@ -1253,11 +1260,8 @@ pub fn app_chat_rows(input: AppChatRowsInput<'_>) -> Vec<AppChatRow> {
                 name: app.name.clone(),
                 icon: app.icon.clone(),
                 color: app.color.clone(),
+                time: row_time(&preview, activity_at.as_deref(), input.now, input.utc_offset_minutes),
                 preview,
-                time: activity_at
-                    .as_deref()
-                    .map(|at| chat_time_label(at, input.now, input.utc_offset_minutes))
-                    .unwrap_or_default(),
                 activity_at,
                 unread_count: id.as_deref().map_or(0, |id| unread_count(id, input.messages, input.reads)),
                 needs_you,
@@ -1811,13 +1815,13 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        serde_json::from_str(CHATS_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("chats.json")).unwrap()
     }
 
     /// EXP-1459: sealed-content.json `placeholder.previewCases`.
     #[test]
     fn locked_preview_cases_match_the_fixture() {
-        let sealed: Value = serde_json::from_str(crate::sealed::SEALED_CONTENT_JSON).unwrap();
+        let sealed: Value = serde_json::from_str(&crate::whole_fixture("sealed-content.json")).unwrap();
         for case in sealed["placeholder"]["previewCases"].as_array().unwrap() {
             let rows: Vec<MessageRow> = case["messages"]
                 .as_array()

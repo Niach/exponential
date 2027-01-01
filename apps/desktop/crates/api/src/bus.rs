@@ -59,13 +59,19 @@
 //!   hands the page an event its surface fired ([`DocEvent`]: an action, or
 //!   a host-owned text edit), which the holder runs as its own window would.
 //!   A holder before [`VERSION`] 6 answers both [`Reply::Unsupported`].
+//!
+//! - **The one tray (#EXP-2939):** the computer's tray (`exponential
+//!   __tray`) shows the app's voice agent: [`Request::Tray`] long-polls the
+//!   app's tray object (`ui::tray_host`) on a board of its own, and while
+//!   somebody does, the app shows no icon itself; [`Request::TrayAct`]
+//!   switches the microphone, presses a row or opens a page. The one part
+//!   of the bus macOS and Windows serve too.
+//! - **Windows** has no Unix sockets in the standard library: there the path
+//!   is a file with a loopback port and a secret only this user can read
+//!   ([`link`]); the secret is a connection's first line.
 
 use std::{
     io::{self, BufRead, BufReader, Read as _, Write},
-    os::unix::{
-        fs::PermissionsExt as _,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -77,7 +83,7 @@ use serde::{Deserialize, Serialize};
 pub const SOCKET: &str = "exp-desktop.bus";
 
 /// This end's version of the bus (in [`Reply::Hello`]).
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// The longest request line the holder reads (a link, a command, a token).
 pub const MAX_LINE: usize = 64 * 1024;
@@ -117,9 +123,53 @@ pub const DOC_TIMEOUT: Duration = Duration::from_secs(30);
 /// #EDE-267: the [`Request::VoiceAct`] actions.
 pub const VOICE_ACTIONS: [&str; 4] = ["call", "mute", "end", "menu"];
 
+/// How long the app holds a [`Request::Tray`]: short, so that it soon knows
+/// when the tray is gone and shows its own icon again.
+pub const TRAY_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the tray waits for that reply.
+pub const TRAY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The acts of [`Request::TrayAct`]: `voice` = the microphone (`on`, `off`),
+/// `menu` = a row by its id, `open` = the app, or its page `voice` / `device`.
+pub const TRAY_ACTIONS: [&str; 3] = ["voice", "menu", "open"];
+
+/// How long the holder holds a [`Request::Computer`]: short, it reads files
+/// until then, also when the popup closed meanwhile.
+pub const COMPUTER_WAIT: Duration = Duration::from_secs(5);
+
+/// A [`Request::Computer`] client's read timeout.
+pub const COMPUTER_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The bus socket of the app whose data directory is `data_dir`.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(SOCKET)
+}
+
+/// #AOS-1: the daemon's pages socket in the machine's data directory. The
+/// app's bus has one owner (a bind replaces the socket), so the daemon
+/// answers [`Request::Doc`] / [`Request::DocEvent`] for [`DAEMON_PAGES`] on
+/// a socket of its own, with or without the app (or Exponential).
+pub const DAEMON_SOCKET: &str = "exp-daemon.bus";
+
+/// The pages the daemon serves (never the app): the agents found on this
+/// computer (as the setup shows them, then as Settings does), the ARC,
+/// Computer use, Models and Local AI. Voice stays the app's (its one reader is the
+/// app's talk host) until a local one exists (#AOS-51).
+pub const DAEMON_PAGES: [&str; 6] = ["settings:coding-clis", "settings:clis", "settings:arc", "settings:computer-use", "settings:models", "settings:local-ai"];
+
+/// The daemon's pages socket of `data_dir`.
+pub fn daemon_socket_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(DAEMON_SOCKET)
+}
+
+/// Where page `key` is asked for: the daemon's socket for its pages, else
+/// the app's bus.
+pub fn socket_for(data_dir: &Path, key: &str) -> PathBuf {
+    match DAEMON_PAGES.contains(&key) {
+        true => daemon_socket_path(data_dir),
+        false => socket_path(data_dir),
+    }
 }
 
 /// What a client asks the holder.
@@ -206,6 +256,33 @@ pub enum Request {
         action: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<String>,
+    },
+    /// #EXP-2939: the app's tray object once it is newer than `after`.
+    Tray {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EXP-2939: one of [`TRAY_ACTIONS`].
+    TrayAct {
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+    },
+    /// #EXP-2939: what runs on this computer, the rows of arcOS' device
+    /// popup ([`Reply::Computer`]), once newer than `after`; asked only
+    /// while the popup is open.
+    Computer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EXP-2939: the switch of the row `id` (`ci`, `voice`).
+    /// [`Reply::Done`], or [`Reply::Refused`] with the reason.
+    ComputerSwitch { id: String, on: bool },
+    /// #EXP-2939: the ARC's page as a window, forward with the token.
+    /// [`Reply::Done`], or [`Reply::Refused`] while no ARC is connected.
+    ArcOpen {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
     },
     /// #EDE-359: the page `key`'s document ([`Reply::Doc`]), long-polled
     /// like [`Request::Feeds`] ([`DOC_WAIT`]). Keys: `settings:<module>`
@@ -308,6 +385,10 @@ pub enum Reply {
     /// #EDE-267: the voice tray object at `generation` (`null` until the
     /// holder published one: not eDE's component).
     Voice { generation: u64, voice: serde_json::Value },
+    /// The app's tray object (#EXP-2939).
+    Tray { generation: u64, tray: serde_json::Value },
+    /// #EXP-2939: this computer's rows at `generation`.
+    Computer { generation: u64, rows: serde_json::Value },
     /// #EDE-359: the page `key`'s document at `generation` (`null` while
     /// the holder has none for it: an unknown key, signed out).
     Doc { generation: u64, key: String, doc: serde_json::Value },
@@ -463,7 +544,7 @@ pub struct Peer {
 
 /// `stream`'s peer (`SO_PEERCRED`).
 #[cfg(target_os = "linux")]
-pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
+fn peer(stream: &link::Stream) -> io::Result<Peer> {
     use std::os::fd::AsRawFd as _;
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -475,21 +556,36 @@ pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
     Ok(Peer { pid: cred.pid as u32, uid: cred.uid })
 }
 
-/// `stream`'s peer (`getpeereid`; no pid here).
-#[cfg(not(target_os = "linux"))]
-pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
+/// `stream`'s peer (`getpeereid`, `LOCAL_PEERPID`).
+#[cfg(target_os = "macos")]
+fn peer(stream: &link::Stream) -> io::Result<Peer> {
     use std::os::fd::AsRawFd as _;
     let (mut uid, mut gid) = (0, 0);
     // Safety: a valid socket and two out values.
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: 0, uid })
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // Safety: a valid socket and an out buffer of the size we pass.
+    if unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&mut pid as *mut libc::pid_t).cast(), &mut len) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Peer { pid: pid as u32, uid })
+}
+
+/// Windows: whoever knows the secret is this user ([`link`]).
+#[cfg(windows)]
+fn peer(_: &link::Stream) -> io::Result<Peer> {
+    Ok(Peer { pid: 0, uid: own_uid() })
 }
 
 fn own_uid() -> u32 {
     // Safety: no arguments, cannot fail.
-    unsafe { libc::geteuid() }
+    #[cfg(unix)]
+    return unsafe { libc::geteuid() };
+    #[cfg(windows)]
+    0
 }
 
 /// Is `peer` this user's own process?
@@ -522,8 +618,55 @@ fn write_line(stream: &mut impl Write, value: &impl Serialize) -> io::Result<()>
     stream.flush()
 }
 
+/// How a connection comes about: a Unix socket at the path.
+#[cfg(unix)]
+mod link {
+    use std::{
+        io,
+        os::unix::{fs::PermissionsExt as _, net::UnixListener},
+        path::Path,
+        time::Duration,
+    };
+
+    pub type Stream = std::os::unix::net::UnixStream;
+
+    pub struct Listener(UnixListener);
+
+    pub struct Pending(Stream);
+
+    impl Listener {
+        pub fn bind(path: &Path) -> io::Result<Self> {
+            let listener = UnixListener::bind(path)?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(Self(listener))
+        }
+
+        pub fn accept(&self) -> io::Result<Pending> {
+            Ok(Pending(self.0.accept()?.0))
+        }
+    }
+
+    impl Pending {
+        pub fn admit(self) -> io::Result<Stream> {
+            Ok(self.0)
+        }
+    }
+
+    pub fn connect(path: &Path, _: Duration) -> io::Result<Stream> {
+        Stream::connect(path)
+    }
+}
+
+/// How a connection comes about on Windows: loopback TCP, whose port and
+/// secret are in the file at the path.
+#[cfg(any(windows, test))]
+#[path = "bus_tcp.rs"]
+mod tcp;
+#[cfg(windows)]
+use tcp as link;
+
 /// Answers the requests on one connection with `handle` until it ends.
-pub fn serve_connection(stream: UnixStream, handle: &(dyn Fn(&Peer, Request) -> Reply + Send + Sync)) -> io::Result<()> {
+fn serve_connection(stream: link::Stream, handle: &(dyn Fn(&Peer, Request) -> Reply + Send + Sync)) -> io::Result<()> {
     let peer = peer(&stream)?;
     if !same_user(&peer) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("a bus peer of uid {} (pid {})", peer.uid, peer.pid)));
@@ -545,15 +688,14 @@ pub fn serve_connection(stream: UnixStream, handle: &(dyn Fn(&Peer, Request) -> 
 /// a thread of its own.
 pub fn serve(path: &Path, handle: impl Fn(&Peer, Request) -> Reply + Send + Sync + 'static) -> io::Result<()> {
     let _ = std::fs::remove_file(path);
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let listener = link::Listener::bind(path)?;
     let handle: Arc<dyn Fn(&Peer, Request) -> Reply + Send + Sync> = Arc::new(handle);
     std::thread::Builder::new().name("exp-bus".into()).spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
+        loop {
+            let Ok(pending) = listener.accept() else { continue };
             let handle = handle.clone();
             let _ = std::thread::Builder::new().name("exp-bus-conn".into()).spawn(move || {
-                if let Err(err) = serve_connection(stream, &*handle) {
+                if let Err(err) = pending.admit().and_then(|stream| serve_connection(stream, &*handle)) {
                     log::info!("[bus] a connection ended: {err}");
                 }
             });
@@ -564,8 +706,8 @@ pub fn serve(path: &Path, handle: impl Fn(&Peer, Request) -> Reply + Send + Sync
 
 /// A client's connection to the holder.
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<link::Stream>,
+    writer: link::Stream,
     /// The holder, as the kernel says.
     pub holder: Peer,
 }
@@ -573,7 +715,7 @@ pub struct Client {
 impl Client {
     /// Connects to the bus at `path`; refuses a holder of another user.
     pub fn connect(path: &Path, timeout: Duration) -> io::Result<Client> {
-        let stream = UnixStream::connect(path)?;
+        let stream = link::connect(path, timeout)?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         let holder = peer(&stream)?;
@@ -593,6 +735,58 @@ impl Client {
             None => Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the holder closed the bus")),
         }
     }
+}
+
+impl Client {
+    /// #EXP-2939: the app's tray object once it is newer than `after`; `None`
+    /// = an app that has none yet.
+    pub fn tray(&mut self, after: Option<u64>) -> io::Result<Option<(u64, serde_json::Value)>> {
+        Ok(match self.call(&Request::Tray { after })? {
+            Reply::Tray { generation, tray } => Some((generation, tray)),
+            _ => None,
+        })
+    }
+}
+
+/// #EXP-2939: one of [`TRAY_ACTIONS`]; the inner `Err` = why the app refused.
+pub fn tray_act(path: &Path, action: &str, item: Option<&str>) -> io::Result<Result<(), String>> {
+    let request = Request::TrayAct { action: action.to_string(), item: item.map(str::to_string) };
+    Ok(match call(path, &request)? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        Reply::Unsupported => Err("unsupported".into()),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
+}
+
+impl Client {
+    /// #EXP-2939: this computer's rows past `after` (connect with
+    /// [`COMPUTER_TIMEOUT`]); `None` = a holder without them.
+    pub fn computer(&mut self, after: Option<u64>) -> io::Result<Option<(u64, serde_json::Value)>> {
+        Ok(match self.call(&Request::Computer { after })? {
+            Reply::Computer { generation, rows } => Some((generation, rows)),
+            _ => None,
+        })
+    }
+}
+
+/// #EXP-2939: a row's switch; the inner `Err` = why it was refused.
+pub fn computer_switch(path: &Path, id: &str, on: bool) -> io::Result<Result<(), String>> {
+    Ok(match call(path, &Request::ComputerSwitch { id: id.to_string(), on })? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        Reply::Unsupported => Err("The Exponential app is too old for this".into()),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
+}
+
+/// #EXP-2939: opens the ARC's window; the inner `Err` = why there is none.
+pub fn arc_open(path: &Path, activation_token: Option<String>) -> io::Result<Result<(), String>> {
+    Ok(match call(path, &Request::ArcOpen { activation_token })? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
 }
 
 /// One request to the holder at `path` on a connection of its own.
@@ -647,8 +841,10 @@ pub fn doc_event(path: &Path, key: &str, event: DocEvent) -> io::Result<Result<(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
 
     #[test]
@@ -664,6 +860,19 @@ mod tests {
         assert_eq!(serde_json::to_value(&input).unwrap(), serde_json::json!({"kind": "input", "name": "path", "componentId": "p", "value": "/usr/bin/claude", "revision": 2, "commit": true}));
         let reply = Reply::Doc { generation: 1, key: "assistant".into(), doc: serde_json::json!({"root": null, "data": {}}) };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({"reply": "doc", "generation": 1, "key": "assistant", "doc": {"root": null, "data": {}}}));
+    }
+
+    #[test]
+    fn the_tray_keeps_its_wire_shape() {
+        assert_eq!(serde_json::to_value(Request::Tray { after: None }).unwrap(), serde_json::json!({"op": "tray"}));
+        assert_eq!(serde_json::to_value(Request::Tray { after: Some(2) }).unwrap(), serde_json::json!({"op": "tray", "after": 2}));
+        assert_eq!(serde_json::to_value(Request::Computer { after: None }).unwrap(), serde_json::json!({"op": "computer"}));
+        assert_eq!(serde_json::to_value(Request::ArcOpen { activation_token: None }).unwrap(), serde_json::json!({"op": "arc-open"}));
+        assert_eq!(serde_json::to_value(Request::ComputerSwitch { id: "ci".into(), on: false }).unwrap(), serde_json::json!({"op": "computer-switch", "id": "ci", "on": false}));
+        let act = Request::TrayAct { action: "voice".into(), item: Some("off".into()) };
+        assert_eq!(serde_json::to_value(&act).unwrap(), serde_json::json!({"op": "tray-act", "action": "voice", "item": "off"}));
+        let reply = Reply::Tray { generation: 4, tray: serde_json::json!({"on": true}) };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({"reply": "tray", "generation": 4, "tray": {"on": true}}));
     }
 
     #[test]
@@ -689,7 +898,8 @@ mod tests {
     }
 
     fn dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("exp-bus-{}", uuid::Uuid::new_v4()));
+        // Short: a socket's path has 104 bytes on macOS.
+        let dir = std::env::temp_dir().join(format!("exp-bus-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

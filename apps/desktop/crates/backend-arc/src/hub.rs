@@ -9,28 +9,38 @@
 //! talk.start {turn}  → state listening; speech.begin
 //! AUDIO 0x00…        → Opus → 16 kHz PCM → speech (each utterance it hears:
 //!                      transcript {final: false})
-//! talk.end {turn}    → flush; the open utterance's end closes it (none open
-//!                      and something heard: SETTLE; FINAL_WAIT at most):
+//! talk.end {turn}    → flush; closed once speech heard all of it (SETTLE at
+//!                      least, HEAR_WAIT at most, `state thinking` meanwhile;
+//!                      no words: FINAL_WAIT, then idle):
 //!                      transcript {final: true}, state thinking, agent.prompt
-//!                      (nothing heard before speech could listen: notify
-//!                      "Getting ready…", state idle)
+//!                      (speech still loads: the question is held LOAD_HOLD
+//!                      at most, `state thinking` meanwhile; then, or while
+//!                      it still downloads: notify "Getting ready…", idle)
 //! agent reply        → reply {turn, text}; speech.speak
 //! TTS audio          → state speaking, AUDIO 0x80+ (paced), AUDIO_END
 //!                    → state idle
 //! talk.cancel        → drop it all, state idle
 //! ```
+//!
+//! The phone goes away ([`Input::PeerGone`], amendments 27; [`away`]): the
+//! ARC's session is kept and nothing is sent. The turn works on, its answer
+//! waits as text. The ARC's next message through that phone goes on with all
+//! of it, once the phone and the ARC are found to be still the user's.
 
+mod away;
 pub mod listen;
+mod pictures;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_core::bridge::Surface;
 use arc_proto::frame::Kind;
 use arc_proto::local::{Local, Screen};
+use arc_proto::noise::WaitsFor;
 use arc_proto::relay::{Channel, Envelope};
-use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, VOICE_STREAM};
+use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, TALK_STREAM, VOICE_STREAM};
 use eagent::wire::ActivityEvent;
 use eui_core::surface::OutEvent;
 use serde_json::json;
@@ -43,14 +53,35 @@ use crate::publisher::{self, Publisher};
 use crate::session::{hex, ArcSession, Me, SessionError, Step, Trust};
 use crate::speech::{SpeakAs, Speech, SpeechEvent, VoiceRef};
 use crate::trouble::Trouble;
-use arc_display::{tap_text, Display};
+use away::{Answer, Missed, Question, Stamp};
+use arc_display::{tap_text, Display, Origin};
 use arc_voice::{Lang, Setting};
 
-/// How long after `talk.end` the transcript waits for its last utterance, at most.
+/// How long speech may take after `talk.end` until it heard the whole question
+/// ([`SpeechEvent::Flushed`]): without a graphics card a long one takes seconds.
+pub const HEAR_WAIT: Duration = Duration::from_secs(15);
+/// A question with no words in it is over this long after `talk.end`: its last
+/// sound may still be on the way.
 pub const FINAL_WAIT: Duration = Duration::from_millis(2500);
 /// After `talk.end` with every utterance already said (none open): the grace
 /// for events still on their way before the transcript closes.
 pub const SETTLE: Duration = Duration::from_millis(300);
+/// The same wait while the recognizer loads, or its memory comes back after a
+/// long rest: the whole question is held here (#ARC-40), so it is answered
+/// late instead of asked for again. Not while its files still download.
+pub const LOAD_HOLD: Duration = Duration::from_secs(20);
+/// A question closes this long after its end, whatever is still heard of it.
+pub const HOLD_MAX: Duration = Duration::from_secs(40);
+/// Speech that listens this long after `talk.start` has the sound so far come
+/// to it in one go: more words may follow the first ones.
+const LATE: Duration = Duration::from_secs(1);
+/// Speech goes out up to 3 s ahead, 150 packets at once, on a connection of its
+/// own. The `state idle` after it can arrive first and moves the ARC's replay
+/// window (64 messages) past them: the answer's first words are dropped
+/// (#ARC-103). So after an answer of [`BURST`] packets or more it waits this
+/// long; nothing else does.
+pub const IDLE_WAIT: Duration = Duration::from_millis(300);
+const BURST: u16 = 60;
 /// While the agent works: `state thinking` this often, so the ARC knows the
 /// turn is alive (the phone's beat).
 pub const THINKING_BEAT: Duration = Duration::from_secs(3);
@@ -59,12 +90,35 @@ pub const THINKING_BEAT: Duration = Duration::from_secs(3);
 pub const FIRST_SIGN: Duration = Duration::from_secs(45);
 /// The same once it has shown one: a long command says nothing meanwhile.
 pub const SILENCE: Duration = Duration::from_secs(300);
+/// How many strangers are named in the log.
+const MAX_IGNORED: usize = 64;
 /// Speech that gives no sound this long is not waited for: the ARC has the
 /// reply's text already.
 pub const SPEECH_STALL: Duration = Duration::from_secs(60);
+/// A question of which nothing comes this long is over, unasked. The ARC sends
+/// a frame every 20 ms while its key is down, and its phone drops a turn whose
+/// frames waited longer than 8 s: that turn's `talk.end` never comes.
+pub const TALK_STALL: Duration = Duration::from_secs(10);
+/// What the ARC shows for a question too much of which is missing (the phone's
+/// words for one it did not understand, `NOT_HEARD_TEXT`): it is never asked.
+fn not_heard(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => "Das habe ich nicht verstanden. Bitte frag noch einmal.",
+        _ => "Didn't catch that. Please ask again.",
+    }
+}
 /// What the ARC shows when speech could not listen yet (its models still
 /// download or load): plain words, nothing technical.
 pub const NOT_READY: &str = "Getting ready. Try again in a moment.";
+/// What the ARC shows for a question this computer can't hear, and nothing
+/// that is still loading will change that.
+pub fn cannot_hear(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => "Dieser Computer kann noch nicht hören. Öffne ARC auf ihm.",
+        _ => "This computer can't hear yet. Open ARC on it.",
+    }
+}
+pub use away::{KEEP_ANSWER, KEEP_SESSION, SPEAK_WITHIN};
 /// The cap on every text field of an EVENT.
 pub const MAX_TEXT: usize = 1000;
 
@@ -79,12 +133,26 @@ pub enum Input {
     PeerGone {
         from: String,
     },
+    /// A chat message `to` a phone did not arrive ([`crate::outbox`]).
+    Undelivered {
+        to: String,
+        bytes: Vec<u8>,
+    },
+    /// The user's device list changed: a phone or an ARC may be removed.
+    DevicesChanged,
+    /// A phone came back but its device list could not be had: whether it
+    /// or an ARC was removed is not known.
+    Unchecked {
+        from: String,
+    },
     Speech(SpeechEvent),
     Agent(AgentEvent),
     /// The show tool: a surface, or `None` to clear. The answer goes to
     /// `reply` (the tool's text, or why not).
     Show {
         surface: Option<Surface>,
+        /// Who drew it: what its pictures may name.
+        origin: Origin,
         reply: Option<flume::Sender<Result<String, String>>>,
     },
     /// A module changed (`tasks` | `ci`): send its glance.
@@ -94,6 +162,11 @@ pub enum Input {
     /// `agent.info` for these phones ([`crate::answers::watch`]).
     AgentInfo {
         to: Vec<String>,
+        event: Event,
+    },
+    /// `agent.link.info` for this phone ([`crate::link::watch`]).
+    LinkInfo {
+        to: String,
         event: Event,
     },
     /// The voices here changed (a copy arrived, one was deleted or renamed
@@ -119,9 +192,11 @@ pub enum Output {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Listening,
-    /// `ended` = talk.end; `deadline` = when the transcript closes anyway.
+    /// `ended` = talk.end; `deadline` = when the transcript closes anyway;
+    /// `beat` = the last `state thinking` (or the end).
     Finishing {
         ended: Instant,
+        beat: Instant,
         deadline: Instant,
     },
     Thinking,
@@ -135,15 +210,30 @@ struct Turn {
     lang: Lang,
     phase: Phase,
     mic: MicIn,
+    /// A spoken turn's `talk.start`, then its last frame.
+    fed: Option<Instant>,
     heard: Vec<String>,
     /// An utterance is open: speech started (or a partial came) since the
     /// last one was said.
     open: bool,
     /// Speech listens to this turn's call (its recognizer is loaded).
     listening: bool,
+    /// When the turn began, and whether speech took [`LATE`] or longer to
+    /// listen.
+    began: Instant,
+    late: bool,
+    /// Speech failed during the turn: it won't listen any more.
+    failed: bool,
+    /// Something was heard after `talk.end`.
+    said_after: bool,
+    /// Speech heard all of it ([`SpeechEvent::Flushed`]).
+    flushed: bool,
     tts: Option<TtsOut>,
     /// The first TTS packet went out (and `state speaking` with it).
     speaking_sent: bool,
+    /// How the phone was reached while it spoke, and how often that changed.
+    path: Option<&'static str>,
+    path_changes: u32,
     /// Speech said the reply is done.
     spoken: bool,
     /// Since when speech owes sound: the last of it, or the start.
@@ -151,8 +241,51 @@ struct Turn {
     /// The agent works on it (set when the transcript closes).
     work: Option<Work>,
     /// A voice preview (`voice.preview`), not the user's turn: the line and
-    /// the voice id, spoken once speech listens; no `reply` EVENT.
-    preview: Option<(String, String)>,
+    /// the voice id, spoken once speech listens; no `reply` EVENT. Also an
+    /// answer said late (amendments 27), in the ARC's own voice (`None`).
+    preview: Option<(String, Option<String>)>,
+    /// The phone went away while it ran, and the ARC hasn't been back since.
+    left: bool,
+    /// The ARC made a new handshake and no longer waits for its answer: that
+    /// is only shown.
+    unawaited: bool,
+}
+
+/// Who asked the agent last.
+#[derive(Clone, Copy)]
+struct Asked {
+    arc: [u8; 32],
+    turn: u32,
+    /// That ARC was removed since.
+    over: bool,
+}
+
+impl Turn {
+    /// How its speech went out: numbers only, never words.
+    fn log_spoke(&self, tts: &TtsOut, how: &str) {
+        let s = tts.stats();
+        log::info!(
+            "arc: turn {}: {how} {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x; gain {:+.1} dB, limiter {:.1} dB, peak {:.1} dBFS",
+            self.turn,
+            s.audio.as_secs_f32(),
+            s.packets,
+            s.gaps,
+            s.dry.as_secs_f32(),
+            s.max_lead.as_secs_f32(),
+            self.path.unwrap_or("unknown"),
+            self.path_changes,
+            s.gain,
+            s.limited,
+            s.peak
+        );
+    }
+
+    /// Whether speech means this turn. An ARC that restarted and a second ARC
+    /// count from the start again: until this turn's own call listens, words
+    /// under its number are a dropped one's.
+    fn hears(&self, turn: u32) -> bool {
+        self.turn == turn && self.listening
+    }
 }
 
 /// The agent's work on a spoken turn, as far as the ARC must know.
@@ -230,6 +363,15 @@ struct Connected {
     session: ArcSession,
     /// The phone relaying it.
     via: String,
+    /// Since when that phone is away. The session is kept whole, its keys
+    /// with their counters, and not used meanwhile.
+    away: Option<Stamp>,
+    /// `away`, but the phone has said something since: only the ARC hasn't.
+    phone_back: bool,
+    missed: Missed,
+    /// It shows every question in full (amendments 37), as it said in its
+    /// last handshake.
+    whole_asks: bool,
 }
 
 /// What speech knows of one ARC (#ARC-19): its `lang` and `voice` settings
@@ -257,10 +399,21 @@ pub struct Hub {
     speech: Box<dyn Speech>,
     agent: Box<dyn Agent>,
     display: Display,
+    /// The parts of pictures still to be sent ([`pictures`]).
+    parts: pictures::Held,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
+    /// Not the user's phones, but they wrote: in the log already.
+    ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
+    /// Speech gathered before an answer plays ([`TtsOut::next_head`]).
+    head: Duration,
+    /// Phones whose waiting speech is of no use any more ([`Hub::take_quiet`]).
+    quiet: Vec<String>,
+    /// An answer's closing `state idle`: its ARC, its turn and when it goes
+    /// out ([`IDLE_WAIT`]).
+    idle_waits: Option<([u8; 32], u32, Instant)>,
     voice: Option<VoiceSetup>,
     speech_of: HashMap<[u8; 32], ArcSpeech>,
     wizard: Option<WizardRun>,
@@ -274,6 +427,9 @@ pub struct Hub {
     taps: VecDeque<TapEvent>,
     /// The ARC whose tap event the agent works on.
     tap_running: Option<[u8; 32]>,
+    /// The spoken turn the agent got last, and whose it is: each ARC counts
+    /// for itself.
+    asked: Option<Asked>,
     /// The spoken turn waiting for that: its words, and until when.
     voice_waiting: Option<(u32, String, Instant)>,
     /// The agent runs on another login than the chosen one: said with the
@@ -281,12 +437,25 @@ pub struct Hub {
     moved: Option<Moved>,
     /// Who answers the phones' `agent.*` (amendments 21).
     answers: Option<flume::Sender<crate::answers::Ask>>,
+    /// Who signs this computer in for the phones' `agent.link*` (amendments
+    /// 26), and how that stands, for [`crate::here`].
+    link: Option<crate::link::Link>,
+    link_shown: Option<crate::here::Link>,
     /// When the agent last answered a turn (unix s), for [`crate::here`].
     answered: Option<u64>,
     /// Who runs the phones' `apps.*` and the shown app (amendments 23).
     apps: Option<flume::Sender<crate::apps::Ask>>,
     /// The ARCs an app shows on: their taps, orange and blue keys go to it.
     app_on: std::collections::HashSet<[u8; 32]>,
+    /// The numbered taps on the surface each ARC shows, with their acks.
+    tapped: HashMap<[u8; 32], (u32, HashMap<u32, Event>)>,
+    /// What each ARC last said of its battery (#AOS-5), and the phone that
+    /// relayed it: forgotten with either. Only shown, the ARC doesn't sign it.
+    batteries: HashMap<[u8; 32], (String, crate::here::Battery)>,
+    /// The latest answers, until they are too old to give again.
+    answers_of: Vec<Answer>,
+    /// The agent's open questions.
+    questions: Vec<Question>,
 }
 
 impl Hub {
@@ -305,10 +474,15 @@ impl Hub {
             speech,
             agent,
             display,
+            parts: Default::default(),
             modules,
             publisher: Publisher::default(),
+            ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
+            head: Duration::ZERO,
+            quiet: Vec::new(),
+            idle_waits: None,
             voice: None,
             speech_of: HashMap::new(),
             wizard: None,
@@ -317,12 +491,19 @@ impl Hub {
             listen: Default::default(),
             taps: VecDeque::new(),
             tap_running: None,
+            asked: None,
             voice_waiting: None,
             answered: None,
             moved: None,
             answers: None,
+            link: None,
+            link_shown: None,
             apps: None,
             app_on: Default::default(),
+            tapped: Default::default(),
+            batteries: HashMap::new(),
+            answers_of: Vec::new(),
+            questions: Vec::new(),
         }
     }
 
@@ -331,6 +512,20 @@ impl Hub {
     pub fn with_answers(mut self, answers: flume::Sender<crate::answers::Ask>) -> Self {
         self.answers = Some(answers);
         self
+    }
+
+    /// The phones' `agent.link*` (#ARC-44) go to `link`; it answers with
+    /// [`Input::LinkInfo`].
+    pub fn with_link(mut self, link: crate::link::Link) -> Self {
+        self.link = Some(link);
+        self
+    }
+
+    fn ask_link(&self, phone: &str, ask: impl FnOnce(device_registry::DeviceKey) -> crate::link::Ask) {
+        // `phone` is the key eNet authenticated.
+        if let (Some(link), Ok(id)) = (&self.link, phone.parse::<enet_core::EndpointId>()) {
+            link.ask(ask(*id.as_bytes()));
+        }
     }
 
     /// The phones' `apps.*` and the shown app (#ARC-67) go to `apps`; it
@@ -346,7 +541,10 @@ impl Hub {
         }
     }
 
-    fn ask_answers(&self, ask: crate::answers::Ask) {
+    fn ask_answers(&mut self, ask: crate::answers::Ask) {
+        if matches!(ask, crate::answers::Ask::Use { .. }) {
+            self.display.forget_pictures();
+        }
         if let Some(answers) = &self.answers {
             let _ = answers.send(ask);
         }
@@ -418,30 +616,35 @@ impl Hub {
     }
 
     /// Whether someone is waiting for this endpoint: a turn, a tap's answer,
-    /// a voice wizard or a sample.
+    /// a voice wizard, a sample, or an answer the phone comes back for.
     pub fn busy(&self) -> bool {
         self.turn.is_some()
+            || self.idle_waits.is_some()
             || self.tap_running.is_some()
             || !self.taps.is_empty()
             || self.voice_waiting.is_some()
             || self.wizard.is_some()
             || self.sample.is_some()
+            || self.answers_of.iter().any(|a| a.sent.is_none())
     }
 
     /// Who is here, for this computer's own screens.
     pub fn here(&self) -> crate::here::Here {
-        let sealed = self.arcs.iter().filter(|(_, c)| c.session.is_sealed());
+        let sealed = self.arcs.iter().filter(|(_, c)| c.here());
         crate::here::Here {
+            batteries: sealed.clone().filter_map(|(arc, _)| Some((crate::session::hex(arc), self.batteries.get(arc)?.1))).collect(),
             arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
+            link: self.link_shown,
             answered: self.answered,
+            ..Default::default()
         }
     }
 
-    /// The ARCs with a sealed session now.
+    /// The ARCs with a sealed session whose phone is here now.
     pub fn sealed_arcs(&self) -> Vec<[u8; 32]> {
         self.arcs
             .iter()
-            .filter(|(_, c)| c.session.is_sealed())
+            .filter(|(_, c)| c.here())
             .map(|(k, _)| *k)
             .collect()
     }
@@ -455,33 +658,31 @@ impl Hub {
                 self.listen_peer_gone(&from);
                 self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
                 self.ask_apps(crate::apps::Ask::Gone { phone: from.clone() });
+                self.ask_link(&from, |phone| crate::link::Ask::Gone { phone });
                 let me = Asker::Phone(from.clone());
                 if self.wizard.take_if(|w| w.owner == me).is_some() {
                     log::info!("arc: the phone running the voice wizard left; its takes are gone");
                 }
-                let gone: Vec<[u8; 32]> = self
-                    .arcs
-                    .iter()
-                    .filter(|(_, c)| c.via == from)
-                    .map(|(k, _)| *k)
-                    .collect();
-                for arc in gone {
-                    self.arcs.remove(&arc);
-                    self.display.away(&arc);
-                    if self.turn.as_ref().is_some_and(|t| t.arc == arc) {
-                        self.drop_turn(false);
-                    }
-                }
+                self.phone_away(&from, now);
             }
+            Input::Undelivered { to, bytes } => self.undelivered(&to, &bytes),
+            Input::DevicesChanged => {
+                self.check_devices();
+                self.ask_apps(crate::apps::Ask::Devices);
+            }
+            Input::Unchecked { from } => self.drop_kept(&from),
             Input::Speech(e) => self.on_speech(e, now),
             Input::Agent(e) => self.on_agent(e, now),
-            Input::Show { surface, reply } => {
-                let answer = self.on_show(surface);
+            Input::Show { surface, origin, reply } => {
+                let answer = self.on_show(surface, origin);
                 if let Some(reply) = reply {
                     let _ = reply.send(answer);
                 }
             }
             Input::Glance { g } => {
+                for c in self.arcs.values_mut().filter(|c| c.away.is_some()) {
+                    c.missed.modules = true;
+                }
                 for arc in self.sealed_arcs() {
                     self.send_glance(arc, g);
                 }
@@ -491,12 +692,30 @@ impl Hub {
                     self.voice_event(&Asker::Phone(phone), event.clone());
                 }
             }
+            Input::LinkInfo { to, event } => {
+                if let Event::AgentLinkInfo { state, .. } = &event {
+                    match state.as_str() {
+                        "confirm" => self.link_shown = Some(crate::here::Link::Confirm),
+                        "failed" => self.link_shown = Some(crate::here::Link::Failed),
+                        "done" | "already" => self.link_shown = None,
+                        _ => {}
+                    }
+                }
+                self.voice_event(&Asker::Phone(to), event);
+            }
             Input::VoicesChanged => self.voices_changed(),
-            Input::Apps(told) => self.on_apps(told),
+            Input::Apps(told) => self.on_apps(told, now),
             Input::Tick => self.on_tick(now),
         }
         self.feed_agent(now);
         std::mem::take(&mut self.out)
+    }
+
+    /// Since the last [`Hub::handle`] an answer ended early at these phones:
+    /// its speech that hasn't left yet is dropped ([`crate::outbox`]), before
+    /// anything newer is sent.
+    pub fn take_quiet(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.quiet)
     }
 
     // ---- the wire ----
@@ -513,7 +732,10 @@ impl Hub {
     }
 
     fn seal_to(&mut self, arc: [u8; 32], msg: Sealed) {
-        let Some(c) = self.arcs.get_mut(&arc) else { return };
+        // Nothing for a phone that is away: no counter moves meanwhile.
+        let Some(c) = self.arcs.get_mut(&arc).filter(|c| c.away.is_none()) else {
+            return;
+        };
         match c.session.seal(&msg) {
             Ok(env) => {
                 let via = c.via.clone();
@@ -528,6 +750,8 @@ impl Hub {
     }
 
     fn state(&mut self, arc: [u8; 32], s: State) {
+        // An idle that still waits is out of date.
+        self.idle_waits.take_if(|(of, ..)| *of == arc);
         let name = s.as_str().to_string();
         self.event(arc, Event::State { s });
         self.publish("state", json!({ "s": name }));
@@ -544,9 +768,17 @@ impl Hub {
     }
 
     fn send_display(&mut self, arc: [u8; 32], messages: Vec<Vec<u8>>) {
-        let Some(via) = self.arcs.get(&arc).map(|c| c.via.clone()) else {
+        let Some(c) = self.arcs.get(&arc).filter(|c| c.away.is_none()) else {
             return;
         };
+        if c.session.seals_screens() {
+            for message in messages {
+                self.seal_to(arc, Sealed::Screen(message));
+            }
+            return;
+        }
+        // An older ARC: the phone and the air between them can read it.
+        let via = c.via.clone();
         for bytes in messages {
             self.send_env(
                 &via,
@@ -554,13 +786,28 @@ impl Hub {
                     arc_pk: arc,
                     kind: Kind::Display,
                     bytes,
+                    screen: false,
                 },
             );
         }
     }
 
     fn on_relay(&mut self, from: String, bytes: &[u8], now: Instant) {
+        // The live feed, commands and what an ARC sends all come through a
+        // phone app: nobody else is heard, whatever it says (#ARC-87).
+        if !self.trust.is_phone(&from) {
+            // Removed, maybe while it was away: what it relayed is over (amendments 27).
+            for arc in self.arcs_via(&from) {
+                self.end_session(arc, "its phone is no phone of this user");
+            }
+            // Once each: nobody fills the log.
+            if self.ignored.len() < MAX_IGNORED && self.ignored.insert(from.clone()) {
+                log::warn!("arc: messages from {from}, which is no phone of this user: ignored");
+            }
+            return;
+        }
         if publisher::is_feed(bytes) {
+            self.phone_heard(&from);
             if let Some(req) = publisher::decode_request(bytes) {
                 for b in self.publisher.request(&from, req) {
                     self.out.push(Output::Send {
@@ -573,6 +820,7 @@ impl Hub {
             return;
         }
         if arc_proto::voice_wire::is_voice(bytes) {
+            self.phone_heard(&from);
             return self.on_phone_voice(from, bytes, now);
         }
         let env = match Envelope::decode(bytes) {
@@ -581,17 +829,22 @@ impl Hub {
         };
         let arc = env.arc_pk;
         if env.kind == Kind::Local {
+            self.phone_heard(&from);
             // Amendments 7: `display.refresh` comes this way; #ARC-19: and
-            // the ARC's `settings`, from the phone that relays it.
+            // the ARC's `settings`, #AOS-5: and its `battery`, from the phone
+            // that relays it.
             match Local::decode(&env.bytes) {
                 Ok(Local::Settings(s)) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
                     self.on_settings(arc, &s)
+                }
+                Ok(Local::Battery { pct, charging }) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
+                    self.batteries.insert(arc, (from, crate::here::Battery { pct: pct.min(100), charging }));
                 }
                 Ok(Local::DisplayRefresh { input, screen, icons })
                     if self
                         .arcs
                         .get(&arc)
-                        .is_some_and(|c| c.via == from && c.session.is_sealed()) =>
+                        .is_some_and(|c| c.via == from && c.here()) =>
                 {
                     self.on_refresh(arc, input, screen, icons)
                 }
@@ -602,42 +855,64 @@ impl Hub {
         let c = self.arcs.entry(arc).or_insert_with(|| Connected {
             session: ArcSession::new(arc),
             via: from.clone(),
+            away: None,
+            phone_back: false,
+            missed: Missed::default(),
+            whole_asks: false,
         });
-        // The ARC may reach us through another phone after a reconnect.
-        if env.kind == Kind::Handshake {
-            c.via = from.clone();
-        } else if c.via != from {
-            return log::debug!("arc: {} sealed from another phone, dropped", &hex(&arc)[..8]);
+        if env.kind != Kind::Handshake {
+            if c.via != from {
+                return log::debug!("arc: {} sealed from another phone, dropped", &hex(&arc)[..8]);
+            }
+            // Before the frame is used, also when the phone comes back.
+            if let Err(why) = c.may_go_on(self.trust.as_ref(), now) {
+                return self.end_session(arc, &why);
+            }
         }
         let step = c.session.on_envelope(&self.me, self.trust.as_ref(), &env);
+        // The ARC may reach us through another phone after a reconnect.
+        if matches!(step, Ok(Step::Reply(_) | Step::Established { .. })) {
+            c.via = from.clone();
+        }
         if !c.session.is_sealed() {
             self.display.away(&arc);
         }
         match step {
             Ok(Step::None) => {}
             Ok(Step::Reply(reply)) => self.send_env(&from, &reply),
-            Ok(Step::Established { .. }) => self.on_established(arc),
-            Ok(Step::Opened(msg)) => self.on_sealed(arc, msg, now),
+            Ok(Step::Established { waits_for, .. }) => self.on_established(arc, waits_for, now),
+            Ok(Step::Opened(msg)) => {
+                self.heard_from(arc, &msg, now);
+                self.on_sealed(arc, msg, now)
+            }
             Err(SessionError::Untrusted(why)) => {
-                log::warn!("arc: refused ARC {}: {why}", &hex(&arc)[..8]);
-                self.arcs.remove(&arc);
+                // Also its work, when it was removed without a session.
+                self.end_session(arc, &format!("refused: {why}"));
             }
             Err(e) => log::debug!("arc: {} {:?}: {e}", &hex(&arc)[..8], env.kind),
         }
     }
 
-    fn on_established(&mut self, arc: [u8; 32]) {
+    fn on_established(&mut self, arc: [u8; 32], waits_for: WaitsFor, now: Instant) {
         log::info!("arc: ARC {} sealed", &hex(&arc)[..8]);
-        let busy = self.turn.as_ref().filter(|t| t.arc == arc).map(|t| t.phase);
-        if busy.is_some() {
-            // A reconnect mid-turn: the ARC lost the turn; so do we.
-            self.drop_turn(true);
+        if let Some(c) = self.arcs.get_mut(&arc) {
+            (c.away, c.missed) = (None, Missed::default());
+            c.whole_asks = c.session.whole_asks();
         }
-        self.state(arc, State::Idle);
+        self.idle_waits.take_if(|(of, ..)| *of == arc);
+        let lost = self.new_session(arc, waits_for, now);
+        self.catch_up(arc, now, lost);
+        if lost {
+            // The turn it waits for never got here.
+            self.state(arc, State::Idle);
+        }
         self.send_glance(arc, "tasks");
         self.send_glance(arc, "ci");
         self.send_voices(arc);
-        let key = self.display.established(arc);
+        self.parts.remove(&arc);
+        self.ask_apps(crate::apps::Ask::Here { arc });
+        let pictures = self.arcs.get(&arc).is_some_and(|c| c.session.paints_pictures());
+        let key = self.display.established_with(arc, pictures);
         self.send_display(arc, key);
     }
 
@@ -664,6 +939,7 @@ impl Hub {
                     arc_pk: arc,
                     kind: Kind::Local,
                     bytes,
+                    screen: false,
                 },
             ),
             Err(e) => log::warn!("arc: encode display.clear: {e}"),
@@ -685,6 +961,9 @@ impl Hub {
     /// The voice list changed here: every sealed ARC and every phone app
     /// that asked gets it.
     fn voices_changed(&mut self) {
+        for c in self.arcs.values_mut().filter(|c| c.away.is_some()) {
+            c.missed.modules = true;
+        }
         for arc in self.sealed_arcs() {
             self.send_voices(arc);
         }
@@ -753,12 +1032,18 @@ impl Hub {
                 }
             }
             Sealed::Command(Command::AgentGet) => self.ask_answers(crate::answers::Ask::Get { phone: from }),
+            Sealed::Command(Command::AgentLink) => self.ask_link(&from, |phone| crate::link::Ask::Link { phone }),
+            Sealed::Command(Command::AgentLinkCancel) => self.ask_link(&from, |phone| crate::link::Ask::Cancel { phone }),
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
-            Sealed::Command(Command::AgentUse { who }) => {
-                self.ask_answers(crate::answers::Ask::Use { phone: from, who })
-            }
+            Sealed::Command(Command::AppsChoose { arc, ids }) => self.ask_apps(crate::apps::Ask::Choose { phone: from, arc, ids }),
+            Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {
+                phone: from,
+                who,
+                account,
+                model,
+            }),
             Sealed::Command(Command::VoiceRename { voice, name }) => {
                 self.voice_phones.insert(from);
                 let Some(setup) = self.voice.as_ref() else {
@@ -872,11 +1157,12 @@ impl Hub {
                     .extend(arc_voice::wav::resample(&f, *rate, arc_voice::wizard::RATE));
                 s.pcm.truncate(max);
             }
-            SpeechEvent::Spoken { turn } if *turn == SAMPLE_TURN => {
+            SpeechEvent::Spoken { turn } | SpeechEvent::Unspoken { turn, .. } if *turn == SAMPLE_TURN => {
                 let s = self.sample.take().expect("sample");
                 self.speech.end(SAMPLE_TURN);
                 let me = Asker::Phone(s.phone);
-                if s.pcm.is_empty() {
+                // Half a sample says nothing about a voice.
+                if s.pcm.is_empty() || matches!(e, SpeechEvent::Unspoken { .. }) {
                     self.voice_error(&me, "preview", &s.voice, "unavailable");
                 } else {
                     let wav = arc_voice::wav::encode(arc_voice::wizard::RATE, &s.pcm);
@@ -1032,15 +1318,25 @@ impl Hub {
             lang,
             phase: Phase::Thinking,
             mic,
+            fed: None,
             heard: vec![],
             open: false,
             listening: false,
+            began: Instant::now(),
+            late: false,
+            failed: false,
+            said_after: false,
+            flushed: false,
             tts: None,
             speaking_sent: false,
+            path: None,
+            path_changes: 0,
             spoken: false,
             voiced: None,
             work: None,
-            preview: Some((text, voice)),
+            preview: Some((text, Some(voice))),
+            left: false,
+            unawaited: false,
         });
     }
 
@@ -1065,12 +1361,19 @@ impl Hub {
     // ---- a turn ----
 
     fn on_sealed(&mut self, arc: [u8; 32], msg: Sealed, now: Instant) {
+        if matches!(msg, Sealed::Command(Command::TalkStart { .. })) {
+            // Parts of a picture not sent yet: the ARC asks again later.
+            self.parts.remove(&arc);
+        }
         match msg {
             Sealed::Command(Command::Ping) => self.event(arc, Event::Pong),
             Sealed::Command(Command::TalkStart { turn }) if self.app_on.contains(&arc) => {
                 // The orange key saves the app's screen; nothing is heard.
                 log::debug!("arc: turn {turn}: the orange key on an app");
-                self.ask_apps(crate::apps::Ask::Key { arc });
+                match self.display.press_call(&arc, app_host::slot::ACTION) {
+                    Some(events) => self.app_pressed(arc, events),
+                    None => self.ask_apps(crate::apps::Ask::Key { arc }),
+                }
                 self.state(arc, State::Idle);
             }
             Sealed::Command(Command::TalkStart { turn }) => {
@@ -1078,13 +1381,16 @@ impl Hub {
                     // Barge-in: the ARC already stopped playing.
                     self.drop_turn(true);
                 }
+                // The last answer may have ended here and still be on its way.
+                self.hush(&arc);
                 // This computer's own ARC goes first.
                 self.listen_fail("busy");
                 self.stop_warming();
-                let mic = match MicIn::new() {
+                let mut mic = match MicIn::new() {
                     Ok(mic) => mic,
                     Err(e) => return log::warn!("arc: opus decoder: {e}"),
                 };
+                mic.begin(now);
                 log::debug!("arc: turn {turn}: talk started");
                 let hint = self.hint(&arc);
                 self.speech.begin(turn, hint);
@@ -1094,15 +1400,25 @@ impl Hub {
                     lang: hint,
                     phase: Phase::Listening,
                     mic,
+                    fed: Some(now),
                     heard: vec![],
                     open: false,
                     listening: false,
+                    began: now,
+                    late: false,
+                    failed: false,
+                    said_after: false,
+                    flushed: false,
                     tts: None,
                     speaking_sent: false,
+                    path: None,
+                    path_changes: 0,
                     spoken: false,
                     voiced: None,
                     work: None,
                     preview: None,
+                    left: false,
+                    unawaited: false,
                 });
                 self.state(arc, State::Listening);
             }
@@ -1130,26 +1446,34 @@ impl Hub {
                 if !matches!(t.phase, Phase::Listening | Phase::Finishing { .. }) {
                     return;
                 }
-                let pcm = t.mic.push(seq, &frame);
+                t.fed = Some(now);
+                let pcm = t.mic.push_at(seq, &frame, now);
                 let turn = t.turn;
                 if !pcm.is_empty() {
                     self.speech.audio(turn, &pcm);
                 }
             }
-            Sealed::Command(Command::TalkEnd { turn }) => {
+            Sealed::Command(Command::TalkEnd { turn, frames }) => {
+                let loads = !self.cannot_hear() && self.speech.fetched();
                 let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc && t.turn == turn) else {
                     return;
                 };
                 log::debug!("arc: turn {turn}: talk ended ({} piece(s) heard so far)", t.heard.len());
                 if t.phase == Phase::Listening {
-                    let wait = if t.open || t.heard.is_empty() {
-                        FINAL_WAIT
-                    } else {
-                        SETTLE
+                    t.mic.over(now);
+                    if let Some(frames) = frames {
+                        t.mic.count(frames);
+                    }
+                    let wait = match (t.listening, t.failed) {
+                        (true, _) if t.late && t.open => LOAD_HOLD,
+                        (true, _) => HEAR_WAIT,
+                        (false, false) if loads => LOAD_HOLD,
+                        _ => FINAL_WAIT,
                     };
                     log::debug!("arc: turn {turn}: closing in {} ms at most", wait.as_millis());
                     t.phase = Phase::Finishing {
                         ended: now,
+                        beat: now,
                         deadline: now + wait,
                     };
                     self.speech.finish(turn);
@@ -1159,35 +1483,68 @@ impl Hub {
                 if self.turn.as_ref().is_some_and(|t| t.arc == arc && t.turn == turn) {
                     self.drop_turn(true);
                     self.state(arc, State::Idle);
+                } else if self.idle_waits.is_some_and(|(of, t, _)| (of, t) == (arc, turn)) {
+                    self.state(arc, State::Idle);
                 }
+                // Any other turn is over: an ARC repeats a cancel that may
+                // be lost, and an idle now could end its next question.
             }
             Sealed::Command(Command::AskAnswer { ask, option, .. }) => {
-                self.publish("answer", json!({ "ask": ask, "option": option }));
-                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
-                    if w.ask.as_ref() == Some(&ask) {
-                        (w.ask, w.sign) = (None, now);
-                    }
+                // A tap can cross the word that the question is over.
+                if !self.questions.iter().any(|q| q.arc == arc && q.ask == ask) {
+                    return log::info!("arc: an answer to a question that isn't open there; ignored");
                 }
+                self.publish("answer", json!({ "ask": ask, "option": option }));
+                self.questions.retain(|q| q.arc != arc || q.ask != ask);
+                self.ask_over(&ask, now);
                 self.agent.answer(&ask, option);
             }
-            Sealed::Command(Command::DisplayTap { surface, frame, el }) => self.on_tap(arc, surface, frame, el),
+            Sealed::Command(Command::AppsOpen { id }) => {
+                // Not over a question that is being asked.
+                if !self.turn.as_ref().is_some_and(|t| t.arc == arc && t.phase == Phase::Listening) {
+                    self.ask_apps(crate::apps::Ask::Open { arc, id });
+                }
+            }
+            Sealed::Command(Command::DisplayTap { surface, frame, el, n }) => self.on_tap(arc, surface, frame, el, n),
             Sealed::Command(Command::DisplayClose { surface }) => {
                 self.display.close(&arc, surface);
                 if self.app_on.contains(&arc) {
                     self.ask_apps(crate::apps::Ask::Back { arc });
                 }
             }
-            // AUDIO_END from the ARC: talk.end follows and closes the turn.
+            Sealed::Command(Command::PicGet { id, off, n }) => self.on_pic_get(arc, id, off, n, now),
+            Sealed::Command(Command::PicBad { id }) => self.on_pic_bad(arc, id),
+            // talk.end follows, or came first, and closes the turn.
+            Sealed::AudioEnd {
+                stream: TALK_STREAM,
+                frames,
+            } => {
+                if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
+                    t.mic.end(frames);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// Speech of `arc` that still waits to be sent isn't wanted any more.
+    fn hush(&mut self, arc: &[u8; 32]) {
+        if let Some(c) = self.arcs.get(arc) {
+            self.quiet.push(c.via.clone());
         }
     }
 
     /// Ends the current turn; `interrupt` = stop the agent's run too.
     fn drop_turn(&mut self, interrupt: bool) {
         let Some(t) = self.turn.take() else { return };
+        if let Some(tts) = t.tts.as_ref().filter(|tts| tts.stats().packets > 0) {
+            t.log_spoke(tts, "stopped, had sent");
+        }
+        self.hush(&t.arc);
         self.speech.end(t.turn);
+        self.close_questions(|q| q.arc == t.arc);
         let waited = self.voice_waiting.take().is_some();
-        if interrupt && !waited && matches!(t.phase, Phase::Thinking) {
+        if interrupt && !waited && matches!(t.phase, Phase::Thinking) && t.work.is_some() {
             self.agent.interrupt();
         }
     }
@@ -1207,6 +1564,11 @@ impl Hub {
             if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
                 (w.sign, w.seen) = (now, false);
             }
+            self.asked = self.turn.as_ref().map(|t| Asked {
+                arc: t.arc,
+                turn,
+                over: false,
+            });
             self.agent.prompt(turn, &text);
         } else if self.turn.is_none() {
             if let Some(tap) = self.taps.pop_front() {
@@ -1220,33 +1582,37 @@ impl Hub {
     /// `display.tap`: the ack first, then what changed on the screen, then
     /// the agent. The ack of a tap without a `frame` names the one it was
     /// checked against.
-    fn on_tap(&mut self, arc: [u8; 32], surface: u32, frame: Option<u16>, el: u16) {
+    ///
+    /// Amendments 36: a tap with a number runs once. The ARC sends it again
+    /// when the connection dropped before the ack, and gets the same ack.
+    fn on_tap(&mut self, arc: [u8; 32], surface: u32, frame: Option<u16>, el: u16, n: Option<u32>) {
+        let seen = self.tapped.get(&arc).filter(|(of, _)| *of == surface);
+        if let Some(ack) = n.and_then(|n| seen?.1.get(&n)) {
+            return self.event(arc, ack.clone());
+        }
         let frame = frame.unwrap_or_else(|| self.display.last_frame(&arc));
-        let fired = if self.taps.len() < MAX_TAPS {
+        // An app's taps don't wait for the agent.
+        let fired = if self.taps.len() < MAX_TAPS || self.app_on.contains(&arc) {
             self.display.tap(&arc, surface, frame, el)
         } else {
             log::warn!("arc: {MAX_TAPS} taps wait for the agent, another one refused");
             None
         };
-        self.event(
-            arc,
-            Event::DisplayAck {
-                surface,
-                frame,
-                el,
-                ok: fired.is_some(),
-            },
-        );
+        let ack = Event::DisplayAck { surface, frame, el, ok: fired.is_some(), n };
+        // Only of the surface it shows: nobody can fill this with others.
+        if let Some(n) = n.filter(|_| self.display.is_current(&arc, surface)) {
+            let tapped = self.tapped.entry(arc).or_insert_with(|| (surface, Default::default()));
+            if tapped.0 != surface {
+                *tapped = (surface, Default::default());
+            }
+            tapped.1.insert(n, ack.clone());
+        }
+        self.event(arc, ack);
         let Some(events) = fired else { return };
         let messages = self.display.after_tap(&arc);
         self.send_display(arc, messages);
         if self.app_on.contains(&arc) {
-            for e in events {
-                if let OutEvent::Action { name, .. } = e {
-                    self.ask_apps(crate::apps::Ask::Tap { arc, name });
-                }
-            }
-            return;
+            return self.app_pressed(arc, events);
         }
         for e in events {
             match e {
@@ -1268,38 +1634,87 @@ impl Hub {
         }
     }
 
+    /// A press on an app's screen goes to the apps thread.
+    fn app_pressed(&self, arc: [u8; 32], events: Vec<OutEvent>) {
+        use app_host::Press;
+        for e in events {
+            let press = match e {
+                OutEvent::Action { name, .. } => Press::Event(name),
+                OutEvent::DataChanged { path, value } => Press::Set { path, value },
+                OutEvent::FunctionCall { name, args, .. } => Press::Call { name, args },
+                _ => continue,
+            };
+            self.ask_apps(crate::apps::Ask::Press { arc, press, at: Instant::now() });
+        }
+    }
+
     /// What the agent made of a tap's event: text (a new screen is a `show`).
-    fn on_tap_answer(&mut self, text: &str) {
+    fn on_tap_answer(&mut self, text: &str, now: Instant) {
         let Some(arc) = self.tap_running.take() else { return };
+        self.close_questions(|q| q.arc == arc);
         let text = clip(text.trim(), MAX_TEXT);
         if text.is_empty() {
             return;
         }
         self.publish("reply", json!({ "turn": TAP_TURN, "text": text }));
-        self.event(arc, Event::Reply { turn: TAP_TURN, text });
+        self.answer(arc, TAP_TURN, text, None, now);
     }
 
     fn finalize(&mut self, now: Instant) {
         let Some(t) = self.turn.as_mut() else { return };
         let text = t.heard.join(" ").trim().to_string();
         let (arc, turn) = (t.arc, t.turn);
-        if text.is_empty() {
-            let listening = t.listening;
+        if t.mic.is_torn() && (t.listening || !text.is_empty()) {
+            log::warn!("arc: turn {turn}: too much of it is missing; nothing was asked");
             self.drop_turn(false);
-            if listening {
+            // What was heard so far goes off the ARC's screen.
+            self.event(
+                arc,
+                Event::Transcript {
+                    turn,
+                    text: String::new(),
+                    is_final: true,
+                },
+            );
+            self.publish("transcript", json!({ "turn": turn, "text": "", "final": true }));
+            let say = not_heard(self.hint(&arc)).to_string();
+            self.publish("reply", json!({ "turn": turn, "text": say }));
+            self.answer(arc, turn, say, None, now);
+            self.state(arc, State::Idle);
+            return;
+        }
+        if text.is_empty() {
+            let (listening, left, flushed) = (t.listening, t.left, t.flushed);
+            self.drop_turn(false);
+            if self.cannot_hear() {
+                log::warn!("arc: turn {turn}: this computer can't hear; the ARC says so");
+                let say = cannot_hear(self.hint(&arc)).to_string();
+                self.publish("reply", json!({ "turn": turn, "text": say }));
+                self.answer(arc, turn, say, None, now);
+            } else if listening && !flushed {
+                log::warn!("arc: turn {turn}: speech did not get through it in time; nothing was asked");
+                let say = not_heard(self.hint(&arc)).to_string();
+                self.publish("reply", json!({ "turn": turn, "text": say }));
+                self.answer(arc, turn, say, None, now);
+            } else if listening {
                 log::info!("arc: turn {turn}: nothing heard, back to idle");
             } else {
                 log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
                 // As the phone's "No agent yet": notify, then idle, which
                 // the ARC shows as a toast after its talk screen.
-                self.event(
-                    arc,
-                    Event::Notify {
-                        title: None,
-                        text: NOT_READY.into(),
-                        priority: Priority::Normal,
-                    },
-                );
+                if left {
+                    // Its phone is away: said once it is back, not lost.
+                    self.answer(arc, turn, NOT_READY.into(), None, now);
+                } else {
+                    self.event(
+                        arc,
+                        Event::Notify {
+                            title: None,
+                            text: NOT_READY.into(),
+                            priority: Priority::Normal,
+                        },
+                    );
+                }
             }
             self.state(arc, State::Idle);
             return;
@@ -1338,7 +1753,7 @@ impl Hub {
         }
         match e {
             SpeechEvent::Heard { turn, text } => {
-                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
                     return;
                 };
                 log::debug!("arc: turn {turn}: heard ({}) in {:?}", preview(&text), t.phase);
@@ -1360,7 +1775,8 @@ impl Hub {
                         );
                         self.publish("transcript", json!({ "turn": turn, "text": so_far, "final": false }));
                     }
-                    Phase::Finishing { .. } => self.finalize(now),
+                    // More may follow: [`SpeechEvent::Flushed`] closes it.
+                    Phase::Finishing { .. } => t.said_after = true,
                     _ => {}
                 }
             }
@@ -1374,7 +1790,7 @@ impl Hub {
                 };
                 if t.tts.is_none() {
                     match TtsOut::new(TTS_STREAM_BASE | (turn % 0x80) as u8) {
-                        Ok(tts) => t.tts = Some(tts),
+                        Ok(tts) => t.tts = Some(tts.with_head(self.head)),
                         Err(e) => return log::warn!("arc: opus encoder: {e}"),
                     }
                     log::info!("arc: turn {turn}: the voice starts");
@@ -1395,20 +1811,55 @@ impl Hub {
                 t.spoken = true;
                 if let Some(tts) = t.tts.as_mut() {
                     tts.end();
+                    self.speech.told(None);
+                }
+                self.pump_tts(now);
+            }
+            SpeechEvent::Unspoken { turn, why } => {
+                let Some(t) = self
+                    .turn
+                    .as_mut()
+                    .filter(|t| t.turn == turn && t.phase == Phase::Speaking)
+                else {
+                    return;
+                };
+                // The ARC got the whole answer as text before the first sound.
+                log::warn!("arc: turn {turn}: the answer {}: {why}", if t.tts.is_some() { "broke off" } else { "is only text" });
+                self.speech.told(Some(&why));
+                t.spoken = true;
+                if let Some(tts) = t.tts.as_mut() {
+                    tts.cut();
                 }
                 self.pump_tts(now);
             }
             SpeechEvent::Open { turn } => {
-                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
                     return;
                 };
                 t.open = true;
-                // Speech after talk.end: its end closes the turn, FINAL_WAIT at most.
-                if let Phase::Finishing { ended, .. } = t.phase {
-                    t.phase = Phase::Finishing {
-                        ended,
-                        deadline: ended + FINAL_WAIT,
+                // A late one's (its memory is still coming back) may take longer.
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    if t.late {
+                        *deadline = (*deadline).max(*ended + LOAD_HOLD).max(now + FINAL_WAIT);
+                    }
+                }
+            }
+            SpeechEvent::Flushed { turn } => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
+                    return;
+                };
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    t.flushed = true;
+                    *deadline = if t.heard.is_empty() {
+                        now.max(*ended + FINAL_WAIT)
+                    } else if t.said_after {
+                        now
+                    } else {
+                        now.max(*ended + SETTLE)
                     };
+                    if *deadline == now {
+                        self.finalize(now);
+                    }
                 }
             }
             SpeechEvent::Listening { turn } => {
@@ -1416,27 +1867,42 @@ impl Hub {
                     return;
                 };
                 t.listening = true;
+                t.late = now.saturating_duration_since(t.began) >= LATE;
                 self.speech.listening(turn);
                 if let Some((text, voice)) = t.preview.take() {
                     t.phase = Phase::Speaking;
-                    let lang = t.lang;
-                    let how = self.speak_in(Some(&voice), lang);
+                    let (arc, lang) = (t.arc, t.lang);
+                    let how = match voice {
+                        Some(voice) => self.speak_in(Some(&voice), lang),
+                        None => self.speak_as(&arc, lang),
+                    };
                     self.speech.speak(turn, &text, &how);
                     return;
                 }
                 // It listens only now (a cold recognizer): the turn's audio is
                 // still ahead of it, so the wait starts over from here.
-                if let Phase::Finishing { .. } = t.phase {
+                if let Phase::Finishing { ended, beat, .. } = t.phase {
+                    let after = now.saturating_duration_since(ended).as_millis();
+                    log::info!("arc: turn {turn}: speech listens {after} ms after the question's end; it was held until now");
+                    t.late = true;
                     t.phase = Phase::Finishing {
-                        ended: now,
-                        deadline: now + FINAL_WAIT,
+                        ended,
+                        beat,
+                        deadline: now + HEAR_WAIT,
                     };
                 }
             }
-            SpeechEvent::Unavailable { reason, .. } => {
+            // [`Self::on_listen_speech`]'s.
+            SpeechEvent::Coming => {}
+            SpeechEvent::Unavailable { reason, deaf } => {
                 log::warn!("arc: speech unavailable: {reason}");
                 self.publish("speech", json!({ "unavailable": reason }));
-                self.speech_gone(now);
+                // Without its voice (a download that failed) it still hears
+                // the question.
+                let asks = self.turn.as_ref().is_some_and(|t| matches!(t.phase, Phase::Listening | Phase::Finishing { .. }));
+                if deaf || !asks {
+                    self.speech_gone(now);
+                }
             }
         }
     }
@@ -1449,7 +1915,7 @@ impl Hub {
             Phase::Speaking => {
                 t.spoken = true;
                 if let Some(tts) = t.tts.as_mut() {
-                    tts.end();
+                    tts.cut();
                 }
                 self.pump_tts(now);
             }
@@ -1459,7 +1925,12 @@ impl Hub {
                 self.state(arc, State::Idle);
             }
             // The words so far count; without any, the ARC is told to try again.
-            Phase::Listening | Phase::Finishing { .. } => (t.listening, t.open) = (false, false),
+            Phase::Listening | Phase::Finishing { .. } => {
+                (t.listening, t.open, t.failed) = (false, false, true);
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    *deadline = (*deadline).min(*ended + FINAL_WAIT);
+                }
+            }
             Phase::Thinking => {}
         }
     }
@@ -1473,7 +1944,15 @@ impl Hub {
         if first {
             t.speaking_sent = true;
         }
+        if t.tts.is_some() {
+            let path = self.arcs.get(&arc).and_then(|c| self.trust.path(&c.via));
+            if path.is_some() && path != t.path {
+                t.path_changes += u32::from(t.path.is_some());
+                t.path = path;
+            }
+        }
         let finished = t.spoken && t.tts.as_ref().is_none_or(TtsOut::done);
+        let burst = t.tts.as_ref().is_some_and(|tts| tts.stats().packets >= BURST);
         if first {
             log::debug!("arc: turn {turn}: first speech audio out");
             self.state(arc, State::Speaking);
@@ -1482,10 +1961,17 @@ impl Hub {
             self.seal_to(arc, msg);
         }
         if finished {
-            log::debug!("arc: turn {turn}: reply fully sent, idle");
+            if let Some((t, tts)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?))) {
+                self.head = tts.next_head();
+                t.log_spoke(tts, "spoke");
+            }
             self.speech.end(turn);
             self.turn = None;
-            self.state(arc, State::Idle);
+            if burst {
+                self.idle_waits = Some((arc, turn, now + IDLE_WAIT));
+            } else {
+                self.state(arc, State::Idle);
+            }
         }
     }
 
@@ -1510,39 +1996,66 @@ impl Hub {
                 self.publish("note", json!({ "text": moved.say(arc_voice::lang::FALLBACK) }));
                 self.moved = Some(moved);
             }
-            AgentEvent::Ask { ask, text, options } => {
-                let (text, options): (String, Vec<String>) = (
-                    clip(&text, MAX_TEXT),
-                    options.iter().map(|o| clip(o, MAX_TEXT)).collect(),
-                );
-                self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
-                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
-                    (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));
-                }
-                let target = self
+            AgentEvent::Ask {
+                ask,
+                text,
+                options,
+                about,
+                partial,
+            } => {
+                // Whoever asks, nobody should agree to words they didn't see
+                // (#ARC-135): no other way leads to [`Self::ask`].
+                let text = arc_core::whole::plain_spaces(&text);
+                // `label: what is said about it`; the answer names the option
+                // by its place, so the agent gets its own key back.
+                let mut described = false;
+                let options: Vec<String> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| match about.get(i).map(|a| a.trim()).filter(|a| !a.is_empty()) {
+                        Some(about) => {
+                            described = true;
+                            arc_core::whole::plain_spaces(&format!("{label}: {about}"))
+                        }
+                        None => arc_core::whole::plain_spaces(label),
+                    })
+                    .collect();
+                let mut target = self
                     .turn
                     .as_ref()
                     .map(|t| t.arc)
                     .or(self.tap_running)
                     .map(|arc| vec![arc])
                     .unwrap_or_else(|| self.sealed_arcs());
+                let anyone = !target.is_empty();
+                target.retain(|arc| self.shows_whole(arc, &text, &options, described));
+                let shown = !target.is_empty() || !anyone && !described && arc_core::whole::whole(&text, &options);
+                if partial || !shown {
+                    return self.refuse(&ask, now);
+                }
+                self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));
+                }
                 for arc in target {
-                    self.event(
+                    self.ask(Question {
                         arc,
-                        Event::Ask {
-                            ask: ask.clone(),
-                            text: text.clone(),
-                            options: options.clone(),
-                        },
-                    );
+                        ask: ask.clone(),
+                        text: text.clone(),
+                        options: options.clone(),
+                        described,
+                        sent: None,
+                    });
                 }
             }
+            AgentEvent::AskDone { ask } => self.ask_over(&ask, now),
             AgentEvent::Show(surface) => {
-                if let Err(e) = self.on_show(Some(surface)) {
+                // Perhaps an agent on another computer.
+                if let Err(e) = self.on_show(Some(surface), Origin::Elsewhere) {
                     log::warn!("arc: the answer's screen was not shown: {e}");
                 }
             }
-            AgentEvent::Reply { turn: TAP_TURN, text } => self.on_tap_answer(&text),
+            AgentEvent::Reply { turn: TAP_TURN, text } => self.on_tap_answer(&text, now),
             AgentEvent::Failed {
                 turn: TAP_TURN,
                 trouble,
@@ -1552,7 +2065,7 @@ impl Hub {
                 if let Some(arc) = self.tap_running {
                     self.agent.reset();
                     let lang = self.hint(&arc);
-                    self.on_tap_answer(&trouble.say(lang));
+                    self.on_tap_answer(&trouble.say(lang), now);
                 }
             }
             AgentEvent::Reply { turn, text } => {
@@ -1571,7 +2084,7 @@ impl Hub {
                     Some(note) => format!("{note} {}", text.trim()),
                     None => text,
                 };
-                self.on_reply(turn, text)
+                self.on_reply(turn, text, now)
             }
             AgentEvent::Failed { turn, trouble, error } => {
                 log::debug!(
@@ -1584,20 +2097,20 @@ impl Hub {
                     .is_some_and(|t| t.turn == turn && t.phase == Phase::Thinking)
                 {
                     log::warn!("arc: the agent failed turn {turn}: {error}");
-                    self.give_up(trouble);
+                    self.give_up(trouble, now);
                 }
             }
         }
     }
 
     /// The agent can't answer the turn: the ARC says why, then idles.
-    fn give_up(&mut self, trouble: Trouble) {
+    fn give_up(&mut self, trouble: Trouble, now: Instant) {
         let Some((turn, lang)) = self.turn.as_ref().map(|t| (t.turn, t.lang)) else {
             return;
         };
         self.agent.reset();
         self.tap_running = None;
-        self.on_reply(turn, trouble.say(lang));
+        self.on_reply(turn, trouble.say(lang), now);
     }
 
     /// `state thinking` while the agent works; gives up on one that went quiet.
@@ -1614,31 +2127,39 @@ impl Hub {
                 "arc: turn {turn}: the agent was quiet for {} s; given up",
                 quiet.as_secs()
             );
-            self.give_up(Trouble::Unreachable);
+            self.give_up(Trouble::Unreachable, now);
         } else if now.saturating_duration_since(w.beat) >= THINKING_BEAT {
             w.beat = now;
             self.state(arc, State::Thinking);
         }
     }
 
-    fn on_reply(&mut self, turn: u32, text: String) {
+    fn on_reply(&mut self, turn: u32, text: String, now: Instant) {
         let Some(t) = self
             .turn
             .as_mut()
             .filter(|t| t.turn == turn && t.phase == Phase::Thinking)
         else {
-            // A reply outside a voice turn (an answered ask): show it.
+            let asker = self.asked.filter(|a| a.turn == turn);
+            let asking = |t: &Turn| t.turn == turn && matches!(t.phase, Phase::Listening | Phase::Finishing { .. });
+            if self.turn.as_ref().is_some_and(asking) {
+                // A restarted ARC counts from the start: the rest of the turn
+                // this one cut off, not its answer.
+                log::debug!("arc: turn {turn}: words of an older turn with its number, not shown");
+                return;
+            }
+            // Outside a voice turn: an answered ask, or work that went on
+            // after the answer. Kept for its ARC while that is away, also
+            // without a session.
             let text = clip(text.trim(), MAX_TEXT);
             if !text.is_empty() {
                 self.publish("reply", json!({ "turn": turn, "text": text }));
-                for arc in self.sealed_arcs() {
-                    self.event(
-                        arc,
-                        Event::Reply {
-                            turn,
-                            text: text.clone(),
-                        },
-                    );
+                let to: Vec<[u8; 32]> = match asker {
+                    Some(a) => Some(a.arc).filter(|_| !a.over).into_iter().collect(),
+                    None => self.arcs.keys().copied().collect(),
+                };
+                for arc in to {
+                    self.answer(arc, turn, text.clone(), None, now);
                 }
             }
             return;
@@ -1646,22 +2167,29 @@ impl Hub {
         let text = clip(text.trim(), MAX_TEXT);
         let text = if text.is_empty() { "Done.".to_string() } else { text };
         t.phase = Phase::Speaking;
-        let (arc, lang) = (t.arc, t.lang);
+        let (arc, lang, unawaited) = (t.arc, t.lang, t.unawaited);
+        self.close_questions(|q| q.arc == arc);
         // Always the text: an ARC with its sound off shows only this.
-        self.event(
-            arc,
-            Event::Reply {
-                turn,
-                text: text.clone(),
-            },
-        );
+        self.answer(arc, turn, text.clone(), Some(lang).filter(|_| !unawaited), now);
         self.publish("reply", json!({ "turn": turn, "text": text }));
+        if !self.is_here(&arc) {
+            log::info!("arc: turn {turn}: the answer waits for the phone");
+            self.speech.end(turn);
+            self.turn = None;
+            return;
+        }
+        if unawaited {
+            self.speech.end(turn);
+            self.turn = None;
+            self.state(arc, State::Idle);
+            return;
+        }
         log::debug!("arc: turn {turn}: speaking the reply ({})", lang.code());
         let how = self.speak_as(&arc, lang);
         self.speech.speak(turn, &text, &how);
     }
 
-    fn on_show(&mut self, surface: Option<Surface>) -> Result<String, String> {
+    fn on_show(&mut self, surface: Option<Surface>, origin: Origin) -> Result<String, String> {
         if !self.app_on.is_empty() {
             // The agent's screen replaces the app's.
             self.app_on.clear();
@@ -1670,7 +2198,7 @@ impl Hub {
         match surface {
             Some(surface) => {
                 let arcs = self.sealed_arcs();
-                let frames = self.display.show(surface, &arcs)?;
+                let frames = self.display.show_from(surface, origin, &arcs)?;
                 let shown = frames.len();
                 log::debug!("arc: show: {shown} ARC(s) get a surface");
                 for (arc, messages) in frames {
@@ -1695,7 +2223,7 @@ impl Hub {
     }
 
     /// What the apps thread says (#ARC-67).
-    fn on_apps(&mut self, told: crate::apps::Told) {
+    fn on_apps(&mut self, told: crate::apps::Told, now: Instant) {
         use crate::apps::Told;
         match told {
             Told::Info { to, event } => {
@@ -1703,7 +2231,14 @@ impl Hub {
                     self.voice_event(&Asker::Phone(phone), event.clone());
                 }
             }
-            Told::Screen { arc, messages, fresh } => {
+            Told::Names { arc, apps } => {
+                if self.is_here(&arc) {
+                    self.event(arc, Event::AppsOn { apps });
+                } else {
+                    self.names_to_kept(arc, apps, now);
+                }
+            }
+            Told::Screen { arc, messages, fresh, repeat } => {
                 let surface = match arc_core::a2ui::surface_from_messages(&messages) {
                     Ok(Some(surface)) => surface,
                     Ok(None) => return,
@@ -1723,7 +2258,7 @@ impl Hub {
                         Err(e) => log::warn!("arc: an app's screen: {e}"),
                     }
                 }
-                match self.display.show(surface, &self.sealed_arcs()) {
+                match self.display.show_app(surface, repeat, &self.sealed_arcs()) {
                     Ok(frames) => {
                         for (to, messages) in frames {
                             self.send_display(to, messages);
@@ -1744,6 +2279,10 @@ impl Hub {
     }
 
     fn on_tick(&mut self, now: Instant) {
+        self.forget_old(now);
+        if let Some((arc, ..)) = self.idle_waits.take_if(|(.., at)| now >= *at) {
+            self.state(arc, State::Idle);
+        }
         if self
             .sample
             .as_ref()
@@ -1755,10 +2294,28 @@ impl Hub {
             self.voice_error(&Asker::Phone(s.phone), "preview", &s.voice, "unavailable");
         }
         self.listen_tick(now);
-        if let Some(Phase::Finishing { deadline, .. }) = self.turn.as_ref().map(|t| t.phase) {
-            if now >= deadline {
-                self.finalize(now);
+        if let Some(t) = self.turn.as_ref().filter(|t| t.phase == Phase::Listening) {
+            if t.fed.is_some_and(|fed| now.saturating_duration_since(fed) >= TALK_STALL) {
+                log::warn!("arc: turn {}: its end never came; nothing was asked", t.turn);
+                let arc = t.arc;
+                self.drop_turn(false);
+                self.state(arc, State::Idle);
             }
+        }
+        let mut waits = None;
+        if let Some(t) = self.turn.as_mut() {
+            if let Phase::Finishing { ended, deadline, beat } = &mut t.phase {
+                if now >= *deadline || now.saturating_duration_since(*ended) >= HOLD_MAX {
+                    self.finalize(now);
+                } else if now.saturating_duration_since(*beat) >= THINKING_BEAT {
+                    *beat = now;
+                    waits = Some(t.arc);
+                }
+            }
+        }
+        if let Some(arc) = waits {
+            // The ARC gives a turn up that it hears nothing of.
+            self.state(arc, State::Thinking);
         }
         self.watch_agent(now);
         if let Some(t) = self.turn.as_mut() {
@@ -1777,6 +2334,7 @@ impl Hub {
         if self.turn.as_ref().is_some_and(|t| t.phase == Phase::Speaking) {
             self.pump_tts(now);
         }
+        self.send_held_parts(now);
         for (arc, messages) in self.display.tick() {
             self.send_display(arc, messages);
         }

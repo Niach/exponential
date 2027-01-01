@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -98,7 +99,7 @@ class CiRunTest {
     fun `every actions case matches the fixture`() {
         for (case in fixture.cases("actions")) {
             val expected = case.obj("expected")
-            val actual = CiRun.actions(case.str("state")!!, case.str("error"), case.str("provider"), case.str("externalAccess"), case.str("externalUrl"))
+            val actual = CiRun.actions(case.str("state")!!, case.str("error"), case.str("provider"), case.str("externalAccess"), case.str("externalUrl"), (case["first"] as? JsonPrimitive)?.booleanOrNull)
             val expectedActions = CiRun.Actions(
                 primary = expected.str("primary"),
                 menu = expected.getValue("menu").jsonArray.map { it.jsonPrimitive.content },

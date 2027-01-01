@@ -190,6 +190,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     //      board's old slugs and prefixes, so old links and `#OLD-n` still
     //      resolve), AutoMigration 151 -> 152; only the boards shape
     //      refetches ([RefetchBoards]).
+    // v153 (#EXP-2305): devices.runner_team_ids (the CI set: the teams whose
+    //      CI and eCode jobs run on the device), AutoMigration 152 -> 153;
+    //      only the devices shape refetches ([RefetchDevices]).
+    // v154 (#VAPP-356): notifications.app_id, app_screen and app_params (an
+    //      app's own notification opens the app on its screen), AutoMigration
+    //      153 -> 154; only the notifications shape refetches
+    //      ([RefetchNotifications]).
+    // v155 (#EXP-2873): devices.signed_out (a signed-out device says
+    //      so), AutoMigration 154 -> 155; only the devices shape refetches
+    //      ([RefetchDevices]).
+    // v156 (#EXP-2994): pull_requests.checks_first_at + checks_first_by (its
+    //      checks go first, who chose it), AutoMigration 155 -> 156; only the
+    //      pull_requests shape refetches ([RefetchPullRequests]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -202,6 +215,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 149, to = 150, spec = RefetchCiRuns::class),
         AutoMigration(from = 150, to = 151, spec = RefetchComposerDrafts::class),
         AutoMigration(from = 151, to = 152, spec = RefetchBoards::class),
+        AutoMigration(from = 152, to = 153, spec = RefetchDevices::class),
+        AutoMigration(from = 153, to = 154, spec = RefetchNotifications::class),
+        AutoMigration(from = 154, to = 155, spec = RefetchDevices::class),
+        AutoMigration(from = 155, to = 156, spec = RefetchPullRequests::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -280,6 +297,37 @@ class RefetchBoards : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'boards'",
+        )
+    }
+}
+
+/** v154 (#VAPP-356): the notifications shape refetches so rows re-arrive with their app and screen. */
+class RefetchNotifications : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'notifications'",
+        )
+    }
+}
+
+/** The devices shape refetches so rows re-arrive with `runner_team_ids` (v153, #EXP-2305) and
+ *  `signed_out` (v155, #EXP-2873). */
+class RefetchDevices : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'devices'",
+        )
+    }
+}
+
+/** v156 (#EXP-2994): the pull_requests shape refetches so rows re-arrive with `checks_first_at` + `checks_first_by`. */
+class RefetchPullRequests : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'pull_requests'",
         )
     }
 }

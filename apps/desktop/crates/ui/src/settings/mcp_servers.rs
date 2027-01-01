@@ -328,9 +328,11 @@ impl McpServersPane {
             }
             binding
         });
-        let tints = Tints { success: hex(cx.theme().success), warning: hex(cx.theme().warning), skeleton: hex(cx.theme().muted_foreground.opacity(0.18)), list_hover: hex(cx.theme().list_hover) };
         let plugin = Rc::new(McpHost { ide: super::doc::ide_plugin() });
-        let view = mount_with("settings-mcp-servers", document(&Ink::of(cx), &tints, &Chrome::of(cx)), &binding, plugin, false, window, cx);
+        let view = mount_with("settings-mcp-servers", super::doc::live(|cx| {
+            let tints = Tints { success: hex(cx.theme().success), warning: hex(cx.theme().warning), skeleton: hex(cx.theme().muted_foreground.opacity(0.18)), list_hover: hex(cx.theme().list_hover) };
+            document(&Ink::of(cx), &tints, &Chrome::of(cx))
+        }), &binding, plugin, false, window, cx);
         Self {
             nav,
             load: Load::Idle,
@@ -1344,7 +1346,7 @@ fn tools_indent(ink: &Ink) -> f32 {
 /// the whole leading part the target): the chevron (right closed, down
 /// open) before `content` (the row's glyph, name and caption). A row's
 /// trailing actions stay outside it.
-fn disclosure(ink: &Ink, id: &str, label: Value, open: Value, closed: Value, event: Value, content: Vec<Value>) -> Value {
+pub(super) fn disclosure(ink: &Ink, id: &str, label: Value, open: Value, closed: Value, event: Value, content: Vec<Value>) -> Value {
     let chevron = |suffix: &str, icon: &str, visible: Value| json!({"id": format!("{id}_{suffix}"), "component": "Icon", "visible": visible, "props": {"name": icon}, "style": {"width": CHEVRON, "height": CHEVRON, "color": ink.muted, "flexShrink": 0}});
     let mut children = vec![chevron("closed", "ui-chevron-right", closed), chevron("open", "ui-chevron-down", open)];
     children.extend(content);
@@ -1580,7 +1582,8 @@ impl KeyContent {
             binding.set_toasts(Rc::new(IdeToasts));
             binding
         });
-        let view = super::doc::mount("mcp-server-key", key_document(&Ink::of(cx), fields), &binding, window, cx);
+        let asked = fields.to_vec();
+        let view = super::doc::mount("mcp-server-key", super::doc::live(move |cx| key_document(&Ink::of(cx), &asked)), &binding, window, cx);
         Self { view, count: fields.len().max(1) }
     }
 
@@ -1652,7 +1655,7 @@ impl ServerName {
             binding.set_toasts(Rc::new(IdeToasts));
             binding
         });
-        let view = super::doc::mount("mcp-server-name", name_document(&Ink::of(cx)), &binding, window, cx);
+        let view = super::doc::mount("mcp-server-name", super::doc::live(|cx| name_document(&Ink::of(cx))), &binding, window, cx);
         Self { view }
     }
 

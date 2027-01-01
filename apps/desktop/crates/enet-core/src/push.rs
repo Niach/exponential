@@ -76,7 +76,7 @@ impl PushKeypair {
     }
 }
 
-fn derive_key(shared: &MontgomeryPoint, eph_pub: &[u8; 32], recipient_pub: &[u8; 32]) -> Result<ChaChaKey> {
+fn derive_key(shared: &MontgomeryPoint, eph_pub: &[u8; 32], recipient_pub: &[u8; 32], info: &[u8]) -> Result<ChaChaKey> {
     if shared.to_bytes() == [0u8; 32] {
         return Err(NetError::Crypto("low-order public key".into()));
     }
@@ -85,12 +85,12 @@ fn derive_key(shared: &MontgomeryPoint, eph_pub: &[u8; 32], recipient_pub: &[u8;
     salt[32..].copy_from_slice(recipient_pub);
     let hk = Hkdf::<Sha256>::new(Some(&salt), shared.as_bytes());
     let mut okm = [0u8; 44];
-    hk.expand(INFO, &mut okm).expect("44 bytes is a valid HKDF length");
+    hk.expand(info, &mut okm).expect("44 bytes is a valid HKDF length");
     Ok(ChaChaKey { key: okm[..32].try_into().unwrap(), nonce: okm[32..].try_into().unwrap() })
 }
 
-fn random_bytes() -> [u8; 32] {
-    let mut b = [0u8; 32];
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("system randomness");
     b
 }
@@ -109,9 +109,16 @@ pub fn push_seal(recipient_public: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8
 /// [`push_seal`] with a caller-chosen ephemeral secret: test vectors only
 /// (a reused ephemeral key reuses the nonce).
 pub(crate) fn push_seal_with(eph: [u8; 32], recipient_public: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
+    seal_info_with(eph, recipient_public, plaintext, INFO)
+}
+
+/// [`push_seal_with`] under another HKDF `info` = another kind of content
+/// (`crate::sealed_message`): what was sealed under one never opens under
+/// the other.
+pub(crate) fn seal_info_with(eph: [u8; 32], recipient_public: &[u8; 32], plaintext: &[u8], info: &[u8]) -> Result<Vec<u8>> {
     let eph_pub = MontgomeryPoint::mul_base_clamped(eph).to_bytes();
     let shared = MontgomeryPoint(*recipient_public).mul_clamped(eph);
-    let k = derive_key(&shared, &eph_pub, recipient_public)?;
+    let k = derive_key(&shared, &eph_pub, recipient_public, info)?;
     let ct = ChaCha20Poly1305::new(&k.key.into())
         .encrypt(&k.nonce.into(), Payload { msg: plaintext, aad: &[PUSH_VERSION] })
         .map_err(|_| NetError::Crypto("seal failed".into()))?;
@@ -125,6 +132,11 @@ pub(crate) fn push_seal_with(eph: [u8; 32], recipient_public: &[u8; 32], plainte
 /// Opens a [`push_seal`]ed payload with the recipient's X25519 secret.
 /// Fails on an unknown version, truncation or any tampering.
 pub fn push_open(recipient_secret: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>> {
+    open_info(recipient_secret, sealed, INFO)
+}
+
+/// [`push_open`] for what [`seal_info_with`] sealed under `info`.
+pub(crate) fn open_info(recipient_secret: &[u8; 32], sealed: &[u8], info: &[u8]) -> Result<Vec<u8>> {
     if sealed.len() < PUSH_OVERHEAD {
         return Err(NetError::Crypto("sealed payload too short".into()));
     }
@@ -134,7 +146,7 @@ pub fn push_open(recipient_secret: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>> 
     let eph_pub: [u8; 32] = sealed[1..33].try_into().unwrap();
     let recipient_pub = MontgomeryPoint::mul_base_clamped(*recipient_secret).to_bytes();
     let shared = MontgomeryPoint(eph_pub).mul_clamped(*recipient_secret);
-    let k = derive_key(&shared, &eph_pub, &recipient_pub)?;
+    let k = derive_key(&shared, &eph_pub, &recipient_pub, info)?;
     ChaCha20Poly1305::new(&k.key.into())
         .decrypt(&k.nonce.into(), Payload { msg: &sealed[33..], aad: &[PUSH_VERSION] })
         .map_err(|_| NetError::Crypto("sealed payload failed authentication".into()))

@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.theme.DesignTokens
@@ -82,6 +81,7 @@ import com.exponential.app.ui.components.picker.assigneePickerValue
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.FloatingBarEdge
 import com.exponential.app.ui.components.detailHazeSource
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.work.LocalTitleCollapse
 import com.exponential.app.ui.work.reportsTitleRow
 import com.exponential.app.ui.components.CircleIconButton
@@ -294,7 +294,7 @@ private fun IssueMenuValue(value: String?) {
     Text(
         value,
         style = MaterialTheme.typography.bodyMedium,
-        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+        color = Ink.copy(alpha = TextEmphasis.Tertiary),
         maxLines = 1,
     )
 }
@@ -328,6 +328,10 @@ fun IssueFace(
     /** EXP-1284: the `Chats` row's chip — opens that chat. Null hides
      *  the row. */
     onOpenChat: ((String) -> Unit)? = null,
+    /** #EXP-2974 (issue-signal.json THE CHATS CHIP): THE Needs you rows; the
+     *  chip of a chat one waits in opens it. */
+    waitingAsks: List<com.exponential.app.domain.NeedsYou.Row> = emptyList(),
+    onOpenAsk: (com.exponential.app.domain.NeedsYou.Row) -> Unit = {},
 ) {
     val issueId = viewModel.issueId
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -762,7 +766,7 @@ fun IssueFace(
                 // EXP-1284: the issue names its chats — one chip per
                 // chat holding it (a live mark while it runs).
                 if (onOpenChat != null) {
-                    IssueChatsRow(viewModel = viewModel, onOpen = onOpenChat)
+                    IssueChatsRow(viewModel = viewModel, onOpen = onOpenChat, waiting = waitingAsks, onOpenAsk = onOpenAsk)
                 }
 
                 // EXP-893: no Coding-now / Watch row under the chips any more —
@@ -1230,11 +1234,16 @@ fun IssueTitleField(
 /** EXP-1291: the issue page's `Chats` row — the chat roots linking
  *  this issue, one tappable title each. */
 @Composable
-private fun IssueChatsRow(viewModel: IssueDetailViewModel, onOpen: (String) -> Unit) {
+private fun IssueChatsRow(
+    viewModel: IssueDetailViewModel,
+    onOpen: (String) -> Unit,
+    waiting: List<com.exponential.app.domain.NeedsYou.Row>,
+    onOpenAsk: (com.exponential.app.domain.NeedsYou.Row) -> Unit,
+) {
     val chats by viewModel.chats.collectAsStateWithLifecycle()
     if (chats.isEmpty()) return
     Spacer(Modifier.height(12.dp))
-    IssueChatsChips(chats = chats, onOpen = onOpen)
+    IssueChatsChips(chats = chats, onOpen = onOpen, waiting = waiting, onOpenAsk = onOpenAsk)
 }
 
 /**
@@ -1243,7 +1252,15 @@ private fun IssueChatsRow(viewModel: IssueDetailViewModel, onOpen: (String) -> U
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun IssueChatsChips(chats: List<IssueDetailViewModel.IssueChat>, onOpen: (String) -> Unit) {
+fun IssueChatsChips(
+    chats: List<IssueDetailViewModel.IssueChat>,
+    onOpen: (String) -> Unit,
+    waiting: List<com.exponential.app.domain.NeedsYou.Row> = emptyList(),
+    onOpenAsk: (com.exponential.app.domain.NeedsYou.Row) -> Unit = {},
+) {
+    val asks = remember(waiting) {
+        waiting.map { com.exponential.app.domain.IssueSignal.Waiting(it.messageId, it.kind, it.rootId) }
+    }
     if (chats.isEmpty()) return
     Row(
         modifier = Modifier.fillMaxWidth().testTag("issue-chats-row"),
@@ -1261,14 +1278,18 @@ fun IssueChatsChips(chats: List<IssueDetailViewModel.IssueChat>, onOpen: (String
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             chats.forEach { chat ->
+                // #EXP-2974: a waiting decision names the chip, which opens there.
+                val ask = com.exponential.app.domain.IssueSignal.issueChatAsk(asks, chat.rootId, chat.title)
+                val askRow = ask?.let { waiting.first { row -> row.messageId == it.messageId } }
                 com.exponential.app.ui.components.GlassPill(
-                    chat.title,
+                    ask?.label ?: chat.title,
                     size = com.exponential.app.ui.components.PillSize.Sm,
-                    onClick = { onOpen(chat.rootId) },
+                    onClick = { if (askRow != null) onOpenAsk(askRow) else onOpen(chat.rootId) },
+                    dot = if (ask != null) com.exponential.app.ui.theme.DesignTokens.Semantic.Yellow else null,
                     // EXP-1554: the session mark (web `ChatChip`, iOS
                     // IssueChatsStrip): working while it works, the brand
                     // mark at rest, dimmed once every session in it ended.
-                    leading = {
+                    leading = if (ask != null) null else ({
                         com.exponential.app.ui.components.AgentRunMark(
                             agent = chat.cli,
                             state = if (chat.live && chat.busy) {
@@ -1280,7 +1301,7 @@ fun IssueChatsChips(chats: List<IssueDetailViewModel.IssueChat>, onOpen: (String
                             badgeSize = 0.dp,
                             ended = !chat.live,
                         )
-                    },
+                    }),
                     modifier = Modifier.testTag("issue-chat-chip"),
                 )
             }

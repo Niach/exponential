@@ -1,21 +1,20 @@
 //! VAPP-265 (E5): capabilities v1. The catalog's TOOLS (their app-facing
 //! `inputSchema`/`outputSchema` and the `nativeOutputSchema` a host's native
 //! provider answers), the JSON-schema subset they are checked with, and THE
-//! BRIDGE between the broker's `call` verdict and the native: validate → map
+//! BRIDGE between a device call and the native: validate → map
 //! to the native arguments (app files through the [`BlobStore`]) → call →
 //! check the native's result → store every file it carries → the app-facing
 //! MCP result. `print.pdf` runs in the Engine ([`crate::pdf`]). Locked by
-//! `packages/eengine/fixtures/capabilities.json` (`tools`, `validateCases`,
-//! `bridgeCases`; the TS twin: `@exp/eengine/capabilities`).
+//! `packages/eengine/fixtures/device-ports.json` (`tools`, `validateCases`,
+//! `bridgeCases`; the TS twin: `packages/eengine/src/tools.ts`).
 
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::broker::CallOutcome;
 use crate::capability::Capability;
-use crate::contract::CAPABILITIES;
+use crate::contract::DEVICE_PORTS;
 use crate::providers::BlobStore;
 
 /// Who answers a tool: the host's native provider, or the Engine itself.
@@ -26,7 +25,7 @@ pub enum Runs {
     Engine,
 }
 
-/// One v1 tool (capabilities.json `tools`).
+/// One v1 tool (device-ports.json `tools`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolDef {
@@ -46,14 +45,23 @@ impl ToolDef {
         self.name.split_once('_').map_or(self.name.as_str(), |(_, t)| t)
     }
 
-    /// The app-facing MCP tool object under `name` (an agent sees it as
-    /// `<capability>__<tool>`; the hub qualifies the bare tool name).
+    /// The app-facing MCP tool object under `name`.
     pub fn tool_object(&self, name: &str) -> Value {
         json!({"name": name, "description": self.description, "inputSchema": self.input_schema, "outputSchema": self.output_schema})
     }
 }
 
-pub static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| serde_json::from_value(CAPABILITIES["tools"].clone()).expect("capabilities.json tools parse"));
+pub static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| serde_json::from_value(DEVICE_PORTS["tools"].clone()).expect("device-ports.json tools parse"));
+
+/// A call's outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CallOutcome {
+    Ok,
+    IsError,
+    InvalidParams,
+    RpcError,
+}
 
 /// The v1 tool `<capability>_<tool>`, if the catalog defines one.
 pub fn tool_def(capability: &str, tool: &str) -> Option<&'static ToolDef> {
@@ -98,7 +106,7 @@ fn type_matches(t: &str, v: &Value) -> bool {
     }
 }
 
-/// Check `value` against `schema` (the subset of capabilities.json's
+/// Check `value` against `schema` (the subset of device-ports.json's
 /// comment, in its order); the first violation wins.
 pub fn validate_schema(schema: &Value, value: &Value) -> Result<(), SchemaError> {
     check(schema, value, "")
@@ -324,7 +332,7 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 /// `v1.mimeByExtension` of a name's last `.ext` (case-insensitive).
 pub fn mime_by_extension(name: &str) -> Option<&'static str> {
     let (_, ext) = name.rsplit_once('.')?;
-    CAPABILITIES["v1"]["mimeByExtension"].get(ext.to_ascii_lowercase().as_str()).and_then(Value::as_str)
+    DEVICE_PORTS["v1"]["mimeByExtension"].get(ext.to_ascii_lowercase().as_str()).and_then(Value::as_str)
 }
 
 const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -394,7 +402,7 @@ fn native_file(name: &str, mime: String, bytes: &[u8]) -> Value {
 }
 
 /// One call of `<capability>.<tool>` through the bridge (`bridgeCases`): the
-/// MCP result the app or agent gets and the outcome the audit row records.
+/// MCP result the app gets and its outcome.
 /// A tool the v1 catalog does not define yet passes through to the native as is.
 pub fn bridge_call(cx: &BridgeContext, native: &dyn Capability, tool: &str, arguments: &Value) -> (Value, CallOutcome) {
     let Some(def) = tool_def(native.name(), tool) else { return call_native(native, tool, arguments) };

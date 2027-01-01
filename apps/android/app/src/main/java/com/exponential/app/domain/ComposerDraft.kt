@@ -94,6 +94,8 @@ object ComposerDraft {
     /** The `state` jsonb of a `new` row; [teams] null = every team (`all`). */
     data class State(
         val tab: String? = null,
+        /** #EXP-2974: the target's last known name (for when it is gone). */
+        val tabName: String? = null,
         val teams: List<String>? = null,
         val issue: IssueState? = null,
         val picks: Picks = Picks(),
@@ -102,6 +104,7 @@ object ComposerDraft {
     ) {
         fun toJson(): JsonObject = buildJsonObject {
             put("tab", tab?.let(::JsonPrimitive) ?: JsonNull)
+            put("tabName", tabName?.let(::JsonPrimitive) ?: JsonNull)
             put("teams", teams?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonPrimitive("all"))
             put(
                 "issue",
@@ -134,7 +137,6 @@ object ComposerDraft {
 
     /** What the viewer has now, the clamp [restore] applies. */
     data class Available(
-        val tabs: List<String>,
         val teamIds: List<String>,
         val deviceIds: List<String>,
         val repositoryIds: List<String>,
@@ -150,7 +152,8 @@ object ComposerDraft {
      *  anything malformed = [emptyState]. */
     fun restore(raw: JsonElement?, available: Available): State {
         val obj = raw as? JsonObject ?: return emptyState()
-        val tab = obj["tab"].str()
+        // #EXP-2974: never clamped: a tab whose target is gone stays the pick.
+        val tab = obj["tab"].str()?.takeIf { NewComposer.target(it) != null }
         val teams = obj["teams"].strings().filter { it in available.teamIds }
         val p = obj["picks"] as? JsonObject ?: JsonObject(emptyMap())
         val picks = Picks(
@@ -172,7 +175,8 @@ object ComposerDraft {
             )
         }
         return State(
-            tab = tab?.takeIf { it in available.tabs },
+            tab = tab,
+            tabName = if (tab == null) null else obj["tabName"].str(),
             teams = teams.ifEmpty { null },
             issue = issue,
             picks = picks,

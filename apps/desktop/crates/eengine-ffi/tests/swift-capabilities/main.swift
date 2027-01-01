@@ -1,5 +1,5 @@
 // #VAPP-265: the Swift capabilities against fake seams. Replays
-// packages/eengine/fixtures/capabilities.json: every native tool is served,
+// packages/eengine/fixtures/device-ports.json: every native tool is served,
 // every `bridgeCases` native call (its `native` arguments) answers its
 // `nativeResult`, and every result's structuredContent matches the tool's
 // `nativeOutputSchema`; plus cancel/denied/unavailable/main-thread semantics,
@@ -32,11 +32,11 @@ func json(_ text: String) -> Any { try! JSONSerialization.jsonObject(with: Data(
 func text(_ value: Any) -> String { String(data: try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]), encoding: .utf8)! }
 func date(_ s: String) -> Date { RFC3339.parse(s)! }
 
-let fixturePath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "packages/eengine/fixtures/capabilities.json"
+let fixturePath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "packages/eengine/fixtures/device-ports.json"
 let fixture = json(try! String(contentsOfFile: fixturePath, encoding: .utf8)) as! [String: Any]
-// #VAPP-273: a capability one host alone provides (`host: "ede"`) has no module here: its tools stay out.
-let hostOnlyCapabilities = Set((fixture["capabilities"] as! [[String: Any]]).filter { $0["host"] != nil }.map { $0["name"] as! String })
-let tools = Dictionary(uniqueKeysWithValues: (fixture["tools"] as! [[String: Any]]).filter { !hostOnlyCapabilities.contains(String(($0["name"] as! String).split(separator: "_", maxSplits: 1)[0])) }.map { ($0["name"] as! String, $0) })
+// #VAPP-273: a capability eDE's shell alone provides has no module here: its tools stay out.
+let edeCapabilities = fixture["ede"] as! [String]
+let tools = Dictionary(uniqueKeysWithValues: (fixture["tools"] as! [[String: Any]]).filter { !edeCapabilities.contains(String(($0["name"] as! String).split(separator: "_", maxSplits: 1)[0])) }.map { ($0["name"] as! String, $0) })
 
 // A minimal checker for the keywords nativeOutputSchema uses.
 func violations(_ value: Any, _ schema: [String: Any], _ path: String = "") -> [String] {

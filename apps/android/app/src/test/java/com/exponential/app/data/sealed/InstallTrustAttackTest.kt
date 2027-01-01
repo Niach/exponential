@@ -636,4 +636,33 @@ class InstallTrustAttackTest {
             assertFalse(keeper.store(account)!!.existing)
         }
     }
+
+    /** #ERR-59: a batch of kept keys writes the store once, with all of them; outside a batch each one is written. */
+    @Test
+    fun aBatchOfRecordsIsSavedOnce() {
+        val memory = TrustStorePersistence.Memory()
+        var saved = 0
+        val persistence = object : TrustStorePersistence by memory {
+            override fun save(accountId: String, json: String): Boolean {
+                saved++
+                return memory.save(accountId, json)
+            }
+        }
+        val identity = fx.identity("A")
+        val keeper = InstallTrustKeeper(AccountServer(emptyList()), EnetTrustCrypto, persistence, { identity })
+        keeper.saveOnce(account) {
+            for (epoch in 1..50) keeper.record(account, root0, epoch, KeyRecord.Verified)
+            keeper.saveOnce(account) { keeper.record(account, root0, 51, KeyRecord.Verified) }
+            assertEquals(0, saved)
+        }
+        assertEquals(1, saved)
+        val kept = InstallTrustKeeper.json.decodeFromString(TrustStore.serializer(), memory.load(account)!!)
+        assertEquals((1..51).map { KeyRecord.Verified }, (1..51).map { kept.record(root0, it) })
+        keeper.saveOnce(account) { }
+        assertEquals("nothing new, nothing written", 1, saved)
+        runCatching { keeper.saveOnce(account) { keeper.record(account, root0, 52, KeyRecord.Verified); error("stop") } }
+        assertEquals("a batch that fails saves what it recorded", 2, saved)
+        keeper.record(account, root0, 53, KeyRecord.Verified)
+        assertEquals(3, saved)
+    }
 }

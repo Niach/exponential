@@ -23,16 +23,28 @@ TAGS = {"desktop": tags("0.14.1", "0.14.2", "0.14.3", "0.14.4", "0.14.5", "0.14.
 ALL = [symbol(i, i) for i in range(6)]
 
 
-def dropped(symbols, floor, tag_map=TAGS, now=NOW):
-    return [s.id for s, _ in m.select_by_version(symbols, {"desktop": floor}, tag_map, now)]
+def dropped(symbols, floor, tag_map=TAGS, now=NOW, keep=3, live=None):
+    return [s.id for s, _ in m.select_by_version(symbols, {"desktop": floor}, tag_map, now, keep, {"desktop": live})]
 
 
 class Selection(unittest.TestCase):
-    # keep_releases 3 (prod): the last 3 releases are 0.14.4, 0.14.5, 0.14.10.
+    # keep_releases 3: the last 3 releases are 0.14.4, 0.14.5, 0.14.10.
     def test_keeps_the_last_three_and_the_floor_release(self):
         self.assertEqual(dropped(ALL, "0.14.3"), [0, 1])
         # 0.14.3 sits between the floor release and the last three: it goes.
         self.assertEqual(dropped(ALL, "0.14.2"), [0, 2])
+
+    def test_prod_keeps_the_last_two(self):
+        # #EXP-2920: 0.14.5 and 0.14.10 + the floor release.
+        self.assertEqual(m.KEEP_RELEASES, 2)
+        self.assertEqual(dropped(ALL, "0.14.2", keep=2), [0, 2, 3])
+
+    def test_the_advertised_version_stays(self):
+        # iOS in Apple's review: two newer tags exist, people still run 0.14.4.
+        self.assertEqual(dropped(ALL, "0.14.2", keep=2, live="0.14.4"), [0, 2])
+        # Never below the floor, and an unknown one adds nothing.
+        self.assertEqual(dropped(ALL, "0.14.5", keep=2, live="0.14.4"), [0, 1, 2, 3])
+        self.assertEqual(dropped(ALL, "0.14.2", keep=2, live="9.9.9"), [0, 2, 3])
 
     def test_a_floor_between_tags_keeps_the_oldest_release_above_it(self):
         self.assertEqual(dropped(ALL, "0.14.6"), [0, 1, 2, 3, 4])
@@ -58,7 +70,7 @@ class Selection(unittest.TestCase):
         self.assertGreater(m.parse_version("0.14.10"), m.parse_version("0.14.9"))
 
     def test_reports_the_version(self):
-        self.assertEqual([v for _, v in m.select_by_version(ALL, {"desktop": "0.14.3"}, TAGS, NOW)], [(0, 14, 1), (0, 14, 2)])
+        self.assertEqual([v for _, v in m.select_by_version(ALL, {"desktop": "0.14.3"}, TAGS, NOW, 3)], [(0, 14, 1), (0, 14, 2)])
 
     def test_a_file_older_than_every_known_tag_is_kept(self):
         self.assertEqual(dropped([symbol(99, -3)] + ALL, "0.14.3"), [0, 1])
@@ -80,7 +92,7 @@ class Selection(unittest.TestCase):
         # sentry-cli skips a build-id the server has: the one upload serves every later version.
         library = symbol(97, 0, project="android", name="libfoo.so")
         apps = [symbol(100 + i, i, project="android", name="libapp.so") for i in range(6)]
-        got = m.select_by_version([library] + apps, {"android": "0.14.10"}, {"android": TAGS["desktop"]}, NOW)
+        got = m.select_by_version([library] + apps, {"android": "0.14.10"}, {"android": TAGS["desktop"]}, NOW, 3)
         self.assertEqual([s.id for s, _ in got], [100, 101, 102, 103, 104])
 
     def test_unknown_files_and_projects_are_kept(self):
@@ -152,7 +164,7 @@ class Ede(unittest.TestCase):
     def test_ede_files_follow_the_same_rule(self):
         files = [symbol(i, i, project="ede", name="exponential-app.debug") for i in range(6)]
         floor, _ = self.floor("0.14.2")
-        got = m.select_by_version(files, {"ede": floor}, {"ede": tags(*self.VERSIONS)}, NOW)
+        got = m.select_by_version(files, {"ede": floor}, {"ede": tags(*self.VERSIONS)}, NOW, 3)
         self.assertEqual([s.id for s, _ in got], [0, 2])
 
 

@@ -3,7 +3,8 @@
 # desktop's crates with `terminal` built WITHOUT its gpui half (its
 # default-on `gpui` feature stays off here; EXP-781 retired coding's, which
 # had nothing left behind it). Ships as its own
-# `cli-v*` release asset; NEVER bundled inside desktop artifacts.
+# `cli-v*` release asset; #AOS-1: the eDE package (exponential-desktop) ships
+# it too, as the computer's daemon (`exponential daemon install` at login).
 [package]
 name = "exp-cli"
 version.workspace = true
@@ -11,13 +12,14 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+# #EXP-2939: the desktop app runs the service from here (`exp-desktop daemon`).
+[lib]
+name = "exp_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "exponential"
 path = "src/main.rs"
-
-[features]
-# #EXP-2805 (c): the held Computer use switch (coding/held-computer-switch).
-held-computer-switch = ["coding/held-computer-switch"]
 
 [dependencies]
 # #EXP-2749: the daemon's host loop and what it runs (launch, session host,
@@ -39,6 +41,8 @@ tokio = { workspace = true }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }
+# #AOS-1: `exponential local`: the Local desktops.
+elocal = { path = "../elocal" }
 steer = { path = "../steer" }
 # #EDE-120: `logout` deletes the account's chat store (the desktop's, in the
 # shared data dir; the daemon keeps none). Already linked through steer.
@@ -70,6 +74,7 @@ ci-runner = { path = "../ci-runner" }
 # etalk without `pipewire` (#EXP-1442: the daemon never links libpipewire).
 etalk = { path = "../etalk", default-features = false }
 etalk-engine = { path = "../etalk-engine" }
+etalk-crispasr = { path = "../etalk-crispasr" }
 # #EXP-2302: `exponential models` (import, list, remove, generate).
 genui-local = { path = "../genui-local" }
 # #EXP-1858: a call's utterance is sealed with its conversation's key.
@@ -104,6 +109,9 @@ gif = "0.13"
 base64 = "0.22"
 
 [dev-dependencies]
+# #ARC-72: a second phone's pairing in the ARC tests (tests/arc.rs).
+arc-proto = { path = "../arc-proto" }
+device-registry = { path = "../device-registry" }
 # The tray's screens install (commands/tray/ui.rs).
 eui-core = { path = "../eui-core" }
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.

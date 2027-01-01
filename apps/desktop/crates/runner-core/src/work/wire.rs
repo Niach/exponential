@@ -79,6 +79,14 @@ pub struct SessionBrief {
     pub memories: Option<Vec<LaunchMemory>>,
 }
 
+/// One message of `sessions.forwardedIssues`: its forwarded issues' section.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ForwardedIssues {
+    pub message_id: String,
+    pub issue_brief: String,
+}
+
 /// One memory of `sessions.brief` `memories`: the launcher writes it as
 /// `<name>.md` into the run's memory dir.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]

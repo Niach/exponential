@@ -4,6 +4,7 @@ import com.exponential.app.domain.contractFixtureJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -36,6 +37,7 @@ class GettingStartedModelTest {
             val got = GettingStarted.derive(
                 GettingStartedSignals(
                     hasBoard = s.bool("hasBoard"),
+                    hasIssue = s.bool("hasIssue"),
                     hasRepository = s.bool("hasRepository"),
                     hasPushedCode = s.bool("hasPushedCode"),
                     hasRunner = s.bool("hasRunner"),
@@ -62,8 +64,10 @@ class GettingStartedModelTest {
                         done = entry.bool("done"),
                         target = GettingStartedTarget.entries.first { it.wire == entry.string("target") },
                         next = entry.bool("next"),
+                        group = GettingStartedGroup.entries.first { it.wire == entry.string("group") },
                     )
                 },
+                work = e.getValue("work").jsonPrimitive.contentOrNull?.let { wire -> GettingStartedWork.entries.first { it.wire == wire } },
                 done = e.getValue("done").jsonPrimitive.int,
                 total = e.getValue("total").jsonPrimitive.int,
                 progress = e.string("progress"),
@@ -87,6 +91,8 @@ class GettingStartedModelTest {
             assertEquals(want["needsDevice"]?.jsonPrimitive?.boolean ?: false, got.needsDevice)
             assertEquals(want["needsRepository"]?.jsonPrimitive?.boolean ?: false, got.needsRepository)
             assertEquals(want["needsRunner"]?.jsonPrimitive?.boolean ?: false, got.needsRunner)
+            assertEquals(want["needsBoard"]?.jsonPrimitive?.boolean ?: false, got.needsBoard)
+            assertEquals(want["core"]?.jsonPrimitive?.boolean ?: false, got.core)
             assertEquals(want["optional"]?.jsonPrimitive?.boolean ?: false, got.optional)
             assertEquals(want.bool("phones"), got.phones)
             assertEquals(want["visibleWhen"]?.jsonPrimitive?.content, got.visibleWhen)

@@ -29,6 +29,17 @@ pub fn notifications_mark_read(trpc: &TrpcClient, id: &str) -> Result<TxOutput, 
     trpc.mutation("notifications.markRead", &Input { id })
 }
 
+/// `notifications.runAction` — mutation (#VAPP-357): one action of an app's
+/// own notification, run by the server as the caller; the row is read after.
+pub fn notifications_run_action(trpc: &TrpcClient, id: &str, action: u32) -> Result<TxOutput, ApiError> {
+    #[derive(Serialize)]
+    struct Input<'a> {
+        id: &'a str,
+        action: u32,
+    }
+    trpc.mutation("notifications.runAction", &Input { id, action })
+}
+
 /// `notifications.markReadByIssue` — mutation (EXP-92): opening an issue
 /// clears the viewer's unread notifications for it, covering paths that never
 /// touch the inbox row click (deep links, list navigation). Callers

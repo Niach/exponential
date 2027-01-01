@@ -1,10 +1,10 @@
 //! #EXP-2820: the host's last word on every process emcp starts for a run
 //! (a stdio MCP server, a code-mode `local.sh` shell). emcp links no app
 //! crate, so the host installs it at startup: the desktop app and the CLI
-//! install `eagent::disclaim`, which on macOS starts the process with its
-//! privacy responsibility disclaimed (it answers for itself, never with the
-//! app's Screen Recording or Accessibility grant). Not installed = refused on
-//! macOS, a plain spawn elsewhere.
+//! install `coding::run_env`'s, which drops the person's screen variables
+//! and on macOS starts the process disclaimed (it answers for itself, never
+//! with the app's Screen Recording or Accessibility grant). Not installed =
+//! refused on macOS, a plain spawn elsewhere.
 
 use std::sync::OnceLock;
 

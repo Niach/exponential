@@ -101,7 +101,6 @@ class ComposerDraftStateTest {
             val restored = ComposerDraft.restore(
                 input["state"],
                 ComposerDraft.Available(
-                    tabs = available.strs("tabs"),
                     teamIds = available.strs("teamIds"),
                     deviceIds = available.strs("deviceIds"),
                     repositoryIds = available.strs("repositoryIds"),
@@ -113,9 +112,10 @@ class ComposerDraftStateTest {
 
     @Test
     fun `a restored state round-trips through its json`() {
-        val all = ComposerDraft.Available(listOf("issue"), listOf("t1"), listOf("d1"), listOf("r1"))
+        val all = ComposerDraft.Available(listOf("t1"), listOf("d1"), listOf("r1"))
         val state = ComposerDraft.State(
-            tab = "issue",
+            tab = "agent:gone",
+            tabName = "Triage",
             teams = listOf("t1"),
             issue = ComposerDraft.IssueState(title = "x", priority = 2, labelIds = listOf("l1")),
             picks = ComposerDraft.Picks(deviceId = "d1", model = "opus"),

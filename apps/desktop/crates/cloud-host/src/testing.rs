@@ -4,7 +4,8 @@
 //! `write <path> <contents>`.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -22,6 +23,14 @@ pub struct FakePlatform {
     fail_api: Mutex<Option<String>>,
     fail_exec: Mutex<Option<(String, String)>>,
     next_pid: Mutex<u32>,
+    /// How often the box was rebooted.
+    boots: Mutex<u32>,
+    /// The VMM is gone (killed, or ended by itself) until the next spawn.
+    vmm_gone: AtomicBool,
+    /// Commands and API calls starting with this block until it is released.
+    hold: Mutex<Option<String>>,
+    released: Condvar,
+    held: AtomicBool,
 }
 
 impl FakePlatform {
@@ -49,6 +58,42 @@ impl FakePlatform {
     pub fn fail_exec(&self, prefix: &str, err: &str) {
         *self.fail_exec.lock().unwrap() = Some((prefix.into(), err.into()));
     }
+    /// Every pid is another process from now on.
+    pub fn reboot(&self) {
+        *self.boots.lock().unwrap() += 1;
+    }
+    /// The VMM ends by itself: a crash, or a reboot inside the guest.
+    pub fn end_vmm(&self) {
+        self.vmm_gone.store(true, Ordering::SeqCst);
+    }
+    pub fn hold_exec(&self, prefix: &str) {
+        self.held.store(false, Ordering::SeqCst);
+        *self.hold.lock().unwrap() = Some(prefix.into());
+    }
+    pub fn release_exec(&self) {
+        *self.hold.lock().unwrap() = None;
+        self.released.notify_all();
+    }
+    /// Until a command is blocked by [`FakePlatform::hold_exec`].
+    pub async fn wait_held(&self) {
+        for _ in 0..1000 {
+            if self.is_held() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no command reached the hold");
+    }
+    pub fn is_held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
+    }
+    fn block_on_hold(&self, line: &str) {
+        let mut hold = self.hold.lock().unwrap();
+        while hold.as_ref().is_some_and(|p| line.starts_with(p.as_str())) {
+            self.held.store(true, Ordering::SeqCst);
+            hold = self.released.wait(hold).unwrap();
+        }
+    }
     fn push(&self, line: String) {
         self.log.lock().unwrap().push(line);
     }
@@ -58,6 +103,7 @@ impl Platform for FakePlatform {
     fn exec(&self, cmd: &Cmd) -> Result<String> {
         let line = cmd.to_string();
         self.push(line.clone());
+        self.block_on_hold(&line);
         if let Some((prefix, err)) = &*self.fail_exec.lock().unwrap() {
             if line.starts_with(prefix.as_str()) {
                 bail!("{err}");
@@ -84,12 +130,16 @@ impl Platform for FakePlatform {
 
     fn spawn(&self, spawn: &Spawn) -> Result<u32> {
         self.push(format!("spawn {} {}", spawn.program, spawn.args.join(" ")));
+        self.vmm_gone.store(false, Ordering::SeqCst);
         let mut pid = self.next_pid.lock().unwrap();
         *pid += 1;
         Ok(1000 + *pid)
     }
 
     fn wait_api(&self, _sock: &Path, _timeout: Duration) -> Result<()> {
+        if self.fail_api.lock().unwrap().as_deref() == Some("/") {
+            bail!("firecracker API not up");
+        }
         Ok(())
     }
 
@@ -98,6 +148,7 @@ impl Platform for FakePlatform {
             Some(b) => format!("{method} {path} {b}"),
             None => format!("{method} {path}"),
         });
+        self.block_on_hold(&format!("{method} {path}"));
         if self.fail_api.lock().unwrap().as_deref() == Some(path) {
             bail!("firecracker {method} {path}: 400 fake failure");
         }
@@ -112,7 +163,13 @@ impl Platform for FakePlatform {
 
     fn kill(&self, pid: u32) -> Result<()> {
         self.push(format!("kill {pid}"));
+        self.end_vmm();
         Ok(())
+    }
+
+    fn process_mark(&self, pid: u32) -> Result<Option<String>> {
+        let gone = self.vmm_gone.load(Ordering::SeqCst);
+        Ok((!gone).then(|| format!("boot{}/{pid}", self.boots.lock().unwrap())))
     }
 
     fn vsock_exchange(&self, _uds: &Path, port: u32, msg: &VsockMessage, _timeout: Duration) -> Result<VsockMessage> {

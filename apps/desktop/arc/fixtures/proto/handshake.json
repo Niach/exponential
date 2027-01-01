@@ -22,6 +22,41 @@
   "msg2_payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
   "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a53c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d10cf172ce29a709608a984feaa2b550",
   "msg3_payload": "a101582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "msg3_variants": {
+    "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 5) is ignored. k1 and k2 stay the same.",
+    "waits_for": {
+      "handshake_hash": "104a1bf80d0a9d4822027ecd2da1c3a91be52879b1817a58c57dac8fa180bb9017519b3d8d8f578e2d2289b7064d9db716d2c0817154552db41150125c0821ee",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d2487ed196eeafa7efd668ee7bd60577b787",
+      "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80307",
+      "waits_for": 7
+    },
+    "waits_for_and_unknown_key": {
+      "handshake_hash": "60817146db22ef0c84a186937d7190825dc1747fdd76d092aa288d21f5e6bfaf3fa672b8a3fe8e25b7907f96fa2a4bd74cd97542ce9e817a49cbe8ab2c4312df",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a73c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d248e4db1fccb0e2fa0ed69136d09154944490691d",
+      "msg3_payload": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80307056161",
+      "waits_for": 7
+    },
+    "waits_for_nothing": {
+      "handshake_hash": "3f0da99c3391ec0f768b4490e7ce5701ef8abc6dbab88530bcda4d7fafd9072f0939259c150a94967d908b8ca8807150eaf44b6899d346646e6d0b4930a20067",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d2b9f6864c4fcf37ab5233b79be910f1e47f",
+      "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b803f6",
+      "waits_for": null
+    }
+  },
   "pattern": "Noise_XX_25519_ChaChaPoly_BLAKE2b",
-  "prologue": "6172632f6e6f6973652f7631"
+  "pictures": {
+    "description": "Amendments 34 (#ARC-134): the handshake of `sealed_screens` with an ARC that paints pictures: key 4 of msg3 also has bit 1. Bit 1 implies bit 0. msg2 is that of `sealed_screens`.",
+    "handshake_hash": "26daa6c26ddc2e57463269488c00397f9314ab5b42d9b208684062a4e5a132e89e3e9a205ed9969a955378d755f2c7f75dcd58240c2a0b8a5bc6a181e6652239",
+    "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a92233554466efbe8b003541326582a8c0645eb213a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d54c153df4457b277efbcb6c54f1aef26c2a",
+    "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80403"
+  },
+  "prologue": "6172632f6e6f6973652f7631",
+  "sealed_screens": {
+    "description": "Amendments 31 (#ARC-115): the same handshake when both sides know key 4 (uint, a bit field). Bit 0 in msg3 = the ARC takes screens as sealed SCREEN; in msg2 = the endpoint sends them only so to such an ARC, which then refuses plain DISPLAY. Other bits, and a value that is no uint, are ignored. k1 and k2 stay the same.",
+    "handshake_hash": "a0550122bd3348193a50b8f04ae42ec38fa1c7ca3588146ad34bf99113aa7a703f2489ee780ea49bcf02dbc181961681402c1740b0452ea52c6945abf44a1ef5",
+    "msg2": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f2f6863f716454020541827948980831fb33b357a52fe2034e54c94271298098b921a3368fcb082277af37bfb8a9242fdcb32b303b90d1c9d5b76e69db1cd36803837ebbd6cd3e29d7c4f3a8a7cb4a5ada624caa87ebc7e964cd668cda4298b0862f77e3fa6b5",
+    "msg2_payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70401",
+    "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a92233554466efbe8b003541326582a8c0645eb213a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d54ebbee6167ab622bd740abb88ba18c7467",
+    "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80401"
+  }
 }

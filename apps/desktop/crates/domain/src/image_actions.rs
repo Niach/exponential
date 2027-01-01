@@ -229,6 +229,19 @@ pub fn edit_mode_source(src: &str, alt: &str, origin: &str) -> ImageSource {
     }
 }
 
+/// What a picture that failed to load reads (`unavailableCases`): its name,
+/// unless the alt is none (empty, or the `image` / `Image 2` the apps write
+/// for a sent picture).
+pub fn unavailable_text(alt: &str) -> String {
+    let name = alt.trim_matches([' ', '\t', '\n', '\x0c', '\r']);
+    let lower = name.to_ascii_lowercase();
+    let position = |rest: &str| rest.is_empty() || rest.strip_prefix(' ').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if name.is_empty() || lower.strip_prefix("image").is_some_and(position) {
+        return crate::contract::IMAGE_ACTIONS_UNAVAILABLE.to_string();
+    }
+    crate::contract::IMAGE_ACTIONS_UNAVAILABLE_NAMED.replace("{name}", name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +276,16 @@ mod tests {
         assert_eq!(policy["localSchemes"], serde_json::json!(LOCAL_SCHEMES));
         assert_eq!(policy["linkSchemes"], serde_json::json!(LINK_SCHEMES));
         assert_eq!(policy["deniedDataMimes"], serde_json::json!(DENIED_DATA_MIMES));
+    }
+
+    #[test]
+    fn unavailable_cases_replay() {
+        let f = fixture();
+        let cases = f["unavailableCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for c in cases {
+            assert_eq!(unavailable_text(c["alt"].as_str().unwrap()), c["expected"], "{}", c["$why"]);
+        }
     }
 
     #[test]

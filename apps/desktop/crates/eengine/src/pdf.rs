@@ -2,13 +2,13 @@
 //! text, app images, page breaks) both twins write byte for byte, with the
 //! two standard Helvetica fonts (WinAnsi) and the images passed through as
 //! they are (JPEG as DCTDecode, a PNG's IDATs as FlateDecode). Locked by
-//! `packages/eengine/fixtures/capabilities.json` (`pdf`, `pdfCases`; sha256 + size).
+//! `packages/eengine/fixtures/device-ports.json` (`pdf`, `pdfCases`; sha256 + size).
 
 use std::sync::LazyLock;
 
 use serde_json::{json, Value};
 
-use crate::contract::CAPABILITIES;
+use crate::contract::DEVICE_PORTS;
 use crate::tools::BridgeContext;
 
 struct Metrics {
@@ -22,7 +22,7 @@ struct Metrics {
 }
 
 static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
-    let pdf = &CAPABILITIES["pdf"];
+    let pdf = &DEVICE_PORTS["pdf"];
     let widths = |font: &str| -> Vec<u64> { pdf["widths"][font].as_array().expect("pdf widths").iter().map(|w| w.as_u64().expect("width")).collect() };
     let win_ansi = pdf["winAnsi"].as_object().expect("pdf winAnsi").iter().map(|(k, v)| (k.parse().expect("code point"), v.as_u64().expect("code") as u8)).collect();
     Metrics {

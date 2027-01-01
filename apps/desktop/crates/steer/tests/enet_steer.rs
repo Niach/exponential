@@ -70,6 +70,7 @@ fn start(registry: &Arc<Registry>, dir: &std::path::Path, user: &str, kind: Inst
         label: None,
         identity_path: enet::identity_path(dir, &format!("account-{user}"), kind),
         net: NetConfig::local_only(),
+        leftover_device: false,
     };
     InstallNode::start(
         &tokio::runtime::Handle::current(),
@@ -276,6 +277,65 @@ async fn a_teammate_is_refused_from_a_private_session() {
     handle.shutdown(None);
     device.stop();
     teammate.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #EXP-2873: the device's own connection to a viewer outlives a revoke, so
+/// what it feeds must end by itself: a live run's viewer and a waiting one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_ends_what_a_viewer_already_watches() {
+    let dir = std::env::temp_dir().join(format!("enet-steer-cut-off-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let registry = Arc::new(Registry::default());
+    let device = start(&registry, &dir, "alice", InstallKind::Daemon);
+    let viewer = start(&registry, &dir, "alice", InstallKind::Desktop);
+    for install in [&device, &viewer] {
+        tokio::time::timeout(WAIT, install.passes_at_least(1)).await.unwrap();
+    }
+    for install in [&device, &viewer] {
+        install.refresh();
+        tokio::time::timeout(WAIT, install.passes_at_least(2)).await.unwrap();
+    }
+    let d = device.node().unwrap();
+    let v = viewer.node().unwrap();
+    d.add_ticket(&v.ticket());
+    v.add_ticket(&d.ticket());
+
+    let session_id = format!("sess-cut-off-{}", std::process::id());
+    // Leaked: a runtime may not drop inside the test's async context.
+    let runtime: &SteerRuntime = Box::leak(Box::new(SteerRuntime::new().unwrap()));
+    let handle = steer::publish(
+        runtime,
+        PublishSpec {
+            session_id: session_id.clone(),
+            audience: Some(coding::SteerAudience { team_id: "team-1".into(), starter_user_id: "alice".into(), shared: false }),
+            ..Default::default()
+        },
+        hooks(&Arc::new(Recorded::default())),
+    );
+    wait_until(|| enet_steer::has_room(&session_id)).await;
+    let sub = enet_steer::subscribe(&session_id, d.endpoint_id());
+    let join = vec![r#"{"t":"join","channel":"activity"}"#.to_string()];
+    enet_steer::send_envelope(&v, d.endpoint_id(), &session_id, &join).await.expect("join acked");
+    while next_real(&sub.frames).await["t"] != "activity_synced" {}
+    let activity = handle.activity_sender();
+    activity.send(ActivityEvent::narration("before"));
+    assert_eq!(next_real(&sub.frames).await["event"]["text"], "before");
+
+    device.cut_off();
+    activity.send(ActivityEvent::narration("after"));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let late: Vec<String> = sub.frames.drain().collect();
+    assert!(!late.iter().any(|frame| frame.contains("after")), "{late:?}");
+    assert!(!d.is_connected(&v.endpoint_id()), "no connection either way");
+    // Nor does the device dial it: an answer on its way, a feed's next frame.
+    assert!(enet_steer::send_envelope(&d, v.endpoint_id(), &session_id, &join).await.is_err());
+    assert!(!d.is_connected(&v.endpoint_id()));
+
+    handle.shutdown(None);
+    device.stop();
+    viewer.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

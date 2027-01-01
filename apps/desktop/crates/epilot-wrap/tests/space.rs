@@ -216,10 +216,10 @@ fn tree_fixture(repo: &Path) -> eengine_provider::Provider {
 /// space (refused with `[spaces] wrappers = 0`), its profile under the
 /// `XDG_DATA_HOME` this test set, the start time from the compositor, a
 /// graceful stop through the compositor's pidfd, the idle stop and a
-/// relaunch, and the uninstall.
+/// relaunch, and the stop.
 #[test]
 fn the_sample_wrapper_answers_through_the_real_host() {
-    use epilot_wrap::ede::{uninstall, EdeOptions, EdeSpaceHost, NoConsentScreen, SocketControl};
+    use epilot_wrap::ede::{EdeOptions, EdeSpaceHost, NoConsentScreen, SocketControl};
     use epilot_wrap::Stopped;
     use sha2::Digest;
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
@@ -293,10 +293,10 @@ fn the_sample_wrapper_answers_through_the_real_host() {
     assert_eq!(entries.outcome, Ok(json!([{ "title": "Mail", "user": "me" }, { "title": "Bank", "user": "you" }])));
     assert!(host.space().is_some_and(|s| s != space));
 
-    // The uninstall: the app ends gracefully, the space closes, the profile goes.
-    let how = uninstall(&port, control.as_ref(), key).unwrap();
+    // The stop: the app ends gracefully, the space closes, the profile stays.
+    let how = port.stop();
     assert!(matches!(how, Stopped::Graceful { .. }), "{how:?}");
-    assert!(!profile.exists(), "the uninstall left the profile");
+    assert!(profile.join("config").is_dir(), "the stop kept the profile");
     assert!(host.space().is_none());
     drop(compositor);
 }
@@ -318,9 +318,6 @@ impl epilot_wrap::ede::Control for Cuttable {
     fn connect(&self, token: &Token) -> Result<Client, String> {
         self.inner.connect(token)
     }
-    fn delete_service_profile(&self, key: &str) -> Result<(), String> {
-        self.inner.delete_service_profile(key)
-    }
 }
 
 /// App-wrappers.md 17.3, the restart rule: the runtime dies mid-use (its
@@ -330,7 +327,7 @@ impl epilot_wrap::ede::Control for Cuttable {
 /// space, and the profile is as it was.
 #[test]
 fn a_restarted_runtime_stops_the_old_app_gracefully_and_comes_back_on_the_same_profile() {
-    use epilot_wrap::ede::{uninstall, EdeOptions, EdeSpaceHost, SocketControl};
+    use epilot_wrap::ede::{EdeOptions, EdeSpaceHost, SocketControl};
     use sha2::Digest;
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let fixtures = repo.join("apps/desktop/crates/epilot-tree/tests/fixtures");
@@ -375,8 +372,7 @@ fn a_restarted_runtime_stops_the_old_app_gracefully_and_comes_back_on_the_same_p
     let instance = Instance::new(p.clone(), Grants::all(&p), port.ports(Ports::default()), Runner::InProcess).unwrap();
     assert_eq!(instance.call("status", &json!({})).outcome, Ok(json!("pressed 0")));
     assert_eq!(std::fs::read_to_string(profile.join("config/kept")).unwrap(), "signed in", "the profile was not kept");
-    let how = uninstall(&port, control.as_ref(), key).unwrap();
+    let how = port.stop();
     assert!(matches!(how, epilot_wrap::Stopped::Graceful { .. }), "{how:?}");
-    assert!(!profile.exists());
     drop(compositor);
 }

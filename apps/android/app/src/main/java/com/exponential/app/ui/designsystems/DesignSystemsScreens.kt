@@ -1,10 +1,5 @@
 package com.exponential.app.ui.designsystems
 
-import com.exponential.app.ui.components.SettingsBand
-import com.exponential.app.ui.components.SettingsChrome
-import com.exponential.app.ui.components.SettingsFilterRow
-import com.exponential.app.ui.components.settingsRowShown
-
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +46,7 @@ import at.exponential.ui.primitives.EmptyStateSize
 import at.exponential.ui.theme.Mode
 import com.exponential.app.domain.DesignSystemPages
 import com.exponential.app.domain.FeedbackStates
+import com.exponential.app.domain.SidebarTree
 import com.exponential.app.ui.chat.ThemedSurface
 import com.exponential.app.ui.components.ChatMenuItem
 import com.exponential.app.ui.components.ChatMenuSheet
@@ -61,6 +58,7 @@ import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.tabDensity
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PageHeader
@@ -77,9 +75,9 @@ import com.exponential.app.ui.theme.flatRow
 import com.exponential.app.ui.theme.glassGroup
 import kotlinx.serialization.json.JsonObject
 
-// #EXP-2329 (design-system-pages.json): Settings › Design systems on a phone,
-// the Prompts / Skills pages' layout. THE LIST (view
-// `settings-design-systems`) = ONE band `Design systems` whose `New` pill
+// #EXP-2329 (design-system-pages.json): the design systems on a phone,
+// pages of their own like a repository's (#EXP-3001). THE LIST (view
+// `settings-design-systems`) = the header `Design systems` whose `New` pill
 // opens THE menu (New design system + the imports) over one flat row per
 // system; THE SPECIMEN PAGE (view `settings-design-system`) = the system's
 // page: Edit + `…`, the version Select and the mode Segmented, then the
@@ -88,7 +86,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** The palette glyph (concept `settings-design-systems`). */
 internal val designSystemGlyph: ImageVector
-    get() = ExpIcons.byConcept(com.exponential.app.domain.SettingsNav.row(com.exponential.app.domain.SettingsNav.DESIGN_SYSTEMS).icon) ?: ExpIcons.uiDocs
+    get() = ExpIcons.byConcept(SidebarTree.DESIGN_SYSTEM_GLYPH) ?: ExpIcons.settingsDesignSystems
 
 private fun concept(name: String?): ImageVector = name?.let(ExpIcons::byConcept) ?: ExpIcons.uiAdd
 
@@ -104,40 +102,27 @@ internal fun ToastLine(line: String?, onShown: () -> Unit) {
     }
 }
 
-/** Settings › Design systems (`team-settings/design-systems`). */
+/** The palette glyph before a pushed page's title. */
 @Composable
-fun DesignSystemsSettingsScreen(
-    onBack: () -> Unit,
-    onOpen: (designSystemId: String) -> Unit,
-    onOpenEditor: (designSystemId: String, tab: String?) -> Unit,
-    viewModel: DesignSystemsListViewModel = hiltViewModel(key = "design-systems-list"),
-) {
-    PinnedScaffold(
-        topBar = {
-            PageHeader(
-                title = DesignSystemPages.Copy.TITLE,
-                onBack = onBack,
-                modifier = Modifier.statusBarsPadding(),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .pageEnd(),
-        ) {
-            com.exponential.app.ui.components.SettingsPageLead()
-            DesignSystemsSettingsBody(onOpen = onOpen, onOpenEditor = onOpenEditor, viewModel = viewModel)
-        }
-    }
+private fun HeaderGlyph() {
+    Icon(
+        designSystemGlyph,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+        modifier = Modifier.size(18.dp),
+    )
 }
 
-/** #EXP-2549: the Design systems page's content (the page, and the settings search's filter mode). */
+/** A missing or deleted system, the repository page's not-found state. */
 @Composable
-fun DesignSystemsSettingsBody(
+internal fun DesignSystemNotFound(modifier: Modifier = Modifier) {
+    EmptyState(title = "Design system not found", icon = designSystemGlyph, size = EmptyStateSize.List, modifier = modifier)
+}
+
+/** THE LIST (`team/{teamId}/design-systems`). */
+@Composable
+fun DesignSystemsScreen(
+    onBack: () -> Unit,
     onOpen: (designSystemId: String) -> Unit,
     onOpenEditor: (designSystemId: String, tab: String?) -> Unit,
     viewModel: DesignSystemsListViewModel = hiltViewModel(key = "design-systems-list"),
@@ -154,16 +139,48 @@ fun DesignSystemsSettingsBody(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.importScreenshot(uri, onOpenEditor)
     }
-    DesignSystemsList(rows = rows, busy = busy, onNew = { menuOpen = true }, onOpen = onOpen)
+    PinnedScaffold(
+        topBar = {
+            PageHeader(
+                title = DesignSystemPages.Copy.TITLE,
+                onBack = onBack,
+                modifier = Modifier.statusBarsPadding(),
+                leading = { HeaderGlyph() },
+                ownActions = {
+                    GlassPill(
+                        DesignSystemPages.Copy.NEW,
+                        icon = ExpIcons.uiAdd,
+                        size = PillSize.Sm,
+                        onClick = { menuOpen = true },
+                        loading = busy,
+                        modifier = Modifier.testTag(DesignSystemPages.TestIds.NEW),
+                    )
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                .pageEnd(),
+        ) {
+            DesignSystemsList(rows = rows, onOpen = onOpen)
+        }
+    }
     if (menuOpen) {
         ChatMenuSheet(
             title = DesignSystemPages.Copy.TITLE,
             onDismiss = { menuOpen = false },
             testTag = "design-systems-new-menu",
-            items = DesignSystemPages.NEW_MENU.map { item ->
+            items = DesignSystemPages.NEW_MENU.mapIndexedNotNull { index, item ->
+                if (item == "separator") return@mapIndexedNotNull null
                 ChatMenuItem(
                     label = DesignSystemPages.Copy.NEW_MENU.getValue(item),
                     icon = concept(DesignSystemPages.NEW_MENU_ICONS[item]),
+                    dividerBefore = DesignSystemPages.NEW_MENU.getOrNull(index - 1) == "separator",
                     testTag = "design-systems-new-$item",
                     onClick = {
                         menuOpen = false
@@ -193,39 +210,26 @@ fun DesignSystemsSettingsBody(
     }
 }
 
-/** THE LIST's band: null [rows] = still loading (skeleton rows). */
+/** THE LIST's rows: null [rows] = still loading (skeleton rows). */
 @Composable
 internal fun DesignSystemsList(
     rows: List<DesignSystemPages.ListRow>?,
-    busy: Boolean,
-    onNew: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    SettingsBand(Modifier.testTag(DesignSystemPages.TestIds.LIST)) {
-        SectionHeader(DesignSystemPages.Copy.TITLE) {
-            // #EXP-2549: the pill opens the New menu: its items are its text.
-            SettingsFilterRow(DesignSystemPages.Copy.NEW, DesignSystemPages.NEW_MENU.joinToString(" ") { DesignSystemPages.Copy.NEW_MENU.getValue(it) }) {
-                GlassPill(
-                    DesignSystemPages.Copy.NEW,
-                    icon = ExpIcons.uiAdd,
-                    size = PillSize.Sm,
-                    onClick = onNew,
-                    loading = busy,
-                    modifier = Modifier.testTag(DesignSystemPages.TestIds.NEW),
-                )
-            }
-        }
+    Column(Modifier.testTag(DesignSystemPages.TestIds.LIST)) {
         when {
-            rows == null -> SettingsChrome { SkeletonRows(modifier = Modifier.padding(vertical = 4.dp)) }
-            rows.isEmpty() -> SettingsChrome { EmptyState(title = DesignSystemPages.Copy.EMPTY, icon = designSystemGlyph, size = EmptyStateSize.List) }
-            else -> rows.forEach { row -> DesignSystemRow(row, onClick = { onOpen(row.id) }) }
+            rows == null -> SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
+            rows.isEmpty() -> EmptyState(title = DesignSystemPages.Copy.EMPTY, icon = designSystemGlyph, size = EmptyStateSize.List)
+            else -> rows.forEachIndexed { index, row ->
+                if (index > 0) GroupDivider()
+                DesignSystemRow(row, onClick = { onOpen(row.id) })
+            }
         }
     }
 }
 
 @Composable
 private fun DesignSystemRow(row: DesignSystemPages.ListRow, onClick: () -> Unit) {
-    if (!settingsRowShown(row.title, row.caption)) return
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -260,14 +264,16 @@ private fun DesignSystemRow(row: DesignSystemPages.ListRow, onClick: () -> Unit)
 
 // ── THE SPECIMEN PAGE ───────────────────────────────────────────────────
 
-/** ONE system's page (`settings/design-system/{designSystemId}`). */
+/** ONE system's page (`design-system/{designSystemId}`). */
 @Composable
 fun DesignSystemPageScreen(
     onBack: () -> Unit,
     onEdit: (designSystemId: String) -> Unit,
+    onDeleted: (teamId: String) -> Unit,
     viewModel: DesignSystemViewModel = hiltViewModel(),
 ) {
     val row by viewModel.row.collectAsStateWithLifecycle()
+    val missing by viewModel.missing.collectAsStateWithLifecycle()
     val version by viewModel.version.collectAsStateWithLifecycle()
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val document by viewModel.document.collectAsStateWithLifecycle()
@@ -283,9 +289,10 @@ fun DesignSystemPageScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = entry?.name.orEmpty(),
+                title = if (missing) DesignSystemPages.Copy.TITLE else entry?.name.orEmpty(),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
+                leading = { HeaderGlyph() },
                 ownActions = if (entry != null) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,7 +332,7 @@ fun DesignSystemPageScreen(
                 .testTag(DesignSystemPages.TestIds.PAGE),
         ) {
             if (entry == null) {
-                SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
+                if (missing) DesignSystemNotFound() else SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
                 return@Column
             }
             Row(
@@ -339,7 +346,8 @@ fun DesignSystemPageScreen(
                     onPick = viewModel::pickVersion,
                 )
                 Spacer(Modifier.weight(1f))
-                ModeSegmented(mode, viewModel::pickMode)
+                // A surface fills its width: compact at the right (#EXP-3001).
+                ModeSegmented(mode, viewModel::pickMode, Modifier.width((144 * tabDensity().fontScale).dp))
             }
             val shown = document
             when {
@@ -369,9 +377,9 @@ fun DesignSystemPageScreen(
             busy = busy,
             onDismiss = { deleteOpen = false },
             onConfirm = {
-                viewModel.delete {
+                viewModel.delete { teamId ->
                     deleteOpen = false
-                    onBack()
+                    onDeleted(teamId)
                 }
             },
         )

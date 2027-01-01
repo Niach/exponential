@@ -89,6 +89,14 @@ pub(crate) const APP_EXTENSION_JSON: &str = app_painters::APP_EXTENSION_JSON;
 /// `DEFAULT_THEME_ID`).
 pub(crate) const THEME_ID: &str = "exponential";
 
+/// The app's appearance as a surface's setting (#EXP-2976).
+pub(crate) fn mode_setting() -> eui_core::theme::ModeSetting {
+    match theme::mode() {
+        Mode::Light => eui_core::theme::ModeSetting::Light,
+        Mode::Dark => eui_core::theme::ModeSetting::Dark,
+    }
+}
+
 /// Online-ness ages out on a clock, not on a delta (the Devices page's tick).
 const LIVENESS_TICK: Duration = Duration::from_secs(30);
 
@@ -106,7 +114,7 @@ pub(crate) fn format_ago(seen_ms: i64, now_ms: i64) -> String {
 /// `{id, deviceId, value, label, detail, icon, discTone, tone, status}`
 /// (FEED-301: `deviceId` = `value` = the id sessions_send takes).
 pub(crate) fn device_row(row: &domain::rows::DeviceRow, now_ms: i64) -> Value {
-    let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms);
+    let online = crate::device_settings::device_is_online(row, now_ms);
     let seen_ms = row
         .last_seen_at
         .as_deref()
@@ -1097,7 +1105,7 @@ fn mcp_outcome(name: String, args: Value, call: Task<Result<Value, String>>, cx:
 
 /// VAPP-201: the host's zone = the team's `time_zone` when the tz database
 /// knows it (read when the host is built), else the machine's.
-fn host_zone(team_id: Option<&str>, cx: &App) -> Arc<dyn Fn(f64) -> i32 + Send + Sync> {
+pub(crate) fn host_zone(team_id: Option<&str>, cx: &App) -> Arc<dyn Fn(f64) -> i32 + Send + Sync> {
     let named = team_id.and_then(|team_id| {
         let store = sync::Store::try_global(cx)?;
         let teams = store.collections().teams.read(cx);
@@ -1482,7 +1490,7 @@ fn write_uploaded_url(
     });
 }
 
-pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
+pub fn icon_path(name: &str) -> Option<SharedString> {
     crate::icons::registry::concept_by_name(name)
         .or_else(|| crate::icons::registry::icon_by_name(name))
         .map(|icon| icon.path())

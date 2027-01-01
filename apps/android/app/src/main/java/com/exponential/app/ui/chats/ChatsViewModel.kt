@@ -81,6 +81,7 @@ class ChatsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val sessionsApi: SessionsApi,
+    private val answerOutbox: com.exponential.app.data.outbox.AnswerOutbox,
     private val sender: SessionSender,
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
     screenHandle: androidx.lifecycle.SavedStateHandle,
@@ -102,19 +103,6 @@ class ChatsViewModel @Inject constructor(
     }
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
-
-    /** #EXP-2696: the viewer's New composer keeps a draft (`new:<userId>`): New wears its dot. */
-    override val newDraft: StateFlow<Boolean> = combine(dbFlow, screenUserId) { db, me -> db to me }
-        .flatMapLatest { (db, me) ->
-            if (db == null || me == null) {
-                flowOf(false)
-            } else {
-                db.composerDraftDao().observeByKey(
-                    com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, me).key,
-                ).map { it != null }
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val ownedTeams: Flow<Set<String>> =
         com.exponential.app.data.ownedTeamIdsFlow(dbFlow, screenUserId)
@@ -337,12 +325,16 @@ class ChatsViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, null)
 
     /** THE answer path of a listed card (an answer, a decision, a dismiss). */
-    override fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) = call(
-        if (input.dismissed == true) "dismiss" else "answer",
-        onDone = { settled(true) },
-        onFailed = { settled(false) },
-        thing = "the $thing",
-    ) { sessionsApi.answer(it, input) }
+    override fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) {
+        // #EXP-2937: a kept answer settles false: the outbox locks the card.
+        var sent = false
+        call(
+            if (input.dismissed == true) "dismiss" else "answer",
+            onDone = { settled(sent) },
+            onFailed = { settled(false) },
+            thing = "the $thing",
+        ) { sent = answerOutbox.answer(it, input, "the $thing") is com.exponential.app.data.outbox.AnswerOutbox.Result.Sent }
+    }
 
     private val teamIds: Flow<List<String>> =
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }.map { rows -> rows.map { it.id } }.distinctUntilChanged()
@@ -653,7 +645,7 @@ internal fun needsYouEntries(
             ?: return@mapNotNull NeedsYouEntry(row, ask = null, loading = row.messageId !in read)
         if (message.answeredAt != null) return@mapNotNull null
         val card = if (message.locked == null) SessionTree.askRow(message) else null
-        NeedsYouEntry(row, waitingDecisionAsks(listOfNotNull(card)) { row.chat }.firstOrNull())
+        NeedsYouEntry(row, waitingDecisionAsks(listOfNotNull(card), sessionName = { row.chat }).firstOrNull())
     }
 }
 

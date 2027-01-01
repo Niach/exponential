@@ -16,6 +16,8 @@
 //! Plus [`push`]: sealed push payloads (X25519 + HKDF-SHA256 +
 //! ChaCha20-Poly1305) for the push relay's `/push` API, and [`sealed`]:
 //! session content sealed to a tree key over the same primitive (EXP-1458),
+//! [`sealed_file`] + [`sealed_message`]: a chat's files sealed block by block,
+//! and the messages and cards that carry their keys (EXP-2969),
 //! and [`call_seal`]: a Voice call's audio and events sealed between two
 //! holders of a chat's tree secret (EXP-1941). With `node`, [`wrap_sig`]: a
 //! tree key wrap signed by the install that made it (EXP-1950; ed25519 is
@@ -26,7 +28,8 @@
 //! connections are gated by the node's [`Access`] policy.
 //!
 //! Feature `node` (default) = everything above. Without it
-//! (`--no-default-features`) the crate is [`push`], [`sealed`] and [`call_seal`] alone on RustCrypto (no
+//! (`--no-default-features`) the crate is [`push`], [`sealed`], [`sealed_file`],
+//! [`sealed_message`] and [`call_seal`] alone on RustCrypto (no
 //! iroh, no tokio): what a Notification Service Extension links.
 
 #[cfg(feature = "node")]
@@ -51,6 +54,8 @@ mod links;
 mod node;
 pub mod push;
 pub mod sealed;
+pub mod sealed_file;
+pub mod sealed_message;
 #[cfg(feature = "node")]
 mod records;
 #[cfg(feature = "node")]
@@ -95,7 +100,7 @@ pub use links::PathKind;
 pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE};
 pub use push::{push_open, push_seal, PushKeypair};
 #[cfg(feature = "node")]
-pub use records::{Clock, Record, SpaceId, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
+pub use records::{Clock, Record, SpaceId, Synced, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
 #[cfg(feature = "node")]
 pub use ticket::{Ticket, TICKET_PREFIX};
 

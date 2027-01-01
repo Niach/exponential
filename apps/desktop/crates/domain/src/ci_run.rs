@@ -5,11 +5,13 @@
 //! durations are pr-checks' ([`crate::pr_checks`]). The copy is read off the
 //! fixtures themselves (one source, never a Rust mirror to drift).
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
+use regex::Regex;
 use serde_json::Value;
 
-use crate::pr_checks::{check_duration_of, check_glyph, format_check_duration, is_failing, CheckGlyph, CheckTone};
+use crate::pr_checks::{check_duration_of, check_glyph, checks_first_text, format_check_duration, is_failing, CheckGlyph, CheckTone, ChecksFirst};
 use crate::rows::{CiJobRow, CiRunRow, DeviceRow, RawJson};
 
 runtime_fixture! { const CI_RUN_JSON = "ci-run.json"; }
@@ -277,7 +279,7 @@ fn dot_of(tone: CiTone) -> &'static str {
     }
 }
 
-/// `chips`: status (dot) · ref → base · sha · #PR · author · duration ·
+/// `chips`: status (dot) · First (#EXP-2994) · ref → base · sha · #PR · author · duration ·
 /// runners (distinct labels in planner order); a chip without data is out.
 pub fn ci_run_chips(
     run: &CiRunRow,
@@ -285,10 +287,14 @@ pub fn ci_run_chips(
     runner_label: &dyn Fn(&CiJobRow) -> Option<String>,
     pull_request: Option<(i64, &str)>,
     author: Option<&str>,
+    first: Option<&ChecksFirst>,
     now_ms: i64,
 ) -> Vec<CiRunChip> {
     let status = ci_run_status(&run.state, run.conclusion.as_deref(), jobs);
     let mut chips = vec![CiRunChip { id: "status", label: copy(&format!("status.{}", status.id())).into(), icon: None, dot: Some(dot_of(status.tone())) }];
+    if let Some(first) = first {
+        chips.push(CiRunChip { id: "first", label: checks_first_text(first.by.as_deref()), icon: Some("arrow-up"), dot: None });
+    }
     if let Some(r#ref) = run.r#ref.as_deref() {
         let label = match pull_request {
             Some((_, base)) => format!("{} → {}", r#ref, base),
@@ -321,14 +327,223 @@ pub fn ci_run_chips(
     chips
 }
 
-/// `failureSummary`: `Failed in {job}` and the first error line of its log
-/// as read; None until such a line is read.
-pub fn ci_failure_summary(check: Option<&str>, log: Option<&str>) -> Option<(String, String)> {
+// ── #EXP-2997 THE DIAGNOSTIC OF A FAILED JOB ─────────────────────────────
+// ci-run.json `diagnostics` holds the patterns; TS `ciFailureSummary`.
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticRuleSpec {
+    pattern: String,
+    file: Option<usize>,
+    test: Option<usize>,
+    message: Option<usize>,
+    #[serde(default)]
+    needs_marker: bool,
+    #[serde(default)]
+    next_line: bool,
+    #[serde(default)]
+    location: bool,
+    #[serde(default)]
+    closed: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticsSpec {
+    marker_reach: usize,
+    location_reach: usize,
+    closing_reach: usize,
+    message_max: usize,
+    message_lines: u64,
+    file_head: String,
+    location: String,
+    closing: String,
+    exit_code: String,
+    markers: Vec<DiagnosticRuleSpec>,
+    messages: Vec<DiagnosticRuleSpec>,
+}
+
+struct Diagnostics {
+    spec: DiagnosticsSpec,
+    file_head: Regex,
+    location: Regex,
+    closing: Regex,
+    exit_code: Regex,
+    markers: Vec<Regex>,
+    messages: Vec<Regex>,
+    stamp: Regex,
+    ansi: Regex,
+}
+
+static DIAGNOSTICS: LazyLock<Diagnostics> = LazyLock::new(|| {
+    let spec: DiagnosticsSpec = serde_json::from_value(CI_RUN["diagnostics"].clone()).expect("ci-run.json diagnostics");
+    let regex = |pattern: &str| Regex::new(pattern).expect("a ci-run.json diagnostics pattern");
+    Diagnostics {
+        file_head: regex(&spec.file_head),
+        location: regex(&spec.location),
+        closing: regex(&spec.closing),
+        exit_code: regex(&spec.exit_code),
+        markers: spec.markers.iter().map(|rule| regex(&rule.pattern)).collect(),
+        messages: spec.messages.iter().map(|rule| regex(&rule.pattern)).collect(),
+        stamp: regex(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2}) "),
+        ansi: regex(r"\x1b\[[0-?]*[ -/]*[@-~]"),
+        spec,
+    }
+});
+
+/// The most lines the diagnostic's message takes on the page.
+pub fn failure_lines() -> u64 {
+    DIAGNOSTICS.spec.message_lines
+}
+
+struct PlainLogLine<'a> {
+    text: Cow<'a, str>,
+    error: bool,
+    /// The `##[group]` it is in.
+    section: Option<usize>,
+}
+
+/// The log's content lines, numbered as LogView numbers them (index + 1:
+/// the group markers get no number), escapes and timestamps removed; the
+/// groups' titles.
+fn plain_log_lines(text: &str) -> (Vec<PlainLogLine<'_>>, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut titles: Vec<String> = Vec::new();
+    let mut section = None;
+    for raw in ci_log_lines(text) {
+        let raw = match raw.as_bytes().first() {
+            Some(first) if first.is_ascii_digit() => DIAGNOSTICS.stamp.find(raw).map_or(raw, |stamp| &raw[stamp.end()..]),
+            _ => raw,
+        };
+        let line = if raw.contains('\u{1b}') { DIAGNOSTICS.ansi.replace_all(raw, "") } else { Cow::Borrowed(raw) };
+        if let Some(title) = line.strip_prefix("##[group]") {
+            section = Some(titles.len());
+            titles.push(title.trim().to_string());
+        } else if line.starts_with("##[endgroup]") {
+            section = None;
+        } else {
+            let error = line.starts_with("##[error]");
+            let blank = [' ', '\t', '\r'];
+            let text = match line {
+                Cow::Borrowed(line) => Cow::Borrowed(line.strip_prefix("##[error]").unwrap_or(line).trim_end_matches(blank)),
+                Cow::Owned(line) => Cow::Owned(line.strip_prefix("##[error]").unwrap_or(&line).trim_end_matches(blank).to_string()),
+            };
+            lines.push(PlainLogLine { text, error, section });
+        }
+    }
+    (lines, titles)
+}
+
+/// `failureSummary`: the failed job's title and message; the rest only with
+/// a recognised diagnostic (`line` is some).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiFailureSummary {
+    pub title: String,
+    pub message: String,
+    pub file: Option<String>,
+    pub test: Option<String>,
+    /// The message's line, numbered as LogView numbers it.
+    pub line: Option<usize>,
+    pub exit_code: Option<String>,
+}
+
+/// The first of `lines` a rule recognises, as (message, file, test, line);
+/// None = none (never a guess).
+fn find_diagnostic(lines: &[PlainLogLine]) -> Option<(String, Option<String>, Option<String>, usize)> {
+    let rules = &*DIAGNOSTICS;
+    let group = |hit: &regex::Captures, group: Option<usize>| group.and_then(|at| hit.get(at)).map(|text| text.as_str().to_string());
+    let find = |pattern: &Regex, at: usize, reach: usize| {
+        lines.iter().skip(at + 1).take(reach).find_map(|line| pattern.captures(&line.text).map(|hit| hit[1].to_string()))
+    };
+    let mut file_head: Option<String> = None;
+    let mut marker: Option<(Option<String>, Option<String>, usize)> = None;
+    for (at, line) in lines.iter().enumerate() {
+        let text = line.text.as_ref();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some(head) = rules.file_head.captures(text) {
+            file_head = Some(head[1].to_string());
+            continue;
+        }
+        if let Some((rule, hit)) = rules.spec.markers.iter().zip(&rules.markers).find_map(|(rule, pattern)| Some((rule, pattern.captures(text)?))) {
+            marker = Some((group(&hit, rule.file).or_else(|| file_head.clone()), group(&hit, rule.test), at));
+            continue;
+        }
+        for (rule, pattern) in rules.spec.messages.iter().zip(&rules.messages) {
+            let Some(hit) = pattern.captures(text) else { continue };
+            let near = marker.as_ref().filter(|(_, _, from)| at - from <= rules.spec.marker_reach);
+            if rule.needs_marker && near.is_none() {
+                continue;
+            }
+            let mut file = group(&hit, rule.file).or_else(|| near.and_then(|(file, _, _)| file.clone()));
+            let mut test = near.and_then(|(_, test, _)| test.clone());
+            let mut number = at;
+            let mut message = group(&hit, rule.message);
+            if rule.next_line {
+                let Some(next) = (at + 1..lines.len()).find(|next| !lines[*next].text.is_empty()) else { continue };
+                number = next;
+                message = Some(lines[next].text.to_string());
+            }
+            if rule.location {
+                let Some(found) = find(&rules.location, at, rules.spec.location_reach) else { continue };
+                file = Some(found);
+            }
+            if rule.closed {
+                let Some(found) = find(&rules.closing, at, rules.spec.closing_reach) else { continue };
+                test = Some(found);
+                file = file_head.clone();
+            }
+            let Some(message) = message else { continue };
+            let message = message.trim();
+            let shown = match message.char_indices().nth(rules.spec.message_max) {
+                Some((cut, _)) => format!("{}…", &message[..cut]),
+                None => message.to_string(),
+            };
+            return Some((shown, file, test, number));
+        }
+    }
+    None
+}
+
+/// `failureSummary` (#EXP-2997): the first assertion or compiler diagnostic
+/// of the step that failed (`{job} · {step}`, its file, test and LogView
+/// line); without a recognised one `Failed in {job}` and the first error
+/// line. None until an error line is read.
+pub fn ci_failure_summary(check: Option<&str>, log: Option<&str>) -> Option<CiFailureSummary> {
     let (check, log) = (check?, log?);
-    let view = ci_log_view(log);
-    let first = *view.highlight.first()?;
-    let line = view.code.split('\n').nth(first - 1).unwrap_or_default();
-    Some((copy("failure.title").replace("{job}", check), line.strip_prefix("Error: ").unwrap_or(line).to_string()))
+    // Nearly every draw of a passing or running job ends here.
+    if !log.contains("##[error]") {
+        return None;
+    }
+    let (lines, titles) = plain_log_lines(log);
+    let first = lines.iter().position(|line| line.error)?;
+    // The step that failed: the lines of the first error's group up to it
+    // (GitHub writes a step's output after its group: the lines since then).
+    let section = lines[first].section;
+    let from = lines[..first].iter().rposition(|line| line.section != section).map_or(0, |before| before + 1);
+    let exit_code = lines[first..]
+        .iter()
+        .filter(|line| line.error)
+        .find_map(|line| DIAGNOSTICS.exit_code.captures(&line.text))
+        .map(|hit| hit[1].to_string());
+    let failed_in = || copy("failure.title").replace("{job}", check);
+    let Some((message, file, test, line)) = find_diagnostic(&lines[from..=first]) else {
+        return Some(CiFailureSummary { title: failed_in(), message: lines[first].text.to_string(), exit_code, ..Default::default() });
+    };
+    let title = match section.map(|at| titles[at].as_str()).filter(|step| !step.is_empty()) {
+        Some(step) => copy("failure.step").replacen("{step}", step, 1).replacen("{job}", check, 1),
+        None => failed_in(),
+    };
+    Some(CiFailureSummary { title, message, file, test, line: Some(from + line + 1), exit_code })
+}
+
+/// `Go to line {line}` as LogView's `selection`. The same line again is
+/// spelled `L6-L6`, so LogView sees a new selection and shows it again.
+pub fn ci_line_anchor(line: i64, current: Option<&str>) -> String {
+    let anchor = format!("L{line}");
+    if current == Some(anchor.as_str()) { format!("{anchor}-{anchor}") } else { anchor }
 }
 
 /// `defaultJob`: the requested job when it is one of the run's, else the
@@ -521,12 +736,14 @@ pub struct CiRunActions {
     /// Cancel while pending, Re-run failed after a failure, else Re-run all;
     /// None when the run is not ours to change (GitHub without write).
     pub primary: Option<CiPrimary>,
-    /// The ⋯ menu: `rerunAll` (when not the primary), `openExternal`.
+    /// The ⋯ menu: `runFirst` | `stopFirst` (#EXP-2994), `rerunAll` (when
+    /// not the primary), `openExternal`.
     pub menu: Vec<&'static str>,
 }
 
-/// `actions`.
-pub fn ci_run_actions(run: &CiRunRow) -> CiRunActions {
+/// `actions`. `first` (#EXP-2994) = whether its pull request goes first, for
+/// a team owner; None = nobody may change that here.
+pub fn ci_run_actions(run: &CiRunRow, first: Option<bool>) -> CiRunActions {
     let github = run.provider.as_deref() == Some("github");
     let writable = !github || run.external_access.as_deref() == Some("write");
     let primary = writable.then(|| match run.state.as_str() {
@@ -535,6 +752,9 @@ pub fn ci_run_actions(run: &CiRunRow) -> CiRunActions {
         _ => CiPrimary::RerunAll,
     });
     let mut menu = Vec::new();
+    if let Some(first) = first.filter(|_| !github) {
+        menu.push(if first { "stopFirst" } else { "runFirst" });
+    }
     if writable && primary != Some(CiPrimary::RerunAll) {
         menu.push("rerunAll");
     }
@@ -1116,7 +1336,7 @@ mod tests {
     #[test]
     fn actions_match_the_fixture() {
         for case in fixture()["actions"].as_array().unwrap() {
-            let actions = ci_run_actions(&fixture_run(case));
+            let actions = ci_run_actions(&fixture_run(case), case["first"].as_bool());
             let got = json!({"primary": actions.primary.map(CiPrimary::id), "menu": actions.menu});
             assert_eq!(got, case["expected"], "{}", case["name"]);
         }
@@ -1147,7 +1367,7 @@ mod tests {
     fn chips_match_the_fixture() {
         for case in fixture()["chips"].as_array().unwrap() {
             let pr = case["pullRequest"].as_object().map(|pr| (pr["number"].as_i64().unwrap(), pr["base"].as_str().unwrap()));
-            let chips = ci_run_chips(&fixture_run(&case["run"]), &fixture_jobs(&case["jobs"]), &|job| job.runner_device_id.clone(), pr, case["author"].as_str(), now(case));
+            let chips = ci_run_chips(&fixture_run(&case["run"]), &fixture_jobs(&case["jobs"]), &|job| job.runner_device_id.clone(), pr, case["author"].as_str(), serde_json::from_value::<Option<ChecksFirst>>(case["first"].clone()).unwrap().as_ref(), now(case));
             let got: Vec<Value> = chips.iter().map(|chip| json!({"id": chip.id, "label": chip.label, "icon": chip.icon, "dot": chip.dot})).collect();
             assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
         }
@@ -1157,9 +1377,17 @@ mod tests {
     fn failure_summary_matches_the_fixture() {
         for case in fixture()["failureSummary"].as_array().unwrap() {
             let got = ci_failure_summary(case["job"]["check"].as_str(), case["log"].as_str());
-            let got = got.map(|(title, message)| json!({"title": title, "message": message})).unwrap_or(Value::Null);
+            let got = got.map(|summary| serde_json::to_value(summary).unwrap()).unwrap_or(Value::Null);
             assert_eq!(got, case["expected"], "{}", case["name"]);
         }
+    }
+
+    #[test]
+    fn the_same_line_again_is_a_new_selection() {
+        assert_eq!(ci_line_anchor(6, None), "L6");
+        assert_eq!(ci_line_anchor(6, Some("L6")), "L6-L6");
+        assert_eq!(ci_line_anchor(6, Some("L6-L6")), "L6");
+        assert_eq!(ci_line_anchor(6, Some("L2")), "L6");
     }
 
     #[test]

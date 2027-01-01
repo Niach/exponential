@@ -37,9 +37,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -49,7 +51,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
-// #EXP-2329 (design-system-pages.json): Settings › Design systems on a phone.
+// #EXP-2329 (design-system-pages.json): the design systems' pages on a phone.
 // THE LIST reads the team's synced `design_systems` + `design_system_defaults`
 // rows; THE SPECIMEN PAGE and THE EDITOR read one synced row (its draft rides
 // the shape) and fetch a published version's document with
@@ -114,7 +116,7 @@ class DesignSystemChatSender @Inject constructor(
     }
 }
 
-/** THE LIST (`team-settings/design-systems`) + the New menu's actions. */
+/** THE LIST (`team/{teamId}/design-systems`) + the New menu's actions. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DesignSystemsListViewModel @Inject constructor(
@@ -225,6 +227,9 @@ private fun <T> kotlinx.coroutines.flow.Flow<com.exponential.app.data.db.Exponen
 ): kotlinx.coroutines.flow.Flow<T?> = combine(this, team) { db, t -> db to t }
     .flatMapLatest { (db, t) -> if (db == null || t == null) flowOf(null) else query(db, t) }
 
+/** How long a system with no synced row waits before "not found" (web `SYNC_GRACE_MS`). */
+private const val SYNC_GRACE_MS = 4_000L
+
 /** The edited (unsaved) state of THE EDITOR. */
 data class DesignSystemEdit(
     val document: JsonObject,
@@ -234,7 +239,7 @@ data class DesignSystemEdit(
 )
 
 /**
- * THE SPECIMEN PAGE (`settings/design-system/{designSystemId}`) and THE
+ * THE SPECIMEN PAGE (`design-system/{designSystemId}`) and THE
  * EDITOR (`design-system-editor/{designSystemId}?tab=`): one synced row, the
  * picked version's document, the team default, and the editor's edits.
  */
@@ -259,13 +264,12 @@ class DesignSystemViewModel @Inject constructor(
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
-    /** The live synced row; null while syncing or once deleted. */
+    /** The live synced row; null while syncing or once deleted ([missing]). */
     val row: StateFlow<DesignSystemEntity?> =
         dbFlow.scopedQuery<DesignSystemEntity?>(null) { it.designSystemDao().observeById(id) }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The row has synced at least once (a null row after it = deleted). */
     private val teamId: StateFlow<String?> = row.map { it?.teamId }.filterNotNull()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -395,6 +399,13 @@ class DesignSystemViewModel @Inject constructor(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
+    /** #EXP-3001: no such system: its row went away (never while its own
+     *  Delete runs), or none came within the sync grace. */
+    val missing: StateFlow<Boolean> = flow {
+        withTimeoutOrNull(SYNC_GRACE_MS) { row.filterNotNull().first() }
+        emitAll(combine(row, _busy) { r, busy -> r == null && !busy })
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
     fun clearFailure() {
@@ -453,9 +464,9 @@ class DesignSystemViewModel @Inject constructor(
         api.setTeamDefault(accountId, r.teamId, if (on) id else null)
     }
 
-    fun delete(onDeleted: () -> Unit) = write("delete", "the design system") { accountId, _ ->
+    fun delete(onDeleted: (teamId: String) -> Unit) = write("delete", "the design system") { accountId, r ->
         api.delete(accountId, id)
-        onDeleted()
+        onDeleted(r.teamId)
     }
 
     // ── The editor chat ────────────────────────────────────────────────

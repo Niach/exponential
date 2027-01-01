@@ -13,6 +13,8 @@
 //! | `agent-session` | the agent conversation to resume |
 //! | `agent.json` | the agent's CLI, login and model (`arcd agent use`) |
 //! | `answers.json` | who answers: Exponential, Claude or Codex (#ARC-63) |
+//! | `arc-apps.json` | which apps are in each ARC's own list ([`crate::app_lists`]) |
+//! | `scanned.json` | the phone that just scanned, for the worker ([`crate::link`]), 0600 |
 //! | `voices/` | the user's voices (#ARC-19, `arc_voice::Store`) |
 
 use std::path::{Path, PathBuf};
@@ -124,6 +126,16 @@ impl Store {
             &serde_json::to_vec_pretty(&serde_json::json!({ "who": who }))?,
             false,
         )
+    }
+
+    /// The ARCs' app lists ([`crate::app_lists`]).
+    pub(crate) fn save_app_lists(&self, lists: &[u8]) -> std::io::Result<()> {
+        self.write(crate::app_lists::FILE, lists, false)
+    }
+
+    /// The proven scan the worker takes away ([`crate::link`]).
+    pub(crate) fn save_scanned(&self, scanned: &[u8]) -> std::io::Result<()> {
+        self.write(crate::link::FILE, scanned, true)
     }
 
     /// The paired identity; `Err` says what is missing or broken.

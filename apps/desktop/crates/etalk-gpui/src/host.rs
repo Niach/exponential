@@ -412,6 +412,15 @@ pub trait TalkHost: 'static {
     fn desktop_audio(&self, device_id: &str, cx: &App) -> (DesktopAudioCapability, Vec<AudioApp>);
     fn icon(&self, icon: TalkIcon<'_>) -> Icon;
     fn open(&self, surface: Surface, cx: &mut App);
+    /// The person quits the app from the tray, or nothing keeps it up.
+    fn quit(&self, cx: &mut App) {
+        cx.quit();
+    }
+    /// EXP-2807: looks up whether Quit would also stop the service that
+    /// answers this computer's ARC. Runs off the main thread; `None` = never.
+    fn quit_stops_arc(&self) -> Option<fn() -> bool> {
+        None
+    }
     fn notify(&self, notice: Notice, cx: &mut App);
     /// Talk's readiness changed (the speech state, the listening device):
     /// a host with a device doctor reports it again.
@@ -443,6 +452,14 @@ pub(crate) fn data_dir(cx: &App) -> Option<PathBuf> {
 
 pub(crate) fn device_id(cx: &App) -> Option<String> {
     host(cx).map(|host| host.device_id())
+}
+
+/// #EXP-2939: a sign-in can make the computer's service its device, with an
+/// id of its own: what was read at the start follows.
+pub(crate) fn follow_device(known: &mut String, now: Option<String>) {
+    if let Some(now) = now {
+        *known = now;
+    }
 }
 
 pub(crate) fn account(cx: &App) -> Option<String> {
@@ -509,6 +526,13 @@ pub(crate) fn notify(notice: Notice, cx: &mut App) {
 pub(crate) fn open(surface: Surface, cx: &mut App) {
     if let Some(host) = host(cx) {
         host.open(surface, cx);
+    }
+}
+
+pub(crate) fn quit(cx: &mut App) {
+    match host(cx) {
+        Some(host) => host.quit(cx),
+        None => cx.quit(),
     }
 }
 

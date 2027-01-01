@@ -190,6 +190,106 @@ fn compact_row(parts: RowParts, cx: &App) -> gpui::Stateful<gpui::Div> {
         .child(div().size_2().flex_shrink_0().rounded_full().when(parts.unread, |dot| dot.bg(theme.primary)))
 }
 
+/// #EXP-2974 (inbox-route.json NEEDS YOU FIRST): one waiting question or plan
+/// on one line: icon, title, label, age, the chevron. A press opens it where
+/// THE Needs you list does; it is never answered here.
+fn needs_you_row(row: &domain::inbox_route::InboxNeedsYouRow, target: domain::needs_you::NeedsYouRow, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let icon = registry::concept_by_name(&row.icon).unwrap_or(registry::NAV_NEEDS_YOU);
+    let spec = &domain::inbox_route::INBOX_NEEDS_YOU;
+    crate::surface::flat_row_compact()
+        .id(SharedString::from(format!("{}-{}", spec.test_ids.row, row.message_id)))
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .items_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::tokens::glass::FILL_ROW.to_hsla()))
+        .child(
+            h_flex().size_4().flex_shrink_0().items_center().justify_center().child(
+                Icon::new(icon).xsmall().text_color(theme::tokens::YELLOW.to_hsla()),
+            ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground)
+                .child(SharedString::from(row.title.clone())),
+        )
+        .child(div().max_w(gpui::relative(0.4)).truncate().text_xs().text_color(muted).child(SharedString::from(row.label.clone())))
+        .child(div().flex_shrink_0().text_xs().text_color(muted).child(SharedString::from(row.age.clone())))
+        .child(Icon::new(registry::UI_CHEVRON_RIGHT).xsmall().flex_shrink_0().text_color(muted))
+        .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            set_open(false, window, cx);
+            crate::needs_you::open_row(&target, window, cx);
+        })
+        .into_any_element()
+}
+
+/// The section: its band (the count, View all) over its rows; empty = nothing waits.
+fn needs_you_section(team: Option<&str>, cx: &mut App) -> Vec<AnyElement> {
+    let waiting = crate::needs_you::rows_in_all_teams(cx);
+    let teams = crate::session_data::synced_team_ids(cx);
+    let team_of: Vec<Option<String>> = waiting
+        .iter()
+        .map(|row| crate::session_data::session(&row.session_id, cx).and_then(|session| session.team_id).filter(|id| teams.contains(id)))
+        .collect();
+    let rows: Vec<_> = waiting.iter().zip(&team_of).map(|(row, team)| (row, team.as_deref())).collect();
+    let Some(section) = domain::inbox_route::inbox_needs_you(&rows, team) else {
+        return Vec::new();
+    };
+    let spec = &domain::inbox_route::INBOX_NEEDS_YOU;
+    let trailing = h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(section.count.to_string()))
+        .child(
+            Button::new(SharedString::from(spec.test_ids.view_all.clone()))
+                .ghost()
+                .xsmall()
+                .accessibility_label(spec.copy.view_all.clone())
+                // The chevron trails the label, as on the other clients.
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(spec.copy.view_all.clone())
+                        .child(Icon::new(registry::UI_CHEVRON_RIGHT).xsmall()),
+                )
+                .on_click(|_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    set_open(false, window, cx);
+                    navigate(window, cx, Screen::NeedsYou);
+                }),
+        )
+        .into_any_element();
+    let mut out = vec![eui_gpui::controls::glass_section_band(None, spec.copy.title.clone(), Some(trailing), cx)
+        .id(SharedString::from(spec.test_ids.section.clone()))
+        .flex_shrink_0()
+        .into_any_element()];
+    for row in &section.rows {
+        if let Some(target) = waiting.iter().find(|entry| entry.message_id == row.message_id) {
+            out.push(needs_you_row(row, target.clone(), cx));
+        }
+    }
+    out
+}
+
+/// The band over the notifications, under the waiting rows.
+fn updates_band(cx: &App) -> AnyElement {
+    let spec = &domain::inbox_route::INBOX_NEEDS_YOU;
+    eui_gpui::controls::glass_section_band(None, spec.copy.updates.clone(), None, cx)
+        .id(SharedString::from(spec.test_ids.updates.clone()))
+        .mt_2()
+        .flex_shrink_0()
+        .into_any_element()
+}
+
 fn time_of(created_at: Option<&str>) -> String {
     created_at.map(crate::inbox::relative_time).unwrap_or_default()
 }
@@ -207,14 +307,16 @@ pub(crate) struct InboxPopoverBody {
 impl InboxPopoverBody {
     fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
         let collections = Store::global(cx).collections().clone();
-        Self {
-            _subscriptions: vec![
+        let mut subscriptions = crate::session_data::observe_session_collections(cx);
+        subscriptions.extend([
                 cx.observe(&nav, |_, _, cx| cx.notify()),
                 cx.observe(&collections.notifications, |_, _, cx| cx.notify()),
                 cx.observe(&collections.issues, |_, _, cx| cx.notify()),
                 cx.observe(&collections.boards, |_, _, cx| cx.notify()),
                 cx.observe(&collections.teams, |_, _, cx| cx.notify()),
-            ],
+        ]);
+        Self {
+            _subscriptions: subscriptions,
             nav,
             scroll: ScrollHandle::new(),
             data: queries::Memo::default(),
@@ -256,6 +358,7 @@ impl InboxPopoverBody {
         let unread = entry.unread() > 0;
         let unread_ids: Vec<String> = if unread { vec![entry.item.id.clone()] } else { Vec::new() };
         let session_id = entry.session_id();
+        let target = queries::row_target(&entry.item);
         compact_row(
             RowParts {
                 id: SharedString::from(format!("inbox-message-{}", entry.item.id)),
@@ -271,6 +374,10 @@ impl InboxPopoverBody {
         .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             mark_read(&unread_ids, cx);
             set_open(false, window, cx);
+            if let domain::inbox_route::InboxRowTarget::App { app_id, screen, params } = target.clone() {
+                crate::app_screen::open_target(window, cx, app_id, screen, params);
+                return;
+            }
             if let Some(id) = &session_id {
                 let screen = crate::plan_page::screen_for_session(id, cx);
                 crate::plan_page::prime_session(id, cx);
@@ -331,6 +438,7 @@ impl Render for InboxPopoverBody {
             let app: &App = cx;
             self.data.get_or_insert_with(queries::inbox_data_key(team.as_deref(), app), || queries::inbox(team.as_deref(), app))
         };
+        let needs_you = needs_you_section(team.as_deref(), cx);
         let copy = domain::chats::CHATS.copy.inbox.clone();
         let muted = cx.theme().muted_foreground;
         let mark_all = (data.total_unread > 0).then(|| {
@@ -339,19 +447,19 @@ impl Render for InboxPopoverBody {
         });
         let body: AnyElement = if !data.is_ready {
             crate::feedback::skeleton_rows("inbox-skeleton", crate::feedback::SKELETON_ROWS, eui_gpui::controls::FLAT_ROW_COMPACT_H, cx).into_any_element()
-        } else if data.groups.is_empty() {
+        } else if data.groups.is_empty() && needs_you.is_empty() {
             crate::controls::empty_state_list(Icon::new(registry::NAV_INBOX), crate::empty_state_copy::INBOX, cx).into_any_element()
         } else {
             let marks = crate::chats_view::team_marks(cx);
-            let rows: Vec<AnyElement> = data
-                .groups
-                .iter()
-                .map(|entry| match entry {
+            let mut rows = needs_you;
+            if !rows.is_empty() && !data.groups.is_empty() {
+                rows.push(updates_band(cx));
+            }
+            rows.extend(data.groups.iter().map(|entry| match entry {
                     queries::InboxEntry::Issue(group) => Self::issue_row(group, &marks, cx),
                     queries::InboxEntry::Message(entry) => Self::message_row(entry, &marks, cx),
                     queries::InboxEntry::Session(entry) => Self::session_row(entry, &marks, cx),
-                })
-                .collect();
+            }));
             div()
                 .id("inbox-popover-rows")
                 .relative()

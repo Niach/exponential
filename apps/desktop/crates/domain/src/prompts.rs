@@ -308,9 +308,10 @@ pub const REMOVE_DEVICE: Spec = Spec {
     id: "remove-device",
     copy: &[
         ("title", "Remove \"{name}\"?"),
-        ("body", "It comes back the next time Exponential starts on it. Sessions teammates started on it end."),
+        ("body", "It comes back only after a new sign-in there. Sessions teammates started on it end."),
+        ("bodySignsOut", "It comes back only after a new sign-in there. Sessions teammates started on it end. This also signs out {devices}."),
     ],
-    params: &["name"],
+    params: &["name", "devices"],
     actions: confirm!(destructive "remove", "Remove"),
     focus: "cancel",
 };
@@ -324,6 +325,18 @@ pub const REMOVE_DEVICE_SHARE: Spec = Spec {
     ],
     params: &["name"],
     actions: confirm!(destructive "remove", "Remove"),
+    focus: "cancel",
+};
+
+/// #EXP-2305: the owner takes teams out of a device's Sessions set.
+pub const UNSHARE_DEVICE: Spec = Spec {
+    id: "unshare-device",
+    copy: &[
+        ("title", "Stop sharing with \"{team}\"?"),
+        ("body", "Sessions their members started on this device end."),
+    ],
+    params: &["team"],
+    actions: confirm!(destructive "unshare", "Stop sharing"),
     focus: "cancel",
 };
 
@@ -458,7 +471,7 @@ pub const DELETE_ACCOUNT: Spec = Spec {
         ("titleOnServer", "Delete your account on {server}?"),
         (
             "body",
-            "Teams where you are the only member are deleted with all their issues. In shared teams your issues stay and your comments are deleted.",
+            "Teams where nobody else has joined are deleted with all their issues. In shared teams your issues stay and your comments are deleted. Any chats you started on a teammate's shared computer will belong to that teammate. You can delete them first, except chats with an agent.",
         ),
     ],
     params: &["server"],
@@ -550,6 +563,7 @@ pub const ALL: &[Spec] = &[
     DELETE_ACTION,
     REMOVE_DEVICE,
     REMOVE_DEVICE_SHARE,
+    UNSHARE_DEVICE,
     DELETE_TEAM,
     TRASH_BOARD,
     DELETE_LABEL,
@@ -650,12 +664,22 @@ pub fn delete_action(name: &str) -> Prompt {
     DELETE_ACTION.render("title", Some("body"), &[("name", name)])
 }
 
-pub fn remove_device(name: &str) -> Prompt {
-    REMOVE_DEVICE.render("title", Some("body"), &[("name", name)])
+/// `devices` = the server's words for the others it signs out.
+pub fn remove_device(name: &str, devices: Option<&str>) -> Prompt {
+    match devices {
+        Some(devices) => REMOVE_DEVICE.render("title", Some("bodySignsOut"), &[("name", name), ("devices", devices)]),
+        None => REMOVE_DEVICE.render("title", Some("body"), &[("name", name)]),
+    }
 }
 
 pub fn remove_device_share(name: &str) -> Prompt {
     REMOVE_DEVICE_SHARE.render("title", Some("body"), &[("name", name)])
+}
+
+/// `team` = the removed teams as the picker reads them
+/// (`device_sharing::device_teams_label`).
+pub fn unshare_device(team: &str) -> Prompt {
+    UNSHARE_DEVICE.render("title", Some("body"), &[("team", team)])
 }
 
 pub fn delete_team(name: &str) -> Prompt {
@@ -886,8 +910,10 @@ mod tests {
             resume_run(None),
             delete_trigger(),
             delete_action("Triage"),
-            remove_device("Mac"),
+            remove_device("Mac", None),
+            remove_device("Mac", Some("Laptop")),
             remove_device_share("Mac"),
+            unshare_device("Feedback"),
             delete_team("Acme"),
             trash_board("Web"),
             delete_label("bug"),

@@ -229,8 +229,7 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
     }
     // #EXP-2293: the session's OWN waiting cards are the band's decision
     // card(s), answered through THE answer path (`sessions.answer`).
-    val cardRows by viewModel.sessionCards.collectAsStateWithLifecycle()
-    val asks = remember(cardRows) { com.exponential.app.ui.components.waitingDecisionAsks(cardRows.map { it.second }) }
+    val asks by viewModel.waitingAsks.collectAsStateWithLifecycle()
     val openPlan = com.exponential.app.ui.plan.LocalOpenPlanPage.current
     val decide = remember(viewModel, openPlan) {
         com.exponential.app.ui.components.decisionActions(
@@ -344,7 +343,7 @@ internal fun SessionDockCards(
     val decide = sessionDock.decide
     if (decide != null && asks.isEmpty()) {
         // #EXP-2293: the waiting asks = THE decision card over the composer.
-        val band = remember { com.exponential.app.ui.components.DecisionBandState() }
+        val band = com.exponential.app.ui.components.rememberDecisionBandState()
         DecisionBandFocus(band, sessionDock.asks)
         com.exponential.app.ui.components.DecisionDock(
             asks = sessionDock.asks,

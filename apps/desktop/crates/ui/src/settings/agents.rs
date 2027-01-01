@@ -131,7 +131,7 @@ pub(crate) const SURFACE_ID: &str = "settings-agents";
 impl AgentsPane {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let mut this = Self::build(cx);
-        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx)), &this.binding, this.plugin(cx), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| document(&Ink::of(cx))), &this.binding, this.plugin(cx), true, window, cx));
         this
     }
 
@@ -143,11 +143,6 @@ impl AgentsPane {
 
     pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
         &self.binding
-    }
-
-    /// #EDE-359: the page's document as the shell draws it.
-    pub(crate) fn document(cx: &App) -> Value {
-        document(&Ink::of(cx))
     }
 
     /// The projection now (the window's render; headless, #EDE-359, each

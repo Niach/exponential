@@ -601,7 +601,10 @@ internal fun ActivityFeed(
     // Counted past the last row seen (by id), so a replay swapping the
     // whole feed never reads as arrivals.
     val lastRowId = rows.lastOrNull()?.id
-    val lastOwnKey = ownTail.lastOrNull()?.key
+    // #EXP-3020: a press on THIS device is an outbox entry; the viewer's
+    // message from elsewhere (spoken on an ARC, another computer) and a
+    // teammate's arrive as rows and never move a reader further up.
+    val lastOwnKey = ownTail.lastOrNull { it.clientId != null }?.key
     val seen = remember { arrayOfNulls<Any>(2) }
     val seenOwn = remember { HashSet<String>() }
     LaunchedEffect(lastRowId, lastOwnKey) {
@@ -932,7 +935,7 @@ internal fun ActivityFeed(
                                                 // Waiting = THE decision card (web DecisionCard);
                                                 // answered = the Conversation's compact row.
                                                 val waiting = askActions?.let {
-                                                    com.exponential.app.ui.components.waitingDecisionAsks(listOf(origin)) { askRelay?.name }.firstOrNull()
+                                                    com.exponential.app.ui.components.waitingDecisionAsks(listOf(origin), sessionName = { askRelay?.name }).firstOrNull()
                                                 }
                                                 if (waiting != null && askActions != null) {
                                                     androidx.compose.runtime.key(waiting.id) {

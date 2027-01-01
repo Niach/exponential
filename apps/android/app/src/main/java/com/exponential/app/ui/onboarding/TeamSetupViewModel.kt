@@ -290,9 +290,22 @@ class TeamSetupViewModel @Inject constructor(
 
     // ── Primary ──
 
+    /** #EXP-2973: the empty people form only skips. */
+    private val peopleNav get() = TeamSetup.peopleNav(inviteCount, linkCopied)
+
+    val showSkip: Boolean
+        get() = TeamSetup.isSkippable(step) && (step != TeamSetup.Step.People || peopleNav.skip)
+
+    val showPrimary: Boolean
+        get() = when (step) {
+            TeamSetup.Step.Join -> !(inviteExpired || inviteUsed)
+            TeamSetup.Step.People -> peopleNav.primary != null
+            else -> true
+        }
+
     val primaryLabel: String
         get() = when (step) {
-            TeamSetup.Step.People -> TeamSetup.primaryLabel(step, inviteCount)
+            TeamSetup.Step.People -> peopleNav.primary.orEmpty()
             TeamSetup.Step.Devices -> TeamSetup.primaryLabel(step, newlySharedRows.size)
             TeamSetup.Step.Join -> TeamSetup.Copy.team(TeamSetup.Copy.Join.ACCEPT, invite?.teamName.orEmpty()).trim()
             else -> TeamSetup.primaryLabel(step, 0)

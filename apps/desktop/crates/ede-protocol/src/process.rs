@@ -157,7 +157,7 @@ pub fn space_by_environment(pid: u32, spaces: &Path) -> Option<(SpaceId, u32)> {
 
 /// #EDE-172 (P4): set in every process the compositor starts while it
 /// starts its helpers itself (`[session] helpers = "compositor"`), and
-/// exported to the user manager by `exponential-session --ready`: the
+/// exported to the user manager by `arcos-session --ready`: the
 /// helpers' systemd units are conditioned off by it, and a helper started
 /// without its channel (a copy run by hand) knows it is not the one.
 pub const HELPERS_ENV: &str = "EDE_HELPERS_SPAWNED";

@@ -227,6 +227,10 @@ impl LaunchOptions {
         // machine's default for the agent.
         let model_fallback = settings.model_for(agent);
         let model = match model {
+            // A retired claude alias (`sonnet`) reads as its successor.
+            Some(model) if agent == CodingAgent::Claude => {
+                crate::settings::normalize_claude_model(model, model_fallback)
+            }
             Some(model) => normalize_choice(model, agent.model_values(), model_fallback),
             None => model_fallback.to_string(),
         };
@@ -745,11 +749,11 @@ mod tests {
     #[test]
     fn defaults_map_model_effort_and_toggles() {
         let mut settings = Settings::default();
-        settings.claude_model = "sonnet".to_string();
+        settings.claude_model = "haiku".to_string();
         settings.claude_effort = "high".to_string();
         let opts = LaunchOptions::defaults(&settings);
         assert_eq!(opts.agent, CodingAgent::Claude);
-        assert_eq!(opts.model, "sonnet");
+        assert_eq!(opts.model, "haiku");
         assert_eq!(opts.effort, "high");
         assert!(!opts.plan_mode);
 
@@ -801,13 +805,13 @@ mod tests {
         let opts = LaunchOptions::remote(
             &settings,
             Some("Claude"),
-            Some("Sonnet"),
+            Some("Haiku"),
             Some("max"),
             Some(true),
             Some(" 0a1b2c3d "),
         );
         assert_eq!(opts.agent, CodingAgent::Claude);
-        assert_eq!(opts.model, "sonnet", "case-normalized");
+        assert_eq!(opts.model, "haiku", "case-normalized");
         assert_eq!(opts.effort, "max");
         assert!(opts.plan_mode, "explicit remote opt-in");
         // EXP-849: the frame's account pick rides through, trimmed.
@@ -871,13 +875,21 @@ mod tests {
         let opts = LaunchOptions::remote(
             &settings,
             Some("cursor"),
-            Some("sonnet"),
+            Some("haiku"),
             None,
             None,
             None,
         );
         assert_eq!(opts.agent, CodingAgent::Claude);
-        assert_eq!(opts.model, "sonnet");
+        assert_eq!(opts.model, "haiku");
+
+        // A retired Sonnet (an older client's pick) and an older Opus id
+        // start as Opus (= 5.6 at the CLI), never the settings model.
+        let settings = Settings { claude_model: "haiku".to_string(), ..Settings::default() };
+        for sent in ["sonnet", "claude-sonnet-4-5", "claude-opus-5-5"] {
+            let opts = LaunchOptions::remote(&settings, Some("claude"), Some(sent), None, None, None);
+            assert_eq!(opts.model, "opus", "{sent}");
+        }
     }
 
     /// A non-default remote agent with NO model/effort sent uses ITS OWN

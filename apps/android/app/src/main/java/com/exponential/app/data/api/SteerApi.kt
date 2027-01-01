@@ -272,6 +272,9 @@ data class SteerDevice(
     @SerialName("platform") val platform: String? = null,
     /** Connected to the relay right now. Relay-only rows omit it and ARE online. */
     @SerialName("online") val online: Boolean = true,
+    /** #EXP-2873 (devices-list.json `signedOut`): signed out, so never
+     *  [online]. Only the DeviceEntity → SteerDevice mapping stamps it. */
+    @kotlinx.serialization.Transient val signedOut: Boolean = false,
     /** ISO timestamp of the last register/heartbeat; null on a relay-only row. */
     @SerialName("lastSeenAt") val lastSeenAt: String? = null,
     /** Backed by a registry row — rename/remove only exist for those. */
@@ -295,6 +298,10 @@ data class SteerDevice(
     /** #EXP-2161 (member-space.json): the teams whose members may run their
      *  Assistant here. Only the DeviceEntity → SteerDevice mapping stamps it. */
     @kotlinx.serialization.Transient val assistantTeamIds: List<String> = emptyList(),
+    /** #EXP-2305 (device-sharing.json): the CI set, the teams whose CI and
+     *  hosted-repository jobs run here. Only the DeviceEntity → SteerDevice
+     *  mapping stamps it. */
+    @kotlinx.serialization.Transient val runnerTeamIds: List<String> = emptyList(),
     /** #EXP-2231 (device-sandbox.json): teammates' trees run in this
      *  machine's sandbox, and the owner's allowed `host:port` entries. Only
      *  the DeviceEntity → SteerDevice mapping stamps them. */
@@ -412,7 +419,7 @@ data class SteerDevice(
 
     /** #EXP-2473: how a list draws it (`devicePresence`): the heartbeat, or a cloud device's state. */
     val presence: com.exponential.app.domain.CloudDevice.Presence
-        get() = com.exponential.app.domain.CloudDevice.devicePresence(online, cloud)
+        get() = com.exponential.app.domain.CloudDevice.devicePresence(online, cloud.takeUnless { signedOut })
 
     /** #EXP-2473: a picker offers it: online, or a cloud device a send wakes
      *  (creating, suspended, resetting); a failed cloud device never. */

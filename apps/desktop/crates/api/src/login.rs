@@ -7,7 +7,7 @@
 //!   (Better Auth bearer plugin; a `Set-Cookie` session fallback is parsed
 //!   when the JSON token is absent, iOS-parity).
 //! - EXP-857 passwordless one-time code:
-//!   `POST /api/auth/email-otp/send-verification-otp` mails a 6-digit code
+//!   `POST /api/auth/email-otp/send-verification-otp` mails a code
 //!   (200 even for an unknown address — existence never leaks) and
 //!   `POST /api/auth/sign-in/email-otp` redeems it for the same
 //!   `{token, user}` a password sign-in returns.
@@ -165,6 +165,15 @@ pub struct DeviceCodeGrant {
     pub interval: u64,
 }
 
+impl DeviceCodeGrant {
+    /// Times a clock can count, whatever the server said.
+    fn sane(mut self) -> Self {
+        self.expires_in = self.expires_in.clamp(1, 60 * 60);
+        self.interval = self.interval.clamp(1, 60);
+        self
+    }
+}
+
 fn default_device_interval() -> u64 {
     5
 }
@@ -183,6 +192,46 @@ pub enum DevicePoll {
     /// The user denied the request.
     Denied,
 }
+
+/// Why a device sign-in ended without an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceSignInError {
+    /// The caller stopped it.
+    Stopped,
+    Expired,
+    Denied,
+    /// Another sign-in on this computer was first: nothing is switched.
+    AlreadySignedIn,
+    /// The server or this computer's disk; the words name no secret.
+    Failed(&'static str),
+}
+
+impl std::fmt::Display for DeviceSignInError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            DeviceSignInError::Stopped => "stopped",
+            DeviceSignInError::Expired => "the code expired",
+            DeviceSignInError::Denied => "declined",
+            DeviceSignInError::AlreadySignedIn => "somebody signed in here meanwhile",
+            DeviceSignInError::Failed(why) => why,
+        })
+    }
+}
+
+impl std::error::Error for DeviceSignInError {}
+
+/// The cloud: where a sign-in starts when nothing else is set.
+pub const DEFAULT_INSTANCE: &str = "https://app.exponential.at";
+
+/// The instance this computer signs in to without being asked for one:
+/// `EXP_INSTANCE`, else [`DEFAULT_INSTANCE`].
+pub fn default_instance() -> String {
+    let set = std::env::var("EXP_INSTANCE").ok().filter(|instance| !instance.trim().is_empty());
+    normalize_instance_url(set.as_deref().unwrap_or(DEFAULT_INSTANCE))
+}
+
+/// How often a wait for a device sign-in asks whether it goes on.
+const STOP_CHECK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// What the server said to one approver-side device-code call (EXP-1169:
 /// the server card's code field). A refusal is a RESULT, never an `Err`;
@@ -296,10 +345,13 @@ impl AuthClient {
     }
 
     /// EXP-857 `POST /api/auth/email-otp/send-verification-otp` — mail a
-    /// 6-digit sign-in code (Better Auth `email-otp`, valid 10 minutes).
+    /// sign-in code (Better Auth `email-otp`, valid 10 minutes).
     /// Answers 200 even for an unknown address (never leaks existence), so a
     /// success here only means "the request was accepted".
-    pub fn send_sign_in_code(&self, instance_url: &str, email: &str) -> Result<(), ApiError> {
+    ///
+    /// Too many codes for one address ([`CodeSend::TooMany`]) is an answer,
+    /// not a failure: the code mailed last still works.
+    pub fn send_sign_in_code(&self, instance_url: &str, email: &str) -> Result<CodeSend, ApiError> {
         let base = normalize_instance_url(instance_url);
         let payload = serde_json::json!({ "email": email, "type": "sign-in" });
         let response = send(
@@ -314,9 +366,12 @@ impl AuthClient {
             .body(payload.to_string()),
         )?;
         if !(200..300).contains(&response.status) {
+            if refusal(response.status, &response.body).code == domain::step_up::TOO_MANY_CODES {
+                return Ok(CodeSend::TooMany(otp_error_message(response.status, &response.body)));
+            }
             return Err(otp_response_error(response.status, &response.body));
         }
-        Ok(())
+        Ok(CodeSend::Sent)
     }
 
     /// EXP-857 `POST /api/auth/sign-in/email-otp` — redeem the mailed code for
@@ -356,7 +411,7 @@ impl AuthClient {
     }
 
     /// EXP-1126 `POST /api/auth/email-otp/request-email-change` — mail a
-    /// 6-digit code to `new_email` for the SIGNED-IN account (bearer + the
+    /// code to `new_email` for the SIGNED-IN account (bearer + the
     /// Origin Better Auth's CSRF check wants). Failures carry the contract's
     /// copy ([`otp_error_message`]: `INVALID_EMAIL`, or the server's own
     /// "Email is the same").
@@ -419,6 +474,59 @@ impl AuthClient {
         Ok(())
     }
 
+    /// `GET /api/auth/step-up/methods`: the account's ways to confirm it is
+    /// them, in the order to offer them, and its address.
+    pub fn step_up_methods(&self, instance_url: &str, token: &str) -> Result<StepUpMethods, ApiError> {
+        let base = normalize_instance_url(instance_url);
+        let response = send(
+            versioned(self.client()?.get(format!("{base}/api/auth/step-up/methods")))
+                .header("Accept", "application/json")
+                .header("Authorization", format!("Bearer {token}")),
+        )?
+        .ok_or_status()?;
+        serde_json::from_str(&response.body).map_err(|err| ApiError::Decode(err.to_string()))
+    }
+
+    /// `POST /api/auth/step-up/email/send`: mail a code to the account's own
+    /// address.
+    pub fn step_up_send_code(&self, instance_url: &str, token: &str) -> Result<(), StepUpRefusal> {
+        self.step_up(instance_url, token, "email/send", serde_json::json!({}))
+    }
+
+    /// `POST /api/auth/step-up/email/verify`: the mailed code marks this
+    /// session fresh.
+    pub fn step_up_code(&self, instance_url: &str, token: &str, code: &str) -> Result<(), StepUpRefusal> {
+        self.step_up(instance_url, token, "email/verify", serde_json::json!({ "code": code }))
+    }
+
+    /// `POST /api/auth/step-up/password`: so does the account's password.
+    pub fn step_up_password(&self, instance_url: &str, token: &str, password: &str) -> Result<(), StepUpRefusal> {
+        self.step_up(instance_url, token, "password", serde_json::json!({ "password": password }))
+    }
+
+    fn step_up(&self, instance_url: &str, token: &str, path: &str, payload: serde_json::Value) -> Result<(), StepUpRefusal> {
+        let base = normalize_instance_url(instance_url);
+        let unsent = |err: ApiError| {
+            log::warn!("[api] step-up/{path} failed: {err}");
+            StepUpRefusal { code: "INTERNAL".to_string(), message: None }
+        };
+        let response = send(
+            versioned(self.client().map_err(unsent)?.post(format!("{base}/api/auth/step-up/{path}")))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("Authorization", format!("Bearer {token}"))
+                // Better Auth's CSRF check 403s POSTs without an Origin header.
+                .header("Origin", &base)
+                .body(payload.to_string()),
+        )
+        .map_err(unsent)?;
+        if (200..300).contains(&response.status) {
+            Ok(())
+        } else {
+            Err(refusal(response.status, &response.body))
+        }
+    }
+
     /// `POST /api/auth/device/code` — start the RFC 8628 device-code grant
     /// (EXP-403 CLI login). Unauthenticated. The caller shows
     /// `verification_uri` + `user_code`, then polls [`Self::poll_device_token`]
@@ -434,8 +542,9 @@ impl AuthClient {
                 .body(payload.to_string()),
         )?
         .ok_or_status()?;
-        serde_json::from_str(&response.body)
-            .map_err(|e| ApiError::Decode(format!("device/code: {e}")))
+        let grant: DeviceCodeGrant = serde_json::from_str(&response.body)
+            .map_err(|e| ApiError::Decode(format!("device/code: {e}")))?;
+        Ok(grant.sane())
     }
 
     /// `POST /api/auth/device/token` — one poll of the device-code grant.
@@ -493,6 +602,78 @@ impl AuthClient {
         Ok(DevicePoll::Authorized {
             token: parsed.access_token,
         })
+    }
+
+    /// Polls `grant` until somebody approves it: the session token, which is
+    /// still nobody's here ([`Self::sign_in_computer`] keeps it). Blocks;
+    /// `stopped` is asked often. A server out of reach is asked again.
+    pub fn wait_for_device(&self, instance_url: &str, grant: &DeviceCodeGrant, stopped: &dyn Fn() -> bool) -> Result<String, DeviceSignInError> {
+        use std::time::{Duration, Instant};
+        let grant = grant.clone().sane();
+        let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
+        let mut interval = Duration::from_secs(grant.interval);
+        loop {
+            let next = Instant::now() + interval;
+            while Instant::now() < next {
+                if stopped() {
+                    return Err(DeviceSignInError::Stopped);
+                }
+                if Instant::now() >= deadline {
+                    return Err(DeviceSignInError::Expired);
+                }
+                std::thread::sleep(STOP_CHECK.min(interval));
+            }
+            match self.poll_device_token(instance_url, &grant.device_code) {
+                Ok(DevicePoll::Authorized { token }) => return Ok(token),
+                Ok(DevicePoll::Pending) | Err(ApiError::Transport { .. } | ApiError::Http { status: 500.., .. }) => {}
+                // Too many of a network's computers at once, too.
+                Ok(DevicePoll::SlowDown) | Err(ApiError::Http { status: 429, .. }) => interval += Duration::from_secs(5),
+                Ok(DevicePoll::Expired) => return Err(DeviceSignInError::Expired),
+                Ok(DevicePoll::Denied) => return Err(DeviceSignInError::Denied),
+                Err(_) => return Err(DeviceSignInError::Failed("the server refused the sign-in")),
+            }
+        }
+    }
+
+    /// Keeps a fresh device session as this computer's account under
+    /// `data_dir`, only while nobody is signed in and `stopped` is still
+    /// false. Any other end signs that session out again.
+    pub fn sign_in_computer(
+        &self,
+        data_dir: &std::path::Path,
+        instance_url: &str,
+        token: &str,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), DeviceSignInError> {
+        let kept = (|| {
+            let user = self
+                .fetch_session(instance_url, token)
+                .ok()
+                .flatten()
+                .ok_or(DeviceSignInError::Failed("the server didn't say who signed in"))?;
+            let first = crate::accounts::AuthStore::sign_in_first(data_dir, instance_url, token, &user, stopped)
+                .map_err(|_| DeviceSignInError::Failed("this computer couldn't keep the sign-in"))?;
+            match first {
+                crate::accounts::First::SignedIn(auth, account) => Ok((auth, account)),
+                crate::accounts::First::Taken => Err(DeviceSignInError::AlreadySignedIn),
+                crate::accounts::First::Stopped => Err(DeviceSignInError::Stopped),
+            }
+        })();
+        match kept {
+            Ok((auth, account)) => {
+                let trpc = crate::trpc::TrpcClient::new(&account.instance_url, auth.token_provider(&account.id));
+                if let Err(err) = crate::users::ensure_personal_key(&trpc, auth.token_store(), &account.id) {
+                    log::warn!("personal API key mint deferred: {err}");
+                }
+                Ok(())
+            }
+            Err(err) => {
+                if self.sign_out(instance_url, token).is_err() {
+                    log::warn!("an unused sign-in could not be ended on the server");
+                }
+                Err(err)
+            }
+        }
     }
 
     /// EXP-1169, the APPROVER side of the grant above:
@@ -722,6 +903,51 @@ pub fn is_name_required(err: &ApiError) -> bool {
     matches!(err, ApiError::Http { status: 400, message } if message == NAME_REQUIRED_MESSAGE)
 }
 
+/// What [`AuthClient::send_sign_in_code`] came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CodeSend {
+    Sent,
+    /// No new code went out (the server's sentence, which names the wait);
+    /// the one mailed last still works.
+    TooMany(String),
+}
+
+/// `GET /step-up/methods` (`domain::step_up`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StepUpMethods {
+    #[serde(default)]
+    pub methods: Vec<domain::step_up::Method>,
+    #[serde(default)]
+    pub email: String,
+}
+
+/// A refused proof: the `rejected` event of `domain::step_up`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepUpRefusal {
+    pub code: String,
+    pub message: Option<String>,
+}
+
+/// A Better Auth refusal's `{code, message}`; without a code, `HTTP_<status>`.
+fn refusal(status: u16, body: &str) -> StepUpRefusal {
+    #[derive(Default, Deserialize)]
+    struct Body {
+        #[serde(default)]
+        code: Option<String>,
+        #[serde(default)]
+        message: Option<String>,
+    }
+    let Body { code, message } = serde_json::from_str(body).unwrap_or_default();
+    StepUpRefusal { code: code.unwrap_or_else(|| format!("HTTP_{status}")), message }
+}
+
+/// Whether an account action (the email change's two calls, the link ticket)
+/// was refused because the session is not fresh: "Confirm it's you" comes
+/// first (`domain::step_up`), then the action runs again.
+pub fn is_not_fresh(err: &ApiError) -> bool {
+    matches!(err, ApiError::Http { status: 403, message } if message == domain::step_up::NOT_FRESH_COPY)
+}
+
 /// A failed one-time-code request as an [`ApiError`], with the message already
 /// resolved to the contract's copy. 426 stays the EXP-104 upgrade gate — it is
 /// not an OTP failure.
@@ -752,6 +978,7 @@ pub fn otp_error_message(status: u16, body: &str) -> String {
     let parsed = serde_json::from_str::<OtpError>(body).ok();
     match parsed.as_ref().and_then(|e| e.code.as_deref()) {
         Some(NAME_REQUIRED_CODE) => return NAME_REQUIRED_MESSAGE.to_string(),
+        Some(domain::step_up::NOT_FRESH) => return domain::step_up::NOT_FRESH_COPY.to_string(),
         Some("INVALID_OTP") => {
             return "That code is not right. Check the email and try again.".to_string()
         }
@@ -1054,6 +1281,21 @@ fn extract_session_token_cookie(set_cookie: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Whatever a server says, the clock can count it.
+    #[test]
+    fn a_grants_times_are_clamped() {
+        for (said, kept) in [((u64::MAX, u64::MAX), (3600, 60)), ((0, 0), (1, 1)), ((600, 5), (600, 5))] {
+            let grant: DeviceCodeGrant = serde_json::from_value(serde_json::json!({
+                "device_code": "d", "user_code": "u", "verification_uri": "v", "expires_in": said.0, "interval": said.1,
+            }))
+            .unwrap();
+            let sane = grant.clone().sane();
+            assert_eq!((sane.expires_in, sane.interval), kept);
+            let ended = AuthClient::new().wait_for_device("http://127.0.0.1:9", &grant, &|| true);
+            assert_eq!(ended, Err(DeviceSignInError::Stopped));
+        }
+    }
+
     #[test]
     fn normalizes_instance_urls() {
         assert_eq!(
@@ -1177,6 +1419,65 @@ mod tests {
             request.ends_with(r#"{"newEmail":"new@example.com","otp":"123456"}"#),
             "{request}"
         );
+    }
+
+    #[test]
+    fn a_session_that_is_not_fresh_is_recognised() {
+        let plugin = otp_response_error(403, r#"{"code":"SESSION_NOT_FRESH","message":"Session is not fresh"}"#);
+        let ticket = ApiError::Http { status: 403, message: domain::step_up::NOT_FRESH_COPY.to_string() };
+        assert!(is_not_fresh(&plugin) && is_not_fresh(&ticket));
+        assert_eq!(plugin.user_message(), domain::step_up::NOT_FRESH_COPY);
+        assert!(!is_not_fresh(&otp_response_error(403, r#"{"code":"FORBIDDEN","message":"No"}"#)));
+        assert!(!is_not_fresh(&otp_response_error(400, r#"{"code":"INVALID_OTP"}"#)));
+    }
+
+    #[test]
+    fn too_many_sign_in_codes_is_an_answer_with_the_servers_words() {
+        use crate::trpc::tests::one_shot_server;
+        let words = "Too many codes. Wait 8 minutes, or use the last code.";
+        let (base, _captured) = one_shot_server(429, r#"{"code":"TOO_MANY_CODES","message":"Too many codes. Wait 8 minutes, or use the last code."}"#);
+        assert_eq!(AuthClient::new().send_sign_in_code(&base, "a@example.com").unwrap(), CodeSend::TooMany(words.to_string()));
+        let (base, _captured) = one_shot_server(400, r#"{"code":"INVALID_EMAIL"}"#);
+        assert!(AuthClient::new().send_sign_in_code(&base, "a").is_err());
+        // Elsewhere, and too many tries: the server's words too.
+        assert_eq!(otp_error_message(429, &format!(r#"{{"code":"TOO_MANY_TRIES","message":"{words}"}}"#)), words);
+    }
+
+    #[test]
+    fn step_up_reads_the_methods_and_sends_each_proof() {
+        use crate::trpc::tests::one_shot_server;
+        use domain::step_up::Method;
+        let wait = std::time::Duration::from_secs(5);
+        let (base, captured) = one_shot_server(200, r#"{"methods":["passkey","email","password"],"email":"a@example.com"}"#);
+        let answer = AuthClient::new().step_up_methods(&base, "tok-1").unwrap();
+        assert_eq!(answer, StepUpMethods { methods: vec![Method::Passkey, Method::Email, Method::Password], email: "a@example.com".into() });
+        let request = captured.recv_timeout(wait).unwrap();
+        assert!(request.starts_with("GET /api/auth/step-up/methods HTTP/1.1"), "{request}");
+        assert!(request.to_ascii_lowercase().contains("authorization: bearer tok-1"), "{request}");
+
+        type Call = fn(&AuthClient, &str) -> Result<(), StepUpRefusal>;
+        let calls: [(Call, &str, &str); 3] = [
+            (|auth, base| auth.step_up_send_code(base, "tok-1"), "email/send", "{}"),
+            (|auth, base| auth.step_up_code(base, "tok-1", "12345678"), "email/verify", r#"{"code":"12345678"}"#),
+            (|auth, base| auth.step_up_password(base, "tok-1", "pw"), "password", r#"{"password":"pw"}"#),
+        ];
+        for (call, path, body) in calls {
+            let (base, captured) = one_shot_server(200, r#"{"fresh":true}"#);
+            call(&AuthClient::new(), &base).unwrap();
+            let request = captured.recv_timeout(wait).unwrap();
+            assert!(request.starts_with(&format!("POST /api/auth/step-up/{path} HTTP/1.1")), "{request}");
+            let lower = request.to_ascii_lowercase();
+            assert!(lower.contains("authorization: bearer tok-1") && lower.contains(&format!("origin: {base}")), "{request}");
+            assert!(request.ends_with(body), "{request}");
+        }
+
+        let (base, _captured) = one_shot_server(429, r#"{"code":"TOO_MANY_TRIES","message":"Wait 9 minutes."}"#);
+        assert_eq!(
+            AuthClient::new().step_up_password(&base, "tok-1", "pw"),
+            Err(StepUpRefusal { code: "TOO_MANY_TRIES".into(), message: Some("Wait 9 minutes.".into()) })
+        );
+        let (base, _captured) = one_shot_server(502, "<html>");
+        assert_eq!(AuthClient::new().step_up_code(&base, "tok-1", "1"), Err(StepUpRefusal { code: "HTTP_502".into(), message: None }));
     }
 
     #[test]

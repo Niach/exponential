@@ -17,7 +17,19 @@ use crate::context;
 
 /// The backend kinds this binary runs.
 pub fn kinds() -> Kinds {
-    Kinds::new(vec![Arc::new(runner::exponential_kind::ExponentialKind), Arc::new(super::arc::kind())])
+    Kinds::new(vec![
+        Arc::new(runner::exponential_kind::ExponentialKind),
+        Arc::new(super::arc::kind()),
+        Arc::new(runner::local_kind::LocalKind::default().with_tools(Arc::new(arcos_tools))),
+    ])
+}
+
+/// #AOS-5: on arcOS a Local desktop's agent can save a screen as an app.
+fn arcos_tools() -> Option<elocal::runs::HostTools> {
+    backend_arc::save_app::on_arcos().then(|| elocal::runs::HostTools {
+        provider: Arc::new(backend_arc::save_app::SaveApp),
+        note: "Asked to keep or make a small screen as an app: save_app.".into(),
+    })
 }
 
 const USAGE: &str = "\
@@ -56,15 +68,8 @@ fn print_usage() {
 fn list() -> CommandResult {
     let data_dir = context::data_dir();
     let kinds = kinds();
-    let Some(registry) = Registry::load(&data_dir).map_err(|err| anyhow!(err))? else {
-        println!("No backends registered: the daemon runs this machine's one signed-in account.");
-        println!("Add one with `exponential backends add exponential --account <email>`.");
-        return Ok(ExitCode::SUCCESS);
-    };
-    if registry.backends.is_empty() {
-        println!("No backends registered.");
-        return Ok(ExitCode::SUCCESS);
-    }
+    // #AOS-1: what the daemon hosts: the registry's plus the local backend.
+    let registry = kinds.hosted(&Registry::load(&data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default());
     for entry in &registry.backends {
         let what = kinds.get(&entry.kind).map_or_else(|| "(not runnable by this build)".to_string(), |kind| kind.describe(entry));
         let dir = Registry::data_dir_of(entry, &data_dir);
@@ -100,8 +105,14 @@ fn add(args: &[String]) -> CommandResult {
     let data_dir = context::data_dir();
     let config = kind.configure(&data_dir, &args).map_err(|err| anyhow!(err))?;
     let (id, new) = register(&data_dir, kind.as_ref(), config, id, agents)?;
+    if kind_name == "arc" {
+        super::arc::turn_on(&data_dir);
+    }
     if new {
         picked_up(&data_dir, &id, None);
+    }
+    if kind_name == "arc" {
+        super::arc::say_connected(&data_dir, &id);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -118,7 +129,8 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         // Beside another kind that is only the account the daemon serves
         // here: pairing an ARC never makes a device of a desktop app's account.
         let served = kind.may_be_root() || daemon_serves(data_dir);
-        if let Some(root) = legacy_root(&kinds, &config, kind.name())?.filter(|_| served) {
+        let adopted = runner::machine::adopt_root(data_dir, &kinds, &[]).filter(|root| !(root.kind == kind.name() && kind.same(&root.config, &config)));
+        if let Some(root) = adopted.filter(|_| served) {
             println!("Registered this machine's current account as backend `{}` (its data stays in place).", root.id);
             registry.add(root).map_err(|err| anyhow!(err))?;
         }
@@ -136,7 +148,9 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         }
         return Ok((new.id, false));
     }
-    let taken = registry.ids();
+    // #AOS-1: the implicit kinds' ids (`local`) are taken too.
+    let hosted = kinds.hosted(&registry);
+    let taken = hosted.ids();
     let id = match id {
         Some(id) if !backends::valid_id(&id) => bail!("`{id}` is not a backend id (1–32 of a-z, 0-9 and -)"),
         Some(id) if taken.contains(&id.as_str()) => bail!("a backend `{id}` is already registered"),
@@ -150,7 +164,8 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         agents,
         added_at: Some(chrono::Utc::now().to_rfc3339()),
         // The machine's first account keeps its data at the top.
-        root: kind.may_be_root() && !has_account(&kinds, &registry),
+        root: kind.may_be_root() && !runner::machine::has_account(&kinds, &registry),
+        adopted: false,
     };
     let summary = kind.describe(&entry);
     registry.add(entry).map_err(|err| anyhow!(err))?;
@@ -214,12 +229,6 @@ fn worker_restarts(pidfile: &Path, before: Option<u32>) -> bool {
     false
 }
 
-/// Whether `registry` holds a backend whose data may be the machine's
-/// ([`backends::Kind::may_be_root`]: an Exponential account).
-fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
-    registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.may_be_root()))
-}
-
 /// Whether this machine's daemon runs (or its service is installed).
 fn daemon_serves(data_dir: &Path) -> bool {
     runner_core::host::daemon_pid(data_dir).is_some() || super::daemon::service_installed()
@@ -228,62 +237,78 @@ fn daemon_serves(data_dir: &Path) -> bool {
 /// The account the daemon serves here, as the root entry `registry` lacks.
 pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Option<Entry>> {
     let kinds = kinds();
-    if has_account(&kinds, registry) || !daemon_serves(data_dir) {
+    if runner::machine::has_account(&kinds, registry) || !daemon_serves(data_dir) {
         return Ok(None);
     }
-    Ok(legacy_root(&kinds, &serde_json::Value::Null, "")?.map(|mut root| {
-        root.id = backends::free_id(&root.id, &registry.ids());
-        root
+    Ok(runner::machine::adopt_root(data_dir, &kinds, &registry.ids()))
+}
+
+/// #EXP-2939: whether the machine's daemon serves `account` from the
+/// machine's own data dir, the account registered as its root backend where
+/// it has none. A further account isn't: its backend has a dir of its own.
+pub fn serve(data_dir: &Path, account: &api::Account) -> anyhow::Result<bool> {
+    let kinds = kinds();
+    // Never beside the host registering the same sign-in.
+    let _lock = api::accounts::sign_in_lock(data_dir)?;
+    let mut registry = Registry::load(data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    // An adopted root whose account signed out follows the sign-in.
+    runner::machine::follow(data_dir, &kinds, &mut registry);
+    if !runner::machine::has_account(&kinds, &registry) {
+        let config = runner::exponential_kind::config_of(account);
+        let kind = runner::exponential_kind::ExponentialKind;
+        let mut taken = registry.ids();
+        taken.push(runner::local_kind::KIND);
+        let id = backends::free_id(&runner_core::backends::Kind::suggest_id(&kind, &config), &taken);
+        let root = Entry {
+            id,
+            kind: runner::exponential_kind::KIND.to_string(),
+            config,
+            agents: Default::default(),
+            added_at: Some(chrono::Utc::now().to_rfc3339()),
+            root: true,
+            adopted: true,
+        };
+        registry.add(root).map_err(|err| anyhow!(err))?;
+        registry.save(data_dir).map_err(|err| anyhow!(err))?;
+    }
+    Ok(registry.backends.iter().any(|entry| {
+        entry.root && entry.kind == runner::exponential_kind::KIND && entry.config_str(runner::exponential_kind::ACCOUNT_ID) == Some(&account.id)
     }))
 }
 
-/// What `daemon install` is about to run. A machine whose registry holds
-/// only other kinds (an ARC) needs no Exponential account; one that is
-/// signed in by now becomes the root backend beside them. `false` = no
-/// backend is registered: the daemon runs the signed-in account.
-pub fn prepare_install(data_dir: &Path) -> anyhow::Result<bool> {
-    let Some(mut registry) = Registry::load(data_dir).map_err(|err| anyhow!(err))?.filter(|registry| !registry.backends.is_empty()) else {
-        return Ok(false);
-    };
+/// What `daemon install` (and a sign-in: `login`, the tray's) is about to run. A machine
+/// whose registry holds only other kinds (an ARC) needs no Exponential
+/// account; one that is signed in by now becomes the root backend beside
+/// them. With no backend registered the daemon adopts the sign-in itself.
+pub fn prepare_install(data_dir: &Path) -> anyhow::Result<()> {
     let kinds = kinds();
-    if !has_account(&kinds, &registry) {
-        if let Some(mut root) = legacy_root(&kinds, &serde_json::Value::Null, "")? {
-            root.id = backends::free_id(&root.id, &registry.ids());
-            println!("Registered this machine's account as backend `{}`.", root.id);
-            registry.add(root).map_err(|err| anyhow!(err))?;
-            registry.save(data_dir).map_err(|err| anyhow!(err))?;
-        } else if !api::accounts::AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().is_empty() {
-            // Signed in, but to which one (several accounts)?
-            if let Err(err) = context::load() {
-                eprintln!("No Exponential account runs in the daemon: {err:#}");
-            }
+    if let Some(root) = runner::machine::adopt_sign_in(data_dir, &kinds).map_err(|err| anyhow!(err))? {
+        println!("Registered this machine's account as backend `{}`.", root.id);
+        return Ok(());
+    }
+    let registry = Registry::load(data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    let unserved = !registry.backends.is_empty() && !runner::machine::has_account(&kinds, &registry);
+    if unserved && !api::accounts::AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().is_empty() {
+        // Signed in, but to which one (several accounts)?
+        if let Err(err) = context::load() {
+            eprintln!("No Exponential account runs in the daemon: {err:#}");
         }
     }
-    Ok(true)
+    Ok(())
 }
 
-/// The root entry a first `backends add` registers for the account the
-/// daemon runs today (the one `context::load` picks), unless that account
-/// is the one being added.
-fn legacy_root(kinds: &Kinds, adding: &serde_json::Value, adding_kind: &str) -> anyhow::Result<Option<Entry>> {
-    let Ok(ctx) = context::load() else {
-        return Ok(None);
-    };
-    let kind = kinds
-        .get(runner::exponential_kind::KIND)
-        .ok_or_else(|| anyhow!("this build cannot run the machine's current account"))?;
-    let config = runner::exponential_kind::config_of(&ctx.account);
-    if adding_kind == kind.name() && kind.same(&config, adding) {
-        return Ok(None);
+/// Whether a running daemon serves `account_id`, or does within seconds: it
+/// adopts and follows a sign-in as [`runner::machine::layout`] does.
+pub fn serves(data_dir: &Path, account_id: &str) -> bool {
+    let kinds = kinds();
+    let mut entries = Registry::load(data_dir).ok().flatten().unwrap_or_default().backends;
+    if entries.is_empty() {
+        entries.extend(runner::machine::adopt_root(data_dir, &kinds, &[]));
     }
-    Ok(Some(Entry {
-        id: backends::free_id(&kind.suggest_id(&config), &[]),
-        kind: kind.name().to_string(),
-        config,
-        agents: AgentPolicy::default(),
-        added_at: Some(chrono::Utc::now().to_rfc3339()),
-        root: true,
-    }))
+    entries.into_iter().any(|entry| {
+        let entry = kinds.get(&entry.kind).and_then(|kind| kind.follow(&entry, data_dir)).unwrap_or(entry);
+        entry.config_str(runner::exponential_kind::ACCOUNT_ID) == Some(account_id)
+    })
 }
 
 /// Takes a backend out of the registry, waits for its worker to end and
@@ -313,6 +338,11 @@ fn remove(args: &[String]) -> CommandResult {
     let data_dir = context::data_dir();
     let entry = unregister(&data_dir, id)?;
     println!("Removed backend `{id}`.");
+    // #AOS-1: with nothing left the daemon adopts the machine's sign-in again.
+    let empty = Registry::load(&data_dir).ok().flatten().is_none_or(|registry| registry.backends.is_empty());
+    if entry.root && empty && runner::machine::adopt_root(&data_dir, &kinds(), &[]).is_some() {
+        println!("This machine is still signed in to Exponential: the daemon serves that account again as its root (sign out to stop it).");
+    }
     if !entry.root {
         println!(
             "Its data stays in {} (delete it once nothing there is needed).",
@@ -343,6 +373,7 @@ mod tests {
             agents: AgentPolicy::default(),
             added_at: None,
             root: false,
+            adopted: false,
         }
     }
 
@@ -353,9 +384,33 @@ mod tests {
         let kinds = kinds();
         let mut registry = Registry::default();
         registry.add(entry("arc", "arc")).unwrap();
-        assert!(!has_account(&kinds, &registry));
+        assert!(!runner::machine::has_account(&kinds, &registry));
         registry.add(entry("home", runner::exponential_kind::KIND)).unwrap();
-        assert!(has_account(&kinds, &registry));
+        assert!(runner::machine::has_account(&kinds, &registry));
+    }
+
+    /// #EXP-2939: what the desktop app registers when it brings the service.
+    #[test]
+    fn the_apps_account_becomes_the_root_and_a_second_one_does_not() {
+        let dir = std::env::temp_dir().join(format!("exp-cli-serve-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let account = |id: &str| -> api::Account {
+            serde_json::from_value(serde_json::json!({"id": id, "instanceUrl": "https://x.test", "userId": "u", "email": format!("{id}@x.test")})).unwrap()
+        };
+        let mut arc = Registry::default();
+        arc.add(entry("a1", "arc")).unwrap();
+        arc.save(&dir).unwrap();
+        assert!(serve(&dir, &account("a1")).unwrap());
+        assert!(serve(&dir, &account("a1")).unwrap(), "again changes nothing");
+        assert!(!serve(&dir, &account("a2")).unwrap(), "the app stays the second account's device");
+        let registry = Registry::load(&dir).unwrap().unwrap();
+        assert_eq!(registry.backends.len(), 2);
+        let root = registry.backends.iter().find(|entry| entry.root).unwrap();
+        assert!(root.adopted && root.id != "a1", "its id is free beside the ARC's: {}", root.id);
+        // The app asks the same question before it names the device.
+        api::device_identity::cli_device_id(&dir);
+        assert_eq!(runner::computer::served_dir(&dir, "a1"), Some(dir.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// #ARC-72: the same phone pairs this computer again. The phone keeps
@@ -399,12 +454,14 @@ mod tests {
     }
 
     #[test]
-    fn an_install_without_backends_needs_the_account() {
+    fn an_install_without_backends_writes_nothing() {
         let dir = std::env::temp_dir().join(format!("exp-cli-install-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!prepare_install(&dir).unwrap());
+        prepare_install(&dir).unwrap();
+        assert!(Registry::load(&dir).unwrap().is_none(), "the daemon adopts the sign-in itself");
         Registry::default().save(&dir).unwrap();
-        assert!(!prepare_install(&dir).unwrap());
+        prepare_install(&dir).unwrap();
+        assert_eq!(Registry::load(&dir).unwrap(), Some(Registry::default()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

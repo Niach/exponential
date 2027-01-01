@@ -261,13 +261,19 @@ object Prompts {
             "remove-device",
             mapOf(
                 "title" to "Remove \"{name}\"?",
-                "body" to "It comes back the next time Exponential starts on it. Sessions teammates started on it end.",
+                "body" to "It comes back only after a new sign-in there. Sessions teammates started on it end.",
+                "bodySignsOut" to "It comes back only after a new sign-in there. Sessions teammates started on it end. This also signs out {devices}.",
             ),
-            listOf("name"),
+            listOf("name", "devices"),
             "remove",
             "Remove",
         )
-        fun prompt(name: String) = spec.render("title", "body", "name" to name)
+
+        /** [devices] = the server's words for the others it signs out. */
+        fun prompt(name: String, devices: String? = null) = when (devices) {
+            null -> spec.render("title", "body", "name" to name)
+            else -> spec.render("title", "bodySignsOut", "name" to name, "devices" to devices)
+        }
     }
 
     /** FEED-149: a team OWNER drops a teammate's share of a machine from the team. */
@@ -283,6 +289,22 @@ object Prompts {
             "Remove",
         )
         fun prompt(name: String) = spec.render("title", "body", "name" to name)
+    }
+
+    /** #EXP-2305 (device-sharing.json): removing teams from a device's Sessions;
+     *  [team] = `DeviceSharing.label` of the removed teams. */
+    object UnshareDevice {
+        val spec = destructiveSpec(
+            "unshare-device",
+            mapOf(
+                "title" to "Stop sharing with \"{team}\"?",
+                "body" to "Sessions their members started on this device end.",
+            ),
+            listOf("team"),
+            "unshare",
+            "Stop sharing",
+        )
+        fun prompt(team: String) = spec.render("title", "body", "team" to team)
     }
 
     object DeleteTeam {
@@ -434,8 +456,10 @@ object Prompts {
             mapOf(
                 "title" to "Delete your account?",
                 "titleOnServer" to "Delete your account on {server}?",
-                "body" to "Teams where you are the only member are deleted with all their issues. " +
-                    "In shared teams your issues stay and your comments are deleted.",
+                "body" to "Teams where nobody else has joined are deleted with all their issues. " +
+                    "In shared teams your issues stay and your comments are deleted. " +
+                    "Any chats you started on a teammate's shared computer will belong to that teammate. " +
+                    "You can delete them first, except chats with an agent.",
             ),
             listOf("server"),
             "delete",
@@ -542,7 +566,7 @@ object Prompts {
         listOf(
             DeleteIssue.spec, DeleteIssues.spec, PurgeIssue.spec, DeleteFile.spec, MoveIssue.spec, MergeIssuePr.spec,
             MergeRunPr.spec, MergeNowPr.spec, StopRun.spec, ResumeRun.spec, DeleteTrigger.spec, DeleteAction.spec, RemoveDevice.spec,
-            RemoveDeviceShare.spec,
+            RemoveDeviceShare.spec, UnshareDevice.spec,
             DeleteTeam.spec, TrashBoard.spec, DeleteLabel.spec, RemoveMember.spec, LeaveTeam.spec,
             MakeOwner.spec, MakeMember.spec, RemoveRepository.spec, UnlinkSignInMethod.spec,
             RemovePassword.spec, RemovePasskey.spec, DeleteAccount.spec, RemoveServer.spec, RevokeMcpClient.spec,

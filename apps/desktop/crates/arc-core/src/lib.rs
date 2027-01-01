@@ -5,6 +5,7 @@
 //! - [`ModuleHost`]: the modules (tasks, code, ci), each with a local default
 //!   provider that MCP can replace.
 //! - [`Identity`]: the eNet identity (ed25519) every ARC install carries.
+//! - [`whole`]: which questions an ARC shows in full (#ARC-135).
 //! - [`bridge`]: what the ARC bridge and the phone exchange (#ARC-8).
 //!
 //! Skeleton (#ARC-1): the types the apps and daemon link against; the real
@@ -13,6 +14,7 @@
 pub mod a2ui;
 pub mod bridge;
 pub mod skill;
+pub mod whole;
 
 use std::collections::BTreeMap;
 use std::fmt;

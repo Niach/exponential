@@ -3,6 +3,8 @@ package com.exponential.app.data.api
 import android.util.Log
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.SessionInvalidator
+import com.exponential.app.data.net.NetworkStatus
+import com.exponential.app.domain.TransportErrors
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -54,50 +56,54 @@ const val STORAGE_FULL_MESSAGE = "Team storage is full."
 const val LIMIT_NEUTRAL_MESSAGE = "You've reached the limit."
 
 /**
- * EXP-533: the ONE sentence every client shows when a request never reached
- * the server. Byte-identical to the web `OFFLINE_ERROR_MESSAGE`, iOS
- * `offlineErrorMessage` and desktop `api::error::OFFLINE_MESSAGE` — a
- * transport failure must read as "you are offline", never as the platform's
- * raw text (the Android leak this issue opened on was
- * `Unable to resolve host "app.exponential.at"`).
- */
-const val OFFLINE_MESSAGE = "You're offline. Check your connection and try again."
-
-/**
- * Whether [error] is a transport failure — the request never got an answer.
- * Walks the cause chain, since ktor wraps engine exceptions (same shape as
- * `ShapeClient.isNetworkUnready`).
+ * Whether [error] is a transport failure: the request never got an answer,
+ * which says nothing about WHY ([transportKind] does).
  *
- * A [TrpcException] is NEVER offline: it is thrown only after a response came
+ * A [TrpcException] is NEVER one: it is thrown only after a response came
  * back, which proves the server was reachable.
  */
-fun isOfflineError(error: Throwable?): Boolean {
+fun isTransportError(error: Throwable?): Boolean = transportFailure(error) != null
+
+/** How the request died; walks the cause chain, since ktor wraps engine exceptions. */
+private fun transportFailure(error: Throwable?): TransportErrors.Failure? {
     var t: Throwable? = error
     var depth = 0
     while (t != null && depth < 16) {
-        if (t is TrpcException) return false
-        val offline = when (t) {
+        if (t is TrpcException) return null
+        val failure = when (t) {
             is java.nio.channels.UnresolvedAddressException,
             is java.net.UnknownHostException,
+            -> TransportErrors.Failure.Dns
+            // Never connected: ktor's ConnectTimeoutException is a ConnectException too.
             is java.net.ConnectException,
             is java.net.NoRouteToHostException,
             is java.net.PortUnreachableException,
-            // ktor's SocketTimeoutException is a JVM typealias for java.net's;
-            // only ConnectTimeoutException is a distinct class.
-            is java.net.SocketTimeoutException,
             is io.ktor.client.network.sockets.ConnectTimeoutException,
-            -> true
+            -> TransportErrors.Failure.Refused
+            // ktor's SocketTimeoutException is a JVM typealias for java.net's.
+            is java.net.SocketTimeoutException,
+            is io.ktor.client.plugins.HttpRequestTimeoutException,
+            -> TransportErrors.Failure.Timeout
             // Everything else the engine can raise on a dead radio, a dropped
             // VPN or a closed socket mid-body is an IOException.
-            else -> t is java.io.IOException
+            is java.io.IOException -> TransportErrors.Failure.Dropped
+            else -> null
         }
-        if (offline) return true
+        if (failure != null) return failure
         val next = t.cause
         t = if (next === t) null else next
         depth++
     }
-    return false
+    return null
 }
+
+/** #EXP-2937: why [error] got no answer (`Offline` only while the phone has
+ *  no network); null = not a transport failure. */
+fun transportKind(error: Throwable?): TransportErrors.Kind? =
+    transportFailure(error)?.let { TransportErrors.kind(it, online = NetworkStatus.online) }
+
+/** [message] is one of the transport sentences (a call that hands on text alone). */
+fun isTransportMessage(message: String?): Boolean = TransportErrors.Kind.entries.any { it.copy == message }
 
 /**
  * The tRPC failure's user-presentable message, or [fallback] for anything
@@ -105,11 +111,11 @@ fun isOfflineError(error: Throwable?): Boolean {
  * the caps' neutral copy) happens at the throw site in TrpcClient
  * (EXP-219), so the exception message is already safe to render.
  *
- * A transport failure answers [OFFLINE_MESSAGE] before anything else: its
- * `message` is the engine's own text, which is never presentable.
+ * A transport failure answers its own sentence ([transportKind]) before
+ * anything else: its `message` is the engine's text, never presentable.
  */
 fun trpcErrorMessage(error: Throwable, fallback: String): String {
-    if (isOfflineError(error)) return OFFLINE_MESSAGE
+    transportKind(error)?.let { return it.copy }
     return (error as? TrpcException)?.message?.takeIf { it.isNotBlank() } ?: fallback
 }
 

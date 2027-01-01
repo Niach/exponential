@@ -439,6 +439,14 @@ pub struct Notification {
     pub session_id: Option<String>,
     #[serde(default)]
     pub device_id: Option<String>,
+    #[serde(default)]
+    pub app_id: Option<String>,
+    #[serde(default)]
+    pub app_screen: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub app_params: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub app_actions: Option<serde_json::Value>,
     #[serde(default, rename = "type")]
     pub kind: Option<String>,
     #[serde(default)]
@@ -657,6 +665,8 @@ pub struct MessageRow {
     pub attachment_ids: Vec<String>,
     #[serde(default)]
     pub issue_brief: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub forwarded_issue_count: Option<i64>,
     #[serde(default)]
     pub via: Option<String>,
     #[serde(default)]
@@ -761,6 +771,10 @@ pub struct PullRequestRow {
     pub merge_position: Option<i64>,
     #[serde(default)]
     pub merge_train_id: Option<String>,
+    #[serde(default)]
+    pub checks_first_at: Option<String>,
+    #[serde(default)]
+    pub checks_first_by: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -1364,8 +1378,12 @@ pub struct DeviceRow {
     pub is_default: Option<bool>,
     #[serde(default)]
     pub update_requested_at: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_bool")]
+    pub signed_out: Option<bool>,
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub runner: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub runner_team_ids: Vec<String>,
     #[serde(default, deserialize_with = "tolerant_bool_or_false")]
     pub sandbox: bool,
     #[serde(default, deserialize_with = "tolerant_id_list")]

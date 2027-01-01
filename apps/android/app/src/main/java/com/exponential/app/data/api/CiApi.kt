@@ -27,6 +27,12 @@ private data class CiLogInput(@SerialName("jobId") val jobId: String, @SerialNam
 private data class CiRerunInput(@SerialName("runId") val runId: String, @SerialName("failedOnly") val failedOnly: Boolean)
 
 @Serializable
+internal data class CiSetRunnerTeamsInput(
+    @SerialName("deviceId") val deviceId: String,
+    @SerialName("teamIds") val teamIds: List<String>,
+)
+
+@Serializable
 private data class CiRunIdInput(@SerialName("runId") val runId: String)
 
 /** #EXP-2724 `ci.runJobs`' answer: the run's jobs in the synced columns
@@ -174,6 +180,17 @@ class CiApi @Inject constructor(private val trpc: TrpcClient) {
                 settings.pauseWhenBusy,
             ),
             inputSerializer = CiSetRunnerInput.serializer(),
+        )
+
+    /** #EXP-2305 `ci.setRunnerTeams{deviceId, teamIds}` (device-sharing.json
+     *  `ci`): the WHOLE set of teams whose CI and hosted-repository jobs the
+     *  owner's device runs (empty = none; [deviceId] = the steer id). */
+    suspend fun setRunnerTeams(accountId: String, deviceId: String, teamIds: List<String>) =
+        trpc.mutationUnit(
+            accountId,
+            path = "ci.setRunnerTeams",
+            input = CiSetRunnerTeamsInput(deviceId, teamIds),
+            inputSerializer = CiSetRunnerTeamsInput.serializer(),
         )
 
     /** #EXP-2580 `ci.flakes{repositoryId?}`: the flake registry of the

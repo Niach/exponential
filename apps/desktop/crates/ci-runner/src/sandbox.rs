@@ -3,8 +3,13 @@
 //! - **Resource scope** (Linux): every step runs in its own transient systemd
 //!   user scope (`systemd-run --user --scope`): `MemoryMax` = the runner's
 //!   `memoryMaxMb`, `CPUWeight=1`, in the caller's slice. The step's process
-//!   itself runs at SCHED_IDLE and nice 19. Without a user manager (a system
+//!   itself runs at SCHED_IDLE and nice 19. A step near its cap may get more
+//!   once, and one the kernel killed for memory says so ([`crate::memory`],
+//!   #EXP-2892). Without a user manager (a system
 //!   service, a container) the step runs without the scope, idle still.
+//! - **Disk** (#EXP-3018, [`crate::disk`]): each job has a temp folder of its
+//!   own, gone with the job, and the job that wrote the most is stopped before
+//!   the disk is full.
 //! - **Namespace sandbox** (Linux, #EXP-2181): the step re-enters the host's
 //!   own executable as `__ci-sandbox` ([`sandbox_main`]), which unshares a
 //!   user, mount and pid namespace, lays an empty tmpfs over every hidden
@@ -16,10 +21,13 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ecode::{JobSpec, ProcessSandbox, Remote, Sandbox};
+
+use crate::disk::{self, Guard, JobTmp, Limits};
+use crate::memory::{oom_killed, oom_note, step_unit, systemctl, Watch};
 
 /// The argv[1] the host executable dispatches to [`sandbox_main`].
 pub const SANDBOX_ARG: &str = "__ci-sandbox";
@@ -62,12 +70,15 @@ pub(crate) enum ScopeMode {
     None,
 }
 
-pub(crate) fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>) -> Vec<OsString> {
+/// `unit`: the scope's name, for a caller that reads its result afterwards (it
+/// then stays loaded when it failed); `None` = an unnamed, collected scope.
+pub(crate) fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>, unit: Option<&str>) -> Vec<OsString> {
     if mode == ScopeMode::None {
         return vec![];
     }
     let mut args: Vec<OsString> =
-        ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--description=Exponential CI step"].map(OsString::from).to_vec();
+        ["systemd-run", "--user", "--scope", "--quiet", "--description=Exponential CI step"].map(OsString::from).to_vec();
+    args.push(unit.map_or_else(|| "--collect".into(), |unit| format!("--unit={unit}").into()));
     if mode == ScopeMode::Inherit {
         args.push("--slice-inherit".into());
     }
@@ -88,7 +99,7 @@ pub(crate) fn scope_mode() -> ScopeMode {
             return ScopeMode::None;
         }
         for mode in [ScopeMode::Inherit, ScopeMode::Plain] {
-            let mut argv = scope_args(mode, None);
+            let mut argv = scope_args(mode, None, None);
             argv.push("true".into());
             let ok = Command::new(&argv[0])
                 .args(&argv[1..])
@@ -155,6 +166,18 @@ pub struct JobSandbox {
     inner: ProcessSandbox,
     containment: Containment,
     scope: ScopeMode,
+    /// The running step's scope (a job's steps run one after another).
+    step: Mutex<Option<StepScope>>,
+    /// The job's checkout and its temp folder.
+    folders: Mutex<Option<(PathBuf, Option<JobTmp>)>>,
+    disk_limits: Limits,
+}
+
+struct StepScope {
+    /// `None` = no scope here.
+    unit: Option<String>,
+    watch: Option<Watch>,
+    disk: Option<Guard>,
 }
 
 impl JobSandbox {
@@ -166,17 +189,31 @@ impl JobSandbox {
         if scope != ScopeMode::None {
             inner = inner.with_passthrough(["XDG_RUNTIME_DIR".to_string()]);
         }
-        Self { inner, containment, scope }
+        Self { inner, containment, scope, step: Mutex::new(None), folders: Mutex::new(None), disk_limits: Limits::here() }
+    }
+
+    /// Other limits than this machine's.
+    pub fn with_disk_limits(mut self, limits: Limits) -> Self {
+        self.disk_limits = limits;
+        self
+    }
+
+    fn folders(&self) -> MutexGuard<'_, Option<(PathBuf, Option<JobTmp>)>> {
+        self.folders.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The step's argv: scope, then helper, then the shell.
-    fn wrap(&self, base: &Command) -> Vec<OsString> {
-        contained_argv(self.scope, &self.containment, base)
+    fn wrap(&self, base: &Command, unit: Option<&str>) -> Vec<OsString> {
+        contained_argv(self.scope, &self.containment, base, unit)
+    }
+
+    fn step(&self) -> MutexGuard<'_, Option<StepScope>> {
+        self.step.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
-fn contained_argv(scope: ScopeMode, containment: &Containment, base: &Command) -> Vec<OsString> {
-    let mut argv = scope_args(scope, containment.memory_max_mb);
+fn contained_argv(scope: ScopeMode, containment: &Containment, base: &Command, unit: Option<&str>) -> Vec<OsString> {
+    let mut argv = scope_args(scope, containment.memory_max_mb, unit);
     argv.extend(helper_argv(containment));
     argv.push(base.get_program().to_owned());
     argv.extend(base.get_args().map(|arg| arg.to_owned()));
@@ -188,7 +225,7 @@ fn contained_argv(scope: ScopeMode, containment: &Containment, base: &Command) -
 /// where this host has one, the namespace sandbox when `containment` names a
 /// helper, SCHED_IDLE + nice 19. `base`'s environment and directory carry over.
 pub fn contain(base: &Command, containment: &Containment) -> Command {
-    let argv = contained_argv(scope_mode(), containment, base);
+    let argv = contained_argv(scope_mode(), containment, base, None);
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]);
     if let Some(dir) = base.get_current_dir() {
@@ -227,16 +264,59 @@ fn idle(command: &mut Command) {
 
 impl Sandbox for JobSandbox {
     fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> ecode::Result<PathBuf> {
-        self.inner.prepare(job, remote)
+        let temp = std::env::temp_dir();
+        disk::sweep_temp(&temp);
+        let workspace = self.inner.prepare(job, remote)?;
+        // Without one the steps share the machine's, as before.
+        let tmp = JobTmp::new(&temp).map_err(|err| log::warn!("ci runner: no temp folder for the job: {err}")).ok();
+        *self.folders() = Some((workspace.clone(), tmp));
+        Ok(workspace)
     }
 
     fn shell(&self, cwd: &Path, script: &str) -> Command {
         let base = self.inner.shell(cwd, script);
-        let argv = self.wrap(&base);
+        let unit = (self.scope != ScopeMode::None).then(step_unit);
+        let argv = self.wrap(&base, unit.as_deref());
+        *self.step() = Some(StepScope { unit, watch: None, disk: None });
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]).current_dir(cwd);
         idle(&mut command);
         command
+    }
+
+    fn started(&self, pid: u32) {
+        let mut step = self.step();
+        let Some(step) = step.as_mut() else { return };
+        if let (Some(unit), Some(mb)) = (&step.unit, self.containment.memory_max_mb.filter(|mb| *mb > 0)) {
+            step.watch = Some(Watch::start(pid, unit, mb));
+        }
+        if let Some((workspace, tmp)) = self.folders().as_ref().filter(|_| self.disk_limits.floor > 0) {
+            let dirs = std::iter::once(workspace.clone()).chain(tmp.as_ref().map(|tmp| tmp.path().to_path_buf())).collect();
+            step.disk = Some(Guard::start(pid, step.unit.clone(), dirs, self.disk_limits));
+        }
+    }
+
+    fn env(&self) -> Vec<(OsString, OsString)> {
+        let folders = self.folders();
+        let tmp = folders.as_ref().and_then(|(_, tmp)| tmp.as_ref());
+        tmp.map(|tmp| ("TMPDIR".into(), tmp.path().into())).into_iter().collect()
+    }
+
+    fn stop(&self) -> Option<String> {
+        self.step().as_ref()?.disk.as_ref()?.reason()
+    }
+
+    fn ended(&self, status: Option<ExitStatus>) -> Option<String> {
+        let step = self.step().take()?;
+        let unit = step.unit.as_deref()?;
+        // Cut short (time, a cancel, the disk): what left the step's process
+        // group goes too.
+        if status.is_none() {
+            systemctl(&["stop", unit]);
+        }
+        let failed = status.is_some_and(|status| !status.success());
+        let killed = oom_killed(unit, failed);
+        (killed && failed).then(|| oom_note(step.watch.as_ref().map(Watch::cap)))
     }
 
     fn passthrough(&self) -> &[String] {
@@ -244,7 +324,8 @@ impl Sandbox for JobSandbox {
     }
 
     fn release(&self, job: &JobSpec, workspace: &Path) {
-        self.inner.release(job, workspace)
+        self.inner.release(job, workspace);
+        self.folders().take();
     }
 }
 
@@ -426,16 +507,21 @@ mod tests {
 
     #[test]
     fn scope_args_cap_memory_and_cpu_in_the_callers_slice() {
-        let args: Vec<String> = scope_args(ScopeMode::Inherit, Some(4096)).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let args: Vec<String> = scope_args(ScopeMode::Inherit, Some(4096), None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(&args[..3], ["systemd-run", "--user", "--scope"]);
         assert!(args.contains(&"--slice-inherit".to_string()));
         assert!(args.contains(&"CPUWeight=1".to_string()));
         assert!(args.contains(&"MemoryMax=4096M".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("--"));
-        assert!(scope_args(ScopeMode::None, Some(4096)).is_empty());
-        let uncapped: Vec<String> = scope_args(ScopeMode::Plain, None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(scope_args(ScopeMode::None, Some(4096), None).is_empty());
+        let uncapped: Vec<String> = scope_args(ScopeMode::Plain, None, None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(!uncapped.iter().any(|a| a.starts_with("MemoryMax")));
         assert!(!uncapped.contains(&"--slice-inherit".to_string()));
+        // A named scope keeps its result when it fails; the others leave none behind.
+        assert!(uncapped.contains(&"--collect".to_string()));
+        let named: Vec<String> =
+            scope_args(ScopeMode::Plain, None, Some("run-ci-1.scope")).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(named.contains(&"--unit=run-ci-1.scope".to_string()) && !named.contains(&"--collect".to_string()));
     }
 
     #[test]

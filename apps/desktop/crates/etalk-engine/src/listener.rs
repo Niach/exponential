@@ -14,7 +14,8 @@
 //!
 //! Parakeet runs on the GPU when ggml finds one with [`MIN_GPU_BYTES`] free
 //! (CUDA 10-30 ms per clip of up to 4 s on the 4090, so the open segment is
-//! re-transcribed for partials), else on the CPU (110-540 ms per segment:
+//! re-transcribed for partials; #EXP-2311: never an integrated GPU on
+//! Linux), else on the CPU (110-540 ms per segment:
 //! no partials, only the finished segments). The models (674 MB + 0.9 MB)
 //! download on the first Listen, verified against their pinned sha256;
 //! that Listen answers `ListenFailed { reason: downloading }`.
@@ -22,7 +23,8 @@
 //! Transcripts never reach stderr (the host logs it at info): ggml and
 //! whisper logs pass `crispasr`'s warnings-only filter, and Parakeet's own
 //! `fprintf`s in v0.8.45 print counts, timings and paths only (checked in
-//! its source and on the pinned library, GPU and CPU, 2026-10-26); its one
+//! its source and on the pinned library, GPU and CPU, 2026-10-26; #EXP-2311:
+//! v0.8.55 adds one, a chunk count, 2026-12-21); its one
 //! token dump sits behind `CRISPASR_PARAKEET_DEBUG`, which the host strips
 //! from the worker's environment.
 //!
@@ -57,6 +59,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -64,10 +67,12 @@ use etalk_crispasr::{artifact, models, AsrSession, Build, Device, Runtime, VadSt
 use etalk::{Event, ListenFailure};
 
 use crate::capture::{self, Capture};
+use crate::checked::Checked;
 use crate::echo::{Echo, FarEnd};
 use crate::listen::{Call, Transcriber, Utterance, Vad, RATE};
 use crate::meeting::Meeting;
 use crate::wake::{turn_ended, DetectorKind, Listener, SetDetector, WakeScanner, WINDOW_MIN_MS};
+use crate::engine_link::{encode, Answer, Ask, Link};
 use crate::{emit, retry_after, runtime};
 
 /// The CrispASR backend of the transcriber.
@@ -101,18 +106,31 @@ impl Default for Limits {
 }
 
 /// The listening models, in `{data_dir}/talk/models/`.
-const MODELS: [artifact::Artifact; 2] = [models::PARAKEET_TDT_0_6B_V3, models::SILERO_VAD_V6_2];
+pub(crate) const MODELS: [artifact::Artifact; 2] = [models::PARAKEET_TDT_0_6B_V3, models::SILERO_VAD_V6_2];
 
 fn models_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("talk").join(models::MODELS_DIR)
 }
 
-/// The loaded transcriber and where the VAD model is.
+/// The loaded transcriber and where the VAD model is (in the models process;
+/// a worker has [`SharedEngines`]).
 pub struct Engines {
     runtime: &'static Runtime,
     asr: AsrSession<'static>,
     device: Device,
     vad_model: PathBuf,
+}
+
+/// Whether Parakeet runs on `gpu`: it has room, and (#EXP-2311) on Linux it
+/// is not an integrated one. Measured on an Intel UHD 770 (2026-12-22): a
+/// 9.1 s clip cost 6.6 s of compute with its partials, on the CPU 1.1 s.
+fn transcribes_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
+    gpu.free_bytes >= MIN_GPU_BYTES && could_transcribe_on(gpu, linux)
+}
+
+/// The same with nothing else on the card.
+fn could_transcribe_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
+    gpu.total_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
 }
 
 impl Engines {
@@ -133,6 +151,9 @@ impl Engines {
         let runtime_total: u64 =
             if runtime::loaded().is_some() { 0 } else { build.artifacts().iter().map(|artifact| artifact.size).sum() };
         let total = runtime_total + models_total;
+        let runtime_dir = etalk_crispasr::runtime_dir_of(data_dir, build);
+        let runtime_files = if runtime::loaded().is_some() { &[] } else { build.artifacts() };
+        runtime::room_for(&[(&runtime_dir, runtime_files), (&dir, &MODELS)])?;
         runtime::get(data_dir, build, |received, _| progress(received, total))?;
         // #NEW-80: under the runtime's download lock: the speaker never
         // fetches into the same dir at once.
@@ -146,13 +167,16 @@ impl Engines {
         let build = Build::for_this_machine().ok_or("no speech runtime for this platform")?;
         let runtime = runtime::get(data_dir, build, |_, _| {})?;
         let dir = models_dir(data_dir);
-        for model in MODELS {
-            artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+        let checked = Checked::new(data_dir, "recognizer", &dir, &MODELS, "");
+        if !checked.take() {
+            for model in MODELS {
+                artifact::verify(&dir, &model).map_err(|err| err.to_string())?;
+            }
         }
         let model = dir.join(models::PARAKEET_TDT_0_6B_V3.keep[0].1);
         let gpu = !cpu
             && runtime.build() == Build::Gpu
-            && runtime.gpus().iter().any(|gpu| gpu.free_bytes >= MIN_GPU_BYTES);
+            && runtime.gpus().iter().any(|gpu| transcribes_on(gpu, cfg!(target_os = "linux")));
         let started = Instant::now();
         let (asr, device) = match gpu.then(|| runtime.open_asr(BACKEND, &model, Device::Gpu)) {
             Some(Ok(asr)) => (asr, Device::Gpu),
@@ -165,12 +189,19 @@ impl Engines {
         let mut engines = Engines { runtime, asr, device, vad_model: dir.join(models::SILERO_VAD_V6_2.keep[0].1) };
         // The first decode of a cold pipeline pays its setup; not the person.
         engines.asr.transcribe(&vec![0.0; RATE / 2], "en")?;
+        checked.keep();
         eprintln!("speech model loaded on the {device:?} in {} ms", started.elapsed().as_millis());
         Ok(engines)
     }
 
     pub fn device(&self) -> Device {
         self.device
+    }
+
+    /// Whether this computer has a card for the transcriber, however full.
+    pub(crate) fn has_card(&self) -> bool {
+        self.runtime.build() == Build::Gpu
+            && self.runtime.gpus().iter().any(|gpu| could_transcribe_on(gpu, cfg!(target_os = "linux")))
     }
 
     /// A fresh VAD stream (its recurrent state starts clean per Listen).
@@ -186,6 +217,84 @@ impl Transcriber for Engines {
 
     fn partials(&self) -> bool {
         self.device == Device::Gpu
+    }
+}
+
+/// Not known yet, or not loaded; loaded; loaded and fast enough for partials.
+const UNKNOWN: u8 = 0;
+const LOADED: u8 = 1;
+const PARTIALS: u8 = 2;
+
+/// #ARC-46: what a worker listens with: its own VAD, and the transcriber in
+/// the one process that has the models.
+pub struct SharedEngines {
+    runtime: &'static Runtime,
+    vad_model: PathBuf,
+    /// Held through a request, also by the thread that has the model loaded
+    /// while the person speaks ([`Self::warm`]).
+    link: Arc<Mutex<Link>>,
+    state: Arc<AtomicU8>,
+}
+
+impl SharedEngines {
+    /// What a worker loads itself (the files must be ready).
+    fn open(data_dir: &Path) -> Result<Self, String> {
+        let build = Build::for_this_machine().ok_or("no speech runtime for this platform")?;
+        let runtime = runtime::get(data_dir, build, |_, _| {})?;
+        let dir = models_dir(data_dir);
+        artifact::verify(&dir, &models::SILERO_VAD_V6_2).map_err(|err| err.to_string())?;
+        let vad_model = dir.join(models::SILERO_VAD_V6_2.keep[0].1);
+        Ok(SharedEngines { runtime, vad_model, link: Arc::new(Mutex::new(Link::new(data_dir.to_path_buf()))), state: Arc::default() })
+    }
+
+    /// A fresh VAD stream (its recurrent state starts clean per Listen).
+    fn vad(&self) -> Result<SileroVad, String> {
+        Ok(SileroVad(self.runtime.open_vad(&self.vad_model)?))
+    }
+
+    /// Have the transcriber loaded, and wait for it.
+    fn load(&self) -> Result<(), String> {
+        load(&self.link, &self.state)
+    }
+
+    /// Have it loaded while the person already speaks.
+    fn warm(&self) {
+        self.state.store(UNKNOWN, Ordering::SeqCst);
+        let (link, state) = (self.link.clone(), self.state.clone());
+        let _ = std::thread::Builder::new().name("voice-listen-load".into()).spawn(move || {
+            if let Err(err) = load(&link, &state) {
+                eprintln!("speech model not loaded: {err}");
+            }
+        });
+    }
+}
+
+fn load(link: &Mutex<Link>, state: &AtomicU8) -> Result<(), String> {
+    let mut link = link.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.store(UNKNOWN, Ordering::SeqCst);
+    match link.ask(&Ask::Hear, &mut |_| {})? {
+        Answer::Hears { partials } => {
+            state.store(if partials { PARTIALS } else { LOADED }, Ordering::SeqCst);
+            Ok(())
+        }
+        Answer::Failed { error } => Err(error),
+        other => Err(format!("an unexpected answer: {other:?}")),
+    }
+}
+
+impl Transcriber for SharedEngines {
+    /// Waits for a transcriber that still loads.
+    fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<String, String> {
+        let ask = Ask::Transcribe { pcm: encode(pcm), language: language.into(), again: false };
+        match self.link.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).ask(&ask, &mut |_| {})? {
+            Answer::Text { text } => Ok(text),
+            Answer::Failed { error } => Err(error),
+            other => Err(format!("an unexpected answer: {other:?}")),
+        }
+    }
+
+    fn partials(&self) -> bool {
+        self.state.load(Ordering::SeqCst) == PARTIALS
     }
 }
 
@@ -206,11 +315,15 @@ pub enum Job {
     /// NEW-55: start call `id` (replaces a Listen or Call). EXP-1859:
     /// `turn` = a turn call's phrase (ONE wake turn is heard).
     Call { id: String, language: String, remote: bool, turn: Option<String> },
+    /// A remote call that doesn't wait for the voice.
+    Hear { id: String, language: String },
     /// NEW-55: remote call `id`'s audio, mono 16 kHz.
     Audio { id: String, samples: Vec<f32> },
     /// #EXP-1941: `ms` of remote call `id`'s audio were lost before the next
     /// [`Job::Audio`].
     Lost { id: String, ms: u32 },
+    /// Say when every [`Job::Audio`] of call `id` before this one is heard.
+    Flush { id: String },
     Mute { id: String, muted: bool },
     Hangup { id: String },
     /// #NEW-56: listen for `phrase` between Listens (empty = off).
@@ -233,7 +346,7 @@ pub enum Job {
 impl Job {
     /// A Listen, a Call or a Dial: it replaces whatever runs.
     fn starts(&self) -> bool {
-        matches!(self, Job::Start { .. } | Job::Call { .. } | Job::Dial { .. })
+        matches!(self, Job::Start { .. } | Job::Call { .. } | Job::Hear { .. } | Job::Dial { .. })
     }
 }
 
@@ -243,7 +356,8 @@ pub enum Mode {
     /// Push to talk: replies are refused while it runs.
     Listen,
     /// A call: replies play (barge-in stops them); `remote` ones stream.
-    Call { remote: bool },
+    /// `paced` = its replies leave at real time.
+    Call { remote: bool, paced: bool },
 }
 
 /// The Listen or Call the reader asked for and the listener has not ended
@@ -300,7 +414,7 @@ impl Listening {
         if current.is_some() {
             return false;
         }
-        *current = Some((id.to_string(), Mode::Call { remote: false }));
+        *current = Some((id.to_string(), Mode::Call { remote: false, paced: true }));
         true
     }
 
@@ -308,7 +422,7 @@ impl Listening {
     /// Listen from here on (false = it is not what runs).
     pub fn fall_back(&self, id: &str) -> bool {
         let mut current = self.lock();
-        if !matches!(&*current, Some((current, Mode::Call { remote: false })) if current == id) {
+        if !matches!(&*current, Some((current, Mode::Call { remote: false, .. })) if current == id) {
             return false;
         }
         *current = Some((id.to_string(), Mode::Listen));
@@ -317,7 +431,18 @@ impl Listening {
 
     /// NEW-55: the reader sent `Call { id, remote }`.
     pub fn begin_call(&self, id: &str, remote: bool) {
-        *self.lock() = Some((id.to_string(), Mode::Call { remote }));
+        *self.lock() = Some((id.to_string(), Mode::Call { remote, paced: true }));
+    }
+
+    /// #ARC-128: remote call `id` whose host holds the replies itself
+    /// ([`etalk::Request::Hear`]).
+    pub fn begin_hear(&self, id: &str) {
+        *self.lock() = Some((id.to_string(), Mode::Call { remote: true, paced: false }));
+    }
+
+    /// Whether a remote call's replies leave at real time.
+    pub fn paced(&self) -> bool {
+        !matches!(*self.lock(), Some((_, Mode::Call { paced: false, .. })))
     }
 
     /// `id` ended (heard, empty, failed, cancelled or replaced); a newer
@@ -346,14 +471,14 @@ impl Listening {
     /// #NEW-92: the id of the LOCAL call that runs, if one does.
     pub fn local_call(&self) -> Option<String> {
         match &*self.lock() {
-            Some((id, Mode::Call { remote: false })) => Some(id.clone()),
+            Some((id, Mode::Call { remote: false, .. })) => Some(id.clone()),
             _ => None,
         }
     }
 
     /// NEW-55: a remote call runs: replies stream as SpeechAudio.
     pub fn remote_call(&self) -> bool {
-        matches!(*self.lock(), Some((_, Mode::Call { remote: true })))
+        matches!(*self.lock(), Some((_, Mode::Call { remote: true, .. })))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<(String, Mode)>> {
@@ -451,6 +576,14 @@ pub trait Hearing {
     /// the Listen. Runs BEFORE the microphone opens; `microphone` = it will
     /// open (NEW-55: a remote call never does, so needs no permission).
     fn prepare(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)>;
+    /// #ARC-46: enough to open the microphone: like `prepare`, but the
+    /// transcriber may still have to load. The sound waits for it.
+    fn ready(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
+        self.prepare(microphone)
+    }
+    /// #ARC-46: the person speaks (after `ready`): load the transcriber
+    /// meanwhile.
+    fn warm(&mut self) {}
     /// EXP-1857: the microphone may be opened (no engines needed): a
     /// dialled call asks only this.
     fn microphone(&mut self) -> Result<(), (ListenFailure, String)> {
@@ -514,7 +647,7 @@ fn epoch_ms() -> i64 {
 /// NEW-57: the engines, then the microphone and the desktop audio (a
 /// capture that fails to open leaves the microphone alone, logged).
 fn open_meeting<H: Hearing>(hearing: &mut H, wanted: &MeetingWanted) -> Result<MeetingRun<H>, (ListenFailure, String)> {
-    hearing.prepare(true)?;
+    hearing.ready(true)?;
     let mic = open_mic(hearing)?;
     let apps = wanted.selection.clone().and_then(|selection| match hearing.apps(selection) {
         Ok(apps) => Some(apps),
@@ -818,6 +951,8 @@ type WakeReport = (bool, Option<ListenFailure>);
 struct Calling<H: Hearing> {
     call: Call,
     remote: bool,
+    /// It listens only once the voice is settled ([`Links::voice_ready`]).
+    speaks: bool,
     /// S-3: `None` while the call warms up (the engines load or download).
     ears: Option<CallEars<H>>,
     muted: bool,
@@ -858,11 +993,17 @@ struct InputLevel {
     second: Instant,
     peak: f32,
     max: f32,
+    /// Samples at full scale: a microphone that is set too high.
+    full: u64,
+    /// How many tenths of a second had which level: 0 to -120 dBFS.
+    blocks: [u32; 121],
+    /// The open tenth's sum of squares and samples.
+    open: (f32, usize),
 }
 
 impl Default for InputLevel {
     fn default() -> Self {
-        InputLevel { second: Instant::now(), peak: 0.0, max: 0.0 }
+        InputLevel { second: Instant::now(), peak: 0.0, max: 0.0, full: 0, blocks: [0; 121], open: (0.0, 0) }
     }
 }
 
@@ -871,11 +1012,32 @@ impl InputLevel {
         let peak = samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
         self.peak = self.peak.max(peak);
         self.max = self.max.max(peak);
+        for sample in samples {
+            self.full += u64::from(sample.abs() >= 0.999);
+            self.open = (self.open.0 + sample * sample, self.open.1 + 1);
+            if self.open.1 == RATE as usize / 10 {
+                let level = dbfs((self.open.0 / self.open.1 as f32).sqrt());
+                self.blocks[(-level).clamp(0.0, 120.0) as usize] += 1;
+                self.open = (0.0, 0);
+            }
+        }
         if self.second.elapsed() >= Duration::from_secs(1) {
             crate::debug(&format!("call {id}: input peak {:.1} dBFS", dbfs(self.peak)));
             self.peak = 0.0;
             self.second = Instant::now();
         }
+    }
+
+    /// The level (dBFS) that `share` of the tenths were louder than: a
+    /// tenth of them = the speech, nine tenths = the pauses.
+    fn over(&self, share: f32) -> f32 {
+        let wanted = self.blocks.iter().sum::<u32>() as f32 * share;
+        let mut louder = 0;
+        let at = self.blocks.iter().position(|n| {
+            louder += n;
+            louder as f32 > wanted
+        });
+        -(at.unwrap_or(120) as f32)
     }
 }
 
@@ -887,7 +1049,7 @@ fn dbfs(peak: f32) -> f32 {
 impl<H: Hearing> Calling<H> {
     fn new(id: String, language: &'static str, remote: bool, turn: Option<String>) -> Self {
         let turn = turn.map(|phrase| TurnCall { phrase, language, utterance: None, done: false, held: Vec::new() });
-        Calling { call: Call::new(id, language), remote, ears: None, muted: false, listening: false, level: InputLevel::default(), turn }
+        Calling { call: Call::new(id, language), remote, speaks: true, ears: None, muted: false, listening: false, level: InputLevel::default(), turn }
     }
 
     /// EXP-1859: a turn call hears what it kept, from the caller's first
@@ -996,7 +1158,7 @@ impl<H: Hearing> Calling<H> {
             let echo = (!self.remote).then(|| Echo::new(links.far.clone()));
             self.ears = Some(CallEars { vad, mic, echo });
         }
-        if !self.listening && (links.voice_ready)() {
+        if !self.listening && (!self.speaks || (links.voice_ready)()) {
             // #NEW-142 (EXP-1857's rule): the caller's audio from before the
             // call listens is dropped, also what still waits in the queue (a
             // load blocks this loop for seconds and the whole stream piles
@@ -1023,7 +1185,15 @@ impl<H: Hearing> Drop for Calling<H> {
     /// S-3: one line per call: how loud the member's input ever got.
     fn drop(&mut self) {
         if self.listening {
-            eprintln!("call {}: ended; loudest input {:.1} dBFS", self.call.id(), dbfs(self.level.max));
+            let level = &self.level;
+            eprintln!(
+                "call {}: ended; loudest input {:.1} dBFS, {} samples at full scale, speech about {:.0} dBFS, pauses about {:.0} dBFS",
+                self.call.id(),
+                dbfs(level.max),
+                level.full,
+                level.over(0.1),
+                level.over(0.9)
+            );
         }
     }
 }
@@ -1078,7 +1248,7 @@ enum Fetch {
 /// The worker's [`Hearing`]: CrispASR's engines, the real microphone.
 pub struct Ears {
     data_dir: PathBuf,
-    engines: Option<Engines>,
+    engines: Option<SharedEngines>,
     fetch: Fetch,
     /// EXP-1424: the wake word's models.
     wake: crate::wake_model::WakeModels,
@@ -1100,13 +1270,20 @@ impl Ears {
             .name("voice-listen-download".into())
             .spawn(move || {
                 let mut last = Instant::now() - Duration::from_secs(1);
-                let downloaded = Engines::download(&data_dir, |received, total| {
+                // #ARC-46: in the one process: several workers' downloads of
+                // the same files wait for each other there.
+                let downloaded = Link::new(data_dir).ask(&Ask::Fetch, &mut |answer| {
+                    let Answer::Progress { received, total } = answer else { return };
                     if last.elapsed() >= Duration::from_millis(250) || received == total {
                         last = Instant::now();
                         emit(&Event::Downloading { received, total });
                     }
                 });
-                let _ = done.send(downloaded);
+                let _ = done.send(downloaded.and_then(|answer| match answer {
+                    Answer::Done => Ok(()),
+                    Answer::Failed { error } => Err(error),
+                    other => Err(format!("an unexpected answer: {other:?}")),
+                }));
             })
             .map_err(|err| err.to_string())?;
         self.running(result);
@@ -1149,13 +1326,12 @@ impl Ears {
     /// failed load is remembered like a failed download: until its retry
     /// time (`retry_after`) the answer is `unavailable` without touching
     /// the disk.
-    fn load(&mut self, load: impl FnOnce(&Path) -> Result<Engines, String>) -> Result<(), (ListenFailure, String)> {
+    fn load(&mut self, load: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), (ListenFailure, String)> {
         if self.load_failed.is_some_and(|(_, at)| crate::backoff_now() < at) {
             return Err((ListenFailure::Unavailable, "the speech model failed to load; retrying later".into()));
         }
-        match load(&self.data_dir) {
-            Ok(loaded) => {
-                self.engines = Some(loaded);
+        match load(self) {
+            Ok(()) => {
                 self.load_failed = None;
                 Ok(())
             }
@@ -1171,11 +1347,20 @@ impl Ears {
 }
 
 impl Hearing for Ears {
-    type Engines = Engines;
+    type Engines = SharedEngines;
     type Vad = SileroVad;
     type Mic = Capture;
 
     fn prepare(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
+        self.ready(microphone)?;
+        self.load(|ears| ears.engines().load())
+    }
+
+    fn warm(&mut self) {
+        self.engines().warm();
+    }
+
+    fn ready(&mut self, microphone: bool) -> Result<(), (ListenFailure, String)> {
         let refused = || if microphone { microphone_refused() } else { None };
         if self.engines.is_some() {
             return refused().map_or(Ok(()), |reason| Err((reason, "the microphone is not allowed".into())));
@@ -1196,8 +1381,11 @@ impl Hearing for Ears {
             return Err((reason, "the microphone is not allowed".into()));
         }
         // Loaded before the microphone opens: the first Listen never holds
-        // it through the re-hash and the model load.
-        self.load(|data_dir| Engines::load(data_dir, false))
+        // it through the re-hash.
+        self.load(|ears| {
+            ears.engines = Some(SharedEngines::open(&ears.data_dir)?);
+            Ok(())
+        })
     }
 
     fn microphone(&mut self) -> Result<(), (ListenFailure, String)> {
@@ -1225,7 +1413,7 @@ impl Hearing for Ears {
         capture::open()
     }
 
-    fn engines(&mut self) -> &mut Engines {
+    fn engines(&mut self) -> &mut SharedEngines {
         self.engines.as_mut().expect("prepared")
     }
 
@@ -1451,7 +1639,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
                 emit(Event::Empty { id });
                 continue;
             }
-            Some(Job::Call { id, .. } | Job::Dial { id }) if meeting_wanted.is_some() => {
+            Some(Job::Call { id, .. } | Job::Hear { id, .. } | Job::Dial { id }) if meeting_wanted.is_some() => {
                 links.listening.end(&id);
                 emit(Event::ListenFailed { id, reason: ListenFailure::Meeting, detail: "a meeting holds the microphone".into() });
                 continue;
@@ -1470,7 +1658,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
                 // a call opens its own (behind its echo canceller).
                 let lent = match &job {
                     Job::Start { .. } => scan.take().map(|scan| (scan.vad, scan.mic)),
-                    Job::Call { .. } | Job::Dial { .. } => {
+                    Job::Call { .. } | Job::Hear { .. } | Job::Dial { .. } => {
                         // A call takes precedence: the scan pauses until
                         // Hangup (the tray's dot goes out, also when the
                         // call replaces a wake turn).
@@ -1671,7 +1859,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
 
 /// #NEW-56: the engines, then the wake word's own VAD and microphone.
 fn open_scan<H: Hearing>(hearing: &mut H, listeners: &[Listener]) -> Result<Scan<H>, (ListenFailure, String)> {
-    hearing.prepare(true)?;
+    hearing.ready(true)?;
     let vad = hearing.vad()?;
     let mic = open_mic(hearing)?;
     let mut scan = Scan { mic, vad, scanner: WakeScanner::new(WINDOW_MIN_MS), detector: SetDetector::default(), upgrade_at: None };
@@ -1718,6 +1906,14 @@ fn handle<H: Hearing>(
             }
             // S-3: it warms up on the loop's next passes (Calling::warm_up).
             *active = Some(Active::Call(Calling::new(id, language_of(&language), remote, turn)));
+        }
+        Job::Hear { id, language } => {
+            if let Some(replaced) = active.take() {
+                links.listening.end(replaced.id());
+            }
+            let mut calling = Calling::new(id, language_of(&language), true, None);
+            calling.speaks = false;
+            *active = Some(Active::Call(calling));
         }
         Job::Fallback { id } => {
             if !matches!(active, Some(Active::DialTurn(turn)) if turn.utterance.id() == id) {
@@ -1808,6 +2004,8 @@ fn handle<H: Hearing>(
                 running.call.lost(ms);
             }
         }
+        // The jobs run in order, and one ends only when its audio is heard.
+        Job::Flush { id } => (links.emit)(&Event::CallFlushed { id }),
         Job::Mute { id, muted } => {
             if !calling(active, &id) {
                 return;
@@ -1858,9 +2056,10 @@ fn start<H: Hearing>(
         (links.emit)(&Event::ListenFailed { id: id.clone(), reason, detail });
         None
     };
-    if let Err((reason, detail)) = hearing.prepare(true) {
+    if let Err((reason, detail)) = hearing.ready(true) {
         return fail(reason, detail);
     }
+    hearing.warm();
     backlog.extend(rx.try_iter());
     let ends = |job: &Job| matches!(job, Job::End { id: other } | Job::Cancel { id: other } if *other == id);
     if let Some(index) = backlog.iter().position(ends) {
@@ -2138,7 +2337,29 @@ mod tests {
     use super::fake::Probe;
     use super::*;
 
+    #[test]
+    fn the_level_line_tells_speech_from_pauses() {
+        let mut level = InputLevel::default();
+        assert_eq!(level.over(0.1), -120.0);
+        let tone = |amp: f32, secs: usize| -> Vec<f32> { (0..RATE as usize * secs).map(|i| if i % 2 == 0 { amp } else { -amp }).collect() };
+        // 4 s of speech at -20 dBFS, 4 s of pauses at -60 dBFS, a clipped click.
+        level.hear("c", &tone(0.0999, 4));
+        level.hear("c", &tone(0.00099, 4));
+        level.hear("c", &[1.0, -1.0, 0.5]);
+        assert_eq!((level.over(0.1), level.over(0.9)), (-20.0, -60.0));
+        assert_eq!(level.full, 2);
+    }
+
     /// #1238 review: the download backoff grows with every failed attempt.
+    #[test]
+    fn an_integrated_gpu_on_linux_never_transcribes() {
+        let gpu = |integrated, free_bytes| etalk_crispasr::Gpu { description: "gpu".into(), integrated, total_bytes: 50_000_000_000, free_bytes };
+        assert!(transcribes_on(&gpu(false, MIN_GPU_BYTES), true));
+        assert!(!transcribes_on(&gpu(false, MIN_GPU_BYTES - 1), true));
+        assert!(!transcribes_on(&gpu(true, 45_000_000_000), true));
+        assert!(transcribes_on(&gpu(true, 45_000_000_000), false));
+    }
+
     #[test]
     fn a_failed_model_download_backs_off_further_each_time() {
         let mut ears = Ears::new(std::env::temp_dir().join("voice-listen-backoff"));
@@ -2651,6 +2872,32 @@ mod tests {
         }
     }
 
+    /// A flush is answered after everything said before it, and also when
+    /// nothing was.
+    #[test]
+    fn a_flush_comes_after_what_was_said() {
+        let harness = Harness::new();
+        harness.listening.begin_call("c1", true);
+        harness.send(Job::Hear { id: "c1".into(), language: "en".into() });
+        harness.until(|events| events.iter().any(|event| matches!(event, Event::CallListening { .. })));
+        let flushes = |events: &[Event]| events.iter().filter(|event| matches!(event, Event::CallFlushed { .. })).count();
+        harness.send(Job::Audio { id: "c1".into(), samples: tone(0.5, 0.0) });
+        harness.send(Job::Flush { id: "c1".into() });
+        harness.send(Job::Audio { id: "c1".into(), samples: [tone(0.8, 0.3), tone(1.5, 0.0)].concat() });
+        harness.send(Job::Flush { id: "c1".into() });
+        let events = harness.until(|events| flushes(events) == 2);
+        let order: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::CallFlushed { .. } => Some("flushed"),
+                Event::Said { .. } => Some("said"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, ["flushed", "said", "flushed"]);
+        harness.close();
+    }
+
     /// EXP-1859: the engines still download: a turn keeps the caller's audio
     /// then too, and a hang-up during the wait ends it unheard.
     #[test]
@@ -2971,6 +3218,19 @@ mod tests {
         let events = harness.said(1);
         assert_eq!(events.iter().filter(|event| matches!(event, Event::CallListening { .. })).count(), 1, "once per call");
         assert!(!events.iter().any(|event| matches!(event, Event::ListenFailed { .. })));
+        harness.close();
+    }
+
+    /// A `Hear` listens while the voice is still being fetched.
+    #[test]
+    fn a_call_that_only_hears_does_not_wait_for_the_voice() {
+        let harness = Harness::new();
+        harness.voice.store(false, Ordering::SeqCst);
+        harness.listening.begin_call("c1", true);
+        harness.send(Job::Hear { id: "c1".into(), language: "en".into() });
+        harness.until(|events| events.contains(&Event::CallListening { id: "c1".into() }));
+        harness.send(Job::Audio { id: "c1".into(), samples: phrase(0.8) });
+        harness.said(1);
         harness.close();
     }
 

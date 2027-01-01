@@ -70,8 +70,8 @@ fn every_fixture_section_is_replayed() {
     // #VAPP-340's port and screen-call sections (`functionCases`,
     // `outboxCases`, `portBody`, `portCallCases`, `portEnvelope`,
     // `screenBody`, `screenCallCases`, `servedKinds`) replay in crate eengine
-    // (`tests/express_ports.rs`).
-    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "functionCases", "outboxCases", "portBody", "portCallCases", "portEnvelope", "screenBody", "screenCallCases", "screenCases", "servedKinds", "stateCases", "storedKindCases", "viewCases"]);
+    // (`tests/express_ports.rs`), `seqRefused` in crate ui (`app_express`).
+    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "functionCases", "outboxCases", "portBody", "portCallCases", "portEnvelope", "screenBody", "screenCallCases", "screenCases", "seqRefused", "servedKinds", "stateCases", "storedKindCases", "viewCases"]);
 }
 
 #[test]

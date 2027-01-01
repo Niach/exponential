@@ -1103,6 +1103,8 @@ pub fn extra_env() -> BTreeMap<String, String> {
     // spawns (launcher sessions AND server-free local runs): a typed
     // `/model fable` resolves the CLI's alias through this var.
     env.insert(crate::agent::CLAUDE_FABLE_MODEL_ENV.to_string(), crate::agent::CLAUDE_FABLE_MODEL.to_string());
+    // Opus is always 5.6 the same way (a typed `/model opus`).
+    env.insert(crate::agent::CLAUDE_OPUS_MODEL_ENV.to_string(), crate::agent::CLAUDE_OPUS_MODEL.to_string());
     // #FEED-337: an MCP server's startup connect gets 90 s, not the CLI's
     // 30: a run started in a slice over its `memory.high` or against a slow
     // upstream timed out once and stayed disconnected (the init-time
@@ -1958,6 +1960,7 @@ mod tests {
     fn extra_env_pins_the_fable_alias_to_5_2() {
         let env = extra_env();
         assert_eq!(env.get("ANTHROPIC_DEFAULT_FABLE_MODEL").map(String::as_str), Some("claude-fable-5-2"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_OPUS_MODEL").map(String::as_str), Some("claude-opus-5-6"));
     }
 
     fn base() -> Vec<String> {
@@ -2157,7 +2160,8 @@ mod tests {
         expected.extend(base());
         expected.extend([
             "--model".to_string(),
-            "claude-opus-4-6".to_string(),
+            // An older Opus id reaches the CLI as Opus 5.6.
+            "claude-opus-5-6".to_string(),
             "--mcp-config".to_string(),
             "/work/tree/.exp-mcp.json".to_string(),
             "--strict-mcp-config".to_string(),
@@ -2777,11 +2781,12 @@ mod tests {
     }
 
     /// #EXP-1791: every Claude 5 id (what `system.init` reports for the
-    /// `opus`/`fable`/`sonnet`/`haiku` aliases) and every bare alias is the
+    /// `opus`/`fable`/`haiku` aliases, and the retired Sonnet) and every bare alias is the
     /// 1M window; only an older generation without `[1m]` is 200k.
     #[test]
     fn the_guessed_context_window_knows_the_claude_5_family() {
         for model in [
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-fable-5-2",
             "claude-sonnet-5-5",

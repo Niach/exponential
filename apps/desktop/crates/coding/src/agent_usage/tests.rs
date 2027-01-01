@@ -532,8 +532,6 @@ fn a_live_confirmation_undims_a_stale_entry_inside_its_backoff() {
 #[cfg(unix)]
 #[test]
 fn a_live_session_still_probes_once_to_name_the_codex_account() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("live-identity");
@@ -541,12 +539,10 @@ fn a_live_session_still_probes_once_to_name_the_codex_account() {
     // (no app-server answers), but the marker proves it ran.
     let marker = dir.join("probed");
     let program = dir.join("codex-stub.sh");
-    std::fs::write(
+    crate::test_support::write_stub(
         &program,
-        format!("#!/bin/sh\necho ran >> {}\n", marker.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("echo ran >> {}\n", marker.display()),
+    );
     let settings = Settings {
         codex_path: program.to_string_lossy().to_string(),
         ..Settings::default()
@@ -742,25 +738,21 @@ fn claude_ready_report() -> DoctorReport {
 #[cfg(unix)]
 #[test]
 fn a_token_only_login_reads_its_windows_through_the_rationed_cli_probe() {
-    use std::os::unix::fs::PermissionsExt;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("token-only");
     let calls = dir.join("calls");
     let cli = dir.join("fake-claude");
     let home = crate::agent_profiles::profile_dir(&dir, CodingAgent::Claude, MAIN).unwrap();
-    std::fs::write(
+    crate::test_support::write_stub(
         &cli,
-        format!(
-            "#!/bin/sh\necho \"$CLAUDE_CODE_OAUTH_TOKEN $CLAUDE_CONFIG_DIR\" >> '{}'\n\
+        &format!(
+            "echo \"$CLAUDE_CODE_OAUTH_TOKEN $CLAUDE_CONFIG_DIR\" >> '{}'\n\
                  echo '{{\"type\":\"system\",\"subtype\":\"init\"}}'\n\
                  echo '{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"status\":\"allowed\",\"unifiedWindows\":{{\"seven_day\":{{\"utilization\":0.31,\"resetsAt\":4092066000}}}}}}}}'\n",
             calls.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let settings = Settings {
         claude_path: cli.to_string_lossy().into_owned(),
         ..Settings::default()
@@ -839,22 +831,18 @@ fn a_token_only_login_reads_its_windows_through_the_rationed_cli_probe() {
 #[cfg(unix)]
 #[test]
 fn a_pass_probes_its_logins_in_parallel() {
-    use std::os::unix::fs::PermissionsExt;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("parallel");
     let cli = dir.join("slow-claude");
-    std::fs::write(
+    crate::test_support::write_stub(
         &cli,
-        "#!/bin/sh\ntouch \"$0.started.$$\"\nwaited=0\n\
+        "touch \"$0.started.$$\"\nwaited=0\n\
              while [ \"$(ls \"$0\".started.* | wc -l)\" -lt 3 ]; do\n\
              waited=$((waited + 1)); [ \"$waited\" -gt 400 ] && exit 1\n\
              sleep 0.05\ndone\n\
              echo '{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{\"seven_day\":{\"utilization\":0.31,\"resetsAt\":4092066000}}}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let settings = Settings {
         claude_path: cli.to_string_lossy().into_owned(),
         ..Settings::default()
@@ -900,8 +888,6 @@ fn a_pass_probes_its_logins_in_parallel() {
 #[cfg(unix)]
 #[test]
 fn an_inference_only_credential_reads_through_the_token_probe_not_the_endpoint() {
-    use std::os::unix::fs::PermissionsExt;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("inference-only");
@@ -913,16 +899,14 @@ fn an_inference_only_credential_reads_through_the_token_probe_not_the_endpoint()
         r#"{"claudeAiOauth":{"accessToken":"at-inference","expiresAt":4092066000000,"scopes":["user:inference"]}}"#,
     )
     .unwrap();
-    std::fs::write(
+    crate::test_support::write_stub(
         &cli,
-        format!(
-            "#!/bin/sh\necho probe >> '{}'\n\
+        &format!(
+            "echo probe >> '{}'\n\
                  echo '{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"status\":\"allowed\",\"unifiedWindows\":{{\"seven_day\":{{\"utilization\":0.4,\"resetsAt\":4092066000}}}}}}}}'\n",
             calls.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let settings = Settings {
         claude_path: cli.to_string_lossy().into_owned(),
         ..Settings::default()
@@ -976,8 +960,6 @@ fn an_inference_only_credential_reads_through_the_token_probe_not_the_endpoint()
 #[cfg(unix)]
 #[test]
 fn a_persisted_login_whose_browser_grant_died_reads_usage_through_its_token() {
-    use std::os::unix::fs::PermissionsExt;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("persisted-dead-grant");
@@ -986,16 +968,14 @@ fn a_persisted_login_whose_browser_grant_died_reads_usage_through_its_token() {
     let home = crate::agent_profiles::profile_dir(&dir, CodingAgent::Claude, MAIN).unwrap();
     let browser = r#"{"claudeAiOauth":{"accessToken":"at-browser","refreshToken":"rt-dead","expiresAt":4092066000000,"scopes":["user:inference","user:profile"]}}"#;
     std::fs::write(home.join(".credentials.json"), browser).unwrap();
-    std::fs::write(
+    crate::test_support::write_stub(
         &cli,
-        format!(
-            "#!/bin/sh\necho \"$CLAUDE_CODE_OAUTH_TOKEN $CLAUDE_CONFIG_DIR\" >> '{}'\n\
+        &format!(
+            "echo \"$CLAUDE_CODE_OAUTH_TOKEN $CLAUDE_CONFIG_DIR\" >> '{}'\n\
                  echo '{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"status\":\"allowed\",\"unifiedWindows\":{{\"seven_day\":{{\"utilization\":0.25,\"resetsAt\":4092066000}}}}}}}}'\n",
             calls.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let settings = Settings {
         claude_path: cli.to_string_lossy().into_owned(),
         ..Settings::default()
@@ -1571,8 +1551,6 @@ fn a_live_frame_older_than_the_endpoint_report_stays_under_it() {
 #[cfg(unix)]
 #[test]
 fn a_secondary_logins_identity_probe_still_waits_its_stagger_slot() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let _lock = live_lock();
     live::reset();
     let dir = usage_dir("secondary-identity");
@@ -1583,12 +1561,10 @@ fn a_secondary_logins_identity_probe_still_waits_its_stagger_slot() {
     // spawns.
     let marker = dir.join("probed");
     let program = dir.join("codex-stub.sh");
-    std::fs::write(
+    crate::test_support::write_stub(
         &program,
-        format!("#!/bin/sh\necho \"$@\" >> {}\n", marker.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("echo \"$@\" >> {}\n", marker.display()),
+    );
     let settings = Settings {
         codex_path: program.to_string_lossy().to_string(),
         ..Settings::default()
@@ -2754,14 +2730,11 @@ fn claude_named_report() -> DoctorReport {
 /// PROFILE usage-eligible, and therefore a login a pass looks at at all.
 #[cfg(unix)]
 fn claude_auth_stub(dir: &std::path::Path) -> String {
-    use std::os::unix::fs::PermissionsExt as _;
     let program = dir.join("claude-stub.sh");
-    std::fs::write(
+    crate::test_support::write_stub(
         &program,
-        "#!/bin/sh\necho '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"email\":\"dev@acme.test\",\"subscriptionType\":\"max\"}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        "echo '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"email\":\"dev@acme.test\",\"subscriptionType\":\"max\"}'\n",
+    );
     program.to_string_lossy().to_string()
 }
 
@@ -3396,5 +3369,25 @@ fn a_lived_in_claude_login_a_switched_run_left_is_removed() {
         "its memory stays in the device's store"
     );
     live::reset();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #AOS-1 — a LINKED login (the CLI's own, in place) is read, never kept
+/// warm: no claude keep-alive, no codex refreshing probe. A refresh would
+/// rotate the CLI's own credential (the #EXP-1532 class).
+#[test]
+fn a_linked_login_is_read_but_never_refreshed() {
+    let dir = usage_dir("linked");
+    let linked = crate::agent_profiles::link_for_test(&dir, CodingAgent::Codex, "me@x.at");
+    let eligible = BTreeMap::from([
+        (usage_cache::entry_key("codex", MAIN), true),
+        (usage_cache::entry_key("codex", &linked.id), true),
+    ]);
+    let targets = usage_targets(&dir, &codex_named_report(), &eligible, &usage_cache::UsageCache::default(), 1_800_000_000, Forced::None);
+    let target = targets.iter().find(|target| target.profile == linked.id).expect("the linked login is read");
+    assert!(target.linked && target.dir.is_none() && target.may_poll);
+    assert!(!target.may_refresh());
+    let own = targets.iter().find(|target| target.profile == MAIN).unwrap();
+    assert!(!own.linked && own.may_refresh());
     let _ = std::fs::remove_dir_all(&dir);
 }

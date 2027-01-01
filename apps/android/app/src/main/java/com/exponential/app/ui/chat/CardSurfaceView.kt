@@ -1,5 +1,7 @@
 package com.exponential.app.ui.chat
 
+import com.exponential.app.ui.theme.AppSurface
+import com.exponential.app.ui.theme.AppSurfaceMode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
@@ -18,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.host.HostPlugin
 import at.exponential.ui.host.ImageTarget
 import at.exponential.ui.primitives.ImageSource
@@ -33,6 +34,9 @@ import at.exponential.ui.host.UrlPolicy
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
+import at.exponential.ui.model.SurfaceSettings
+import at.exponential.ui.theme.ThemeHandle
+import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.images.resolveAccountForUrl
 import com.exponential.app.domain.CardSurface
@@ -182,7 +186,7 @@ internal fun rememberCardSurfaceModel(
     surface: CardSurface,
     /** #EXP-2329: the options the model STARTS with (theme, mode, settings);
      *  the themed render switches them in place afterwards ([ThemedSurface]). */
-    options: SurfaceOptions = SurfaceOptions(),
+    options: SurfaceOptions = SurfaceOptions(mode = AppSurfaceMode),
     onAction: ((name: String, context: JsonObject?, userMessage: String?) -> Unit)? = null,
 ): SurfaceModel? {
     val host = rememberCardHostFactory(onAction)
@@ -259,7 +263,25 @@ fun CardSurfaceView(
         )
         return
     }
-    val model = rememberCardSurfaceModel(surface)
+    // #EXP-2331: the card's pinned design system (THE skeleton while it loads).
+    val pinned = rememberCardTheme(surface.designSystem)
+    val captionText = PlanCard.surfaceCaption(surface.designSystem)
+    if (pinned is CardThemes.Load.Loading) {
+        Column(
+            modifier = modifier.fillMaxWidth().testTag(PlanCard.TestIds.SURFACE),
+            verticalArrangement = Arrangement.spacedBy(PlanCard.Look.SURFACE_LABEL_GAP.dp),
+        ) {
+            if (caption) SurfaceCaption(captionText)
+            SkeletonRows(rows = 1, rowHeight = 96.dp, dot = false)
+        }
+        return
+    }
+    val ready = pinned as? CardThemes.Load.Ready
+    val theme = remember(ready?.themeJson) { ready?.themeJson?.let { ThemeHandle.loadOrDefault(it) } }
+    val options = remember(theme, ready?.density) {
+        if (theme == null) SurfaceOptions(mode = AppSurfaceMode) else SurfaceOptions(theme = theme, mode = AppSurfaceMode, settings = SurfaceSettings(density = ready?.density ?: "default"))
+    }
+    val model = rememberCardSurfaceModel(surface, options = options)
     if (handle.model !== model) handle.model = model
     // plan-card.json `card` (web `PlanCardSurface`): the "Preview" label
     // ABOVE the surface, `surfaceLabelGap` apart; #EXP-2440 (one card
@@ -268,21 +290,25 @@ fun CardSurfaceView(
         modifier = modifier.fillMaxWidth().testTag(PlanCard.TestIds.SURFACE),
         verticalArrangement = Arrangement.spacedBy(PlanCard.Look.SURFACE_LABEL_GAP.dp),
     ) {
-        if (caption) {
-            Text(
-                PlanCard.Copy.SURFACE,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-            )
-        }
+        if (caption) SurfaceCaption(captionText)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (inert) Modifier.blockTouches() else Modifier),
         ) {
-            if (model != null) ExponentialSurface(model)
+            if (model != null) AppSurface(model)
         }
     }
+}
+
+/** The `copy.surface` caption (#EXP-2331: `surfaceCaption`) above a card surface. */
+@Composable
+private fun SurfaceCaption(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+    )
 }
 
 /** Swallows every pointer event before the surface sees it. */

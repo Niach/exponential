@@ -1,7 +1,7 @@
 //! `exponential-runner`: the gpui half of the desktop runner. It reads the
 //! bundle, boots the one Engine instance (`eengine_runner::runner`) and
-//! paints its four surfaces with eui-gpui's `ExponentialHost`, layered
-//! `app`, `consent`, `permissions`, `toast`; nothing else is painted. The
+//! paints its two surfaces with eui-gpui's `ExponentialHost`, `toast` over
+//! `app`; nothing else is painted. The
 //! window's events drive lifecycle.json. No updater, no logger: diagnostics
 //! are compiled out of the release build (`log`'s `release_max_level_off`,
 //! through the `runner` feature this binary requires).
@@ -16,7 +16,7 @@ use eengine::{FormFactor, RunnerFailure};
 use eengine_runner::bundle::{find_bundle, read_bundle, Platform};
 use eengine_runner::events;
 use eengine_runner::paint::{self, Ctx, Icons, Inbound, RunnerView};
-use eengine_runner::runner::{self, Providers, Runner};
+use eengine_runner::runner::{self, local_zone, Providers, Runner};
 use eengine_runner::{assets, storage, vault::RunnerVault};
 use eui_gpui::runtime::ExponentialHost;
 use gpui::{prelude::*, px, size, App, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
@@ -80,7 +80,6 @@ fn main() {
     application.run(move |cx: &mut App| {
         gpui_component::init(cx);
         let _ = cx.text_system().add_fonts(assets::fonts());
-        let theme = paint::theme_of(bundle.as_ref().ok().map(|b| &b.file));
         let fallback_title = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
 
         // The Engine instance, or the failure painted in place of `app`.
@@ -110,6 +109,8 @@ fn main() {
                             capabilities: eengine_desktop::desktop_capabilities(desktop),
                             identity: None,
                             synced: None,
+                            extensions: Vec::new(),
+                            zone: local_zone(),
                         };
                         let name = b.config.name.clone();
                         Runner::boot(b.config, &b.file, providers, FormFactor::Wide).map_err(|kind| (kind, name))
@@ -117,6 +118,8 @@ fn main() {
                 }
             }
         };
+
+        let theme = paint::theme_of(booted.as_ref().ok().map(|r| r.instance().package()));
 
         // The genUI host: the app's functions and `records:` sources route to the instance.
         let ctx_slot: Rc<RefCell<Option<Rc<Ctx>>>> = Rc::new(RefCell::new(None));

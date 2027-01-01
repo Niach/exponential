@@ -119,8 +119,10 @@ impl LocalAgent {
     /// Whether the login `id` of the store is signed in, as the CLI says
     /// against its config dir; `None` = unknown (no such login, no answer).
     pub fn account_signed_in(&self, id: &str) -> Option<bool> {
-        let dir = crate::accounts::profiles::profile_dir(self.store.as_ref()?.dir(), self.agent, id)?;
-        crate::accounts::profiles::probe_signed_in(self.agent, &self.program, &self.path_env, &dir)
+        let store = self.store.as_ref()?.dir();
+        crate::accounts::profiles::profile_dir(store, self.agent, id)?;
+        let root = crate::accounts::profiles::config_root(store, self.agent, id);
+        crate::accounts::profiles::probe_signed_in(self.agent, &self.program, &self.path_env, root.as_deref())
     }
 
     pub fn agent(&self) -> CodingAgent {
@@ -209,8 +211,10 @@ impl LocalAgent {
             .cwd(cwd.clone())
             .env("PATH", self.path_env.clone());
         if self.agent == CodingAgent::Claude {
-            // Fable is always 5.2, as at every claude spawn of Exponential's.
-            spawn = spawn.env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL);
+            // Fable is always 5.2 and Opus 5.6, as at every claude spawn of Exponential's.
+            spawn = spawn
+                .env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+                .env(crate::agent::CLAUDE_OPUS_MODEL_ENV, crate::agent::CLAUDE_OPUS_MODEL);
         }
         for (key, value) in account_env.into_iter().chain(env) {
             spawn = spawn.env(key, value);

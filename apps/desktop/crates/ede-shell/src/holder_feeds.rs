@@ -105,13 +105,28 @@ fn path() -> std::path::PathBuf {
 }
 
 /// Opens the page of a window key (`board:<id>`, `home`, …) in the holder,
-/// its window coming forward with `token`. Off the main loop.
-pub fn open_page(key: String, token: Option<String>) {
+/// its window coming forward with `token`. Off the main loop; the answer is
+/// `Err(why)` when no window opens (no holder runs, or it refused).
+pub fn open_page(key: String, token: Option<String>) -> flume::Receiver<Result<(), String>> {
+    let (tx, rx) = flume::bounded(1);
     std::thread::spawn(move || {
-        if let Err(e) = api::bus::call(&path(), &Request::Page { key: key.clone(), activation_token: token }) {
+        let opened = page_answer(api::bus::call(&path(), &Request::Page { key: key.clone(), activation_token: token }));
+        if let Err(e) = &opened {
             tracing::warn!(%key, "holder page: {e}");
         }
+        let _ = tx.send(opened);
     });
+    rx
+}
+
+/// What the person reads when a page's window did not open.
+fn page_answer(answer: std::io::Result<Reply>) -> Result<(), String> {
+    match answer {
+        Ok(Reply::Done) => Ok(()),
+        Ok(Reply::Refused { message }) => Err(message),
+        Ok(_) => Err("Update Exponential to open this.".into()),
+        Err(_) => Err("Exponential is not running.".into()),
+    }
 }
 
 /// The holder's issue hits for `query` (blocking: call it off the main
@@ -121,24 +136,6 @@ pub fn search(query: &str) -> Vec<uicore_model::StartMenuIssue> {
         Ok(Reply::Search { issues }) => issues.into_iter().filter_map(|issue| serde_json::from_value(issue).ok()).collect(),
         _ => Vec::new(),
     }
-}
-
-/// `/shell/startMenu/assistant`: the Assistant pane (null without one).
-pub fn assistant_json(feeds: &HolderFeeds) -> Value {
-    let assistant = &feeds.feeds["assistant"];
-    if !assistant.is_object() {
-        return Value::Null;
-    }
-    let messages: Vec<Value> = assistant["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|m| {
-            let out = m["side"] == "out";
-            json!({"id": m["id"], "text": m["text"], "out": out, "answer": !out})
-        })
-        .collect();
-    json!({"name": assistant["name"], "key": assistant["key"], "busy": assistant["busy"].as_bool() == Some(true), "messages": messages, "empty": messages.is_empty()})
 }
 
 /// The feeds under `EDE_SHELL_DEMO` (the goldens): a fixed sample, the
@@ -197,6 +194,15 @@ mod tests {
         HolderFeeds { feeds: v }
     }
 
+    /// A page that did not open says why: no holder, a refusal, an older app.
+    #[test]
+    fn a_page_that_does_not_open_says_why() {
+        assert_eq!(page_answer(Ok(Reply::Done)), Ok(()));
+        assert_eq!(page_answer(Err(std::io::ErrorKind::NotFound.into())), Err("Exponential is not running.".into()));
+        assert_eq!(page_answer(Ok(Reply::Refused { message: "no page app:x".into() })), Err("no page app:x".into()));
+        assert!(page_answer(Ok(Reply::Unsupported)).is_err());
+    }
+
     #[test]
     fn on_a_local_desktop_the_account_tree_stays() {
         let mut kept = HolderFeeds::default();
@@ -217,14 +223,5 @@ mod tests {
         assert_eq!(kept.feeds["assistant"]["id"], "ccf6ba51");
         keep(&mut kept, feeds(json!({"tree": [{"id": "team:t1"}], "assistant": {"id": "ccf6ba51", "key": "assistant", "messages": [{"id": "m1"}]}, "onLocal": false})));
         assert_eq!(kept.feeds["assistant"]["messages"][0]["id"], "m1", "back on the login: live again");
-    }
-
-    #[test]
-    fn the_assistant_pane_marks_the_persons_messages() {
-        let pane = assistant_json(&feeds(json!({"assistant": {"name": "Assistant", "key": "agent:a1", "messages": [{"id": "m1", "side": "out", "text": "Hi"}, {"id": "m2", "side": "in", "text": "**Hello**"}], "busy": false}})));
-        assert_eq!(pane["messages"][0]["out"], true);
-        assert_eq!(pane["messages"][1]["answer"], true);
-        assert_eq!(pane["empty"], false);
-        assert_eq!(assistant_json(&HolderFeeds::default()), Value::Null);
     }
 }

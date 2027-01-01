@@ -7,9 +7,10 @@
 //! Pages: `agents` (the Agents index: lead Assistant, rotation accounts, the
 //! team's agents, Events), `agent:<id>` (an agent's page: identity, Runs on,
 //! model, voice, instructions, Delete; its confirms are the shell's; no
-//! trigger list, whose editors are the app's dialogs), `coding-clis` (the
-//! Coding CLIs: path, model, effort per CLI). A row's press opens another
-//! page (`go`).
+//! trigger list, whose editors are the app's dialogs), `this-device` / `ci-runner`
+//! (#AOS-1: the Coding CLIs and Computer use are the daemon's, `runner::pages`)
+//! (This Device's General and CI runner: the IDE's device page). A row's
+//! press opens another page (`go`).
 //!
 //! The team: the team pages (`agents`) are the eDE Settings team's
 //! ([`settings_nav`]): the document carries `teams` (`[{label, value}]`, the
@@ -32,6 +33,12 @@ use crate::navigation::Navigation;
 pub(crate) enum GoTo {
     NewAgent,
     Agent(String),
+    /// Account › Change email's steps.
+    ChangeEmail,
+    /// "Confirm it's you" ([`super::step_up_dialog`]).
+    StepUp,
+    /// The page this one was opened from.
+    Back,
 }
 
 impl GoTo {
@@ -40,9 +47,16 @@ impl GoTo {
         match self {
             GoTo::NewAgent => "new-agent".into(),
             GoTo::Agent(id) => format!("agent:{id}"),
+            GoTo::ChangeEmail => "change-email".into(),
+            GoTo::StepUp => "step-up".into(),
+            GoTo::Back => BACK.into(),
         }
     }
 }
+
+/// The page `go` asks for to return to the previous one (the shell's
+/// Back), as `settings:back`.
+pub(crate) const BACK: &str = "back";
 
 /// How a pane opens another page: the app's window navigates, eDE's
 /// Settings window is told (`go`).
@@ -62,6 +76,19 @@ pub(crate) fn settings_nav(cx: &mut App) -> Entity<Navigation> {
     nav
 }
 
+/// #AOS-1: what the bus answers for `key` when [`open`] has no page: This
+/// Device and CI Runner with no `devices` row for this machine (yet, or it
+/// is the daemon's under another account) read `{noDevice: true}` (the
+/// holder answers only signed in: "not connected to your account yet"; the
+/// watch reopens them once the row lands), anything else `null` (the
+/// daemon's own pages included: never served here).
+pub(crate) fn unopened(key: &str) -> Value {
+    match key {
+        "settings:this-device" | "settings:ci-runner" => serde_json::json!({"noDevice": true}),
+        _ => Value::Null,
+    }
+}
+
 #[cfg(target_os = "linux")]
 /// The page `page` (a `settings:` key's rest), headless.
 pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &mut App) -> Option<Box<dyn DocPage>> {
@@ -72,15 +99,44 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let pane = cx.new(|cx| super::agents_index::AgentsIndexPane::build(nav.clone(), go, cx));
             Some(Box::new(index_page(&pane, nav, changed, cx)))
         }
-        "coding-clis" => {
-            let pane = cx.new(super::agents::AgentsPane::build);
-            Some(Box::new(clis_page(&pane, changed, cx)))
+        "account" => {
+            let nav = settings_nav(cx);
+            let pane = cx.new(|cx| super::account::AccountPane::headless(nav, go, cx));
+            cx.set_global(EdeAccount(pane.downgrade()));
+            Some(Box::new(account_page(&pane, changed, cx)))
+        }
+        "change-email" => {
+            let current = crate::queries::active_account(cx)?.email;
+            let section = cx.try_global::<EdeAccount>().and_then(|account| account.0.upgrade()).map(|pane| pane.read(cx).sign_in()).unwrap_or_else(gpui::WeakEntity::new_invalid);
+            let pane = cx.new(|cx| super::change_email_dialog::ChangeEmailDialogView::headless(current, section, go, cx));
+            Some(Box::new(change_email_page(&pane, changed, cx)))
+        }
+        "step-up" => {
+            let pane = super::step_up_dialog::headless(Rc::new(move |cx| go(GoTo::Back, cx)), cx)?;
+            Some(Box::new(step_up_page(&pane, changed, cx)))
+        }
+        "voice" => {
+            let pane = at_ede_rem(cx, |cx| cx.new(super::voice_prefs::VoicePrefsPane::headless));
+            Some(Box::new(voice_page(&pane, changed, cx)))
+        }
+        // #AOS-1: `coding-clis` and `computer-use` are the daemon's pages
+        // (`runner::pages`, `api::bus::DAEMON_PAGES`), never served here.
+        "this-device" | "ci-runner" => {
+            watch_this_device(cx);
+            let row_id = crate::device_page::this_device_row_id(cx)?;
+            let part = match page {
+                "ci-runner" => crate::device_settings::DevicePart::Runner,
+                _ => crate::device_settings::DevicePart::General,
+            };
+            let back: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
+            let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::headless(row_id, part, back, cx));
+            Some(Box::new(DevicePage::new(view, changed, cx)))
         }
         _ => {
             let agent_id = page.strip_prefix("agent:").filter(|id| !id.is_empty())?.to_string();
             crate::session_data::agent_def(&agent_id, cx)?;
             let nav = settings_nav(cx);
-            let pane = cx.new(|cx| super::agent_detail::AgentDetailPane::headless(agent_id, nav, cx));
+            let pane = at_ede_rem(cx, |cx| cx.new(|cx| super::agent_detail::AgentDetailPane::headless(agent_id, nav, cx)));
             Some(Box::new(agent_page(&pane, changed, cx)))
         }
     }
@@ -97,14 +153,52 @@ pub(crate) fn index_page(pane: &Entity<super::agents_index::AgentsIndexPane>, na
 }
 
 #[cfg(target_os = "linux")]
-/// The Coding CLIs page over its headless pane.
-pub(crate) fn clis_page(pane: &Entity<super::agents::AgentsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
+/// The Account page shown last (Change email refetches its sign-in bands).
+struct EdeAccount(gpui::WeakEntity<super::account::AccountPane>);
+
+#[cfg(target_os = "linux")]
+impl Global for EdeAccount {}
+
+#[cfg(target_os = "linux")]
+/// The Account page over its headless pane.
+pub(crate) fn account_page(pane: &Entity<super::account::AccountPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
-    let plugin = pane.update(cx, |pane, cx| pane.plugin(cx));
-    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, plugin));
-    let root = at_ede_rem(cx, |cx| super::agents::AgentsPane::document(cx));
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, pane.read(cx).plugin()));
+    let root = at_ede_rem(cx, |cx| super::account::AccountPane::document(cx));
     let root: Root = Rc::new(move |_| root.clone());
-    PaneDoc::new(super::agents::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+    PaneDoc::new(super::account::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// Change email's steps over their headless view.
+pub(crate) fn change_email_page(pane: &Entity<super::change_email_dialog::ChangeEmailDialogView>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root = at_ede_rem(cx, |cx| super::change_email_dialog::ChangeEmailDialogView::document(cx));
+    let root: Root = Rc::new(move |_| root.clone());
+    PaneDoc::new(super::change_email_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// "Confirm it's you" over its headless view.
+pub(crate) fn step_up_page(pane: &Entity<super::step_up_dialog::StepUpView>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root = at_ede_rem(cx, |cx| super::step_up_dialog::StepUpView::document(cx));
+    let root: Root = Rc::new(move |_| root.clone());
+    PaneDoc::new(super::step_up_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// The Voice page over its headless pane.
+pub(crate) fn voice_page(pane: &Entity<super::voice_prefs::VoicePrefsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root: Root = {
+        let pane = pane.downgrade();
+        Rc::new(move |cx: &App| pane.upgrade().map(|pane| pane.read(cx).root().clone()).unwrap_or(Value::Null))
+    };
+    PaneDoc::new(super::voice_prefs::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| at_ede_rem(cx, |cx| pane.update(cx, |pane, cx| pane.sync(cx))), changed, cx)
 }
 
 #[cfg(target_os = "linux")]
@@ -127,15 +221,89 @@ pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, ch
     }, changed, cx)
 }
 
+#[cfg(target_os = "linux")]
+/// The device pages' row as last read, and the watch on `devices`.
+struct ThisDeviceWatch {
+    row_id: Option<String>,
+    _subscription: Subscription,
+}
+
+#[cfg(target_os = "linux")]
+impl Global for ThisDeviceWatch {}
+
+#[cfg(target_os = "linux")]
+/// #EDE-359: This Device and CI Runner are built on this machine's
+/// `devices` row: once it lands, goes (removed) or is another row
+/// (registered again, another account), the pages are built again
+/// (`null` while there is none).
+fn watch_this_device(cx: &mut App) {
+    if cx.has_global::<ThisDeviceWatch>() {
+        return;
+    }
+    let Some(store) = Store::try_global(cx) else { return };
+    let devices = store.collections().devices.clone();
+    let row_id = crate::device_page::this_device_row_id(cx);
+    let subscription = cx.observe(&devices, |_, cx| {
+        let now = crate::device_page::this_device_row_id(cx);
+        if cx.try_global::<ThisDeviceWatch>().is_none_or(|watch| watch.row_id == now) {
+            return;
+        }
+        cx.global_mut::<ThisDeviceWatch>().row_id = now;
+        for key in ["settings:this-device", "settings:ci-runner"] {
+            crate::ede_docs::reopen(key, cx);
+        }
+    });
+    cx.set_global(ThisDeviceWatch { row_id, _subscription: subscription });
+}
+
+#[cfg(target_os = "linux")]
+/// #EDE-359: This Device's General and CI runner tabs over the IDE's own
+/// device page, headless ([`crate::device_settings`]).
+struct DevicePage {
+    view: Entity<crate::device_settings::DeviceSettingsView>,
+    _subscriptions: Vec<Subscription>,
+}
+
+#[cfg(target_os = "linux")]
+impl DevicePage {
+    fn new(view: Entity<crate::device_settings::DeviceSettingsView>, changed: Changed, cx: &mut App) -> Self {
+        // The page notifies itself on every change (a row delta, a write
+        // landing, the lanes' tick): build the document again.
+        let subscription = cx.observe(&view, move |view, cx| {
+            view.update(cx, |view, cx| view.sync(cx));
+            changed(cx);
+        });
+        Self { view, _subscriptions: vec![subscription] }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl DocPage for DevicePage {
+    fn doc(&self, cx: &mut App) -> Value {
+        self.view.read(cx).document()
+    }
+
+    fn event(&self, event: api::bus::DocEvent, cx: &mut App) -> Result<(), String> {
+        crate::device_settings::headless_event(&self.view, event, cx);
+        Ok(())
+    }
+}
+
 /// gpui's default rem, eDE's Settings window's: its pages' literal sizes
 /// match its rows' (the IDE draws at the theme's 14px).
 const EDE_REM: f32 = 16.;
 
 /// `f` with the documents it builds at [`EDE_REM`].
-fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+pub(crate) fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+    let outer = cx.try_global::<super::doc::InkRem>().map(|rem| rem.0);
     cx.set_global(super::doc::InkRem(EDE_REM));
     let out = f(cx);
-    cx.remove_global::<super::doc::InkRem>();
+    match outer {
+        Some(rem) => cx.set_global(super::doc::InkRem(rem)),
+        None => {
+            cx.remove_global::<super::doc::InkRem>();
+        }
+    }
     out
 }
 
@@ -288,6 +456,18 @@ impl DocPage for PaneDoc {
 mod tests {
     use super::*;
 
+    /// #AOS-1: the holder never serves the daemon's pages (`null`); a
+    /// device page with no row says so, never the Connect state.
+    #[test]
+    fn the_holder_answers_null_for_the_daemons_pages() {
+        for key in api::bus::DAEMON_PAGES {
+            assert_eq!(unopened(key), Value::Null, "{key}");
+        }
+        assert_eq!(unopened("settings:this-device"), json!({"noDevice": true}));
+        assert_eq!(unopened("settings:agent:nobody"), Value::Null);
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn data_lands_at_its_path() {
         assert_eq!(data_at("/pane", json!({"a": 1})), json!({"pane": {"a": 1}}));
@@ -295,6 +475,7 @@ mod tests {
         assert_eq!(GoTo::Agent("x".into()).page(), "agent:x");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_pruned_nodes_go() {
         let tree = json!({"id": "root", "component": "Box", "children": [{"id": "a", "component": "Text"}, {"id": "triggers_section", "component": "Box"}, {"id": "b", "component": "Box", "children": [{"id": "triggers_section", "component": "Box"}]}]});

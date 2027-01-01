@@ -153,8 +153,10 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           version="${TAG#ede-v}"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "exponential-desktop_${version}-1_amd64.deb" --clobber
-          rm -rf shipped && dpkg-deb -x "exponential-desktop_${version}-1_amd64.deb" shipped
+          # #AOS-2: the package is arcos now; older tags shipped exponential-desktop.
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "arcos_${version}-1_amd64.deb" --pattern "exponential-desktop_${version}-1_amd64.deb" --clobber
+          deb="$(ls arcos_"${version}"-1_amd64.deb exponential-desktop_"${version}"-1_amd64.deb 2>/dev/null | head -n 1)"
+          rm -rf shipped && dpkg-deb -x "$deb" shipped
           bid() { readelf -n "$1" | sed -n 's/.*Build ID: //p'; }
           bad=""
           for f in stage/usr/bin/* stage/usr/libexec/xdg-desktop-portal-exponential; do

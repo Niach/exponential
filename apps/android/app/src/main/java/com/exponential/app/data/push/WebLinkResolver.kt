@@ -4,6 +4,7 @@ import com.exponential.app.data.db.boardIdForSlug
 import com.exponential.app.data.db.issueIdForTeamRef
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.electric.orNull
 import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.ChatRowAction
 import com.exponential.app.domain.Chats
@@ -65,13 +66,17 @@ sealed interface LinkDestination {
         val focus: com.exponential.app.domain.RepoPage.Focus? = null,
     ) : LinkDestination
 
+    /** #EXP-3001: a team's design systems, and one system's page. */
+    data class DesignSystems(val teamId: String) : LinkDestination
+    data class DesignSystem(val id: String) : LinkDestination
+
     /** #EXP-2172 (ci-page.json): THE CI page (`/ci`, no team). */
     data object CiPage : LinkDestination
 }
 
 /**
  * #EXP-1674: the facts `linkOpenOutcome` decides on. [destination] on a miss =
- * a screen with its own not-found state (the plan page, an agent's chat);
+ * a screen with its own not-found state (the plan page, an agent's chat, a design system);
  * [accountId] + [teamId] = where the link's team lives for the viewer.
  */
 data class LinkResolution(
@@ -113,9 +118,9 @@ class WebLinkResolver @Inject constructor(
         // in the path) open the settings layer in the first team.
         if (link is AppLink.App && appLinkTeam(link) == null && SettingsDialog.linkTarget(link.path, isOwner = false, currentTeam = null) != null) {
             val account = accountsOn(host).firstOrNull() ?: return browserOnly
-            val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: return browserOnly
-            val team = runCatching { com.exponential.app.data.crossTeamOrder(db.teamDao().observeAll().first()).firstOrNull() }.getOrNull()
-            val destination = runCatching { settingsDestination(db, team?.id, team?.slug, link.path, account.userId, account.id) }.getOrNull()
+            val db = orNull { dbHolder.database(account.id) } ?: return browserOnly
+            val team = orNull { com.exponential.app.data.crossTeamOrder(db.teamDao().observeAll().first()).firstOrNull() }
+            val destination = orNull { settingsDestination(db, team?.id, team?.slug, link.path, account.userId, account.id) }
                 ?: return browserOnly
             if (destination is LinkDestination.SettingsPage && destination.page in SettingsDialogTables.PHONE_WEB_ONLY) return browserOnly
             return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team?.id, destination = destination)
@@ -129,8 +134,8 @@ class WebLinkResolver @Inject constructor(
         for (attempt in 0 until POLL_ATTEMPTS) {
             var teamsSynced = false
             for (account in accounts) {
-                val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: continue
-                val teams = runCatching { db.teamDao().observeAll().first() }.getOrNull().orEmpty()
+                val db = orNull { dbHolder.database(account.id) } ?: continue
+                val teams = orNull { db.teamDao().observeAll().first() }.orEmpty()
                 if (teams.isNotEmpty()) teamsSynced = true
                 // #EXP-2516: a renamed team's old slug still names it.
                 val team = linkTeamId(slug, teams.map { LinkTeam(it.id, it.slug, it.previousSlugs) })
@@ -145,14 +150,14 @@ class WebLinkResolver @Inject constructor(
                     memberAccountId = account.id
                     memberTeamId = team.id
                 }
-                if (runCatching { isWebOnly(link, db, team.id, account.userId) }.getOrDefault(true)) {
+                if (orNull { isWebOnly(link, db, team.id, account.userId) } ?: true) {
                     return LinkResolution(true, found = true, webOnly = true, accountId = account.id, teamId = team.id)
                 }
                 // #EXP-2282: a session or plan link lands in the session's own synced team.
-                runCatching { sessionLinkTarget(db, team.id, link, account.userId) }.getOrNull()?.let { (teamId, destination) ->
+                orNull { sessionLinkTarget(db, team.id, link, account.userId) }?.let { (teamId, destination) ->
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = destination)
                 }
-                val destination = runCatching { linkDestination(db, team.id, link, account.userId, account.id) }.getOrNull()
+                val destination = orNull { linkDestination(db, team.id, link, account.userId, account.id) }
                     ?: movedIssue(db, link, team.id)?.let { (issueId, _) -> LinkDestination.Issue(issueId) }
                 if (destination != null) {
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team.id, destination = destination)
@@ -165,6 +170,7 @@ class WebLinkResolver @Inject constructor(
         val notFoundScreen = when (link) {
             is AppLink.Plan -> LinkDestination.Plan(link.sessionId, link.messageId)
             is AppLink.Agent -> LinkDestination.AgentDm(link.agentId)
+            is AppLink.DesignSystem -> LinkDestination.DesignSystem(link.designSystemId)
             else -> null
         }
         return LinkResolution(true, found = false, webOnly = false, accountId = memberAccountId, teamId = memberTeamId, destination = notFoundScreen)
@@ -177,16 +183,16 @@ class WebLinkResolver @Inject constructor(
         db: com.exponential.app.data.db.ExponentialDatabase,
         link: AppLink,
         teamId: String?,
-    ): Pair<String, String?>? = runCatching {
+    ): Pair<String, String?>? = orNull {
         val (slug, identifier) = when (link) {
             is AppLink.Issue -> link.teamSlug to link.identifier
             is AppLink.IssueRef -> link.teamSlug to link.identifier
-            else -> return@runCatching null
+            else -> return@orNull null
         }
         val moves = db.issueEventDao().boardMoves()
-        val id = IssueMove.movedIssueId(slug, teamId, identifier, moves) ?: return@runCatching null
+        val id = IssueMove.movedIssueId(slug, teamId, identifier, moves) ?: return@orNull null
         id to moves.firstOrNull { it.issueId == id }?.teamId
-    }.getOrNull()
+    }
 
     /** A page this client has no screen for: any `app` path but the apps list,
      *  a settings section with no phone page. */
@@ -290,6 +296,9 @@ class WebLinkResolver @Inject constructor(
         is AppLink.Pull -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = true, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Pull(link.number))
         is AppLink.Branch -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Branch(link.ref))
         is AppLink.Commit -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Commit(link.sha))
+        is AppLink.DesignSystems -> LinkDestination.DesignSystems(teamId)
+        is AppLink.DesignSystem -> db.designSystemDao().observeById(link.designSystemId).first()
+            ?.takeIf { it.teamId == teamId }?.let { LinkDestination.DesignSystem(it.id) }
         // #EXP-1804 (ci-run.json): THE run page, the job selected.
         is AppLink.CiRun -> db.ciRunDao().getById(link.runId)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id, link.jobId) }
         // #EXP-2549: a settings sub-page path (`/t/<team>/settings/<id>/<sub>`).
@@ -442,7 +451,7 @@ class WebLinkResolver @Inject constructor(
      *  (only the roots and the live children sync up front). */
     private suspend fun loadSession(accountId: String?, sessionId: String) {
         val account = accountId ?: auth.defaultAccountId.value ?: return
-        runCatching { sessionRows.ensure(account, sessionId) }
+        orNull { sessionRows.ensure(account, sessionId) }
     }
 
     /** #EXP-2782: the viewer's user id on [account]'s server (null = the default's). */
@@ -454,7 +463,7 @@ class WebLinkResolver @Inject constructor(
         block: suspend (com.exponential.app.data.db.ExponentialDatabase) -> T?,
     ): T? {
         val accountId = account ?: auth.defaultAccountId.value ?: return null
-        return runCatching { block(dbHolder.database(accountId)) }.getOrNull()
+        return orNull { block(dbHolder.database(accountId)) }
     }
 
     /** Signed-in accounts on the link's instance: the default account first,

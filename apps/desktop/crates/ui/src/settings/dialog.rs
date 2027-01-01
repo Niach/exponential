@@ -90,7 +90,6 @@ pub(crate) fn section_for_page(id: &str) -> Option<SettingsSection> {
         "statuses" => S::Statuses,
         "repositories" => S::Repositories,
         "prompts" => S::Prompts,
-        "design-systems" => S::DesignSystems,
         "mcp" => S::Mcp,
         "skills" => S::Skills,
         "widget" => S::Widget,
@@ -126,7 +125,6 @@ pub(crate) fn page_for_section(section: &SettingsSection, assistant: Option<&str
         S::Statuses => "statuses",
         S::Repositories | S::Repository(_) => "repositories",
         S::Prompts | S::Prompt(_) | S::NewPrompt => "prompts",
-        S::DesignSystems | S::DesignSystem(_) | S::DesignSystemEditor(_) => "design-systems",
         S::Mcp | S::McpActivity => "mcp",
         S::Skills | S::Skill(_) | S::NewSkill => "skills",
         S::Widget => "widget",
@@ -159,7 +157,6 @@ pub(crate) fn sub_section(page: &str, sub: &str, team_id: Option<&str>, cx: &App
         }
         "prompts" => Some(if first == "new" { S::NewPrompt } else { S::Prompt(first.to_string()) }),
         "skills" => Some(if first == "new" { S::NewSkill } else { S::Skill(first.to_string()) }),
-        "design-systems" => Some(S::DesignSystem(first.to_string())),
         "agents" => Some(if first == "new" { S::NewAgent } else { S::Agent(first.to_string()) }),
         "mcp" if first == "activity" => Some(S::McpActivity),
         "repositories" => Some(S::Repository(first.to_string())),
@@ -200,8 +197,8 @@ pub(crate) fn page_head_for(section: &SettingsSection, nav: &Entity<Navigation>,
     let team = crate::navigation::settings_team_id(nav, cx).and_then(|team| team_name(&team, cx));
     let device = this_device_name(cx);
     let device_name = sd::device_page_device(&page).map(|id| crate::device_page::device_title(id, cx).to_string());
-    let (title, description) = sd::page_head(&page, team.as_deref(), Some(device.as_str()), device_name.as_deref());
-    PageHead { title, description }
+    let icon = sd::device_page_device(&page).and_then(|id| crate::entity_preview::find_device(id, cx)).map(|row| device_icon(&row, cx).to_string());
+    PageHead { head: sd::page_head(&page, team.as_deref(), Some(device.as_str()), device_name.as_deref()), icon }
 }
 
 /// THIS device's name: its synced row's, else the OS hostname (a capture
@@ -367,6 +364,19 @@ pub(crate) fn nav_tree(groups: &[NavGroup], teams: &[(String, String)], team: Op
             "style": {"display": "flex", "flexDirection": "column", "gap": 4, "paddingHorizontal": 12, "paddingBottom": 12},
             "children": sections}},
         "children": []})
+}
+
+/// The nav's theme: its Sidebar paints no ground. gpui clips to a rectangle, so
+/// the panel's rounded corner is the scroll box's own (the same `$color.card`).
+fn nav_theme() -> Option<std::sync::Arc<eui_core::theme::ResolvedTheme>> {
+    let mut theme = eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID)?;
+    let rules = std::sync::Arc::make_mut(&mut theme).recipes.get_mut("Sidebar").and_then(|parts| parts.get_mut("sidebar"));
+    for rule in rules.into_iter().flatten() {
+        if let Some(ground) = rule.style.get_mut("backgroundColor") {
+            *ground = json!("#00000000");
+        }
+    }
+    Some(theme)
 }
 
 /// The search field's tree.
@@ -623,6 +633,7 @@ impl SettingsDialog {
         let search_plugin = plugin();
         let search = super::doc::mount_with("settings-dialog-search", search_tree(), &search_binding, search_plugin.clone(), false, window, cx);
         let nav_view = super::doc::mount_with("settings-dialog-nav", nav_tree(&[], &[], None), &nav_binding, plugin(), true, window, cx);
+        nav_view.update(cx, |view, cx| view.set_theme(nav_theme(), cx));
         let results_plugin: Rc<dyn HostPlugin> = Rc::new(DialogPlugin { inner: super::doc::ide_plugin(), dialog: slot.clone(), window: handle, results: Some(result_slots.clone()) });
         let results = super::doc::mount_with("settings-dialog-results", results_tree("", &[]), &results_binding, results_plugin, true, window, cx);
         let mut subscriptions = vec![
@@ -879,10 +890,9 @@ impl Render for SettingsDialog {
             }
         }
 
-        // The genUI theme's tokens (exponential.theme.json dark): the Sidebar
-        // slot's `$color.card` wash, its `$color.border` rule.
-        let (sidebar_border, sidebar_bg, muted) = (gpui::rgba(0xffffff1a).into(), gpui::rgba(0xffffff0f).into(), cx.theme().muted_foreground);
-        let (sidebar_border, sidebar_bg): (gpui::Hsla, gpui::Hsla) = (sidebar_border, sidebar_bg);
+        // The genUI theme's tokens: the Sidebar slot's `$color.card` wash,
+        // its `$color.border` rule.
+        let (sidebar_border, sidebar_bg, muted) = (theme::genui::color("border"), theme::genui::color("card"), cx.theme().muted_foreground);
         let viewport = window.viewport_size();
         // #EXP-2624: the genUI panel's frame, growing with the window.
         let (width, height) = eui_core::surface::panel_frame(f32::from(viewport.width), f32::from(viewport.height));
@@ -894,6 +904,8 @@ impl Render for SettingsDialog {
             .h_full()
             .flex_shrink_0()
             .overflow_hidden()
+            // The panel clips to a rectangle: its left corners are the sidebar's.
+            .rounded_l(px(crate::native_dialog::PANEL_RADIUS - 1.))
             .border_r_1()
             .border_color(sidebar_border)
             .bg(sidebar_bg)
@@ -903,6 +915,8 @@ impl Render for SettingsDialog {
                     .id("settings-dialog-nav-scroll")
                     .flex_1()
                     .min_h_0()
+                    .rounded_bl(px(crate::native_dialog::PANEL_RADIUS - 1.))
+                    .bg(sidebar_bg)
                     .overflow_y_scroll()
                     .track_scroll(&self.nav_scroll)
                     .child(crate::controls::web_rem(div().w_full().child(self.nav_view.clone()))),
@@ -950,10 +964,10 @@ impl Render for SettingsDialog {
         let panel = crate::native_dialog::panel_frame(cx)
             .id(sd::tables::test_ids::DIALOG)
             .debug_selector(|| sd::tables::test_ids::DIALOG.into())
-            // The genUI Dialog `content` recipe: `$color.dialog` (#171717 at
+            // The genUI Dialog `content` recipe: `$color.dialog` (at
             // 85 % over a blur the IDE cannot draw: opaque here), the
             // `$color.border` hairline.
-            .bg(gpui::rgb(0x171717))
+            .bg(theme::genui::color("dialog").alpha(1.))
             .border_color(sidebar_border)
             .relative()
             .w(px(width))
@@ -1036,6 +1050,14 @@ mod tests {
             assert!(groups.iter().all(|group| group.switcher == (group.id == "team")), "{}", case["name"]);
         }
         assert!(replayed > 0);
+    }
+
+    #[test]
+    fn the_nav_paints_no_ground_of_its_own() {
+        let theme = nav_theme().expect("the built-in theme");
+        let grounds: Vec<&Value> = theme.recipes["Sidebar"]["sidebar"].iter().filter_map(|rule| rule.style.get("backgroundColor")).collect();
+        assert!(!grounds.is_empty() && grounds.iter().all(|ground| **ground == json!("#00000000")), "{grounds:?}");
+        assert_eq!(theme::genui::color("dialog").alpha(1.).a, 1.);
     }
 
     /// The lit row: a sub-page lights its page, the Assistant's agent page

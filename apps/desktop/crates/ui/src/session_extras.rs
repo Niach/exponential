@@ -905,7 +905,7 @@ mod tests {
             values: Some(vec![
                 steer::frames::ConfigValue::new("fable", "Fable"),
                 steer::frames::ConfigValue::new("opus", "Opus"),
-                steer::frames::ConfigValue::new("sonnet", "Sonnet"),
+                steer::frames::ConfigValue::new("haiku", "Haiku"),
             ]),
             ..steer::frames::ConfigOption::new("model", "Model")
         }]);
@@ -919,11 +919,11 @@ mod tests {
         // Value only (what the engine publishes): the value names itself and
         // there is no menu on the wire.
         let bare = with(vec![steer::frames::ConfigOption {
-            value: Some("sonnet".to_string()),
+            value: Some("haiku".to_string()),
             ..steer::frames::ConfigOption::new("model", "Model")
         }]);
         let chip = option_chip(Some(&bare), "model").expect("the model option");
-        assert_eq!(chip.value_label, "sonnet");
+        assert_eq!(chip.value_label, "haiku");
         assert!(chip.values.is_empty());
 
         // Blank = the CLI's own default (codex with no `-m`).

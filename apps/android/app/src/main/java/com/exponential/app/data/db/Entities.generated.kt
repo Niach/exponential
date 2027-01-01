@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 152
+const val ROOM_SCHEMA_VERSION = 156
 
 @Entity(
     tableName = "teams",
@@ -388,6 +388,10 @@ data class NotificationEntity(
     // row and its push open that device's settings. NULL on every other type, and once the device
     // is removed.
     @ColumnInfo(name = "device_id") @SerialName("device_id") @JsonNames("deviceId") val deviceId: String? = null,
+    @ColumnInfo(name = "app_id") @SerialName("app_id") @JsonNames("appId") val appId: String? = null,
+    @ColumnInfo(name = "app_screen") @SerialName("app_screen") @JsonNames("appScreen") val appScreen: String? = null,
+    @ColumnInfo(name = "app_params") @SerialName("app_params") @JsonNames("appParams") @Serializable(with = JsonAsStringSerializer::class)
+    val appParams: String? = null,
     val type: String,
     val title: String,
     val body: String? = null,
@@ -528,10 +532,18 @@ data class DeviceEntity(
     // Web "Update" click pending on the daemon (cleared by its next register).
     @ColumnInfo(name = "update_requested_at") @SerialName("update_requested_at") @JsonNames("updateRequestedAt")
     val updateRequestedAt: String? = null,
+    // #EXP-2873 (devices-list.json `signedOut`): the device's sign-in was ended.
+    @ColumnInfo(name = "signed_out", defaultValue = "0") @SerialName("signed_out") @JsonNames("signedOut")
+    val signedOut: PgBool = false,
     // #EXP-1617 / #EXP-1804 (runner-settings.json, [MIGRATION_124_125]): the owner's CI runner
     // settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by
     // `RunnerSettings.parse`); NULL = never set up.
     @Serializable(with = JsonAsStringSerializer::class) val runner: String? = null,
+    // #EXP-2305 (device-sharing.json, AutoMigration 152 -> 153): the CI set, the teams whose CI and
+    // hosted-repository (eCode) jobs run on this device; replaces `runner.enabled` (derived = not
+    // empty).
+    @ColumnInfo(name = "runner_team_ids", defaultValue = "'[]'") @SerialName("runner_team_ids") @JsonNames("runnerTeamIds") @Serializable(with = PgUuidArraySerializer::class)
+    val runnerTeamIds: List<String> = emptyList(),
     // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees run in this machine's
     // sandbox, and the owner's allowlist of LAN `host:port` entries it may reach (a Postgres
     // text[], like the uuid[]s).
@@ -1165,6 +1177,10 @@ data class PullRequestEntity(
     val mergePosition: Int? = null,
     @ColumnInfo(name = "merge_train_id") @SerialName("merge_train_id") @JsonNames("mergeTrainId")
     val mergeTrainId: String? = null,
+    @ColumnInfo(name = "checks_first_at") @SerialName("checks_first_at") @JsonNames("checksFirstAt")
+    val checksFirstAt: String? = null,
+    @ColumnInfo(name = "checks_first_by") @SerialName("checks_first_by") @JsonNames("checksFirstBy")
+    val checksFirstBy: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )

@@ -1,0 +1,199 @@
+name: smoke-arc-removal
+
+# #ARC-44: what is left of ARC once a person removes it from a Mac or a Linux
+# computer, with the released (test) builds: ARC.dmg and ARC-x86_64.deb.
+# A scripted phone scans, signs the computer in and gets an answer; then ARC
+# goes in one of four ways, each on a fresh machine (backend-arc's
+# examples/arc_removed.rs):
+#   steps      Disconnect, "Run in the background" off, quit, remove the app.
+#   connected  the same without "Disconnect".
+#   quit       quit, remove the app.
+#   running    only remove the app.
+# `steps` and `connected` fail when anything still runs or answers, also after
+# a new sign-in. The other two only report.
+# The server and Claude's API are small stand-ins on this machine (tests/rig),
+# and must stay so: NEVER run this against a real Exponential. The job log is
+# public; our own servers are blocked. Made-up accounts, no secrets. By hand,
+# and on a push to a branch named exp/arc-removal*. Not part of `gate`.
+# An older version is installed and scanned, the other one comes over it:
+# pairing, sign-in and conversation go on, also after the service restarts.
+# The older one has to be 0.14.221 or before: a later one shows its code only
+# once a relay reaches it (#700), and there is none here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version (the tag cli-test-v… or cli-v…)
+        default: "0.14.224"
+      older:
+        description: The version that is installed and scanned first; the other one comes over it
+        default: "0.14.221"
+  push:
+    branches: ['exp/arc-removal**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-arc-removal-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ inputs.version || '0.14.224' }}
+  OLDER: ${{ inputs.older || '0.14.221' }}
+
+jobs:
+  driver:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build the test program
+        run: |
+          set -euo pipefail
+          cargo build -p backend-arc --example arc_removed --release --locked --manifest-path apps/desktop/Cargo.toml --message-format=json-render-diagnostics \
+            | jq -r 'select(.executable != null) | .executable' > programs.txt
+          mkdir -p driver
+          cp "$(tail -1 programs.txt)" driver/arc_removed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driver-${{ matrix.os }}
+          path: driver
+          retention-days: 3
+
+  remove:
+    needs: driver
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      # Few Macs at once: the release builds need them, too.
+      max-parallel: 4
+      matrix:
+        way: [steps, running, quit, connected]
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      WAY: ${{ matrix.way }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver-${{ matrix.os }}
+          path: ${{ runner.temp }}/driver
+
+      - name: The package, as released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then file=ARC.dmg; sum="shasum -a 256"; else file=ARC-x86_64.deb; sum=sha256sum; fi
+          for version in "$OLDER" "$VERSION"; do
+            dir="$RUNNER_TEMP/package/$version"
+            mkdir -p "$dir"
+            got=""
+            for tag in "cli-v$version" "cli-test-v$version"; do
+              if gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$file" -p SHA256SUMS.txt -D "$dir" --clobber; then got="$tag"; break; fi
+            done
+            [ -n "$got" ] || { echo "::error::no release has $file $version"; exit 1; }
+            (cd "$dir" && grep -E " \*?${file//./\\.}\$" SHA256SUMS.txt | $sum -c -)
+            echo "$got"
+          done
+          echo "PACKAGE=$RUNNER_TEMP/package/$VERSION/$file" >> "$GITHUB_ENV"
+          echo "OLD_PACKAGE=$RUNNER_TEMP/package/$OLDER/$file" >> "$GITHUB_ENV"
+
+      - name: A desktop for the app
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          bash .github/actions/apt-mirror/apt-install.sh -y xvfb dbus-user-session mesa-vulkan-drivers libxkbcommon-x11-0
+          # The person is signed in: they have a service manager of their own.
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+
+      - name: Claude's program, without a login
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl -fsSL https://claude.ai/install.sh | bash
+          "$HOME/.local/bin/claude" --version
+
+      - name: No way to our servers
+        run: |
+          set -euo pipefail
+          ours="app.exponential.at relay.exponential.at exponential.at staging.exponential.at agentremotecontrols.com"
+          ips="$(python3 -c 'import socket,sys
+          found = set()
+          for name in sys.argv[1:]:
+              try: found |= {row[4][0] for row in socket.getaddrinfo(name, 443)}
+              except OSError:
+                  if name in ("app.exponential.at", "relay.exponential.at"): sys.exit(f"{name} has no address: it would not be blocked")
+          print(*sorted(found))' $ours)"
+          first="$(tr ' ' '\n' <<<"$ips" | grep -v : | head -1)"
+          curl -ks -m 20 -o /dev/null "http://$first" || { echo 'not reachable even before the block: the check below would prove nothing'; exit 1; }
+          for name in $ours; do echo "127.0.0.1 $name" | sudo tee -a /etc/hosts > /dev/null; done
+          if [ "$RUNNER_OS" = macOS ]; then
+            for ip in $ips; do echo "block drop out quick to $ip"; done > "$RUNNER_TEMP/pf.conf"
+            sudo pfctl -q -f "$RUNNER_TEMP/pf.conf"
+            sudo pfctl -q -e || true
+            sudo dscacheutil -flushcache
+          else
+            for ip in $ips; do
+              case "$ip" in *:*) sudo ip6tables -I OUTPUT -d "$ip" -j REJECT || true ;; *) sudo iptables -I OUTPUT -d "$ip" -j REJECT ;; esac
+            done
+          fi
+          if curl -ks -m 20 -o /dev/null "http://$first"; then echo 'the block does not hold'; exit 1; fi
+          if curl -ks -m 20 -o /dev/null https://app.exponential.at; then echo 'the name still leads there'; exit 1; fi
+          echo 'nothing here reaches our servers'
+
+      - name: ${{ matrix.way }}
+        id: run
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/arc-out"
+          mkdir -p "$out"
+          chmod +x "$RUNNER_TEMP/driver/arc_removed"
+          screen=""
+          [ "$RUNNER_OS" = macOS ] || screen="xvfb-run -a"
+          $screen "$RUNNER_TEMP/driver/arc_removed" "$WAY" "$PACKAGE" "$VERSION" "$out" "$OLD_PACKAGE" "$OLDER" 2>&1 | tee "$out/log.txt"
+
+      # Only once nothing holds a secret of the stand-in (all have one mark)
+      # or the account's address.
+      - name: Collect the logs, without a secret or an address
+        id: collect
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/arc-out"
+          if [ "$RUNNER_OS" = macOS ]; then data="$HOME/Library/Application Support/at.exponential"; else data="$HOME/.local/share/exponential"; fi
+          mkdir -p "$out/logs"
+          if [ -d "$data" ]; then
+            (cd "$data" && find . -type f -name '*.log*' -print0 | while IFS= read -r -d '' file; do mkdir -p "$out/logs/$(dirname "$file")"; cp "$file" "$out/logs/$file"; done)
+          fi
+          bad="$(grep -rlF -e standin-secret- -e expu_ -e @example.test "$out" || true)"
+          if [ -n "$bad" ]; then echo "::error::a secret or the address is in: $(xargs -n1 basename <<<"$bad" | tr '\n' ' ')"; exit 1; fi
+          { echo "## $RUNNER_OS, $WAY"; [ ! -f "$out/report.md" ] || cat "$out/report.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        with:
+          name: arc-removal-${{ runner.os }}-${{ matrix.way }}
+          path: ${{ runner.temp }}/arc-out
+          retention-days: 3

@@ -49,15 +49,20 @@ class PrChecksTest {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(copy.str("checks"), PrChecks.Copy.CHECKS)
         val summary = copy.getValue("summary").jsonObject
+        assertEquals(summary.str("failed"), PrChecks.Copy.SUMMARY_FAILED)
         assertEquals(summary.str("failing"), PrChecks.Copy.SUMMARY_FAILING)
         assertEquals(summary.str("running"), PrChecks.Copy.SUMMARY_RUNNING)
         assertEquals(summary.str("passed"), PrChecks.Copy.SUMMARY_PASSED)
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("checksMenu"), PrChecks.TEST_ID_CHECKS_MENU)
         assertEquals(ids.str("checkRow"), PrChecks.TEST_ID_CHECK_ROW)
+        assertEquals(ids.str("first"), PrChecks.TEST_ID_CHECKS_FIRST)
+        assertEquals(copy.str("first"), PrChecks.firstText(null))
+        assertEquals(copy.str("firstBy")!!.replace("{name}", "Ann"), PrChecks.firstText("Ann"))
         val held = copy.getValue("held").jsonObject
         assertEquals(held.str("runner"), PrChecks.HeldCopy.RUNNER)
         assertEquals(held.str("anyRunner"), PrChecks.HeldCopy.ANY_RUNNER)
+        assertEquals(held.str("offline"), PrChecks.HeldCopy.OFFLINE)
         assertEquals(held.getValue("why").jsonObject.mapValues { it.value.jsonPrimitive.content }, PrChecks.HeldCopy.WHY)
     }
 

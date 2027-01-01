@@ -22,8 +22,8 @@
 //! rail's Back / Next / decision, a side pane's footer) is THE [`foot`]: it
 //! measures itself and takes the same lane wherever it runs into the circle.
 //!
-//! #EXP-1876: the circle is `size` (60) px and IS the brand mark (the disc
-//! fills it, no padding, no glass chrome). Its first show on a device plays
+//! #EXP-3002: the circle is `size` (60) px with the brand mark (`mark`) on
+//! its raised ground. Its first show on a device plays
 //! THE entrance (`entrance`); THE speech bubble (`bubble`,
 //! [`assistant_fab_bubble`]) pops above it: the welcome once per device, a
 //! waiting plan / question once per card. What this device remembers lives
@@ -143,7 +143,7 @@ pub(crate) fn card_ground(top: f32, bottom: f32) -> gpui::Background {
 fn widget_shadow() -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(px(0.), px(0.), theme::tokens::glass::STROKE_CARD.to_hsla()).blur_radius(px(0.)).spread_radius(px(1.)),
-        BoxShadow::new(px(0.), px(12.), gpui::hsla(0., 0., 0., 0.45)).blur_radius(px(16.)).spread_radius(px(-12.)),
+        BoxShadow::new(px(0.), px(12.), gpui::black().opacity(if theme::is_light() { 0.18 } else { 0.45 })).blur_radius(px(16.)).spread_radius(px(-12.)),
     ]
 }
 
@@ -751,8 +751,8 @@ impl AssistantFab {
     }
 }
 
-/// THE FAB circle: #EXP-1876 the `size` px brand mark IS the button (the
-/// disc fills it, no padding, no glass chrome), THE count badge on its
+/// THE FAB circle (#EXP-3002): the brand mark with its sheen on a raised
+/// round ground of `size` px, THE count badge on its
 /// corner (web `FabButton`, genUI Button variant `fab`). `entrance` =
 /// wear THE entrance this paint.
 #[derive(IntoElement)]
@@ -805,11 +805,12 @@ impl RenderOnce for FabCircle {
 /// #EXP-1876 THE mark button's look: the genUI Button `variant: fab`,
 /// `size: lg` recipe of the built-in exponential theme in the app's mode
 /// (web `.assistant-fab-mark`, the catalogue's specimen): the circle's
-/// ground (under the mark's gaps), its shadow, the mark's flat ink and its
+/// ground, its hairline and shadow, the mark's flat ink and its
 /// sheen (`backgroundClip: text` + `backgroundGradient` on the icon part).
 #[derive(Clone)]
 struct FabLook {
     ground: Option<gpui::Hsla>,
+    border: Option<gpui::Hsla>,
     shadows: Vec<gpui::BoxShadow>,
     ink: gpui::Hsla,
     sheen: Option<eui_gpui::paint::GradientPaint>,
@@ -827,17 +828,27 @@ fn fab_look_in(mode: eui_core::theme::Mode, foreground: gpui::Hsla) -> FabLook {
     let root = style(&part("root"));
     let icon_props = part("icon");
     let sheen = (icon_props.get("backgroundClip").and_then(serde_json::Value::as_str) == Some("text")).then(|| style(&icon_props).gradient).flatten();
-    FabLook { ground: root.bg, shadows: root.shadows, ink: root.color.unwrap_or(foreground), sheen }
+    FabLook { ground: root.bg, border: root.border_color, shadows: root.shadows, ink: root.color.unwrap_or(foreground), sheen }
 }
 
-/// The brand mark filling the circle, at `scale` of it (centred): the
-/// look's ground disc under its gaps, lifted by the look's shadow, the mark
-/// wearing the sheen (else its flat ink).
+/// The button at `scale` of its size (centred): the look's round ground with
+/// its hairline and shadow, the brand mark on it wearing the sheen (else its
+/// flat ink).
 fn fab_mark(look: &FabLook, scale: f32) -> gpui::Div {
     let size = fab_px();
-    let glyph = size * scale;
+    let glyph = ASSISTANT_FAB.mark * scale;
     let paint = |ink: gpui::Hsla| Icon::from(ExpIcon::Logo).with_size(px(glyph)).text_color(ink).into_any_element();
-    let mut disc = div().size(px(glyph)).flex_none().rounded_full().shadow(look.shadows.clone());
+    let mut disc = div()
+        .size(px(size * scale))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .shadow(look.shadows.clone());
+    if let Some(border) = look.border {
+        disc = disc.border_1().border_color(border);
+    }
     if let Some(ground) = look.ground {
         disc = disc.bg(ground);
     }
@@ -1414,7 +1425,7 @@ mod tests {
 
     /// #EXP-1876 look (b): the genUI Button `fab` `lg` recipe of the
     /// exponential theme: the sheen white → zinc-300 in dark, zinc-600 →
-    /// the foreground in light, over the ground, lifted by `shadow.lg`.
+    /// the foreground in light, on the raised ground, lifted by `shadow.lg`.
     #[test]
     fn the_mark_wears_the_genui_fab_lg_look() {
         use eui_core::theme::Mode;
@@ -1423,7 +1434,7 @@ mod tests {
         let stops: Vec<gpui::Hsla> = dark.sheen.as_ref().expect("a sheen").stops.iter().map(|s| s.0).collect();
         assert_eq!(stops, vec![hex("#ffffff"), hex("#c4c4cc")]);
         assert_eq!(dark.sheen.as_ref().unwrap().angle, 180.0);
-        assert_eq!(dark.ground, Some(hex("#0a0a0a")));
+        assert_eq!(dark.ground, Some(hex("#252525")));
         assert!(!dark.shadows.is_empty(), "lifted");
         let light = fab_look_in(Mode::Light, gpui::black());
         let stops: Vec<gpui::Hsla> = light.sheen.expect("a sheen").stops.iter().map(|s| s.0).collect();

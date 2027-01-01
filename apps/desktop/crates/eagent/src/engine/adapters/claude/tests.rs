@@ -1148,6 +1148,10 @@ fn ask_user_question_answers_are_keyed_by_the_question_text() {
     };
     assert!(schema.properties.contains_key("question_0"));
     assert!(schema.properties.contains_key("question_0_custom"));
+    assert_eq!(
+        questions[0].options,
+        [("Spaces".to_string(), Some("The common one".to_string())), ("Tabs".to_string(), None)]
+    );
     // Nothing is required — the built-in tool has its own Skip.
     assert!(schema.required.as_ref().map(Vec::is_empty).unwrap_or(true));
 
@@ -1166,6 +1170,19 @@ fn ask_user_question_answers_are_keyed_by_the_question_text() {
     );
     let answers = ask_answers(&questions, &content);
     assert_eq!(answers.get("Tabs or spaces?"), Some(&json!("two spaces")));
+}
+
+/// Whatever an option carries beside its label is said with it.
+#[test]
+fn an_options_preview_is_not_dropped() {
+    let said = |extra: Value| {
+        let mut option = json!({ "label": "Grid" });
+        option.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ask_questions(&json!({ "questions": [{ "question": "Layout?", "options": [option] }] }))[0].options[0].1.clone()
+    };
+    assert_eq!(said(json!({ "description": "Two columns", "preview": "[ ][ ]" })).as_deref(), Some("Two columns\n[ ][ ]"));
+    assert_eq!(said(json!({ "preview": "[ ][ ]" })).as_deref(), Some("[ ][ ]"));
+    assert_eq!(said(json!({ "description": "", "preview": null })), None);
 }
 
 #[test]
@@ -1256,4 +1273,28 @@ fn a_picked_login_in_the_home_folder_reads_only_its_own_settings() {
     assert_eq!(setting_sources("0000000a", home, None), None);
     let argv = wire::claude_argv(&ClaudeArgs { setting_sources: Some("user"), ..ClaudeArgs::default() });
     assert!(argv.windows(2).any(|pair| pair == ["--setting-sources", "user"]));
+}
+
+/// Windows sets no `HOME`: the login's folder is still found, or every resume
+/// starts "fresh" under an id the CLI refuses as taken. In a process of its
+/// own, for the environment.
+#[test]
+fn the_default_login_is_found_without_home() {
+    const INSIDE: &str = "EXP_TEST_WITHOUT_HOME";
+    if std::env::var_os(INSIDE).is_some() {
+        let dir = claude_config_dir(&[]).expect("a config dir without HOME");
+        assert!(dir.is_absolute() && dir.ends_with(".claude"), "{}", dir.display());
+        let own = [("CLAUDE_CONFIG_DIR".to_string(), "/logins/a".to_string())];
+        assert_eq!(claude_config_dir(&own), Some(PathBuf::from("/logins/a")));
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "engine::adapters::claude::tests::the_default_login_is_found_without_home"])
+        .env(INSIDE, "1")
+        .env_remove("HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
 }

@@ -200,7 +200,8 @@ impl RegistryNode {
         }
     }
 
-    /// Lets the current devices in, shuts the revoked ones out.
+    /// Lets the current devices in, shuts the revoked ones out. One that was
+    /// paired again after a revocation is current.
     fn sync_access(&self) {
         let me = self.node.endpoint_id();
         let reg = self.lock();
@@ -216,7 +217,7 @@ impl RegistryNode {
                 self.node.disconnect(&e);
             }
         }
-        for r in reg.revocations() {
+        for r in reg.effective_revocations() {
             if let Some(e) = endpoint(&r.device) {
                 access.revoke(&e);
                 self.node.disconnect(&e);

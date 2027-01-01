@@ -291,7 +291,8 @@ pub fn preview_with_worker(exe: PathBuf, p: &Preview) -> Result<String, String> 
     const TURN: u32 = 1;
     speech.begin(TURN, p.how.lang);
     let started = std::time::Instant::now();
-    let mut spoken = false;
+    const AGAIN: Duration = Duration::from_secs(2);
+    let (mut spoken, mut waits) = (false, false);
     let mut pcm: Vec<i16> = Vec::new();
     let mut rate = 24_000;
     while started.elapsed() < PREVIEW_TIMEOUT {
@@ -306,7 +307,17 @@ pub fn preview_with_worker(exe: PathBuf, p: &Preview) -> Result<String, String> 
                 rate = r;
                 pcm.extend(chunk);
             }
+            // Without a sound: the voice's files are still on their way.
+            Ok(SpeechEvent::Spoken { .. }) if spoken && pcm.is_empty() => {
+                if !waits {
+                    waits = true;
+                    eprintln!("Waiting for the voice to download…");
+                }
+                std::thread::sleep(AGAIN);
+                speech.speak(TURN, &p.text, &p.how);
+            }
             Ok(SpeechEvent::Spoken { .. }) if spoken => break,
+            Ok(SpeechEvent::Unspoken { why, .. }) => return Err(why),
             Ok(SpeechEvent::Unavailable { reason, .. }) => return Err(format!("speech is unavailable: {reason}")),
             _ => {}
         }
@@ -314,7 +325,7 @@ pub fn preview_with_worker(exe: PathBuf, p: &Preview) -> Result<String, String> 
     speech.end(TURN);
     drop(speech);
     if pcm.is_empty() {
-        return Err("no audio came back (see `arcd doctor`)".into());
+        return Err(if waits { "the voice isn't here yet: try again in a few minutes" } else { "no audio came back (see `arcd doctor`)" }.into());
     }
     let samples: Vec<f32> = pcm.iter().map(|s| *s as f32 / 32768.0).collect();
     let wav = arc_voice::wav::encode(rate, &samples);

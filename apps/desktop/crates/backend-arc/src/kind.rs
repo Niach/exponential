@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use eagent::agent::CodingAgent;
 use enet_core::{NetConfig, Node, RelayChoice};
-use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
+use runner_core::backends::{Entry, Kind, Registry, Worker, EXIT_OK, EXIT_RESTART};
 use serde_json::{json, Value};
 
 use device_registry::Answer;
 
-use crate::pair::{pair, qr, Progress};
+use crate::pair::{pair_until, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
 use crate::worker::{self, WorkerConfig};
@@ -32,6 +32,11 @@ pub struct ArcKind {
     /// Whether another build of this binary is installed now: an idle worker
     /// then ends with `EXIT_RESTART`.
     pub renew: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Told whether an answer runs: the machine data dir, the backend's id
+    /// and yes or no, again and again.
+    pub working: Option<Arc<dyn Fn(&Path, &str, bool) + Send + Sync>>,
+    /// What the host does once the phone signed this computer in (#ARC-44).
+    pub signed_in: Option<crate::link::SignedIn>,
 }
 
 impl std::fmt::Debug for ArcKind {
@@ -117,10 +122,9 @@ impl AddArgs {
     }
 }
 
+/// `HOME` on Linux and macOS; Windows has none and says it itself.
 fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The eNet config of a backend (`local` = tests).
@@ -147,6 +151,19 @@ pub struct Settings {
     pub language: String,
     pub speech: bool,
     pub local: bool,
+    /// The phone that scanned this computer's code.
+    pub scanned: Option<String>,
+}
+
+/// A phone that may use this computer, for its screens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connected {
+    /// Its device key; empty = not known.
+    pub id: String,
+    /// [`device_registry::shown_name`].
+    pub name: String,
+    /// When it last said it is there (unix s).
+    pub seen: u64,
 }
 
 impl Settings {
@@ -158,15 +175,46 @@ impl Settings {
             user: entry.config_str("user").unwrap_or_default().to_string(),
             name: entry.config_str("name").unwrap_or_default().to_string(),
             agent: parse_agent(entry.config_str("agent").unwrap_or("claude"))?,
-            cwd: entry.config_str("cwd").map(PathBuf::from).unwrap_or_else(dirs_home),
+            // `.` was written where no home folder was found: it is wherever
+            // the service started, so no folder.
+            cwd: entry.config_str("cwd").filter(|cwd| *cwd != ".").map(PathBuf::from).unwrap_or_else(dirs_home),
             language: entry
                 .config_str("language")
                 .unwrap_or(arc_voice::Setting::Auto.code())
                 .to_string(),
             speech: entry.config.get("speech").and_then(Value::as_bool).unwrap_or(true),
             local: entry.config.get("local").and_then(Value::as_bool).unwrap_or(false),
+            scanned: entry.config_str("phone").map(str::to_string),
         })
     }
+
+    /// The phones that may use this computer, the one that scanned its code
+    /// first. Never empty: a pairing whose list says nothing shows, too.
+    pub fn phones(&self) -> Vec<Connected> {
+        let devices = self.store.load().map(|paired| paired.registry.devices(crate::here::unix_now())).unwrap_or_default();
+        let mut phones: Vec<Connected> = devices
+            .into_iter()
+            .filter(|device| device.status == device_registry::Status::Current && device.cert.kind == device_registry::DeviceKind::Phone)
+            .map(|device| Connected {
+                id: hex(&device.cert.device),
+                name: device_registry::shown_name(&device.cert.name, "Phone"),
+                seen: device.presence.map_or(0, |presence| presence.seen_ms / 1000),
+            })
+            .collect();
+        phones.sort_by_key(|phone| self.scanned.as_ref() != Some(&phone.id));
+        if phones.is_empty() {
+            phones.push(Connected { id: String::new(), name: "Phone".into(), seen: 0 });
+        }
+        phones
+    }
+}
+
+/// Whether the pairing of `device` is gone from this computer's backends
+/// ("Disconnect"): its worker ends by itself, before the host looks. A list
+/// that isn't there or can't be read says nothing.
+pub fn disconnected(data_dir: &Path, device: &str) -> bool {
+    let here = |entry: &Entry| entry.kind == "arc" && entry.config_str("device") == Some(device);
+    matches!(Registry::load(data_dir), Ok(Some(registry)) if !registry.backends.iter().any(here))
 }
 
 /// Pairs a new runner identity under `data_dir`; prints the QR code and the
@@ -189,6 +237,11 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
     Ok(config)
 }
 
+/// [`pair_new`]'s error when the relay can't be reached, for the person.
+pub const OFFLINE: &str = "Can’t reach ARC’s service. Check the internet connection. A company network may be blocking it.";
+/// How long the relay may take.
+const ONLINE_WAIT: Duration = Duration::from_secs(10);
+
 /// Pairs a new runner identity under `data_dir` and keeps who should answer
 /// ([`crate::answers`]). `on_progress` hears what the screen must show;
 /// `stop` ends the wait. Returns the entry's config and the phone's answer.
@@ -204,34 +257,44 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         .build()
         .map_err(|e| e.to_string())?;
     let result = rt.block_on(async {
+        // Through the relay only: on a Mac anything sent into the local
+        // network brings macOS's question over the code, and until its yes
+        // the answers to a phone in the same Wi-Fi are lost.
+        let net = NetConfig { relay_only: !a.local, ..net_config(a.local) };
         let node = Arc::new(
-            Node::start(net_config(a.local), enet_core::Identity::from_bytes(seed))
+            Node::start(net, enet_core::Identity::from_bytes(seed))
                 .await
                 .map_err(|e| e.to_string())?,
         );
-        if !a.local {
-            let _ = node.online(Duration::from_secs(10)).await;
+        // Without the relay no phone gets here: no code then.
+        if let Err(e) = node.online(ONLINE_WAIT).await {
+            log::warn!("arc pairing: {e}");
+            let _ = node.shutdown().await;
+            return Err(OFFLINE.to_string());
         }
-        let paired = tokio::select! {
-            paired = pair(node.clone(), seed, &a.name, a.timeout, on_progress) => paired.map_err(|e| e.to_string()),
-            () = stop => Err("stopped".into()),
-        };
+        let paired = pair_until(node.clone(), seed, &a.name, a.timeout, stop, on_progress).await.map_err(|e| e.to_string());
         let _ = node.shutdown().await;
         paired
     });
     let saved = result.and_then(|p| {
         store.save_paired(&p.paired).map_err(|e| format!("save the pairing: {e}"))?;
         crate::answers::from_pairing(&store, p.answer.byte()).map_err(|e| format!("save who answers: {e}"))?;
-        Ok((p.paired, p.answer))
+        if let Some(phone) = &p.scanned {
+            // Without it the person signs in at the computer.
+            if let Err(e) = crate::link::remember(&store, phone) {
+                log::warn!("arc: the phone can't sign this computer in: {e}");
+            }
+        }
+        Ok((p.paired, p.answer, p.scanned))
     });
-    let (paired, answer) = match saved {
+    let (paired, answer, scanned) = match saved {
         Ok(p) => p,
         Err(e) => {
             let _ = store.remove();
             return Err(e);
         }
     };
-    let config = json!({
+    let mut config = json!({
         "device": device,
         "user": hex(&paired.cert.user.0),
         "name": paired.cert.name,
@@ -241,6 +304,9 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         "speech": a.speech,
         "local": a.local,
     });
+    if let Some(phone) = &scanned {
+        config["phone"] = json!(hex(phone));
+    }
     Ok((config, answer))
 }
 
@@ -300,6 +366,10 @@ impl Kind for ArcKind {
     fn run(&self, worker: Worker) -> Result<u8, String> {
         let s = Settings::of(&worker.entry, &worker.data_dir)?;
         let pidfile = worker.pidfile();
+        // Two with the same key would take the ARC from each other.
+        if let Some(pid) = runner_core::host::live_pid(&pidfile).filter(|pid| *pid != std::process::id()) {
+            return Err(format!("A worker for this ARC is already running (pid {pid})."));
+        }
         if let Some(parent) = pidfile.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -313,15 +383,31 @@ impl Kind for ArcKind {
             language: s.language,
             speech_exe: if s.speech { self.speech_exe.clone() } else { None },
             net: net_config(s.local),
-            genui: crate::genui::Genui::start(&worker.data_dir, choice),
+            genui: Some(crate::genui::Genui::start(&worker.data_dir, choice)),
+            sign_in: Arc::new(crate::link::ComputerSignIn {
+                machine_dir: worker.data_dir.clone(),
+                instance: api::login::default_instance(),
+                signed_in: self.signed_in.clone(),
+            }),
+            disconnected: {
+                let (data_dir, device) = (worker.data_dir.clone(), s.device);
+                worker::Disconnected(Arc::new(move || disconnected(&data_dir, &device)))
+            },
         };
         let extra = self.stop.clone();
         let renew = self.renew.clone();
+        let working = |works| {
+            if let Some(told) = &self.working {
+                told(&worker.data_dir, &worker.entry.id, works);
+            }
+        };
         let result = worker::run(
             cfg,
             &|| worker.stop_requested() || extra.as_ref().is_some_and(|f| f()),
             &|| renew.as_ref().is_some_and(|f| f()),
+            &working,
         );
+        working(false);
         let _ = std::fs::remove_file(&pidfile);
         result.map(|ended| match ended {
             worker::Ended::Stopped => EXIT_OK,
@@ -398,6 +484,23 @@ pub(crate) fn unhex32(s: &str) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ARC's sessions work there: never wherever the service started.
+    #[test]
+    fn without_a_folder_it_is_the_persons_home() {
+        let cwd = AddArgs::parse(&[]).unwrap().cwd;
+        assert!(cwd.is_absolute() && cwd.is_dir(), "{}", cwd.display());
+        let read = |config: Value| {
+            let entry: Entry = serde_json::from_value(json!({"id": "arc", "kind": "arc", "config": config})).unwrap();
+            Settings::of(&entry, Path::new("/nowhere")).unwrap().cwd
+        };
+        assert_eq!(read(json!({"device": "00"})), cwd);
+        // An older pairing's.
+        assert_eq!(read(json!({"device": "00", "cwd": "."})), cwd);
+        for kept in ["..", "./here", "/srv"] {
+            assert_eq!(read(json!({"device": "00", "cwd": kept})), Path::new(kept));
+        }
+    }
 
     #[test]
     fn add_args() {

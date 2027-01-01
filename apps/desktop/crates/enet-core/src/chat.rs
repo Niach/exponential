@@ -16,10 +16,17 @@
 //! message our way, and steer talks both ways on two links. Closing our link
 //! on every first dial made alternating directions reconnect on each turn
 //! (a ping-pong that also re-sent messages caught mid-ack).
+//!
+//! #ARC-128: [`send_run`] writes several messages at once and then reads their
+//! acks, on the same stream: one round trip for all of them, so speech keeps
+//! its order on a slow path. The receiver answers frame by frame either way.
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
 };
 
 use iroh::{
@@ -160,15 +167,7 @@ pub(crate) async fn send(shared: &Shared, peer: EndpointId, body: Vec<u8>) -> Re
         // peer hung up) is skipped without spending the retry on it.
         let mut l = match link.take().filter(|l| l._conn.close_reason().is_none()) {
             Some(l) => l,
-            None => {
-                let conn = shared.connect(peer, CHAT_ALPN).await?;
-                let (send, recv) = match conn.open_bi().await {
-                    Ok(s) => s,
-                    Err(e) => return Err(classify(&conn, crate::error::transport(e))),
-                };
-                shared.chat.dialed.lock().expect("chat lock").insert(peer, conn.weak_handle());
-                Link { _conn: conn, send, recv }
-            }
+            None => dial(shared, peer).await?,
         };
         match exchange(&mut l, &frame, &msg.id).await {
             Ok(()) => {
@@ -188,8 +187,66 @@ pub(crate) async fn send(shared: &Shared, peer: EndpointId, body: Vec<u8>) -> Re
     unreachable!()
 }
 
+/// Sends `bodies` in this order, all written before the first ack is read.
+/// `arrived` counts the acks as they come, so a caller that stops waiting
+/// still knows which got there. `Ok(false)` = the link broke on the way: the
+/// rest may go again, on the new link the next send dials. `Err` = there is no
+/// way to the peer right now.
+pub(crate) async fn send_run(shared: &Shared, peer: EndpointId, bodies: &[Vec<u8>], arrived: &AtomicUsize) -> Result<bool> {
+    let mut frames = Vec::with_capacity(bodies.iter().map(|b| b.len() + 28).sum());
+    let mut ids = Vec::with_capacity(bodies.len());
+    for body in bodies {
+        if body.len() > MAX_CHAT_MESSAGE {
+            return Err(NetError::Invalid(format!("chat message over {MAX_CHAT_MESSAGE} bytes; use a blob")));
+        }
+        let msg = ChatMessage::new(body.clone());
+        let frame = msg.encode();
+        frames.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+        frames.extend_from_slice(&frame);
+        ids.push(msg.id);
+    }
+    let slot = shared.chat.slot(peer);
+    let mut link = slot.lock().await;
+    // Out of the slot while in flight, as in [`send`].
+    let mut l = match link.take().filter(|l| l._conn.close_reason().is_none()) {
+        Some(l) => l,
+        None => dial(shared, peer).await?,
+    };
+    let sent = async {
+        l.send.write_all(&frames).await.map_err(crate::error::transport)?;
+        for id in &ids {
+            read_ack(&mut l, id).await?;
+            arrived.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok::<_, NetError>(())
+    }
+    .await;
+    match sent {
+        Ok(()) => {
+            *link = Some(l);
+            Ok(true)
+        }
+        Err(_) => refusal(&l._conn).map_or(Ok(false), Err),
+    }
+}
+
+/// A fresh link to `peer`.
+async fn dial(shared: &Shared, peer: EndpointId) -> Result<Link> {
+    let conn = shared.connect(peer, CHAT_ALPN).await?;
+    let (send, recv) = match conn.open_bi().await {
+        Ok(s) => s,
+        Err(e) => return Err(classify(&conn, crate::error::transport(e))),
+    };
+    shared.chat.dialed.lock().expect("chat lock").insert(peer, conn.weak_handle());
+    Ok(Link { _conn: conn, send, recv })
+}
+
 async fn exchange(link: &mut Link, frame: &[u8], id: &[u8; 16]) -> Result<()> {
     write_frame(&mut link.send, frame).await?;
+    read_ack(link, id).await
+}
+
+async fn read_ack(link: &mut Link, id: &[u8; 16]) -> Result<()> {
     let mut ack = [0u8; 16];
     n0_future::time::timeout(std::time::Duration::from_secs(ACK_TIMEOUT_SECS), link.recv.read_exact(&mut ack))
         .await

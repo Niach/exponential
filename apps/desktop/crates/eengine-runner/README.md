@@ -2,7 +2,7 @@
 
 The desktop runner (#VAPP-266, E6): `exponential-runner`, the prebuilt shell an exported app runs in on macOS, Windows and Linux. E7's `exponential bundle` copies it next to an `app/` directory. The contract is `packages/eengine/fixtures/runner.json`; its `$comment` is the spec.
 
-The runner has no chrome of its own. It paints four genUI surfaces with eui-gpui's `ExponentialHost`, bottom to top: `app`, `consent`, `permissions` and `toast`. Nothing else is painted. It ships with no updater, no telemetry and no account. Nothing installs a logger, and `log`'s `release_max_level_off` compiles every log macro out of its release builds. That feature comes with the binary's `runner` feature, never with the library, so the eDE shell, which hosts the library, keeps its log lines.
+The runner has no chrome of its own. It paints two genUI surfaces with eui-gpui's `ExponentialHost`: `app`, and `toast` over it. Nothing else is painted. It ships with no updater, no telemetry and no account. Nothing installs a logger, and `log`'s `release_max_level_off` compiles every log macro out of its release builds. That feature comes with the binary's `runner` feature, never with the library, so the eDE shell, which hosts the library, keeps its log lines.
 
 ## How it runs
 
@@ -16,7 +16,7 @@ The runner has no chrome of its own. It paints four genUI surfaces with eui-gpui
    - storage under the platform's app-data directory, per config id (`storage.rs`): `records.sqlite` (`SqliteRecordStore`) and `files/` (`FsBlobStore`)
    - capabilities from `eengine-desktop`
 
-   A load error paints `signature` or `invalid`.
+   The app is a format 7 envelope and runs as its screens' package. A load error paints `signature` or `invalid`.
 3. **Painter** (`main.rs`). It installs `runner_package(pkg, formFactor)` and re-installs it, re-applying the open screen, when the window crosses `md` (768). `app` is laid out at the window's height (`SurfaceView::set_fill_height`), so the shell fills the window and pages scroll inside it.
 4. **Lifecycle**. These events drive lifecycle.json:
    - launch, with the first deep link instead when there is one
@@ -28,12 +28,8 @@ The runner has no chrome of its own. It paints four genUI surfaces with eui-gpui
    A plain launch that opens nothing opens the derived package's first screen.
 
    **One instance per app id** (`single.rs`, Linux and Windows; macOS delivers links to the running app itself). The first instance listens on a local endpoint only its user can reach: a Unix socket `<config id>.sock` (0600) under `$XDG_RUNTIME_DIR`, else in the app-data directory, or the named pipe `\\.\pipe\<config id>.runner.<user>` with the default ACL. A later start sends its links there, or asks the first to come to the front when it has none, and exits 0 without a window or a store. The running instance takes a link the same way as at launch (a refused one = the toast) and comes to the front. An endpoint nobody answers within 2 s (a crashed or hung first instance's socket) is replaced, never waited on.
-5. **Calls**. `records_*` and `app_navigate` run on the main thread. Every capability tool of the manifest goes through the broker on a worker thread, because the natives block on their dialogs. The answer is applied as follows:
-   - `Ask` paints `consent`, and `consent.answer` answers it.
-   - `Refused` paints `toast`.
-   - A refused link shows lifecycle.json's `copy.refused`.
-
-   The runner handles these events itself: `runner.navigate`, `runner.permissions`, and `consent.toggle` (granted → revoke, else granted, then `permissions` is repainted).
+5. **Actions and devices** (`eengine-plan`: `app.rs`, `devices.rs`; device-ports.json). An app's actions run through the engine. Its device ports (`device.photos`, `device.files`, …) run on a worker thread: reads during the action, effects after its records are saved, in order. Nothing asks in the runner: a declared port was allowed by installing the app, and what the system itself refuses is the toast.
+6. **Calls**. `records_*` and `app_navigate` run on the main thread, a screen's own device call on a worker thread, because the natives block on their dialogs. A refusal is the toast; a refused link shows lifecycle.json's `copy.refused`. The runner handles one event itself: `runner.navigate`.
 
 ## The Vault
 

@@ -218,7 +218,9 @@ private fun AlertCard(
         if (content != null) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                // `gap-4` from the title, as on web and iOS.
                 modifier = Modifier
+                    .padding(top = 8.dp)
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .testTag("glass-alert-content"),

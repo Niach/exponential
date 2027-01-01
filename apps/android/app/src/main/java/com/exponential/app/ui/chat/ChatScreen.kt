@@ -211,6 +211,8 @@ fun ChatScreen(
         // A requested `settings` (`?tab=settings`) is an opened item too.
         if (requestedTab == SessionScreen.Open.Settings.wire || requestedTab == SessionScreen.Open.Details.wire) requestedTab = null
     }
+    /** The PR whose changes the Results tab's review page shows. */
+    var reviewPr by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<ChatTabMenuTarget?>(null) }
     var linkPickerOpen by remember { mutableStateOf(false) }
     var closePrConfirm by remember { mutableStateOf<PullRequestEntity?>(null) }
@@ -363,7 +365,9 @@ fun ChatScreen(
     val appLinkHandler = rememberAppLinkHandler(root?.teamId, chatTeamIds)
     // #EXP-1804 (ci-run.json): our own CI's Details link opens THE run page
     // in the app; any other check's logs open in the browser.
-    val guideChecksItem = prChecksMenuItem(guideChecks, checksNow) { url ->
+    val guideFirst by viewModel.guideFirst.collectAsStateWithLifecycle()
+    val guideWaiting by viewModel.guideWaiting.collectAsStateWithLifecycle()
+    val guideChecksItem = prChecksMenuItem(guideChecks, checksNow, guideFirst) { url ->
         val links = appLinkHandler
         if (links != null && com.exponential.app.domain.isCiRunLink(url, links.origin)) {
             links.openHref(url)
@@ -378,9 +382,22 @@ fun ChatScreen(
             owner = isOwner,
             checks = guideChecks.size,
             mergeState = com.exponential.app.domain.MergeTrain.prMergeState(pr.state, pr.mergeState),
+            first = guideFirst != null,
+            waiting = guideWaiting,
         ).mapNotNull { entry ->
             when (entry) {
                 com.exponential.app.domain.MergeTrain.MenuEntry.Checks -> guideChecksItem
+                com.exponential.app.domain.MergeTrain.MenuEntry.RunFirst,
+                com.exponential.app.domain.MergeTrain.MenuEntry.StopFirst,
+                -> {
+                    val on = entry == com.exponential.app.domain.MergeTrain.MenuEntry.RunFirst
+                    com.exponential.app.ui.components.ChatMenuItem(
+                        label = with(com.exponential.app.domain.MergeTrain.Copy.Menu) { if (on) RUN_FIRST else STOP_FIRST },
+                        icon = ExpIcons.uiArrowUp,
+                        onClick = { viewModel.runChecksFirst(pr.id, on) },
+                        testTag = com.exponential.app.domain.MergeTrain.TestIds.RUN_FIRST,
+                    )
+                }
                 com.exponential.app.domain.MergeTrain.MenuEntry.MergeNow -> com.exponential.app.ui.components.ChatMenuItem(
                     label = com.exponential.app.domain.MergeTrain.Copy.Menu.MERGE_NOW,
                     icon = ExpIcons.prMerged,
@@ -534,7 +551,7 @@ fun ChatScreen(
         onDismiss = viewModel::dismissSuggestion,
         onFile = viewModel::fileSuggestion,
         devices = startDevices.map { SuggestionDevice(it.deviceId, it.deviceLabel, deviceIcon(it, cloudDevices.isCloud(it.rowId))) },
-        // Contract `codingModel` (fable · opus · sonnet · haiku), never a Default row.
+        // Contract `codingModel` (fable · opus · haiku), never a Default row.
         models = DomainContract.codingModelValues.map { it to modelLabel(it) },
         pending = suggestionPending,
     )
@@ -640,10 +657,13 @@ fun ChatScreen(
             onOpenFull = { sessionId, messageId -> openPlanHere.open(sessionId, messageId) },
         )
     }
+    val askTime: (String) -> Long? = remember(messagesById) {
+        { id -> messagesById[id]?.createdAt?.let(com.exponential.app.domain.WireTimestamps::parseEpochMs) }
+    }
     val askName: (String) -> String? = remember(treeNames) {
         { id -> if (id == viewModel.rootId) null else treeNames[id] }
     }
-    val band = remember { com.exponential.app.ui.components.DecisionBandState() }
+    val band = com.exponential.app.ui.components.rememberDecisionBandState()
     val rootDock: @Composable (com.exponential.app.ui.session.SessionDock) -> Unit = { sd ->
         val sessionDock = chatDock(sd)
         val rows = view?.rows.orEmpty()
@@ -657,6 +677,7 @@ fun ChatScreen(
             onOpenSession = openChatSession,
             decide = decide,
             sessionName = askName,
+            askTime = askTime,
             band = band,
         )
     }
@@ -704,6 +725,7 @@ fun ChatScreen(
                 openId = openId,
                 onSelectTab = { tab ->
                     requestedTab = tab.wire
+                    reviewPr = null
                     closeItem()
                 },
                 onOpen = openItem,
@@ -750,7 +772,11 @@ fun ChatScreen(
                 callAgentId = rootRow?.agentId?.takeIf { agent != null },
                 // S-3: the Merge rides the header, left of `…` (phones too).
                 headerAction = if (agent == null) {
-                    { ChatHeaderMerge(pullRequests = pullRequests, teamPullRequests = teamPullRequests, checksItem = guideChecksItem, member = isMember, held = guideHeld) }
+                    { ChatHeaderMerge(pullRequests = pullRequests, teamPullRequests = teamPullRequests, checksItem = guideChecksItem, member = isMember, held = guideHeld, onLook = { id ->
+                        requestedTab = SessionScreen.Tab.Results.wire
+                        closeItem()
+                        reviewPr = id
+                    }) }
                 } else {
                     null
                 },
@@ -789,6 +815,7 @@ fun ChatScreen(
                     )
                 },
                 initialCard = viewModel.initialCard,
+                resultsOver = reviewPr != null,
                 // #EXP-1732: every kind has Results (an agent's tree too).
                 resultsPage = { padding ->
                     ChatResultsPage(
@@ -802,6 +829,9 @@ fun ChatScreen(
                         issues = syncedIssues,
                         padding = padding,
                         onOpenChat = { id -> if (id != viewModel.rootId) onOpenChat(id) },
+                        review = reviewPr,
+                        backLabel = screen.active.label,
+                        onReview = { reviewPr = it },
                     )
                 },
             )
@@ -1074,6 +1104,9 @@ fun ChatContent(
     onOpenXref: ((sessionId: String) -> Unit)? = null,
     /** results-tab.json: the Results tab's body (null = an empty tab). */
     resultsPage: (@Composable (padding: PaddingValues) -> Unit)? = null,
+    /** [resultsPage] shows its review page over the tab that is up (Results is
+     *  disabled without results). */
+    resultsOver: Boolean = false,
     /** needs-you.json: a way in names a waiting card: the Conversation centres
      *  it once, when the chat is there. */
     initialCard: String? = null,
@@ -1275,7 +1308,7 @@ fun ChatContent(
             com.exponential.app.ui.session.LocalCardScrollRequest provides cardScroll,
             com.exponential.app.ui.session.LocalCardScrollSettled provides settleDeepLink,
         ) {
-            when (screen.active) {
+            when (if (resultsOver) SessionScreen.Tab.Results else screen.active) {
                 // #EXP-1732: the Chat tab = the ROOT's own session view (its
                 // raw work + traces, its cards, THE Dock, THE composer).
                 SessionScreen.Tab.Chat -> CompositionLocalProvider(LocalFindInChat provides find) { sessionPage(rootId, padding) }
@@ -1411,6 +1444,8 @@ private fun ChatHeaderMerge(
     member: Boolean,
     /** #EXP-2512: a runner declined the PR's waiting job. */
     held: com.exponential.app.domain.PrChecks.Held? = null,
+    /** Opens a PR's changes, before it can be approved. */
+    onLook: (pullRequestId: String) -> Unit,
 ) {
     val newest = SessionTree.guidePullRequest(pullRequests) ?: return
     if (newest.state == DomainContract.prStateClosed) return
@@ -1444,6 +1479,7 @@ private fun ChatHeaderMerge(
             stackPool = stackPool,
             confirmOpen = approveOpen,
             onDismiss = { approveOpen = false },
+            onLook = onLook,
         )
         MergeStatusPill(view = view, onClick = { approveOpen = true }, loading = merging)
         return

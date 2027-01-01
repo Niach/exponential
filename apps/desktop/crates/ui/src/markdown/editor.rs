@@ -917,14 +917,9 @@ fn render_image_slot(
             wrapper.into_any_element()
         }
         ImageSlot::Loading => crate::feedback::skeleton_block("image-loading", 80., cx),
-        ImageSlot::Failed(_) | ImageSlot::Unrenderable => placeholder_box(
-            &if alt.is_empty() {
-                "Image unavailable".to_string()
-            } else {
-                format!("Image unavailable: {alt}")
-            },
-            cx,
-        ),
+        ImageSlot::Failed(_) | ImageSlot::Unrenderable => {
+            placeholder_box(&domain::image_actions::unavailable_text(alt), cx)
+        }
     };
     // Web `.editor-image-node`: the node hugs the image and centers in the
     // column (fixed/natural-width child inside a `w_full` `justify_center`

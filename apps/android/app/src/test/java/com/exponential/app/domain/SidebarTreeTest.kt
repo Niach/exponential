@@ -131,7 +131,7 @@ class SidebarTreeTest {
         val row = fixture.getValue("designSystemRow").jsonObject
         assertEquals(row.str("glyph"), SidebarTree.DESIGN_SYSTEM_GLYPH)
         assertTrue(com.exponential.app.ui.icons.ExpIcons.byConcept(SidebarTree.DESIGN_SYSTEM_GLYPH) != null)
-        assertEquals("https://x.test/t/acme/settings/design-systems/y-1", WebLinks.designSystemUrl("https://x.test/", "acme", "y-1"))
+        assertEquals("https://x.test/t/acme/design-systems/y-1", WebLinks.designSystemUrl("https://x.test/", "acme", "y-1"))
     }
 
     @Test

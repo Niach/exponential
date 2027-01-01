@@ -391,9 +391,26 @@ async fn localize_image_embeds(
         match tokio::task::spawn_blocking(move || hook(&requested, requested_name.as_deref())).await
         {
             Ok(Ok(path)) => {
+                // #EXP-2900: a Codex session's hook leaves a smaller copy
+                // beside a big image; the agent looks at that one and still
+                // reads where the full-size original is.
+                let view = name
+                    .is_none()
+                    .then(|| crate::view_copy::existing_view(&path))
+                    .flatten();
                 let path = path.display().to_string();
-                let line = line_for(number, &path, id);
+                let line = match &view {
+                    Some(view) => line_for(
+                        number,
+                        &format!("{} (smaller copy to look at; full size: {path})", view.display()),
+                        id,
+                    ),
+                    None => line_for(number, &path, id),
+                };
                 restores.push((line.clone(), token.clone()));
+                if let Some(view) = view {
+                    restores.push((view.display().to_string(), token.clone()));
+                }
                 restores.push((path, token.clone()));
                 manifest.push(line);
             }
@@ -2477,6 +2494,45 @@ mod tests {
         let mut tool = ActivityEvent::tool("Read", Some("/img/1.png".into()));
         restore_image_embeds(&mut tool, &embeds);
         assert_eq!(tool, ActivityEvent::tool("Read", Some(EMBED.to_string())));
+    }
+
+    #[test]
+    fn a_viewing_copy_is_listed_with_the_original_and_restores_whole() {
+        // #EXP-2900: a Codex session's hook leaves `<id>.view.jpg` beside a
+        // big image; the line names the copy AND the original, and every
+        // form of it maps back to the embed token.
+        let dir = std::env::temp_dir().join(format!("steer-view-line-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = dir.join(format!("{ID_A}.png"));
+        let view = dir.join(format!("{ID_A}.view.jpg"));
+        std::fs::write(&original, b"png").unwrap();
+        std::fs::write(&view, b"jpg").unwrap();
+        let path = original.clone();
+        let hook: AttachmentHook = Arc::new(move |_id, _name| Ok(path.clone()));
+        let embeds = ImageEmbeds::default();
+        let runtime = SteerRuntime::new().unwrap();
+        let out = runtime
+            .handle()
+            .block_on(localize_image_embeds(format!("read it\n\n{EMBED}"), &hook, &embeds));
+        assert_eq!(
+            out,
+            format!(
+                "read it\n\nImage #1: {} (smaller copy to look at; full size: {}){}",
+                view.display(),
+                original.display(),
+                tail(ID_A)
+            )
+        );
+        let mut echo = ActivityEvent::user_message(out);
+        restore_image_embeds(&mut echo, &embeds);
+        match echo {
+            ActivityEvent::UserMessage { text, .. } => assert_eq!(text, format!("read it\n\n{EMBED}")),
+            other => panic!("expected UserMessage, got {other:?}"),
+        }
+        let mut tool = ActivityEvent::tool("view_image", Some(view.display().to_string()));
+        restore_image_embeds(&mut tool, &embeds);
+        assert_eq!(tool, ActivityEvent::tool("view_image", Some(EMBED.to_string())));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A (re-)join gets `activity_reset` + the whole journal + synced.

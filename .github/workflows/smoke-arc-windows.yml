@@ -1,0 +1,275 @@
+name: smoke-arc-windows
+
+# #ARC-44: ARC's setup on Windows, with the `exponential.exe` and the tray app
+# (ARC.exe) built from this commit as build-cli.yml builds them. On
+# windows-latest:
+#   1. The flow (backend-arc's tests/link_real.rs): a scripted phone scans,
+#      signs the computer in, "Disconnect", sign out, sign in again; no log
+#      names the account.
+#   2. How it stops (backend-arc's tests/stops): asked to, killed, with the
+#      service installed; nothing of the ARC outlives it.
+#   3. The real windows (backend-arc's examples/arc_windows.rs): setup window
+#      and tray settings, pressed with the mouse, a picture of each step. The
+#      relay is away at first: the code comes by itself once it is back.
+# The server is a small stand-in on this machine (tests/rig), and it must stay
+# one: NEVER run this against a real Exponential. The job log is public, and
+# nothing looks for secrets in the pictures.
+# The internet is blocked for exponential.exe and arc-tray.exe (and curl.exe,
+# which proves the block); not for the test programs, exponential-service.exe
+# or what exponential.exe starts. Made-up accounts, no secrets. Pictures and
+# logs are the artifact `arc-windows`.
+# Runs when a branch changes these files (`scope`) and by hand. Not part of
+# `gate`.
+
+on:
+  workflow_dispatch:
+  # The hosted repo's PRs reach GitHub as branch pushes, never as PRs.
+  push:
+    branches: ['exp/**']
+    paths:
+      - ".github/workflows/smoke-arc-windows.yml"
+      - "apps/desktop/crates/arc-tray/packaging/window-windows.ps1"
+      - "apps/desktop/crates/backend-arc/examples/arc_windows.rs"
+      - "apps/desktop/crates/backend-arc/tests/link_real.rs"
+      - "apps/desktop/crates/backend-arc/tests/phone/**"
+      - "apps/desktop/crates/backend-arc/tests/rig/**"
+      - "apps/desktop/crates/backend-arc/tests/stops/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-arc-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LINK_REAL_RELAY: http://127.0.0.1:3340
+
+jobs:
+  # `paths` above compares a push with the one before, so merging master can
+  # start this on any branch. Here the branch itself is compared with master.
+  # The API lists at most 300 files: a full or unreadable list skips the run,
+  # which takes three machines almost an hour.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - name: Does the branch change what this run is made of?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The same files as `paths`.
+          INPUTS: '^(\.github/workflows/smoke-arc-windows\.yml$|apps/desktop/crates/(arc-tray/packaging/window-windows\.ps1$|backend-arc/(examples/arc_windows\.rs$|tests/(link_real\.rs$|(phone|rig|stops)/))))'
+        run: |
+          run=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            run=true
+          elif ! files="$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$GITHUB_SHA" -q '.files[].filename')"; then
+            echo "::notice::Skipped: the branch's files can't be read. Start this run by hand if you need it."
+          elif [ "$(grep -c . <<<"$files" || true)" -ge 300 ]; then
+            echo "::notice::Skipped: the branch changes 300 files or more, so the list isn't complete. Start this run by hand if you need it."
+          elif grep -qE "$INPUTS" <<<"$files"; then
+            run=true
+          else
+            echo "::notice::Skipped: the branch doesn't change this run's files."
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  # A machine each, at the same time: one after the other they take over an
+  # hour. On their own as in build-cli.yml: gpui stays out of the CLI.
+  build:
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    strategy:
+      matrix:
+        part: [cli, phone, tray]
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      # As the release: a clean Windows has no Visual C++ runtime.
+      RUSTFLAGS: -C target-feature=+crt-static
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arc-bin"
+          # Where cargo put a program is cargo's to say.
+          build() {
+            cargo "$@" --release --locked --manifest-path apps/desktop/Cargo.toml --message-format=json-render-diagnostics \
+              | jq -r 'select(.executable != null) | .executable' | tr -d '\r' > programs.txt
+          }
+          keep() { cp "$(cygpath -u "$(grep -E "[\\\\/]$1(-[0-9a-f]+)?\.exe$" programs.txt | tail -1)")" "$RUNNER_TEMP/arc-bin/$1.exe"; }
+          case "$PART" in
+            cli)
+              # A code to scan comes only through the relay (#700), whose
+              # address is part of the program: here, the one `smoke` starts.
+              sed -i "s|https://relay.exponential.at|$LINK_REAL_RELAY|" apps/desktop/crates/enet-core/src/config.rs
+              grep -qF "$LINK_REAL_RELAY" apps/desktop/crates/enet-core/src/config.rs
+              build build -p exp-cli -p runner-service; keep exponential; keep exponential-service ;;
+            tray) build build -p arc-tray; keep arc-tray ;;
+            phone)
+              build test -p backend-arc --test link_real --no-run; keep link_real
+              build build -p backend-arc --example arc_windows; keep arc_windows ;;
+          esac
+          ls -l "$RUNNER_TEMP/arc-bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-${{ matrix.part }}
+          path: ${{ runner.temp }}/arc-bin
+          retention-days: 1
+
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: programs-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/arc-bin
+
+      - name: A relay on this machine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:RUNNER_TEMP\relay"; $zip = "$dir.zip"
+          Invoke-WebRequest https://github.com/n0-computer/iroh/releases/download/v1.4.1/iroh-relay-v1.4.1-x86_64-pc-windows-msvc.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'bc1b6bb62fa8a32b6dcf0496e2632c1ac1f5eefa31e8d6787f3246b155e4fca7') { throw 'not the relay we know' }
+          Expand-Archive $zip $dir
+          $program = (Get-ChildItem -Recurse $dir -Filter iroh-relay.exe | Select-Object -First 1).FullName
+          # By default it takes IPv6 only on Windows.
+          'http_bind_addr = "127.0.0.1:3340"' | Set-Content "$dir\relay.toml"
+          # Not a child of this step, whose end would end it.
+          $line = "cmd /c `"`"$program`" --dev --config-path `"$dir\relay.toml`" > `"$dir\out.txt`" 2>&1`""
+          if ((Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $line }).ReturnValue -ne 0) { throw 'the relay does not start' }
+          foreach ($try in 1..60) {
+            try {
+              $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 2 -SkipHttpErrorCheck
+              Write-Host 'the relay answers'
+              "RELAY_PROGRAM=$program" >> $env:GITHUB_ENV
+              "RELAY_CONFIG=$dir\relay.toml" >> $env:GITHUB_ENV
+              exit 0
+            } catch { Start-Sleep -Milliseconds 500 }
+          }
+          Get-Content "$dir\out.txt"
+          throw 'the relay does not answer'
+
+      - name: No internet for the programs
+        id: ready
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$env:RUNNER_TEMP\arc-bin"; $out = "$env:RUNNER_TEMP\arc-out"
+          New-Item -ItemType Directory -Force $bin, $out | Out-Null
+          Copy-Item "$env:SystemRoot\System32\curl.exe" "$bin\curl.exe"
+          # Everything but this machine and private networks.
+          $internet = '1.0.0.0-9.255.255.255', '11.0.0.0-126.255.255.255', '128.0.0.0-172.15.255.255', '172.32.0.0-192.167.255.255', '192.169.0.0-223.255.255.255', '2000::/3'
+          & "$bin\curl.exe" -sS -m 20 -o NUL https://github.com
+          if ($LASTEXITCODE -ne 0) { throw 'no internet even before the block: the check below would prove nothing' }
+          Set-NetFirewallProfile -All -Enabled True
+          foreach ($name in 'exponential', 'arc-tray', 'curl') {
+            New-NetFirewallRule -DisplayName "no internet: $name" -Direction Outbound -Action Block -Program "$bin\$name.exe" -RemoteAddress $internet | Out-Null
+          }
+          foreach ($name in 'exponential', 'arc-tray') {
+            if (-not (Test-Path "$bin\$name.exe")) { throw "a rule names $bin\$name.exe, which isn't there" }
+          }
+          # The stops run copies of it (their step checks that they were there).
+          foreach ($run in 'stop', 'late', 'installed') {
+            New-NetFirewallRule -DisplayName "no internet: $run" -Direction Outbound -Action Block -Program "$env:RUNNER_TEMP\arc-stops\$run\bin\exponential.exe" -RemoteAddress $internet | Out-Null
+          }
+          & "$bin\curl.exe" -sS -m 20 -o NUL https://github.com
+          if ($LASTEXITCODE -eq 0) { throw 'the block does not hold' }
+          Write-Host 'the internet is blocked for exponential.exe and arc-tray.exe'
+          & "$bin\exponential.exe" version
+          $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 5 -SkipHttpErrorCheck
+          Write-Host 'the relay still answers'
+          exit 0
+
+      - name: The flow, with the real exponential.exe
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          LINK_REAL_SERVER: stand-in
+          LINK_REAL_ROUNDS: "3"
+        run: |
+          $env:LINK_REAL_BIN = "$env:RUNNER_TEMP\arc-bin\exponential.exe"
+          $env:LINK_REAL_DIR = "$env:RUNNER_TEMP\arc-flow"
+          New-Item -ItemType Directory -Force $env:LINK_REAL_DIR | Out-Null
+          & "$env:RUNNER_TEMP\arc-bin\link_real.exe" --ignored --nocapture --test-threads 1 one_scan disconnect_and_sign_out 2>&1 | Tee-Object "$env:RUNNER_TEMP\arc-out\flow.txt"
+          exit $LASTEXITCODE
+
+      # One of them installs the service for this machine's user, in that
+      # user's own data folder.
+      - name: How it stops, with the real exponential.exe
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          LINK_REAL_SERVER: stand-in
+          LINK_REAL_INSTALLED: "1"
+        run: |
+          $env:LINK_REAL_BIN = "$env:RUNNER_TEMP\arc-bin\exponential.exe"
+          $env:LINK_REAL_DIR = "$env:RUNNER_TEMP\arc-stops"
+          & "$env:RUNNER_TEMP\arc-bin\link_real.exe" --ignored --nocapture --test-threads 1 stops:: 2>&1 | Tee-Object "$env:RUNNER_TEMP\arc-out\stops.txt"
+          $code = $LASTEXITCODE
+          foreach ($run in 'stop', 'late', 'installed') {
+            $copy = "$env:LINK_REAL_DIR\$run\bin\exponential.exe"
+            if (-not (Test-Path $copy)) { Write-Host "::error::the internet was blocked for $copy, which isn't there"; $code = 1 }
+          }
+          exit $code
+
+      - name: The real windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $bin = "$env:RUNNER_TEMP\arc-bin"
+          # Away at first (#ARC-116); the test starts it again.
+          taskkill /F /IM iroh-relay.exe
+          & "$bin\arc_windows.exe" "$bin\arc-tray.exe" "$bin\exponential.exe" "$PWD\apps\desktop\crates\arc-tray\packaging\window-windows.ps1" "$env:RUNNER_TEMP\arc-windows" "$env:RUNNER_TEMP\arc-out\pictures" 2>&1 | Tee-Object "$env:RUNNER_TEMP\arc-out\windows.txt"
+          exit $LASTEXITCODE
+
+      # Only pictures and logs go up, and only once none holds a secret of
+      # the stand-in (all have one mark) or the account's address.
+      - name: Collect the logs, without a secret or an address
+        id: collect
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = "$env:RUNNER_TEMP\arc-out"
+          $roots = [ordered]@{ 'installed-service' = "$env:APPDATA\exponential" }
+          foreach ($run in 'arc-flow', 'arc-stops', 'arc-windows') { $roots[$run] = "$env:RUNNER_TEMP\$run" }
+          foreach ($run in $roots.Keys) {
+            $root = $roots[$run]
+            if (-not (Test-Path $root)) { continue }
+            Get-ChildItem -Recurse -File $root | Where-Object { $_.Name -like '*.log*' } | ForEach-Object {
+              $to = Join-Path "$out\logs\$run" ([IO.Path]::GetRelativePath($root, $_.FullName))
+              New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+              Copy-Item $_.FullName $to
+            }
+          }
+          $texts = Get-ChildItem -Recurse -File $out | Where-Object Extension -ne '.png'
+          $bad = $texts | Where-Object { Select-String -Quiet -LiteralPath $_.FullName -SimpleMatch -Pattern 'standin-secret-', 'expu_', '@example.test' }
+          if ($bad) { $bad | ForEach-Object { Write-Host "::error::a secret or the address is in $($_.Name)" }; exit 1 }
+          Write-Host "$(@($texts).Count) texts, none holds a secret or the address"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        with:
+          name: arc-windows
+          path: ${{ runner.temp }}/arc-out
+          retention-days: 3
+          if-no-files-found: error

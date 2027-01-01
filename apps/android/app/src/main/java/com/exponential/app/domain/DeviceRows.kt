@@ -38,6 +38,10 @@ object DeviceLiveness {
         return nowMs - seen < DomainContract.deviceOnlineWindowMs
     }
 
+    /** #EXP-2873: a signed-out device is offline whatever its last beat. */
+    fun isOnline(device: DeviceEntity, nowMs: Long = System.currentTimeMillis()): Boolean =
+        !device.signedOut && isOnline(device.lastSeenAt, nowMs)
+
     /**
      * Cold clock for combine()-based online recomputation — the
      * CodingSessionLiveness.minuteTicker idiom at the device window's cadence
@@ -84,8 +88,8 @@ object DeviceFreshness {
  * desc is stable there. Ties break on deviceId.
  */
 fun stableDeviceOrder(nowMs: Long): Comparator<DeviceEntity> = Comparator { a, b ->
-    val aOnline = DeviceLiveness.isOnline(a.lastSeenAt, nowMs)
-    val bOnline = DeviceLiveness.isOnline(b.lastSeenAt, nowMs)
+    val aOnline = DeviceLiveness.isOnline(a, nowMs)
+    val bOnline = DeviceLiveness.isOnline(b, nowMs)
     if (aOnline != bOnline) return@Comparator if (aOnline) -1 else 1
     if (!aOnline) {
         // ISO stamps order lexicographically — desc = most recent first.
@@ -184,7 +188,8 @@ fun DeviceEntity.toSteerDevice(
     // draws through (`deviceIconName`).
     icon = icon,
     platform = platform,
-    online = DeviceLiveness.isOnline(lastSeenAt, nowMs),
+    online = DeviceLiveness.isOnline(this, nowMs),
+    signedOut = signedOut,
     lastSeenAt = lastSeenAt,
     registered = true,
     version = version,
@@ -192,6 +197,7 @@ fun DeviceEntity.toSteerDevice(
     updateBlocked = updateRequestedAt != null && activeSessions > 0,
     sharedTeamIds = sharedTeamIds,
     assistantTeamIds = assistantTeamIds,
+    runnerTeamIds = runnerTeamIds,
     sandbox = sandbox,
     sandboxHosts = sandboxHosts,
     owner = if (userId == currentUserId || currentUserId == null) {

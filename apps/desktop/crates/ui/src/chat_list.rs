@@ -188,28 +188,31 @@ pub(crate) fn chat_row(row: &ChatRow, lead: AnyElement, marks: &[ChatMark], cx: 
                 .into_any_element(),
             None => SharedString::from(rest).into_any_element(),
         });
-    let second = h_flex()
-        .w_full()
-        .gap_2()
-        .items_center()
-        .child(preview)
-        .children(word.map(|(glyph, text)| {
-            h_flex()
-                .flex_shrink_0()
-                // #NEW-49: a long `waiting on …` truncates with the row.
-                .when(shrinks, |this| this.flex_shrink(1.).min_w_0())
-                .gap_1()
-                .items_center()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .children(glyph.map(|glyph| Icon::new(glyph).with_size(px(14.)).text_color(theme.muted_foreground)))
-                .child(div().min_w_0().truncate().child(text))
-        }))
-        .children(badge);
+    let word = word.map(|(glyph, text)| {
+        h_flex()
+            .flex_shrink_0()
+            // #NEW-49: a long `waiting on …` truncates with the row.
+            .when(shrinks, |this| this.flex_shrink(1.).min_w_0())
+            .gap_1()
+            .items_center()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .children(glyph.map(|glyph| Icon::new(glyph).with_size(px(14.)).text_color(theme.muted_foreground)))
+            .child(div().min_w_0().truncate().child(text))
+            .into_any_element()
+    });
+    let trailing: Vec<AnyElement> = word.into_iter().chain(badge.map(|badge| badge.into_any_element())).collect();
+    // #EXP-2973 (chats.json A CHAT WITHOUT MESSAGES): the title alone, centred
+    // in the row's height; the word and badge trail beside it.
+    let second = if row.preview.kind == ChatPreviewKind::Empty {
+        RowSecond::Centred(trailing)
+    } else {
+        RowSecond::Line(h_flex().w_full().gap_2().items_center().child(preview).children(trailing))
+    };
     // #EDE-98: the title's glyphs (`chat_marks`).
     let marks = chat_mark_glyphs(&row.session_id, marks, cx);
     // S-3: a DONE chat stays in the list, the whole row dimmed.
-    chat_row_frame(lead, row.title.clone(), marks, unread, row.time.clone(), time_color, Some(second), cx)
+    chat_row_frame(lead, row.title.clone(), marks, unread, row.time.clone(), time_color, second, cx)
         .when(row.dim, |this| this.opacity(CHATS.shell.dim_opacity))
 }
 
@@ -247,6 +250,20 @@ pub(crate) fn chat_mark_glyphs(key: &str, marks: &[ChatMark], cx: &App) -> Optio
     )
 }
 
+/// What a row draws under its title line.
+enum RowSecond {
+    /// Nothing: the row is as tall as its title (the Archived entry).
+    None,
+    Line(Div),
+    /// #EXP-2973: nothing, the title centred in a two-line row's height with
+    /// these at its trailing edge.
+    Centred(Vec<AnyElement>),
+}
+
+/// The text column of a row with a one-line preview: 14 + 24 (the 15px
+/// title's line) + 4 + 20 + 14 and the hairline.
+const CENTRED_ROW_MIN_H: f32 = 77.;
+
 /// THE row's frame: the lead, then the text column (title + its marks +
 /// the trailing time slot on line 1, `second` under it) over the row
 /// hairline.
@@ -258,10 +275,15 @@ fn chat_row_frame(
     strong: bool,
     time: String,
     time_color: gpui::Hsla,
-    second: Option<Div>,
+    second: RowSecond,
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
+    let (second, trailing, centred) = match second {
+        RowSecond::None => (None, Vec::new(), false),
+        RowSecond::Line(line) => (Some(line), Vec::new(), false),
+        RowSecond::Centred(trailing) => (None, trailing, true),
+    };
     h_flex()
         .w_full()
         .gap_4()
@@ -275,11 +297,13 @@ fn chat_row_frame(
                 .gap_1()
                 .border_b_1()
                 .border_color(theme::tokens::glass::STROKE_ROW.to_hsla())
+                .when(centred, |this| this.min_h(px(CENTRED_ROW_MIN_H)).justify_center())
                 .child(
                     h_flex()
                         .w_full()
                         .gap_2()
                         .items_baseline()
+                        .when(centred, |this| this.items_center())
                         .child(
                             h_flex()
                                 .flex_1()
@@ -297,13 +321,16 @@ fn chat_row_frame(
                                 )
                                 .children(marks),
                         )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_xs()
-                                .text_color(time_color)
-                                .child(SharedString::from(time)),
-                        ),
+                        .when(!time.is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(time_color)
+                                    .child(SharedString::from(time)),
+                            )
+                        })
+                        .children(trailing),
                 )
                 .children(second),
         )
@@ -336,7 +363,7 @@ pub(crate) fn chat_archived_row(count: usize, cx: &App) -> Div {
         false,
         count.to_string(),
         theme.muted_foreground,
-        None,
+        RowSecond::None,
         cx,
     )
 }

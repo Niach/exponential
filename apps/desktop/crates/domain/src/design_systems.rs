@@ -1062,7 +1062,8 @@ mod tests {
         for tab in [EditorTab::Chat, EditorTab::Preview, EditorTab::Tokens, EditorTab::Details] {
             assert!(!tab.label().is_empty());
         }
-        for id in new_menu() {
+        assert_eq!(new_menu()[..2], ["new", "separator"]);
+        for id in new_menu().into_iter().filter(|id| id != "separator") {
             let (label, icon) = new_menu_entry(&id);
             assert!(!label.is_empty() && !icon.is_empty(), "{id}");
             if id != "new" {

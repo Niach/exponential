@@ -22,7 +22,7 @@ use gpui_component::ActiveTheme as _;
 use serde_json::{json, Value};
 use sync::Store;
 
-use domain::agent_settings::{lead_options, rotation_account_options, LEAD, LEAD_NONE, ROTATION_ACCOUNTS};
+use domain::agent_settings::{lead_options, list_triggers, rotation_account_options, LEAD, LEAD_NONE, LIST_ROW_COPY, ROTATION_ACCOUNTS};
 use domain::rows::EventRow;
 use domain::session_tree::AgentRow;
 
@@ -30,7 +30,7 @@ use crate::icons::registry;
 use crate::navigation::{settings_team_id, navigate, Navigation, Screen};
 use crate::sidebar::select_settings_section;
 
-use super::doc::{empty_state, hex, path, IdeToasts, Ink, SM};
+use super::doc::{empty_state, hex, path, IdeToasts, Ink, SM, XS};
 use super::SettingsSection;
 
 /// The newest events the Events band lists (web `AGENT_EVENTS_CAP`).
@@ -96,6 +96,8 @@ pub(crate) struct AgentsIndexShot {
     pub members: Vec<(String, String)>,
     pub agents: Vec<domain::session_tree::AgentRow>,
     pub agents_ready: bool,
+    /// #EXP-2997: each agent's `(triggers, device label)`, by id.
+    pub starts: std::collections::HashMap<String, (Value, Option<String>)>,
     pub events: Vec<EventRow>,
     pub events_ready: bool,
     /// The emitters' session titles and person names, by id.
@@ -145,17 +147,22 @@ impl AgentsIndexPane {
     pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let handle = window.window_handle();
         let go: super::ede::Go = Rc::new(move |page: super::ede::GoTo, cx: &mut App| {
+            let section = match page {
+                super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
+                super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
+                // Not this pane's.
+                super::ede::GoTo::ChangeEmail | super::ede::GoTo::StepUp | super::ede::GoTo::Back => return,
+            };
             let _ = handle.update(cx, |_, window, cx| {
-                select_settings_section(window, cx, match page {
-                    super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
-                    super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
-                });
+                select_settings_section(window, cx, section);
                 navigate(window, cx, Screen::Settings);
             });
         });
         let mut this = Self::build(nav, go, cx);
-        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
-        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx), &list_hover, &skeleton_fill), &this.binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| {
+            let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+            document(&Ink::of(cx), &list_hover, &skeleton_fill)
+        }), &this.binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx));
         this
     }
 
@@ -166,6 +173,7 @@ impl AgentsIndexPane {
         if let Some(store) = Store::try_global(cx) {
             let collections = store.collections().clone();
             subscriptions.push(cx.observe(&collections.agents, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.observe(&collections.devices, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&collections.events, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&collections.sessions, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&collections.users, |_, _, cx| cx.notify()));
@@ -296,6 +304,28 @@ impl AgentsIndexPane {
             crate::session_data::sidebar_agents_in_team(team_id, cx),
             Store::global(cx).collections().agents.read(cx).is_ready(),
         )
+    }
+
+    /// #EXP-2997 (agent-settings.json `listRow`): each agent's stored
+    /// triggers and the label of the device it runs on, by agent id. No label
+    /// for a device that is not the viewer's to see (`agent_devices`).
+    fn starts(&self, team_id: &str, agents: &[AgentRow], cx: &App) -> std::collections::HashMap<String, (Value, Option<String>)> {
+        #[cfg(test)]
+        if let Some(shot) = &self.shot {
+            return shot.starts.clone();
+        }
+        let devices = super::agent_detail::agent_devices(Some(team_id), cx);
+        Store::global(cx)
+            .collections()
+            .agents
+            .read(cx)
+            .iter()
+            .filter(|row| agents.iter().any(|agent| agent.agent_id == row.id))
+            .map(|row| {
+                let label = devices.iter().find(|device| row.device_id.as_deref() == Some(device.device_id.as_str())).map(|device| device.label.clone());
+                (row.id.clone(), (row.triggers.clone().unwrap_or(Value::Null), label))
+            })
+            .collect()
     }
 
     /// The Events band's rows and whether their shape is ready.
@@ -595,6 +625,7 @@ impl AgentsIndexPane {
         let (agents, agents_ready) = self.agents(team_id, cx);
         let (events, events_ready) = self.events(team_id, cx);
         let foreground = hex(cx.theme().foreground);
+        let starts = self.starts(team_id, &agents, cx);
         let agent_rows: Vec<Value> = agents
             .iter()
             .map(|agent| {
@@ -605,7 +636,11 @@ impl AgentsIndexPane {
                 } else {
                     (agent_icon_name(&agent.icon), hex(crate::icons::agent_tint(Some(&agent.color))))
                 };
-                json!({"key": agent.agent_id, "name": agent.name, "icon": icon, "color": color})
+                let start = starts.get(&agent.agent_id);
+                let (trigger, more) = list_triggers(start.and_then(|(triggers, _)| triggers.as_array()).map(Vec::as_slice).unwrap_or_default());
+                let device = start.and_then(|(_, device)| device.clone()).unwrap_or_default();
+                json!({"key": agent.agent_id, "name": agent.name, "icon": icon, "color": color, "trigger": trigger,
+                    "more": LIST_ROW_COPY.more.replace("{count}", &more.to_string()), "hasMore": more > 0, "device": device, "hasDevice": !device.is_empty()})
             })
             .collect();
         let event_rows: Vec<Value> = events
@@ -765,8 +800,15 @@ fn document(ink: &Ink, list_hover: &str, skeleton_fill: &str) -> Value {
         "props": {"label": ROTATION_ACCOUNTS.copy.label, "name": "rotation", "triggerVariant": "row", "multiple": true, "placeholder": ROTATION_ACCOUNTS.copy.any, "popupWidth": LEAD_POPUP_WIDTH, "value": path("/pane/rotation/value"), "options": path("/pane/rotation/options"), "disabled": path("/pane/rotation/disabled")},
         "on": {"change": {"event": {"name": "rotation"}}}});
 
-    let mut agent_name = line(ink, "agent_name", path("name"), &ink.foreground, Some(500));
-    agent_name["style"]["flexGrow"] = json!(1);
+    let agent_name = line(ink, "agent_name", path("name"), &ink.foreground, Some(500));
+    // #EXP-2997 (`listRow`): what starts it under the name, its device at the end.
+    let mut trigger = ink.text("agent-row-trigger", path("trigger"), XS, &ink.muted);
+    trigger["props"]["lines"] = json!(1);
+    trigger["style"]["minWidth"] = json!(0);
+    trigger["style"]["flexShrink"] = json!(1);
+    let mut device = line(ink, "agent-row-device", path("device"), &ink.muted, None);
+    device["visible"] = path("hasDevice");
+    device["style"]["maxWidth"] = json!("40%");
     let mut agent_row_style = row_style(ink);
     agent_row_style["cursor"] = json!("pointer");
     agent_row_style[":hover"] = json!({"backgroundColor": list_hover});
@@ -774,7 +816,12 @@ fn document(ink: &Ink, list_hover: &str, skeleton_fill: &str) -> Value {
         "style": agent_row_style,
         "children": [
             {"id": "agent_icon", "component": "Icon", "props": {"name": path("icon")}, "style": {"width": glyph, "height": glyph, "color": path("color"), "flexShrink": 0}},
-            agent_name,
+            {"id": "agent_lines", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "flexBasis": 0, "minWidth": 0},
+                "children": [agent_name,
+                    {"id": "agent_starts", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.375), "minWidth": 0},
+                        "children": [trigger, {"id": "agent-row-more", "component": "Badge", "visible": path("hasMore"), "props": {"text": path("more"), "variant": "outline"}}]},
+                ]},
+            device,
         ]});
 
     let mut emitter = line(ink, "event_emitter", path("emitter"), &ink.muted, None);

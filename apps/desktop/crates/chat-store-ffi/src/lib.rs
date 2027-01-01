@@ -21,6 +21,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chat_store::catchup::{self, Ask, Bucket, Holder, Install, PageAnswer};
@@ -103,6 +104,8 @@ pub enum PageAccess {
 #[derive(uniffi::Object)]
 pub struct ChatStore {
     store: SqliteStore,
+    /// See [`ChatStore::pause_maintenance`].
+    paused: AtomicBool,
 }
 
 #[uniffi::export]
@@ -113,13 +116,13 @@ impl ChatStore {
         if !chat_store::leave::safe_account(&account_id) {
             return Err(ChatStoreError::Store { reason: format!("not an account id: {account_id}") });
         }
-        Ok(Arc::new(ChatStore { store: SqliteStore::open(&store_path(&data_dir, &account_id))? }))
+        Ok(Arc::new(ChatStore { store: SqliteStore::open(&store_path(&data_dir, &account_id))?, paused: AtomicBool::new(false) }))
     }
 
     /// A store in memory (tests).
     #[uniffi::constructor]
     pub fn in_memory() -> Result<Arc<ChatStore>, ChatStoreError> {
-        Ok(Arc::new(ChatStore { store: SqliteStore::open_in_memory()? }))
+        Ok(Arc::new(ChatStore { store: SqliteStore::open_in_memory()?, paused: AtomicBool::new(false) }))
     }
 
     /// A feed's events as received (`[{seq, event}]`, the wire `activity`
@@ -195,8 +198,19 @@ impl ChatStore {
     /// space back to the disk; blocking, so the apps call it off their main
     /// thread, as they do).
     pub fn apply_retention(&self, now_ms: i64, window_days: Option<u32>) -> Result<u64, ChatStoreError> {
+        if self.paused.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
         let plan = chat_store::sqlite::Maintenance { now_ms, window_days, ..Default::default() };
-        Ok(self.store.maintain(&plan, &|| false)?.steps_dropped as u64)
+        Ok(self.store.maintain(&plan, &|| self.paused.load(Ordering::Relaxed))?.steps_dropped as u64)
+    }
+
+    /// #ERR-59: while paused, `apply_retention` does no maintenance: a running
+    /// one ends within moments (nothing half done), a new one returns at once.
+    /// The app pauses it while it is hidden: Android ends a hidden app for the
+    /// CPU time it takes. A pass cut short is asked for again by the app.
+    pub fn pause_maintenance(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     pub fn meta(&self, key: String) -> Result<Option<String>, ChatStoreError> {

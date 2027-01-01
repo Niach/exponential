@@ -105,8 +105,7 @@ fn write_deb(job: &Job, arch: &str) -> Result<PathBuf> {
     let root = job.work.join(format!("deb-{arch}"));
     deb_tree(job, arch, &root)?;
     let description = job.prepared.package.get("description").and_then(|d| d.as_str()).unwrap_or(&c.name);
-    let maintainer = job.prepared.author.as_deref().unwrap_or(&c.name);
-    let control = deb::control(&deb::package_name(&c.id), &deb::version(&c.version), deb::arch(arch), maintainer, &DEPENDS, deb::installed_kib(&root)?, description);
+    let control = deb::control(&deb::package_name(&c.id), &deb::version(&c.version), deb::arch(arch), &c.name, &DEPENDS, deb::installed_kib(&root)?, description);
     let bytes = deb::build(&control, &root, now())?;
     let file = job.out.join(job.output_name(&output_pattern(0), deb::arch(arch)));
     std::fs::write(&file, bytes)?;

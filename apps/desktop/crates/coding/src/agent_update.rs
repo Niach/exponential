@@ -8,7 +8,7 @@
 //! and after rather than by parsing the updater's chatter, so a "nothing to
 //! do" run and a real bump read differently without a per-CLI grammar. Live
 //! sessions keep running: the binary they hold stays mapped, and the alias
-//! (`opus`, `sonnet`, …) they were started with resolves on the NEXT start.
+//! (`opus`, `haiku`, …) they were started with resolves on the NEXT start.
 //!
 //! EXP-1232: the managed Codex has no self-updater — its "update" is the
 //! pinned build being (re-)fetched ([`crate::managed_codex::ensure`]); a

@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::weights::Weights;
+
 /// The context the server allocates (prompt + answer; the training rows'
 /// screens fit with room to spare).
 const CONTEXT: u32 = 8192;
@@ -41,7 +43,7 @@ struct Running {
     child: Child,
     port: u16,
     token: String,
-    model: PathBuf,
+    weights: Weights,
     last: Instant,
 }
 
@@ -122,11 +124,11 @@ impl Server {
         }
     }
 
-    /// Ensure a server for `model` runs; returns (port, token).
-    fn ensure(&self, model: &Path) -> Result<(u16, String), String> {
+    /// Ensure a server for `weights` runs; returns (port, token).
+    fn ensure(&self, weights: &Weights) -> Result<(u16, String), String> {
         let mut guard = lock(&self.running);
         if let Some(running) = guard.as_mut() {
-            if running.model == model && running.alive() {
+            if running.weights == *weights && running.alive() {
                 running.last = Instant::now();
                 return Ok((running.port, running.token.clone()));
             }
@@ -141,8 +143,7 @@ impl Server {
         let token = uuid::Uuid::new_v4().simple().to_string();
         let mut command = Command::new(&binary);
         command
-            .arg("-m")
-            .arg(model)
+            .args(weights.args())
             .args(["-ngl", "99", "-c", &CONTEXT.to_string(), "--parallel", "1", "--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["--jinja", "--reasoning-budget", "0", "--no-webui", "--cache-ram", "0"])
             .args(["--chat-template-kwargs", r#"{"enable_thinking": false}"#])
@@ -172,7 +173,7 @@ impl Server {
             command.creation_flags(CREATE_NO_WINDOW);
         }
         let child = command.spawn().map_err(|err| format!("start llama-server: {err}"))?;
-        let mut running = Running { child, port, token: token.clone(), model: model.to_path_buf(), last: Instant::now() };
+        let mut running = Running { child, port, token: token.clone(), weights: weights.clone(), last: Instant::now() };
         let started = Instant::now();
         let client = http(Duration::from_secs(2))?;
         loop {
@@ -193,15 +194,15 @@ impl Server {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        log::info!("genui-local: llama-server {} on port {port} for {}", running.child.id(), model.display());
+        log::info!("genui-local: llama-server {} on port {port} for {}", running.child.id(), weights.model.display());
         *guard = Some(running);
         Ok((port, token))
     }
 
-    /// One chat completion with `model` (the GGUF path): the answer's text.
-    pub fn complete(&self, model: &Path, request: &Completion) -> Result<String, String> {
+    /// One chat completion with `weights`: the answer's text.
+    pub fn complete(&self, weights: &Weights, request: &Completion) -> Result<String, String> {
         let _turn = lock(&self.turn);
-        let (port, token) = self.ensure(model)?;
+        let (port, token) = self.ensure(weights)?;
         let mut body = json!({
             "messages": [
                 {"role": "system", "content": request.system},

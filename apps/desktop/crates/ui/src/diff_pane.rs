@@ -79,6 +79,8 @@ pub(crate) struct PaneFile {
     /// EXP-1251: a rename's source — the Guide's coverage matches a listed
     /// path against it too.
     pub(crate) previous_path: Option<SharedString>,
+    /// #EXP-2975: the reader marked it as viewed.
+    pub(crate) viewed: bool,
 }
 
 impl PaneFile {
@@ -108,6 +110,7 @@ impl PaneFile {
             additions,
             deletions,
             previous_path: None,
+            viewed: false,
         }
     }
 }
@@ -186,14 +189,17 @@ pub(crate) fn file_row(
             this.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla())
         })
         .hover(|this| this.bg(theme::tokens::glass::FILL_ROW.to_hsla()))
-        .child(
+        .child(if file.viewed {
+            crate::diff::viewed_mark().into_any_element()
+        } else {
             div()
                 .flex_shrink_0()
-                .w(px(10.))
+                .w(px(12.))
                 .text_center()
                 .text_color(status_color(file.status, cx))
-                .child(status_letter(file.status)),
-        )
+                .child(status_letter(file.status))
+                .into_any_element()
+        })
         // EXP-916: the name alone — the tree above it IS the directory, so a
         // dimmed dir crumb would say it twice (web `FileDiffTree` parity).
         .child(
@@ -456,17 +462,7 @@ pub(crate) fn render<V: Render>(
         on_pick,
         on_toggle_dir,
     } = spec;
-    let recorded = pane_width.get();
-    // Unmeasured first frame: the card's width with no second sidebar. The
-    // probe below corrects it one frame later.
-    let available = if recorded > 1. {
-        recorded
-    } else {
-        crate::shell::window_extent(window)
-            - crate::shell::left_column_width(crate::shell::window_extent(window))
-            - 2. * crate::shell::PANEL_MARGIN
-    };
-    let shows_tree = fits_tree(available);
+    let shows_tree = shows_tree(pane_width.get(), window);
     let tree = shows_tree.then(|| {
         let card = file_tree(
             &files,
@@ -521,6 +517,19 @@ pub(crate) fn render<V: Render>(
                 .child(column),
         )
         .into_any_element()
+}
+
+/// Whether a pane last painted `recorded` wide shows the tree. Unmeasured
+/// first frame: the card's width with no second sidebar; the probe in
+/// [`render`] corrects it one frame later.
+pub(crate) fn shows_tree(recorded: f32, window: &Window) -> bool {
+    fits_tree(if recorded > 1. {
+        recorded
+    } else {
+        crate::shell::window_extent(window)
+            - crate::shell::left_column_width(crate::shell::window_extent(window))
+            - 2. * crate::shell::PANEL_MARGIN
+    })
 }
 
 /// EXP-1261 — the file tree as part of the ONE page: not a scroll area of

@@ -716,6 +716,7 @@ impl MeetingHost {
         if self.client.is_none() {
             self.client = crate::speak_replies::client(cx);
         }
+        host::follow_device(&mut self.device_id, host::device_id(cx));
         let settings = crate::speak_replies::settings(cx);
         let mut wanted = wanted_for(&settings, &self.device_id, now_ms());
         // RESTART: the sitting this IDE listened to before it was gone needs

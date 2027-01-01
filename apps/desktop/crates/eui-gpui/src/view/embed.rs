@@ -137,14 +137,16 @@ impl EmbedSpawn {
     /// The Embed leaf at `wrap` (`None` = max-content: the host's width;
     /// `Some(0)` = min-content: no width): the child's height at that width.
     pub(crate) fn measure(&self, embeds: &Embeds, id: &str, surface: &Value, wrap: Option<f32>, window: &mut Window, cx: &mut App) -> (f32, f32) {
+        let own = self.host.host_leaf_width(id);
         let width = match wrap {
+            _ if own.is_some() => own.unwrap_or_default(),
             Some(w) if w > 0.0 && w.is_finite() => w,
             _ => self.width,
         };
         // #EDE-65 lane O: a leaf the host paints itself has no nested surface.
         if let Some(height) = self.host.host_leaf_height(id, width, window, cx) {
             embeds.borrow_mut().remove(id);
-            return (if wrap == Some(0.0) { 0.0 } else { width }, height.max(0.0));
+            return (if wrap == Some(0.0) && own.is_none() { 0.0 } else { width }, height.max(0.0));
         }
         let child = self.child(embeds, id, surface, window, cx);
         let height = f32::from(child.update(cx, |v, cx| v.measure_at(Some(width), window, cx)).height);
@@ -376,6 +378,10 @@ impl HostPlugin for EmbedHost {
     // surfaces (an image is never fetched past the host's source rule).
     fn image_source(&self, src: &str, alt: &str) -> Option<crate::host::ImageSourceVerdict> {
         self.inner.image_source(src, alt)
+    }
+
+    fn image_failed(&self, src: &str, alt: &str) -> Option<crate::host::ImageFailed> {
+        self.inner.image_failed(src, alt)
     }
 
     fn has_image_menu(&self, cx: &App) -> bool {

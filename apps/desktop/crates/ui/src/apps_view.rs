@@ -116,9 +116,10 @@ pub(crate) fn find_app(app: &str, team_id: Option<&str>, cx: &App) -> Option<App
 
 /// The version pill (web `<Pill size="sm">`): muted while there is no
 /// version.
+/// The editor header's (`editorPill`, #EXP-2999): `Live v{n}` or `Draft`.
 pub(crate) fn version_pill(id: impl Into<gpui::ElementId>, entry: &AppEntry, cx: &App) -> gpui::AnyElement {
     let pill = crate::surface::glass_pill(id, crate::surface::PillSize::Sm, crate::surface::PillMode::Readonly, cx)
-        .child(SharedString::from(entry.pill_label()));
+        .child(SharedString::from(domain::apps::editor_pill(entry.versions())));
     if entry.published_version > 0 {
         pill.into_any_element()
     } else {
@@ -195,7 +196,8 @@ static ROLLBACK_ACTIONS: [Action; 2] = [
     Action { id: "app-rollback-confirm", label: "Publish", role: Role::Primary },
 ];
 
-/// #VAPP-256 (`rollbackCases`): `Roll back to v{n}?` + the warning, Return cancels.
+/// #VAPP-256 (`rollbackCases`): `Roll back to v{n}?` + the warning, Return cancels;
+/// the caller words the answer (`publish_label`, #EXP-2999).
 pub(crate) fn rollback_prompt(n: i64) -> Prompt {
     Prompt {
         id: "rollback-app",

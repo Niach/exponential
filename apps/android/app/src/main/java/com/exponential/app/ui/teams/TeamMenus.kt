@@ -56,6 +56,8 @@ class TeamMenuActions(
     val onOpenFlow: (boardId: String) -> Unit = {},
     /** #EXP-2773: a design system's editor (its Edit). */
     val onEditDesignSystem: (designSystemId: String) -> Unit = {},
+    /** #EXP-3001: the team's design systems page. */
+    val onOpenDesignSystems: (teamId: String) -> Unit = {},
 )
 
 /** One verb's row. */
@@ -102,6 +104,7 @@ internal fun teamRowMenu(
             "open" -> entry { actions.onOpen(row) }
             "new" -> entry(newItems(teamId, owner, actions))
             "new-folder" -> entry { viewModel.addFolder(teamId) }
+            "design-systems" -> entry { actions.onOpenDesignSystems(teamId) }
             "rename" -> entry { viewModel.edit(id) }
             "ungroup" -> entry { viewModel.ungroup(teamId, id) }
             "new-issue" -> entry { actions.onNewIssue(id) }

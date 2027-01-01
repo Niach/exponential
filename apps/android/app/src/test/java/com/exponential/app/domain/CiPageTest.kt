@@ -62,6 +62,7 @@ class CiPageTest {
             mergeHold = o.str("mergeHold"), mergeNow = (o["mergeNow"] as? JsonPrimitive)?.booleanOrNull ?: false,
             mergeAttempts = o.intOr("mergeAttempts", 0), mergePosition = (o["mergePosition"] as? JsonPrimitive)?.intOrNull,
             mergeTrainId = o.str("mergeTrainId"),
+            first = (o["first"] as? JsonObject)?.let { PrChecks.First(it.str("by")) },
         )
 
         fun train(o: JsonObject) = CiPage.Train(

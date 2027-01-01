@@ -28,9 +28,14 @@ pub const NAVIGATE_FUNCTION: &str = "app_navigate";
 pub const SCREEN_PARAMS_KEY: &str = "params";
 
 const SCREEN_KEYS: &[&str] = &["template", "title", "icon", "params", "nav", "exposed", "widget"];
-const WIDGET_KEYS: &[&str] = &["template", "size"];
+const WIDGET_KEYS: &[&str] = &["template", "size", "slots"];
 /// C26 (#VAPP-273): the widget size classes (`catalog/host.json` `package.screens.widgetSizes`).
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l"];
+/// #AOS-3: the places a widget goes and the sizes each takes
+/// (`catalog/host.json` `package.screens.widgetSlots`).
+pub const WIDGET_SLOTS: &[(&str, &[&str])] = &[("start-menu", &["s", "m"]), ("dock-left", &["s"]), ("dock-right", &["s"]), ("desktop", WIDGET_SIZES), ("arc", &["s"])];
+/// The slots of a widget that names none.
+const DEFAULT_SLOT: &str = "desktop";
 const EXPOSED_KEYS: &[&str] = &["description", "params"];
 const EXPOSED_PARAM_KEYS: &[&str] = &["required", "description"];
 
@@ -141,7 +146,7 @@ pub fn validate_package_screens(pkg: &Map<String, Value>) -> Vec<PackageIssue> {
 /// C26: what is wrong with a screen's `widget`.
 fn widget_issues(widget: &Value, templates: &Map<String, Value>, at: &str) -> Vec<PackageIssue> {
     let Some(widget) = widget.as_object() else {
-        return vec![issue(at, "widget is {template, size: s | m | l}")];
+        return vec![issue(at, "widget is {template?, size: s | m | l, slots?}")];
     };
     let mut issues = Vec::new();
     for k in sorted_keys(widget) {
@@ -149,13 +154,34 @@ fn widget_issues(widget: &Value, templates: &Map<String, Value>, at: &str) -> Ve
             issues.push(issue(format!("{at}/{}", escape(k)), format!("unknown widget key {k}")));
         }
     }
-    match widget.get("template").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-        None => issues.push(issue(format!("{at}/template"), "widget.template is a required string")),
-        Some(t) if !templates.contains_key(t) => issues.push(issue(format!("{at}/template"), format!("widget template {t} names no package template"))),
-        Some(_) => {}
+    if let Some(template) = widget.get("template") {
+        match template.as_str().filter(|t| !t.is_empty()) {
+            None => issues.push(issue(format!("{at}/template"), "widget.template is a template's name")),
+            Some(t) if !templates.contains_key(t) => issues.push(issue(format!("{at}/template"), format!("widget template {t} names no package template"))),
+            Some(_) => {}
+        }
     }
     if !widget.get("size").and_then(Value::as_str).is_some_and(|z| WIDGET_SIZES.contains(&z)) {
         issues.push(issue(format!("{at}/size"), "widget.size is one of s, m, l"));
+    }
+    let Some(slots) = widget.get("slots") else { return issues };
+    let names = || WIDGET_SLOTS.iter().map(|(slot, _)| *slot).collect::<Vec<_>>().join(", ");
+    let Some(slots) = slots.as_array().filter(|s| !s.is_empty()) else {
+        issues.push(issue(format!("{at}/slots"), format!("widget.slots is a non-empty list of {}", names())));
+        return issues;
+    };
+    let size = widget.get("size").and_then(Value::as_str).filter(|z| WIDGET_SIZES.contains(z));
+    for (i, slot) in slots.iter().enumerate() {
+        let here = format!("{at}/slots/{i}");
+        let Some((name, sizes)) = WIDGET_SLOTS.iter().find(|(name, _)| slot.as_str() == Some(name)) else {
+            issues.push(issue(here, format!("a slot is one of {}", names())));
+            continue;
+        };
+        if slots[..i].contains(slot) {
+            issues.push(issue(here, format!("duplicate slot {name}")));
+        } else if size.is_some_and(|z| !sizes.contains(&z)) {
+            issues.push(issue(here, format!("{name} takes {}", sizes.join(", "))));
+        }
     }
     issues
 }
@@ -167,6 +193,7 @@ pub struct PackageWidget {
     pub screen: String,
     pub template: String,
     pub size: String,
+    pub slots: Vec<String>,
     pub params: Map<String, Value>,
 }
 
@@ -176,9 +203,11 @@ pub fn package_widgets(pkg: &Value) -> Vec<PackageWidget> {
         .into_iter()
         .filter_map(|s| {
             let widget = s.get("widget")?.as_object()?;
+            let screen = s.get("template")?.as_str()?;
             Some(PackageWidget {
-                screen: s.get("template")?.as_str()?.to_string(),
-                template: widget.get("template")?.as_str()?.to_string(),
+                screen: screen.to_string(),
+                template: widget.get("template").and_then(Value::as_str).unwrap_or(screen).to_string(),
+                slots: widget.get("slots").and_then(Value::as_array).map_or_else(|| vec![DEFAULT_SLOT.into()], |s| s.iter().filter_map(Value::as_str).map(String::from).collect()),
                 size: widget.get("size")?.as_str()?.to_string(),
                 params: s.get("params").and_then(Value::as_object).cloned().unwrap_or_default(),
             })

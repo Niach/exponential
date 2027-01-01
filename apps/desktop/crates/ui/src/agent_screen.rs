@@ -15,8 +15,8 @@
 //! header): the member's editor session (a root with that `app_id` and
 //! `user_id` = me; once it exists, its own session view), the app's glyph as the agent's mark, the first send
 //! `sessions.send({appId, text, deviceId})` on EDITOR DEVICE (#FEED-204).
-//! VAPP-176: a DRAFT's empty chat = the page-size EmptyState `starterTitle`
-//! whose `starters` pills SEND their text through that same first send (and,
+//! VAPP-176 / #EXP-2999: a blank app's empty chat = THE START (`starterTitle`, the
+//! composer, then the pills) whose `starters` pills SEND their text through that same first send (and,
 //! VAPP-234, a `Start from a template` pill opens the import dialog), the
 //! composer focused with `draftPlaceholder`.
 
@@ -631,10 +631,11 @@ impl AgentScreenView {
         self.send_first(window, cx);
     }
 
-    /// VAPP-176: the draft's page-size EmptyState (the app glyph disc,
-    /// `starterTitle`) with one action Pill per `starters` entry, disabled
-    /// like the composer without a device.
-    fn render_starters(&self, cx: &mut gpui::Context<Self>) -> gpui::Div {
+    /// #EXP-2999 (apps.json THE START): a blank app before its first message:
+    /// the question, THE composer (`card`), one action Pill per `starters`
+    /// entry (disabled like the composer without a device), the template pill,
+    /// one column centred in the page.
+    fn render_start(&self, card: AnyElement, window: &Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let copy = &domain::apps::APPS.copy;
         let disabled = self.device_id.is_none() || self.first.sending;
         let pills = copy.starters.iter().enumerate().map(|(index, text)| {
@@ -660,8 +661,31 @@ impl AgentScreenView {
             .label(domain::app_templates::APP_TEMPLATES_COPY.from_template.clone())
             .on_click(move |_, window, cx| crate::app_import_dialog::open(window, cx, crate::chat_teams::first(&team_id).to_string()))
         });
-        crate::controls::empty_state(Icon::new(registry::NAV_APPS), copy.starter_title.clone(), None, cx)
-            .child(crate::controls::empty_state_actions().children(pills).children(from_template))
+        let column = v_flex()
+            .id(SharedString::from(domain::apps::APPS.test_ids.start.clone()))
+            .w_full()
+            .max_w(px(domain::apps::APPS.start.max_width))
+            .gap_4()
+            .px_4()
+            .py_6()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().foreground)
+                    .child(SharedString::from(copy.starter_title.clone())),
+            )
+            .child(card)
+            .child(h_flex().flex_wrap().gap_2().children(pills))
+            .child(h_flex().children(from_template))
+            .child(crate::assistant_fab::page_end(window, cx));
+        crate::scroll_pane::v_scroll_pane(
+            "app-editor-start-scroll",
+            &self.settings_scroll,
+            // At least the pane's height, so the column centres in it.
+            div().w_full().min_h_full().flex().flex_col().items_center().justify_center().child(column),
+        )
+        .into_any_element()
     }
 
     /// #EXP-1380: one [`Self::refresh`] per effect cycle, however many
@@ -1408,7 +1432,7 @@ impl AgentScreenView {
         let assistant = agent.is_some_and(AgentDefRow::is_assistant);
         let kind = session_screen_kind(agent.map(|agent| agent.id.as_str()), None, assistant);
         let open = self.settings_open.then_some(SessionScreenOpen::Settings.as_str());
-        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, SessionScreenCounts::default())
+        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, SessionScreenCounts::default(), false)
     }
 
     /// #EXP-1732 THE header (session-screen.json), the chat's own: the
@@ -1582,6 +1606,15 @@ impl Render for AgentScreenView {
         // No conversation yet: the empty chat over THE Dock with the first
         // composer, whose send opens the conversation.
         let card = self.render_first_composer(cx);
+        // VAPP-176 / #EXP-2999: a blank app = THE START, its composer focused once.
+        if editor && self.is_empty_draft() {
+            if !self.draft_focused {
+                self.draft_focused = true;
+                self.first.input.update(cx, |input, cx| input.focus(window, cx));
+            }
+            let start = self.render_start(card, window, cx);
+            return v_flex().track_focus(&self.focus_handle).size_full().min_h_0().overflow_hidden().child(start);
+        }
         let band = crate::dock::band(
             &self.dock,
             crate::dock::Band { id: "agent".into(), rows: Vec::new(), actions: Vec::new(), composer: Some(card), decision: None, on_ask: None },
@@ -1590,16 +1623,7 @@ impl Render for AgentScreenView {
         );
         // VAPP-110: an editor chat with nothing in it yet = the fixture's
         // `chatEmpty` (the list-size empty state).
-        // VAPP-176: a draft's = the starters, the composer focused once.
-        let starters = editor && self.is_empty_draft();
-        if starters && !self.draft_focused {
-            self.draft_focused = true;
-            self.first.input.update(cx, |input, cx| input.focus(window, cx));
-        }
         let chat_empty = editor.then(|| {
-            if starters {
-                return self.render_starters(cx);
-            }
             crate::controls::empty_state_list(
                 Icon::new(registry::NAV_APPS),
                 domain::apps::APPS.copy.chat_empty.clone(),

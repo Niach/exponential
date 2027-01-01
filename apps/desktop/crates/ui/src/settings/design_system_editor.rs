@@ -1,5 +1,5 @@
 //! #EXP-2329: THE DESIGN SYSTEM EDITOR (design-system-pages.json THE
-//! EDITOR; settings section `design-system-editor:<id>`), the app editor's
+//! EDITOR; `Screen::DesignSystemEditor`), the app editor's
 //! layout (apps.json THE EDITOR): the header (Back, the name, the `Draft`
 //! pill while the saved row has one, Save draft while DIRTY, Publish while
 //! not dirty with a draft, the `…` without publish) over two panes — THE
@@ -35,14 +35,13 @@ use eui_gpui::view::SurfaceView;
 
 use crate::composer_images::{self, PendingImages, StagedFile};
 use crate::queries;
-use crate::sidebar::select_settings_section;
+use crate::navigation::{navigate, Screen};
 
 use super::design_systems::{
     binding_for, confirm_delete, menu_items, mode_items, sources_nodes, sources_state, specimen_nodes, spawn_publish, spawn_set_default, system_row, team_default,
     toolbar_nodes, value_str, write_failed, Specimen, SpecimenPlugin, GLYPH,
 };
 use super::doc::{mount_with, path, Ink};
-use super::SettingsSection;
 
 /// What the next editor of a system opens on (the import's tab) and the
 /// first message its chat sends (a screenshot import's picture + prompt).
@@ -88,7 +87,6 @@ pub struct DesignSystemEditor {
     hex_invalid: std::collections::HashSet<String>,
     load: Load,
     saving: bool,
-    seen_synced: bool,
     /// The base themes serialized, by id (the token editor's fallbacks).
     bases: RefCell<HashMap<String, Value>>,
     specimen: Rc<Specimen>,
@@ -122,11 +120,10 @@ impl DesignSystemEditor {
             cx,
             |this: &mut Self, name, context, payload, window, cx| this.action(name, context, payload, window, cx),
         );
-        let ink = Ink::of(cx);
-        let header_view = mount_with("design-system-editor-header", header_document(&ink), &header_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
+        let header_view = mount_with("design-system-editor-header", super::doc::live(|cx| header_document(&Ink::of(cx))), &header_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
         let specimen = Specimen::new("ed_");
         let plugin: Rc<dyn HostPlugin> = SpecimenPlugin::new(specimen.clone());
-        let tab_view = mount_with("design-system-editor-tabs", tab_document(&ink), &tab_binding, plugin, true, window, cx);
+        let tab_view = mount_with("design-system-editor-tabs", super::doc::live(|cx| tab_document(&Ink::of(cx))), &tab_binding, plugin, true, window, cx);
         let chat = cx.new(|cx| DesignSystemChat::new(system_id.clone(), team_id.clone(), first, window, cx));
         let mut this = Self {
             system_id,
@@ -145,7 +142,6 @@ impl DesignSystemEditor {
             hex_invalid: Default::default(),
             load: Load::Loading,
             saving: false,
-            seen_synced: false,
             bases: RefCell::new(HashMap::new()),
             specimen,
             chat,
@@ -160,17 +156,6 @@ impl DesignSystemEditor {
         this
     }
 
-    pub(crate) fn system_id(&self) -> &str {
-        &self.system_id
-    }
-
-    /// The editor's system was deleted (seen, then gone from a ready shape).
-    pub(crate) fn is_gone(&self, cx: &App) -> bool {
-        let Some(store) = sync::Store::try_global(cx) else { return false };
-        let systems = store.collections().design_systems.read(cx);
-        self.seen_synced && systems.is_ready() && systems.get(&self.system_id).is_none()
-    }
-
     fn dirty(&self) -> bool {
         self.edited != self.baseline || self.name.trim() != self.saved_name || self.description != self.saved_description || !self.unlink.is_empty()
     }
@@ -182,7 +167,6 @@ impl DesignSystemEditor {
             return;
         }
         let Some(row) = system_row(cx, &self.system_id) else { return };
-        self.seen_synced = true;
         self.saved_name = row.name.clone();
         self.name = row.name.clone();
         self.saved_description = row.description.clone();
@@ -230,7 +214,6 @@ impl DesignSystemEditor {
     /// (and name, description) at once; while dirty it keeps the edits.
     fn on_rows_changed(&mut self, cx: &mut gpui::Context<Self>) {
         if let Some(row) = system_row(cx, &self.system_id) {
-            self.seen_synced = true;
             if !self.dirty() && self.load == Load::Ready {
                 if let Some(draft) = row.draft_document() {
                     if self.baseline.as_ref() != Some(draft) {
@@ -250,7 +233,7 @@ impl DesignSystemEditor {
     fn action(&mut self, name: &str, context: &Value, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let field_key = context.get("field").and_then(Value::as_str).unwrap_or_default().to_string();
         match name {
-            "back" => select_settings_section(window, cx, SettingsSection::DesignSystem(self.system_id.clone())),
+            "back" => navigate(window, cx, Screen::DesignSystem { id: self.system_id.clone() }),
             "save" => self.save(window, cx),
             "publish" => {
                 if let Some(row) = system_row(cx, &self.system_id) {
@@ -262,7 +245,7 @@ impl DesignSystemEditor {
                 match value_str(payload).as_deref().and_then(spec::MenuItem::parse) {
                     Some(spec::MenuItem::SetDefault) => spawn_set_default(cx, self.team_id.clone(), Some(row.id.clone())),
                     Some(spec::MenuItem::ClearDefault) => spawn_set_default(cx, self.team_id.clone(), None),
-                    Some(spec::MenuItem::Delete) => confirm_delete(row.id.clone(), &row.name, window, cx),
+                    Some(spec::MenuItem::Delete) => confirm_delete(row.id.clone(), self.team_id.clone(), &row.name, window, cx),
                     _ => {}
                 }
             }

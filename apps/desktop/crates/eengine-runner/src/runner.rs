@@ -1,32 +1,31 @@
 //! The runner's core, painter-free: ONE Engine `AppInstance` over the
 //! bundle, and what each thing that happens to the window means for it, as
 //! [`Paint`]s the painter carries out (install the shell package, receive a
-//! genUI message, pause or resume the sources, settle a function call).
+//! genUI message, pause or resume the sources).
 //! The gpui half (`main.rs`) only turns window events into these calls.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use eengine::broker::{GrantValue, Verdict};
-use eengine::capability::Broker;
-use eengine::consent::{ConsentAnswer, GrantVia};
 use eengine::providers::SystemClock;
 use eengine::providers::{engine_record_refusal, engine_viewer, Failure, Identity, RecordEvent, Subscription, WriteAck, WriteBatch};
-use eengine::outbox::{outbox_writes, OutboxEntry, OutboxWrite};
+use eengine::outbox::{OutboxEntry, OutboxWrite};
 use eengine::synced::{record_call, SyncedRecordStore};
+use eui_gpui::runtime::ZoneFn;
 use eengine::{
-    runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
+    runner_failure, runner_package, runner_say, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
 };
 use serde_json::{json, Map, Value};
 
-use crate::events::{refused_link_copy, RunnerEvent};
+pub use eengine_plan::is_envelope;
+use eengine_plan::{ActionRun, App, Devices, Kinds7};
+
+use crate::events::refused_link_copy;
 
 /// The surfaces a runner layers, bottom to top (runner.json SURFACES).
 pub const APP: &str = "app";
-pub const CONSENT: &str = "consent";
-pub const PERMISSIONS: &str = "permissions";
 pub const TOAST: &str = "toast";
-pub const SURFACES: [&str; 4] = [APP, CONSENT, PERMISSIONS, TOAST];
+pub const SURFACES: [&str; 2] = [APP, TOAST];
 
 const VERSION: &str = eui_core::catalog::A2UI_VERSION;
 
@@ -39,21 +38,15 @@ pub enum Paint {
     Message(Value),
     /// Live sources on or off (lifecycle.json `sources`).
     Live(bool),
-    /// The answer of a function call that waited for the consent sheet.
-    Settle(u64, Result<Value, String>),
 }
 
-/// A surface made of `components` (+ its data), replacing any earlier one.
-pub fn surface_messages(surface_id: &str, components: &[Value], data: Option<&Value>) -> Vec<Value> {
+/// A surface made of `components`, replacing any earlier one.
+pub fn surface_messages(surface_id: &str, components: &[Value]) -> [Value; 2] {
     let catalog = json!(eui_core::catalog::CORE_CATALOG_ID);
-    let mut out = vec![
+    [
         json!({"version": VERSION, "createSurface": {"surfaceId": surface_id, "catalogId": catalog}}),
         json!({"version": VERSION, "updateComponents": {"surfaceId": surface_id, "components": components}}),
-    ];
-    if let Some(data) = data {
-        out.push(json!({"version": VERSION, "updateDataModel": {"surfaceId": surface_id, "path": "/", "value": data}}));
-    }
-    out
+    ]
 }
 
 /// Round 9 §1.4: surface ids are unique for the router's lifetime, so a
@@ -69,6 +62,11 @@ impl LiveSurfaces {
     /// The live id behind a runner surface.
     pub fn live<'a>(&'a self, surface: &'a str) -> &'a str {
         self.live.get(surface).map_or(surface, String::as_str)
+    }
+
+    /// The runner surface behind a live id.
+    pub fn name<'a>(&'a self, live: &'a str) -> &'a str {
+        self.live.iter().find(|(_, id)| *id == live).map_or(live, |(name, _)| name)
     }
 
     /// `message` on the live id; a surface opened again = a minted id, and
@@ -109,14 +107,25 @@ pub fn open_message(package_id: &str, screen: &str, params: &Map<String, Value>)
     json!({"version": VERSION, "applyTemplate": {"surfaceId": APP, "templateId": screen, "packageId": package_id, "data": {"params": params}}})
 }
 
+/// The installed template that shows `template` without the window's
+/// navigation and page box: what a widget paints (#AOS-3).
+pub fn bare_template(template: &str) -> String {
+    format!("bare:{template}")
+}
+
 /// What the runner paints in place of the app when its bundle cannot load.
 pub fn failure_paints(kind: RunnerFailure) -> Vec<Paint> {
-    surface_messages(APP, &runner_failure(kind), None).into_iter().map(Paint::Message).collect()
+    surface_messages(APP, &runner_failure(kind)).into_iter().map(Paint::Message).collect()
+}
+
+/// The app's own toast (`ui.toast`), in its tone.
+pub fn say_paints(message: &str, tone: &str) -> Vec<Paint> {
+    surface_messages(TOAST, &runner_say(message, tone)).into_iter().map(Paint::Message).collect()
 }
 
 /// The failed-action toast (surface `toast`).
 pub fn toast_paints(message: &str) -> Vec<Paint> {
-    surface_messages(TOAST, &runner_toast(message), None).into_iter().map(Paint::Message).collect()
+    surface_messages(TOAST, &runner_toast(message)).into_iter().map(Paint::Message).collect()
 }
 
 /// The WindowHost: the Engine's opens queue here and the runner paints them
@@ -153,6 +162,34 @@ pub struct Providers {
     /// visible rows (the synced cache with the outbox over it) and every
     /// `records_*` call goes through its outbox, never `storage.write`.
     pub synced: Option<Synced>,
+    /// The extension catalogs this host paints ([`HostConfig::extensions`]).
+    pub extensions: Vec<String>,
+    /// The zone the app's days are in: its team's, else the computer's ([`local_zone`]).
+    pub zone: ZoneFn,
+}
+
+/// The computer's own zone, as it is at each call.
+pub fn local_zone() -> ZoneFn {
+    use chrono::{Local, Offset as _, TimeZone as _};
+    Arc::new(|ms| Local.timestamp_millis_opt(ms as i64).single().map_or(0, |t| t.offset().fix().local_minus_utc() / 60))
+}
+
+/// The day it is in `zone` at an instant (epoch ms), as the screens' `today()` reads it.
+fn day(zone: &ZoneFn, ms: f64) -> Option<String> {
+    eui_core::host::host_params(Some(ms), Some(&**zone)).get("today").and_then(Value::as_str).map(str::to_string)
+}
+
+/// The Engine's half of the zone: the day a records source reads (its month view).
+struct Zone(ZoneFn);
+
+impl HostZone for Zone {
+    fn zone(&self) -> String {
+        String::new()
+    }
+
+    fn today(&self, now: &str) -> Option<String> {
+        day(&self.0, eengine_express::host::parse_iso(now)? as f64)
+    }
 }
 
 /// A connected host's synced store for one app (`app` = the app's key in
@@ -189,27 +226,34 @@ impl RecordStore for Overlay {
     }
 }
 
-/// A function call that waits for the person (`CallResult::Ask`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct PendingAsk {
-    pub ticket: u64,
-    pub name: String,
-    pub args: Value,
-    pub verdict: Verdict,
+/// The `system` port's calls, each `system_<call>` in a screen.
+pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
+
+/// The screens' package of `envelope`, with the calls of the `system` port a
+/// screen makes itself (#AOS-3).
+fn envelope_view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
+    let mut view = eengine_plan::view(envelope, id, devices)?;
+    for call in SYSTEM_CALLS {
+        let calls = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == call));
+        if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(calls)) {
+            view["functions"].as_array_mut().map(|f| f.push(json!(format!("system_{call}"))));
+        }
+    }
+    Ok(view)
 }
 
 /// Where a function call goes.
 pub enum Dispatch {
     /// Answered here (records, navigation).
     Done(CallResult),
-    /// A capability: [`Broker::call`] on a worker thread (its natives block
-    /// on dialogs), then [`Runner::finish`] with the answer.
-    Broker(Arc<Broker>),
     /// #VAPP-273: a records write of a connected host: `store.submit(entry,
     /// online)` on a worker thread (it may wait for the server), then
     /// [`Runner::finish`]: `Done` = its answer, `Queued` = the entry's,
     /// `Refused` = the server's refusal.
     Synced { synced: Synced, entry: OutboxEntry },
+    /// A device call a screen makes itself: [`Devices::call`] on a
+    /// worker thread, then [`Runner::finish`].
+    Device(Devices),
 }
 
 pub struct Runner {
@@ -219,24 +263,32 @@ pub struct Runner {
     blobs: Arc<dyn BlobStore>,
     config: RunnerConfig,
     form: FormFactor,
-    pending: Option<PendingAsk>,
     identity: Arc<dyn Identity>,
     synced: Option<Synced>,
+    /// The format 7 envelope, whose actions the engine runs.
+    envelope: Value,
+    device: String,
+    zone: ZoneFn,
+    devices: Devices,
 }
 
 impl Runner {
-    /// One Engine instance over the bundle's package file: identity `local`,
-    /// the providers' host kind, network = the config's. `signature` / `invalid` = the failure to paint.
-    pub fn boot(config: RunnerConfig, file: &Value, providers: Providers, form: FormFactor) -> Result<Runner, RunnerFailure> {
+    /// One Engine instance over the bundle's format 7 app: identity `local`,
+    /// the providers' host kind, network = the config's. It
+    /// runs as its screens' package, under the config's id. `signature` / `invalid` = the failure to paint.
+    pub fn boot(config: RunnerConfig, envelope: &Value, providers: Providers, form: FormFactor) -> Result<Runner, RunnerFailure> {
         let opens = Arc::new(Opens::default());
         let device = crate::vault::device_id(providers.vault.as_ref());
-        let identity: Arc<dyn Identity> = providers.identity.clone().unwrap_or_else(|| Arc::new(eengine::LocalIdentity { device_id: device }));
+        let identity: Arc<dyn Identity> = providers.identity.clone().unwrap_or_else(|| Arc::new(eengine::LocalIdentity { device_id: device.clone() }));
         let me = engine_viewer(&identity.identity()).id;
         // A connected host: the instance reads the synced store's visible rows.
         let storage: Arc<dyn RecordStore> = match &providers.synced {
             Some(synced) => Arc::new(Overlay { synced: synced.clone(), me }),
             None => providers.storage.clone(),
         };
+        let devices = Devices::new(&config.id, envelope, providers.blobs.clone(), providers.capabilities.clone());
+        let package = envelope_view(envelope, &config.id, devices.kinds())?;
+        let storage: Arc<dyn RecordStore> = Arc::new(Kinds7(storage));
         let host = HostInfo { kind: providers.host_kind, platform: providers.platform, form_factor: form_name(form).into(), locale: providers.locale };
         let host_config = HostConfig {
             host,
@@ -246,19 +298,14 @@ impl Runner {
             vault: providers.vault,
             window: opens.clone(),
             clock: Arc::new(SystemClock),
-            zone: None,
+            zone: Some(Arc::new(Zone(providers.zone.clone()))),
             network: config.network,
             sync: None,
             capabilities: providers.capabilities,
-            // The runner paints the sheet itself (surface `consent`).
-            consent: None,
-            audit: None,
+            extensions: providers.extensions,
         };
-        let instance = AppInstance::load(host_config, file).map_err(|e| match e {
-            LoadError::Signature(_) => RunnerFailure::Signature,
-            LoadError::Invalid(_) => RunnerFailure::Invalid,
-        })?;
-        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, pending: None, identity, synced: providers.synced })
+        let instance = AppInstance::load(host_config, &package).map_err(|_| RunnerFailure::Invalid)?;
+        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, identity, synced: providers.synced, envelope: envelope.clone(), device, zone: providers.zone, devices })
     }
 
     pub fn config(&self) -> &RunnerConfig {
@@ -291,13 +338,22 @@ impl Runner {
         self.form
     }
 
-    pub fn pending(&self) -> Option<&PendingAsk> {
-        self.pending.as_ref()
+    /// The zone the app's days are in.
+    pub fn zone(&self) -> ZoneFn {
+        self.zone.clone()
     }
 
-    /// The package the painter installs for the current form factor.
+    /// The package the painter installs for the current form factor; one with
+    /// widgets also has its templates as they are ([`bare_template`]).
     pub fn shell_package(&self) -> Value {
-        runner_package(self.instance.package(), self.form)
+        let package = self.instance.package();
+        let mut shell = runner_package(package, self.form);
+        if !eui_core::host::package_widgets(package).is_empty() {
+            if let (Some(templates), Some(out)) = (package["templates"].as_object(), shell["templates"].as_object_mut()) {
+                out.extend(templates.iter().map(|(id, t)| (bare_template(id), t.clone())));
+            }
+        }
+        shell
     }
 
     fn opened(&self) -> Vec<Paint> {
@@ -356,46 +412,52 @@ impl Runner {
         out
     }
 
-    fn permissions(&self) -> Vec<Paint> {
-        surface_messages(PERMISSIONS, &self.instance.permissions_sheet(), None).into_iter().map(Paint::Message).collect()
+    /// The shell's own event: `runner.navigate {screen}`.
+    pub fn navigate(&mut self, screen: &str) -> Vec<Paint> {
+        let result = self.instance.call("app_navigate", &json!({"screen": screen}), &[]);
+        self.finish(result).1
     }
 
-    /// An event the runner handles itself. `ConsentAnswer` answers `Some`
-    /// with the pending ask and the answer: [`Broker::answer`] it on a
-    /// worker, then [`Runner::finish`].
-    pub fn runner_event(&mut self, event: RunnerEvent) -> (Vec<Paint>, Option<(PendingAsk, ConsentAnswer)>) {
-        match event {
-            RunnerEvent::Navigate { screen } => {
-                let result = self.instance.call("app_navigate", &json!({"screen": screen}), &[]);
-                let mut out = self.opened();
-                if let CallResult::Refused(f) = result {
-                    out.extend(toast_paints(&f.message));
-                }
-                (out, None)
-            }
-            RunnerEvent::Permissions => (self.permissions(), None),
-            RunnerEvent::ConsentToggle { scope } => {
-                let value = match self.instance.grants().get(&scope) {
-                    Some(GrantValue::Granted) => None,
-                    _ => Some(GrantValue::Granted),
-                };
-                let mut out = Vec::new();
-                if let Err(reason) = self.instance.set_grant(GrantVia::ConsentUi, true, &scope, value) {
-                    out.extend(toast_paints(reason));
-                }
-                out.extend(self.permissions());
-                (out, None)
-            }
-            RunnerEvent::ConsentAnswer { answer } => {
-                let out = vec![Paint::Message(delete_message(CONSENT))];
-                (out, self.pending.take().map(|p| (p, answer)))
-            }
+    /// The app's device ports.
+    pub fn devices(&self) -> &Devices {
+        &self.devices
+    }
+
+    /// `action` over the app's rows, ready to run.
+    pub fn action(&self, action: &str, args: &Value) -> Result<ActionRun, String> {
+        let app = App {
+            envelope: self.envelope.clone(),
+            app: self.synced.as_ref().map_or(self.instance.app_id(), |s| s.app.as_str()).to_string(),
+            storage: self.storage.clone(),
+            stored: self.instance.app_id().to_string(),
+            device: self.device.clone(),
+            devices: self.devices.clone(),
+        };
+        Ok(app.action(action, args, engine_viewer(&self.identity.identity()).id, |now| day(&self.zone, now as f64)))
+    }
+
+    /// What `action` lands without a person at the window: one that needs a
+    /// device is refused.
+    pub fn plan(&self, action: &str, args: &Value) -> Result<eengine_plan::Planned, String> {
+        let refused = |function: &str| format!("{function} was not allowed");
+        let planned = self.action(action, args)?.plan(|function, _| Err(refused(function)))?;
+        match planned.calls.first() {
+            Some(call) => Err(refused(call["function"].as_str().unwrap_or_default())),
+            None => Ok(planned),
         }
     }
 
     /// Where an app's function call goes: `records_*` and `app_navigate`
-    /// here (fresh uuids for the creates), a capability to the broker.
+    /// here (fresh uuids for the creates), a declared device call to its
+    /// device; an action called without a screen (an exposed tool) lands its writes.
     pub fn dispatch(&mut self, name: &str, args: &Value) -> Dispatch {
+        if let Some(action) = name.strip_prefix("actions_") {
+            return match self.plan(action, args) {
+                Ok(p) if p.writes.is_empty() => Dispatch::Done(CallResult::Value(json!({"ids": []}))),
+                Ok(p) => self.dispatch("records_batch", &json!({"writes": p.writes})),
+                Err(message) => Dispatch::Done(CallResult::Refused(Failure::new("BAD_REQUEST", message))),
+            };
+        }
         if let (Some(synced), Some(call)) = (&self.synced, record_call(name)) {
             // A connected host: the kind policy as the viewer, then the outbox.
             let entry = synced.store.entry(&synced.app, call, args);
@@ -404,11 +466,10 @@ impl Runner {
             }
             return Dispatch::Synced { synced: synced.clone(), entry };
         }
-        if name.starts_with("records_") || name == "app_navigate" {
-            Dispatch::Done(self.instance.call(name, args, &new_ids(name, args)))
-        } else {
-            Dispatch::Broker(self.instance.broker().clone())
+        if self.devices.functions().iter().any(|f| f == name) {
+            return Dispatch::Device(self.devices.clone());
         }
+        Dispatch::Done(self.instance.call(name, args, &new_ids(name, args)))
     }
 
     /// The kind policy check of a synced write, as the instance does for a
@@ -426,6 +487,7 @@ impl Runner {
                     (row.map(|r| r.kind.clone()), eui_core::host::RecordOp::Delete, row)
                 }
             };
+            let kind = kind.map(|k| eengine_express::host::kind_name7(&k));
             let def = kind.as_deref().and_then(|k| pkg.get("records").and_then(|r| r.get(k)));
             let policy = eui_core::host::record_policy(def);
             let row = row.map(|r| json!({"authorId": r.author_id, "createdBy": r.created_by}));
@@ -433,25 +495,17 @@ impl Runner {
                 return Some(refusal.to_string());
             }
         }
-        let _ = outbox_writes;
         None
     }
 
-    /// A call's answer → its result for genUI (`None` = it waits for the
-    /// consent sheet, settled later as [`Paint::Settle`]) and what to paint.
-    pub fn finish(&mut self, ticket: u64, name: &str, args: &Value, result: CallResult) -> (Option<Result<Value, String>>, Vec<Paint>) {
+    /// A call's answer → its result for genUI and what to paint.
+    pub fn finish(&mut self, result: CallResult) -> (Result<Value, String>, Vec<Paint>) {
         let mut out = self.opened();
         let answer = match result {
-            CallResult::Value(value) => Some(Ok(value)),
+            CallResult::Value(value) => Ok(value),
             CallResult::Refused(f) => {
                 out.extend(toast_paints(&f.message));
-                Some(Err(f.message))
-            }
-            CallResult::Ask(_, _) if self.pending.is_some() => Some(Err("consentPending".into())),
-            CallResult::Ask(verdict, sheet) => {
-                self.pending = Some(PendingAsk { ticket, name: name.into(), args: args.clone(), verdict });
-                out.extend(surface_messages(CONSENT, &sheet.components, Some(&sheet.data)).into_iter().map(Paint::Message));
-                None
+                Err(f.message)
             }
         };
         (answer, out)
@@ -485,30 +539,12 @@ pub fn new_ids(name: &str, args: &Value) -> Vec<String> {
     (0..count).map(|_| uuid::Uuid::new_v4().to_string()).collect()
 }
 
-/// The function names the painter registers for a package: the records
-/// calls and every app-facing tool of each declared capability.
-pub fn function_names(pkg: &Value) -> Vec<String> {
-    let mut names: Vec<String> = ["records_upsert", "records_delete", "records_batch"].map(String::from).to_vec();
-    for entry in eengine::ManifestEntry::of_package(pkg) {
-        if let Some((cap, scope)) = eengine::broker::scope_def(&entry.id) {
-            for tool in &scope.tools {
-                let name = format!("{}_{tool}", cap.name);
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-        }
+/// A device call's answer as the app reads it; its refusal is the toast.
+pub fn answered(answer: Result<Value, String>) -> CallResult {
+    match answer {
+        Ok(value) => CallResult::Value(value),
+        Err(reason) => CallResult::Refused(Failure::new("failed", reason)),
     }
-    names
-}
-
-/// The broker's answer as a `CallResult` (what `AppInstance::call` answers,
-/// VAPP-271): the app reads a capability's `structuredContent` (an action
-/// step's `results.<name>`); an `isError` result is a refusal, its text the toast.
-pub fn brokered(answer: eengine::BrokerAnswer) -> CallResult {
-    // VAPP-271: the Engine's mapping (an action's `results.<name>` = the
-    // answer's `structuredContent`, `isError` = a refusal), never the raw MCP result.
-    eengine::brokered(answer)
 }
 
 #[cfg(test)]

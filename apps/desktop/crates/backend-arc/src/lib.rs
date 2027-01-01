@@ -16,13 +16,16 @@
 //! - [`net`], [`pair`], [`worker`], [`tools`]: eNet, pairing, the worker
 //!   loop and the ARC's MCP tools.
 //! - [`genui`] (#ARC-27): `generate_ui` among those tools: the machine's
-//!   private genUI model (genui-local), the hosted claude as the fallback.
+//!   Interface model, then its Emergency fallback.
+//! - [`link`] (#ARC-44): the phone that scanned this computer's code signs
+//!   it in to Exponential.
 //! - [`voices`] (#ARC-19): the user's voices (arc-voice's store, under
 //!   [`store::Store::voices`]) copied between the user's own computers.
 
 pub mod accounts;
 pub mod agent;
 pub mod answers;
+pub mod app_lists;
 pub mod apps;
 pub mod audio;
 pub mod backend;
@@ -32,10 +35,14 @@ pub mod genui;
 pub mod here;
 pub mod hub;
 pub mod kind;
+pub mod link;
 pub mod modules;
 pub mod net;
+pub mod outbox;
 pub mod pair;
+pub mod pictures;
 pub mod publisher;
+pub mod save_app;
 pub mod session;
 pub mod speech;
 pub mod store;

@@ -110,7 +110,7 @@ import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.onboarding.CreateBoardSheet
 import com.exponential.app.ui.onboarding.GithubRepoPickerSheet
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LabelPalette
 import com.exponential.app.ui.theme.TextEmphasis
@@ -267,7 +267,8 @@ fun TeamSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = title,
+                title = com.exponential.app.ui.components.settingsPageTitle(title),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(title),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -390,7 +391,6 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
 
     Column(verticalArrangement = settingsBodyArrangement(20.dp)) {
         SettingsBand {
-            SectionHeader("General")
             Column(Modifier.fillMaxWidth().glassGroup()) {
                 TextFieldRow(
                     label = "Name",
@@ -613,7 +613,7 @@ private fun PutAwayRow(
             Icon(
                 checkNotNull(ExpIcons.byName(name)),
                 contentDescription = null,
-                tint = parseColor(color ?: DesignTokens.Swatch.BoardFallback),
+                tint = inkColor(color ?: DesignTokens.Swatch.BoardFallback),
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -930,7 +930,7 @@ private fun DangerZone(
     if (isOwner && state.team != null) {
         // EXP-1554: web's Danger zone row, THE destructive button trailing.
         DangerZoneSection(
-            description = "Permanently delete this team and all its data.",
+            description = "Permanently delete ${state.team.name} and all its data.",
             label = "Delete team",
             onClick = { confirmDelete = true },
         )
@@ -1011,6 +1011,7 @@ private fun RepositoriesSection(
             },
             onDisconnect = { onConfirm(SettingsConfirm.DisconnectGithub) },
         )
+        StepUpHost(viewModel.stepUp)
 
         // EXP-721: one self-bordered glass row per repository. EXP-1275: the
         // first load = skeleton rows in the repository row's geometry.
@@ -1626,7 +1627,7 @@ private fun LabelRow(
             .clickable { editing = true }
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
-        Box(Modifier.size(16.dp).background(parseColor(label.color), CircleShape))
+        Box(Modifier.size(16.dp).background(inkColor(label.color), CircleShape))
         Text(
             label.name,
             style = MaterialTheme.typography.bodyMedium,

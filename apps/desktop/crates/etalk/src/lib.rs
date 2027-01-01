@@ -67,6 +67,8 @@ pub mod device_models;
 /// Meeting mode (`fixtures/meeting.json`): settings rows, channels, flush, message.
 pub mod meeting;
 pub mod microphone;
+/// The tray icon and its dots, for every tray that draws them.
+pub mod tray_svg;
 /// Voice settings, push to talk, wake word, tray and spoken-reply rules (`fixtures/voice.json`).
 pub mod voice;
 
@@ -81,6 +83,9 @@ use serde::{Deserialize, Serialize};
 
 /// The argv marker a host checks FIRST in `main` (before its logger).
 pub const ARGV_MARKER: &str = "__speech-worker";
+/// #ARC-46: the marker of the one process per computer that has the speech
+/// models, started by a worker (`etalk-engine`'s `engine_link`).
+pub const ENGINE_MARKER: &str = "__speech-engine";
 /// The flag carrying the data dir the worker keeps its models under.
 pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// The wire's version, announced in [`Event::Ready`]. The worker is the
@@ -93,6 +98,23 @@ pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// #ERR-29: 9 = Panicked. EXP-1859: 10 = turn calls (Call's `turn`, a
 /// listener's `dial`, Fallback).
 pub const PROTOCOL: u32 = 11;
+
+const NO_ROOM: &str = "not enough free space: ";
+
+/// The error of a download that the disk has no room for.
+pub fn no_room(needed: u64, free: u64) -> String {
+    format!("{NO_ROOM}{} needed, {} free", gigabytes(needed), gigabytes(free))
+}
+
+/// How much space `error` asks for (`2.5 GB`); `None` = it's about something else.
+pub fn room_needed(error: &str) -> Option<&str> {
+    error.strip_prefix(NO_ROOM)?.split_once(" needed").map(|(needed, _)| needed)
+}
+
+/// Rounded up: with that much it fits.
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", (bytes as f64 / 1e8).ceil() / 10.0)
+}
 
 /// S-3: a worker stderr line starting with this is logged at debug (the
 /// rest at info): the call's per-second input level.
@@ -187,6 +209,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<String>,
     },
+    /// Call `id` as a remote [`Self::Call`] that only listens for now: it
+    /// neither brings the voice up nor waits for it (its models are far
+    /// larger than the recognizer's). For a host that shows replies as text
+    /// until the voice is there. Its replies leave as fast as they are made
+    /// (#ARC-128): this host sends them on at its own pace.
+    Hear { id: String, language: String },
     /// NEW-55: caller audio of remote call `id`: base64 of i16 little-endian
     /// mono [`CALL_RATE`] samples ([`encode_pcm`]). #EXP-1941: `lost_ms` =
     /// how much audio was lost before these samples (a sealed call's socket
@@ -197,6 +225,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "is_zero")]
         lost_ms: u32,
     },
+    /// Answered [`Event::CallFlushed`] once all of remote call `id`'s audio
+    /// sent before is heard: what was said of it came out as Said by then.
+    CallFlush { id: String },
     /// NEW-55: `muted` drops call `id`'s incoming audio (no Level, no
     /// utterances); replies still play.
     CallMute { id: String, muted: bool },
@@ -360,6 +391,8 @@ pub enum Event {
     /// intake (remote) is open. Once per call; its Level, SpeechStarted
     /// and Said only follow it.
     CallListening { id: String },
+    /// [`Request::CallFlush`]'s answer.
+    CallFlushed { id: String },
     /// NEW-55: reply `id`'s audio during a remote call (never played here):
     /// base64 of i16 LE mono samples at `rate` Hz (the voice's, 24000), at
     /// most [`SPEECH_AUDIO_CHUNK_MS`] per event, between Started and Finished.
@@ -596,7 +629,7 @@ fn binary_in(dirs: &[&std::path::Path], name: &str) -> Option<PathBuf> {
 
 /// Whether THIS process was started as the speech worker.
 pub fn requested() -> bool {
-    std::env::args_os().nth(1).is_some_and(|arg| arg == ARGV_MARKER)
+    std::env::args_os().nth(1).is_some_and(|arg| arg == ARGV_MARKER || arg == ENGINE_MARKER)
 }
 
 /// The worker's `--data-dir` (its own argv), if given.
@@ -1003,6 +1036,11 @@ impl SpeechClient {
         self.send(&Request::Call { id: id.into(), language: language.into(), remote, ring_ms, turn });
     }
 
+    /// A remote [`Self::call`] that doesn't wait for the voice ([`Request::Hear`]).
+    pub fn hear(&self, id: impl Into<String>, language: impl Into<String>) {
+        self.send(&Request::Hear { id: id.into(), language: language.into() });
+    }
+
     /// EXP-1859: dialled wake turn `id` becomes the local turn ([`Request::Fallback`]).
     pub fn fallback(&self, id: impl Into<String>) {
         self.send_if_running(&Request::Fallback { id: id.into() });
@@ -1018,6 +1056,11 @@ impl SpeechClient {
     /// before the samples that come next ([`CALL_MAX_LOST_MS`]).
     pub fn call_lost(&self, id: impl Into<String>, ms: u32) {
         self.send_if_running(&Request::CallAudio { id: id.into(), pcm: String::new(), lost_ms: ms });
+    }
+
+    /// Ask to be told once remote call `id`'s audio so far is heard.
+    pub fn call_flush(&self, id: impl Into<String>) {
+        self.send_if_running(&Request::CallFlush { id: id.into() });
     }
 
     /// NEW-55: mute or unmute call `id`.
@@ -1607,6 +1650,7 @@ mod tests {
             (Request::CallAudio { id: "c1".into(), pcm: encode_pcm(&[1, -2, i16::MAX, i16::MIN]), lost_ms: 0 }, r#"{"t":"callAudio","id":"c1","pcm":"AQD+//9/AIA="}"#),
             // #EXP-1941: a loss rides the same request; zero is not written.
             (Request::CallAudio { id: "c1".into(), pcm: String::new(), lost_ms: 60 }, r#"{"t":"callAudio","id":"c1","pcm":"","lostMs":60}"#),
+            (Request::CallFlush { id: "c1".into() }, r#"{"t":"callFlush","id":"c1"}"#),
             (Request::CallMute { id: "c1".into(), muted: true }, r#"{"t":"callMute","id":"c1","muted":true}"#),
             (Request::Hangup { id: "c1".into() }, r#"{"t":"hangup","id":"c1"}"#),
         ];
@@ -1630,6 +1674,14 @@ mod tests {
     }
 
     #[test]
+    fn a_full_disk_says_how_much_it_takes() {
+        let error = no_room(2_693_270_528, 1_000_000_000);
+        assert_eq!(error, "not enough free space: 2.7 GB needed, 1.0 GB free");
+        assert_eq!(room_needed(&error), Some("2.7 GB"));
+        assert_eq!(room_needed("download https://x: error"), None);
+    }
+
+    #[test]
     fn protocol_7_rings() {
         assert!(PROTOCOL >= 7);
         let call = Request::Call { id: "c1".into(), language: "en".into(), remote: false, ring_ms: 3000, turn: None };
@@ -1638,6 +1690,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(json).unwrap(), call);
         let old: Request = serde_json::from_str(r#"{"t":"call","id":"c1","language":"en","remote":false}"#).unwrap();
         assert_eq!(old, Request::Call { id: "c1".into(), language: "en".into(), remote: false, ring_ms: 0, turn: None }, "an old host rings nothing");
+        let hear = Request::Hear { id: "c1".into(), language: "en".into() };
+        assert_eq!(serde_json::to_string(&hear).unwrap(), r#"{"t":"hear","id":"c1","language":"en"}"#);
         let listening = Event::CallListening { id: "c1".into() };
         assert_eq!(serde_json::to_string(&listening).unwrap(), r#"{"t":"callListening","id":"c1"}"#);
         assert_eq!(serde_json::from_str::<Event>(r#"{"t":"callListening","id":"c1"}"#).unwrap(), listening);
@@ -1735,6 +1789,8 @@ mod tests {
     #[test]
     fn crispasr_switches_are_stripped_case_insensitively_on_windows() {
         assert!(strips_env("CRISPASR_PARAKEET_DEBUG", false));
+        // #EXP-2311: v0.8.55 writes synthesized text to this dir when set.
+        assert!(strips_env("CRISPASR_QWEN3_TTS_CAPTURE_DIR", false));
         assert!(!strips_env("crispasr_parakeet_debug", false), "unix names are case-sensitive");
         assert!(strips_env("crispasr_parakeet_debug", true));
         assert!(strips_env("CrispAsr_X", true));
@@ -1765,11 +1821,11 @@ mod tests {
         let data = std::env::temp_dir().join(format!("talk-data-{}", std::process::id()));
         let talk = voice_data_dir(&data);
         std::fs::create_dir_all(talk.join("models")).unwrap();
-        std::fs::create_dir_all(talk.join("crispasr-0.8.45")).unwrap();
+        std::fs::create_dir_all(talk.join("crispasr-0.8.55")).unwrap();
         std::fs::write(talk.join("models").join("qwen3-tts.gguf"), "model").unwrap();
         std::fs::write(talk.join("models").join("qwen3-tts.part"), "half").unwrap();
-        std::fs::write(talk.join("crispasr-0.8.45").join("lib.part"), "half").unwrap();
-        std::fs::write(talk.join("crispasr-0.8.45").join("x.tmp"), "half").unwrap();
+        std::fs::write(talk.join("crispasr-0.8.55").join("lib.part"), "half").unwrap();
+        std::fs::write(talk.join("crispasr-0.8.55").join("x.tmp"), "half").unwrap();
         std::fs::write(talk.join("no-gpu.txt"), "").unwrap();
         // Outside the speech data: never touched.
         std::fs::write(data.join("other.part"), "mine").unwrap();
@@ -2060,7 +2116,15 @@ mod tests {
         assert!(busy.join("model.part").exists(), "a download in progress stays");
         assert!(!idle.join("model.part").exists(), "a killed one goes");
         drop(held);
-        assert_eq!(remove_partial_downloads(&data), 1, "and once its lock is free");
+        // EXP-2957: a child another test is starting may hold a copy of the
+        // lock file until its exec, so the lock can outlive the drop briefly.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut swept = remove_partial_downloads(&data);
+        while swept == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            swept = remove_partial_downloads(&data);
+        }
+        assert_eq!(swept, 1, "and once its lock is free");
         let _ = std::fs::remove_dir_all(&data);
     }
 

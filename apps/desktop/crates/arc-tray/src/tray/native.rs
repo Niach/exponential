@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use tray_icon::{Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon as Image, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use super::{Event, TITLE};
 
@@ -12,16 +12,51 @@ thread_local! {
     static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 
+const SIZE: u32 = 64;
+
 /// Dropping it removes the icon.
-pub fn start(on: impl Fn(Event) + Send + Sync + 'static) -> Option<TrayIcon> {
+pub struct Icon(Option<TrayIcon>);
+
+impl Icon {
+    /// Draws `svg` (`None`: the ARC's) under `title`; the menu bar tints one
+    /// that is all one colour.
+    pub fn draw(&self, title: Option<&str>, svg: Option<&str>, tint: bool, _quit: Option<&str>) {
+        let Some(tray) = &self.0 else { return };
+        let _ = tray.set_tooltip(Some(title.unwrap_or(TITLE)));
+        let Some(image) = image(svg) else { return };
+        #[cfg(target_os = "macos")]
+        let drawn = if tint { tray.set_icon_templated(Some(image)) } else { tray.set_icon(Some(image)) };
+        #[cfg(not(target_os = "macos"))]
+        let drawn = {
+            let _ = tint;
+            tray.set_icon(Some(image))
+        };
+        if let Err(err) = drawn {
+            log::warn!("the tray icon: {err}");
+        }
+    }
+}
+
+fn image(svg: Option<&str>) -> Option<Image> {
+    let rgba = svg.map_or_else(|| crate::glyph::tray_icon(SIZE), |svg| crate::glyph::rasterize(svg, SIZE))?;
+    Image::from_rgba(rgba, SIZE, SIZE).ok()
+}
+
+pub fn start(_id: &'static str, on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
+    let on = std::sync::Arc::new(on);
+    let icon = Icon(build(on.clone()));
+    on(Event::Hosted(icon.0.is_some()));
+    icon
+}
+
+fn build(on: std::sync::Arc<dyn Fn(Event) + Send + Sync>) -> Option<TrayIcon> {
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         let TrayIconEvent::Click { button: MouseButton::Left | MouseButton::Right, button_state: MouseButtonState::Up, rect, .. } = event else {
             return;
         };
         on(Event::Press(Some(below(rect))));
     }));
-    let size = 64;
-    let icon = arc_tray::assets::tray_icon(size).and_then(|rgba| Icon::from_rgba(rgba, size, size).ok())?;
+    let icon = image(None)?;
     let builder = TrayIconBuilder::new().with_tooltip(TITLE);
     // The menu bar tints a template image for light and dark.
     #[cfg(target_os = "macos")]

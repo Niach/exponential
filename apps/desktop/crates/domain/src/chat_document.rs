@@ -857,6 +857,7 @@ mod tests {
             version: Some("1.0".into()),
             root: serde_json::json!({"id": "r", "component": "Text", "props": {"text": {"@path": "/pick"}}}),
             data: Some(serde_json::json!({"pick": "none"})),
+            design_system: None,
         }
     }
 

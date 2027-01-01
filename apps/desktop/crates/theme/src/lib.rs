@@ -18,9 +18,14 @@
 //! `Theme::change` → `apply_config` reassigns BOTH `theme.colors` and
 //! `theme.tokens` from the stock dark `ThemeConfig`, so it clobbers any palette
 //! set before it. [`init`] therefore forces dark FIRST, then overwrites colors
-//! and rebuilds tokens. The app is dark-only, exactly like web (`html.dark`) —
-//! never call `sync_system_appearance`, never observe system appearance.
+//! and rebuilds tokens.
+//!
+//! #EXP-2976: every colour token holds a dark and a light value ([`Token`]);
+//! [`mode`] picks. A process starts dark and only the IDE ever calls
+//! [`set_mode`], so arcOS, the ARC and the tray stay as they are. Never call
+//! gpui-component's `sync_system_appearance`: it installs the stock palette.
 
+pub use eui_core::theme::Mode;
 use gpui::{px, App, Hsla, Rgba};
 use gpui_component::theme::{Colorize as _, Theme, ThemeColor, ThemeMode, ThemeTokens};
 
@@ -62,6 +67,60 @@ impl From<Srgb8> for Hsla {
     fn from(c: Srgb8) -> Self {
         c.to_hsla()
     }
+}
+
+/// #EXP-2976: one colour token, a value per appearance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Token {
+    pub dark: Srgb8,
+    pub light: Srgb8,
+}
+
+impl Token {
+    /// The value in `mode`.
+    pub const fn at(self, mode: Mode) -> Srgb8 {
+        match mode {
+            Mode::Dark => self.dark,
+            Mode::Light => self.light,
+        }
+    }
+
+    /// The value in the app's current [`mode`].
+    pub fn to_rgba(self) -> Rgba {
+        self.at(mode()).to_rgba()
+    }
+
+    /// The value in the app's current [`mode`].
+    pub fn to_hsla(self) -> Hsla {
+        self.at(mode()).to_hsla()
+    }
+}
+
+impl From<Token> for Hsla {
+    fn from(token: Token) -> Self {
+        token.to_hsla()
+    }
+}
+
+/// The appearance this process paints in (dark until [`set_mode`]); the genUI
+/// surfaces (eui-gpui) read the same one.
+pub fn mode() -> Mode {
+    eui_core::theme::host_mode()
+}
+
+/// Is the app painting light?
+pub fn is_light() -> bool {
+    mode() == Mode::Light
+}
+
+/// Paint the whole app in `mode` from the next frame on.
+pub fn set_mode(mode: Mode, cx: &mut App) {
+    if self::mode() == mode {
+        return;
+    }
+    eui_core::theme::set_host_mode(mode);
+    apply(cx);
+    cx.refresh_windows();
 }
 
 pub mod tokens {
@@ -132,18 +191,27 @@ pub const CLAUDE_BRAND: Hsla = Hsla {
 /// `tiles`). The `list`/`list_head` fields that tokens.json lacks map from the
 /// real web issue-list surfaces (see inline notes).
 pub fn exponential_dark() -> ThemeColor {
+    exponential(Mode::Dark)
+}
+
+/// [`exponential_dark`] in either appearance. The light palette is the same
+/// mapping over the light values; where a DERIVED colour only works on a dark
+/// ground (a pressed fill, the selection, the switch), it says so inline.
+pub fn exponential(mode: Mode) -> ThemeColor {
+    let light = mode == Mode::Light;
+    let token = |token: Token| token.at(mode).to_hsla();
     // ThemeColor::dark() returns Arc<Self>; ThemeColor is Copy, so deref-copy it.
-    let mut c = *ThemeColor::dark();
+    let mut c = if light { *ThemeColor::light() } else { *ThemeColor::dark() };
 
     let transparent = Hsla::transparent_black();
     // gpui-component's dark-mode derivation constants (schema.rs::apply_config).
-    let active_darken = 0.2;
+    let active_darken = if light { 0.1 } else { 0.2 };
     let hover_opacity = 0.9;
 
     // #EDE-278: every field genUI's theme names is READ from it
     // (`genui::color`), the one palette eui-gpui paints surfaces with; the
     // design-token twins are pinned byte-equal in `genui::tests`.
-    let g = genui::color;
+    let g = |name: &str| genui::srgb_in(mode, name).to_hsla();
     let bg = g("background");
     let fg = g("foreground");
     let border = g("border"); // white @ 10% — matches web `--border`
@@ -153,13 +221,12 @@ pub fn exponential_dark() -> ThemeColor {
     let input = g("input");
     let primary = g("primary");
     let primary_foreground = g("primaryForeground");
-    let secondary = t::SECONDARY.to_hsla();
-    let accent = t::ACCENT.to_hsla();
+    let secondary = token(t::SECONDARY);
+    let accent = token(t::ACCENT);
     let muted_foreground = g("mutedForeground");
     let danger = g("destructive");
-    let card = t::CARD.to_hsla(); // web card surface — see doc note above
     let green = g("success");
-    let red = t::RED.to_hsla();
+    let red = token(t::RED);
     let blue = g("info");
     let yellow = g("warning");
 
@@ -196,12 +263,12 @@ pub fn exponential_dark() -> ThemeColor {
     // independently (only `highlight_theme.style.editor_background`, which
     // covers the CODE EDITOR mode alone), so the stroke is what this knob
     // buys — and the stroke is the half you actually see.
-    c.input = t::glass::STROKE_CARD.to_hsla();
+    c.input = token(t::glass::STROKE_CARD);
     // EXP-594: the indigo brand accent is retired — focus rings return to the
     // neutral RING token (web `--ring` parity; it also drives the scrollbar
     // thumb below).
     c.ring = g("ring");
-    c.muted = t::MUTED.to_hsla();
+    c.muted = token(t::MUTED);
     c.muted_foreground = muted_foreground;
     // EXP-811: `accent` is what gpui-component paints EVERY menu item hover
     // and keyboard selection with (`menu_item.rs`), plus SearchableList rows,
@@ -229,18 +296,18 @@ pub fn exponential_dark() -> ThemeColor {
     c.primary_hover = bg.blend(primary.opacity(hover_opacity));
     c.primary_active = primary.darken(active_darken);
     c.secondary = secondary;
-    c.secondary_foreground = t::SECONDARY_FOREGROUND.to_hsla();
+    c.secondary_foreground = token(t::SECONDARY_FOREGROUND);
     c.secondary_hover = bg.blend(secondary.opacity(hover_opacity));
     c.secondary_active = secondary.darken(active_darken);
 
     // ---- Sidebar (direct tokens; accent-fg/primary derived like web) --------
-    c.sidebar = t::SIDEBAR.to_hsla();
-    c.sidebar_foreground = t::SIDEBAR_FOREGROUND.to_hsla();
+    c.sidebar = token(t::SIDEBAR);
+    c.sidebar_foreground = token(t::SIDEBAR_FOREGROUND);
     // EXP-811: same story for gpui-component's own SidebarMenu items.
     c.sidebar_accent = c.accent;
     // web --sidebar-accent-foreground == --accent-foreground in the zinc theme
-    c.sidebar_accent_foreground = t::ACCENT_FOREGROUND.to_hsla();
-    c.sidebar_border = t::SIDEBAR_BORDER.to_hsla();
+    c.sidebar_accent_foreground = token(t::ACCENT_FOREGROUND);
+    c.sidebar_border = token(t::SIDEBAR_BORDER);
     // web --sidebar-primary(-foreground) == --primary(-foreground) in dark zinc
     c.sidebar_primary = primary;
     c.sidebar_primary_foreground = primary_foreground;
@@ -266,16 +333,17 @@ pub fn exponential_dark() -> ThemeColor {
 
     // ---- Danger (web `--destructive`; white text like web destructive btn) --
     c.danger = danger;
-    c.danger_foreground = fg;
+    c.danger_foreground = if light { gpui::white() } else { fg };
     c.danger_hover = bg.blend(danger.opacity(hover_opacity));
     c.danger_active = danger.darken(active_darken);
     // EXP-1554: THE destructive button = the eUI `destructive` recipe
     // (`bg-destructive text-white dark:bg-destructive/60`), FILLED — never the
     // tinted chip (destructive at 20% under red text) it used to be.
-    c.button_danger = danger.mix_oklab(transparent, 0.6);
+    // Light has the full red (60 % of it under white text would not read).
+    c.button_danger = if light { danger } else { danger.mix_oklab(transparent, 0.6) };
     c.button_danger_foreground = gpui::white();
-    c.button_danger_hover = danger.mix_oklab(transparent, 0.7);
-    c.button_danger_active = danger.mix_oklab(transparent, 0.8);
+    c.button_danger_hover = if light { c.danger_hover } else { danger.mix_oklab(transparent, 0.7) };
+    c.button_danger_active = if light { c.danger_active } else { danger.mix_oklab(transparent, 0.8) };
 
     // ---- Success / info / warning (no web tokens; semantic accents + the
     //      component's own derivation formulas). info uses BLUE — tokens carry
@@ -315,10 +383,10 @@ pub fn exponential_dark() -> ThemeColor {
     //      ONE glassy surface, no grey band between groups and content. -------
     c.list = transparent;
     c.list_head = transparent;
-    c.list_hover = t::glass::FILL_ROW.to_hsla();
+    c.list_hover = token(t::glass::FILL_ROW);
     c.list_even = transparent; // web has no row striping
-    c.list_active = t::glass::FILL_ACTIVE.to_hsla();
-    c.list_active_border = t::glass::STROKE_ACTIVE.to_hsla();
+    c.list_active = token(t::glass::FILL_ACTIVE);
+    c.list_active_border = token(t::glass::STROKE_ACTIVE);
 
     // ---- Tables mirror the list surfaces (component's own fallback rule) ----
     c.table = c.list;
@@ -339,10 +407,10 @@ pub fn exponential_dark() -> ThemeColor {
     //      segmented = web `bg-muted`. ------------------------------------------
     c.tab = transparent;
     c.tab_foreground = muted_foreground;
-    c.tab_active = t::glass::FILL_ACTIVE.to_hsla();
+    c.tab_active = token(t::glass::FILL_ACTIVE);
     c.tab_active_foreground = fg;
     c.tab_bar = transparent; // glass: tab strips float on the gradient
-    c.tab_bar_segmented = t::glass::FILL_CARD.to_hsla();
+    c.tab_bar_segmented = token(t::glass::FILL_CARD);
 
     // ---- Window chrome — glass (EXP-269): the titlebar/status bar are
     //      transparent strips over the page gradient. EXP-277 drops the
@@ -353,14 +421,14 @@ pub fn exponential_dark() -> ThemeColor {
     c.title_bar_border = transparent;
     c.status_bar = transparent;
     c.status_bar_border = transparent;
-    c.window_border = t::glass::STROKE_ACTIVE.to_hsla(); // Linux CSD only
+    c.window_border = token(t::glass::STROKE_ACTIVE); // Linux CSD only
 
     // ---- Overlay / selection / caret ----------------------------------------
     // web dialog overlay is `bg-black/60` (@exp/ui dialog.tsx)
     c.overlay = gpui::black().opacity(0.6);
     // text selection: white-alpha primary (EXP-594 — the glass selection
     // wash; 0.25 keeps the selected glyphs legible over dark surfaces)
-    c.selection = primary.opacity(0.25);
+    c.selection = primary.opacity(if light { 0.16 } else { 0.25 });
     // web caret is currentColor → foreground (component fallback uses primary;
     // same near-white family, foreground is the web-true pick)
     c.caret = fg;
@@ -376,7 +444,7 @@ pub fn exponential_dark() -> ThemeColor {
     // EXP-594: interaction accents are white/glass (the indigo brand accent
     // is retired; primary stays near-white for buttons).
     c.drag_border = fg.opacity(0.65);
-    c.drop_target = t::glass::FILL_ACTIVE.to_hsla();
+    c.drop_target = token(t::glass::FILL_ACTIVE);
     // Links are BODY TEXT — full foreground white (the component underlines
     // them, which carries the affordance); hover brightens to pure white and
     // the pressed state dims, so the three states stay distinct.
@@ -385,7 +453,7 @@ pub fn exponential_dark() -> ThemeColor {
     // and editor link ink on every other platform), not body white.
     let link = g("link");
     c.link = link;
-    c.link_hover = link.lighten(0.1);
+    c.link_hover = if light { link.darken(0.1) } else { link.lighten(0.1) };
     c.link_active = link.opacity(0.8);
     c.progress_bar = primary;
     // web skeleton is `bg-accent` (@exp/ui skeleton.tsx) — the opaque
@@ -396,8 +464,8 @@ pub fn exponential_dark() -> ThemeColor {
     // stripe the #171717 sidebar/popover surfaces); thumb from RING so it is
     // token-locked and visible on every surface
     c.scrollbar = transparent;
-    c.scrollbar_thumb = t::RING.to_hsla().opacity(0.7);
-    c.scrollbar_thumb_hover = t::RING.to_hsla();
+    c.scrollbar_thumb = token(t::RING).opacity(0.7);
+    c.scrollbar_thumb_hover = token(t::RING);
     // slider: filled bar = near-white primary (EXP-594), thumb = background
     // (the dark thumb reads on the white bar)
     c.slider_bar = primary;
@@ -406,7 +474,9 @@ pub fn exponential_dark() -> ThemeColor {
     // unchecked tracks, so the thumb must be dark → background (stock-dark
     // scheme). The unchecked track lightens MUTED toward stock's neutral-700 so
     // the dark thumb stays visible on it.
-    c.switch = t::MUTED.to_hsla().lighten(0.15);
+    // Light: genUI's own track and thumb (#EXP-2941: the off track must stay
+    // visible on a hovered row); white reads on the near-black checked track.
+    c.switch = if light { g("switchTrack") } else { token(t::MUTED).lighten(0.15) };
     c.switch_thumb = bg;
 
     // ---- Charts — genUI's `$color.chart1..5` (web `--chart-*`, #EDE-278) ----
@@ -435,17 +505,18 @@ pub fn exponential_dark() -> ThemeColor {
     c
 }
 
-/// Overwrite the global gpui-component [`Theme`] with the Exponential Dark
-/// palette + compact density (§4.3 / §4.4).
+/// Overwrite the global gpui-component [`Theme`] with the current [`mode`]'s
+/// Exponential palette + compact density (§4.3 / §4.4).
 ///
 /// MUST run AFTER `gpui_component::init(cx)` and after the theme global exists
-/// in dark mode — `Theme::change(Dark)` reassigns both `theme.colors` and
+/// — `Theme::change` reassigns both `theme.colors` and
 /// `theme.tokens` from the stock config and would clobber this palette if it
 /// ran later. Use [`init`] for the correctly-ordered pair.
-pub fn apply_exponential_dark(cx: &mut App) {
-    let colors = exponential_dark();
+fn apply_exponential(cx: &mut App) {
+    let mode = mode();
+    let colors = exponential(mode);
     let theme = Theme::global_mut(cx);
-    theme.mode = ThemeMode::Dark;
+    theme.mode = component_mode(mode);
     theme.colors = colors;
     // MUST rebuild tokens whenever colors change, else half the widgets (which
     // read theme.tokens, not theme.colors) desync from the palette.
@@ -627,18 +698,29 @@ pub fn background_gradient_stops() -> (Hsla, Hsla) {
     )
 }
 
-/// One-call bootstrap entry (§3.6): force dark mode, then apply the
-/// Exponential palette. ORDER IS LOAD-BEARING — `Theme::change` installs the
-/// Theme global (if missing) and resets colors AND tokens from the stock dark
-/// config, so it must run first and never again after.
-///
-/// Call AFTER `gpui_component::init(cx)`, BEFORE opening any window. The app
-/// is dark-only (web `html.dark` parity): never call `sync_system_appearance`,
-/// never register an appearance observer.
-pub fn init(cx: &mut App) {
-    Theme::change(ThemeMode::Dark, None, cx);
-    apply_exponential_dark(cx);
+fn component_mode(mode: Mode) -> ThemeMode {
+    match mode {
+        Mode::Dark => ThemeMode::Dark,
+        Mode::Light => ThemeMode::Light,
+    }
+}
+
+/// The current [`mode`]'s stock theme, then ours over it.
+fn apply(cx: &mut App) {
+    Theme::change(component_mode(mode()), None, cx);
+    apply_exponential(cx);
     Theme::update(cx, |theme| theme.cursor_blink = CARET);
+}
+
+/// One-call bootstrap entry (§3.6): the stock theme, then the
+/// Exponential palette over it. ORDER IS LOAD-BEARING — `Theme::change` installs the
+/// Theme global (if missing) and resets colors AND tokens from the stock dark
+/// config, so it must run first.
+///
+/// Call AFTER `gpui_component::init(cx)`, BEFORE opening any window.
+/// The palette is [`mode`]'s; [`set_mode`] changes it later.
+pub fn init(cx: &mut App) {
+    apply(cx);
 }
 
 /// #EXP-2555 (Danny, 2026-12-09): a focused field's caret blinks at 500 ms
@@ -916,6 +998,34 @@ mod tests {
         assert_hsla_eq(background_gradient_color_at(-3.), top, "clamped low");
         assert_hsla_eq(background_gradient_color_at(9.), bottom, "clamped high");
         assert_hsla_eq(background_gradient_color_at(f32::NAN), top, "NaN ratio");
+    }
+
+    /// #EXP-2976: the light palette is light, its text dark, and nothing of
+    /// the dark look is left in the fields that carry text or controls.
+    #[test]
+    fn the_light_palette_is_light() {
+        let c = exponential(Mode::Light);
+        for (what, ground) in [("background", c.background), ("popover", c.popover), ("switch thumb", c.switch_thumb)] {
+            assert!(ground.l > 0.95 && approx(ground.a, 1.), "{what}: {ground:?}");
+        }
+        for (what, ink) in [("foreground", c.foreground), ("primary", c.primary), ("caret", c.caret), ("tab", c.tab_active_foreground)] {
+            assert!(ink.l < 0.15, "{what}: {ink:?}");
+        }
+        for (what, ink) in [("muted", c.muted_foreground), ("danger", c.danger), ("link", c.link), ("warning", c.warning)] {
+            assert!(ink.l < 0.5, "{what}: {ink:?}");
+        }
+        // Black-alpha washes and hairlines, where dark has white ones.
+        for (what, wash) in [("hover", c.list_hover), ("active", c.list_active), ("border", c.border), ("accent", c.accent)] {
+            assert!(approx(wash.l, 0.) && wash.a > 0. && wash.a < 0.2, "{what}: {wash:?}");
+        }
+        assert_eq!(c.button_danger_foreground, gpui::white());
+        assert!(approx(c.button_danger.a, 1.));
+    }
+
+    #[test]
+    fn a_process_starts_dark() {
+        assert_eq!(mode(), Mode::Dark);
+        assert_eq!(tokens::BACKGROUND.to_hsla(), tokens::BACKGROUND.dark.to_hsla());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use domain::pr_checks::{CheckGlyph, CheckTone};
 use domain::rows::{CiJobRow, CiRunRow, DeviceRow};
 use serde_json::{json, Value};
 
-use crate::ci_page::DcCiRunStatus;
+use crate::ci_page::{DcChecksFirst, DcCiRunStatus};
 use crate::{guard, int, parse_opt_json, DcError, DcOption, DcResult};
 
 // ── the rows ─────────────────────────────────────────────────────────────
@@ -121,6 +121,18 @@ pub struct DcCiRunChip {
 pub struct DcCiFailureSummary {
     pub title: String,
     pub message: String,
+    /// #EXP-2997: only with a recognised diagnostic (`line` is some).
+    pub file: Option<String>,
+    pub test: Option<String>,
+    pub line: Option<i64>,
+    pub exit_code: Option<String>,
+}
+
+impl From<d::CiFailureSummary> for DcCiFailureSummary {
+    fn from(summary: d::CiFailureSummary) -> Self {
+        let d::CiFailureSummary { title, message, file, test, line, exit_code } = summary;
+        Self { title, message, file, test, line: line.map(int), exit_code }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -175,6 +187,8 @@ pub struct DcCiRunLimits {
     pub log_max_lines_phone: i64,
     /// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
     pub job_filter_above: i64,
+    /// #EXP-2997: the most lines a diagnostic's message takes.
+    pub failure_lines: i64,
 }
 
 /// `devices.runner` with the defaults filled in.
@@ -412,6 +426,7 @@ pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
             log_max_lines_wide: lines["wide"].as_i64().unwrap_or(32),
             log_max_lines_phone: lines["phone"].as_i64().unwrap_or(20),
             job_filter_above: int(d::job_filter_above()),
+            failure_lines: d::failure_lines() as i64,
         })
     })
 }
@@ -462,29 +477,31 @@ pub fn ci_run_job_summary(job: DcCiJob, now_ms: i64) -> DcResult<String> {
     guard(|| Ok(d::ci_job_summary(&job_row(&job)?, job.runner_label.as_deref(), now_ms)))
 }
 
-/// `chips`: status · ref → base · sha · #PR · author · duration · runners.
+/// `chips`: status · First · ref → base · sha · #PR · author · duration · runners.
 #[uniffi::export]
 pub fn ci_run_chips(
     run: DcCiRun,
     jobs: Vec<DcCiJob>,
     pull_request: Option<DcCiPullRequest>,
     author: Option<String>,
+    first: Option<DcChecksFirst>,
     now_ms: i64,
 ) -> DcResult<Vec<DcCiRunChip>> {
     guard(|| {
+        let first = first.map(Into::into);
         let labels: HashMap<&str, &str> =
             jobs.iter().filter_map(|job| job.runner_label.as_deref().map(|label| (job.id.as_str(), label))).collect();
         let runner_label = |job: &CiJobRow| labels.get(job.id.as_str()).map(|label| label.to_string());
         let pull_request = pull_request.as_ref().map(|pr| (pr.number, pr.base.as_str()));
-        let chips = d::ci_run_chips(&run_row(run)?, &job_rows(&jobs)?, &runner_label, pull_request, author.as_deref(), now_ms);
+        let chips = d::ci_run_chips(&run_row(run)?, &job_rows(&jobs)?, &runner_label, pull_request, author.as_deref(), first.as_ref(), now_ms);
         Ok(chips.into_iter().map(Into::into).collect())
     })
 }
 
-/// `failureSummary`: `Failed in {job}` and the log's first error line.
+/// `failureSummary`: the failed step's diagnostic, else its first error line.
 #[uniffi::export]
 pub fn ci_run_failure_summary(check: Option<String>, log: Option<String>) -> DcResult<Option<DcCiFailureSummary>> {
-    guard(|| Ok(d::ci_failure_summary(check.as_deref(), log.as_deref()).map(|(title, message)| DcCiFailureSummary { title, message })))
+    guard(|| Ok(d::ci_failure_summary(check.as_deref(), log.as_deref()).map(Into::into)))
 }
 
 /// `defaultJob`: the requested job, else the first failing, running, first.
@@ -517,11 +534,12 @@ pub fn ci_run_log_view(text: String) -> DcResult<DcCiLogView> {
     })
 }
 
-/// `actions`: the primary button, the ⋯ menu.
+/// `actions`: the primary button, the ⋯ menu; `first` (#EXP-2994) = whether
+/// its pull request goes first, for a team owner.
 #[uniffi::export]
-pub fn ci_run_actions(run: DcCiRun) -> DcResult<DcCiRunActions> {
+pub fn ci_run_actions(run: DcCiRun, first: Option<bool>) -> DcResult<DcCiRunActions> {
     guard(|| {
-        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run_row(run)?);
+        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run_row(run)?, first);
         Ok(DcCiRunActions { primary: primary.map(Into::into), menu: menu.into_iter().map(Into::into).collect() })
     })
 }
@@ -529,7 +547,9 @@ pub fn ci_run_actions(run: DcCiRun) -> DcResult<DcCiRunActions> {
 /// #EXP-2453: everything ONE draw of the run page reads, from one crossing
 /// of the run and its jobs (the page asked ten functions before, each taking
 /// the jobs across again). `selected` = the job the page shows (`None` = the
-/// default job); `selected_steps` = its steps, `log` = its log as read so far.
+/// default job); `selected_steps` = its steps, `log` = its log as read so far;
+/// `first` / `may_first` (#EXP-2994) = its pull request goes first (`by` = a
+/// name) / the viewer may change that.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct DcCiRunPage {
     /// The job shown: `selected` when it names one of the run's, else
@@ -559,6 +579,8 @@ pub fn ci_run_page(
     jobs: Vec<DcCiJob>,
     pull_request: Option<DcCiPullRequest>,
     author: Option<String>,
+    first: Option<DcChecksFirst>,
+    may_first: bool,
     now_ms: i64,
     selected: Option<String>,
     selected_steps: Vec<DcCiStep>,
@@ -583,11 +605,12 @@ pub fn ci_run_page(
         let runner_label = |job: &CiJobRow| labels.get(job.id.as_str()).map(|label| label.to_string());
         let pull_request = pull_request.as_ref().map(|pr| (pr.number, pr.base.as_str()));
         let pairs: Vec<(&str, Option<&str>)> = jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
-        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run);
+        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run, may_first.then_some(first.is_some()));
+        let first = first.map(Into::into);
         let steps: Vec<d::CiStep> = selected_steps.into_iter().map(Into::into).collect();
         let d::CiLogView { code, highlight } = d::ci_log_view(log.as_deref().unwrap_or_default());
         Ok(DcCiRunPage {
-            chips: d::ci_run_chips(&run, &rows, &runner_label, pull_request, author.as_deref(), now_ms).into_iter().map(Into::into).collect(),
+            chips: d::ci_run_chips(&run, &rows, &runner_label, pull_request, author.as_deref(), first.as_ref(), now_ms).into_iter().map(Into::into).collect(),
             actions: DcCiRunActions { primary: primary.map(Into::into), menu: menu.into_iter().map(Into::into).collect() },
             job_rows: d::ci_job_rows(&rows, now_ms).into_iter().map(Into::into).collect(),
             jobs_caption: d::ci_jobs_caption(&pairs),
@@ -598,7 +621,7 @@ pub fn ci_run_page(
                 job.filter(|_| failed).map(|at| jobs[at].check.as_str()),
                 if failed { log.as_deref() } else { None },
             )
-            .map(|(title, message)| DcCiFailureSummary { title, message }),
+            .map(Into::into),
             job_statuses,
             selected: shown,
         })

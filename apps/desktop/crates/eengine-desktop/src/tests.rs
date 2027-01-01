@@ -1,5 +1,5 @@
 //! The pure parts with fakes behind every seam; every answer's
-//! `structuredContent` is checked against capabilities.json's
+//! `structuredContent` is checked against device-ports.json's
 //! `nativeOutputSchema` (read from the repo's fixture, compiled into eengine).
 
 use std::fs::File;
@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use chrono::{TimeZone, Utc};
-use eengine::contract::CAPABILITIES;
+use eengine::contract::DEVICE_PORTS;
 use eengine::Capability;
 use serde_json::{json, Value};
 
@@ -116,7 +116,7 @@ fn check(value: &Value, schema: &Value, path: &str) -> Result<(), String> {
 }
 
 fn tool(name: &str) -> &'static Value {
-    CAPABILITIES["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("no tool {name}"))
+    DEVICE_PORTS["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("no tool {name}"))
 }
 
 /// A successful answer: matches the native schema, text = the same JSON.
@@ -284,7 +284,7 @@ fn an_unknown_tool_is_an_rpc_error() {
 
 #[test]
 fn the_checker_accepts_the_fixtures_native_results_and_refuses_bad_ones() {
-    for case in CAPABILITIES["bridgeCases"].as_array().unwrap() {
+    for case in DEVICE_PORTS["bridgeCases"].as_array().unwrap() {
         if let Some(content) = case["nativeResult"].get("structuredContent") {
             let name = case["tool"].as_str().unwrap();
             let schema = &tool(name)["nativeOutputSchema"];

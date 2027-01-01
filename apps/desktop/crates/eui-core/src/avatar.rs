@@ -10,6 +10,17 @@
 /// design-tokens `avatar` in ITS order (append-only: the hash lands on the index).
 pub const AVATAR_PALETTE: [&str; 8] = ["#F87171", "#FB923C", "#FACC15", "#4ADE80", "#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6"];
 
+/// The same hues where the surface is light: dark enough to read on white.
+pub const AVATAR_PALETTE_LIGHT: [&str; 8] = ["#B91C1C", "#9A3412", "#854D0E", "#166534", "#115E59", "#1D4ED8", "#6D28D9", "#9D174D"];
+
+/// The palette hue at `index` in `mode`.
+pub fn avatar_palette_hue(index: usize, mode: crate::theme::Mode) -> &'static str {
+    match mode {
+        crate::theme::Mode::Light => AVATAR_PALETTE_LIGHT[index],
+        crate::theme::Mode::Dark => AVATAR_PALETTE[index],
+    }
+}
+
 /// The fill's alpha over the hue.
 pub const AVATAR_FILL_ALPHA: f32 = 0.2;
 

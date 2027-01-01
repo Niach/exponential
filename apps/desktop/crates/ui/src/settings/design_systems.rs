@@ -1,30 +1,34 @@
-//! #EXP-2329 (phase 2 of #EXP-2323): Settings › Design systems — the
-//! desktop twin of the web `settings/design-systems` pages. The spec is
+//! #EXP-2329 (phase 2 of #EXP-2323): the design systems' pages — the
+//! desktop twin of the web `/t/$teamSlug/design-systems` pages (#EXP-3001:
+//! pages of their own, no settings). The spec is
 //! `packages/domain-contract/fixtures/design-system-pages.json` (its
 //! `$comment`), its copy and rules through `domain::design_systems`.
 //!
-//! - THE LIST ([`DesignSystemsPane`]): ONE band `Design systems` whose
-//!   trailing `New` pill opens THE New menu (New design system, the four
-//!   imports, a screenshot), over one row per system (palette glyph, name,
-//!   description caption, the `Default` pill, the version meta); a row
-//!   opens THE SPECIMEN PAGE. The import sheet is a Dialog of the list.
-//! - THE SPECIMEN PAGE ([`DesignSystemPage`], section
-//!   `design-system:<id>`): the name band (Back, Edit, the `…`), the
-//!   toolbar (version Select, mode Tabs), the component specimen and
-//!   the screens in the system's theme (THE THEMED RENDER,
+//! - THE LIST ([`DesignSystemsPane`], `Screen::DesignSystems`): the page
+//!   heading whose trailing `New` pill opens THE New menu (New design
+//!   system, the four imports, a screenshot), over one row per system
+//!   (palette glyph, name, description caption, the `Default` pill, the
+//!   version meta); a row opens THE SPECIMEN PAGE. The import sheet is a
+//!   Dialog of the list.
+//! - A SYSTEM'S TAB ([`DesignSystemScreen`]): THE SPECIMEN PAGE
+//!   ([`DesignSystemPage`], `Screen::DesignSystem`): the heading (the name,
+//!   Edit, the `…`), the toolbar (version Select, mode Tabs), the component
+//!   specimen and the screens in the system's theme (THE THEMED RENDER,
 //!   [`crate::themed_surface`]), its sources and extensions.
-//! - THE EDITOR lives in [`super::design_system_editor`].
+//! - THE EDITOR (`Screen::DesignSystemEditor`, the same tab) lives in
+//!   [`super::design_system_editor`].
 //!
 //! Every page is an eUI document on the native binding (the Skills pages'
 //! pattern); the specimen surfaces are the documents' host leaves (Embed
 //! nodes the host paints itself), each its own themed `SurfaceView`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gpui::{div, AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window};
-use gpui_component::ActiveTheme as _;
+use gpui::{div, AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon};
 use serde_json::{json, Value};
 
 use domain::design_systems::{self as spec, Mode, VersionPick};
@@ -33,30 +37,60 @@ use eui_gpui::binding::Binding;
 use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
+use crate::controls::{PointerMenu, WebControl as _};
+use crate::icons::registry;
 use crate::native_dialog::{self, AlertSpec};
-use crate::navigation::{navigate, settings_team_id, Navigation, Screen};
+use crate::navigation::{nav_for_window, navigate, screen_team_id, Navigation, Screen};
 use crate::queries;
-use crate::sidebar::select_settings_section;
 use crate::themed_surface::{themed_frame, themed_surface_view, ThemedLook};
 
-use super::doc::{hex, mount_with, not, path, IdeToasts, Ink};
-use super::SettingsSection;
+use super::design_system_editor::DesignSystemEditor;
+use super::doc::{hex, mount_with, not, path, IdeToasts, Ink, SM, VALUE_ALPHA, XS};
 
 /// The data-model path the panes' projections are written at.
 pub(super) const PATH: &str = "/pane";
-/// The palette concept every row and the nav wear.
-pub(crate) const ICON: &str = "settings-design-systems";
-/// The concept's Lucide glyph (icons.json), the name eUI documents take.
+/// The palette concept's Lucide glyph (icons.json), the name eUI documents
+/// take.
 pub(crate) const GLYPH: &str = "palette";
+/// A deleted system's page, or one this viewer cannot read (web's words).
+const NOT_FOUND: &str = "Design system not found";
 
 // ---------------------------------------------------------------------------
 // Shared
 // ---------------------------------------------------------------------------
 
-/// Open a page of Settings › Design systems.
-pub(crate) fn open_section(window: &mut Window, cx: &mut App, section: SettingsSection) {
-    select_settings_section(window, cx, section);
-    navigate(window, cx, Screen::Settings);
+/// The systems this window's member just made whose row has not synced yet:
+/// their editor waits on the skeleton, never on "not found".
+#[derive(Default)]
+struct JustMade(HashSet<String>);
+
+impl gpui::Global for JustMade {}
+
+/// The EDITOR of a system just made.
+fn open_made(id: String, window: &mut Window, cx: &mut App) {
+    cx.default_global::<JustMade>().0.insert(id.clone());
+    navigate(window, cx, Screen::DesignSystemEditor { id });
+}
+
+/// A system's title: its name, `copy.untitled` when blank, the kind's word
+/// while its row is not here.
+pub(crate) fn system_title(id: &str, cx: &App) -> SharedString {
+    match system_row(cx, id) {
+        Some(row) if row.name.trim().is_empty() => spec::copy("/untitled").into(),
+        Some(row) => row.name.into(),
+        None => domain::sidebar_tree::sidebar_tree_copy().design_system.clone().into(),
+    }
+}
+
+/// The frame of these pages, the repository page's (#EXP-2169 "one look"):
+/// the page heading (the palette glyph, `title`, `trailing` at its end) over
+/// `body` in the one scroller.
+fn page_frame(id: &'static str, scroll: &ScrollHandle, title: SharedString, trailing: Vec<AnyElement>, body: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
+    let heading = crate::scroll_pane::page_heading(Icon::new(registry::SETTINGS_DESIGN_SYSTEMS), title, cx)
+        .child(div().flex_1())
+        .child(crate::controls::header_cluster(trailing).flex_shrink_0());
+    let column = gpui_component::v_flex().gap_6().child(crate::controls::web_rem(heading)).child(body);
+    crate::scroll_pane::page_scaffold(id, scroll, column, window, cx).into_any_element()
 }
 
 /// A team's systems off the synced shape (by name, then id) and whether
@@ -86,7 +120,7 @@ pub(crate) fn create_in_team(team_id: String, window: &mut Window, cx: &mut App)
                 .spawn(async move { api::design_systems::create(&trpc, &api::design_systems::Create { team_id, name: None }) })
                 .await;
             let _ = cx.update(|window, cx| match result {
-                Ok(made) => open_section(window, cx, SettingsSection::DesignSystemEditor(made.id)),
+                Ok(made) => open_made(made.id, window, cx),
                 Err(err) => crate::action_error::failed_action_err("create", "the design system", &err, cx),
             });
         })
@@ -184,18 +218,18 @@ pub(super) fn spawn_set_default(cx: &mut App, team_id: String, system_id: Option
     .detach();
 }
 
-/// Delete behind THE confirm prompt, then back to the list.
-pub(super) fn confirm_delete(system_id: String, name: &str, window: &mut Window, cx: &mut App) {
+/// Delete behind THE confirm prompt, then the team's list.
+pub(super) fn confirm_delete(system_id: String, team_id: String, name: &str, window: &mut Window, cx: &mut App) {
     let prompt = spec::delete_confirm(name);
     let alert = AlertSpec::from_prompt(spec::MenuItem::Delete.label(), &prompt).on_ok(move |window, cx| {
         let Some(trpc) = queries::trpc_client(cx) else { return true };
-        let id = system_id.clone();
+        let (id, deleted, team_id) = (system_id.clone(), system_id.clone(), team_id.clone());
         let handle = window.window_handle();
         cx.spawn(async move |cx| {
             let result = cx.background_executor().spawn(async move { api::design_systems::delete(&trpc, &id) }).await;
             let _ = cx.update(|cx| match result {
                 Ok(()) => {
-                    let _ = handle.update(cx, |_, window, cx| select_settings_section(window, cx, SettingsSection::DesignSystems));
+                    let _ = handle.update(cx, |_, window, cx| leave_deleted(&deleted, team_id, window, cx));
                 }
                 Err(err) => crate::action_error::failed_action_err("delete", "the design system", &err, cx),
             });
@@ -204,6 +238,20 @@ pub(super) fn confirm_delete(system_id: String, name: &str, window: &mut Window,
         true
     });
     native_dialog::open_alert(window, cx, alert);
+}
+
+/// A deleted system's tab closes and leaves the history; the list takes its
+/// place where it was on show.
+fn leave_deleted(id: &str, team_id: String, window: &mut Window, cx: &mut App) {
+    let its = |screen: &Screen| matches!(screen, Screen::DesignSystem { id: at } | Screen::DesignSystemEditor { id: at } if at == id);
+    let nav = nav_for_window(window, cx);
+    if crate::navigation::resolved_screen(&nav, cx).as_ref().is_some_and(its) {
+        crate::navigation::navigate_replace(window, cx, Screen::DesignSystems { team_id });
+    }
+    crate::navigation::purge_from_history(window, cx, its);
+    if let Some(panel) = crate::screens::screens_for_window(window, cx) {
+        panel.update(cx, |panel, cx| panel.close_screen_tab(&Screen::DesignSystem { id: id.to_string() }, window, cx));
+    }
 }
 
 /// Publish over tRPC → `Published v{n}`; a failure toasts (a CONFLICT with
@@ -436,19 +484,23 @@ struct ImportSheet {
     submitting: bool,
 }
 
-/// THE LIST: the band (New) over the rows, and THE IMPORT SHEET.
+/// THE LIST: the heading (New) over the rows, and THE IMPORT SHEET.
 pub struct DesignSystemsPane {
     nav: Entity<Navigation>,
+    /// The page's team (empty = the dev drive: the shown screen's).
+    team: String,
     import: ImportSheet,
     creating: bool,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
 impl DesignSystemsPane {
-    pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let mut subscriptions = vec![cx.observe(&nav, |_, _, cx| cx.notify())];
+    pub(crate) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let nav = nav_for_window(window, cx);
+        let mut subscriptions = Vec::new();
         let watched = sync::Store::try_global(cx).map(|store| {
             let collections = store.collections();
             (collections.design_systems.clone(), collections.design_system_defaults.clone(), collections.apps.clone())
@@ -458,35 +510,72 @@ impl DesignSystemsPane {
             subscriptions.push(cx.observe(&design_system_defaults, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&apps, |_, _, cx| cx.notify()));
         }
-        let binding = binding_for(&["open", "new", "importOpen", "importEdit", "importSubmit"], window, cx, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
-        let ink = Ink::of(cx);
-        let skeleton = hex(cx.theme().muted_foreground.opacity(0.18));
+        let binding = binding_for(&["open", "importOpen", "importEdit", "importSubmit"], window, cx, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
         let plugin: Rc<dyn HostPlugin> = Rc::new(super::doc::ide_plugin());
         // The import sheet is a Dialog: its layer hangs from the window.
-        let view = mount_with("settings-design-systems", list_document(&ink, &skeleton), &binding, plugin, true, window, cx);
-        Self { nav, import: ImportSheet::default(), creating: false, binding, view, _subscriptions: subscriptions }
+        let view = mount_with("settings-design-systems", super::doc::live(|cx| list_document(&Ink::of(cx), &hex(cx.theme().list_hover), &hex(cx.theme().muted_foreground.opacity(0.18)))), &binding, plugin, true, window, cx);
+        Self { nav, team: String::new(), import: ImportSheet::default(), creating: false, binding, view, scroll: ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
     fn team_id(&self, cx: &App) -> Option<String> {
-        settings_team_id(&self.nav, cx)
+        if self.team.is_empty() {
+            return screen_team_id(&self.nav, cx);
+        }
+        Some(self.team.clone())
+    }
+
+    /// Point the page at `team`; the same one is a no-op.
+    pub(crate) fn set_team(&mut self, team: String, cx: &mut gpui::Context<Self>) {
+        if self.team == team {
+            return;
+        }
+        self.team = team;
+        self.import = ImportSheet::default();
+        self.scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+        cx.notify();
+    }
+
+    /// One pick of THE New menu.
+    fn pick_new(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        match id {
+            "new" => self.create(window, cx),
+            "screenshot" => self.pick_screenshot(window, cx),
+            other => {
+                if let Some(kind) = spec::ImportKind::parse(other) {
+                    self.import = ImportSheet { kind: Some(kind), ..ImportSheet::default() };
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// The heading's `New` pill over THE New menu.
+    fn new_button(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
+        let pane = cx.weak_entity();
+        let pill = crate::surface::glass_pill_button(spec::test_id("new"), crate::surface::PillSize::Sm, cx).icon(registry::UI_ADD).label(spec::copy("/new"));
+        PointerMenu::for_button(pill, move |mut menu, _, _| {
+            for id in spec::new_menu() {
+                if id == "separator" {
+                    menu = menu.separator();
+                    continue;
+                }
+                let (label, icon) = spec::new_menu_entry(&id);
+                let pane = pane.clone();
+                menu = menu.item(crate::controls::pointer_menu_item(registry::concept_by_name(icon), label, |_| None, move |window, cx| {
+                    let _ = pane.update(cx, |pane, cx| pane.pick_new(&id, window, cx));
+                }));
+            }
+            menu
+        })
+        .anchor(gpui::Anchor::TopRight)
+        .into_any_element()
     }
 
     fn action(&mut self, name: &str, context: &Value, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let key = context.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
         let kind = context.get("kind").and_then(Value::as_str).and_then(spec::ImportKind::parse);
         match name {
-            "open" if !key.is_empty() => open_section(window, cx, SettingsSection::DesignSystem(key)),
-            "new" => match value_str(payload).as_deref() {
-                Some("new") => self.create(window, cx),
-                Some("screenshot") => self.pick_screenshot(window, cx),
-                Some(other) => {
-                    if let Some(kind) = spec::ImportKind::parse(other) {
-                        self.import = ImportSheet { kind: Some(kind), ..ImportSheet::default() };
-                        cx.notify();
-                    }
-                }
-                None => {}
-            },
+            "open" if !key.is_empty() => navigate(window, cx, Screen::DesignSystem { id: key }),
             "importOpen" => {
                 if payload.get("open").and_then(Value::as_bool) == Some(false) && !self.import.submitting {
                     self.import = ImportSheet::default();
@@ -525,7 +614,7 @@ impl DesignSystemsPane {
             let _ = this.update_in(window, |this, window, cx| {
                 this.creating = false;
                 match result {
-                    Ok(made) => open_section(window, cx, SettingsSection::DesignSystemEditor(made.id)),
+                    Ok(made) => open_made(made.id, window, cx),
                     Err(err) => crate::action_error::failed_action_err("create", "the design system", &err, cx),
                 }
             });
@@ -564,7 +653,7 @@ impl DesignSystemsPane {
                         this.import = ImportSheet::default();
                         crate::toast::show_in_active_window(crate::toast::Toast::success(spec::imported_toast(imported.warnings)), cx);
                         super::design_system_editor::request_tab(imported.design_system.id.clone(), spec::EditorTab::Details, None, cx);
-                        open_section(window, cx, SettingsSection::DesignSystemEditor(imported.design_system.id));
+                        open_made(imported.design_system.id, window, cx);
                     }
                     Err(err) => crate::action_error::failed_action_err("import", "the design system", &err, cx),
                 }
@@ -592,7 +681,7 @@ impl DesignSystemsPane {
                         Ok(imported) => {
                             let id = imported.design_system.id;
                             super::design_system_editor::request_tab(id.clone(), spec::EditorTab::Chat, Some((file, spec::screenshot_prompt().to_string())), cx);
-                            open_section(window, cx, SettingsSection::DesignSystemEditor(id));
+                            open_made(id, window, cx);
                         }
                         Err(err) => crate::action_error::failed_action_err("import", "the design system", &err, cx),
                     });
@@ -619,8 +708,10 @@ impl DesignSystemsPane {
             "loading": list.is_empty() && !ready,
             "empty": list.is_empty() && ready,
             "ready": !list.is_empty(),
-            "rows": list.iter().map(|row| json!({
+            "rows": list.iter().enumerate().map(|(ix, row)| json!({
                 "key": row.id,
+                "divided": ix > 0,
+                "hasCaption": row.caption.is_some(),
                 "title": row.title,
                 "caption": row.caption.clone().unwrap_or_default(),
                 "hasPill": row.pill.is_some(),
@@ -671,40 +762,53 @@ fn import_dialog(kind: spec::ImportKind) -> Value {
         "children": [{"id": format!("{id}_body"), "component": "Stack", "props": {"gap": "md"}, "children": children}]})
 }
 
-/// THE LIST's tree: the band (THE New menu) over the rows, the skeleton or
-/// the list-size empty state; the import dialogs.
-fn list_document(ink: &Ink, skeleton_fill: &str) -> Value {
-    let [mut pill, _] = ink.pill_button("new_pill", Some("ui-add"), json!(spec::copy("/new")), json!(false), Value::Null);
-    pill.as_object_mut().expect("the pill").remove("on");
-    let items: Vec<Value> = spec::new_menu()
-        .into_iter()
-        .map(|id| {
-            let (label, icon) = spec::new_menu_entry(&id);
-            json!({"label": label, "value": id, "icon": icon})
-        })
-        .collect();
-    let new_menu = json!({"id": spec::test_id("new"), "component": "Menu", "props": {"items": items, "align": "end"}, "on": {"select": {"event": {"name": "new"}}}, "children": [pill]});
-    let band = ink.band("band", spec::copy("/title"), Some(new_menu));
-    let row = json!({"id": spec::test_id("row"), "component": "Row",
-        "props": {"title": path("title"), "subtitle": path("caption"), "meta": path("meta"), "icon": GLYPH, "pressable": true},
-        "on": {"press": {"event": {"name": "open", "context": {"key": path("key")}}}},
-        "slots": {"trailing": {"id": "row_pill", "component": "Badge", "visible": path("hasPill"), "props": {"text": path("pill"), "variant": "secondary"}}}});
+/// THE LIST's tree under the heading: the rows, the skeleton or the
+/// list-size empty state; the import dialogs.
+fn list_document(ink: &Ink, list_hover: &str, skeleton_fill: &str) -> Value {
+    let glyph = ink.r(1.);
+    let run = |id: &str, bound: &str, rems: f32, color: &str| {
+        let mut run = ink.text(id, path(bound), rems, color);
+        run["props"]["lines"] = json!(1);
+        run["style"]["minWidth"] = json!(0);
+        run["style"]["flexShrink"] = json!(1);
+        run
+    };
+    let mut name = run("row_name", "title", SM, &ink.foreground);
+    name["style"]["fontWeight"] = json!(500);
+    let mut pill = ink.pill("row_pill", path("pill"), false, None);
+    pill["visible"] = path("hasPill");
+    pill["style"]["height"] = json!(20);
+    let mut caption = run("row_caption", "caption", XS, &ink.muted);
+    caption["visible"] = path("hasCaption");
+    let mut meta = run("row_meta", "meta", XS, &ink.muted);
+    meta["style"]["flexShrink"] = json!(0);
+    let row = json!({"id": spec::test_id("row"), "component": "Box", "props": {"pressable": true}, "@accessibility": {"label": path("title")}, "on": {"press": {"event": {"name": "open", "context": {"key": path("key")}}}},
+        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "minWidth": 0, "minHeight": super::SETTINGS_ROW_H, "gap": ink.r(0.75), "paddingHorizontal": ink.r(0.75), "paddingVertical": ink.r(0.5), "cursor": "pointer", ":hover": {"backgroundColor": list_hover}},
+        "children": [
+            {"id": "row_icon", "component": "Icon", "props": {"name": GLYPH}, "style": {"width": glyph, "height": glyph, "color": ink.foreground, "opacity": VALUE_ALPHA, "flexShrink": 0}},
+            {"id": "row_text", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "flexShrink": 1, "minWidth": 0}, "children": [
+                {"id": "row_head", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.375), "minWidth": 0}, "children": [name, pill]},
+                caption,
+            ]},
+            meta,
+        ]});
     let rows = json!({"id": "rows", "component": "List", "visible": path("/pane/ready"), "props": {"gap": "none"},
         "template": {"component": "row_wrap", "path": "/pane/rows", "key": "key"},
-        "children": [{"id": "row_wrap", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0}, "children": [row]}]});
+        "children": [{"id": "row_wrap", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0}, "children": [ink.divider("row_divider", path("divided")), row]}]});
     let empty = json!({"id": "empty", "component": "EmptyState", "visible": path("/pane/empty"), "props": {"icon": GLYPH, "title": spec::copy("/empty"), "size": "list"}});
     let dialogs: Vec<Value> = [spec::ImportKind::Css, spec::ImportKind::Tailwind, spec::ImportKind::App, spec::ImportKind::Package].into_iter().map(import_dialog).collect();
-    let mut children = vec![band, ink.skeleton_rows("skeleton", skeleton_fill, path("/pane/loading")), empty, rows];
+    let mut children = vec![ink.skeleton_rows("skeleton", skeleton_fill, path("/pane/loading")), empty, rows];
     children.extend(dialogs);
     json!({"id": spec::test_id("list"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.5), "width": "100%", "minWidth": 0}, "children": children})
 }
 
 impl Render for DesignSystemsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "DesignSystemsPane").entered();
         let projection = self.project(cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
-        div().w_full().min_w_0().child(self.view.clone())
+        let new = self.new_button(cx);
+        page_frame("design-systems-scroll", &self.scroll, spec::copy("/title").into(), vec![new], self.view.clone(), window, cx)
     }
 }
 
@@ -720,7 +824,7 @@ enum Load {
     Failed,
 }
 
-/// THE SPECIMEN PAGE of one system (`design-system:<id>`).
+/// THE SPECIMEN PAGE of one system.
 pub struct DesignSystemPage {
     system_id: String,
     team_id: String,
@@ -729,10 +833,10 @@ pub struct DesignSystemPage {
     mode: Mode,
     /// Published documents read so far (`designSystems.get`).
     published: HashMap<i64, Load>,
-    seen_synced: bool,
     specimen: Rc<Specimen>,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -744,39 +848,19 @@ impl DesignSystemPage {
             (collections.design_systems.clone(), collections.design_system_defaults.clone())
         });
         if let Some((design_systems, design_system_defaults)) = watched {
-            subscriptions.push(cx.observe(&design_systems, |this, _, cx| {
-                // A publish lands: a version picked before stays.
-                if system_row(cx, &this.system_id).is_some() {
-                    this.seen_synced = true;
-                }
-                cx.notify();
-            }));
+            // A publish lands: a version picked before stays.
+            subscriptions.push(cx.observe(&design_systems, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&design_system_defaults, |_, _, cx| cx.notify()));
         }
-        let binding = binding_for(&["back", "edit", "menu", "version", "mode"], window, cx, |pane: &mut Self, name, context, payload, window, cx| pane.action(name, context, payload, window, cx));
+        let binding = binding_for(&["version", "mode"], window, cx, |pane: &mut Self, name, _, payload, _, cx| pane.action(name, payload, cx));
         let specimen = Specimen::new("page_");
         let plugin: Rc<dyn HostPlugin> = SpecimenPlugin::new(specimen.clone());
-        let view = mount_with("settings-design-system", page_document(&Ink::of(cx), &hex(cx.theme().muted_foreground.opacity(0.18))), &binding, plugin, false, window, cx);
-        let seen_synced = system_row(cx, &system_id).is_some();
-        Self { system_id, team_id, version: None, mode: spec::default_mode(), published: HashMap::new(), seen_synced, specimen, binding, view, _subscriptions: subscriptions }
+        let view = mount_with("settings-design-system", super::doc::live(|cx| page_document(&Ink::of(cx), &hex(cx.theme().muted_foreground.opacity(0.18)))), &binding, plugin, false, window, cx);
+        Self { system_id, team_id, version: None, mode: spec::default_mode(), published: HashMap::new(), specimen, binding, view, scroll: ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
-    pub(crate) fn system_id(&self) -> &str {
-        &self.system_id
-    }
-
-    /// The page's system was deleted: its row was seen and a READY shape no
-    /// longer has it.
-    pub(crate) fn is_gone(&self, cx: &App) -> bool {
-        let Some(store) = sync::Store::try_global(cx) else { return false };
-        let systems = store.collections().design_systems.read(cx);
-        self.seen_synced && systems.is_ready() && systems.get(&self.system_id).is_none()
-    }
-
-    fn action(&mut self, name: &str, _context: &Value, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn action(&mut self, name: &str, payload: &Value, cx: &mut gpui::Context<Self>) {
         match name {
-            "back" => select_settings_section(window, cx, SettingsSection::DesignSystems),
-            "edit" => select_settings_section(window, cx, SettingsSection::DesignSystemEditor(self.system_id.clone())),
             "version" => {
                 if let Some(pick) = value_str(payload).as_deref().and_then(VersionPick::parse) {
                     self.version = Some(pick);
@@ -789,18 +873,52 @@ impl DesignSystemPage {
                     cx.notify();
                 }
             }
-            "menu" => {
-                let Some(row) = system_row(cx, &self.system_id) else { return };
-                match value_str(payload).as_deref().and_then(spec::MenuItem::parse) {
-                    Some(spec::MenuItem::Publish) => spawn_publish(cx, row.id.clone(), row.revision.unwrap_or(0)),
-                    Some(spec::MenuItem::SetDefault) => spawn_set_default(cx, self.team_id.clone(), Some(row.id.clone())),
-                    Some(spec::MenuItem::ClearDefault) => spawn_set_default(cx, self.team_id.clone(), None),
-                    Some(spec::MenuItem::Delete) => confirm_delete(row.id.clone(), &row.name, window, cx),
-                    _ => {}
-                }
-            }
             _ => {}
         }
+    }
+
+    /// One pick of the `…`.
+    fn pick_menu(&mut self, item: spec::MenuItem, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(row) = system_row(cx, &self.system_id) else { return };
+        match item {
+            spec::MenuItem::Publish => spawn_publish(cx, row.id.clone(), row.revision.unwrap_or(0)),
+            spec::MenuItem::SetDefault => spawn_set_default(cx, self.team_id.clone(), Some(row.id.clone())),
+            spec::MenuItem::ClearDefault => spawn_set_default(cx, self.team_id.clone(), None),
+            spec::MenuItem::Delete => confirm_delete(row.id.clone(), self.team_id.clone(), &row.name, window, cx),
+            spec::MenuItem::Separator => {}
+        }
+    }
+
+    /// The heading's trailing side: Edit (THE one default Button), the `…`.
+    fn header_actions(&self, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
+        let Some(row) = system_row(cx, &self.system_id) else { return Vec::new() };
+        let id = row.id.clone();
+        let edit = Button::new(spec::test_id("edit"))
+            .primary()
+            .web_sm()
+            .cursor_pointer()
+            .icon(registry::UI_EDIT)
+            .label(spec::copy("/edit"))
+            .on_click(move |_, window, cx| navigate(window, cx, Screen::DesignSystemEditor { id: id.clone() }));
+        let entries = spec::detail_menu(row.has_draft(), team_default(cx, &self.team_id).as_deref() == Some(row.id.as_str()), false);
+        let page = cx.weak_entity();
+        let more = PointerMenu::for_button(crate::controls::header_button("design-system-menu", registry::UI_MORE, "More", cx), move |mut menu, _, _| {
+            for item in entries.iter().copied() {
+                let page = page.clone();
+                let pick = move |window: &mut Window, cx: &mut App| {
+                    let _ = page.update(cx, |page, cx| page.pick_menu(item, window, cx));
+                };
+                let icon = registry::concept_by_name(item.icon());
+                menu = match (item, icon) {
+                    (spec::MenuItem::Separator, _) => menu.separator(),
+                    (spec::MenuItem::Delete, Some(icon)) => menu.item(crate::controls::danger_pointer_menu_item(icon, item.label(), pick)),
+                    (_, icon) => menu.item(crate::controls::pointer_menu_item(icon, item.label(), |_| None, pick)),
+                };
+            }
+            menu
+        })
+        .anchor(gpui::Anchor::TopRight);
+        vec![edit.into_any_element(), more.into_any_element()]
     }
 
     /// The picked version, clamped to the options (the first one by default).
@@ -839,7 +957,7 @@ impl DesignSystemPage {
 
     fn project(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> Value {
         let Some(row) = system_row(cx, &self.system_id) else {
-            return json!({"name": "", "loading": true, "ready": false, "failed": false, "versions": [], "version": "", "mode": self.mode.id(), "menu": [], "hasSources": false, "hasExtensions": false, "sources": [], "extensions": []});
+            return json!({"loading": true, "ready": false, "failed": false, "versions": [], "version": "", "mode": self.mode.id(), "hasSources": false, "hasExtensions": false, "sources": [], "extensions": []});
         };
         let pick = self.picked(&row);
         let load = match pick {
@@ -857,17 +975,14 @@ impl DesignSystemPage {
         if let (Some(document), Some(pick)) = (&document, pick) {
             self.specimen.sync(document, &row.id, &row.name, pick, self.mode, window, cx);
         }
-        let is_default = team_default(cx, &self.team_id).as_deref() == Some(row.id.as_str());
         let (sources, extensions) = document.as_ref().map(sources_state).unwrap_or((json!([]), json!([])));
         json!({
-            "name": if row.name.is_empty() { spec::copy("/untitled").to_string() } else { row.name.clone() },
             "loading": load == Load::Loading,
             "ready": document.is_some(),
             "failed": load == Load::Failed,
             "versions": spec::version_options(row.published(), row.has_draft()).iter().map(|option| json!({"label": option.label, "value": option.value.value()})).collect::<Vec<_>>(),
             "version": pick.map(VersionPick::value).unwrap_or_default(),
             "mode": self.mode.id(),
-            "menu": menu_items(&spec::detail_menu(row.has_draft(), is_default, false)),
             "hasSources": sources.as_array().is_some_and(|items| !items.is_empty()),
             "hasExtensions": extensions.as_array().is_some_and(|items| !items.is_empty()),
             "sources": sources,
@@ -876,31 +991,21 @@ impl DesignSystemPage {
     }
 }
 
-/// The page's tree: the name band (Back, Edit, the `…`), the toolbar, the
-/// specimen (skeleton while it loads, the empty state on a failure), the
-/// sources and extensions.
+/// The page's tree under the heading: the toolbar, the specimen (skeleton
+/// while it loads, the empty state on a failure), the sources and
+/// extensions.
 fn page_document(ink: &Ink, skeleton_fill: &str) -> Value {
-    // a11y: named by the caller ("Back", the node's accessibility label).
-    let back = ink.ghost_icon_button("back", "ui-back", json!("Back"), json!({"name": "back"}), &ink.fill_active);
-    let edit = json!({"id": spec::test_id("edit"), "component": "Button", "props": {"label": spec::copy("/edit"), "icon": "ui-edit", "size": "sm"}, "on": {"press": {"event": {"name": "edit"}}}});
-    // a11y: named by the caller ("More", the node's accessibility label).
-    let more = ink.ghost_icon_button("more", "ui-more", json!("More"), Value::Null, &ink.fill_active);
-    let mut more = more;
-    more.as_object_mut().expect("the trigger").remove("on");
-    let menu = json!({"id": "menu", "component": "Menu", "props": {"items": path("/pane/menu"), "align": "end"}, "on": {"select": {"event": {"name": "menu"}}}, "children": [more]});
-    let trailing = json!({"id": "header_trailing", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "flexShrink": 0}, "children": [edit, menu]});
-    let header = ink.band_with("header", Some(back), path("/pane/name"), None, Some(trailing));
     let toolbar = toolbar_nodes("", true);
     let empty = json!({"id": "failed", "component": "EmptyState", "visible": path("/pane/failed"), "props": {"icon": GLYPH, "title": spec::copy("/empty"), "size": "list"}});
     json!({"id": spec::test_id("page"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.), "width": "100%", "minWidth": 0},
-        "children": [header, toolbar, ink.skeleton_rows("skeleton", skeleton_fill, path("/pane/loading")), empty, specimen_nodes("page_", path("/pane/ready")), sources_nodes("page_", false)]})
+        "children": [toolbar, ink.skeleton_rows("skeleton", skeleton_fill, path("/pane/loading")), empty, specimen_nodes("page_", path("/pane/ready")), sources_nodes("page_", false)]})
 }
 
 /// THE TOOLBAR: the version Select (`with_version`) and the mode Tabs (pill).
 pub(super) fn toolbar_nodes(prefix: &str, with_version: bool) -> Value {
     let mut children = Vec::new();
     if with_version {
-        children.push(json!({"id": format!("{prefix}{}", spec::test_id("version")), "component": "Select", "props": {"name": "version", "options": path("/pane/versions"), "value": path("/pane/version"), "triggerVariant": "pill"},
+        children.push(json!({"id": format!("{prefix}{}", spec::test_id("version")), "component": "Select", "props": {"name": "version", "options": path("/pane/versions"), "value": path("/pane/version"), "triggerVariant": "button"},
             "on": {"change": {"event": {"name": "version"}}}}));
     }
     children.push(json!({"id": format!("{prefix}{}", spec::test_id("mode")), "component": "Tabs", "props": {"tabs": mode_items(), "value": path("/pane/mode"), "variant": "pill"},
@@ -913,7 +1018,128 @@ impl Render for DesignSystemPage {
         let _span = tracing::trace_span!("render", view = "DesignSystemPage").entered();
         let projection = self.project(window, cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
-        div().w_full().min_w_0().child(self.view.clone())
+        let actions = self.header_actions(cx);
+        page_frame("design-system-scroll", &self.scroll, system_title(&self.system_id, cx), actions, self.view.clone(), window, cx)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A system's tab
+// ---------------------------------------------------------------------------
+
+/// What a system's tab shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shown {
+    System,
+    Loading,
+    NotFound,
+}
+
+/// `row` = the system is synced; `ready` = the shape is; `made` = just made
+/// here ([`JustMade`]); `open` = its view is up (kept while the shape syncs
+/// again).
+fn shown(row: bool, ready: bool, made: bool, open: bool) -> Shown {
+    match (row, ready) {
+        (true, _) => Shown::System,
+        (false, false) if open => Shown::System,
+        (false, true) if !made => Shown::NotFound,
+        _ => Shown::Loading,
+    }
+}
+
+/// One open tab's views.
+#[derive(Default)]
+struct OpenSystem {
+    page: Option<Entity<DesignSystemPage>>,
+    editor: Option<Entity<DesignSystemEditor>>,
+}
+
+/// #EXP-3001: `Screen::DesignSystem` and `Screen::DesignSystemEditor`, one
+/// tab per system (sidebar-menus.json `tabs.pages`): its views stay while the
+/// tab is open, so an unsaved edit survives a look at another tab; Back to
+/// the page drops the editor.
+pub(crate) struct DesignSystemScreen {
+    nav: Entity<Navigation>,
+    id: String,
+    edit: bool,
+    open: HashMap<String, OpenSystem>,
+    /// The account the open views were built as.
+    account: Option<String>,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DesignSystemScreen {
+    pub(crate) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let nav = nav_for_window(window, cx);
+        let systems = sync::Store::try_global(cx).map(|store| store.collections().design_systems.clone());
+        let subscriptions = systems.map(|systems| cx.observe(&systems, |_, _, cx| cx.notify())).into_iter().collect();
+        Self { nav, id: String::new(), edit: false, open: HashMap::new(), account: None, scroll: ScrollHandle::new(), _subscriptions: subscriptions }
+    }
+
+    /// Point the screen at a system's page or (`edit`) its editor; the same
+    /// target is a no-op.
+    pub(crate) fn set_target(&mut self, id: String, edit: bool, cx: &mut gpui::Context<Self>) {
+        if self.id == id && self.edit == edit {
+            return;
+        }
+        if let Some(open) = self.open.get_mut(&id).filter(|_| !edit) {
+            open.editor = None;
+        }
+        (self.id, self.edit) = (id, edit);
+        cx.notify();
+    }
+
+    /// The system's tab closed.
+    pub(crate) fn close(&mut self, id: &str, cx: &mut gpui::Context<Self>) {
+        self.open.remove(id);
+        cx.notify();
+    }
+
+    /// The system on show: its id, or the team's first for the empty dev id.
+    fn target(&self, cx: &App) -> Option<String> {
+        if !self.id.is_empty() {
+            return Some(self.id.clone());
+        }
+        team_systems(cx, &screen_team_id(&self.nav, cx)?).0.into_iter().next().map(|row| row.id)
+    }
+}
+
+impl Render for DesignSystemScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "DesignSystemScreen").entered();
+        let account = sync::Store::try_global(cx).and_then(|store| store.session(cx).account_id().map(str::to_string));
+        if account != self.account {
+            self.account = account;
+            self.open.clear();
+        }
+        let ready = sync::Store::try_global(cx).is_some_and(|store| store.collections().design_systems.read(cx).is_ready());
+        let target = self.target(cx);
+        let id = target.clone().unwrap_or_default();
+        let row = system_row(cx, &id);
+        if row.is_some() && cx.try_global::<JustMade>().is_some_and(|made| made.0.contains(&id)) {
+            cx.global_mut::<JustMade>().0.remove(&id);
+        }
+        let made = cx.try_global::<JustMade>().is_some_and(|made| made.0.contains(&id));
+        let open = self.open.get(&id).is_some_and(|open| if self.edit { open.editor.is_some() } else { open.page.is_some() });
+        let team_id = row.as_ref().and_then(|row| row.team_id.clone()).unwrap_or_default();
+        let body = match shown(row.is_some(), ready, made, open) {
+            Shown::System => {
+                let open = self.open.entry(id.clone()).or_default();
+                return if self.edit {
+                    let editor = open.editor.get_or_insert_with(|| cx.new(|cx| DesignSystemEditor::new(id, team_id, window, cx)));
+                    div().size_full().min_h_0().min_w_0().child(editor.clone()).into_any_element()
+                } else {
+                    open.page.get_or_insert_with(|| cx.new(|cx| DesignSystemPage::new(id, team_id, window, cx))).clone().into_any_element()
+                };
+            }
+            Shown::Loading => super::settings_skeleton("design-system-skeleton", cx),
+            Shown::NotFound => {
+                self.open.remove(&id);
+                crate::controls::empty_state_list(Icon::new(registry::SETTINGS_DESIGN_SYSTEMS), NOT_FOUND, cx).into_any_element()
+            }
+        };
+        page_frame("design-system-scroll", &self.scroll, spec::copy("/title").into(), Vec::new(), body, window, cx)
     }
 }
 
@@ -933,18 +1159,38 @@ mod tests {
     #[test]
     fn the_documents_raise_no_unexpected_issue() {
         let ink = super::super::readiness::tests::test_ink();
-        check(list_document(&ink, "#ffffff2e"));
+        check(list_document(&ink, "#ffffff14", "#ffffff2e"));
         check(page_document(&ink, "#ffffff2e"));
     }
 
-    /// The nav row is the fixture's (`navRow`): the label, the concept,
-    /// right after Prompts.
+    /// #EXP-3001: pages of their own: no settings page, link or search row.
     #[test]
-    fn the_nav_row_is_the_fixtures() {
-        assert_eq!(super::super::DESIGN_SYSTEMS_TITLE, spec::pages("/navRow/label").as_str().unwrap());
-        assert_eq!(ICON, spec::pages("/navRow/icon").as_str().unwrap());
-        assert_eq!(domain::settings_dialog::page("design-systems").map(|page| page.icon), Some(ICON));
-        assert_eq!(super::super::section_for_link("design-systems"), Some(SettingsSection::DesignSystems));
+    fn settings_has_no_design_systems() {
+        assert!(domain::settings_dialog::page("design-systems").is_none());
+        assert_eq!(super::super::section_for_link("design-systems"), None);
+        assert!(super::super::dialog::section_for_page("design-systems").is_none());
+    }
+
+    /// A row that syncs late waits, a deleted one is not found, and a view
+    /// that is up stays while the shape syncs again.
+    #[test]
+    fn a_missing_system_is_not_found_once_the_shape_is_ready() {
+        assert_eq!(shown(true, true, false, false), Shown::System);
+        assert_eq!(shown(false, false, false, false), Shown::Loading);
+        assert_eq!(shown(false, true, true, false), Shown::Loading);
+        assert_eq!(shown(false, true, false, true), Shown::NotFound);
+        assert_eq!(shown(false, false, false, true), Shown::System);
+    }
+
+    /// Every menu entry has its glyph.
+    #[test]
+    fn the_menu_icons_are_concepts() {
+        for id in spec::new_menu().into_iter().filter(|id| id != "separator") {
+            assert!(registry::concept_by_name(spec::new_menu_entry(&id).1).is_some(), "{id}");
+        }
+        for item in spec::detail_menu(true, false, false).into_iter().chain(spec::detail_menu(true, true, false)) {
+            assert!(item == spec::MenuItem::Separator || registry::concept_by_name(item.icon()).is_some(), "{}", item.id());
+        }
     }
 
     #[test]

@@ -27,6 +27,7 @@
 //! );
 //! ```
 
+pub mod identity;
 pub mod pick;
 pub mod profiles;
 pub mod setup_token;
@@ -71,6 +72,28 @@ impl AccountStore {
     /// first ([`monitored`]).
     pub fn usage(&self, agent: CodingAgent) -> Vec<ProfileUsage> {
         usage_snapshot(&self.dir, &self.dir, agent, MAX_USAGE_PROFILES)
+    }
+
+    /// #AOS-1: link the CLIs' own logins on this computer in place
+    /// ([`profiles::link_found`]): each agent whose CLI is signed in at its
+    /// own home, as an address no profile here has yet. `program(agent)` =
+    /// the CLI to ask. Returns the linked rows (new or kept). Best effort: a
+    /// failed write is logged and the next call tries again.
+    pub fn link_found(&self, program: impl Fn(CodingAgent) -> String, path_env: &str) -> Vec<(CodingAgent, profiles::AgentProfile)> {
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        CodingAgent::ALL
+            .into_iter()
+            .filter_map(|agent| {
+                let email = identity::cli_login(agent, &program(agent), path_env)?;
+                match profiles::link_found(&self.dir, agent, email.as_deref(), &now) {
+                    Ok(linked) => linked.map(|profile| (agent, profile)),
+                    Err(err) => {
+                        log::warn!("eagent: linking the {} login on this computer: {err}", agent.label());
+                        None
+                    }
+                }
+            })
+            .collect()
     }
 
     /// The spawn env of a run on the login `id` ([`profiles::launch_env`]);
@@ -148,7 +171,7 @@ pub fn usage_snapshot(profiles_dir: &Path, cache_dir: &Path, agent: CodingAgent,
             // its browser login's cache row says — runs spend the token, so
             // a dead refresh grant never takes it out of the rotation.
             let persisted = agent == CodingAgent::Claude
-                && profiles::profile_dir(profiles_dir, agent, &profile.id)
+                && profiles::config_root(profiles_dir, agent, &profile.id)
                     .and_then(|dir| setup_token::valid(&dir))
                     .is_some();
             let health = match persisted {

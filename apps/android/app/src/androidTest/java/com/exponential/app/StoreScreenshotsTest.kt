@@ -190,6 +190,11 @@ class StoreScreenshotsTest {
         // lands.
         composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
         composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
+        // #EXP-2974: a plan waits in this chat, so its chip opens at the plan
+        // page over the chat; one Back leaves the chat itself.
+        flow.waitForGone(hasTestTag("issue-chat-chip"), NAV_TIMEOUT)
+        flow.settle(longer = true)
+        if (!flow.exists(hasTestTag(SessionScreen.TestIds.TABS))) Espresso.pressBack()
         // #EXP-1732: the child is a row of the Sessions tab (the Chat tab is
         // the root's own view); the row pushes its session view.
         val sessionsTab = genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Sessions.label)

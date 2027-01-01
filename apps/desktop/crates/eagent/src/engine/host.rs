@@ -290,17 +290,6 @@ pub trait RunBackend: Send + Sync + 'static {
     /// answer).
     fn turn_started(&self, _session_id: &str) {}
 
-    /// #EXP-2804: a prompt went into the run's turn, written by `author`
-    /// (every one, a mid-turn one too).
-    fn turn_prompt(&self, _session_id: &str, _author: PromptAuthor) {}
-
-    /// #EXP-2818: [`RunBackend::turn_prompt`] with the id of the `messages`
-    /// row the prompt is (`None` = no row: the run's seed, a steer, the
-    /// host's own lines).
-    fn turn_prompt_of(&self, session_id: &str, author: PromptAuthor, _message_id: Option<&str>) {
-        self.turn_prompt(session_id, author);
-    }
-
     /// #EDE-69: the person stopped the turn: what drives the screen for it
     /// stops now.
     fn turn_cancelled(&self, _session_id: &str) {}
@@ -515,8 +504,7 @@ pub enum EngineCommand {
 /// `Other`.
 /// #EXP-2804: `Member` = a person's message, but not by this device's own
 /// signed-in member (a teammate's, in a shared session): it is no wake
-/// (the agent answers it), and answers no Esc and continues no yes for the
-/// person's screen.
+/// (the agent answers it), and answers no Esc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromptAuthor {
     Person,
@@ -2490,7 +2478,6 @@ where
                     None,
                     // The seed opens a run: no abort is older than it.
                     PromptAuthor::Person,
-                    None,
                 );
                 // EXP-1292: a resume's seed IS the waking message row.
                 // #FEED-273: consumed once the agent begins the turn.
@@ -2741,7 +2728,7 @@ fn handle_command(
                 });
             } else {
                 let prompt = LocalizedPrompt { blocks: text_blocks(&note), announce: String::new(), fresh: false };
-                start_turn(cx, ctx, session_id, TurnPrompt::Ready(prompt), turns, None, PromptAuthor::Other, None);
+                start_turn(cx, ctx, session_id, TurnPrompt::Ready(prompt), turns, None, PromptAuthor::Other);
             }
         }
         // EXP-861: a Stop drops what the person queued as well as the turn
@@ -3008,6 +2995,7 @@ fn gate_or_start(
     message_id: Option<String>,
     author: PromptAuthor,
 ) {
+    let announce = person_words(&announce).to_string();
     if ctx.compaction_open() {
         hold_prompt(ctx, announce, prompt, message_id, author);
         return;
@@ -3157,7 +3145,7 @@ fn send_prompt(
     } else {
         None
     };
-    start_turn(cx, ctx, session_id, prompt, turns, pending.clone(), author, message_id.clone());
+    start_turn(cx, ctx, session_id, prompt, turns, pending.clone(), author);
     if pending.is_none() {
         // #FEED-273: consumed once the agent begins the turn.
         ctx.handed_to_turn(message_id);
@@ -3180,7 +3168,7 @@ fn drain_queue(
     // Re-derived per line: once the first held line starts a turn, the next
     // one is a mid-turn message.
     let mut idle = ctx.turn_signal.is_idle();
-    let mut starts: Vec<(TurnPrompt, Option<String>, PromptAuthor, String)> = Vec::new();
+    let mut starts: Vec<(TurnPrompt, Option<String>, PromptAuthor)> = Vec::new();
     let mut announced: Vec<String> = Vec::new();
     {
         let mut queue = match ctx.prompt_queue.lock() {
@@ -3212,7 +3200,7 @@ fn drain_queue(
             match message.held {
                 None => kept.push_back(message),
                 Some(prompt) if !idle && replays => {
-                    starts.push((prompt, Some(message.id.clone()), message.author, message.id.clone()));
+                    starts.push((prompt, Some(message.id.clone()), message.author));
                     kept.push_back(QueuedPrompt {
                         id: message.id,
                         announce: message.announce,
@@ -3221,7 +3209,7 @@ fn drain_queue(
                     });
                 }
                 Some(prompt) => {
-                    starts.push((prompt, None, message.author, message.id.clone()));
+                    starts.push((prompt, None, message.author));
                     // EXP-1292: this line is the next turn — sent announced.
                     announced.push(message.id);
                     idle = false;
@@ -3233,8 +3221,8 @@ fn drain_queue(
     // The bar changes BEFORE the rows appear, so no client shows a message
     // in both places for a frame.
     ctx.publish_queue();
-    for (prompt, pending, author, row) in starts {
-        start_turn(cx, ctx, session_id, prompt, turns, pending, author, Some(row));
+    for (prompt, pending, author) in starts {
+        start_turn(cx, ctx, session_id, prompt, turns, pending, author);
     }
     // #FEED-273: consumed once the agent begins the turn.
     ctx.handed_to_turn(announced);
@@ -3281,6 +3269,18 @@ impl TurnGate {
     }
 }
 
+/// #EXP-3020: where the skill starts that the device adds to a message spoken
+/// on an ARC (`domain::transcript_grouping::SPOKEN_LEAD`; a test in `steer`
+/// holds them together).
+const SPOKEN_LEAD: &str = "\n\n[arc] The user spoke this on their ARC.";
+
+/// What a person sees of a prompt: a spoken one without its skill, which is
+/// the agent's alone (it drew a 9 KB bubble, and no client could pair the
+/// message with it); any other text as it is.
+pub fn person_words(text: &str) -> &str {
+    text.split_once(SPOKEN_LEAD).map_or(text, |(words, _)| words)
+}
+
 /// EXP-825: one prompt split into what the FEED sees and what the AGENT
 /// gets. `announce` is the text as the person wrote it — image embeds as the
 /// `![image](/api/attachments/<id>)` tokens every viewer renders and dedupes
@@ -3300,7 +3300,7 @@ impl LocalizedPrompt {
     pub(crate) fn plain(text: String) -> LocalizedPrompt {
         LocalizedPrompt {
             blocks: text_blocks(&text),
-            announce: text,
+            announce: person_words(&text).to_string(),
             fresh: false,
         }
     }
@@ -3320,7 +3320,7 @@ pub(crate) async fn localize_for_agent(
         _ => text.clone(),
     };
     LocalizedPrompt {
-        announce: text,
+        announce: person_words(&text).to_string(),
         blocks: text_blocks(&agent_text),
         fresh: false,
     }
@@ -3391,13 +3391,11 @@ fn start_turn(
     turns: &Arc<TurnGate>,
     pending: Option<String>,
     author: PromptAuthor,
-    // #EXP-2818: the `messages` row this prompt is, when it is one.
-    row: Option<String>,
 ) {
     let (announce, ready_blocks, localize, fresh) = match prompt {
         TurnPrompt::Ready(localized) => (localized.announce, Some(localized.blocks), None, localized.fresh),
-        TurnPrompt::Localize(text) => (text.clone(), None, Some(text), false),
-        TurnPrompt::LocalizeFresh(text) => (text.clone(), None, Some(text), true),
+        TurnPrompt::Localize(text) => (person_words(&text).to_string(), None, Some(text), false),
+        TurnPrompt::LocalizeFresh(text) => (person_words(&text).to_string(), None, Some(text), true),
     };
     // #EXP-2069: the last turn's note leads what the AGENT gets; the
     // announced row (the feed's `user_message`) stays the input alone.
@@ -3441,11 +3439,8 @@ fn start_turn(
     // `tools::ABORTED` promises their input stays theirs until they do.
     // EXP-1896: nor is a turn somebody ELSE's message opens (a child's
     // report, a CI wake, another session, the host's own lines).
-    if let Some(backend) = ctx.backend.get() {
-        // #EXP-2804: who wrote what this turn reads (a yes for the
-        // person's screen carries over only into the person's own turn).
-        backend.turn_prompt_of(&ctx.session_id, author, row.as_deref());
-        if author == PromptAuthor::Person {
+    if author == PromptAuthor::Person {
+        if let Some(backend) = ctx.backend.get() {
             backend.turn_started(&ctx.session_id);
         }
     }
@@ -3578,7 +3573,7 @@ fn start_turn(
                 let blocks = retry_blocks.unwrap_or_default();
                 let retry = LocalizedPrompt { announce: blocks_text(&blocks), blocks, fresh };
                 // The same seed again: whatever it answered, it has answered.
-                start_turn(&sent_cx, &ctx, &retry_session, TurnPrompt::Ready(retry), &turns, None, PromptAuthor::Other, None);
+                start_turn(&sent_cx, &ctx, &retry_session, TurnPrompt::Ready(retry), &turns, None, PromptAuthor::Other);
                 return Ok(());
             }
             // NEW-17: the child itself went away — the end sequence's `lost`
@@ -4691,6 +4686,12 @@ mod tests {
         assert_eq!(blocks_text(&localized.blocks), "AN EMBED");
         let plain = runtime.block_on(localize_for_agent("just words".to_string(), Some(&localizer)));
         assert_eq!(blocks_text(&plain.blocks), "just words");
+        // #EXP-3020: the agent gets the ARC skill, the feed only the words.
+        let spoken = format!("What's next?{SPOKEN_LEAD} Answer it as this skill says:\n\n# Skill");
+        for prompt in [LocalizedPrompt::plain(spoken.clone()), runtime.block_on(localize_for_agent(spoken.clone(), None))] {
+            assert_eq!(prompt.announce, "What's next?");
+            assert_eq!(blocks_text(&prompt.blocks), spoken);
+        }
         let unhooked = runtime.block_on(localize_for_agent("an embed".to_string(), None));
         assert_eq!(blocks_text(&unhooked.blocks), "an embed");
     }

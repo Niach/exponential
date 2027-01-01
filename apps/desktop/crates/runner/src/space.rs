@@ -136,7 +136,7 @@ pub fn daemon() -> anyhow::Result<ExitCode> {
     let data_dir = crate::context::data_dir();
     sign_in(&data_dir, &file)?;
     follow_logins(data_dir)?;
-    crate::daemon::run(Some(file.label))
+    crate::daemon::run_space(Some(file.label))
 }
 
 /// The last save before the space's directory is deleted: every session

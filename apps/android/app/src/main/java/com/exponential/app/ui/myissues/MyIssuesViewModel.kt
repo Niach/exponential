@@ -123,7 +123,7 @@ class MyIssuesViewModel @Inject constructor(
      * assignee.
      */
     val allIssues: StateFlow<List<IssueEntity>> =
-        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** #VAPP-231: the synced apps' names by id (a row's `via <app>` tail). */

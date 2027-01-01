@@ -638,7 +638,7 @@ internal fun seedComputerUseModel(stored: String?): String =
     seedModel(stored, DEFAULT_AGENT, DomainContract.deviceComputerUseDefaultsModel)
 
 /**
- * THE model picker row: [agent]'s whole model list (all four claude models /
+ * THE model picker row: [agent]'s whole model list (all three claude models /
  * the codex models), no default entry. Every settings-sheet model row (Model,
  * Chat model, Subagent model, Computer use model) is this one composable.
  */

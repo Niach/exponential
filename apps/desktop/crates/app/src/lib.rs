@@ -11,6 +11,8 @@
 //! panel registry, keymap/menubar, the global `Store`, then the first window
 //! inside a foreground `cx.spawn`.
 
+use std::process::ExitCode;
+
 mod actions;
 mod allocator;
 mod assets;
@@ -23,6 +25,7 @@ mod macos_integration;
 mod menus;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod single_instance;
+mod tray;
 mod windows;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod x11_window_icon;
@@ -48,9 +51,9 @@ pub enum Mode {
     Component,
 }
 
-pub fn run(mode: Mode) {
+pub fn run(mode: Mode) -> ExitCode {
     // #EXP-2820: first: the PTY trampoline execs here and never returns.
-    coding::disclaim_agent_spawns();
+    coding::run_env::install();
     // #EXP-2353: before any thread, so every thread's allocations share a
     // couple of arenas instead of one each.
     allocator::tune();
@@ -65,6 +68,14 @@ pub fn run(mode: Mode) {
     // and never returns.
     if let Some(code) = ci_runner::ecode_job_main() {
         std::process::exit(code);
+    }
+    // #EXP-2939: this program is the computer's service too, by its app's
+    // version. The staging app never is: the service is one per user.
+    if mode == Mode::Standalone && !cfg!(feature = "staging") {
+        runner::inside_app::enter(domain::client_version::current_version());
+        ui::ede_component::set_bring_service(exp_cli::commands::daemon::bring);
+    } else if mode == Mode::Standalone {
+        runner::inside_app::stay_out();
     }
     // #EDE-227: before any thread, the loader's variables the compositor
     // kept from its helper come back for what the component starts
@@ -96,11 +107,8 @@ pub fn run(mode: Mode) {
     let session_device = ui::take_session_device() || mode == Mode::Component;
     if mode == Mode::Component {
         ui::ede_component::set_component();
-    }
-    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
-    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
-    if coding::mcp_bridge::requested() {
-        coding::mcp_bridge::run_and_exit();
+        ui::ede_computer::set_open_arc(tray::open_arc);
+        ui::ede_computer::set_panel(|| Box::new(tray::Panel(exp_cli::commands::tray::panel::Panel::new(&api::default_data_dir()))));
     }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
@@ -111,7 +119,7 @@ pub fn run(mode: Mode) {
     // clients, forwarding to the key holder of the running app.
     if std::env::args().nth(1).is_some_and(|arg| arg == "mcp") {
         coding::client_mcp::run_stdio(api::default_data_dir());
-        return;
+        return ExitCode::SUCCESS;
     }
     // NEW-53: exponentialTalk's speech worker (`__speech-worker`, one child
     // per app): the voice model and the audio device, killable by the host.
@@ -122,6 +130,27 @@ pub fn run(mode: Mode) {
             observability::watch_helper_crashes(observability::Product::Desktop, domain::client_version::current_version(), &data_dir, "speech-worker");
         }
         etalk_engine::run_and_exit();
+    }
+    // #EXP-2939: the service (`daemon …`) and what it runs of this program,
+    // and on Windows its launcher.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let [first, log, rest @ ..] = args.as_slice() {
+        if first == runner_service::SERVICE_ARG && runner::inside_app::version().is_some() {
+            let Ok(exe) = std::env::current_exe() else { std::process::exit(1) };
+            let rest: Vec<std::ffi::OsString> = rest.iter().map(Into::into).collect();
+            runner_service::win::keep(&exe, log.as_ref(), &rest);
+            return ExitCode::SUCCESS;
+        }
+    }
+    if let [command, rest @ ..] = args.as_slice() {
+        if exp_cli::app_command(command) && runner::inside_app::version().is_some() {
+            return exp_cli::app_main(command, rest);
+        }
+    }
+    // A hidden mode this app doesn't have never opens a window.
+    if args.first().is_some_and(|arg| arg.starts_with("__")) {
+        return ExitCode::from(2);
     }
     // EXP-1099: THE logger, first — `{data_dir}/logs/exponential.log`
     // (rotated at 5 MB, 3 kept; level from `EXP_LOG`, default info). Before
@@ -190,7 +219,7 @@ pub fn run(mode: Mode) {
     // reach it at all (AppImage/dev builds register nothing otherwise).
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     match single_instance::acquire(url_tx.clone(), mode == Mode::Component) {
-        single_instance::Instance::Forwarded => return,
+        single_instance::Instance::Forwarded => return ExitCode::SUCCESS,
         // #EDE-227: the component has no launcher entry or scheme of its
         // own (the desktop's package and its shell are both).
         single_instance::Instance::Primary if mode == Mode::Component => {}
@@ -205,7 +234,7 @@ pub fn run(mode: Mode) {
     windows_integration::await_relaunch();
     #[cfg(target_os = "windows")]
     match windows_integration::acquire(url_tx.clone()) {
-        windows_integration::Instance::Forwarded => return,
+        windows_integration::Instance::Forwarded => return ExitCode::SUCCESS,
         windows_integration::Instance::Primary => {
             windows_integration::ensure_scheme_registered()
         }
@@ -215,17 +244,6 @@ pub fn run(mode: Mode) {
     // (self-registration parity with Linux). No-op when run unbundled. macOS
     // needs no single-instance socket — Launch Services delivers exponential:// to the
     // already-running bundle via on_open_urls below.
-    // #EXP-2827: when the stored grant still accepts older builds (the
-    // permission canary), this app's own Screen Recording and Accessibility
-    // are reset before anything asks; the notice explains it first.
-    #[cfg(target_os = "macos")]
-    {
-        let asked = coding::Settings::load(&coding::Settings::default_path(&api::default_data_dir())).computer_use;
-        if macos_integration::permission_epoch_start(asked) {
-            ui::computer_indicator::note_permissions_epoch_reset();
-            coding::screen::hold_starts(true);
-        }
-    }
     #[cfg(target_os = "macos")]
     macos_integration::ensure_scheme_registered();
     #[cfg(target_os = "macos")]
@@ -235,6 +253,10 @@ pub fn run(mode: Mode) {
     // or `ui`'s observer say so; gpui's default would end the loop first.
     let app = gpui_platform::application().with_quit_mode(ui::QUIT_MODE).with_assets(assets::Assets);
     let app = ui::relaunch_as(app, session_device);
+    // #EXP-2939: started without a window: no Dock icon from the start.
+    let hidden = !session_device && ui::tray_host::started_hidden();
+    #[cfg(target_os = "macos")]
+    let app = if hidden { app.with_windowing(gpui::WindowingRequest::Headless) } else { app };
 
     // on_open_urls is the macOS OAuth-callback surface (exponential:// → §5.7).
     // Real signature: FnMut(Vec<String>) — NO cx.
@@ -275,10 +297,10 @@ pub fn run(mode: Mode) {
         // #PERF-34: launch's main-thread steps are named for the hang watchdog.
         tracing::trace_span!("startup.fonts").in_scope(|| assets::load_embedded_fonts(cx));
 
-        // ORDER IS LOAD-BEARING (§3.6/§4.3): theme::init forces dark FIRST
-        // (Theme::change reassigns colors AND tokens from the stock config),
-        // THEN overwrites the palette from the generated tokens and rebuilds
-        // tokens. Dark-only, like web — never sync_system_appearance.
+        // ORDER IS LOAD-BEARING (§3.6/§4.3): theme::init installs the stock
+        // theme FIRST (Theme::change reassigns colors AND tokens), THEN
+        // overwrites the palette from the generated tokens and rebuilds
+        // tokens. Never sync_system_appearance.
         tracing::trace_span!("startup.theme").in_scope(|| theme::init(cx));
 
         // Panel-name → constructor registry for DockAreaState rehydration
@@ -314,6 +336,8 @@ pub fn run(mode: Mode) {
         // hard 401 deletes the dead token BEFORE the store's delta drain
         // routes the UI to login.
         let data_dir = api::default_data_dir();
+        // #EXP-2931: this computer's service runs with the app.
+        ui::background::start(&data_dir);
         let auth = api::AuthStore::load(data_dir.clone());
         // EXP-104: the sync manager also gets a 426 hook — a stale build stops
         // polling and the shell renders the blocking "Update required" view.
@@ -334,6 +358,9 @@ pub fn run(mode: Mode) {
             client: std::sync::Arc::new(api::AuthClient::new()),
             data_dir,
         });
+
+        // #EXP-2976: this device's appearance, before any window can paint.
+        ui::appearance::init(cx);
         // VAPP-235: the app record outbox (loads + flushes at sign-in and
         // when the sync connection comes back): before the bootstrap.
         ui::install_record_outbox(cx);
@@ -344,6 +371,7 @@ pub fn run(mode: Mode) {
         // dials the per-account control socket). A no-op-friendly install:
         // when the relay is unconfigured the whole subsystem stays silent.
         ui::steer_wiring::install(cx);
+        ui::follow_expired_sign_ins(cx);
 
         // EXP-638: OS notifications off the synced `notifications` shape —
         // observes the store's collection (needs `Store::open` above) and
@@ -357,6 +385,18 @@ pub fn run(mode: Mode) {
         // (NEW-55), meeting mode's host (NEW-57) and the voice tray (NEW-68),
         // in that order, with Exponential as their host.
         ui::talk_host::install(cx);
+        // #EXP-2939: this computer's one tray, with the voice agent in it.
+        // Without the lock another app of this data directory serves it.
+        #[cfg(target_os = "linux")]
+        let serves_tray = single_instance::holds_lock();
+        #[cfg(not(target_os = "linux"))]
+        let serves_tray = true;
+        if serves_tray {
+            ui::tray_host::install(cx);
+            if mode == Mode::Standalone {
+                tray::install(cx);
+            }
+        }
 
         // Session bootstrap: the EXP_DEV_SERVER/EXP_DEV_TOKEN dev override
         // (headless verification, dev-only) or a warm-start resume of the
@@ -388,7 +428,11 @@ pub fn run(mode: Mode) {
                 // window up (the voice tray may keep the IDE running with
                 // every window closed).
                 if urls.is_empty() {
-                    cx.update(ui::talk_host::open_ide);
+                    // #AOS-53: on arcOS a plain second launch (the AppImage
+                    // started by hand) opens no window of the holder.
+                    if mode != Mode::Component {
+                        cx.update(ui::talk_host::open_ide);
+                    }
                 } else {
                     cx.update(|cx| ui::handle_open_urls(urls, cx));
                 }
@@ -396,15 +440,18 @@ pub fn run(mode: Mode) {
         })
         .detach();
 
-        // #EDE-237: eDE mode: every page its own window; the ones open when
-        // the holder last ended come back.
+        // #EDE-237: eDE mode: every page its own window. #AOS-53: none at
+        // start; the holder is headless until the shell asks for a page.
         if mode == Mode::Component {
             ui::ede_windows::set_app_id(channel::APP_ID);
-            ui::ede_windows::restore(cx);
         }
 
         if session_device {
             ui::set_resident_device(cx);
+        } else if hidden {
+            // #EXP-2939: the tray and the voice agent alone.
+            ui::set_tray_only(true, cx);
+            ui::tray_host::leave_if_idle(cx);
         } else {
             cx.activate(true);
             windows::open_shell_window(cx);
@@ -434,6 +481,7 @@ pub fn run(mode: Mode) {
             }
         }
     });
+    ExitCode::SUCCESS
 }
 
 /// #EDE-227: what eDE's compositor saved of the person's environment for

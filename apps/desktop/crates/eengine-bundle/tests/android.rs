@@ -102,11 +102,8 @@ fn the_album_sample_bundles_to_a_signed_apk_and_aab() {
     let badging = sh(Command::new(sdk.build_tools.join("aapt2")).args(["dump", "badging"]).arg(&apk), &sdk.java_bin);
     assert!(badging.contains("package: name='at.acme.album' versionCode='1002003' versionName='1.2.3'"), "{badging}");
     assert!(badging.contains("application-label:'Album'"), "{badging}");
-    // photos.read only, network off: no INTERNET.
-    for p in ["READ_MEDIA_IMAGES", "READ_MEDIA_VISUAL_USER_SELECTED", "READ_EXTERNAL_STORAGE"] {
-        assert!(badging.contains(&format!("uses-permission: name='android.permission.{p}'")), "{p}: {badging}");
-    }
-    assert!(!badging.contains("android.permission.INTERNET"), "{badging}");
+    // It only picks photos, network off: no permission at all.
+    assert!(!badging.contains("android.permission."), "{badging}");
     let xml = sh(Command::new(sdk.build_tools.join("aapt2")).args(["dump", "xmltree", "--file", "AndroidManifest.xml"]).arg(&apk), &sdk.java_bin);
     assert!(xml.contains("\"at.acme.album.share\"") && xml.contains("\"at.acme.album\" (Raw: \"at.acme.album\")") && !xml.contains("template"), "{xml}");
     // Every resource keeps the id the template's dex was built against.

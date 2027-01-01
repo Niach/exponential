@@ -9,7 +9,7 @@ use std::time::Duration;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use super::{Event, APP_ID, TITLE};
+use super::{Event, TITLE};
 
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
@@ -24,12 +24,60 @@ const QUIT: i32 = 2;
 type Pixmap = (i32, i32, Vec<u8>);
 type Press = std::sync::Arc<dyn Fn(Event) + Send + Sync>;
 
+/// How the item looks now.
+struct Look {
+    title: String,
+    /// What Quit is called in the menu.
+    quit: String,
+    /// The menu's layout: one higher each time `quit` changes.
+    layout: u32,
+    icon: Vec<Pixmap>,
+}
+
+type Shown = std::sync::Arc<std::sync::Mutex<Look>>;
+
+fn locked(shown: &Shown) -> std::sync::MutexGuard<'_, Look> {
+    shown.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The icon lives as long as the process.
-pub fn start(on: impl Fn(Event) + Send + Sync + 'static) {
+pub struct Icon {
+    shown: Shown,
+    /// Tells the panel to look again.
+    changed: flume::Sender<()>,
+}
+
+impl Icon {
+    /// Draws `svg` (`None`: the ARC's) under `title`; panels tint nothing.
+    /// `quit`: what Quit is called in the menu.
+    pub fn draw(&self, title: Option<&str>, svg: Option<&str>, _tint: bool, quit: Option<&str>) {
+        let icon = pixmaps(svg);
+        let quit = quit.unwrap_or("Quit");
+        let mut look = locked(&self.shown);
+        look.title = title.unwrap_or(TITLE).to_string();
+        look.icon = icon;
+        if look.quit != quit {
+            look.quit = quit.to_string();
+            look.layout += 1;
+        }
+        drop(look);
+        let _ = self.changed.send(());
+    }
+}
+
+pub fn start(id: &'static str, on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
+    let shown = Shown::new(std::sync::Mutex::new(Look { title: TITLE.into(), quit: "Quit".into(), layout: 1, icon: pixmaps(None) }));
+    let (changed, changes) = flume::unbounded();
+    serve(id, on, shown.clone(), changes);
+    Icon { shown, changed }
+}
+
+fn serve(id: &'static str, on: impl Fn(Event) + Send + Sync + 'static, shown: Shown, changes: flume::Receiver<()>) {
     let on: Press = std::sync::Arc::new(on);
     let spawned = std::thread::Builder::new().name("tray".into()).spawn(move || {
-        if let Err(err) = run(on) {
+        if let Err(err) = run(id, on.clone(), &shown, &changes) {
             log::error!("the tray icon: {err}");
+            on(Event::Hosted(false));
         }
     });
     if let Err(err) = spawned {
@@ -37,15 +85,17 @@ pub fn start(on: impl Fn(Event) + Send + Sync + 'static) {
     }
 }
 
-fn run(on: Press) -> zbus::Result<()> {
+fn run(id: &'static str, on: Press, shown: &Shown, changes: &flume::Receiver<()>) -> zbus::Result<()> {
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let connection = zbus::blocking::connection::Builder::session()?
         .name(name.as_str())?
-        .serve_at(ITEM, Item { icon: pixmaps(), on: on.clone() })?
-        .serve_at(MENU, Menu { on })?
+        .serve_at(ITEM, Item { id, shown: shown.clone(), on: on.clone() })?
+        .serve_at(MENU, Menu { shown: shown.clone(), on: on.clone() })?
         .build()?;
     // Register with every panel that takes over the watcher's name.
     let mut registered = None;
+    let mut layout = locked(shown).layout;
+    let mut told = None;
     loop {
         let owner = owner(&connection);
         if owner != registered {
@@ -53,7 +103,22 @@ fn run(on: Press) -> zbus::Result<()> {
                 && connection.call_method(Some(WATCHER), "/StatusNotifierWatcher", Some(WATCHER), "RegisterStatusNotifierItem", &(name.as_str(),)).is_ok();
             registered = owner.filter(|_| done);
         }
-        std::thread::sleep(LOOK);
+        if told != Some(registered.is_some()) {
+            told = Some(registered.is_some());
+            on(Event::Hosted(registered.is_some()));
+        }
+        if changes.recv_timeout(LOOK).is_ok() {
+            // One look for all of a burst.
+            while changes.try_recv().is_ok() {}
+            for signal in ["NewIcon", "NewTitle", "NewToolTip"] {
+                connection.emit_signal(None::<&str>, ITEM, "org.kde.StatusNotifierItem", signal, &())?;
+            }
+            let now = locked(shown).layout;
+            if now != layout {
+                layout = now;
+                connection.emit_signal(None::<&str>, MENU, "com.canonical.dbusmenu", "LayoutUpdated", &(layout, 0i32))?;
+            }
+        }
     }
 }
 
@@ -63,18 +128,19 @@ fn owner(connection: &Connection) -> Option<String> {
 }
 
 /// The panel sizes at 1x and 2x, so no panel scales it.
-fn pixmaps() -> Vec<Pixmap> {
+fn pixmaps(svg: Option<&str>) -> Vec<Pixmap> {
     [16u32, 22, 24, 32, 48, 64]
         .into_iter()
         .filter_map(|size| {
-            let rgba = arc_tray::assets::tray_icon(size)?;
+            let rgba = svg.map_or_else(|| crate::glyph::tray_icon(size), |svg| crate::glyph::rasterize(svg, size))?;
             Some((size as i32, size as i32, rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()))
         })
         .collect()
 }
 
 struct Item {
-    icon: Vec<Pixmap>,
+    id: &'static str,
+    shown: Shown,
     on: Press,
 }
 
@@ -99,12 +165,12 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> &str {
-        APP_ID
+        self.id
     }
 
     #[zbus(property)]
-    fn title(&self) -> &str {
-        TITLE
+    fn title(&self) -> String {
+        locked(&self.shown).title.clone()
     }
 
     #[zbus(property)]
@@ -124,12 +190,12 @@ impl Item {
 
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<Pixmap> {
-        self.icon.clone()
+        locked(&self.shown).icon.clone()
     }
 
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-        (String::new(), Vec::new(), TITLE.to_string(), String::new())
+        (String::new(), Vec::new(), locked(&self.shown).title.clone(), String::new())
     }
 
     #[zbus(property)]
@@ -145,6 +211,7 @@ impl Item {
 
 /// `com.canonical.dbusmenu`: Open and Quit.
 struct Menu {
+    shown: Shown,
     on: Press,
 }
 
@@ -156,17 +223,21 @@ fn owned<'a>(value: impl Into<Value<'a>>) -> OwnedValue {
     OwnedValue::try_from(value.into()).expect("no file descriptors in menu values")
 }
 
-fn props(id: i32) -> Option<Props> {
+fn props(id: i32, quit: &str) -> Option<Props> {
     let (key, value) = match id {
         0 => ("children-display", "submenu"),
         OPEN => ("label", "Open"),
-        QUIT => ("label", "Quit"),
+        QUIT => ("label", quit),
         _ => return None,
     };
     Some(Props::from([(key.to_string(), owned(value))]))
 }
 
 impl Menu {
+    fn props(&self, id: i32) -> Option<Props> {
+        props(id, &locked(&self.shown).quit)
+    }
+
     fn clicked(&self, id: i32, event: &str) -> bool {
         if event == "clicked" {
             match id {
@@ -175,26 +246,27 @@ impl Menu {
                 _ => {}
             }
         }
-        props(id).is_some()
+        self.props(id).is_some()
     }
 }
 
 #[zbus::interface(name = "com.canonical.dbusmenu")]
 impl Menu {
     fn get_layout(&self, parent_id: i32, _recursion_depth: i32, _property_names: Vec<String>) -> zbus::fdo::Result<(u32, Layout)> {
-        let own = props(parent_id).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no menu item {parent_id}")))?;
+        let layout = locked(&self.shown).layout;
+        let own = self.props(parent_id).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no menu item {parent_id}")))?;
         let children = [OPEN, QUIT].into_iter().filter(|_| parent_id == 0);
-        let children = children.map(|id| owned((id, props(id).unwrap_or_default(), Vec::<OwnedValue>::new()))).collect();
-        Ok((1, (parent_id, own, children)))
+        let children = children.map(|id| owned((id, self.props(id).unwrap_or_default(), Vec::<OwnedValue>::new()))).collect();
+        Ok((layout, (parent_id, own, children)))
     }
 
     fn get_group_properties(&self, ids: Vec<i32>, _property_names: Vec<String>) -> Vec<(i32, Props)> {
         let ids = if ids.is_empty() { vec![0, OPEN, QUIT] } else { ids };
-        ids.into_iter().filter_map(|id| Some((id, props(id)?))).collect()
+        ids.into_iter().filter_map(|id| Some((id, self.props(id)?))).collect()
     }
 
     fn get_property(&self, id: i32, name: String) -> zbus::fdo::Result<OwnedValue> {
-        props(id).and_then(|mut props| props.remove(&name)).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no property {name} on {id}")))
+        self.props(id).and_then(|mut props| props.remove(&name)).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no property {name} on {id}")))
     }
 
     fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {

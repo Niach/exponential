@@ -495,7 +495,7 @@ impl IssueDraft {
 
 /// #EXP-2696: the assignee Select's `Unassigned` row (a Select reports no
 /// empty value).
-const UNASSIGNED_OPTION: &str = "unassigned";
+pub(crate) const UNASSIGNED_OPTION: &str = "unassigned";
 
 /// One bottom-row value: THE genUI Select, `subtle`, its own trigger.
 fn subtle_select(prefix: &str, slot: &str, mut props: serde_json::Value, disabled: bool, on_change: crate::select_host::OnSelectChange) -> AnyElement {
@@ -510,7 +510,7 @@ fn subtle_select(prefix: &str, slot: &str, mut props: serde_json::Value, disable
 
 /// The assignee Select's props: Unassigned, the members, then the team's
 /// agents (an agent's value is its `agent:` key). Pure.
-fn assignee_props(users: &[User], agents: &[domain::agent_settings::AgentActorRow], assignee_id: Option<&str>, assignee_agent_id: Option<&str>) -> serde_json::Value {
+pub(crate) fn assignee_props(users: &[User], agents: &[domain::agent_settings::AgentActorRow], assignee_id: Option<&str>, assignee_agent_id: Option<&str>) -> serde_json::Value {
     let mut options = vec![serde_json::json!({"label": "Unassigned", "value": UNASSIGNED_OPTION, "icon": "ui-assignee"})];
     options.extend(users.iter().map(|user| {
         let mut option = serde_json::json!({"label": display_name(user), "value": user.id});
@@ -540,7 +540,7 @@ fn assignee_props(users: &[User], agents: &[domain::agent_settings::AgentActorRo
 }
 
 /// The labels Select's props (several, searchable). Pure.
-fn labels_props(labels: &[Label], selected: &[String]) -> serde_json::Value {
+pub(crate) fn labels_props(labels: &[Label], selected: &[String]) -> serde_json::Value {
     let options: Vec<serde_json::Value> = labels
         .iter()
         .map(|label| {
@@ -565,7 +565,7 @@ impl Render for IssueDraft {
 
 /// EXP-50: exactly one human member ⇒ no assignment choice (0 members =
 /// membership not synced yet, keep the picker).
-fn solo_member(team_id: &str, cx: &App) -> Option<String> {
+pub(crate) fn solo_member(team_id: &str, cx: &App) -> Option<String> {
     match queries::team_users(cx, team_id).as_slice() {
         [only] => Some(only.id.clone()),
         _ => None,
@@ -576,7 +576,7 @@ fn solo_member(team_id: &str, cx: &App) -> Option<String> {
 /// parity). Before the statuses shape syncs this is the constructed
 /// `builtin:backlog` fallback, which writes the enum anchor instead of a
 /// `statusId`.
-fn default_status(team_id: &str, cx: &App) -> crate::pickers::StatusPick {
+pub(crate) fn default_status(team_id: &str, cx: &App) -> crate::pickers::StatusPick {
     crate::pickers::StatusPick::from_resolved(
         &queries::team_status_options(cx, team_id)
             .into_iter()

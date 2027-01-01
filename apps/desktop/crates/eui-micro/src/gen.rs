@@ -13,7 +13,7 @@ use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::assets::{charset, crc32, rle, Assets, FONTS, HEADER, ICON_SIZES, MAGIC, VERSION};
 use crate::display::{ScreenSpec, SCALE, SCREEN};
-use crate::fixtures::{run_case, screen_at, screens, specimens};
+use crate::fixtures::{picture_files, run_case, screen_at, screens, specimen_at, specimens};
 use crate::wire;
 
 pub fn micro_dir(root: &Path) -> PathBuf {
@@ -272,12 +272,13 @@ fn c_header(id: u32, manifest: &Value) -> String {
     s.push_str(&format!("#define EUI_MICRO_FLAG_KEY {}\n", wire::FLAG_KEY));
     s.push_str(&format!("#define EUI_MICRO_FLAG_INPUT {}\n", wire::FLAG_INPUT));
     s.push_str(&format!("#define EUI_MICRO_ELEMENT_PRIMARY {}\n", wire::ELEMENT_PRIMARY));
+    s.push_str(&format!("#define EUI_MICRO_ELEMENT_REPEAT {}\n", wire::ELEMENT_REPEAT));
     s.push_str(&format!("#define EUI_MICRO_MAX_ELEMENTS {}\n", wire::MAX_ELEMENTS));
     s.push_str(&format!("#define EUI_MICRO_ASSET_ID 0x{id:08x}u\n"));
     s.push_str(&format!("/* What every frame names (#ARC-3 amendments 22): a newer pack paints it the same. */\n#define EUI_MICRO_WIRE_ASSET_ID 0x{:08x}u\n", crate::assets::WIRE_ID));
     s.push_str(&format!("#define EUI_MICRO_ICONS {}\n", manifest["icons"].as_array().map_or(0, Vec::len)));
     s.push_str(&format!("#define EUI_MICRO_ASSET_VERSION {VERSION}\n\n"));
-    s.push_str("enum eui_micro_op {\n    EUI_OP_FILL = 1,   /* [1, x, y, w, h, r, color] */\n    EUI_OP_STROKE = 2, /* [2, x, y, w, h, r, width, color] */\n    EUI_OP_ARC = 3,    /* [3, cx, cy, r, width, start, sweep, color] (tenths of a degree, clockwise from 12) */\n    EUI_OP_TEXT = 4,   /* [4, x, baseline, font, color, text] */\n    EUI_OP_ICON = 5,   /* [5, x, y, icon, size, color] */\n    EUI_OP_CLIP = 6,   /* [6, x, y, w, h] | [6] */\n};\n\n");
+    s.push_str("enum eui_micro_op {\n    EUI_OP_FILL = 1,   /* [1, x, y, w, h, r, color] */\n    EUI_OP_STROKE = 2, /* [2, x, y, w, h, r, width, color] */\n    EUI_OP_ARC = 3,    /* [3, cx, cy, r, width, start, sweep, color] (tenths of a degree, clockwise from 12) */\n    EUI_OP_TEXT = 4,   /* [4, x, baseline, font, color, text] */\n    EUI_OP_ICON = 5,   /* [5, x, y, icon, size, color] */\n    EUI_OP_CLIP = 6,   /* [6, x, y, w, h] | [6] */\n    EUI_OP_IMAGE = 7,  /* [7, x, y, w, h, r, pic] (pic = the first 4 bytes of the file's SHA-256, big endian) */\n};\n\n");
     s.push_str("/* A wire colour: RGB565 in bits 0-15, 255 - alpha in bits 16-23. */\n");
     s.push_str("#define EUI_COLOR_RGB565(c) ((uint16_t)((c) & 0xffffu))\n#define EUI_COLOR_ALPHA(c) ((uint8_t)(255u - (((c) >> 16) & 0xffu)))\n\n");
     s.push_str("/* Fonts by id: size px, weight. */\n");
@@ -316,8 +317,11 @@ pub fn load(root: &Path) -> &'static Assets {
 }
 
 /// The golden of one keyframe: decode the messages, paint them.
-pub fn golden(assets: &Assets, spec: ScreenSpec, messages: &[Vec<u8>]) -> image::RgbaImage {
+pub fn golden(assets: &Assets, spec: ScreenSpec, messages: &[Vec<u8>], pictures: Vec<(u32, image::RgbImage)>) -> image::RgbaImage {
     let mut screen = crate::raster::Screen::new(spec);
+    for (pic, picture) in pictures {
+        screen.set_picture(pic, picture);
+    }
     for m in messages {
         screen.apply(assets, &wire::decode(m).expect("decodes"));
     }
@@ -332,22 +336,74 @@ pub fn write_goldens(root: &Path, assets: &'static Assets) {
     }
 }
 
+/// The specimens' picture, drawn at the size a surface wants: a sun over two
+/// hills, in few strong colours.
+fn draw_picture(w: u32, h: u32) -> image::RgbImage {
+    let mut p = Pixmap::new(w, h).expect("pixmap");
+    let (fw, fh) = (w as f32, h as f32);
+    p.fill(tiny_skia::Color::from_rgba8(24, 32, 72, 255));
+    let mut fill = |path: Option<tiny_skia::Path>, (r, g, b): (u8, u8, u8)| {
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(r, g, b, 255);
+        paint.anti_alias = true;
+        p.fill_path(&path.expect("path"), &paint, FillRule::Winding, Transform::identity(), None);
+    };
+    let hill = |x: f32, top: f32, half: f32| {
+        let mut pb = PathBuilder::new();
+        pb.move_to((x - half) * fw, fh);
+        pb.line_to(x * fw, top * fh);
+        pb.line_to((x + half) * fw, fh);
+        pb.close();
+        pb.finish()
+    };
+    fill(PathBuilder::from_circle(0.62 * fw, 0.36 * fh, 0.16 * fw.min(fh)), (255, 190, 60));
+    fill(hill(0.34, 0.38, 0.48), (70, 150, 130));
+    fill(hill(0.72, 0.56, 0.44), (40, 96, 104));
+    image::RgbImage::from_fn(w, h, |x, y| {
+        let c = p.pixel(x, y).expect("pixel");
+        image::Rgb([c.red(), c.green(), c.blue()])
+    })
+}
+
+/// Draws and packs a specimen's pictures into micro/pictures/; what the
+/// keyframes file says about them.
+fn write_pictures(root: &Path, assets: &'static Assets, spec: ScreenSpec, specimen: &Value) -> Value {
+    let mut s = screen_at(assets, spec, &specimen["node"]);
+    s.set_pictures(true);
+    s.frame(0.0);
+    let dir = micro_dir(root).join("pictures");
+    fs::create_dir_all(&dir).expect("pictures dir");
+    s.wanted().iter().map(|w| {
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&draw_picture(w.w as u32, w.h as u32)).expect("jpeg");
+        let pic = u32::from_be_bytes(<sha2::Sha256 as sha2::Digest>::digest(&jpeg)[..4].try_into().expect("4 bytes"));
+        let file = format!("micro/pictures/{pic:08x}.jpg");
+        fs::write(root.join("packages/exponential-ui").join(&file), &jpeg).expect("picture");
+        json!({"src": w.src, "w": w.w, "h": w.h, "pic": pic, "file": file})
+    }).collect()
+}
+
 fn write_screen_goldens(root: &Path, assets: &'static Assets, spec: ScreenSpec, suffix: &str) {
     let dir = micro_dir(root).join(format!("goldens{suffix}"));
     fs::create_dir_all(&dir).expect("goldens dir");
     let mut keyframes = Map::new();
+    let mut pictures = json!({ "pictures": {} });
     for specimen in specimens(root) {
         let id = specimen["id"].as_str().expect("id");
-        let mut s = screen_at(assets, spec, &specimen["node"]);
+        if specimen["pictures"] == true {
+            pictures["pictures"][id] = write_pictures(root, assets, spec, &specimen);
+        }
+        let mut s = specimen_at(assets, spec, &specimen, &pictures);
         let messages = s.frame(0.0);
-        golden(assets, spec, &messages).save(dir.join(format!("{id}.png"))).expect("png");
+        golden(assets, spec, &messages, picture_files(root, &specimen, &pictures)).save(dir.join(format!("{id}.png"))).expect("png");
         keyframes.insert(id.to_string(), json!(messages.iter().map(|m| crate::fixtures::hex(m)).collect::<Vec<_>>()));
     }
     let compare = if spec.is_round() { "compare inside the circle" } else { "compare every pixel" };
     let doc = json!({
-        "$comment": format!("AUTO-GENERATED by `eui-micro goldens` (apps/desktop/crates/eui-micro, #CHRM-4) — do not edit. Each micro specimen's keyframe at tMs 0: the DISPLAY messages (hex CBOR, docs/micro-display.md) that paint packages/exponential-ui/micro/goldens{suffix}/<id>.png. A firmware golden test vendors this file with the goldens and assets.bin (assetId): decode, paint, {compare} (±8 per channel)."),
+        "$comment": format!("AUTO-GENERATED by `eui-micro goldens` (apps/desktop/crates/eui-micro, #CHRM-4) — do not edit. Each micro specimen's keyframe at tMs 0: the DISPLAY messages (hex CBOR, docs/micro-display.md) that paint packages/exponential-ui/micro/goldens{suffix}/<id>.png. A firmware golden test vendors this file with the goldens and assets.bin (assetId): decode, paint, {compare} (±8 per channel). `pictures` = per specimen with pictures the file behind each IMAGE op's `pic`, under packages/exponential-ui."),
         "assetId": format!("0x{:08x}", crate::assets::WIRE_ID),
         "keyframes": keyframes,
+        "pictures": pictures["pictures"],
     });
     fs::write(root.join(format!("packages/exponential-ui/fixtures/micro-keyframes{suffix}.json")), serde_json::to_string_pretty(&doc).expect("json") + "\n").expect("micro-keyframes.json");
 }

@@ -154,10 +154,13 @@ class AgentLaunchDataViewModel @Inject constructor(
      * NEW-3: the viewer's Assistant and the agents of EVERY member team
      * (`listAgents`: rail order, icon + colour + name): the agent row.
      */
-    val agents: StateFlow<List<com.exponential.app.domain.SessionTree.AgentRow>> = combine(
-        dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() },
+    val agents: StateFlow<List<com.exponential.app.domain.SessionTree.AgentRow>?> = combine(
+        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
         screenUserId,
-    ) { rows, me ->
+        dbFlow.scopedQuery(null as Boolean?) { it.electricOffsetDao().observeIsLive("agents") },
+    ) { rows, me, live ->
+        // #EXP-2974: null = not in yet (the devices' rule), never "no agents".
+        if (live != true && rows.isEmpty()) return@combine null
         // S-3: `me` keeps the viewer's own Assistant (first) and drops other members'.
         com.exponential.app.domain.SessionTree.listAgents(
             rows.map(com.exponential.app.domain.SessionTree::agentDefinition),
@@ -165,7 +168,7 @@ class AgentLaunchDataViewModel @Inject constructor(
             teamId = null,
             me = me,
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * The synced worktree inventory (EXP-481) behind the composer's "Resume

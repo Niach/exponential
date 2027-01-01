@@ -31,7 +31,7 @@ class StepUpTest {
         "choose" -> StepUp.Event.Choose(StepUp.Method.fromWire(string(obj, "method")!!)!!)
         "submit" -> StepUp.Event.Submit
         "proved" -> StepUp.Event.Proved
-        "rejected" -> StepUp.Event.Rejected(string(obj, "code")!!)
+        "rejected" -> StepUp.Event.Rejected(string(obj, "code")!!, string(obj, "message"))
         "cancel" -> StepUp.Event.Cancel
         "done" -> StepUp.Event.Done
         else -> error("unknown event $on")
@@ -68,6 +68,37 @@ class StepUpTest {
             assertEquals(code, text.jsonPrimitive.content, StepUp.errorCopy(key))
         }
         assertEquals(null, StepUp.errorCopy(StepUp.CANCELLED))
+    }
+
+    @Test
+    fun `the server's own sentence shows for its codes only`() {
+        val codes = fixture.getValue("serverMessage").jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(codes.toSet(), StepUp.SERVER_MESSAGE)
+        val fallback = string(fixture.getValue("errors").jsonObject, "default")
+        for (code in codes) {
+            assertEquals("Wait 3 minutes.", StepUp.errorCopy(code, "Wait 3 minutes."))
+            assertEquals(fallback, StepUp.errorCopy(code, ""))
+            assertEquals(fallback, StepUp.errorCopy(code))
+        }
+        assertEquals(StepUp.errorCopy("INVALID_OTP"), StepUp.errorCopy("INVALID_OTP", "Invalid OTP"))
+    }
+
+    @Test
+    fun `the email change and sign-in copy match the fixture`() {
+        val change = fixture.getValue("changeEmail").jsonObject
+        assertEquals(string(change, "sent")!!.replace("{email}", "a@b.c"), StepUp.ChangeEmail.sent("a@b.c"))
+        assertEquals(string(change, "ends"), StepUp.ChangeEmail.ENDS)
+        val signIn = fixture.getValue("signIn").jsonObject
+        assertEquals(string(signIn, "sent")!!.replace("{email}", "a@b.c"), StepUp.SignIn.sent("a@b.c"))
+        assertEquals(string(signIn, "tooManyCodes"), StepUp.SignIn.TOO_MANY_CODES)
+        assertEquals(string(signIn, "accountNotLinked"), StepUp.SignIn.ACCOUNT_NOT_LINKED)
+    }
+
+    @Test
+    fun `a link ticket is refused as not fresh by its sentence`() {
+        assertEquals(true, StepUp.isNotFresh("FORBIDDEN", StepUp.NOT_FRESH_COPY))
+        assertEquals(false, StepUp.isNotFresh("FORBIDDEN", "Not allowed"))
+        assertEquals(false, StepUp.isNotFresh("BAD_REQUEST", StepUp.NOT_FRESH_COPY))
     }
 
     @Test

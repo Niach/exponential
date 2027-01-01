@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod code;
 pub mod computer_use;
 pub mod daemon;
+pub mod local;
 pub mod devices;
 pub mod doctor;
 pub mod login;
@@ -23,6 +24,7 @@ pub mod sweep_target;
 pub mod tray;
 pub mod uninstall;
 pub mod update;
+pub mod voice_check;
 
 use std::process::ExitCode;
 

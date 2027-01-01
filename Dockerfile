@@ -13,9 +13,11 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/site/package.json apps/site/package.json
+COPY apps/arc-docs/package.json apps/arc-docs/package.json
 COPY apps/push-relay/package.json apps/push-relay/package.json
 COPY packages/db-schema/package.json packages/db-schema/package.json
 COPY packages/design-tokens/package.json packages/design-tokens/package.json
+COPY packages/docs-kit/package.json packages/docs-kit/package.json
 COPY packages/domain-contract/package.json packages/domain-contract/package.json
 COPY packages/eagent/package.json packages/eagent/package.json
 COPY packages/ecode/package.json packages/ecode/package.json
@@ -55,6 +57,9 @@ ARG GIT_SHA=""
 # Widget + MCP Apps first: they emit loader.js/widget.js and mcp-apps/<view>.html
 # into apps/web/public, which the web build then copies into .output/public.
 RUN bun --filter @exp/widget build && bun --filter @exp/mcp-apps build && bun --filter @exp/web build
+# Data scripts under src/db that read through src/lib (which the image does
+# not ship) run from a bundle: the GitHub id backfill.
+RUN cd apps/web && bun build src/db/backfill-github-ids.ts --target=bun --packages=external --outfile=src/db/dist/backfill-github-ids.js
 
 FROM oven/bun:1.4.4-alpine
 WORKDIR /app

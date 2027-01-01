@@ -7,15 +7,15 @@
 
 use domain::composer_draft::{self as draft_rules, ComposerDraftState, DraftAvailable, DraftIssue, DraftPicks};
 use domain::new_composer::{
-    composer_bottom_row, composer_tabs, device_tab, ComposerFieldMode, ComposerFormFactor, ComposerTab, ComposerTabKind,
-    ComposerTabs, ComposerTabsDevice, TeamFilter, ISSUE_TAB, NEW_COMPOSER,
+    composer_bottom_row, composer_row, composer_tabs, device_tab, ComposerFieldMode, ComposerFormFactor, ComposerTab, ComposerTabKind,
+    ComposerTabs, ComposerTabsDevice, ComposerTabsInput, ComposerTargetState, TeamFilter, NEW_COMPOSER,
 };
 
 use super::*;
 use crate::composer_context_row::{ContextOption, ContextSelect, ContextSlot};
 
 /// A priority as the draft state's number (Linear's order: none 0 … low 4).
-fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
+pub(crate) fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
     match priority {
         domain::IssuePriority::None => Some(0),
         domain::IssuePriority::Urgent => Some(1),
@@ -26,7 +26,7 @@ fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
     }
 }
 
-fn priority_of(number: i64) -> domain::IssuePriority {
+pub(crate) fn priority_of(number: i64) -> domain::IssuePriority {
     match number {
         1 => domain::IssuePriority::Urgent,
         2 => domain::IssuePriority::High,
@@ -38,7 +38,7 @@ fn priority_of(number: i64) -> domain::IssuePriority {
 
 /// A model list as Select options; a current model outside it (a pinned
 /// id) still reads as itself.
-fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
+pub(crate) fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
     let mut options: Vec<ContextOption> =
         choices.iter().map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() }).collect();
     if !current.is_empty() && !options.iter().any(|option| option.value == current) {
@@ -91,11 +91,10 @@ impl ChatScreenView {
         crate::session_data::member_agent_defs(cx)
     }
 
-    /// The top row for the viewer now.
-    pub(super) fn new_tabs(&self, cx: &App) -> ComposerTabs {
-        let agents = self.tab_agents(cx);
-        let me = queries::active_account(cx).map(|account| account.user_id);
-        let devices: Vec<ComposerTabsDevice> = self
+    /// Every listed device as the tabs read it: the launch candidates are the
+    /// targets, the other synced ones only say why they cannot be sent to.
+    fn tab_devices(&self, cx: &App) -> Vec<ComposerTabsDevice> {
+        let mut devices: Vec<ComposerTabsDevice> = self
             .device
             .devices
             .iter()
@@ -104,13 +103,91 @@ impl ChatScreenView {
                 // The machine's own name: the picker line's " — This device"
                 // / " — <owner>" stays in the device Select.
                 name: device.label.split(" — ").next().unwrap_or_default().to_string(),
-                // The launch candidates ARE the online coding devices.
-                online: device.description.is_none() || device.is_own,
-                // #EXP-2746: a phone running its `local` agent is a runner.
-                coding: !device.agents.is_empty() || device.local.is_some() || device.is_own,
+                online: true,
+                coding: true,
             })
             .collect();
-        composer_tabs(&agents, me.as_deref(), &devices, self.tab_pick.as_deref(), ComposerFormFactor::Wide)
+        let Some(store) = Store::try_global(cx) else { return devices };
+        let now = chrono::Utc::now().timestamp_millis();
+        for row in store.collections().devices.read(cx).iter() {
+            let Some(id) = row.device_id.as_deref().filter(|id| !devices.iter().any(|device| device.id == *id)) else { continue };
+            let (online, coding) = (crate::device_settings::device_is_online(row, now), !row.agent_ids().is_empty());
+            // Startable by its row but no candidate (another team's, remote
+            // start is off): not a target, and nothing to say about it.
+            if online && coding {
+                continue;
+            }
+            let name = row.label.as_deref().map(str::trim).filter(|label| !label.is_empty()).unwrap_or(id).to_string();
+            devices.push(ComposerTabsDevice { id: id.to_string(), name, online, coding });
+        }
+        devices
+    }
+
+    fn tab_agents_loaded(&self, cx: &App) -> bool {
+        Store::try_global(cx).is_some_and(|store| {
+            let collections = store.collections();
+            collections.teams.read(cx).is_caught_up() && collections.agents.read(cx).is_caught_up()
+        })
+    }
+
+    fn tab_devices_loaded(&self, cx: &App) -> bool {
+        self.launch.is_some() && self.team_id.is_some() && Store::try_global(cx).is_some_and(|store| store.collections().devices.read(cx).is_caught_up())
+    }
+
+    /// The seeked device can settle: the list is in and has one; without a
+    /// device the default takes it, which needs the agents.
+    fn sought(&self, cx: &App) -> bool {
+        self.tab_devices_loaded(cx) && (self.device.device_id.is_some() || self.tab_agents_loaded(cx))
+    }
+
+    /// The top row for the viewer now.
+    pub(super) fn new_tabs(&self, cx: &App) -> ComposerTabs {
+        let agents = self.tab_agents(cx);
+        let me = queries::active_account(cx).map(|account| account.user_id);
+        let devices = self.tab_devices(cx);
+        let devices_loaded = self.tab_devices_loaded(cx);
+        // A launch that named no device: the settled one, held until the
+        // device list is in (never the default agent meanwhile).
+        let seeking = self.seeking_device && self.tab_pick.is_none();
+        let sought = self.device.device_id.as_deref().filter(|_| seeking).map(device_tab);
+        let mut tabs = composer_tabs(
+            &agents,
+            ComposerTabsInput {
+                me: me.as_deref(),
+                devices: &devices,
+                picked: self.tab_pick.as_deref().or(sought.as_deref()),
+                picked_name: self.tab_name.as_deref(),
+                agents_loaded: self.tab_agents_loaded(cx),
+                devices_loaded,
+            },
+        );
+        if seeking && !self.sought(cx) {
+            tabs.state = ComposerTargetState::Loading;
+            tabs.notice = None;
+        }
+        tabs
+    }
+
+    /// The agent the send goes to: the selected tab's own, never another in
+    /// its place (`None` also while a launch subject just took the row).
+    pub(super) fn tab_agent(&self, cx: &App) -> Option<domain::rows::AgentDefRow> {
+        if self.agent_pick.as_deref() == Some("temporary") {
+            return None;
+        }
+        let tab = self.selected_tab(cx).filter(|tab| tab.kind == ComposerTabKind::Agent)?;
+        self.tab_agents(cx).into_iter().find(|agent| Some(agent.id.as_str()) == tab.target_id())
+    }
+
+    /// #EXP-2974: the start may go out: the selected target is there and it
+    /// is the one the send would use.
+    pub(super) fn target_ready(&self, cx: &App) -> bool {
+        let tabs = self.new_tabs(cx);
+        let Some(tab) = tabs.selected_tab().filter(|_| tabs.state == ComposerTargetState::Ready) else { return false };
+        match tab.kind {
+            ComposerTabKind::Issue => false,
+            ComposerTabKind::Agent => self.agent_pick.as_deref() == tab.target_id() && self.tab_agent(cx).is_some(),
+            ComposerTabKind::Device => self.agent_pick.as_deref() == Some("temporary") && self.device.device_id.as_deref() == tab.target_id(),
+        }
     }
 
     /// The selected tab (the default when nothing was picked).
@@ -128,15 +205,38 @@ impl ChatScreenView {
     /// device) and the state is written.
     pub(super) fn pick_tab(&mut self, value: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.tab_pick = Some(value);
+        self.tab_name = None;
+        self.seeking_device = false;
         self.settle_tab(window, cx);
         self.save_state(cx);
         cx.notify();
     }
 
     /// Bring the agent row's pick and the device in line with the selected
-    /// tab (every render: a tab that vanished falls back to the default).
+    /// tab (every render). #EXP-2974: a pick stays when its target is gone.
     pub(super) fn settle_tab(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let Some(tab) = self.selected_tab(cx) else { return };
+        let tabs = self.new_tabs(cx);
+        if self.tab_pick.is_none() {
+            if self.seeking_device {
+                // The sought device is the pick the moment the list is in; a
+                // later one changes nothing.
+                if self.sought(cx) {
+                    self.seeking_device = false;
+                    self.tab_pick = Some(tabs.selected.clone());
+                }
+            } else if self.restored && self.has_content(cx) && self.tab_agents_loaded(cx) {
+                // Once there is something to lose, the shown default IS the
+                // pick: an agent list that changes never moves it.
+                self.tab_pick = Some(tabs.selected.clone());
+                self.save_state(cx);
+            }
+        }
+        let Some(tab) = tabs.selected_tab().cloned() else { return };
+        let ready = tabs.state == ComposerTargetState::Ready;
+        // The pick's name, kept for when its target is gone.
+        if ready && self.tab_pick.is_some() && self.tab_name.as_deref() != Some(tab.label.as_str()) {
+            self.tab_name = Some(tab.label.clone());
+        }
         let pick = match tab.kind {
             ComposerTabKind::Agent => tab.target_id().map(str::to_string),
             ComposerTabKind::Issue | ComposerTabKind::Device => Some("temporary".to_string()),
@@ -146,7 +246,7 @@ impl ChatScreenView {
                 self.pick_agent(pick, cx);
             }
         }
-        if tab.kind == ComposerTabKind::Device {
+        if ready && tab.kind == ComposerTabKind::Device {
             if let Some(id) = tab.target_id().filter(|id| self.device.device_id.as_deref() != Some(*id)) {
                 self.set_device(id.to_string(), window, cx);
             }
@@ -167,7 +267,7 @@ impl ChatScreenView {
         }
         let tabs = self.new_tabs(cx);
         let agents = self.tab_agents(cx);
-        let all: Vec<&ComposerTab> = tabs.visible.iter().chain(tabs.overflow.iter()).collect();
+        let all: Vec<&ComposerTab> = tabs.tabs.iter().collect();
         // Presence is only known once the devices caught up (before, an
         // offline machine still reads as online).
         let devices_known = Store::global(cx).collections().devices.read(cx).is_caught_up();
@@ -202,6 +302,8 @@ impl ChatScreenView {
         });
         if picked.is_some() {
             self.tab_pick = picked;
+            self.tab_name = None;
+            self.seeking_device = false;
         }
     }
 
@@ -445,6 +547,7 @@ impl ChatScreenView {
         let has_issue = !title.is_empty() || self.issue_board.is_some();
         ComposerDraftState {
             tab: self.tab_pick.clone(),
+            tab_name: self.tab_name.clone().filter(|_| self.tab_pick.is_some()),
             teams: self.team_filter.clone(),
             issue: has_issue.then(|| DraftIssue {
                 title,
@@ -518,17 +621,16 @@ impl ChatScreenView {
             self.save_state(cx);
             return;
         };
-        let tabs = self.new_tabs(cx);
         let available = DraftAvailable {
-            tabs: tabs.visible.iter().chain(tabs.overflow.iter()).map(|tab| tab.value.clone()).collect(),
             team_ids: self.filter_teams(cx).into_iter().map(|team| team.id).collect(),
             device_ids: self.device.devices.iter().map(|device| device.device_id.clone()).collect(),
             repository_ids: self.team_repos.iter().map(|repo| repo.id.clone()).collect(),
         };
         let state = draft_rules::restore_state(&raw, &available);
         // An opener's seed outranks the draft's tab.
-        if self.tab_pick.is_none() {
+        if self.tab_pick.is_none() && !self.seeking_device {
             self.tab_pick = state.tab.clone();
+            self.tab_name = state.tab_name.clone();
         }
         if state.teams != TeamFilter::All {
             self.set_team_filter(state.teams.clone(), window, cx);
@@ -617,27 +719,29 @@ impl ChatScreenView {
     /// THE TOP ROW: the tabs, `···`, the team filter, expand and close.
     pub(super) fn render_top_row(&self, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let key = if self.in_dialog() { "dialog" } else { "home" };
-        // #EXP-2696 (desktop): as many tabs as the row has room for.
         let room = window
-            .use_keyed_state(SharedString::from(format!("{key}-new-composer-room")), cx, |_, _| Rc::new(std::cell::Cell::new(0f32)))
+            .use_keyed_state(SharedString::from(format!("{key}-new-composer-room")), cx, |_, _| Rc::new(crate::new_composer::RowRoom::default()))
             .read(cx)
             .clone();
         let widths: crate::new_composer::TabWidths = window
             .use_keyed_state(SharedString::from(format!("{key}-new-composer-tab-widths")), cx, |_, _| Rc::new(std::cell::RefCell::new(crate::new_composer::TabMeasure::default())))
             .read(cx)
             .clone();
-        let mut tabs = self.new_tabs(cx);
-        if room.get() > 0. {
-            let metrics = widths.borrow().fit_metrics();
-            let more = self.has_content(cx);
-            tabs = crate::new_composer::fit_tabs(tabs, room.get(), &|tab| crate::new_composer::header_width(&tab.label, &widths, window), metrics, more);
-        }
+        let tabs = self.new_tabs(cx);
+        // #EXP-2974 (`composerRow`): every tab while they all fit, else the
+        // three fixed places.
+        let steady = room.steady();
+        let metrics = widths.borrow().fit_metrics();
+        // DEV-ONLY (`EXP_DEV_COMPOSER_MENU=agents`): Home's row grouped, the
+        // agent picker open (the `new-composer-agents` capture).
+        let dev_agents = !self.in_dialog() && crate::screens::dev_composer_menu_agents();
+        let fits = !dev_agents && crate::new_composer::tabs_fit(&tabs.tabs, steady, &|tab| crate::new_composer::header_width(&tab.label, &widths, window), metrics);
+        let row = composer_row(&tabs, ComposerFormFactor::Wide, fits);
         let agents = self.tab_agents(cx);
         let icon_cx: &App = cx;
         let icons: std::collections::HashMap<String, String> = tabs
-            .visible
+            .tabs
             .iter()
-            .chain(tabs.overflow.iter())
             .map(|tab| (tab.value.clone(), crate::new_composer::tab_icon(tab, &agents, icon_cx)))
             .collect();
         let icon = |tab: &ComposerTab| icons.get(&tab.value).cloned().unwrap_or_default();
@@ -651,8 +755,14 @@ impl ChatScreenView {
                 }
             }
         });
-        let tree = crate::new_composer::tabs_tree(&tabs, &icon, &color);
-        let tabs_el = crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick.clone(), widths);
+        let tabs_el = if row.grouped {
+            // The capture opens the picker once the agents are in.
+            let dev_open = (dev_agents && self.tab_pick.is_some()).then_some(ComposerTabKind::Agent);
+            crate::new_composer::places_element(key, &row.places, &tabs.tabs, &icon, &color, steady, dev_open, pick, window, cx)
+        } else {
+            let tree = crate::new_composer::tabs_tree(&tabs.tabs, &icon, &color);
+            crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick, widths)
+        };
         let can_discard = self.has_content(cx);
         let more_pick: crate::new_composer::OnNewPick = Rc::new({
             let view = view.clone();
@@ -661,14 +771,12 @@ impl ChatScreenView {
                     view.update(cx, |this, cx| {
                         if value == crate::new_composer::DISCARD {
                             this.discard(window, cx);
-                        } else {
-                            this.pick_tab(value, window, cx);
                         }
                     });
                 }
             }
         });
-        let more = crate::new_composer::more_menu(key, crate::new_composer::more_props(&tabs.overflow, &icon, can_discard), more_pick, cx);
+        let more = crate::new_composer::more_menu(key, crate::new_composer::more_props(can_discard), more_pick, cx);
         let teams = self.filter_teams(cx);
         // #EXP-2782 (`teamFilterShown`): the issue and device tabs only; an
         // agent's (the Assistant's, a team agent's) has no team scope.
@@ -733,6 +841,10 @@ impl ChatScreenView {
         let row = composer_bottom_row(tab.kind, pins_model);
         if tab.kind == ComposerTabKind::Issue {
             return self.render_issue_values(cx);
+        }
+        // A target that is gone or not in yet has no device, login or model.
+        if self.new_tabs(cx).state != ComposerTargetState::Ready {
+            return Vec::new();
         }
         let key = "new-composer";
         let runner = self.runner_menu(cx);
@@ -1069,6 +1181,7 @@ impl ChatScreenView {
                                 // A device tab follows its device.
                                 if this.selected_tab(cx).is_some_and(|tab| tab.kind == ComposerTabKind::Device) {
                                     this.tab_pick = Some(device_tab(&id));
+                                    this.tab_name = None;
                                 }
                                 this.save_state(cx);
                                 cx.notify();
@@ -1111,16 +1224,18 @@ impl ChatScreenView {
         (device, Some(account))
     }
 
-    /// The seed's tab: an opener names it, else a launch subject (issues,
-    /// a device, a team's New › Session) is its device's tab.
-    pub(super) fn seed_tab(&mut self, seed_tab: Option<String>) {
-        if let Some(tab) = seed_tab {
-            self.tab_pick = Some(tab);
+    /// The seed's tab: an opener names it, else a launch (issues, a device,
+    /// a team's New › Session) is its device's tab. #EXP-2974: the device it
+    /// names, there or not; without one the settled device once the list is
+    /// in ([`Self::seeking_device`]).
+    pub(super) fn seed_tab(&mut self, seed_tab: Option<String>, device_id: Option<String>, launches: bool) {
+        let tab = seed_tab.or_else(|| device_id.as_deref().map(device_tab));
+        if tab.is_none() && !launches {
             return;
         }
-        if self.agent_pick.as_deref() == Some("temporary") {
-            self.tab_pick = self.device.device_id.as_deref().map(device_tab).or_else(|| Some(ISSUE_TAB.to_string()).filter(|_| self.device.devices.is_empty()));
-        }
+        self.seeking_device = tab.is_none();
+        self.tab_pick = tab;
+        self.tab_name = None;
     }
 }
 

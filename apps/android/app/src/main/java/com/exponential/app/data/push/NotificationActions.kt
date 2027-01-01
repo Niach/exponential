@@ -2,6 +2,7 @@ package com.exponential.app.data.push
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -30,8 +31,12 @@ object NotificationActions {
     const val KEY_PLAN_QUESTIONS = "planQuestions"
     const val KEY_SEALED = "sealed"
     const val KEY_QUESTION_ID = "questionId"
+    const val KEY_APP_ID = "appId"
+    const val KEY_NOTIFICATION_ID = "notificationId"
+    const val KEY_APP_ACTIONS = "appActions"
 
     const val MAX_OPTION_BUTTONS = 3
+    const val MAX_APP_ACTIONS = 3
 
     const val APPROVE = "approve"
     const val REQUEST_CHANGES = "request-changes"
@@ -39,10 +44,12 @@ object NotificationActions {
     const val REPLY = "reply"
     const val OPEN = "open"
     const val OPTION_PREFIX = "option:"
+    const val APP_PREFIX = "app:"
 
     enum class Kind { Button, Text }
 
-    data class Action(val id: String, val kind: Kind, val title: String)
+    /** [placeholder] = an app action's own field hint (#VAPP-357). */
+    data class Action(val id: String, val kind: Kind, val title: String, val placeholder: String? = null)
 
     data class AskOptions(val options: List<String>, val custom: Boolean)
 
@@ -69,6 +76,23 @@ object NotificationActions {
         val parsed = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return emptyList()
         return parsed.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
     }
+
+    /** #VAPP-357: the app's own actions, `app:<i>`; a broken entry is left out. */
+    private fun parseAppActions(raw: String?): List<Action> {
+        raw ?: return emptyList()
+        val parsed = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return emptyList()
+        return parsed.take(MAX_APP_ACTIONS).mapIndexedNotNull { i, entry ->
+            val row = entry as? JsonObject ?: return@mapIndexedNotNull null
+            fun string(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val title = string("title")?.takeIf { it.isNotEmpty() } ?: return@mapIndexedNotNull null
+            val typed = (row["text"] as? JsonPrimitive)?.let { !it.isString && it.content == "true" } == true
+            if (typed) text("$APP_PREFIX$i", title).copy(placeholder = string("placeholder")) else button("$APP_PREFIX$i", title)
+        }
+    }
+
+    /** `app:<i>` → `i`, else null. */
+    fun appActionIndex(actionId: String): Int? =
+        actionId.takeIf { it.startsWith(APP_PREFIX) }?.removePrefix(APP_PREFIX)?.toIntOrNull()
 
     /**
      * The actions a delivered push offers, in order (empty = none).
@@ -109,6 +133,8 @@ object NotificationActions {
         if (data["type"] == "session_blocked" && !data["sessionId"].isNullOrEmpty()) {
             return if (sealed && !keyHeld) emptyList() else listOf(text(REPLY, REPLY_LABEL))
         }
+        // #VAPP-357: an app's own notification runs the app's actions.
+        if (!data[KEY_APP_ID].isNullOrEmpty() && !data[KEY_NOTIFICATION_ID].isNullOrEmpty()) return parseAppActions(data[KEY_APP_ACTIONS])
         return emptyList()
     }
 

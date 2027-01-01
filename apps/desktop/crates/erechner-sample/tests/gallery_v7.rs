@@ -1,6 +1,6 @@
 //! #VAPP-328: every signed format 7 sample converted from a format 6 file
 //! (`samples/apps/v7/<id>` beside `samples/apps/<id>.app.json`: the gallery
-//! templates, photobook; not erechner's compiled desktop samples) loads in
+//! templates; and the hand-written photobook; not erechner's compiled desktop samples) loads in
 //! a native app host: `host::view` (what eengine-ffi's `expressHostView`
 //! answers) projects it, and the projected package passes the eUI host's
 //! package check with the app extension (`HostRouter::install_package`'s
@@ -34,4 +34,19 @@ fn every_signed_v7_sample_passes_the_native_package_check() {
         }
     }
     assert!(problems.is_empty(), "v7 samples a native host refuses:\n{}", problems.join("\n"));
+}
+
+/// #AOS-3: the Photobook's actions, with its device ports answered by its own tests.
+#[test]
+fn the_photobook_s_own_tests_pass() {
+    let env: Value = serde_json::from_str(&std::fs::read_to_string(erechner_sample::v7_dir().join("photobook/package.json")).unwrap()).unwrap();
+    let engine_body = eengine_express::host::view(&env)["engineBody"].clone();
+    let body = eengine_core::ir::parse_body(&engine_body).expect("the body parses");
+    let mut kinds = eengine_core::ir::builtin_kinds();
+    kinds.extend(eengine_core::ir::parse_port_kinds(&eengine::contract::DEVICE_PORTS["portKinds"]).expect("the device kinds"));
+    let results = eengine_core::packtest::run_tests("photobook", &engine_body, &body, &kinds);
+    assert_eq!(results.len(), 8);
+    for r in results {
+        assert_eq!(r.failure, None, "{}", r.name);
+    }
 }

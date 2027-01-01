@@ -16,7 +16,7 @@ path = "src/main.rs"
 # #EXP-2820: the runner starts without the app's privacy permissions.
 disclaim = { path = "../disclaim" }
 eui-core = { path = "../eui-core" }
-eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
+eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true

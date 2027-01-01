@@ -72,6 +72,7 @@ object AppActions {
         "exponential_mcp_servers_list" to Target("exponential_mcp_servers", "list"),
         "exponential_notifications_list" to Target("exponential_notifications", "list"),
         "exponential_notifications_mark_read" to Target("exponential_notifications", "mark_read"),
+        "exponential_notifications_push" to Target("exponential_notifications", "push"),
         "exponential_people_add" to Target("exponential_people", "add"),
         "exponential_people_invites_create" to Target("exponential_people", "invites_create"),
         "exponential_people_invites_list" to Target("exponential_people", "invites_list"),

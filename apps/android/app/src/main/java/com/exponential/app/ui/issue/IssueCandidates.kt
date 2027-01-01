@@ -1,10 +1,11 @@
 package com.exponential.app.ui.issue
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import com.exponential.app.data.api.SearchIssueHit
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.domain.IssueSearch
+import com.exponential.app.ui.components.rememberIssueIndex
+import com.exponential.app.ui.components.rememberRankedOffMain
 import com.exponential.app.ui.components.rememberServerSearchHits
 
 /**
@@ -29,10 +30,13 @@ fun rememberIssueCandidates(
     searchServer: (suspend (String) -> List<SearchIssueHit>)? = null,
 ): List<IssueEntity> {
     // The shared engine, ranked identically to the Search tab and the `#`
-    // menu; an empty query lists the newest-created first.
+    // menu; an empty query lists the newest-created first. #EXP-2608: off
+    // the main thread through the picker's own core index (the first frame
+    // ranks at once, so the sheet never opens empty).
     val hits = rememberServerSearchHits(query.takeIf { it.isNotBlank() }, searchServer)
-    return remember(candidates, query, hits) {
-        val local = IssueSearch.rank(candidates, query, limit = CANDIDATE_LIMIT)
+    val index = rememberIssueIndex(candidates)
+    return rememberRankedOffMain(candidates, query, hits) {
+        val local = index.rank(candidates, query, limit = CANDIDATE_LIMIT)
         if (hits.isEmpty()) {
             local
         } else {

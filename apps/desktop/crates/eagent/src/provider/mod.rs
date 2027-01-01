@@ -80,6 +80,10 @@ pub struct Brief {
     pub resume: Option<String>,
     /// Model / effort picks; blank = the provider's own default.
     pub options: RunOptions,
+    /// #AOS-1: the login asked for (a profile id of the account store; an
+    /// ACP provider with a store picks from there, `None` = the machine's
+    /// last used login).
+    pub account: Option<String>,
 }
 
 impl Brief {
@@ -92,6 +96,7 @@ impl Brief {
             cwd: None,
             resume: None,
             options: RunOptions::default(),
+            account: None,
         }
     }
 
@@ -117,6 +122,11 @@ impl Brief {
 
     pub fn options(mut self, options: RunOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    pub fn account(mut self, account: Option<String>) -> Self {
+        self.account = account.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
         self
     }
 }

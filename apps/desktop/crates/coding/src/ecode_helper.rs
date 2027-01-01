@@ -1,7 +1,8 @@
 //! #EXP-1616: git's `exp://` remote helper inside the CLI and the desktop
 //! app. Both binaries answer as `git-remote-exp` when started under that
-//! name (argv[0]); at start they link the name to themselves so git finds
-//! it, and the helper signs in with the app's own account.
+//! name (argv[0]; on Windows a script starts them with
+//! `git_remote_exp::HELPER_ARG`); at start they link the name to themselves
+//! so git finds it, and the helper signs in with the app's own account.
 
 use std::path::Path;
 
@@ -11,15 +12,13 @@ use std::path::Path;
 /// and the sessions it starts inherit it). #EXP-2188: a daemon started
 /// without its bin dir on PATH (mint-ci's) linked the helper beside itself
 /// and git never found it, so every CI checkout of an `exp://` repo failed.
-/// Never inside a macOS app bundle (a write there breaks its signature);
-/// not on Windows yet (a link there is a copy of the whole binary).
+/// Never inside a macOS app bundle (a write there breaks its signature),
+/// nor beside a Windows program (#EXP-2932: that is one file put anywhere,
+/// Downloads included, and all of that dir would land on PATH).
 pub fn install_git_helper(data_dir: &Path) {
-    if cfg!(windows) {
-        return;
-    }
     let Ok(exe) = std::env::current_exe() else { return };
     let in_bundle = exe.to_string_lossy().contains(".app/Contents/");
-    let beside = exe.parent().map(Path::to_path_buf).filter(|_| !in_bundle);
+    let beside = exe.parent().map(Path::to_path_buf).filter(|_| !in_bundle && !cfg!(windows));
     let linked = beside
         .filter(|dir| git_remote_exp::install_link(&exe, dir).is_ok())
         .or_else(|| {
@@ -27,7 +26,7 @@ pub fn install_git_helper(data_dir: &Path) {
             match git_remote_exp::install_link(&exe, &dir) {
                 Ok(_) => Some(dir),
                 Err(err) => {
-                    log::debug!("git-remote-exp: could not link the helper: {err}");
+                    log::warn!("git-remote-exp: could not link the helper: {err}");
                     None
                 }
             }

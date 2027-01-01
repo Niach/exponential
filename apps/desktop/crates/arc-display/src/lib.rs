@@ -6,8 +6,8 @@
 //! genUI `{version: "1.0", root, data?}` on the core-micro catalog). The
 //! LATEST one is kept (and persisted) per backend, laid out by eui-micro at
 //! the size and shape the ARC reports (amendments 17; 466 × 466 round when it
-//! reports none) and sent as DISPLAY messages (≤ 4096 B each) through the
-//! phone, which writes them on the display characteristic:
+//! reports none) and sent as DISPLAY messages through the phone, inside the
+//! sealed session to an ARC that takes them so (amendments 31):
 //!
 //! - a keyframe when an ARC's session is established (a reconnect) and when
 //!   it asks with LOCAL `display.refresh`; with no surface the ask is
@@ -15,6 +15,12 @@
 //! - a new show = a keyframe to every connected ARC; an animating surface
 //!   gets its diffs on the hub's tick;
 //! - a clear drops it and sends LOCAL `display.clear`.
+//!
+//! An ARC that said so in the handshake paints pictures (amendments 34,
+//! #ARC-134): [`Display::set_loader`], [`Display::established_with`], and
+//! [`Display::picture`] / [`Display::picture_bad`] for its `pic.*`. A screen
+//! never waits for one: [`Display::tick`] brings it as a diff, or its
+//! description after 10 s ([`pictures`], [`prepare`]).
 //!
 //! Every ARC has its own [`MicroSurface`] of the latest surface, kept until
 //! the next show, also while the ARC is away: its frame numbers keep
@@ -28,6 +34,8 @@
 //! No surface = nothing is painted: a keyframe would put the ARC on its A2UI
 //! app screen (amendments 4).
 
+pub mod pictures;
+pub mod prepare;
 pub mod review;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,6 +47,10 @@ use arc_proto::local;
 use eui_core::surface::OutEvent;
 use eui_micro::assets::{Assets, FIRST_ICONS};
 use eui_micro::{MicroSurface, ScreenSpec, Tap};
+
+use crate::pictures::Pictures;
+pub use crate::pictures::{Load, Loader, Origin};
+pub use crate::prepare::NoPicture;
 
 /// One ARC's screen state.
 struct Screen {
@@ -98,20 +110,42 @@ impl Kept {
     }
 }
 
+/// The latest surface as `surface.json` keeps it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Stored<S> {
+    #[serde(flatten)]
+    surface: S,
+    /// Its pictures may be loaded, from the web only. Missing = they aren't.
+    #[serde(default)]
+    pictures: bool,
+}
+
 /// The most ids kept per ARC.
 const MAX_IDS: usize = 8;
 
 /// The latest surface and every connected ARC's screen.
 pub struct Display {
     latest: Option<Surface>,
+    /// Who drew it ([`Stored`] says what is kept of it).
+    origin: Origin,
+    pictures: Pictures,
+    /// The pictures were dropped under screens that show them.
+    repaint: bool,
     file: Option<PathBuf>,
     screens: HashMap<[u8; 32], Screen>,
     /// By the ARC's key in hex.
     kept: BTreeMap<String, Kept>,
     /// The ARCs that said in their current session that they take input.
     input: HashSet<[u8; 32]>,
+    /// The ARCs whose phone is away ([`Self::pause`]): the show it was then
+    /// ([`Self::shows`]), and whether they showed it.
+    paused: HashMap<[u8; 32], (u64, bool)>,
+    /// Counts shows and clears.
+    shows: u64,
     /// The last surface id given out.
     last_id: u32,
+    /// What the latest surface's app says counts every press.
+    repeat: Vec<String>,
     started: std::time::Instant,
 }
 
@@ -121,23 +155,38 @@ impl Display {
         let latest = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
-            .and_then(|b| serde_json::from_slice::<Surface>(&b).ok())
-            .filter(|s| s.check().is_ok());
+            .and_then(|b| serde_json::from_slice::<Stored<Surface>>(&b).ok())
+            .filter(|s| s.surface.check().is_ok());
+        let origin = match &latest {
+            Some(Stored { pictures: true, .. }) => Origin::Elsewhere,
+            _ => Origin::App,
+        };
         let kept = file
             .as_ref()
             .and_then(|f| std::fs::read(kept_file(f)).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Display {
-            latest,
+            latest: latest.map(|s| s.surface),
+            origin,
+            pictures: Pictures::new(),
+            repaint: false,
             file,
             screens: HashMap::new(),
             kept,
             input: HashSet::new(),
+            paused: HashMap::new(),
+            shows: 0,
             // Random: never an id an ARC still remembers from before a restart.
             last_id: random_u32(),
+            repeat: Vec::new(),
             started: std::time::Instant::now(),
         }
+    }
+
+    /// Who gets the pictures. Without one every picture is its description.
+    pub fn set_loader(&mut self, loader: Box<dyn Loader>) {
+        self.pictures.set_loader(loader);
     }
 
     pub fn latest(&self) -> Option<&Surface> {
@@ -153,7 +202,8 @@ impl Display {
     fn persist(&self) {
         self.persist_kept();
         let Some(file) = &self.file else { return };
-        write_or_remove(file, self.latest.as_ref());
+        let pictures = self.origin != Origin::App;
+        write_or_remove(file, self.latest.as_ref().map(|surface| Stored { surface, pictures }).as_ref());
     }
 
     fn persist_kept(&self) {
@@ -163,6 +213,8 @@ impl Display {
 
     fn screen_for(surface: &Surface) -> Result<MicroSurface, String> {
         let mut micro = MicroSurface::new(Assets::embedded());
+        // Room for the seal (amendments 31).
+        micro.set_max_message(arc_proto::sealed::MAX_SCREEN);
         // A bare Text or Heading as the root is laid out at its own width
         // and lands at the screen's left edge, cut off by the round glass:
         // it goes into a Stack, so it wraps inside the safe area, centred.
@@ -196,11 +248,17 @@ impl Display {
         Self::screen_for(surface).map(|_| ())
     }
 
-    /// [`Self::check`] for what an agent draws: also whether it looks as meant
-    /// on the round ARC ([`review::problems`]).
+    /// [`Self::check`] for an app's screen: also whether it looks as meant on
+    /// the round ARC ([`review::problems`]).
     pub fn check_drawing(surface: &Surface) -> Result<(), String> {
+        Self::check_drawing_from(surface, Origin::default())
+    }
+
+    /// [`Self::check_drawing`] of what an agent draws. `origin` decides what
+    /// its pictures may name.
+    pub fn check_drawing_from(surface: &Surface, origin: Origin) -> Result<(), String> {
         surface.check()?;
-        let problems = review::problems(surface)?;
+        let problems = review::problems_from(surface, origin)?;
         if problems.is_empty() {
             return Ok(());
         }
@@ -214,7 +272,9 @@ impl Display {
 
     /// The latest show is over on every ARC.
     fn over(&mut self) {
+        self.shows += 1;
         self.screens.clear();
+        self.pictures.forget();
         self.kept
             .retain(|_, k| k.asks || k.screen.is_some() || k.icons.is_some());
         for k in self.kept.values_mut() {
@@ -223,10 +283,33 @@ impl Display {
         }
     }
 
-    /// The show tool: keep `surface`; returns each connected ARC's keyframe.
+    /// Keep `surface`; returns each connected ARC's keyframe. Its pictures
+    /// are their descriptions ([`Origin::App`]).
+    #[allow(clippy::type_complexity)]
     pub fn show(&mut self, surface: Surface, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
+        self.show_app(surface, Vec::new(), arcs)
+    }
+
+    /// [`Self::show`] for an app of the person's: every press on an element
+    /// that calls one of the functions `repeat` counts by itself
+    /// (`MicroSurface::set_repeat`). What an agent draws never says so.
+    #[allow(clippy::type_complexity)]
+    pub fn show_app(&mut self, surface: Surface, repeat: Vec<String>, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
+        self.keep(surface, repeat, Origin::App, arcs)
+    }
+
+    /// [`Self::show`] of a surface from `origin`.
+    #[allow(clippy::type_complexity)]
+    pub fn show_from(&mut self, surface: Surface, origin: Origin, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
+        self.keep(surface, Vec::new(), origin, arcs)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn keep(&mut self, surface: Surface, repeat: Vec<String>, origin: Origin, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
         Self::check(&surface)?;
+        self.repeat = repeat;
         self.latest = Some(surface);
+        self.origin = origin;
         self.over();
         self.persist();
         Ok(arcs.iter().map(|arc| (*arc, self.keyframe(*arc))).collect())
@@ -236,6 +319,7 @@ impl Display {
     /// `display.clear` to every connected ARC).
     pub fn clear(&mut self) {
         self.latest = None;
+        self.origin = Origin::default();
         self.over();
         self.persist();
     }
@@ -244,7 +328,14 @@ impl Display {
     /// ask by itself (amendments 15): it may have left the surface while it
     /// was away, and says so first.
     pub fn established(&mut self, arc: [u8; 32]) -> Vec<Vec<u8>> {
+        self.established_with(arc, false)
+    }
+
+    /// [`Self::established`]; `pictures` = the ARC said in the handshake that
+    /// it paints them. Without it, and without a loader, it gets descriptions.
+    pub fn established_with(&mut self, arc: [u8; 32], pictures: bool) -> Vec<Vec<u8>> {
         self.away(&arc);
+        self.pictures.session(arc, pictures);
         if self.kept.get(&hex(&arc)).is_some_and(|k| k.asks) {
             return Vec::new();
         }
@@ -327,20 +418,96 @@ impl Display {
         let input = id.filter(|_| self.input.contains(&arc)).and_then(NonZeroU32::new);
         let spec = self.kept.get(&key).map_or(ScreenSpec::DEFAULT, Kept::spec);
         let icons = self.kept.get(&key).and_then(|k| k.icons).unwrap_or(FIRST_ICONS);
-        let t = self.t_ms();
         let screen = self.screens.get_mut(&arc).expect("just set");
         screen.micro.set_screen(spec);
         screen.micro.set_icons(icons);
         screen.micro.set_input(input);
+        screen.micro.set_repeat(self.repeat.clone());
         screen.shown = true;
         screen.micro.reset();
-        screen.paint(t)
+        self.paint(&arc)
+    }
+
+    /// The DISPLAY messages of `arc`'s screen as it is now, with the pictures
+    /// that are ready; asks for the ones it newly shows.
+    fn paint(&mut self, arc: &[u8; 32]) -> Vec<Vec<u8>> {
+        let t = self.t_ms();
+        let Some(screen) = self.screens.get_mut(arc) else {
+            return Vec::new();
+        };
+        screen.micro.set_pictures(self.origin != Origin::App && self.pictures.paints(arc));
+        if screen.micro.pictures() {
+            self.pictures.tell(arc, &mut screen.micro);
+        }
+        let messages = screen.paint(t);
+        if screen.micro.wanted().is_empty() {
+            return messages;
+        }
+        let wanted = screen.micro.wanted().to_vec();
+        let [r, g, b, _] = eui_micro::display::rgba(eui_micro::render::background(screen.micro.surface()));
+        let on_screens = self.screens.values().flat_map(|s| s.micro.wanted()).map(pictures::key).collect();
+        self.pictures
+            .want(&wanted, self.origin, [r, g, b], &on_screens, std::time::Instant::now());
+        messages
+    }
+
+    /// `pic.get`: the file of picture `id`, only while `arc`'s screen shows
+    /// it. `None` = answer `pic.none`, and [`Self::picture_none`].
+    pub fn picture(&self, arc: &[u8; 32], id: u32) -> Option<&[u8]> {
+        let screen = self.screens.get(arc).filter(|s| s.shown)?;
+        self.pictures.file(arc, screen.micro.wanted(), id)
+    }
+
+    /// After a `pic.none`: what changes on `arc`'s screen. It paints the
+    /// description by itself if that picture is on it, so it doesn't get it
+    /// again ([`Self::picture_bad`]). A request that crossed another screen
+    /// says nothing about the picture.
+    pub fn picture_none(&mut self, arc: [u8; 32], id: u32) -> Vec<Vec<u8>> {
+        if self.screens.get(&arc).is_some_and(|s| s.shown && s.micro.sent_picture(id)) {
+            self.picture_bad(arc, id)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `pic.bad`: picture `id` doesn't work on `arc`, and it doesn't get it
+    /// again in this session. What changes on its screen: the description in
+    /// the picture's place.
+    pub fn picture_bad(&mut self, arc: [u8; 32], id: u32) -> Vec<Vec<u8>> {
+        self.pictures.bad(arc, id);
+        if self.screens.get(&arc).is_some_and(|s| s.shown) {
+            self.paint(&arc)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drops every picture, as when another agent is picked. A screen that
+    /// still shows one gets it anew.
+    pub fn forget_pictures(&mut self) {
+        self.pictures.forget();
+        for screen in self.screens.values_mut().filter(|s| s.micro.pictures()) {
+            screen.micro.set_pictures(false);
+            screen.micro.set_pictures(true);
+            self.repaint = true;
+        }
+    }
+
+    /// A picture is on its way: a host that calls [`Self::tick`] only while
+    /// something animates goes on calling it.
+    pub fn loading(&self) -> bool {
+        self.pictures.loading()
     }
 
     /// The number of the last frame sent to `arc` (0 = none): what a tap
     /// without a `frame` is checked against (amendments 17).
     pub fn last_frame(&self, arc: &[u8; 32]) -> u16 {
         self.screens.get(arc).map_or(0, |s| s.frame)
+    }
+
+    /// Whether `surface` is what `arc` shows.
+    pub fn is_current(&self, arc: &[u8; 32], surface: u32) -> bool {
+        self.screens.get(arc).is_some_and(|s| s.shown) && self.kept.get(&hex(arc)).and_then(|k| k.ids.last()) == Some(&surface)
     }
 
     /// `display.tap`: fires the element's press. `None` = not accepted (a
@@ -350,27 +517,33 @@ impl Display {
         let screen = self.screens.get_mut(arc).filter(|s| s.shown)?;
         match screen.micro.tap(surface, frame, el) {
             Tap::Stale => None,
-            Tap::Fired(events) => {
-                let failed = events.iter().find_map(|e| match e {
-                    OutEvent::ActionFailed { message, .. } => Some(message),
-                    _ => None,
-                });
-                if let Some(why) = failed {
-                    log::warn!("arc: a tap's action did not start: {why}");
-                    return None;
-                }
-                Some(events)
-            }
+            Tap::Fired(events) => started(events),
         }
+    }
+
+    /// The orange key on an app's screen (#AOS-5): presses its first button
+    /// that calls a function starting with `prefix`. `None` = it has none.
+    pub fn press_call(&mut self, arc: &[u8; 32], prefix: &str) -> Option<Vec<OutEvent>> {
+        let surface = self.screens.get_mut(arc).filter(|s| s.shown)?.micro.surface_mut();
+        let calls = |action: serde_json::Value| {
+            action["action"]["functionCall"]["@call"]
+                .as_str()
+                .is_some_and(|f| f.starts_with(prefix))
+        };
+        let node = surface
+            .nodes()
+            .into_iter()
+            .find(|n| surface.press_action(n.index).is_some_and(calls))?;
+        started(surface.event(node.index, "press", None))
     }
 
     /// What a tap changed on the screen.
     pub fn after_tap(&mut self, arc: &[u8; 32]) -> Vec<Vec<u8>> {
-        let t = self.t_ms();
-        self.screens
-            .get_mut(arc)
-            .filter(|s| s.shown)
-            .map_or_else(Vec::new, |s| s.paint(t))
+        if self.screens.get(arc).is_some_and(|s| s.shown) {
+            self.paint(arc)
+        } else {
+            Vec::new()
+        }
     }
 
     /// `display.close`: the person left `surface`; it is over for this ARC
@@ -382,6 +555,9 @@ impl Display {
         if !kept.closed && kept.ids.contains(&surface) {
             kept.closed = true;
             self.screens.remove(arc);
+            if self.screens.is_empty() {
+                self.pictures.forget();
+            }
             self.persist_kept();
         }
     }
@@ -389,10 +565,43 @@ impl Display {
     /// `arc`'s session is gone: nothing goes out until the next one. The
     /// surface's state stays.
     pub fn away(&mut self, arc: &[u8; 32]) {
+        self.paused.remove(arc);
         self.input.remove(arc);
         if let Some(s) = self.screens.get_mut(arc) {
             s.shown = false;
         }
+        if self.pictures.over(arc) {
+            self.forget_pictures();
+        }
+    }
+
+    /// `arc`'s phone is away but its session is kept (amendments 27):
+    /// nothing goes out until [`Self::resume`].
+    pub fn pause(&mut self, arc: &[u8; 32]) {
+        if self.paused.contains_key(arc) {
+            return;
+        }
+        let shown = self
+            .screens
+            .get_mut(arc)
+            .is_some_and(|s| std::mem::replace(&mut s.shown, false));
+        self.paused.insert(*arc, (self.shows, shown));
+    }
+
+    /// The phone is back: what changed on `arc`'s screen meanwhile. `missed`
+    /// = something sent before did not arrive. `None` = `display.clear`.
+    pub fn resume(&mut self, arc: [u8; 32], missed: bool) -> Option<Vec<Vec<u8>>> {
+        let (shows, shown) = self.paused.remove(&arc).unwrap_or((self.shows, true));
+        if shows != self.shows || missed {
+            return Some(self.keyframe(arc)).filter(|k| !k.is_empty());
+        }
+        Some(match self.screens.get_mut(&arc).filter(|_| shown) {
+            Some(s) => {
+                s.shown = true;
+                self.paint(&arc)
+            }
+            None => Vec::new(),
+        })
     }
 
     /// `surface` again where only its data may differ from the latest show
@@ -414,35 +623,52 @@ impl Display {
             .map(|(k, v)| (format!("/{}", escape(k)), v.clone()))
             .collect();
         writes.extend(old.keys().filter(|k| !new.contains_key(*k)).map(|k| (format!("/{}", escape(k)), serde_json::Value::Null)));
-        if writes.is_empty() {
+        if writes.is_empty() && self.origin == Origin::App {
             return Ok(Some(Vec::new()));
         }
         latest.data = surface.data.clone();
+        // It is the app's now, whoever drew the screen.
+        self.origin = Origin::App;
+        self.pictures.forget();
         self.persist();
-        let t = self.t_ms();
-        let mut out = Vec::new();
-        for (arc, screen) in self.screens.iter_mut() {
+        for screen in self.screens.values_mut() {
             screen.micro.surface_mut().set_data_all(writes.clone())?;
-            if screen.shown {
-                let messages = screen.paint(t);
-                if !messages.is_empty() {
-                    out.push((*arc, messages));
-                }
+        }
+        let shown: Vec<[u8; 32]> = self.screens.iter().filter(|(_, s)| s.shown).map(|(arc, _)| *arc).collect();
+        let mut out = Vec::new();
+        for arc in shown {
+            let messages = self.paint(&arc);
+            if !messages.is_empty() {
+                out.push((arc, messages));
             }
         }
         Ok(Some(out))
     }
 
-    /// The diffs of animating screens (call ≈ 15 times a second).
+    /// The diffs of animating screens, and of those whose pictures came or
+    /// didn't (call ≈ 15 times a second).
     pub fn tick(&mut self) -> Vec<([u8; 32], Vec<Vec<u8>>)> {
-        let t = self.t_ms();
-        self.screens
-            .iter_mut()
-            .filter(|(_, s)| s.shown && s.micro.animates())
-            .map(|(arc, s)| (*arc, s.paint(t)))
+        let pictures = self.pictures.poll(std::time::Instant::now()) | std::mem::take(&mut self.repaint);
+        let moves = |s: &Screen| s.shown && (s.micro.animates() || (pictures && s.micro.pictures()));
+        let arcs: Vec<[u8; 32]> = self.screens.iter().filter(|(_, s)| moves(s)).map(|(arc, _)| *arc).collect();
+        arcs.into_iter()
+            .map(|arc| (arc, self.paint(&arc)))
             .filter(|(_, m)| !m.is_empty())
             .collect()
     }
+}
+
+/// What a press did; `None` = its action could not start.
+fn started(events: Vec<OutEvent>) -> Option<Vec<OutEvent>> {
+    let failed = events.iter().find_map(|e| match e {
+        OutEvent::ActionFailed { message, .. } => Some(message),
+        _ => None,
+    });
+    if let Some(why) = failed {
+        log::warn!("arc: a tap's action did not start: {why}");
+        return None;
+    }
+    Some(events)
 }
 
 /// Where the ARCs' state is kept, beside the surface's file.
@@ -513,6 +739,35 @@ fn escape(key: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// #AOS-5: the orange key presses the first button that runs an action
+    /// and isn't off; an item of a template list has its own data.
+    #[test]
+    fn the_key_presses_the_first_button_that_runs_an_action() {
+        let call = |name: &str| json!({ "press": { "functionCall": { "@call": name, "args": { "id": { "@path": "id" } } } } });
+        let surface = arc_core::a2ui::surface_from_messages(&[json!({ "version": "1.0", "createSurface": {
+            "surfaceId": "app",
+            "components": [
+                { "id": "root", "component": "Stack", "children": ["other", "off", "rows"] },
+                { "id": "other", "component": "Button", "label": "Other", "on": { "press": { "event": { "name": "x" } } } },
+                { "id": "off", "component": "Button", "label": "Off", "disabled": true, "on": call("actions_off") },
+                { "id": "rows", "component": "Stack", "children": { "componentId": "row", "path": "/rows", "key": "id" } },
+                { "id": "row", "component": "Button", "size": "sm", "label": { "@path": "name" }, "on": call("actions_done") }
+            ],
+            "dataModel": { "rows": [{ "id": "a", "name": "First" }, { "id": "b", "name": "Second" }] }
+        } })])
+        .unwrap()
+        .unwrap();
+        let arc = [1; 32];
+        let mut d = Display::new(None);
+        d.show(surface, &[arc]).unwrap();
+        let events = d.press_call(&arc, "actions_").unwrap();
+        assert!(
+            matches!(&events[..], [OutEvent::FunctionCall { name, args, .. }] if name == "actions_done" && args["id"] == "a"),
+            "{events:?}"
+        );
+        assert!(d.press_call(&arc, "records_").is_none());
+    }
 
     pub(crate) fn sample() -> Surface {
         serde_json::from_value(json!({

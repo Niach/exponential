@@ -651,7 +651,7 @@ fn signed_in_footer(cx: &App) -> Option<gpui::AnyElement> {
                     .cursor_pointer()
                     .hover(move |style| style.text_color(foreground))
                     .child(SIGN_OUT)
-                    .on_click(|_, _, cx| crate::sign_out_active(cx)),
+                    .on_click(|_, _, cx| drop(crate::sign_out_active(cx))),
             )
             .into_any_element(),
     )

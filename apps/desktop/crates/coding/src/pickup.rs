@@ -619,12 +619,33 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             note_awaiting_key(message);
         }
     }
+    // session-brief.json FORWARDED ISSUES: from the first input whose issues
+    // are still being fetched, nothing of that session is handed on, so its
+    // messages reach the agent in the order they were sent.
+    let mut held_from: HashMap<&str, &WorkMessage> = HashMap::new();
+    for message in all_messages.iter().copied().filter(|m| m.awaits_issues && is_pending_input(m)) {
+        let first = held_from.entry(message.session_id.as_str()).or_insert(message);
+        if message_order(message, first).is_lt() {
+            *first = message;
+        }
+    }
+    let behind_held = |m: &WorkMessage| {
+        held_from.get(m.session_id.as_str()).is_some_and(|first| message_order(m, first).is_ge())
+    };
+    // An answer counts from when it was given, not from when its card came.
+    let answered_behind_held = |m: &WorkMessage| {
+        let at = |stamp: &Option<String>| stamp.as_deref().and_then(domain::instant::parse_instant);
+        held_from.get(m.session_id.as_str()).is_some_and(|first| match (at(&m.answered_at), at(&first.created_at)) {
+            (Some(answered), Some(sent)) => answered >= sent,
+            _ => message_order(m, first).is_ge(),
+        })
+    };
     // EXP-1329: pending INPUT — a person's message or another session's (a
     // child's report), the latter worded as its turn ([`input_text`]).
     let inputs: Vec<WorkMessage> = all_messages
         .iter()
         .copied()
-        .filter(|m| is_pending_input(m) && !awaits_key(m))
+        .filter(|m| is_pending_input(m) && !awaits_key(m) && !behind_held(m))
         .map(|m| WorkMessage {
             // #ARC-66: a message spoken on an ARC carries the ARC skill.
             body: Some(domain::arc_skill::with_arc_skill(
@@ -649,7 +670,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     let answered_cards: Vec<WorkMessage> = all_messages
         .iter()
         .copied()
-        .filter(|m| is_answered_tool_card(m) && !awaits_key(m))
+        .filter(|m| is_answered_tool_card(m) && !awaits_key(m) && !answered_behind_held(m))
         .map(|m| WorkMessage { body: Some(answered_card_input(m, input.member_inputs)), ..m.clone() })
         .collect();
     let mut answered: HashMap<&str, Vec<&WorkMessage>> = HashMap::new();
@@ -751,6 +772,8 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             queue.extend(answered.get(row.id.as_str()).into_iter().flatten().map(|m| (*m).clone()));
             if !queue.is_empty() {
                 starts.push((row, PickupAction::Resume { session: row.clone(), messages: queue }));
+            } else if held_from.contains_key(row.id.as_str()) {
+                // Its held message resumes it in a moment.
             } else if input.wall_due.contains(&row.id) {
                 // EXP-2099: persistent or not, and whatever ran here before.
                 starts.push((row, PickupAction::Continue { session: row.clone() }));
@@ -999,6 +1022,16 @@ pub fn hold_for_memory(
     tell
 }
 
+static ROOM_FOR_TEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// #EXP-2902: for a test that starts a session through the real pass: this
+/// process no longer holds starts for the disk or memory of the machine the
+/// test happens to run on (GitHub's runners have less than the 30 GB floor).
+#[doc(hidden)]
+pub fn always_room_for_test() {
+    ROOM_FOR_TEST.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = std::sync::Mutex::new(None);
 
 /// [`hold_for_memory`] against this machine's `MemAvailable` and floor,
@@ -1006,6 +1039,9 @@ static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = 
 /// #EXP-2582: also holds them while the device is saturated (the last
 /// doctor run's [`crate::lane_queue::last_saturated`]: [`hold_for_saturated`]).
 pub fn drop_memory_held(actions: &mut Vec<PickupAction>) -> Vec<(String, String)> {
+    if ROOM_FOR_TEST.load(std::sync::atomic::Ordering::SeqCst) {
+        return Vec::new();
+    }
     let saturated = crate::lane_queue::last_saturated().map(|reading| saturated_reason(&reading));
     let mut tell = {
         let mut told = locked(&SATURATED_TOLD);
@@ -1744,9 +1780,10 @@ fn cut_to_bytes(text: &str, max: usize) -> String {
 fn fetch_brief_waiting(
     sink: &dyn WorkSink,
     session_id: &str,
+    device_id: &str,
     key_wait: std::time::Duration,
 ) -> Result<runner_core::work::SessionBrief, WorkError> {
-    let mut brief = sink.brief(session_id)?;
+    let mut brief = sink.brief(session_id, device_id)?;
     let root = || crate::sealing::root_of(session_id).unwrap_or_else(|| session_id.to_string());
     // #EXP-2086: a pass right after a daemon start runs before its key
     // holder is up; a COMING holder is waited for (bounded,
@@ -1776,8 +1813,12 @@ fn fetch_brief_waiting(
 
 /// [`fetch_brief_waiting`] without waiting (a resume / wake: the brief only
 /// names the issues, the request already ran).
-fn fetch_brief(sink: &dyn WorkSink, session_id: &str) -> Result<runner_core::work::SessionBrief, WorkError> {
-    fetch_brief_waiting(sink, session_id, std::time::Duration::ZERO)
+fn fetch_brief(
+    sink: &dyn WorkSink,
+    session_id: &str,
+    device_id: &str,
+) -> Result<runner_core::work::SessionBrief, WorkError> {
+    fetch_brief_waiting(sink, session_id, device_id, std::time::Duration::ZERO)
 }
 
 /// The row a launch / wake prepares from: its root noted for the engine's
@@ -2118,6 +2159,9 @@ pub struct LiveRegistry {
     /// #FEED-237: where acks go instead of the server ([`DeliveredSink`]);
     /// `None` = `sessions.delivered` off-thread.
     delivered_sink: std::sync::Mutex<Option<DeliveredSink>>,
+    /// The forwarded issues' sections fetched for pending messages
+    /// ([`crate::forwarded_issues`]).
+    pub(crate) forwarded: crate::forwarded_issues::ForwardedIssues,
 }
 
 /// #FEED-237: a receiver of the pickup's delivery acks (session id, the
@@ -2638,6 +2682,21 @@ impl LiveRegistry {
         locked(&self.acked).retain(|id| !consumed.contains(id.as_str()));
     }
 
+    /// The pass's messages with their forwarded issues
+    /// ([`crate::forwarded_issues`]): hosts [`plan`] over these and pass the
+    /// asks to [`crate::forwarded_issues::ask`].
+    pub fn forwarded_issues<'a>(
+        &self,
+        device_id: &str,
+        sessions: &[WorkItem],
+        messages: &'a [WorkMessage],
+    ) -> crate::forwarded_issues::Settled<'a> {
+        let handed = |session_id: &str, message_id: &str| {
+            self.lock().get(session_id).is_some_and(|entry| entry.handed.contains(message_id))
+        };
+        self.forwarded.settle(device_id, sessions, messages, handed, std::time::Instant::now())
+    }
+
     /// EXP-1334: a row that echoes the device's own model report
     /// ([`sync_agent_state`]) clears its stale mark
     /// ([`LaunchedOptions::model_reported`]): from then on a row showing the
@@ -3000,7 +3059,9 @@ pub enum LaunchQueued {
 ///   unsettled — [`LiveRegistry::retry_launches`] relaunches it even though
 ///   it reads `running` — up to [`MAX_LAUNCH_ATTEMPTS`], then the reason is
 ///   replied and the row idles (the next message tries afresh);
-/// - a genuine refusal (a disabled prepare, a 4xx brief, a failed spawn) is
+/// - a brief refused with 409 = the session moved to another device after the
+///   claim: skipped silently, like a lost claim;
+/// - a genuine refusal (a disabled prepare, another 4xx brief, a failed spawn) is
 ///   replied, then a chat is reported `ended`, an agent `idle`.
 pub fn launch_queued(row: &WorkItem, deps: &PickupDeps) -> Result<LaunchQueued, String> {
     let retrying = deps.live.is_unsettled(&row.id)
@@ -3080,10 +3141,17 @@ pub fn launch_queued(row: &WorkItem, deps: &PickupDeps) -> Result<LaunchQueued, 
     // #EDE-97: never a clear root, and the server's plaintext first message
     // is re-sealed.
     key_and_reseal_at_claim(&deps.coding.work, row, &deps.device_id);
-    let brief = match fetch_brief_waiting(&*deps.coding.work, &row.id, SEALED_REQUEST_WAIT) {
+    let brief = match fetch_brief_waiting(&*deps.coding.work, &row.id, &deps.device_id, SEALED_REQUEST_WAIT) {
         Ok(brief) => brief,
         Err(err) if transient(&err) => {
             return Err(gave_up(err.to_string()));
+        }
+        // The session moved to another device after the claim: its new device
+        // starts it, so nothing is said or reported from here.
+        Err(WorkError::Http { status: 409, message }) => {
+            deps.live.settle(&row.id);
+            log::info!("pickup: session {} left this device during its start: {message}", row.id);
+            return Ok(LaunchQueued::Skipped { reason: "another device" });
         }
         Err(err) => {
             deps.live.settle(&row.id);
@@ -3446,7 +3514,7 @@ fn deliver(
     };
     // A transient failure here leaves everything as it was: the next pass
     // tries again.
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {
@@ -3601,7 +3669,7 @@ pub fn revive_session(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError
         }
         reason
     };
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| give_up(format!("brief of session {session_id}: {err}")))?;
     let record = crate::run_registry::get(&deps.coding.data_dir, session_id);
     let mut identifiers = brief_issue_identifiers(&brief.brief);
@@ -3737,7 +3805,7 @@ pub fn continue_after_restart(row: &WorkItem, deps: &PickupDeps) -> Result<bool,
     let Some(claim) = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)? else {
         return Ok(false);
     };
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     // #EXP-1406: as [`continue_interrupted`]'s: the caller idles the row.
     if !crate::continue_attempts::note(&deps.coding.data_dir, session_id) {
@@ -3798,7 +3866,7 @@ pub fn continue_interrupted(row: &WorkItem, deps: &PickupDeps) -> Result<(), Wak
         return contended(session_id, deps);
     };
     let attempt = deps.live.note_revive(session_id);
-    let brief = match fetch_brief(&*deps.coding.work, session_id) {
+    let brief = match fetch_brief(&*deps.coding.work, session_id, &deps.device_id) {
         Ok(brief) => brief,
         Err(err) => {
             if attempt >= MAX_LAUNCH_ATTEMPTS {
@@ -3843,7 +3911,7 @@ fn continue_walled(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::wall_resume::set(data_dir, session_id, None);
@@ -3887,7 +3955,7 @@ fn continue_memory_waited(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeE
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::memory_wait::clear(data_dir, session_id);
@@ -4481,7 +4549,7 @@ pub fn switch_session(
     let claim = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)
         .map_err(failed)?
         .ok_or_else(|| failed(format!("session {session_id} is held by another process")))?;
-    let brief = fetch_brief(&*deps.coding.work, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
         .map_err(|err| failed(format!("brief of session {session_id}: {err}")))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {
@@ -4975,7 +5043,7 @@ fn row_from_record(record: &RunRecord, device_id: &str) -> WorkItem {
         account: record.account(),
         model: some(&record.model),
         effort: some(&record.effort),
-        repository_id: record.repository_id.clone(),
+        repository_id: record.followed_repository().map(str::to_string).or_else(|| record.repository_id.clone()),
         branch: record.branch.clone(),
         status: Some(SESSION_STATUS_IDLE.to_string()),
         title: record.title.clone(),

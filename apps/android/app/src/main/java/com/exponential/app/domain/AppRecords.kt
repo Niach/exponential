@@ -656,7 +656,8 @@ object AppRecords {
     // `csvImport`, replayed by AppRecordsTest): the CSV reader, the column
     // auto-mapping and the cell coercion the Data tab's Import dialog runs
     // (TS `csvParse`, `csvKey`, `csvAutoMap`, `csvAuthorColumn`, `csvCell`,
-    // `csvRecords`, `csvSummary`). The host appends `validateRecord` issues.
+    // `csvRecords`, `csvCounts`, `csvSkipped`, `csvRowTitle`, `csvIssueText`,
+    // `csvMappingOpen`). The host appends `validateRecord` issues.
     object CsvImport {
         const val MAX_ROWS = 500
         const val PREVIEW_ROWS = 5
@@ -677,10 +678,20 @@ object AppRecords {
         const val ISSUE = "row {row}: {field}: {message}"
         const val ROW_ISSUE = "row {row}: {message}"
         const val MORE_ISSUES = "+{n} more"
-        const val READY = "{n} of {total} rows ready"
+        const val ROWS = "{n} rows"
+        const val ROWS_ONE = "1 row"
+        const val READY = "{n} ready"
+        const val SKIPPED = "{n} skipped"
+        const val MAPPING = "Column mapping"
+        const val ROW = "Row {n}"
+        const val EDIT_ROW = "Edit row"
+        const val STEP = "{n} of {total}"
+        const val PREVIOUS = "Previous skipped row"
+        const val NEXT = "Next skipped row"
         const val TOO_MANY = "Up to {max} rows per import"
         const val NO_ROWS = "No rows"
         const val IMPORT_ACTION = "Import {n}"
+        const val IMPORT_SOME = "Import {n} of {total}"
         const val IMPORTED = "{n} records imported"
     }
 
@@ -705,12 +716,17 @@ object AppRecords {
         const val MAP = "app-csv-map"
         const val AUTHOR = "app-csv-author"
         const val PREVIEW = "app-csv-preview"
+        const val SKIPPED = "app-csv-skipped"
+        const val SKIPPED_COUNT = "app-csv-skipped-count"
+        const val EDIT_ROW = "app-csv-edit-row"
         const val ERROR = "app-csv-error"
         const val CONFIRM = "app-csv-confirm"
     }
 
-    /** One data row: [row] = its record number (header = 1, blank lines counted). */
-    data class CsvRow(val row: Int, val cells: List<String>)
+    /** One data row: [row] = its record number (header = 1, blank lines
+     *  counted); [start] until [end] (#EXP-2999) = its record in the text as
+     *  typed, the line end excluded. */
+    data class CsvRow(val row: Int, val cells: List<String>, val start: Int = 0, val end: Int = 0)
 
     data class CsvTable(val header: List<String>, val rows: List<CsvRow>)
 
@@ -733,14 +749,16 @@ object AppRecords {
     fun csvParse(input: String): CsvTable {
         val text = if (input.startsWith("\uFEFF")) input.substring(1) else input
         val delimiter = csvDelimiter(text)
-        val records = mutableListOf<List<String>>()
+        val offset = input.length - text.length
+        val records = mutableListOf<CsvRow>()
+        var start = 0
         var record = mutableListOf<String>()
         val field = StringBuilder()
         var quoted = false
         var i = 0
         fun endRecord() {
             record.add(field.toString())
-            records.add(record)
+            records.add(CsvRow(records.size + 1, record, offset + start, offset + i))
             record = mutableListOf()
             field.setLength(0)
         }
@@ -765,12 +783,12 @@ object AppRecords {
             } else if (ch == '\r' || ch == '\n') {
                 endRecord()
                 if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                start = i + 1
             } else field.append(ch)
             i++
         }
         if (field.isNotEmpty() || record.isNotEmpty()) endRecord()
-        val numbered = records.mapIndexed { index, cells -> CsvRow(index + 1, cells) }
-            .filter { !(it.cells.size == 1 && it.cells[0] == "") }
+        val numbered = records.filter { !(it.cells.size == 1 && it.cells[0] == "") }
         val first = numbered.firstOrNull() ?: return CsvTable(emptyList(), emptyList())
         val seen = HashMap<String, Int>()
         val header = first.cells.mapIndexed { index, cell ->
@@ -780,7 +798,7 @@ object AppRecords {
             if (n == 1) name else "$name $n"
         }
         val rows = numbered.drop(1).map { r ->
-            CsvRow(r.row, if (r.cells.size < header.size) r.cells + List(header.size - r.cells.size) { "" } else r.cells)
+            if (r.cells.size < header.size) r.copy(cells = r.cells + List(header.size - r.cells.size) { "" }) else r
         }
         return CsvTable(header, rows)
     }
@@ -950,10 +968,37 @@ object AppRecords {
         }
     }
 
-    /** The preview's count line (`copy.ready`). */
-    fun csvSummary(records: List<CsvRecord>): String = csvSummaryOf(records.map { it.issues })
+    /** #EXP-2999 (`countsCases`): the row counts and the Import button's
+     *  words; [skipped] null = nothing is left out. */
+    data class CsvCounts(val rows: String, val ready: String, val skipped: String?, val action: String)
 
-    /** [csvSummary] over each row's issues. */
-    fun csvSummaryOf(issues: List<List<String>>): String =
-        CsvCopy.READY.replaceFirst("{n}", issues.count { it.isEmpty() }.toString()).replaceFirst("{total}", issues.size.toString())
+    fun csvCounts(records: List<CsvRecord>): CsvCounts {
+        val total = records.size
+        val ready = records.count { it.issues.isEmpty() }
+        val skipped = total - ready
+        return CsvCounts(
+            rows = if (total == 1) CsvCopy.ROWS_ONE else CsvCopy.ROWS.replace("{n}", total.toString()),
+            ready = CsvCopy.READY.replace("{n}", ready.toString()),
+            skipped = if (skipped > 0) CsvCopy.SKIPPED.replace("{n}", skipped.toString()) else null,
+            action = (if (skipped > 0) CsvCopy.IMPORT_SOME else CsvCopy.IMPORT_ACTION)
+                .replace("{n}", ready.toString()).replace("{total}", total.toString()),
+        )
+    }
+
+    /** Every row the import leaves out, in file order. */
+    fun csvSkipped(records: List<CsvRecord>): List<CsvRecord> = records.filter { it.issues.isNotEmpty() }
+
+    /** A skipped row's title (`rowTitleCases`): the first field's value, else
+     *  the raw cell mapped to it (its value may be the very problem). */
+    fun csvRowTitle(fields: List<String>, data: Map<String, JsonValue>, cells: List<String>, mapping: Map<String, Int?>): String {
+        val first = fields.firstOrNull() ?: return ""
+        return cellText(data[first]).ifEmpty { mapping[first]?.let(cells::getOrNull).orEmpty().trim() }
+    }
+
+    /** An issue without its `row {row}: ` (`issueTextCases`): the card names the row. */
+    fun csvIssueText(row: Int, issue: String): String =
+        issue.removePrefix(CsvCopy.ROW_ISSUE.replace("{row}", row.toString()).replace("{message}", ""))
+
+    /** Whether the column mapping starts open (`mappingOpenCases`). */
+    fun csvMappingOpen(required: List<String>, mapping: Map<String, Int?>): Boolean = required.any { mapping[it] == null }
 }

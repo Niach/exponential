@@ -230,6 +230,7 @@ pub(crate) fn build_screen_content(
         // Never undockable — unreachable via the undock path, kept total for
         // the compiler.
         Screen::Device { .. } | Screen::DeviceSettings { .. } | Screen::NewItem { .. } | Screen::Repository { .. } => cx.new(|_| NeverUndocked).into(),
+        Screen::DesignSystems { .. } | Screen::DesignSystem { .. } | Screen::DesignSystemEditor { .. } => cx.new(|_| NeverUndocked).into(),
         Screen::Drafts => cx
             .new(|cx| crate::drafts_view::DraftsView::new(window, cx))
             .into(),
@@ -339,6 +340,11 @@ impl TabEntry {
             Screen::AppRun { app } | Screen::App { app } => matches!(
                 &self.screen,
                 Screen::AppRun { app: held } | Screen::App { app: held } if held == app
+            ),
+            // #EXP-3001: so are a design system's page and its editor.
+            Screen::DesignSystem { id } | Screen::DesignSystemEditor { id } => matches!(
+                &self.screen,
+                Screen::DesignSystem { id: held } | Screen::DesignSystemEditor { id: held } if held == id
             ),
             _ => false,
         }
@@ -783,6 +789,7 @@ fn page_chip_content(screen: &Screen, cx: &App) -> ChipContent {
         }
         // #EXP-2171: a repository's tab wears the repository glyph.
         Screen::Repository { .. } => ChipLead::Glyph(registry::ACTION_REPOSITORY),
+        Screen::DesignSystems { .. } | Screen::DesignSystem { .. } | Screen::DesignSystemEditor { .. } => ChipLead::Glyph(registry::SETTINGS_DESIGN_SYSTEMS),
         Screen::BoardIssues { board_id } => {
             let store = Store::global(cx);
             let boards = store.collections().boards.read(cx);
@@ -902,6 +909,9 @@ pub struct ScreensPanel {
     device_settings_page: PageView<crate::device_page::DeviceSettingsPage>,
     /// #EXP-2171: a repository's page tab.
     repo_screen: PageView<crate::settings::repo_page::RepoScreen>,
+    /// #EXP-3001: the design systems list, and a system's page or editor.
+    design_systems: PageView<crate::settings::design_systems::DesignSystemsPane>,
+    design_system: PageView<crate::settings::design_systems::DesignSystemScreen>,
     new_item: PageView<crate::new_item_page::NewItemPage>,
     /// The Drafts page (EXP-878 — the New issue pages left with content in
     /// them; the same tab-less full-page mode).
@@ -1088,6 +1098,13 @@ pub(crate) fn dev_composer_menu_design() -> bool {
     *DESIGN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("design"))
 }
 
+/// #EXP-2974 — `EXP_DEV_COMPOSER_MENU=agents`: Home's New composer groups its
+/// targets and opens the agent picker (`new-composer-agents`). Read once.
+pub(crate) fn dev_composer_menu_agents() -> bool {
+    static AGENTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AGENTS.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("agents"))
+}
+
 /// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer
 /// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` and
 /// `new-composer-teams` captures: #EXP-2696 the New composer's team filter
@@ -1165,6 +1182,42 @@ pub(crate) fn dev_composer_account_open() -> bool {
     *OPEN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_ACCOUNT_OPEN").ok().as_deref() == Some("1"))
 }
 
+/// DEV-ONLY `EXP_DEV_COMPOSER_MODEL_OPEN=1`: the New composer's Model pick
+/// (THE Select, `composer_context_row::ContextSelect`) opens once its
+/// trigger held still for [`DEV_MENU_STEADY`] ([`dev_composer_model_open`]):
+/// the `new-composer-model` capture with `EXP_DEV_NEW_COMPOSER_TAB=assistant`.
+pub(crate) fn take_dev_composer_model(trigger: gpui::Bounds<gpui::Pixels>, window: &mut gpui::Window, cx: &mut App) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    thread_local! {
+        static SINCE: std::cell::Cell<Option<(gpui::Bounds<gpui::Pixels>, std::time::Instant)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if !dev_composer_model_open() || TAKEN.load(Ordering::SeqCst) || trigger.size.width <= gpui::px(0.) || !crate::navigation::shapes_ready(cx) {
+        return false;
+    }
+    let steady = match SINCE.get() {
+        Some((at, since)) if at == trigger => since.elapsed() >= DEV_MENU_STEADY,
+        _ => {
+            SINCE.set(Some((trigger, std::time::Instant::now())));
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(DEV_MENU_STEADY).await;
+                let _ = cx.update_window(handle, |_, window, _| window.refresh());
+            })
+            .detach();
+            false
+        }
+    };
+    steady && !TAKEN.swap(true, Ordering::SeqCst)
+}
+
+/// `EXP_DEV_COMPOSER_MODEL_OPEN=1` is set. Read once.
+pub(crate) fn dev_composer_model_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OPEN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MODEL_OPEN").ok().as_deref() == Some("1"))
+}
+
 /// #EXP-1660 — `EXP_DEV_COMPOSER_MENU=skills`: Home starts on Temporary
 /// session and opens "+" › Skills (THE skills picker, anchored to the +)
 /// once, the `composer-skills-menu` capture. Taken once.
@@ -1197,6 +1250,55 @@ pub(crate) fn take_dev_composer_text() -> Option<String> {
     static TAKEN: AtomicBool = AtomicBool::new(false);
     let text = std::env::var("EXP_DEV_COMPOSER_TEXT").ok().filter(|text| !text.is_empty())?;
     (!TAKEN.swap(true, Ordering::SeqCst)).then_some(text)
+}
+
+/// #EXP-2900 — `EXP_DEV_COMPOSER_ATTACHMENTS=<n>` stages `n` generated
+/// attachments into the same composer `EXP_DEV_COMPOSER_TEXT` types into,
+/// once, through its real pick path (`PendingImages::stage`: markers, the
+/// strip, the cap): `n - 2` small solid-colour PNG pictures, then the files
+/// `spec.pdf` and `logs.txt` (the `composer-attachments` capture, 25 = the
+/// most one message carries).
+pub(crate) fn take_dev_composer_attachments() -> Option<Vec<crate::composer_images::StagedFile>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    let count: usize = std::env::var("EXP_DEV_COMPOSER_ATTACHMENTS").ok()?.trim().parse().ok().filter(|n| *n > 0)?;
+    if TAKEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    Some(dev_composer_attachments(count))
+}
+
+/// The generated picks of [`take_dev_composer_attachments`]: pictures in
+/// hues walked round the wheel, the two files last.
+fn dev_composer_attachments(count: usize) -> Vec<crate::composer_images::StagedFile> {
+    let files = count.min(2);
+    let pictures = count - files;
+    let mut out = Vec::with_capacity(count);
+    for index in 0..pictures {
+        let hue = (index as f32 * 360. / pictures.max(1) as f32) / 60.;
+        let x = 1. - (hue % 2. - 1.).abs();
+        let (r, g, b) = match hue as u32 {
+            0 => (1., x, 0.),
+            1 => (x, 1., 0.),
+            2 => (0., 1., x),
+            3 => (0., x, 1.),
+            4 => (x, 0., 1.),
+            _ => (1., 0., x),
+        };
+        let channel = |value: f32| (60. + value * 150.) as u8;
+        let mut png = Vec::new();
+        let encoded = image::RgbaImage::from_pixel(96, 64, image::Rgba([channel(r), channel(g), channel(b), 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+        if encoded.is_ok() {
+            out.push((format!("screenshot-{}.png", index + 1), "image/png".to_string(), png));
+        }
+    }
+    let named: [(&str, &str, &[u8]); 2] = [
+        ("spec.pdf", "application/pdf", b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n%%EOF\n"),
+        ("logs.txt", "text/plain", b"12:00:01 build started\n12:00:09 build finished\n"),
+    ];
+    out.extend(named.iter().take(files).map(|(name, kind, bytes)| (name.to_string(), kind.to_string(), bytes.to_vec())));
+    out
 }
 
 /// EXP-1649 — `EXP_DEV_COMPOSER_ISSUES=<issue-uuid>[,…]` seeds Home's
@@ -1281,6 +1383,8 @@ impl ScreensPanel {
         let device_page = PageView::new(|window, cx| crate::device_page::DevicePageView::new(window, cx), window, cx);
         let device_settings_page = PageView::new(|window, cx| crate::device_page::DeviceSettingsPage::new(window, cx), window, cx);
         let repo_screen = PageView::new(|window, cx| crate::settings::repo_page::RepoScreen::new(window, cx), window, cx);
+        let design_systems = PageView::new(|window, cx| crate::settings::design_systems::DesignSystemsPane::new(window, cx), window, cx);
+        let design_system = PageView::new(|window, cx| crate::settings::design_systems::DesignSystemScreen::new(window, cx), window, cx);
         let new_item = PageView::new(|window, cx| crate::new_item_page::NewItemPage::new(window, cx), window, cx);
         let drafts = PageView::new(|window, cx| crate::drafts_view::DraftsView::new(window, cx), window, cx);
         let ci_page = PageView::new(|window, cx| crate::ci_page::CiPageView::new(window, cx), window, cx);
@@ -1375,6 +1479,8 @@ impl ScreensPanel {
             device_page,
             device_settings_page,
             repo_screen,
+            design_systems,
+            design_system,
             new_item,
             drafts,
             ci_page,
@@ -1752,6 +1858,9 @@ impl ScreensPanel {
             | Screen::Home
             | Screen::Chats
             | Screen::AppRun { .. }
+            | Screen::DesignSystems { .. }
+            | Screen::DesignSystem { .. }
+            | Screen::DesignSystemEditor { .. }
             | Screen::App { .. } => {}
             Screen::Files
             | Screen::SourceControl
@@ -2092,6 +2201,12 @@ impl ScreensPanel {
         }
         if let Screen::Agent { agent_id } = &tab.screen {
             self.agents.remove(agent_id);
+        }
+        // #EXP-3001: a closed design system's page and editor go too.
+        if let Screen::DesignSystem { id } | Screen::DesignSystemEditor { id } = &tab.screen {
+            if let Some(view) = self.design_system.built() {
+                view.update(cx, |view, cx| view.close(id, cx));
+            }
         }
         // EXP-894: a closed tab's stashed drafts (`crate::tab_state`) go too.
         if let Some(issue_id) = tab.issue_id() {
@@ -3132,6 +3247,18 @@ impl Render for ScreensPanel {
                 page.update(cx, |page, cx| page.set_repository(id, window, cx));
                 page.into_any_element()
             }
+            Some(Screen::DesignSystems { team_id }) => {
+                let team = team_id.clone();
+                let page = self.design_systems.get(window, cx);
+                page.update(cx, |page, cx| page.set_team(team, cx));
+                page.into_any_element()
+            }
+            Some(screen @ (Screen::DesignSystem { id } | Screen::DesignSystemEditor { id })) => {
+                let (id, edit) = (id.clone(), matches!(screen, Screen::DesignSystemEditor { .. }));
+                let page = self.design_system.get(window, cx);
+                page.update(cx, |page, cx| page.set_target(id, edit, cx));
+                page.into_any_element()
+            }
             Some(Screen::NewItem { team_id, kind }) => {
                 let (team, kind) = (team_id.clone(), *kind);
                 let page = self.new_item.get(window, cx);
@@ -3534,6 +3661,16 @@ mod tests {
         assert_eq!(find_tab(&tabs, &Screen::App { app: "a1".into() }, None), find_tab(&tabs, &run, None));
         assert_eq!(find_tab(&tabs, &Screen::AppRun { app: "a2".into() }, None), None);
         assert_eq!(tabs.len(), 7);
+        // #EXP-3001: a design system's page and its editor too.
+        let page = Screen::DesignSystem { id: "d1".into() };
+        assert!(push_background_tab(&mut tabs, page.clone(), None));
+        assert_eq!(find_tab(&tabs, &Screen::DesignSystemEditor { id: "d1".into() }, None), find_tab(&tabs, &page, None));
+        assert_eq!(find_tab(&tabs, &Screen::DesignSystem { id: "d2".into() }, None), None);
+        // The list is a tab of its own, one per team.
+        let list = Screen::DesignSystems { team_id: "t1".into() };
+        assert!(push_background_tab(&mut tabs, list.clone(), None));
+        assert!(!push_background_tab(&mut tabs, list, None), "one per team");
+        assert!(push_background_tab(&mut tabs, Screen::DesignSystems { team_id: "t2".into() }, None));
     }
 
     /// #EXP-2124 (`tabs.background`): Open in new tab APPENDS the page's tab

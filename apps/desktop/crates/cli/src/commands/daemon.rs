@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context as _};
 
+use runner::background;
+
 use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::{context, registry};
 
@@ -40,11 +42,18 @@ fn run_daemon(args: &[String]) -> CommandResult {
     let _ = take_flag(&mut args, runner_service::SUPERVISED_FLAG);
     reject_unknown_flags(&args)?;
     let kinds = super::backends::kinds();
+    // #AOS-2: the Agent page pairs an ARC through the tray's pairing.
+    #[cfg(unix)]
+    runner::pages::set_arc_pairing(std::sync::Arc::new(super::tray::PagesArc::default()));
     match backend {
         Some(id) => runner::machine::worker(&kinds, &id, label_flag),
-        // #EXP-2751: the machine's backends as `backends.json` lists them;
-        // without one, the daemon as ever.
-        None => runner::machine::host(&kinds, label_flag, runner::daemon::run),
+        // #EXP-2751: the machine's backends as `backends.json` lists them,
+        // and (#AOS-1) the local backend every machine runs.
+        None => {
+            // #EXP-2807: an older, separate arcd moves in by itself.
+            super::arc_migrate::watch(&context::data_dir());
+            runner::machine::host(&kinds, label_flag)
+        }
     }
 }
 
@@ -88,11 +97,63 @@ fn install(args: &[String]) -> CommandResult {
     let mut args = args.to_vec();
     // `--label` bakes the machine name into the service invocation.
     let label = take_value(&mut args, "--label").filter(|value| !value.is_empty());
+    // #EXP-2931: eDE's login makes sure of the service, it never turns "Run
+    // in the background" back on: an installed one that is off only starts,
+    // and one that was removed comes back off.
+    let unless_off = take_flag(&mut args, "--unless-off");
     reject_unknown_flags(&args)?;
-    // Fail fast while interactive instead of from inside the service.
-    if !super::backends::prepare_install(&context::data_dir())? {
-        let _ = context::load()?;
+    if unless_off && background::is_on() == Some(false) {
+        background::start()?;
+        return report_started(&context::data_dir(), None);
     }
+    // Only the installed service writes this log.
+    let removed = unless_off && !service_installed() && service_log_path(&context::data_dir()).exists();
+    let replaced = install_service(label, !removed)?;
+    report_started(&context::data_dir(), replaced)
+}
+
+/// #EXP-2939: the desktop app brings this computer's service for `account`:
+/// its own program, "Run in the background" off (it runs while the app is
+/// open), where the computer has none yet. `true` = the service serves the
+/// account from now on, so the app is no device of its own.
+pub fn bring(data_dir: &Path, account: &api::Account) -> bool {
+    let Some(program) = runner::inside_app::program() else { return false };
+    let brought = match background::is_on() {
+        Some(on) if runner::inside_app::moved(data_dir, &program) => Some(on),
+        Some(_) => None,
+        // One that can't run here (no systemd), or a daemon started by hand.
+        None if service_installed() || !runner::computer::can_run() || daemon_pid(data_dir).is_some() => return false,
+        None => Some(false),
+    };
+    let served = super::backends::serve(data_dir, account);
+    if !matches!(served, Ok(true)) {
+        if let Err(err) = served {
+            log::warn!("this computer's service: {err:#}");
+        }
+        return false;
+    }
+    if let Some(on) = brought {
+        log::info!("this computer's service: {} (run in the background: {on})", program.display());
+        if let Err(err) = install_service(None, on) {
+            log::error!("install this computer's service: {err:#}");
+            // Never a second device beside the app.
+            if let Err(err) = remove_service() {
+                log::warn!("remove it again: {err:#}");
+            }
+            return false;
+        }
+    }
+    // The app names the device before the service first ran.
+    api::device_identity::cli_device_id(data_dir);
+    true
+}
+
+/// Writes the service and starts it, "Run in the background" at `on`. The
+/// answer is the daemon it replaced.
+fn install_service(label: Option<String>, on: bool) -> anyhow::Result<Option<u32>> {
+    // #AOS-1: no sign-in needed: the local backend runs this computer's
+    // agents without one.
+    super::backends::prepare_install(&context::data_dir())?;
     let exe = service_exec()?;
     // EXP-1111: a re-install (the installer re-run over a new binary)
     // restarts the running daemon onto it — unless that would kill live
@@ -110,14 +171,16 @@ fn install(args: &[String]) -> CommandResult {
     if let Some(parent) = service_log.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    coding::logging::make(&service_log);
     if cfg!(windows) {
-        windows::install(&exe, &service_log, label.as_deref(), keep_running)?;
+        windows::install(&exe, &service_log, label.as_deref(), keep_running, on)?;
         if keep_running {
             println!("{}", keep_running_notice(previous.unwrap_or_default(), live));
         } else {
-            println!("The daemon starts when you sign in from now on.");
+            println!("{}", if on { "The daemon starts when you sign in from now on." } else { "The daemon runs while the app is open." });
         }
-        return report_started(&data_dir, if keep_running { None } else { previous });
+        runner::inside_app::note_program(&data_dir, &exe);
+        return Ok(if keep_running { None } else { previous });
     }
     let label_args_plist = label
         .as_deref()
@@ -138,9 +201,7 @@ fn install(args: &[String]) -> CommandResult {
             .join("Library/LaunchAgents");
         std::fs::create_dir_all(&plist_dir)?;
         let plist = plist_dir.join("at.exponential.cli.plist");
-        std::fs::write(
-            &plist,
-            format!(
+        let text = format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -154,15 +215,16 @@ fn install(args: &[String]) -> CommandResult {
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>100</integer>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
 </dict>
 </plist>
 "#,
-                exe = exe.display(),
+                exe = xml_escape(&exe.display().to_string()),
                 log = xml_escape(&service_log.display().to_string())
-            ),
-        )?;
+            );
+        std::fs::write(&plist, background::plist_with(&text, on).context("the launch agent's switch")?)?;
         println!("Wrote {}", plist.display());
         if keep_running {
             println!("{}", keep_running_notice(previous.unwrap_or_default(), live));
@@ -180,8 +242,13 @@ fn install(args: &[String]) -> CommandResult {
                 .status()
                 .map(|status| status.success())
                 .unwrap_or(false);
-            if loaded {
+            if loaded && !on {
+                // Loading starts only what runs in the background.
+                background::start()?;
+            } else if loaded {
                 println!("Daemon loaded — it starts at login from now on.");
+            } else if runner::inside_app::version().is_some() {
+                bail!("launchctl load {} failed", plist.display());
             } else {
                 println!("Load it with: launchctl load -w {}", plist.display());
             }
@@ -189,7 +256,9 @@ fn install(args: &[String]) -> CommandResult {
     } else {
         // EXP-1111: linger FIRST — it also brings up the user manager a
         // headless SSH/provisioning shell may not have yet.
-        ensure_linger();
+        if on {
+            ensure_linger();
+        }
         let unit_dir = dirs::config_dir()
             .context("resolve XDG config dir")?
             .join("systemd/user");
@@ -198,8 +267,9 @@ fn install(args: &[String]) -> CommandResult {
         std::fs::write(
             &unit,
             format!(
-                "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\nExecStart={exe} daemon --foreground{label_args_unit}\nRestart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
-                exe = exe.display(),
+                "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\n{image}ExecStart={exe} daemon --foreground{label_args_unit}\nRestart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
+                image = appimage_lines(),
+                exe = unit_word(&exe),
                 log = service_log.display()
             ),
         )?;
@@ -212,20 +282,45 @@ fn install(args: &[String]) -> CommandResult {
                 .map(|status| status.success())
                 .unwrap_or(false)
         };
-        let enabled = systemctl(&["daemon-reload"]) && systemctl(&["enable", "exponential-daemon"]);
+        let enabled = systemctl(&["daemon-reload"]) && systemctl(&[if on { "enable" } else { "disable" }, "exponential-daemon"]);
         // `restart` starts a stopped unit too, and moves a running one onto
         // the new binary + unit.
         let started = enabled && (keep_running || systemctl(&["restart", "exponential-daemon"]));
         if started {
-            println!("Daemon enabled (systemd user unit `exponential-daemon`, starts at boot).");
+            let how = if on { "enabled" } else { "started" };
+            println!("Daemon {how} (systemd user unit `exponential-daemon`{}).", if on { ", starts at boot" } else { "" });
             if keep_running {
                 println!("{}", keep_running_notice(previous.unwrap_or_default(), live));
             }
+        } else if runner::inside_app::version().is_some() {
+            bail!("systemd did not start exponential-daemon");
         } else {
             println!("Enable it with: systemctl --user daemon-reload && systemctl --user enable --now exponential-daemon");
         }
     }
-    report_started(&data_dir, if keep_running { None } else { previous })
+    runner::inside_app::note_program(&data_dir, &exe);
+    Ok(if keep_running { None } else { previous })
+}
+
+/// A path as one word of a unit's command line.
+fn unit_word(path: &Path) -> String {
+    let path = path.display().to_string();
+    if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c)) {
+        return path;
+    }
+    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$"))
+}
+
+/// #EXP-2939: what the desktop app's AppImage needs of its unit: a stop goes
+/// to the daemon alone (its mount has to outlive it, and then gets a second to
+/// go by itself), and a computer without FUSE unpacks it as it did for the
+/// app.
+fn appimage_lines() -> String {
+    if std::env::var_os("APPIMAGE").is_none() || runner::inside_app::version().is_none() {
+        return String::new();
+    }
+    let unpacked = std::env::var_os("APPDIR").is_some_and(|dir| dir.to_string_lossy().contains("appimage_extracted"));
+    format!("KillMode=mixed\nExecStopPost=-/bin/sleep 1\n{}", if unpacked { "Environment=APPIMAGE_EXTRACT_AND_RUN=1\n" } else { "" })
 }
 
 /// EXP-1111: say whether it actually came up — the installer's summary
@@ -328,26 +423,7 @@ fn uninstall(args: &[String]) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The service file `daemon install` writes (systemd user unit, launchd agent).
-fn service_file() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        Some(dirs::home_dir()?.join("Library/LaunchAgents/at.exponential.cli.plist"))
-    } else {
-        Some(dirs::config_dir()?.join("systemd/user/exponential-daemon.service"))
-    }
-}
-
-/// Whether the per-user service serves this process's data dir: installed,
-/// and no `EXP_DATA_DIR` override ([`service_guard`]).
-pub fn service_installed() -> bool {
-    if api::data_dir_override().is_some() {
-        return false;
-    }
-    if cfg!(windows) {
-        return windows::installed().is_some();
-    }
-    service_file().is_some_and(|file| file.exists())
-}
+pub use runner::computer::service_installed;
 
 /// EXP-641: restart the installed service so a daemon it supervises picks up
 /// a freshly installed binary (`exponential update` swaps the file; the
@@ -397,13 +473,7 @@ pub fn restart_service() -> anyhow::Result<bool> {
     }
 }
 
-/// The launchd domain of the signed-in user.
-pub fn launchd_domain() -> String {
-    #[cfg(unix)]
-    return format!("gui/{}", unsafe { libc::getuid() });
-    #[cfg(not(unix))]
-    String::new()
-}
+pub use runner::background::launchd_domain;
 
 /// The manual restart command for this platform's service (printed when
 /// [`restart_service`] cannot do it).
@@ -421,6 +491,7 @@ pub fn restart_hint() -> &'static str {
 /// top-level `uninstall`, which removes the service before the binary.
 pub fn remove_service() -> anyhow::Result<()> {
     service_guard(api::data_dir_override().as_deref(), "daemon uninstall")?;
+    runner::app_start::follow(false);
     if cfg!(windows) {
         return windows::remove();
     }
@@ -471,8 +542,10 @@ mod windows {
 
     use crate::context;
 
-    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const RUN_VALUE: &str = "ExponentialService";
+    /// The Run value as installed.
+    pub use runner::computer::run_entry as installed;
+    use runner::computer::{RUN_KEY, RUN_VALUE};
+
     /// The daemon's own quit sweep takes up to 80 s.
     const STOP_WAIT: Duration = Duration::from_secs(100);
 
@@ -483,22 +556,18 @@ mod windows {
     /// The Run value: every part quoted (a path never holds a quote).
     pub fn command_line(launcher: &Path, log: &Path, args: &[String]) -> String {
         let quoted = |part: &str| format!("\"{}\"", part.replace('"', ""));
-        [quoted(&launcher.to_string_lossy()), quoted(&log.to_string_lossy())]
-            .into_iter()
+        std::iter::once(quoted(&launcher.to_string_lossy()))
+            .chain(win::own_arg(launcher).map(quoted))
+            .chain([quoted(&log.to_string_lossy())])
             .chain(args.iter().map(|arg| quoted(arg)))
             .collect::<Vec<_>>()
             .join(" ")
     }
 
-    /// The Run value as installed.
-    pub fn installed() -> Option<String> {
-        let output = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).ok().filter(|output| output.status.success())?;
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
-        text.lines().find_map(|line| Some(line.split_once("REG_SZ")?.1.trim().to_string()))
-    }
-
-    pub fn install(exe: &Path, log: &Path, label: Option<&str>, keep_running: bool) -> anyhow::Result<()> {
-        let launcher = exe.with_file_name(runner_service::EXE);
+    pub fn install(exe: &Path, log: &Path, label: Option<&str>, keep_running: bool, on: bool) -> anyhow::Result<()> {
+        // The desktop app is its own launcher.
+        let inside_app = runner::inside_app::version().is_some();
+        let launcher = if inside_app { exe.to_path_buf() } else { exe.with_file_name(runner_service::EXE) };
         if !launcher.exists() {
             bail!("{} is missing: run the installer again", launcher.display());
         }
@@ -508,6 +577,7 @@ mod windows {
         if !added.status.success() {
             bail!("start at sign-in: {}", String::from_utf8_lossy(&added.stderr).trim());
         }
+        runner::background::approve(on)?;
         if keep_running {
             return Ok(());
         }
@@ -515,17 +585,24 @@ mod windows {
         win::start_service(&launcher, log, &args).with_context(|| format!("start {}", launcher.display()))
     }
 
-    /// Ends the launcher and the daemon, whoever started it, and waits.
+    /// Ends every launcher and the daemon, whoever started it, and waits. A
+    /// launcher that waited for the first one's place is asked as well.
     fn stop() -> anyhow::Result<()> {
         let data_dir = context::data_dir();
-        let service = win::stop_service();
         let until = Instant::now() + STOP_WAIT;
-        while let Some(pid) = super::daemon_pid(&data_dir) {
-            if !service {
-                win::request_stop(pid);
+        loop {
+            let service = win::stop_service();
+            let daemon = super::daemon_pid(&data_dir);
+            match daemon {
+                Some(pid) if !service => drop(win::request_stop(pid)),
+                None if !win::launcher_runs() => break,
+                _ => {}
             }
             if Instant::now() >= until {
-                bail!("the running daemon (pid {pid}) does not stop");
+                match daemon {
+                    Some(pid) => bail!("the running daemon (pid {pid}) does not stop"),
+                    None => bail!("the service does not stop"),
+                }
             }
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -533,14 +610,13 @@ mod windows {
     }
 
     pub fn restart() -> anyhow::Result<bool> {
-        let Some(line) = installed() else { return Ok(false) };
-        let mut parts = line.split('"').skip(1).step_by(2).map(str::to_string);
-        let (Some(launcher), Some(log)) = (parts.next(), parts.next()) else {
-            bail!("the start entry is damaged: run `exponential daemon install`");
-        };
+        if installed().is_none() {
+            return Ok(false);
+        }
+        let (launcher, log, args) =
+            runner::computer::run_command().context("the start entry is damaged: run `exponential daemon install`")?;
         stop()?;
-        win::start_service(Path::new(&launcher), Path::new(&log), &parts.collect::<Vec<_>>())
-            .with_context(|| format!("start {launcher}"))?;
+        win::start_service(&launcher, &log, &args).with_context(|| format!("start {}", launcher.display()))?;
         Ok(true)
     }
 
@@ -560,7 +636,13 @@ mod windows {
 
     /// The installer's other files beside `exe` (`exponential uninstall`).
     pub fn remove_beside(exe: &Path) {
-        for name in [runner_service::EXE, "arcd.cmd"] {
+        let mut names = vec![runner_service::EXE, "arcd.cmd"];
+        if exe.parent().is_some_and(is_installers) {
+            // Microsoft's, which ARC's installer brings for the speech
+            // (arc.nsi). In any other folder they may be another program's.
+            names.extend(["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"]);
+        }
+        for name in names {
             let path = exe.with_file_name(name);
             if path.exists() {
                 if let Err(err) = std::fs::remove_file(&path) {
@@ -570,8 +652,27 @@ mod windows {
         }
     }
 
+    /// Whether `dir` is where ARC-Setup.exe installs, which holds only ours.
+    fn is_installers(dir: &Path) -> bool {
+        let Some(installs) = dirs::data_local_dir().map(|local| local.join(r"Programs\Exponential CLI")) else { return false };
+        matches!((dir.canonicalize(), installs.canonicalize()), (Ok(dir), Ok(installs)) if dir == installs)
+    }
+
     #[cfg(test)]
     mod tests {
+        /// `EXP_INSTALL_DIR`, or a download started from a shared folder.
+        #[test]
+        fn another_folders_runtime_files_stay() {
+            let dir = std::env::temp_dir().join(format!("exp-beside-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in ["arcd.cmd", "vcruntime140.dll"] {
+                std::fs::write(dir.join(name), "").unwrap();
+            }
+            super::remove_beside(&dir.join("exponential.exe"));
+            assert!(!dir.join("arcd.cmd").exists() && dir.join("vcruntime140.dll").exists());
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
         #[test]
         fn the_start_entry_reads_back_as_written() {
             let line = super::command_line(
@@ -590,10 +691,7 @@ mod windows {
 mod windows {
     use std::path::Path;
 
-    pub fn installed() -> Option<String> {
-        None
-    }
-    pub fn install(_: &Path, _: &Path, _: Option<&str>, _: bool) -> anyhow::Result<()> {
+    pub fn install(_: &Path, _: &Path, _: Option<&str>, _: bool, _: bool) -> anyhow::Result<()> {
         Ok(())
     }
     pub fn restart() -> anyhow::Result<bool> {
@@ -630,6 +728,12 @@ fn status(args: &[String]) -> CommandResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_one_word_of_the_unit() {
+        assert_eq!(unit_word("/home/a/.local/bin/exponential".as_ref()), "/home/a/.local/bin/exponential");
+        assert_eq!(unit_word("/home/a/My Apps/100%.AppImage".as_ref()), "\"/home/a/My Apps/100%%.AppImage\"");
+    }
 
     /// The per-user service belongs to the default data dir: an
     /// `EXP_DATA_DIR` override never installs, restarts or removes it.

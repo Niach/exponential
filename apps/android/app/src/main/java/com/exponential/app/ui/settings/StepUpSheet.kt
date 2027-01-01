@@ -76,7 +76,7 @@ internal fun StepUpSheet(
                 GlassTextField(
                     value = secret,
                     onValueChange = { value ->
-                        secret = if (method == StepUp.Method.Email) value.filter { it.isDigit() }.take(6) else value
+                        secret = if (method == StepUp.Method.Email) value.filter { it.isDigit() } else value
                     },
                     singleLine = true,
                     placeholder = method.field,

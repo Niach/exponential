@@ -283,6 +283,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
         self.inner.host_leaf_height(component_id, width, window, cx)
     }
 
+    fn host_leaf_width(&self, component_id: &str) -> Option<f32> {
+        self.inner.host_leaf_width(component_id)
+    }
+
     fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
         self.inner.host_leaf(component_id, window, cx)
     }
@@ -348,6 +352,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
 
     fn image_source(&self, src: &str, alt: &str) -> Option<crate::host::ImageSourceVerdict> {
         self.inner.image_source(src, alt)
+    }
+
+    fn image_failed(&self, src: &str, alt: &str) -> Option<crate::host::ImageFailed> {
+        self.inner.image_failed(src, alt)
     }
 
     fn has_image_menu(&self, cx: &App) -> bool {

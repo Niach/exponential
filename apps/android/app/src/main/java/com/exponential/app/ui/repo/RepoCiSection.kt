@@ -192,7 +192,8 @@ internal fun repoCiSectionTree(
                     put("label", "")
                     put("name", id)
                     put("checked", checked)
-                    put("disabled", disabled)
+                    // #EXP-2861: only an owner turns pull request secrets on, in the web app.
+                    put("disabled", disabled || (switch == RepoCi.Switch.PullRequestSecrets && !checked))
                 }) { onEvent("change", event) },
             ),
         )
@@ -324,7 +325,7 @@ internal fun RepoCiSection(
             CiEvents.GITHUB_STATUSES -> checked()?.let { if (canManage && it != githubStatuses) onSetSwitch(RepoCi.Switch.GithubStatuses, it) }
             CiEvents.ACTIONS_RUNNERS -> checked()?.let { if (canManage && it != actionsRunners) onSetSwitch(RepoCi.Switch.ActionsRunners, it) }
             CiEvents.PULL_REQUEST_SECRETS -> checked()?.let {
-                if (canManage && it != pullRequestSecrets) onSetSwitch(RepoCi.Switch.PullRequestSecrets, it)
+                if (canManage && !it && it != pullRequestSecrets) onSetSwitch(RepoCi.Switch.PullRequestSecrets, it)
             }
             CiEvents.DELETE_SECRET -> if (canManage) deleting = (context?.get("name") as? JsonPrimitive)?.contentOrNull
             CiEvents.ADD_SECRET -> if (canManage) adding = true

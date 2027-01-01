@@ -75,11 +75,13 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.exponential.app.domain.AgentHome
+import com.exponential.app.domain.ComposerTargets
 import com.exponential.app.domain.SessionBrief
 import com.exponential.app.domain.FeedbackStates
 import kotlinx.coroutines.Dispatchers
@@ -558,9 +560,15 @@ class AgentComposerViewModel @Inject constructor(
     // teams, the issue's fields, the picks); an old `newChat:` row is read
     // once as the text.
 
-    private val _tab = MutableStateFlow(seed.tab)
-    /** The picked tab (new-composer.json value); null = the default. */
-    val tab: StateFlow<String?> = _tab
+    private val _pick = MutableStateFlow(ComposerTargets.opened(seed.tab, seed.deviceId, seed.hasSubject))
+    /** #EXP-2974: the picked tab (new-composer.json value) and its name; no tab = the default. */
+    val pick: StateFlow<ComposerTargets.Pick> = _pick
+
+    /** Every device this server lists, the ones that cannot start now too;
+     *  null = not in yet (or no relay, [steerEnabled] false). */
+    val listedDevices: StateFlow<List<SteerDevice>?> =
+        combine(steerLaunch.registry, steerLaunch.enabled) { registry, enabled -> registry.takeIf { enabled == true } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _teamFilter = MutableStateFlow<List<String>?>(null)
     /** The team filter (null = All teams). */
@@ -608,10 +616,12 @@ class AgentComposerViewModel @Inject constructor(
     /** The draft's state as it is written ([ComposerDraft.State]). */
     fun newState(): com.exponential.app.domain.ComposerDraft.State {
         val launch = _launch.value
-        val tab = _tab.value ?: shownTab
+        val picked = _pick.value
+        val tab = picked.tab ?: shownTab?.value
         val agentTab = tab?.startsWith("agent:") == true
         return com.exponential.app.domain.ComposerDraft.State(
             tab = tab,
+            tabName = if (picked.tab != null) picked.name else shownTab?.label,
             teams = _teamFilter.value,
             issue = _issueDraft.value,
             picks = com.exponential.app.domain.ComposerDraft.Picks(
@@ -637,21 +647,35 @@ class AgentComposerViewModel @Inject constructor(
     private fun touchNew() = draftBinding.touchState()
 
     /** The tab the screen shows (the default resolved); the draft stores it. */
-    private var shownTab: String? = null
+    private var shownTab: com.exponential.app.domain.NewComposer.Tab? = null
 
-    fun showTab(value: String) {
-        shownTab = value
+    fun showTab(tab: com.exponential.app.domain.NewComposer.Tab) {
+        shownTab = tab
     }
 
-    /** A play button's start lands on its device's tab (no draft write). */
-    fun seedTab(value: String) {
-        if (_tab.value == null) _tab.value = value
+    /** #EXP-2974: the default or a play button's device becomes the pick,
+     *  the pick's name is kept ([ComposerTargets.settle]); no draft write. */
+    fun settlePick(lists: ComposerTargets.Lists, hasContent: Boolean) {
+        _pick.value = ComposerTargets.settle(_pick.value, lists, hasContent)
     }
 
     /** A tab pick (the user's): the agent tab names the recipient, a device tab the machine. */
-    fun pickTab(value: String) {
-        _tab.value = value
+    fun pickTab(value: String, name: String? = null) {
+        _pick.value = ComposerTargets.select(value, name)
         touchNew()
+    }
+
+    /** #EXP-2974: a new chat that names no device (a share's): the launch
+     *  device becomes the pick once it resolves, Send is held until then. */
+    fun seekDevice() {
+        _pick.value = ComposerTargets.Pick(seeking = true)
+        touchNew()
+    }
+
+    /** The saved draft's tab, before the rest of it ([applyRestored]): the
+     *  lit target is the draft's from the first moment on. */
+    fun restoreTab(tab: String?, name: String?) {
+        _pick.value = ComposerTargets.restore(_pick.value, tab, name)
     }
 
     /** The team filter (null = All teams): a plain chat's teams and the
@@ -681,23 +705,30 @@ class AgentComposerViewModel @Inject constructor(
     fun adoptCarried(tab: String?, teams: List<String>?) {
         carriedIn = true
         _restored.value = null
-        tab?.let { _tab.value = it }
+        tab?.let { _pick.value = ComposerTargets.Pick(tab = it) }
         setTeamFilter(teams)
     }
 
     /** A restored state's composer half (the screen clamped it); writes nothing. */
     fun applyRestored(state: com.exponential.app.domain.ComposerDraft.State) {
-        state.tab?.let { _tab.value = it }
+        restoreTab(state.tab, state.tabName)
+        // An opener's or a person's tab won: the draft's picks belong to its own.
+        val restoredTab = state.tab == null || _pick.value.tab == state.tab
         setTeamFilter(state.teams, touch = false)
         _issueDraft.value = state.issue
         val picks = state.picks
         if (state.tab?.startsWith("agent:") == true) {
-            _agentModel.value = picks.model
-            _agentEffort.value = picks.effort
+            if (restoredTab) {
+                _agentModel.value = picks.model
+                _agentEffort.value = picks.effort
+            }
             return
         }
+        // A device tab runs on its own device, whatever the picks say.
+        val tabDevice = com.exponential.app.domain.NewComposer.target(_pick.value.tab)
+            ?.takeIf { it.kind == com.exponential.app.domain.NewComposer.TabKind.Device }?.id
         _launch.value = _launch.value.copy(
-            pickedDeviceId = picks.deviceId ?: _launch.value.pickedDeviceId,
+            pickedDeviceId = tabDevice ?: picks.deviceId ?: _launch.value.pickedDeviceId,
             model = picks.model ?: _launch.value.model,
             effort = picks.effort ?: _launch.value.effort,
             account = picks.account ?: _launch.value.account,
@@ -707,7 +738,7 @@ class AgentComposerViewModel @Inject constructor(
 
     /** `···` › Discard draft: the text, the title and the files go; the row is deleted. */
     fun discardNew() {
-        _tab.value = null
+        _pick.value = ComposerTargets.Pick()
         _agentModel.value = null
         _agentEffort.value = null
         _issueDraft.value = null
@@ -880,12 +911,19 @@ class AgentComposerViewModel @Inject constructor(
     val launch: StateFlow<LaunchDraft> = _launch
 
     /**
-     * The settled machine: the preferred one when it is still startable, else
-     * the caller's default (EXP-622), else the first candidate. Null while the
+     * The settled machine. #EXP-2974: a device tab's own device or none,
+     * never another one; else the preferred one when it is still startable,
+     * the caller's default (EXP-622), the first candidate. Null while the
      * pool is unresolved or empty.
      */
-    val device: StateFlow<SteerDevice?> = combine(candidateDevices, _launch) { devices, draft ->
-        LaunchDeviceRules.resolve(devices.orEmpty(), draft.requestedDeviceId, draft.pickedDeviceId)
+    val device: StateFlow<SteerDevice?> = combine(candidateDevices, _launch, _pick) { devices, draft, pick ->
+        LaunchDeviceRules.resolve(
+            devices.orEmpty(),
+            draft.requestedDeviceId,
+            draft.pickedDeviceId,
+            only = com.exponential.app.domain.NewComposer.target(pick.tab)
+                ?.takeIf { it.kind == com.exponential.app.domain.NewComposer.TabKind.Device }?.id,
+        )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
@@ -1366,7 +1404,8 @@ class AgentComposerViewModel @Inject constructor(
         // A per-DEVICE switch: changing the device clears the flip (an agent
         // switch keeps whatever the person set).
         viewModelScope.launch {
-            device.map { it?.deviceId }.distinctUntilChanged().collect {
+            // #EXP-2974: a device that goes and comes back is no change.
+            device.mapNotNull { it?.deviceId }.distinctUntilChanged().collect {
                 _computerUsePick.value = null
             }
         }
@@ -1394,7 +1433,7 @@ class AgentComposerViewModel @Inject constructor(
      */
     fun sendInput(
         teamId: String,
-        deviceId: String,
+        device: SteerDevice,
         text: String?,
         attachmentIds: List<String>,
         // EXP-1537: a submit passes the subject Send found, not the live one.
@@ -1404,7 +1443,7 @@ class AgentComposerViewModel @Inject constructor(
         return launchSendInput(
             draft = draft,
             teamId = teamId,
-            deviceId = deviceId,
+            deviceId = device.deviceId,
             text = text,
             attachmentIds = attachmentIds,
             subject = subject,
@@ -1418,7 +1457,7 @@ class AgentComposerViewModel @Inject constructor(
             // "follows the device's switch".
             computerUse = ComposerMenu.computerUseWire(
                 _computerUsePick.value,
-                offered = device.value?.canToggleComputerUse == true,
+                offered = device.canToggleComputerUse,
             ),
             mcpServerIds = _mcpServerIds.value,
             skillIds = skillIds.value,
@@ -1435,14 +1474,19 @@ class AgentComposerViewModel @Inject constructor(
      * the text, then ONE `sessions.send` (a new chat root). The draft,
      * images and subject clear only once the send was ACCEPTED — a refused
      * start keeps everything to retry.
+     *
+     * #EXP-2974: [to] is the LIT target ([ComposerTargets.sendTo]); the send
+     * goes there or nowhere, never to another device or agent.
      */
-    fun submit(@Suppress("UNUSED_PARAMETER") resumeOffered: Boolean = false) {
+    fun submit(to: com.exponential.app.domain.NewComposer.Target) {
         if (_sending.value) return
-        _recipient.value?.let { agentId ->
-            submitToAgent(agentId, (_subject.value as? ComposerSubject.Issues)?.ids)
+        val id = to.id ?: return
+        if (to.kind == com.exponential.app.domain.NewComposer.TabKind.Agent) {
+            setRecipient(id)
+            submitToAgent(id, (_subject.value as? ComposerSubject.Issues)?.ids)
             return
         }
-        val target = device.value ?: return
+        val target = device.value?.takeIf { it.deviceId == id } ?: return
         val teamId = teamId.value ?: return
         val accountId = screenAccountId.value ?: return
         val label = target.deviceLabel.ifBlank { target.deviceId }
@@ -1475,7 +1519,7 @@ class AgentComposerViewModel @Inject constructor(
                 )
                 val input = sendInput(
                     teamId = teamId,
-                    deviceId = target.deviceId,
+                    device = target,
                     text = text,
                     attachmentIds = sent.mapNotNull { it.uploadedId },
                     subject = subject,
@@ -1564,10 +1608,17 @@ class AgentComposerViewModel @Inject constructor(
                     val target = me?.let { com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, it) }
                     // Read the synced row ONCE, before the binding follows it.
                     if (account != null && target != null && draftBinding.bound?.id?.key != target.key) {
+                        // #ERR-59: what a killed process never sent comes first.
+                        composerDrafts.restored.join()
+                        val unsent = composerDrafts.writer.localState(
+                            com.exponential.app.data.composer.ComposerDraftWriter.Id(account, target.key),
+                        )
                         val dao = runCatching { holder.database(forAccountId = account).composerDraftDao() }.getOrNull()
                         val row = dao?.let { runCatching { it.observeByKey(target.key).first() }.getOrNull() }
                         if (carriedIn) {
                             // #EXP-2782: moved here from another server: its text wins.
+                        } else if (unsent != null) {
+                            _restored.value = com.exponential.app.domain.ComposerDraft.parseState(unsent.toString())
                         } else if (row != null) {
                             _restored.value = com.exponential.app.domain.ComposerDraft.parseState(row.state)
                         } else if (_draft.value.isBlank()) {

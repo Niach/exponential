@@ -1,6 +1,6 @@
 # eengine-desktop
 
-The Engine's native capabilities on the desktop (#VAPP-265, E5): `photos`, `files`, `share`, `print` and `notifications` as `eengine::Capability` providers for macOS, Windows and Linux. It is host code for E6's runners and eDE, so it never depends on gpui or an app crate. The contract is `packages/eengine/fixtures/capabilities.json` (`tools[].nativeOutputSchema`). The Engine's bridge validates, maps `fileId`s to base64 `data` and stores answered bytes; this crate only does the native half.
+The Engine's native capabilities on the desktop (#VAPP-265, E5): `photos`, `files`, `share`, `print` and `notifications` as `eengine::Capability` providers for macOS, Windows and Linux. It is host code for E6's runners and eDE, so it never depends on gpui or an app crate. The contract is `packages/eengine/fixtures/device-ports.json` (`tools[].nativeOutputSchema`). The Engine's bridge validates, maps `fileId`s to base64 `data` and stores answered bytes; this crate only does the native half.
 
 ```rust
 let capabilities = eengine_desktop::desktop_capabilities(DesktopConfig::new("Exponential", on_tap));

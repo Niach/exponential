@@ -74,6 +74,7 @@ fn start(registry: &Arc<Registry>, dir: &Path, user: &str, device: &str, kind: I
         label: None,
         identity_path: enet::identity_path(dir, &format!("account-{user}"), kind),
         net: NetConfig::local_only(),
+        leftover_device: false,
     };
     InstallNode::start(
         &tokio::runtime::Handle::current(),

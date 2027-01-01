@@ -1,0 +1,87 @@
+---
+title: Connect an agent
+description: Choose who answers your ARC - Claude or ChatGPT on your computer, ChatGPT by itself, or your phone.
+---
+
+Your ARC is the remote; the agent is who answers. In the ARC app, open **Agent**. What you choose there answers on all your ARCs.
+
+## Claude or ChatGPT on your computer
+
+Your computer listens, thinks and speaks for your ARC. Claude or ChatGPT answers there, with your own account.
+
+**You need:**
+
+- A computer with 64-bit Windows, a Mac with Apple silicon and macOS 13 or newer, or Linux (Ubuntu 22.04, Debian 12 or newer).
+- About 4 GB of free space, or 5 GB on Linux with an NVIDIA graphics card.
+- A Claude or ChatGPT account.
+
+**Spoken answers** need a Mac with Apple silicon or a graphics card with at least 6 GB of memory, if it is fast enough. Your computer tests that itself. Otherwise your ARC shows the answer as text. On Linux with an ARM processor, answers are always text.
+
+**Small ARM computers:** on Linux, ARC can't hear you yet if the ARM processor lacks a feature called SVE. We expect this on a Raspberry Pi 5, but haven't tested one. `arcd voice check` tells you if your computer can hear. If it can't, use another computer.
+
+1. On your computer, open [agentremotecontrols.com/computer](https://agentremotecontrols.com/computer) and download ARC.
+2. Open the download. On a Mac, drag ARC into Applications and open it there. On Linux, install the package, then open ARC.
+3. A window shows a code: **Scan this with your phone**. In the ARC app, tap **Scan the code** and point your phone at it. Not setting up your ARC right now? Open **Agent** and tap **Add a computer** first.
+4. Follow the steps on your phone. If you're signed in to Exponential there, check the email it shows and tap **Connect**: that signs your computer in too.
+
+Your computer has to be on and online for your ARC to reach it.
+
+**Windows warns you?** It may do that the first time. In the browser's downloads, click **…**, then **Keep**, then the arrow next to **Delete** and **Keep anyway**. If Windows asks too, click **More info**, then **Run anyway**.
+
+### If you can't scan
+
+In the window on your computer, click **Can't scan? Copy the code**. Paste it into the ARC app and tap **Add**.
+
+If you pasted the code, scanned it with your phone's camera or opened a link, you compare a short code first, so you know it's your own computer:
+
+1. If the app asks **Connect this computer?**, tap **Continue**. Only do this if it's your computer.
+2. Your phone and your computer both show a short code. If they are the same, choose **It matches** on both. If they differ, or your computer shows no code, tap **Doesn't match** on your phone and **No** on your computer.
+3. If something already answers your ARC, the app asks which one to use. Tap **Keep …** to leave it as it is, or **Use …** for the new computer.
+
+### Choose another login
+
+Be signed in to Exponential in the ARC app. Open **Agent** and tap the login that should answer. To add one, tap your computer, then **Add an account**.
+
+### A computer without a screen
+
+On a Mac or Linux, open Terminal and run:
+
+```sh
+curl -fsSL https://exponential.at/install.sh | EXP_ARC=1 sh
+```
+
+It installs ARC, starts it with your computer from then on and shows the code to scan. If you compare codes, type `y` in Terminal when they are the same and `n` when they are not.
+
+To check everything, run `arcd doctor`. For a new code, run `arcd pair`. If Terminal says `arcd: command not found`, run the `export PATH=...` line the installer showed, or open a new Terminal window.
+
+### Remove ARC from your computer
+
+First open ARC on your computer, go to **Settings** and click **Disconnect** next to your phone. If ARC asks, choose **Disconnect and sign out**. This disconnects all your phones and your ARC from this computer.
+
+- **Windows:** open Settings › Apps › Installed apps, find ARC and click **Uninstall**.
+- **Mac:** in ARC's settings, turn off **Run in the background**. Quit ARC, then drag it to the Trash.
+- **Linux:** in ARC's settings, turn off **Run in the background** and quit ARC. Then run `sudo apt remove arc-computer`, or on Fedora `sudo dnf remove arc-computer`.
+
+On a Mac and on Linux, please don't skip the step with **Run in the background**: without it, your computer can go on answering your ARC.
+
+If you signed in to Exponential, your computer stays in your Exponential account until you remove it there.
+
+**What stays on your computer:** the speech download, up to 3 GB, and on a Mac and Linux a small program that no longer runs. If you don't use Exponential's own app or command on this computer, you can delete both:
+
+- Windows: `%APPDATA%\exponential\talk`
+- Mac: `~/Library/Application Support/at.exponential/talk` and `~/.local/bin/exponential`
+- Linux: `~/.local/share/exponential/talk` and `~/.local/bin/exponential`
+
+## ChatGPT
+
+1. In the ARC app, open **Agent**, then **ChatGPT**, then **Set up**.
+2. **Add ARC to ChatGPT:** in ChatGPT on the web, open Plugins, add a custom MCP server and paste the address the app shows.
+3. **Enter the code:** ChatGPT opens an ARC page that asks for it. The code works once and for 10 minutes.
+4. **Tell your dot:** send the message the app copied for you to your dot, or to a Work chat.
+5. Tap **Use on …** (your ARC's name, or all your ARCs).
+
+What you say to your ARC goes to ChatGPT (OpenAI) as text. **Disconnect** on the same page removes it.
+
+## Your phone
+
+Some phones can run the agent themselves. The app downloads it during setup: 1.2 GB, on Wi-Fi unless you tap **Download anyway**. Speech recognition on the phone is a separate download of 356 MB, if you choose it. If your phone can't run it, the app asks you to add a computer.

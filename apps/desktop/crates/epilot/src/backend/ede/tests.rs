@@ -859,7 +859,7 @@ fn a_space_runs_end_sends_no_revoke_and_the_next_run_drives_the_same_space() {
     end_space_run(run);
     assert!(revokes(&faked).is_empty(), "{:?}", logged(&faked));
     let late = open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap();
-    assert_eq!(late, crate::host::ENDED);
+    assert_eq!(late, crate::core::ENDED);
     let next = open_as(&faked.session, Some(admitted(run)), Target::Space(2)).unwrap();
     assert_eq!(next.displays().unwrap()[0].name, "space-1");
     next.mouse_move(2, 2).unwrap();
@@ -915,7 +915,7 @@ fn close_space_closes_while_another_processs_grant_is_live() {
     assert_eq!(tail, [format!("revoke {}", ours.as_str()), "destroy_space space-1".to_string()], "destroy first, then our revoke");
     assert!(!revokes(&faked).contains(&format!("revoke {}", other.token.as_str())));
     assert!(root.spaces().unwrap().is_empty(), "closed whatever grant keeps it");
-    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::core::ENDED);
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
@@ -1049,7 +1049,7 @@ fn an_end_during_an_arriving_call_leaves_no_grant_and_no_space() {
     let run = "epilot-test-race";
     admit(run, false);
     end_space_run(run);
-    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::core::ENDED);
     assert_eq!((mints(&faked), creates(&faked)), (0, 0));
     assert!(!kept(&faked, run));
     let _ = std::fs::remove_dir_all(&faked.dir);
@@ -1073,7 +1073,7 @@ fn a_close_while_a_call_mints_its_grant_leaves_no_grant_and_no_space() {
     close_space(&faked.session, run);
     assert!(!kept(&faked, run), "close_space returned with the space still kept");
     drop(gate);
-    assert_eq!(call.join().unwrap().as_deref(), Some(crate::host::ENDED), "the call went on after the close");
+    assert_eq!(call.join().unwrap().as_deref(), Some(crate::core::ENDED), "the call went on after the close");
     assert!(!kept(&faked, run), "the call kept a closed space again");
     assert_eq!(creates(&faked), 0, "the call made a space after the close");
     let minted: std::collections::HashSet<String> = faked.grants.lock().unwrap().keys().cloned().collect();
@@ -1463,7 +1463,7 @@ fn the_offer_is_read_from_a_cache_refreshed_on_its_own_thread() {
 /// #EXP-2065: no answer is never an older desktop. The empty cache, no
 /// socket (eDE restarting), a hello nobody answers (eDE's consent
 /// question open, a stopped or busy compositor) all read `Unknown`, so
-/// the doctor says Not responding, never Update Exponential Desktop.
+/// the doctor says Not responding, never Update arcOS.
 /// Only a hello without `space-readiness` (eDE 0.2.29) is older.
 #[test]
 fn no_answer_is_never_an_older_desktop() {
@@ -2240,35 +2240,4 @@ fn headless_ede_drives_and_captures() {
     let run = open_as(&session, Some("epilot-test-person-2"), Target::Person).unwrap();
     run.mouse_move(20, 30).unwrap();
     assert_eq!(run.cursor_position().unwrap(), (20, 30));
-}
-
-/// #EXP-2804 against a real headless compositor: `confirm_screen_run`
-/// reaches it and a desktop that cannot show its prompt (no sealed binary
-/// here) is never a yes; a run that stops waiting closes its question, and
-/// `end_screen_run` for a run without a yes is harmless.
-#[test]
-fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
-    let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, None, &|| false);
-    assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
-    let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, None, &|| true);
-    assert!(cancelled != Answer::Allowed, "{cancelled:?}");
-    assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
-    end_screen_run(&session, "epilot-test-screen-run", "q1", false);
-    assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
-}
-
-/// #EXP-2804 / #EDE-322: the compositor's reasons as ePilot reads them; a
-/// prompt its display change ended is nobody's no (asked again, nothing
-/// closed for the turn), an unknown reason still a no.
-#[test]
-fn a_display_change_is_not_the_persons_no() {
-    use ede_protocol::prompt::screen_run::Answer as Said;
-    let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
-    assert_eq!(said("display_changed"), Answer::DisplayChanged);
-    assert_eq!(said("declined"), Answer::Declined);
-    assert_eq!(said("timeout"), Answer::Timeout);
-    assert_eq!(said("something new"), Answer::Declined, "fail closed");
 }

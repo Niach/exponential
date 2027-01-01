@@ -182,6 +182,11 @@ fn view_issue(issue: &Issue) -> RelationsViewIssue {
     }
 }
 
+/// #EDE-363: the relations view of `issue` (eDE's shell issue page).
+pub(crate) fn relations_view(issue: &Issue, cx: &App) -> domain::relations_view::RelationsView {
+    read(issue, cx).view
+}
+
 fn read(issue: &Issue, cx: &App) -> Read {
     let Some(store) = Store::try_global(cx) else {
         return Read {

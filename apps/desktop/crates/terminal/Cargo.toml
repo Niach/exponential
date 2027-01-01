@@ -20,6 +20,7 @@ rio-graphics = { workspace = true }
 flume = { workspace = true }
 anyhow = { workspace = true }
 log = "0.4"
+dirs = { workspace = true }
 
 # The gpui glue (§6.2): element.rs (the grid Element + TerminalView) plus
 # keys.rs/mouse.rs (gpui Keystroke / mouse-event / Hsla types only — no

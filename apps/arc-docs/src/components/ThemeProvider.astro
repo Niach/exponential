@@ -1,0 +1,9 @@
+---
+/* Light only, like agentremotecontrols.com: Starlight's theme provider
+   pinned to light (its pickers object stays, Starlight's own scripts call it). */
+---
+
+<script is:inline>
+  document.documentElement.dataset.theme = `light`
+  window.StarlightThemeProvider = { updatePickers() {} }
+</script>

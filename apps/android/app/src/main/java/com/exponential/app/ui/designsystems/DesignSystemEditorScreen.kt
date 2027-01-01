@@ -93,9 +93,11 @@ import kotlinx.serialization.json.doubleOrNull
 fun DesignSystemEditorScreen(
     onBack: () -> Unit,
     onOpenSession: (sessionId: String) -> Unit,
+    onDeleted: (teamId: String) -> Unit,
     viewModel: DesignSystemViewModel = hiltViewModel(),
 ) {
     val row by viewModel.row.collectAsStateWithLifecycle()
+    val missing by viewModel.missing.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
     val isDefault by viewModel.isDefault.collectAsStateWithLifecycle()
@@ -114,7 +116,7 @@ fun DesignSystemEditorScreen(
         modifier = Modifier.testTag(DesignSystemPages.TestIds.EDITOR),
         topBar = {
             ChatHeader(
-                title = (edit?.name ?: entry?.name).orEmpty().ifEmpty { DesignSystemPages.Copy.UNTITLED },
+                title = if (missing) DesignSystemPages.Copy.TITLE else (edit?.name ?: entry?.name).orEmpty().ifEmpty { DesignSystemPages.Copy.UNTITLED },
                 subtitle = null,
                 lead = {},
                 onBack = onBack,
@@ -175,7 +177,11 @@ fun DesignSystemEditorScreen(
         val current = edit
         if (entry == null || current == null) {
             Box(Modifier.padding(padding).fillMaxSize()) {
-                SkeletonRows(modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
+                if (missing) {
+                    DesignSystemNotFound(Modifier.padding(16.dp))
+                } else {
+                    SkeletonRows(modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
+                }
             }
             return@Scaffold
         }
@@ -219,9 +225,9 @@ fun DesignSystemEditorScreen(
             busy = busy,
             onDismiss = { deleteOpen = false },
             onConfirm = {
-                viewModel.delete {
+                viewModel.delete { teamId ->
                     deleteOpen = false
-                    onBack()
+                    onDeleted(teamId)
                 }
             },
         )

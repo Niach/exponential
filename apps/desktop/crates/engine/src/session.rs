@@ -396,6 +396,14 @@ where
         Arc::clone(&trpc),
         crate::host::steer_images_dir(&prepared.worktree),
     );
+    // #EXP-2900: Codex's code mode returns at most 8 MiB of images per call,
+    // counted on the original files, so a big message's images get smaller
+    // copies to look at (the manifest still names each original).
+    let hook = if matches!(agent, coding::CodingAgent::Codex) {
+        steer::view_copy::with_view_copies(hook)
+    } else {
+        hook
+    };
     let embeds = steer::ImageEmbeds::default();
     let attachments = crate::host::steer_localizer(&hook, &embeds);
     let lifecycle = Arc::new(RunLifecycle::new(LifecycleSpec {

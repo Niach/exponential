@@ -8,7 +8,7 @@
 //! form (`{"@call": "mul", …}`, [`call_expression_function`]); dates run in
 //! the team zone (an offset per instant, [`ExpressionEnv::offset`]).
 
-use crate::dates::{day_from_number, day_number, days_in_month, format_day, iso_week, parse_day, weekday_of};
+use crate::dates::{day_from_number, day_number, days_in_month, format_day, iso_week, parse_day, streak_of, weekday_of, STREAK_GRACE_MAX};
 use crate::json;
 use serde_json::{Map, Value};
 
@@ -488,6 +488,29 @@ fn local_day(f: &str, v: &Value, env: &Env) -> R<crate::dates::CalendarDay> {
     }))
 }
 
+fn streak_grace_error() -> String {
+    format!("streak grace is a whole number from 0 to {STREAK_GRACE_MAX}")
+}
+
+/// VAPP-359: `streak(dates, today, grace?)`: the days logged in a row up to
+/// today (`streak_of`); a null entry is skipped, a timestamp is its day in the
+/// team zone, `grace` = the missed days in a row it survives (default 0).
+fn streak(args: &[Value], env: &Env) -> R<Value> {
+    let day_of = |v: &Value| -> R<i64> {
+        Ok(match temporal("streak", v)? {
+            Temporal::Date(day) => day,
+            Temporal::Ts(ms) => floor_day(to_local(env, ms)),
+        })
+    };
+    let days = list_of("streak", &args[0])?.iter().filter(|v| !v.is_null()).map(day_of).collect::<R<Vec<i64>>>()?;
+    let today = day_of(&args[1])?;
+    let grace = args.get(2).map_or(Ok(0.0), |v| whole_number("streak", v))?;
+    if !(0.0..=STREAK_GRACE_MAX as f64).contains(&grace) {
+        return Err(streak_grace_error());
+    }
+    Ok(json::number(streak_of(days, today, grace as i64) as f64))
+}
+
 fn format_duration(args: &[Value]) -> R<Value> {
     let h = number("formatDuration", &args[0])?;
     let format = text("formatDuration", &args[1])?;
@@ -647,7 +670,7 @@ use Param::{Any as A, List as L, Number as N, Sized as Z, Temporal as T, Text as
 
 /// THE function table (spec §4.2), positional for CEL, named (`args`) for
 /// the A2UI form. Generic only: no working days, no holidays.
-pub const FUNCTION_NAMES: &[&str] = &["mul", "div", "mod", "round", "floor", "ceil", "abs", "min", "max", "today", "now", "dateTime", "dateAdd", "dateDiff", "startOf", "endOf", "weekday", "isoWeek", "hours", "formatDuration", "size", "orElse", "string", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "sortBy", "groupOf"];
+pub const FUNCTION_NAMES: &[&str] = &["mul", "div", "mod", "round", "floor", "ceil", "abs", "min", "max", "today", "now", "dateTime", "dateAdd", "dateDiff", "startOf", "endOf", "weekday", "isoWeek", "hours", "formatDuration", "size", "orElse", "string", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "streak", "sortBy", "groupOf"];
 
 /// The A2UI form's names in the bind table (`size` = the existing `len`;
 /// `expr` = the string form, `{expr, vars}`).
@@ -655,7 +678,7 @@ pub const CALL_NAMES: &[&str] = &["mul", "div", "mod", "round", "floor", "ceil",
 
 /// VAPP-206: reachable from CEL only (`{call: expr}`): the bind table and the
 /// catalog keep their names.
-pub const CEL_ONLY: &[&str] = &["size", "string", "text", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "sortBy", "groupOf"];
+pub const CEL_ONLY: &[&str] = &["size", "string", "text", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "streak", "sortBy", "groupOf"];
 
 fn def(name: &str) -> Option<Def> {
     let d = |params: &'static [Param], args: &'static [&'static str]| Def { params, min: params.len(), variadic: false, args };
@@ -679,6 +702,7 @@ fn def(name: &str) -> Option<Def> {
         "split" => d(&[S, S], &["value", "separator"]),
         "join" => Def { params: &[L, S], min: 1, variadic: false, args: &["values", "separator"] },
         "sumOf" | "avgOf" | "minOf" | "maxOf" | "countOf" => d(&[L], &["values"]),
+        "streak" => Def { params: &[L, T, N], min: 2, variadic: false, args: &["dates", "today", "grace"] },
         "sortBy" => Def { params: &[L, S, S], min: 2, variadic: false, args: &["values", "field", "order"] },
         "groupOf" => d(&[L, S], &["values", "field"]),
         // VAPP-195: the value, or the default when it is missing (null).
@@ -789,6 +813,7 @@ fn run(name: &str, args: &[Value], env: &Env) -> R<Value> {
             Ok(picked.map_or(Value::Null, json::number))
         }
         "countOf" => Ok(json::number(list_of("countOf", &args[0])?.iter().filter(|x| !x.is_null()).count() as f64)),
+        "streak" => streak(args, env),
         "sortBy" => sort_by(args),
         "groupOf" => group_of(args),
         "orElse" => Ok(if args[0].is_null() { args.get(1).cloned().unwrap_or(Value::Null) } else { args[0].clone() }),
@@ -1979,6 +2004,17 @@ impl Checker<'_> {
             if let Some(Value::String(o)) = lit(2) {
                 if o != "asc" && o != "desc" {
                     return Err("sortBy order is asc or desc".into());
+                }
+            }
+        }
+        if name == "streak" {
+            let entry = types[0].as_array().and_then(|l| l.first()).map_or_else(|| ty("dyn"), required_type);
+            if !accepts(Param::Temporal, &entry) {
+                return Err(format!("streak needs a list of dates, got {}", type_display(&types[0])));
+            }
+            if let Some(g) = lit(2).and_then(Value::as_f64) {
+                if g.fract() != 0.0 || !(0.0..=STREAK_GRACE_MAX as f64).contains(&g) {
+                    return Err(streak_grace_error());
                 }
             }
         }

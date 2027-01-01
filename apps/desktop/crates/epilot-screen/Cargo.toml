@@ -87,5 +87,3 @@ portal = ["dep:ashpd", "dep:async-io", "dep:pipewire"]
 [dev-dependencies]
 # #ERR-29: epilot's log capture, for the tests of the dead ends.
 epilot = { path = "../epilot", features = ["test-support"] }
-# #EXP-2818: the VM check's run trees and peer resolver (tests/vm_local.rs).
-eagent = { path = "../eagent" }

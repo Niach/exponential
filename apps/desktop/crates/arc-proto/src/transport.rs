@@ -3,8 +3,14 @@
 //!
 //! The counter is explicit (not Noise's implicit nonce) so audio relayed
 //! over lossy eNet datagrams survives loss and reordering: the receiver
-//! keeps a 64-message replay window. Counters start at 0 per handshake;
-//! every reconnect re-handshakes, so a key never outlives its connection.
+//! keeps a 64-message replay window. Counters start at 0 per handshake.
+//!
+//! A computer may keep a session while the phone is away (amendments 27), so
+//! a key can outlive its connection. That is safe only because the keys, the
+//! send counter and the replay window live and die together: a [`Transport`]
+//! is moved or dropped whole, never copied, rebuilt from its keys or reset.
+//! Frames lost meanwhile are a gap in the counter, which `open` accepts.
+//! Dropping it wipes the keys.
 
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};

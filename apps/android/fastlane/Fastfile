@@ -157,6 +157,9 @@ platform :android do
       relay = ENV["SHOTS_RELAY_URL"].strip.sub(%r{//(localhost|127\.0\.0\.1)(?=[:/]|\z)}, "//10.0.2.2")
     end
     args << "steerRelayUrl #{relay}" unless relay.to_s.strip.empty?
+    # #EXP-2976: `SHOTS_APPEARANCE=light` captures the light look (default: dark).
+    look = ENV["SHOTS_APPEARANCE"].to_s.strip
+    args << "appearance #{look}" unless look.empty?
     ids = options[:shots].to_s.split(/[,\s]+/).reject(&:empty?)
     unless ids.empty?
       UI.message("shots: capturing only #{ids.join(', ')}")

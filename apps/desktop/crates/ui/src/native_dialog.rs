@@ -60,7 +60,7 @@ actions!(native_dialog, [CancelNativeDialog, ConfirmNativeDialog]);
 const GUTTER: f32 = 16.;
 /// The web `rounded-2xl` panel radius: its `--radius` 12 + 8 = 20
 /// (#EXP-2428: was 16).
-const PANEL_RADIUS: f32 = t::radius::XL2;
+pub(crate) const PANEL_RADIUS: f32 = t::radius::XL2;
 /// #EXP-2428: the web panel's `p-6` around the header and the content
 /// (was 16).
 const PANEL_PADDING: f32 = t::spacing::XL;
@@ -105,6 +105,19 @@ pub(crate) fn has_open_dialog(window: &Window, cx: &App) -> bool {
     top_layer(window, cx).is_some()
 }
 
+/// The title of this window's top dialog (the tests).
+#[cfg(test)]
+pub(crate) fn top_title(window: &Window, cx: &App) -> Option<String> {
+    top_layer(window, cx).map(|shell| shell.read(cx).title.to_string())
+}
+
+/// How many dialogs this window holds (the tests).
+#[cfg(test)]
+pub(crate) fn open_dialogs(window: &Window, cx: &App) -> usize {
+    let id = window.window_handle().window_id();
+    registry(cx).and_then(|registry| registry.read(cx).layers.get(&id).map(Vec::len)).unwrap_or(0)
+}
+
 /// The never-stack guard: `true` when the caller must NOT open a dialog
 /// because this window already shows one (it is in plain sight over its
 /// scrim, so there is nothing to raise any more — EXP-287's raise was for
@@ -130,6 +143,28 @@ pub(crate) fn on_opener_released(opener: WindowId, cx: &mut App) {
             registry.layers.remove(&opener);
         });
     }
+}
+
+/// Take the layer that shows `view` out of this window, wherever it is; the
+/// ones over it stay.
+fn remove_layer_of(view: gpui::EntityId, window: &mut Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let layers = registry(cx).and_then(|registry| registry.read(cx).layers.get(&id).cloned()).unwrap_or_default();
+    let Some(index) = layers.iter().position(|shell| shell.read(cx).content.view.entity_id() == view) else {
+        return;
+    };
+    if index + 1 == layers.len() {
+        pop_layer(window, cx);
+        return;
+    }
+    if let Some(registry) = registry(cx) {
+        registry.update(cx, |registry, _| {
+            if let Some(layers) = registry.layers.get_mut(&id) {
+                layers.remove(index);
+            }
+        });
+    }
+    window.refresh();
 }
 
 /// Pop this window's top layer and hand focus back to what held it.
@@ -371,6 +406,17 @@ pub(crate) fn open_dialog_window(
     if raise_existing_dialog(window, cx) {
         return;
     }
+    push_layer(window, cx, spec, build);
+}
+
+/// [`open_dialog_window`] over whatever dialog is up ("Confirm it's you"
+/// over the form that asked for it, which keeps its state under it).
+pub(crate) fn open_dialog_over(
+    window: &mut Window,
+    cx: &mut App,
+    spec: DialogSpec,
+    build: impl FnOnce(&mut Window, &mut App) -> DialogContent + 'static,
+) {
     push_layer(window, cx, spec, build);
 }
 
@@ -753,6 +799,9 @@ pub(crate) struct AlertSpec {
     /// #EXP-2268: the OK button follows this instead of [`Self::ok_disabled`]
     /// (an answer that waits for its content to load).
     ok_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
+    /// Closes the alert, unanswered, once this is no longer true (see
+    /// [`Self::asks_while`]).
+    asks_while: Option<AsksWhile>,
     /// EXP-1650: drawn as web's prompt CARD (`PromptLayout`): no title band
     /// and no ✕, the question leads (Escape and the scrim still dismiss).
     card: bool,
@@ -763,6 +812,12 @@ pub(crate) struct AlertSpec {
     /// Return `true` to close the window (a `false` keeps it open — the
     /// typed-confirm mismatch case). Runs inside the dialog window.
     on_ok: OnOkFn,
+}
+
+/// See [`AlertSpec::asks_while`].
+struct AsksWhile {
+    still: Rc<dyn Fn(&App) -> bool>,
+    watch: Rc<dyn Fn(&mut Window, &mut gpui::Context<AlertView>)>,
 }
 
 impl AlertSpec {
@@ -788,6 +843,7 @@ impl AlertSpec {
             on_closed: None,
             ok_disabled: false,
             ok_enabled: None,
+            asks_while: None,
             card: false,
             enter: AlertEnter::Ok,
             on_ok: Rc::new(|_, _| true),
@@ -832,6 +888,12 @@ impl AlertSpec {
             AlertEnter::Ok
         };
         spec
+    }
+
+    /// #EXP-2999: the OK answer in the caller's words (a rollback names its version).
+    pub(crate) fn ok_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.ok_text = label.into();
+        self
     }
 
     /// EXP-1212: hand Enter to another footer answer (see [`AlertEnter`]).
@@ -961,6 +1023,18 @@ impl AlertSpec {
         self
     }
 
+    /// What the alert asks about can change under it: it closes when `rows`
+    /// change and `still` is false, and its OK then answers nothing.
+    pub(crate) fn asks_while<T: 'static>(mut self, rows: Entity<T>, still: impl Fn(&App) -> bool + 'static) -> Self {
+        self.asks_while = Some(AsksWhile {
+            still: Rc::new(still),
+            watch: Rc::new(move |window, cx| {
+                cx.observe_in(&rows, window, |view: &mut AlertView, _, window, cx| view.close_if_over(window, cx)).detach();
+            }),
+        });
+        self
+    }
+
     fn ok_off(&self, cx: &App) -> bool {
         match &self.ok_enabled {
             Some(enabled) => !enabled(cx),
@@ -997,6 +1071,28 @@ impl AlertSpec {
     }
 }
 
+/// #EDE-359: ask `spec`'s question over `window`, or (a headless page,
+/// eDE's Settings) as the page's own confirm ([`crate::ede_docs::confirm`]);
+/// `ok` runs on its OK either way (the spec's own `on_ok` is replaced).
+pub(crate) fn confirm(window: Option<&mut Window>, cx: &mut App, spec: AlertSpec, ok: impl Fn(&mut App) + 'static) {
+    match window {
+        Some(window) => open_alert(window, cx, spec.on_ok(move |_, cx| {
+            ok(cx);
+            true
+        })),
+        #[cfg(target_os = "linux")]
+        None => {
+            let title = spec.question.clone().unwrap_or_else(|| spec.title.clone());
+            let danger = spec.ok_variant == ButtonVariant::Danger;
+            if !crate::ede_docs::confirm(&title, &spec.description, &spec.ok_text, danger, Box::new(move |cx| ok(cx)), cx) {
+                log::warn!("[ui] a headless page's confirm found no page to ask on");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        None => log::warn!("[ui] a headless page's confirm found no page to ask on"),
+    }
+}
+
 /// Open a confirm dialog over `window`. Unlike a content dialog it may
 /// STACK over an open one (a confirm raised from inside Device settings).
 pub(crate) fn open_alert(window: &mut Window, cx: &mut App, spec: AlertSpec) {
@@ -1007,11 +1103,15 @@ pub(crate) fn open_alert(window: &mut Window, cx: &mut App, spec: AlertSpec) {
     if spec.card {
         dialog = dialog.chromeless();
     }
-    push_layer(window, cx, dialog, move |_, cx| {
+    push_layer(window, cx, dialog, move |window, cx| {
         let on_closed = spec.on_closed.clone();
+        let watch = spec.asks_while.as_ref().map(|asks| asks.watch.clone());
         let view = cx.new(|cx| {
             if let Some(on_closed) = on_closed {
                 cx.on_release(move |_, cx| on_closed(cx)).detach();
+            }
+            if let Some(watch) = watch {
+                watch(window, cx);
             }
             AlertView::new(spec)
         });
@@ -1049,16 +1149,32 @@ pub(crate) fn alert_card_specimen(
 struct AlertView {
     spec: AlertSpec,
     body_scroll: ScrollHandle,
+    /// It closed itself ([`AlertSpec::asks_while`]): never twice.
+    over: bool,
 }
 
 impl AlertView {
     fn new(spec: AlertSpec) -> Self {
-        Self { spec, body_scroll: ScrollHandle::new() }
+        Self { spec, body_scroll: ScrollHandle::new(), over: false }
+    }
+
+    /// Closes the alert when it asks about something that is gone.
+    fn close_if_over(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.over || self.spec.asks_while.as_ref().is_none_or(|asks| (asks.still)(cx)) {
+            return;
+        }
+        self.over = true;
+        let view = cx.entity_id();
+        window.defer(cx, move |window, cx| remove_layer_of(view, window, cx));
     }
 
     /// The OK button's click (and Enter, for [`AlertEnter::Ok`]).
     fn confirm(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
         if view.read(cx).spec.ok_off(cx) {
+            return;
+        }
+        view.update(cx, |view, cx| view.close_if_over(window, cx));
+        if view.read(cx).over {
             return;
         }
         let on_ok = view.read(cx).spec.on_ok.clone();

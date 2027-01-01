@@ -14,14 +14,14 @@ object ComposerAttachments {
 
     enum class PickKind { Image, File, Rejected }
 
-    /** Images and files each cap at four per message. */
-    const val MAX_IMAGES: Int = 4
-    const val MAX_FILES: Int = 4
+    /** #EXP-2900: ONE cap on a message's attachments, images and files
+     *  together (contract `sessionsSend.maxAttachments`, the server's too). */
+    const val MAX_ATTACHMENTS: Int = DomainContract.sessionsSendMaxAttachments
 
     /** The rejection toasts ×4. */
     const val REJECTED_TOAST = "Images up to 10 MB and files up to 50 MB can be attached"
-    const val IMAGE_CAP_TOAST = "Up to $MAX_IMAGES images per message"
-    const val FILE_CAP_TOAST = "Up to $MAX_FILES files per message"
+    const val IMAGE_CAP_TOAST = "Up to $MAX_ATTACHMENTS images per message"
+    const val FILE_CAP_TOAST = "Up to $MAX_ATTACHMENTS files per message"
 
     /** An accepted image type up to 10 MB = image, any other file up to
      *  50 MB = file, empty or over its cap = rejected. */
@@ -156,12 +156,17 @@ object ComposerAttachments {
 
     fun imageCount(strip: List<Kind>): Int = strip.count { it == Kind.Image }
 
+    /** #EXP-2900: a card answer's own per-kind caps inside the shared one. */
+    data class KindCaps(val images: Int, val files: Int)
+
     /** Stages a pick onto the strip, in pick order. The image count BEFORE
-     *  the add is the numbering base (files never count). */
-    fun stage(strip: List<Kind>, add: List<PickKind>, text: String, caret: Int): Staged {
+     *  the add is the numbering base (files never count). [kindCaps] = a
+     *  card answer's caps (null = the shared cap alone, every composer). */
+    fun stage(strip: List<Kind>, add: List<PickKind>, text: String, caret: Int, kindCaps: KindCaps? = null): Staged {
         val base = imageCount(strip)
-        var imageRoom = maxOf(0, MAX_IMAGES - base)
-        var fileRoom = maxOf(0, MAX_FILES - (strip.size - base))
+        var room = maxOf(0, MAX_ATTACHMENTS - strip.size)
+        var imageRoom = kindCaps?.let { maxOf(0, it.images - base) } ?: Int.MAX_VALUE
+        var fileRoom = kindCaps?.let { maxOf(0, it.files - (strip.size - base)) } ?: Int.MAX_VALUE
         var rejected = 0
         var overflow = 0
         var fileOverflow = 0
@@ -175,20 +180,22 @@ object ComposerAttachments {
                     rejected++
                     taken.add(false)
                 }
-                PickKind.Image -> if (imageRoom == 0) {
+                PickKind.Image -> if (room == 0 || imageRoom == 0) {
                     overflow++
                     taken.add(false)
                 } else {
+                    room--
                     imageRoom--
                     next.add(Kind.Image)
                     taken.add(true)
                     number++
                     placed = insert(placed.text, placed.caret, number)
                 }
-                PickKind.File -> if (fileRoom == 0) {
+                PickKind.File -> if (room == 0 || fileRoom == 0) {
                     fileOverflow++
                     taken.add(false)
                 } else {
+                    room--
                     fileRoom--
                     next.add(Kind.File)
                     taken.add(true)

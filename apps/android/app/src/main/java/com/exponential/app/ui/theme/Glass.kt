@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Glass design tokens — a 1:1 port of the iOS app's GlassTheme.swift so the two
  * clients read as the same product. The look is translucent "glass" surfaces (a
- * faint white fill + hairline white stroke) floating over a dark zinc gradient
+ * faint white fill + hairline white stroke) floating over a zinc gradient
  * [AppBackground]. We approximate iOS's `.ultraThinMaterial` with a low-alpha
  * white fill over the gradient (the chosen alpha-fill approach — no real blur,
  * no extra dependency).
@@ -33,16 +33,18 @@ object GlassTokens {
     // packages/design-tokens/tokens.json and alias it.
 
     // Background gradient — iOS Zinc 950 -> 900 (top -> bottom).
-    val BackgroundTop = DesignTokens.Glass.BackgroundTop
-    val BackgroundBottom = DesignTokens.Glass.BackgroundBottom
+    val BackgroundTop get() = DesignTokens.Glass.BackgroundTop
+    val BackgroundBottom get() = DesignTokens.Glass.BackgroundBottom
 
     // Surface fills (approximating .ultraThinMaterial over dark).
-    val RowFill = DesignTokens.Glass.FillRow
-    val RowFillActive = DesignTokens.Glass.FillActive
-    val SectionFill = DesignTokens.Glass.FillSection
-    val CardFill = DesignTokens.Glass.FillCard
+    val RowFill get() = DesignTokens.Glass.FillRow
+    val RowFillActive get() = DesignTokens.Glass.FillActive
+    /** A card's or a group's fill: the row wash in dark, a white card (with its hairline) in light. */
+    val GroupFill: Color get() = if (AppMode.light) CardFill else RowFill
+    val SectionFill get() = DesignTokens.Glass.FillSection
+    val CardFill get() = DesignTokens.Glass.FillCard
     /** The cutout main panel's wash over the page gradient (EXP-723; web + desktop only). */
-    val PanelFill = DesignTokens.Glass.FillPanel
+    val PanelFill get() = DesignTokens.Glass.FillPanel
 
     /**
      * [CardFill] composited over the opaque card base (white .06 over #171717 ==
@@ -52,20 +54,20 @@ object GlassTokens {
      * behind them; anything that must stay READABLE while content moves under
      * it (menus, floating captions) uses this.
      */
-    val OpaqueCardFill: Color = CardFill.compositeOver(DesignTokens.Palette.Card)
+    val OpaqueCardFill: Color get() = CardFill.compositeOver(DesignTokens.Palette.Card)
 
     /** #EXP-1864: the viewer's OWN message bubble (`glass.fillOwn`, #132034;
      *  everyone else's wears [OpaqueCardFill]). */
-    val OwnBubbleFill = DesignTokens.Glass.FillOwn
+    val OwnBubbleFill get() = DesignTokens.Glass.FillOwn
 
     // Hairline strokes.
-    val StrokeRow = DesignTokens.Glass.StrokeRow
-    val StrokeSection = DesignTokens.Glass.StrokeSection
-    val StrokeCard = DesignTokens.Glass.StrokeCard
+    val StrokeRow get() = DesignTokens.Glass.StrokeRow
+    val StrokeSection get() = DesignTokens.Glass.StrokeSection
+    val StrokeCard get() = DesignTokens.Glass.StrokeCard
 
     /** The heaviest non-active hairline — bars, composers, segmented capsules. */
-    val StrokeStrong = DesignTokens.Glass.StrokeStrong
-    val StrokeActive = DesignTokens.Glass.StrokeActive
+    val StrokeStrong get() = DesignTokens.Glass.StrokeStrong
+    val StrokeActive get() = DesignTokens.Glass.StrokeActive
     /** #EXP-2428: web's 1px `border`, one dp (was 0.5, half web's line). */
     val Hairline = DesignTokens.Size.Hairline
 
@@ -75,7 +77,7 @@ object GlassTokens {
      * the glass row it sits in, so it is opaque white at 30% — the one place
      * in the app that draws one, named here so it stays one number.
      */
-    val UsageFill: Color = Color.White.copy(alpha = 0.30f)
+    val UsageFill: Color get() = Ink.copy(alpha = 0.30f)
 
     // Corner radii (iOS GlassRow 10 / GlassGroup 12 / GlassCard 16).
     val RowRadius = DesignTokens.Radius.Md
@@ -105,8 +107,9 @@ object GlassTokens {
 object TextEmphasis {
     const val Primary = DesignTokens.Typography.Emphasis.Primary
     const val Secondary = DesignTokens.Typography.Emphasis.Secondary
-    const val Tertiary = DesignTokens.Typography.Emphasis.Tertiary
-    const val Quaternary = DesignTokens.Typography.Emphasis.Quaternary
+    /** Light needs more: half-black on white falls under 4.5:1. */
+    val Tertiary: Float get() = if (AppMode.light) 0.62f else DesignTokens.Typography.Emphasis.Tertiary
+    val Quaternary: Float get() = if (AppMode.light) 0.42f else DesignTokens.Typography.Emphasis.Quaternary
 }
 
 /**
@@ -142,7 +145,7 @@ fun Modifier.glassRow(active: Boolean = false, opaque: Boolean = false): Modifie
     return this
         .clip(shape)
         .then(if (opaque) Modifier.background(DesignTokens.Palette.Card, shape) else Modifier)
-        .background(if (active) GlassTokens.RowFillActive else GlassTokens.RowFill, shape)
+        .background(if (active) GlassTokens.RowFillActive else GlassTokens.GroupFill, shape)
         .border(GlassTokens.Hairline, if (active) GlassTokens.StrokeActive else GlassTokens.StrokeRow, shape)
 }
 
@@ -189,7 +192,9 @@ fun Modifier.glassGroup(): Modifier {
     val shape = RoundedCornerShape(GlassTokens.GroupRadius)
     return this
         .clip(shape)
-        .background(GlassTokens.RowFill, shape)
+        .background(GlassTokens.GroupFill, shape)
+        // A white group on the paper needs its edge; dark has the fill alone.
+        .then(if (AppMode.light) Modifier.border(GlassTokens.Hairline, GlassTokens.StrokeRow, shape) else Modifier)
 }
 
 /**

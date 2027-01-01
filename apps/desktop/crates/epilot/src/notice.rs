@@ -5,12 +5,16 @@
 //! #EXP-2842). The IDE's observer ([`crate::set_presence_observer`]) takes
 //! its place. A notification the server took confirms the banner
 //! ([`crate::Banner::visible`]); without one no call reaches the screen.
+//! #FEED-429: on Windows it is a window of our own (`notice/windows.rs`).
 
 use std::sync::{mpsc, Arc};
 
 use serde_json::Value;
 
-use crate::host::{Banner, Presence};
+use crate::core::{Banner, Presence};
+
+#[cfg(target_os = "windows")]
+mod windows;
 
 const FIXTURE: &str = include_str!("../../../../../packages/domain-contract/fixtures/computer-use-banner.json");
 
@@ -21,6 +25,7 @@ fn copy(key: &str) -> String {
 
 /// The notification's title and text for the run `label`; the way out
 /// only while the person's input is held (Esc is caught only then).
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn words(label: &str, holds: bool) -> (String, String) {
     let way_out = holds.then(|| format!("{} {}", copy("key"), copy("abort")));
     let body = match (label.is_empty(), way_out) {
@@ -36,36 +41,56 @@ pub(crate) fn refusal() -> String {
     copy("refusal")
 }
 
+/// #FEED-429: why this host cannot show its banner, for the device check;
+/// `None` = it can, or only the banner itself will tell (the notifications
+/// of Linux and macOS).
+pub(crate) fn blocked() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::blocked().map(|reason| format!("{} {reason}.", copy("unavailable")))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
 /// The observer: it never waits for the desktop (the hold's thread calls it).
 pub(crate) fn presence() -> Presence {
     let (tx, rx) = mpsc::channel::<Option<Banner>>();
-    let started = std::thread::Builder::new().name("computer-use-notice".into()).spawn(move || {
-        let mut shown = None;
-        // The words on screen now: a banner told again with the same ones
-        // is confirmed without a second notification.
-        let mut on_screen: Option<(String, String)> = None;
-        while let Ok(banner) = rx.recv() {
-            match banner {
-                Some(banner) => {
-                    let words = words(&banner.label, banner.holds);
-                    if on_screen.as_ref() != Some(&words) {
-                        let (ok, now) = os::show(&words.0, &words.1, shown.take());
-                        shown = now;
-                        on_screen = ok.then_some(words);
-                    }
-                    banner.visible(on_screen.is_some());
-                }
-                None => {
-                    on_screen = None;
-                    os::close(shown.take());
-                }
-            }
-        }
-    });
+    let started = std::thread::Builder::new().name("computer-use-notice".into()).spawn(move || run(&rx));
     if let Err(err) = started {
         log::warn!("[computer] no notice of computer use: {err}");
     }
     Arc::new(move |label| drop(tx.send(label)))
+}
+
+#[cfg(target_os = "windows")]
+use windows::run;
+
+#[cfg(not(target_os = "windows"))]
+fn run(rx: &mpsc::Receiver<Option<Banner>>) {
+    let mut shown = None;
+    // The words on screen now: a banner told again with the same ones
+    // is confirmed without a second notification.
+    let mut on_screen: Option<(String, String)> = None;
+    while let Ok(banner) = rx.recv() {
+        match banner {
+            Some(banner) => {
+                let words = words(&banner.label, banner.holds);
+                if on_screen.as_ref() != Some(&words) {
+                    let (ok, now) = os::show(&words.0, &words.1, shown.take());
+                    shown = now;
+                    on_screen = ok.then_some(words);
+                }
+                banner.visible(on_screen.is_some());
+            }
+            None => {
+                on_screen = None;
+                os::close(shown.take());
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -138,7 +163,7 @@ mod os {
     pub(super) fn close(_shown: Option<Shown>) {}
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 mod os {
     pub(super) type Shown = ();
 

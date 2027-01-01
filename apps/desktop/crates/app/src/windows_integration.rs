@@ -87,7 +87,8 @@ pub fn acquire(url_tx: Sender<Vec<String>>) -> Instance {
                 TcpStream::connect_timeout(&addr.into(), Duration::from_millis(500))
             {
                 // NEW-68: no deep link = ask the live instance for a window.
-                if args.is_empty() {
+                // #EXP-2939: not when this launch is to have none.
+                if args.is_empty() && !ui::tray_host::started_hidden() {
                     let _ = writeln!(stream, "{OPEN_WINDOW}");
                 }
                 for url in &args {

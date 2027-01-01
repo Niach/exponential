@@ -48,12 +48,16 @@ import dev.chrisbanes.haze.rememberHazeState
 // back, the app's glyph + name and the `…` (`run.menu`): Edit app (the
 // creator or an owner) → THE EDITOR, Export (published > 0), Delete app
 // (the creator or an owner). Nothing published = the page-size EmptyState
-// `copy.runEmpty`. `app_navigate` keeps the screen in memory (the view
-// model's request); an `appScreen` link opens here on that screen.
+// `copy.runEmpty`. `app_navigate` opens the run view again on that screen
+// (#FEED-421: Back goes through the app's own screens), a tab tap swaps the
+// view model's request; an `appScreen` link opens here on that screen.
 
 @Composable
 fun AppRunScreen(
     onBack: () -> Unit,
+    /** Out of the app, past every screen of it (Delete app). */
+    onLeave: () -> Unit,
+    onNavigate: AppScreenNavigate,
     onEdit: (appId: String) -> Unit,
     onOpenTeamSettings: (teamId: String, section: String) -> Unit = { _, _ -> },
     // The editor's view model reads the app, access and screen request; the
@@ -138,6 +142,7 @@ fun AppRunScreen(
                             readOnly = access == "read",
                             screen = screenRequest,
                             onScreen = viewModel::requestScreen,
+                            onNavigate = onNavigate,
                         )
                     }
                 }
@@ -162,7 +167,7 @@ fun AppRunScreen(
                     onClick = {
                         viewModel.delete {
                             deleteOpen = false
-                            onBack()
+                            onLeave()
                         }
                     },
                 ),

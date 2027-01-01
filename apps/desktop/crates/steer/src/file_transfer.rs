@@ -13,9 +13,11 @@
 //!   source serves only those, the destination tries them in order;
 //! - paths are absolute or `~/`, never with `..`; a protected path (keys,
 //!   keyrings, credentials, the Exponential data dir, system dirs) is
-//!   refused as a root and skipped inside a directory; symlinks are never
-//!   followed inside a tree (enet-core skips them); the destination is
-//!   resolved through its existing parent and must not exist yet;
+//!   refused as a root and skipped inside a directory, compared
+//!   without case where the file system does so; without a home directory
+//!   every path is refused; symlinks are never followed inside a tree
+//!   (enet-core skips them); the destination is resolved through its
+//!   existing parent and must not exist yet;
 //! - every transfer is logged (here and in the server's `device_transfers`).
 //!
 //! #EXP-2302 MODEL MODE (device-models.json STORAGE): a payload with
@@ -34,7 +36,7 @@
 //! Only the destination's `done` makes it done.
 
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -83,14 +85,25 @@ const PROTECTED_HOME: &[&str] = &[
     ".claude.json",
     ".codex",
     ".mozilla",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/BraveSoftware",
+    "Library/Safari",
+    "Library/Cookies",
+    "Library/Containers/com.apple.Safari",
     ".config/google-chrome",
     ".config/chromium",
     ".config/BraveSoftware",
     "Library/Keychains",
     "Library/Application Support/Exponential",
 ];
-/// Never read (kernel and device files).
-const PROTECTED_READ: &[&str] = &["/proc", "/sys", "/dev"];
+/// Home-relative paths never read nor written on Windows, beside the above.
+const PROTECTED_HOME_WINDOWS: &[&str] = &["AppData"];
+/// Home-relative paths never written: what starts at sign-in.
+const PROTECTED_HOME_WRITE: &[&str] = &["Library/LaunchAgents", ".config/autostart", ".config/systemd/user"];
+/// Never read (kernel and device files, macOS' second name for its folders).
+const PROTECTED_READ: &[&str] = &["/proc", "/sys", "/dev", "/System/Volumes"];
 /// Never written (the system). macOS resolves `/etc` and `/var` into
 /// `/private`; its `/private/tmp` stays writable like Linux's `/tmp`.
 const PROTECTED_WRITE: &[&str] = &[
@@ -101,69 +114,160 @@ const PROTECTED_WRITE: &[&str] = &[
 /// Where protected paths are anchored.
 #[derive(Clone, Debug)]
 pub struct Policy {
+    /// `None` = every path is refused: what to protect isn't known.
     pub home: Option<PathBuf>,
     /// The Exponential data dir(s) of this install.
     pub data_dirs: Vec<PathBuf>,
+    /// More folders never read nor written.
+    pub never: Vec<PathBuf>,
+    /// More folders never written.
+    pub never_written: Vec<PathBuf>,
+    /// The file system takes upper and lower case for the same name.
+    pub any_case: bool,
+    /// Windows' names and its home folders.
+    pub windows: bool,
+}
+
+const NO_HOME: &str = "this machine has no home directory";
+const NETWORK_PATH: &str = "network drives and paths are not supported";
+
+/// `path` by its parts, however it is written (`C:\` and `\\?\C:\` are one).
+fn parts(path: &Path, any_case: bool) -> Vec<String> {
+    path.components()
+        .map(|part| match part {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(disk) | Prefix::VerbatimDisk(disk) => format!("{}:", (disk as char).to_ascii_lowercase()),
+                _ => prefix.as_os_str().to_string_lossy().to_lowercase(),
+            },
+            part if any_case => same_name(&part.as_os_str().to_string_lossy()),
+            part => part.as_os_str().to_string_lossy().into_owned(),
+        })
+        .collect()
+}
+
+/// One spelling for the names such a file system takes for the same.
+fn same_name(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let visible = |c: &char| !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    name.nfd().filter(visible).flat_map(char::to_uppercase).flat_map(char::to_lowercase).nfd().collect()
+}
+
+fn on_network(path: &Path) -> bool {
+    matches!(path.components().next(), Some(Component::Prefix(prefix)) if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+}
+
+/// Windows' names: a path on a drive, each part spelled as it is stored.
+fn windows_error(raw: &str) -> Option<&'static str> {
+    let path = raw.replace('/', "\\");
+    let (path, long) = match path.strip_prefix("\\\\?\\") {
+        Some(rest) => (rest, true),
+        None => (path.as_str(), false),
+    };
+    let bytes = path.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if path.starts_with("\\\\") || (long && !drive) {
+        return Some(NETWORK_PATH);
+    }
+    let names = if drive { &path[2..] } else { path };
+    names.split('\\').any(|name| name.contains(':') || name.ends_with(['.', ' '])).then_some("not a plain file name")
+}
+
+/// The folders a policy refuses, for one direction.
+struct Protected {
+    folders: Vec<(PathBuf, Vec<String>)>,
+    any_case: bool,
+    write: bool,
+}
+
+impl Protected {
+    fn refusal(&self, path: &Path) -> Option<String> {
+        let at = parts(path, self.any_case);
+        self.folders
+            .iter()
+            // A new folder must not hold a protected one either.
+            .find(|(_, folder)| at.starts_with(folder) || (self.write && folder.starts_with(&at)))
+            .map(|(folder, _)| format!("{} is protected ({})", path.display(), folder.display()))
+    }
 }
 
 impl Policy {
     pub fn from_env(data_dir: &Path) -> Policy {
-        let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
-        let mut data_dirs = vec![data_dir.to_path_buf()];
-        if let Ok(canonical) = data_dir.canonicalize() {
-            data_dirs.push(canonical);
+        let mut policy = Policy {
+            home: dirs::home_dir().filter(|home| home.is_absolute()),
+            data_dirs: vec![data_dir.to_path_buf()],
+            never: Vec::new(),
+            never_written: Vec::new(),
+            any_case: cfg!(any(windows, target_os = "macos")),
+            windows: cfg!(windows),
+        };
+        if policy.windows {
+            let folders = |vars: &[&str], usual: &[&str]| -> Vec<PathBuf> {
+                let set = vars.iter().filter_map(std::env::var_os).map(PathBuf::from);
+                set.chain(usual.iter().map(PathBuf::from)).filter(|dir| dir.is_absolute()).collect()
+            };
+            policy.never = folders(&["APPDATA", "LOCALAPPDATA", "SystemRoot"], &["C:\\Windows"]);
+            policy.never_written = folders(
+                &["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"],
+                &["C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData"],
+            );
         }
-        Policy { home, data_dirs }
+        policy
     }
 
-    fn protected_roots(&self, write: bool) -> Vec<PathBuf> {
-        let mut roots: Vec<PathBuf> = self.data_dirs.clone();
-        if let Some(home) = &self.home {
-            for rel in PROTECTED_HOME {
-                roots.push(home.join(rel));
-            }
-            if let Ok(canonical) = home.canonicalize() {
-                if &canonical != home {
-                    for rel in PROTECTED_HOME {
-                        roots.push(canonical.join(rel));
-                    }
-                }
-            }
+    /// `None` without a home directory.
+    fn protected(&self, write: bool) -> Option<Protected> {
+        let home = self.home.as_ref()?;
+        let mut folders = self.data_dirs.clone();
+        folders.extend(self.never.iter().cloned());
+        let mut in_home = PROTECTED_HOME.to_vec();
+        if self.windows {
+            in_home.extend(PROTECTED_HOME_WINDOWS);
+        }
+        if write {
+            in_home.extend(PROTECTED_HOME_WRITE);
+            folders.extend(self.never_written.iter().cloned());
+        }
+        let homes = [Some(home.clone()), home.canonicalize().ok()];
+        for home in homes.iter().flatten() {
+            // Part by part: `\\?\` paths know no `/`.
+            folders.extend(in_home.iter().map(|rel| rel.split('/').fold(home.clone(), |dir, part| dir.join(part))));
         }
         let system = if write { PROTECTED_WRITE } else { PROTECTED_READ };
-        roots.extend(system.iter().map(PathBuf::from));
-        roots
+        folders.extend(system.iter().map(PathBuf::from));
+        // Where a folder of the list is a link: its target too.
+        let targets: Vec<PathBuf> = folders.iter().filter_map(|dir| dir.canonicalize().ok()).collect();
+        folders.extend(targets);
+        let folders = folders.into_iter().map(|dir| (parts(&dir, self.any_case), dir)).map(|(key, dir)| (dir, key)).collect();
+        Some(Protected { folders, any_case: self.any_case, write })
     }
 
     /// `Some(reason)` when `path` (absolute, resolved) is protected for a
     /// read (`write` false) or a write.
     pub fn refusal(&self, path: &Path, write: bool) -> Option<String> {
-        if let Some(home) = &self.home {
-            // The home dir itself may be read (its protected parts are
-            // skipped) but never be a destination (it exists anyway).
-            if write && path == home {
-                return Some(format!("{} is your home directory", path.display()));
-            }
+        let Some(protected) = self.protected(write) else { return Some(NO_HOME.into()) };
+        if on_network(path) {
+            return Some(NETWORK_PATH.into());
         }
         if write && path.parent().is_none() {
             return Some("the file system root".into());
         }
-        self.protected_roots(write)
-            .iter()
-            .find(|root| path.starts_with(root))
-            .map(|root| format!("{} is protected ({})", path.display(), root.display()))
+        protected.refusal(path)
     }
 
     /// The source-side filter for entries inside a tree.
     pub fn read_filter(&self) -> PathFilter {
-        let policy = self.clone();
-        Arc::new(move |path: &Path| policy.refusal(path, false).is_some())
+        let protected = self.protected(false);
+        Arc::new(move |path: &Path| protected.as_ref().is_none_or(|protected| protected.refusal(path).is_some()))
     }
 
     /// `~` expanded, absolute, no `..`/`.` parts.
     pub fn expand(&self, raw: &str) -> Result<PathBuf, String> {
+        let home = self.home.as_ref().ok_or(NO_HOME)?;
+        // Before anything opens the path.
+        if let Some(error) = self.windows.then(|| windows_error(raw)).flatten() {
+            return Err(format!("{raw}: {error}"));
+        }
         let path = if raw == "~" || raw.starts_with("~/") {
-            let home = self.home.as_ref().ok_or("this machine has no home directory")?;
             let rest = raw.trim_start_matches('~').trim_start_matches('/');
             if rest.is_empty() {
                 home.clone()
@@ -207,6 +311,8 @@ impl Policy {
         loop {
             match std::fs::symlink_metadata(existing) {
                 Ok(_) => break,
+                // Any other error says nothing about what is there.
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", existing.display())),
                 Err(_) => {
                     rest.push(existing.file_name().ok_or("the destination has no existing parent")?.to_os_string());
                     existing = existing.parent().ok_or("the destination has no existing parent")?;
@@ -674,7 +780,155 @@ mod tests {
     use super::*;
 
     fn policy(home: &Path, data: &Path) -> Policy {
-        Policy { home: Some(home.to_path_buf()), data_dirs: vec![data.to_path_buf()] }
+        Policy {
+            home: Some(home.to_path_buf()),
+            data_dirs: vec![data.to_path_buf()],
+            never: Vec::new(),
+            never_written: Vec::new(),
+            any_case: false,
+            windows: false,
+        }
+    }
+
+    #[test]
+    fn without_a_home_every_path_is_refused() {
+        let p = Policy { home: None, ..policy(Path::new("/"), Path::new("/d")) };
+        assert_eq!(p.refusal(Path::new("/x"), false).as_deref(), Some(NO_HOME));
+        assert_eq!(p.source("/tmp").unwrap_err(), NO_HOME);
+        assert_eq!(p.destination("/tmp/new").unwrap_err(), NO_HOME);
+        assert!(p.read_filter()(Path::new("/x")));
+    }
+
+    #[test]
+    fn upper_and_lower_case_are_one_name_where_the_file_system_says_so() {
+        let exact = policy(Path::new("/home/u"), Path::new("/d"));
+        let any = Policy { any_case: true, ..exact.clone() };
+        for path in ["/home/u/.SSH/id", "/HOME/U/.ssh", "/home/u/.s\u{17f}h", "/home/u/.ss\u{200d}h", "/home/u/library/COOKIES/x"] {
+            assert!(any.refusal(Path::new(path), false).is_some(), "{path}");
+            assert!(any.read_filter()(Path::new(path)), "{path}");
+            assert!(exact.refusal(Path::new(path), false).is_none(), "{path}");
+        }
+        // One name, composed or not.
+        let umlaut = Policy { any_case: true, ..policy(Path::new("/home/J\u{fc}rg"), Path::new("/d")) };
+        assert!(umlaut.refusal(Path::new("/home/Ju\u{308}rg/.ssh"), false).is_some());
+        assert!(any.refusal(Path::new("/home/u/Music"), true).is_none());
+    }
+
+    #[test]
+    fn the_given_folders_and_windows_home_are_protected() {
+        let p = Policy {
+            never: vec!["/w/Windows".into()],
+            never_written: vec!["/w/Programs".into()],
+            any_case: true,
+            windows: true,
+            ..policy(Path::new("/w/u"), Path::new("/d"))
+        };
+        for write in [false, true] {
+            assert!(p.refusal(Path::new("/w/windows/x"), write).is_some());
+            assert!(p.refusal(Path::new("/w/u/appdata/Roaming/x"), write).is_some());
+            assert_eq!(p.refusal(Path::new("/w/programs/x"), write).is_some(), write);
+        }
+        assert!(!policy(Path::new("/w/u"), Path::new("/d")).read_filter()(Path::new("/w/u/AppData")));
+    }
+
+    #[test]
+    fn what_starts_at_sign_in_is_read_but_not_written() {
+        let p = policy(Path::new("/home/u"), Path::new("/d"));
+        for path in ["/home/u/.config/autostart/x", "/home/u/.config/systemd/user/x", "/home/u/Library/LaunchAgents/x"] {
+            assert!(p.refusal(Path::new(path), true).is_some(), "{path}");
+            assert!(p.refusal(Path::new(path), false).is_none(), "{path}");
+        }
+        // Nor a new folder around a protected one.
+        assert!(p.refusal(Path::new("/home/u/.config"), true).is_some());
+        assert!(p.refusal(Path::new("/home/u/.config"), false).is_none());
+        assert!(p.refusal(Path::new("/home/u/.config/app"), true).is_none());
+    }
+
+    #[test]
+    fn windows_paths_are_on_a_drive_with_plain_names() {
+        for bad in [
+            r"\\server\share\x",
+            "//server/share/x",
+            r"\/server\share",
+            r"\\?\UNC\server\share",
+            r"\\.\C:\x",
+            r"C:\u\.ssh.",
+            r"C:\u\.ssh \id",
+            r"C:\u\.ssh::$INDEX_ALLOCATION\id",
+            "~/a:b",
+        ] {
+            assert!(windows_error(bad).is_some(), "{bad}");
+        }
+        for good in [r"C:\u\Music", "C:/u/Music", r"\\?\C:\u\Music", "~/Music", "~", r"D:\"] {
+            assert_eq!(windows_error(good), None, "{good}");
+        }
+    }
+
+    /// The real folders of this Windows, and a link that needs no rights.
+    #[cfg(windows)]
+    #[test]
+    fn windows_folders_are_protected() {
+        let p = Policy::from_env(Path::new("C:\\exp-data"));
+        let home = p.home.clone().expect("a home").display().to_string();
+        let long = format!("\\\\?\\{home}");
+        for write in [false, true] {
+            for path in [
+                format!("{home}\\.ssh\\id"),
+                format!("{home}\\.SSH"),
+                format!("{long}\\.Ssh\\id"),
+                format!("{long}\\.config\\gh\\hosts.yml"),
+                format!("{home}\\appdata\\Roaming\\x"),
+                format!("{}\\x", std::env::var("LOCALAPPDATA").unwrap()),
+                "c:\\WINDOWS\\win.ini".into(),
+                "C:\\exp-data\\x".into(),
+                "\\\\server\\share\\x".into(),
+                "\\\\?\\UNC\\server\\share\\x".into(),
+            ] {
+                assert!(p.refusal(Path::new(&path), write).is_some(), "{path} ({write})");
+            }
+            for path in [format!("{home}\\Music\\x"), format!("{long}\\Music\\x"), "D:\\x".into()] {
+                assert_eq!(p.refusal(Path::new(&path), write), None, "{path} ({write})");
+            }
+            for path in ["C:\\Program Files\\x", "c:\\program files (x86)\\x", "C:\\PROGRAMDATA\\x"] {
+                assert_eq!(p.refusal(Path::new(path), write).is_some(), write, "{path}");
+            }
+        }
+        assert!(p.source("//server/share/x").unwrap_err().contains(NETWORK_PATH));
+
+        // Real files, in a home of the test's own beside the real one's.
+        let dir = PathBuf::from(&home).join(format!("steer-ft-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".ssh")).unwrap();
+        std::fs::create_dir_all(dir.join("music")).unwrap();
+        std::fs::write(dir.join(".ssh/id"), b"k").unwrap();
+        std::fs::write(dir.join("music/a"), b"a").unwrap();
+        let link = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(dir.join("innocent")).arg(dir.join(".ssh")).status().unwrap();
+        assert!(link.success());
+        let q = Policy { home: Some(dir.clone()), ..p };
+        let at = |rel: &str| format!("{}\\{rel}", dir.display());
+        for path in [".ssh", ".SSH\\ID", "innocent", "innocent\\id"] {
+            assert!(q.source(&at(path)).unwrap_err().contains("protected"), "{path}");
+        }
+        for path in [".SSH\\new", ".AWS\\new", "innocent\\new", "AppData\\new"] {
+            assert!(q.destination(&at(path)).unwrap_err().contains("protected"), "{path}");
+        }
+        // The long form knows no `/`: not a new name, an error.
+        let slash = format!("\\\\?\\{}/innocent/new", dir.display());
+        assert!(q.destination(&slash).is_err(), "{slash}");
+        let root = q.source(&at("music")).unwrap();
+        assert!(root.is_dir());
+        assert_eq!(q.source(&root.display().to_string()).unwrap(), root, "the long form works");
+        assert_eq!(q.source("~/MUSIC/a").unwrap(), root.join("a"));
+        assert_eq!(q.destination(&at("music\\new\\deeper")).unwrap(), root.join("new").join("deeper"));
+        // Inside the whole home the protected folder and the link are left out.
+        let skip = q.read_filter();
+        let whole = q.source(&dir.display().to_string()).unwrap();
+        assert!(skip(&whole.join(".ssh")) && !skip(&whole.join("music")));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let list = runtime.block_on(enet_core::build_manifest(&whole, &skip)).unwrap();
+        let names: Vec<String> = list.files.iter().map(|file| file.path.replace('\\', "/")).collect();
+        assert_eq!(names, ["music/a"]);
+        std::fs::remove_dir(dir.join("innocent")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -687,6 +941,7 @@ mod tests {
             ("/home/u/.local/share/exp-data/accounts", true),
             ("/home/u/.claude/.credentials.json", false),
             ("/proc/self/environ", false),
+            ("/System/Volumes/Data/Users/u/.ssh", false),
             ("/etc/x", true),
             ("/private/etc/hosts", true),
             ("/private/var/db/x", true),
@@ -706,6 +961,8 @@ mod tests {
         assert!(!skip(Path::new("/home/u/Music/a.ogg")));
     }
 
+    // `/x` is no absolute path on Windows.
+    #[cfg(unix)]
     #[test]
     fn expand_takes_absolute_or_home_paths_without_dots() {
         let p = policy(Path::new("/home/u"), Path::new("/d"));

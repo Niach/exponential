@@ -14,10 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.ComposerMenu
-import com.exponential.app.domain.IssueSearch
+import com.exponential.app.domain.IssueIndex
 import com.exponential.app.ui.components.GlassSheetDefaults
 import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.components.SearchListPanel
+import com.exponential.app.ui.components.rememberIssueIndex
+import com.exponential.app.ui.components.rememberRankedOffMain
 import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.markdown.ISSUE_SEARCH_PLACEHOLDER
 import com.exponential.app.ui.markdown.IssueSearchRowBody
@@ -52,11 +54,11 @@ internal fun AgentIssuePickerPage(
 ) {
     var query by remember { mutableStateOf("") }
     // EXP-241: `checkedIds` is deliberately NOT a key — the pinning is
-    // recomputed when the QUERY changes, never on a toggle.
-    val rows = remember(issues, query) {
-        val pinned = issues.filter { it.id in checkedIds }
-        pinned + IssueSearch.rank(issues, query, exclude = checkedIds)
-    }
+    // recomputed when the QUERY changes, never on a toggle. #EXP-2608: ranked
+    // off the main thread through the page's own core index (the first frame
+    // at once, so the page never opens empty).
+    val index = rememberIssueIndex(issues)
+    val rows = rememberRankedOffMain(issues, query) { implementPickerRows(index, issues, query, checkedIds) }
     val rowsById = remember(rows) { rows.associateBy { it.id } }
     val items = remember(rows) {
         rows.map { PickerItem(value = it.id, label = it.title, keywords = listOf(it.identifier, it.title)) }
@@ -126,7 +128,9 @@ internal fun AgentIssueInsertPage(
     onPick: (IssueOption) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    val rows = remember(issues, query) { IssueSearch.rank(issues, query, exclude = emptySet()) }
+    // #EXP-2608: off the main thread through the page's own core index.
+    val index = rememberIssueIndex(issues)
+    val rows = rememberRankedOffMain(issues, query) { index.rank(issues, query) }
     val rowsById = remember(rows) { rows.associateBy { it.id } }
     val items = remember(rows) {
         rows.map { PickerItem(value = it.id, label = it.title, keywords = listOf(it.identifier, it.title)) }
@@ -152,6 +156,18 @@ internal fun AgentIssueInsertPage(
         )
     }
 }
+
+/**
+ * The Implement page's rows (EXP-241): the [checkedIds] pinned first, in
+ * the pool's order, then the rest ranked by the ONE engine, through [index]
+ * once it holds [issues].
+ */
+internal fun implementPickerRows(
+    index: IssueIndex<IssueOption>,
+    issues: List<IssueOption>,
+    query: String,
+    checkedIds: Set<String>,
+): List<IssueOption> = issues.filter { it.id in checkedIds } + index.rank(issues, query, exclude = checkedIds)
 
 /** S-3: `#IDENT ` spliced at [value]'s caret (a space before it when the
  *  caret sits right after a word). */

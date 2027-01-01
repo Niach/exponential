@@ -26,7 +26,7 @@ pub enum ApiError {
     Http { status: u16, message: String },
     /// DNS / TCP / TLS / timeout — transient; retry with backoff. `offline`
     /// (EXP-533) marks the subset that means "this machine cannot reach the
-    /// network at all" (DNS/connect/timeout), so [`ApiError::user_message`]
+    /// network at all" ([`is_offline_failure`]), so [`ApiError::user_message`]
     /// can say so in plain English instead of leaking reqwest's
     /// `error sending request for url …`.
     Transport { message: String, offline: bool },
@@ -86,7 +86,7 @@ impl ApiError {
         }
     }
 
-    /// The machine could not reach the server at all (DNS/connect/timeout).
+    /// The machine has no way to the network ([`is_offline_failure`]).
     pub fn is_offline(&self) -> bool {
         matches!(self, ApiError::Transport { offline: true, .. })
     }
@@ -207,22 +207,31 @@ pub(crate) fn transport_error(err: reqwest::Error) -> ApiError {
     crate::http::record_request_error(&err);
     ApiError::Transport {
         message: crate::http::error_chain(&err),
-        offline: is_offline_failure(err.is_connect(), err.is_timeout(), err.is_request()),
+        offline: is_offline_failure(err.is_connect() || err.is_request(), err.is_timeout(), network_worked(&err)),
     }
 }
 
-/// EXP-533: which reqwest transport failures mean "this machine cannot reach
-/// the server" (as opposed to a body/redirect/builder fault). Pure so the
-/// classification is testable without forging a `reqwest::Error`.
+/// EXP-533, #EXP-2937: which reqwest transport failures mean "this machine is
+/// offline". Pure so the classification is testable without forging a
+/// `reqwest::Error`.
 ///
-/// * `is_connect` — DNS/TCP/TLS never got established: offline.
-/// * `is_timeout` — nothing answered in time: indistinguishable from offline
-///   for a user, and the honest advice is the same.
-/// * `is_request` — reqwest's catch-all for "the request never completed";
-///   DNS failures land here on some platforms without `is_connect`, so it
-///   counts too. Body/decode/redirect faults are none of the three.
-pub(crate) fn is_offline_failure(is_connect: bool, is_timeout: bool, is_request: bool) -> bool {
-    is_connect || is_timeout || is_request
+/// * `never_sent` (`is_connect` / `is_request`): no name, no route, no
+///   connection. Offline, unless one of the two below says otherwise; a
+///   body/decode/redirect fault reached the server and is never this.
+/// * `timed_out`: a slow or hanging SERVER looks like this on a working
+///   network, so it never claims the person's connection is down.
+/// * `network_worked`: the other end refused or dropped the connection.
+pub(crate) fn is_offline_failure(never_sent: bool, timed_out: bool, network_worked: bool) -> bool {
+    never_sent && !timed_out && !network_worked
+}
+
+/// #EXP-2937: the failure's cause is an answer from the other end (refused,
+/// reset, closed), so the network itself works.
+fn network_worked(err: &(dyn std::error::Error + 'static)) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionRefused, ConnectionReset, UnexpectedEof};
+    std::iter::successors(Some(err), |err| err.source())
+        .filter_map(|err| err.downcast_ref::<std::io::Error>())
+        .any(|io| matches!(io.kind(), BrokenPipe | ConnectionAborted | ConnectionRefused | ConnectionReset | UnexpectedEof))
 }
 
 /// Map a non-2xx status on an **authenticated** request: 401 →
@@ -337,14 +346,35 @@ mod tests {
 
     #[test]
     fn offline_classification_table() {
-        // (is_connect, is_timeout, is_request) → offline?
-        assert!(is_offline_failure(true, false, false), "connect refused");
-        assert!(is_offline_failure(false, true, false), "read timeout");
-        assert!(is_offline_failure(false, false, true), "DNS / send failure");
-        assert!(is_offline_failure(true, true, true));
-        // A body/decode/redirect fault reached the server — never claim the
-        // user's connection is down.
+        // (never_sent, timed_out, network_worked) → offline?
+        assert!(is_offline_failure(true, false, false), "no name, no route");
+        // #EXP-2937: a slow server and a refused connection said "You're
+        // offline" on a working network.
+        assert!(!is_offline_failure(true, true, false), "timeout");
+        assert!(!is_offline_failure(true, false, true), "refused or dropped");
+        // A body/decode/redirect fault reached the server.
         assert!(!is_offline_failure(false, false, false));
+    }
+
+    #[test]
+    fn a_refused_connection_is_a_working_network() {
+        #[derive(Debug)]
+        struct Send(std::io::Error);
+        impl std::fmt::Display for Send {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("error sending request")
+            }
+        }
+        impl std::error::Error for Send {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let of = |kind: std::io::ErrorKind| network_worked(&Send(kind.into()));
+        assert!(of(std::io::ErrorKind::ConnectionRefused));
+        assert!(of(std::io::ErrorKind::ConnectionReset));
+        assert!(!of(std::io::ErrorKind::NetworkUnreachable));
+        assert!(!of(std::io::ErrorKind::Other));
     }
 
     #[test]

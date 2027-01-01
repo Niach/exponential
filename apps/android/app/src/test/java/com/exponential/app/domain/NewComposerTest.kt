@@ -33,6 +33,8 @@ class NewComposerTest {
     private fun JsonObject.str(name: String): String = getValue(name).jsonPrimitive.content
     private fun JsonObject.strOrNull(name: String): String? = (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+    private fun JsonObject.boolOr(name: String, default: Boolean): Boolean = (get(name) as? JsonPrimitive)?.booleanOrNull ?: default
+
     private fun tabJson(tab: NewComposer.Tab) = buildJsonObject {
         put("value", tab.value)
         put("kind", tab.kind.wire)
@@ -57,16 +59,21 @@ class NewComposerTest {
             "reopen" to NewComposer.Copy.REOPEN, "titlePlaceholder" to NewComposer.Copy.TITLE_PLACEHOLDER,
             "descriptionPlaceholder" to NewComposer.Copy.DESCRIPTION_PLACEHOLDER, "agentPlaceholder" to NewComposer.Copy.AGENT_PLACEHOLDER,
             "devicePlaceholder" to NewComposer.Copy.DEVICE_PLACEHOLDER,
+            "agent" to NewComposer.Copy.AGENT, "device" to NewComposer.Copy.DEVICE,
+            "unavailable" to NewComposer.Copy.UNAVAILABLE, "agentUnavailable" to NewComposer.Copy.AGENT_UNAVAILABLE,
+            "deviceUnavailable" to NewComposer.Copy.DEVICE_UNAVAILABLE, "deviceOffline" to NewComposer.Copy.DEVICE_OFFLINE,
+            "deviceNoAgent" to NewComposer.Copy.DEVICE_NO_AGENT,
         )
         assertEquals(copy.keys, ours.keys)
         for ((key, value) in ours) assertEquals(key, copy.str(key), value)
 
         val ids = fixture.getValue("testIds").jsonObject
         val ourIds = mapOf(
-            "root" to NewComposer.TestIds.ROOT, "tabs" to NewComposer.TestIds.TABS, "more" to NewComposer.TestIds.MORE,
+            "root" to NewComposer.TestIds.ROOT, "tabs" to NewComposer.TestIds.TABS,
+            "agentPlace" to NewComposer.TestIds.AGENT_PLACE, "devicePlace" to NewComposer.TestIds.DEVICE_PLACE, "more" to NewComposer.TestIds.MORE,
             "teamFilter" to NewComposer.TestIds.TEAM_FILTER, "expand" to NewComposer.TestIds.EXPAND, "close" to NewComposer.TestIds.CLOSE,
             "title" to NewComposer.TestIds.TITLE, "field" to NewComposer.TestIds.FIELD, "bottomRow" to NewComposer.TestIds.BOTTOM_ROW,
-            "plus" to NewComposer.TestIds.PLUS, "action" to NewComposer.TestIds.ACTION, "dot" to NewComposer.TestIds.DOT,
+            "plus" to NewComposer.TestIds.PLUS, "action" to NewComposer.TestIds.ACTION,
         )
         assertEquals(ids.keys, ourIds.keys)
         for ((key, value) in ourIds) assertEquals(key, ids.str(key), value)
@@ -99,12 +106,52 @@ class NewComposerTest {
                     NewComposer.TabsDevice(d.str("id"), d.str("name"), d.getValue("online").jsonPrimitive.boolean, d.getValue("coding").jsonPrimitive.boolean)
                 },
                 picked = input.strOrNull("picked"),
-                formFactor = NewComposer.FormFactor.fromWire(input.str("formFactor"))!!,
+                pickedName = input.strOrNull("pickedName"),
+                agentsLoaded = input.boolOr("agentsLoaded", true),
+                devicesLoaded = input.boolOr("devicesLoaded", true),
             )
             val actual = buildJsonObject {
-                put("visible", JsonArray(result.visible.map(::tabJson)))
-                put("overflow", JsonArray(result.overflow.map(::tabJson)))
+                put("tabs", JsonArray(result.tabs.map(::tabJson)))
                 put("selected", result.selected)
+                put("state", result.state.wire)
+                put("notice", result.notice?.let(::JsonPrimitive) ?: JsonNull)
+            }
+            assertEquals(case.str("name"), case.getValue("expected"), actual)
+        }
+    }
+
+    @Test
+    fun `every row case matches (EXP-2974)`() {
+        val all = cases("rowCases")
+        assertTrue(all.isNotEmpty())
+        for (case in all) {
+            val input = case.getValue("input").jsonObject
+            val row = NewComposer.row(
+                tabs = input.getValue("tabs").jsonArray.map { it.jsonObject }.map { t ->
+                    NewComposer.Tab(t.str("value"), NewComposer.TabKind.fromWire(t.str("kind"))!!, t.str("label"), t.getValue("separatorBefore").jsonPrimitive.boolean)
+                },
+                selected = input.str("selected"),
+                state = input.strOrNull("state")?.let { NewComposer.TargetState.fromWire(it)!! } ?: NewComposer.TargetState.Ready,
+                formFactor = NewComposer.FormFactor.fromWire(input.str("formFactor"))!!,
+                fits = input.getValue("fits").jsonPrimitive.boolean,
+            )
+            val actual = buildJsonObject {
+                put("grouped", row.grouped)
+                put(
+                    "places",
+                    JsonArray(
+                        row.places.map { p ->
+                            buildJsonObject {
+                                put("value", p.value?.let(::JsonPrimitive) ?: JsonNull)
+                                put("kind", p.kind.wire)
+                                put("label", p.label)
+                                put("separatorBefore", p.separatorBefore)
+                                put("selected", p.selected)
+                                put("menu", p.menu?.let { menu -> JsonArray(menu.map(::JsonPrimitive)) } ?: JsonNull)
+                            }
+                        },
+                    ),
+                )
             }
             assertEquals(case.str("name"), case.getValue("expected"), actual)
         }

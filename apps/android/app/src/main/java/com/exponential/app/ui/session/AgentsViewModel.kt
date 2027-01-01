@@ -20,7 +20,6 @@ import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.AgentAccountsRows
 import com.exponential.app.domain.AgentProfileUsageRow
-import com.exponential.app.domain.SessionDeviceMove
 import com.exponential.app.domain.WebLinks
 import com.exponential.app.domain.stableDeviceOrder
 import com.exponential.app.domain.toSteerDevice
@@ -101,6 +100,9 @@ class AgentsViewModel @Inject constructor(
     /** #EXP-2782: the server a device (by device id or synced row id) lives
      *  on; an unknown one = the first listed server. */
     fun accountOf(deviceId: String): String? = merged.value.accounts[deviceId] ?: listAccounts.value.firstOrNull()
+
+    /** #EXP-2873: the URL of the server a device lives on. */
+    fun originOf(deviceId: String): String? = instanceUrlOf(accountOf(deviceId))
 
     /** The viewer's instance URL on [accountId]'s server. */
     private fun instanceUrlOf(accountId: String?): String? =
@@ -338,7 +340,7 @@ class AgentsViewModel @Inject constructor(
     }
 
     /** A machine's web page (sidebar-menus.json `copy-link`). */
-    fun deviceLink(deviceId: String): String? = instanceUrlOf(accountOf(deviceId))?.let { WebLinks.deviceUrl(it, deviceId) }
+    fun deviceLink(deviceId: String): String? = originOf(deviceId)?.let { WebLinks.deviceUrl(it, deviceId) }
 
     /** Rename a machine (its registry label wins over the relay's). */
     fun renameDevice(deviceId: String, label: String): Unit =
@@ -363,6 +365,19 @@ class AgentsViewModel @Inject constructor(
                     _failure.value = FailedAction("save", "the icon", trpcErrorMessage(t, ""))
                 }
             _deviceBusy.value = _deviceBusy.value - deviceId
+        }
+    }
+
+    /** What the Remove confirm adds; null = nothing, a failed read or an
+     *  older server. */
+    suspend fun removeSignsOut(deviceId: String): String? {
+        val accountId = accountOf(deviceId) ?: return null
+        return try {
+            devicesApi.removeSignsOut(accountId, deviceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -484,13 +499,12 @@ fun composeDeviceList(
     // #EXP-2161 (member-space.json `listed`): a member space is never a device.
     val rows = allRows.listed()
     val usersById = users.associateBy { it.id }
-    // #EXP-1440: scoped to a team, an own machine shared only with OTHER
-    // teams is theirs and never listed (`deviceUsableInTeam`).
+    // #EXP-2305 (device-sharing.json): every own machine, whatever it is
+    // shared with (the owner is never restricted on their own devices).
     val own = rows
         .filter { it.userId == currentUserId }
         .sortedWith(stableDeviceOrder(nowMs))
         .map { it.stamp(it.toSteerDevice(nowMs, currentUserId)) }
-        .filter { allTeams || teamId == null || SessionDeviceMove.deviceUsableInTeam(it, teamId) }
     val shared = rows
         .filter {
             it.userId != currentUserId &&

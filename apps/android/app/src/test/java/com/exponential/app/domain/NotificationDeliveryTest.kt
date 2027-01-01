@@ -64,6 +64,8 @@ class NotificationDeliveryTest {
             mapOf(
                 "toastAction" to ND.Copy.TOAST_ACTION, "sessionsBand" to ND.Copy.SESSIONS_BAND,
                 "assistant" to ND.Copy.ASSISTANT, "temporary" to ND.Copy.TEMPORARY, "agentsBand" to ND.Copy.AGENTS_BAND,
+                "emailUnavailable" to ND.Copy.EMAIL_UNAVAILABLE, "emailUnavailableHint" to ND.Copy.EMAIL_UNAVAILABLE_HINT,
+                "emailSetup" to ND.Copy.EMAIL_SETUP, "emailSetupBody" to ND.Copy.EMAIL_SETUP_BODY, "emailSaved" to ND.Copy.EMAIL_SAVED,
             ),
         )
         val channels = fixture.getValue("channels").jsonObject
@@ -72,6 +74,8 @@ class NotificationDeliveryTest {
         assertEquals(channels.str("agentPrefix"), ND.Channels.AGENT_PREFIX)
         assertEquals(stringMap(channels["agentsGroup"]), mapOf("id" to ND.Channels.AGENTS_GROUP_ID, "name" to ND.Channels.AGENTS_GROUP_NAME))
         assertEquals(channels.str("fallback"), ND.Channels.FALLBACK)
+        assertEquals(channels.str("appPrefix"), ND.Channels.APP_PREFIX)
+        assertEquals(stringMap(channels["appsGroup"]), mapOf("id" to ND.Channels.APPS_GROUP_ID, "name" to ND.Channels.APPS_GROUP_NAME))
     }
 
     @Test
@@ -81,7 +85,7 @@ class NotificationDeliveryTest {
             assertEquals(
                 case.name(),
                 case.str("expected"),
-                ND.notificationThread(i.str("type")!!, i.str("issueId"), i.str("sessionRootId"), i.str("deviceId")),
+                ND.notificationThread(i.str("type")!!, i.str("issueId"), i.str("sessionRootId"), i.str("deviceId"), i.str("appId")),
             )
         }
     }

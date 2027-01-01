@@ -8,6 +8,7 @@ object SettingsDialogTables {
         val label: String,
         val icon: String,
         val description: String,
+        val scope: String?,
         val visible: String,
         val platforms: List<String>?,
     )
@@ -25,41 +26,40 @@ object SettingsDialogTables {
     const val SIDEBAR_WIDTH = 256
 
     val PAGES: List<Page> = listOf(
-        Page("account", "Account", "settings-account", "Your name, email, sign-in methods and timezone.", "all", null),
-        Page("assistant", "Assistant", "settings-agents", "Your Assistant: where it runs, its model and its voice.", "all", null),
-        Page("notifications", "Notifications", "settings-notifications", "What reaches you, and how often.", "all", null),
-        Page("security", "Security", "settings-api", "API keys that act as you.", "all", null),
-        Page("device", "General", "ui-device", "{device}'s name, sharing and defaults.", "all", listOf("desktop")),
-        Page("ci-runner", "CI runner", "nav-ci", "Run your team's pipelines on {device}.", "all", listOf("desktop")),
-        Page("models", "Models & voice", "settings-models", "Local models and voice on {device}.", "all", listOf("desktop")),
-        Page("coding-clis", "Coding CLIs", "settings-agents", "The coding agents {device} runs sessions with.", "all", listOf("desktop")),
-        Page("tools", "Tools", "settings-tools", "The tools sessions on {device} may use.", "all", listOf("desktop")),
-        Page("worktrees", "Worktrees", "settings-local-repos", "Where {device} keeps repositories and session worktrees.", "all", listOf("desktop")),
-        Page("sessions", "Sessions", "settings-sessions", "How sessions start and run on {device}.", "all", listOf("desktop")),
-        Page("general", "General", "settings-general", "{team}'s name, avatar and Danger zone.", "owner", null),
-        Page("members", "Members", "settings-members", "Who is in {team}, and their roles.", "all", null),
-        Page("issues", "Issues", "settings-issues", "Estimates and pull request automation in {team}.", "all", null),
-        Page("labels", "Labels", "settings-labels", "The labels {team}'s issues can carry.", "all", null),
-        Page("statuses", "Statuses", "settings-statuses", "The statuses {team}'s issues move through.", "all", null),
-        Page("repositories", "Repositories", "settings-repositories", "The repositories {team} works in.", "all", null),
-        Page("prompts", "Prompts", "nav-actions", "Saved prompts anyone in {team} can start.", "all", null),
-        Page("design-systems", "Design systems", "settings-design-systems", "{team}'s design systems for generated UI.", "all", null),
-        Page("mcp", "MCP", "settings-mcp", "{team}'s MCP endpoint, servers and clients.", "all", null),
-        Page("skills", "Skills", "ui-docs", "{team}'s skill library for agents.", "all", null),
-        Page("widget", "Widget", "settings-widget", "The feedback widget for {team}'s sites.", "owner", null),
-        Page("storage", "Storage", "settings-storage", "What {team} stores, against its limit.", "owner", null),
-        Page("import", "Import", "settings-import", "Bring issues into {team}.", "owner", listOf("web", "web-mobile")),
-        Page("all-boards", "All boards", "settings-boards", "{team}'s boards, archived boards and trash.", "all", null),
-        Page("boards", "Boards", "settings-boards", "{team}'s boards, archived boards and trash.", "all", listOf("ios", "android", "web-mobile")),
-        Page("agents", "Agents", "settings-agents", "{team}'s agents.", "all", null),
-        Page("about", "About", "settings-about", "Version, licences and links.", "all", listOf("desktop", "ios", "android")),
+        Page("account", "Account", "settings-account", "Your name, email, sign-in methods and timezone.", null, "all", null),
+        Page("assistant", "Assistant", "settings-agents", "Your Assistant: where it runs, its model and its voice.", null, "all", null),
+        Page("notifications", "Notifications", "settings-notifications", "What reaches you, and how often.", null, "all", null),
+        Page("security", "Security", "settings-api", "API keys that act as you.", null, "all", null),
+        Page("device", "General", "ui-device", "", "device", "all", listOf("desktop")),
+        Page("ci-runner", "CI runner", "nav-ci", "", "device", "all", listOf("desktop")),
+        Page("models", "Models & voice", "settings-models", "", "device", "all", listOf("desktop")),
+        Page("coding-clis", "Coding CLIs", "settings-agents", "", "device", "all", listOf("desktop")),
+        Page("tools", "Tools", "settings-tools", "", "device", "all", listOf("desktop")),
+        Page("worktrees", "Worktrees", "settings-local-repos", "", "device", "all", listOf("desktop")),
+        Page("sessions", "Sessions", "settings-sessions", "", "device", "all", listOf("desktop")),
+        Page("general", "General", "settings-general", "", "team", "owner", null),
+        Page("members", "Members", "settings-members", "", "team", "all", null),
+        Page("issues", "Issues", "settings-issues", "", "team", "all", null),
+        Page("labels", "Labels", "settings-labels", "", "team", "all", null),
+        Page("statuses", "Statuses", "settings-statuses", "", "team", "all", null),
+        Page("repositories", "Repositories", "settings-repositories", "", "team", "all", null),
+        Page("prompts", "Prompts", "nav-actions", "", "team", "all", null),
+        Page("mcp", "MCP", "settings-mcp", "", "team", "all", null),
+        Page("skills", "Skills", "ui-docs", "", "team", "all", null),
+        Page("widget", "Widget", "settings-widget", "", "team", "owner", null),
+        Page("storage", "Storage", "settings-storage", "", "team", "owner", null),
+        Page("import", "Import", "settings-import", "", "team", "owner", listOf("web", "web-mobile")),
+        Page("all-boards", "All boards", "settings-boards", "", "team", "all", null),
+        Page("boards", "Boards", "settings-boards", "", "team", "all", listOf("ios", "android", "web-mobile")),
+        Page("agents", "Agents", "settings-agents", "", "team", "all", null),
+        Page("about", "About", "settings-about", "Version, licences and links.", null, "all", listOf("desktop", "ios", "android")),
     )
 
     val GROUPS: List<Group> = listOf(
         Group("personal", null, null, false, listOf("account", "assistant", "notifications", "security")),
         Group("this-device", "This device · {device}", listOf("desktop"), false, listOf("device", "ci-runner", "models", "coding-clis", "tools", "worktrees", "sessions")),
         Group("devices", "Devices", null, false, listOf("@devices")),
-        Group("team", "Team", null, true, listOf("general", "members", "issues", "labels", "statuses", "repositories", "prompts", "design-systems", "mcp", "skills", "widget", "storage", "import", "all-boards")),
+        Group("team", "Team", null, true, listOf("general", "members", "issues", "labels", "statuses", "repositories", "prompts", "mcp", "skills", "widget", "storage", "import", "all-boards")),
         Group("about", null, null, false, listOf("about")),
     )
 
@@ -67,12 +67,17 @@ object SettingsDialogTables {
     val PHONE_GROUPS: List<Group> = listOf(
         Group("personal", null, null, false, listOf("account", "assistant", "notifications", "security")),
         Group("devices", "Devices", null, false, listOf("@devices")),
-        Group("team", "Team", null, true, listOf("general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import")),
+        Group("team", "Team", null, true, listOf("general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import")),
         Group("about", null, null, false, listOf("about")),
     )
     val PHONE_WEB_ONLY: List<String> = listOf("issues", "statuses", "widget", "storage", "import")
 
-    const val DEVICE_DESCRIPTION = "Settings of {device}."
+    object HeadSpec {
+        const val TEAM_ICON = "ui-team"
+        const val DEVICE_ICON = "ui-device"
+        const val SEPARATOR = "›"
+        const val SCOPE_MAX = 12
+    }
 
     val ALIASES: Map<String, String> = mapOf("boards" to "all-boards", "voice" to "assistant", "billing" to "storage", "mcp-servers" to "mcp", "this-device" to "device")
     val PHONE_ALIASES: Map<String, String> = mapOf("all-boards" to "boards")
@@ -103,11 +108,11 @@ object SettingsDialogTables {
     }
 
     val INDEX: Map<String, List<IndexRow>> = mapOf(
-        "account" to listOf(IndexRow("Name", null), IndexRow("Email", null), IndexRow("Timezone", null), IndexRow("Sign-in methods", null), IndexRow("Email code", null), IndexRow("Change email", null), IndexRow("Add passkey", "Passkeys need an https instance address."), IndexRow("Send diagnostics", null), IndexRow("Delete account", "Permanently delete your account and every team where you are the only member.")),
+        "account" to listOf(IndexRow("Name", null), IndexRow("Email", null), IndexRow("Timezone", null), IndexRow("Sign-in methods", null), IndexRow("Email code", null), IndexRow("Change email", null), IndexRow("Add passkey", "Passkeys need an https instance address."), IndexRow("Send diagnostics", null), IndexRow("Delete account", "Permanently delete your account and every team where nobody else has joined.")),
         "assistant" to listOf(IndexRow("Name", null), IndexRow("Device", null), IndexRow("Account", null), IndexRow("Model", null), IndexRow("Skills", null), IndexRow("MCP servers", null), IndexRow("Check in", "Off · Every 15 minutes · Every 30 minutes · Every hour · Every day"), IndexRow("Language", null), IndexRow("Voice", "Upload a voice clip"), IndexRow("Transcript", "What the clip says"), IndexRow("Wake phrase", "Hey {agent}"), IndexRow("Wake word", null), IndexRow("Push to talk", null)),
         "notifications" to listOf(IndexRow("Personal Assistant", null), IndexRow("Temporary sessions", null), IndexRow("Email notifications", "Notifications still unread are bundled into one digest email."), IndexRow("Delivery", "Hourly digest · Daily digest"), IndexRow("Send time", null), IndexRow("New feedback", "A new issue is filed in your team via the feedback widget."), IndexRow("Assigned to you", "Someone assigns an issue to you."), IndexRow("Comments", "New comments on issues you're subscribed to."), IndexRow("Mentions", "Someone @mentions you in a description or comment."), IndexRow("Status changes", "An issue you're subscribed to changes status."), IndexRow("Pull request opened", "A PR is opened for an issue you follow."), IndexRow("Pull request merged", "A PR for an issue you follow is merged."), IndexRow("Reporter replies", "A widget reporter answered on an issue in your teams."), IndexRow("Messages from teammates' agents", "Let other members' agents send you a notification over MCP.")),
         "security" to listOf(IndexRow("Login sessions", "Signed in · last active"), IndexRow("API keys", null), IndexRow("Create key", null)),
-        "device" to listOf(IndexRow("Machine name", null), IndexRow("Default device", null), IndexRow("Share with team", "Teammates of a shared team can start sessions on this device."), IndexRow("Members' Assistants", "Let members run their Assistant here."), IndexRow("Sandbox", "Teammates' sessions see only their own worktree."), IndexRow("Allowed hosts", "host:port"), IndexRow("Auto-rotate accounts", "Applies when the device comes online."), IndexRow("Computer use", null), IndexRow("Computer use model", null), IndexRow("Work screen", "Auto · Primary · Display {number}"), IndexRow("genUI model", "Off"), IndexRow("If it's unavailable", "Model busy, not loaded, or a screen fails the checks twice"), IndexRow("Update", "Ask the daemon to self-update (it restarts when idle)"), IndexRow("Remove device", "Remove this device until Exponential starts on it again.")),
+        "device" to listOf(IndexRow("Machine name", null), IndexRow("Default device", null), IndexRow("Run in the background", "Starts with the computer. Sessions, CI, voice and ARC keep working when the app is closed."), IndexRow("Share with team", "Teammates of a shared team can start sessions on this device."), IndexRow("Members' Assistants", "Let members run their Assistant here."), IndexRow("Sandbox", "Teammates' sessions see only their own worktree."), IndexRow("Allowed hosts", "host:port"), IndexRow("Auto-rotate accounts", "Applies when the device comes online."), IndexRow("Computer use", null), IndexRow("Computer use model", null), IndexRow("Work screen", "Auto · Primary · Display {number}"), IndexRow("genUI model", "Off"), IndexRow("If it's unavailable", "Model busy, not loaded, or a screen fails the checks twice"), IndexRow("Update", "Ask the daemon to self-update (it restarts when idle)"), IndexRow("Remove device", "Remove this device until someone signs in on it again.")),
         "ci-runner" to listOf(IndexRow("Run CI jobs", "Runs your team's pipelines on this device."), IndexRow("Labels", "Jobs that ask for these run here."), IndexRow("Parallel jobs", null), IndexRow("Job timeout", null), IndexRow("Memory per job", null), IndexRow("Pause for games", "Waits while a full-screen app runs.")),
         "models" to listOf(IndexRow("Models folder", "Open folder"), IndexRow("Speech to text", null), IndexRow("Voice activity", null), IndexRow("Speech", null), IndexRow("Wake word", null), IndexRow("Speech runtime", null)),
         "coding-clis" to listOf(IndexRow("Claude Code", null), IndexRow("Codex", null), IndexRow("CLI path", null), IndexRow("Model", null), IndexRow("Effort", null), IndexRow("Reasoning", null)),
@@ -121,7 +126,6 @@ object SettingsDialogTables {
         "statuses" to listOf(IndexRow("Add status", "A team can have at most a few started statuses.")),
         "repositories" to listOf(IndexRow("Add repository", null), IndexRow("Connect GitHub", "No GitHub account connected"), IndexRow("Install the app", "The Exponential app isn't installed on any of your GitHub accounts yet."), IndexRow("Configure", "Repositories come from these accounts. Configure one to grant more."), IndexRow("Disconnect GitHub", "This unlinks GitHub from your account."), IndexRow("Default branch", null)),
         "prompts" to listOf(IndexRow("New prompt", null)),
-        "design-systems" to listOf(IndexRow("New design system", null), IndexRow("Import CSS variables", null), IndexRow("Import Tailwind config", null), IndexRow("Import from an app", null), IndexRow("Import App Express package", null), IndexRow("Import a screenshot", null)),
         "mcp" to listOf(IndexRow("Endpoint", "MCP servers your team's sessions, agents and apps can call."), IndexRow("Add server", null), IndexRow("Exponential", "Built-in"), IndexRow("Team apps", "Built-in"), IndexRow("Everyone else", "None · Read only · Full"), IndexRow("Clients", "Mine · Everyone"), IndexRow("Activity", null)),
         "skills" to listOf(IndexRow("New skill", null), IndexRow("Pre-select in new sessions", null)),
         "widget" to listOf(IndexRow("New widget", null)),

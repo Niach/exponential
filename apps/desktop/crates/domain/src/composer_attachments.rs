@@ -33,14 +33,31 @@ pub enum PickKind {
     Rejected,
 }
 
-/// Images and files each cap at four per message.
-pub const COMPOSER_MAX_IMAGES: usize = 4;
-pub const COMPOSER_MAX_FILES: usize = 4;
+/// #EXP-2900: ONE cap on a message's attachments, images and files
+/// together (contract `sessionsSend.maxAttachments`, the server's too).
+pub const COMPOSER_MAX_ATTACHMENTS: usize = crate::contract::SESSIONS_SEND_MAX_ATTACHMENTS;
 
-/// The rejection toasts ×4.
+/// The rejection toasts ×4. The cap toasts spell [`COMPOSER_MAX_ATTACHMENTS`]
+/// out (a `&'static str` can't format a const; a test pins them to it).
 pub const ATTACHMENT_REJECTED_TOAST: &str = "Images up to 10 MB and files up to 50 MB can be attached";
-pub const IMAGE_CAP_TOAST: &str = "Up to 4 images per message";
-pub const FILE_CAP_TOAST: &str = "Up to 4 files per message";
+pub const IMAGE_CAP_TOAST: &str = "Up to 25 images per message";
+pub const FILE_CAP_TOAST: &str = "Up to 25 files per message";
+
+/// The cap a strip stages under: every composer's is ONE shared cap
+/// ([`AttachmentCaps::COMPOSER`]); a plan card's answer keeps its own per
+/// kind (`plan_card::answer_attachment_caps`, plan-card.json).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachmentCaps {
+    /// Images and files together.
+    Shared(usize),
+    /// Images and files each.
+    Split { images: usize, files: usize },
+}
+
+impl AttachmentCaps {
+    /// Every composer's: [`COMPOSER_MAX_ATTACHMENTS`] in all.
+    pub const COMPOSER: Self = Self::Shared(COMPOSER_MAX_ATTACHMENTS);
+}
 
 fn marker_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
@@ -199,24 +216,37 @@ pub struct Staged {
     pub caret: usize,
     /// Picks refused for size or type.
     pub rejected: usize,
-    /// Images over the image cap.
+    /// Images that found the strip full.
     pub overflow: usize,
-    /// Files over the file cap.
+    /// Files that found the strip full.
     pub file_overflow: usize,
+    /// The cap it staged under (the cap toasts spell it).
+    pub caps: AttachmentCaps,
 }
 
 impl Staged {
-    /// The toasts this stage owes, in order.
-    pub fn toasts(&self) -> Vec<&'static str> {
+    /// The toasts this stage owes, in order. Under a shared cap the cap
+    /// toasts are [`IMAGE_CAP_TOAST`]-style per kind; an answer's split
+    /// caps say the plan card's `answerAttachmentsLimit` once (×4).
+    pub fn toasts(&self) -> Vec<String> {
         let mut toasts = Vec::new();
         if self.rejected > 0 {
-            toasts.push(ATTACHMENT_REJECTED_TOAST);
+            toasts.push(ATTACHMENT_REJECTED_TOAST.to_string());
         }
-        if self.overflow > 0 {
-            toasts.push(IMAGE_CAP_TOAST);
-        }
-        if self.file_overflow > 0 {
-            toasts.push(FILE_CAP_TOAST);
+        match self.caps {
+            AttachmentCaps::Shared(all) => {
+                if self.overflow > 0 {
+                    toasts.push(format!("Up to {all} images per message"));
+                }
+                if self.file_overflow > 0 {
+                    toasts.push(format!("Up to {all} files per message"));
+                }
+            }
+            AttachmentCaps::Split { .. } => {
+                if self.overflow + self.file_overflow > 0 {
+                    toasts.push(crate::plan_card::copy().answer_attachments_limit.clone());
+                }
+            }
         }
         toasts
     }
@@ -226,9 +256,25 @@ impl Staged {
 /// numbering base: image #1 is the strip's first IMAGE (files carry no
 /// marker and never count).
 pub fn stage_attachments(strip: &[AttachmentKind], add: &[PickKind], text: &str, caret: usize) -> Staged {
+    stage_attachments_within(strip, add, text, caret, AttachmentCaps::COMPOSER)
+}
+
+/// [`stage_attachments`] under `caps` (a plan card's answer: its own).
+pub fn stage_attachments_within(
+    strip: &[AttachmentKind],
+    add: &[PickKind],
+    text: &str,
+    caret: usize,
+    caps: AttachmentCaps,
+) -> Staged {
     let base = image_count(strip);
-    let mut image_room = COMPOSER_MAX_IMAGES.saturating_sub(base);
-    let mut file_room = COMPOSER_MAX_FILES.saturating_sub(strip.len() - base);
+    // Shared: images and files fill ONE room; split: each kind its own.
+    let (mut room, mut image_room, mut file_room) = match caps {
+        AttachmentCaps::Shared(all) => (all.saturating_sub(strip.len()), usize::MAX, usize::MAX),
+        AttachmentCaps::Split { images, files } => {
+            (usize::MAX, images.saturating_sub(base), files.saturating_sub(strip.len() - base))
+        }
+    };
     let mut staged = Staged {
         strip: strip.to_vec(),
         taken: Vec::with_capacity(add.len()),
@@ -237,6 +283,7 @@ pub fn stage_attachments(strip: &[AttachmentKind], add: &[PickKind], text: &str,
         rejected: 0,
         overflow: 0,
         file_overflow: 0,
+        caps,
     };
     let mut number = base as u32;
     for kind in add {
@@ -245,11 +292,12 @@ pub fn stage_attachments(strip: &[AttachmentKind], add: &[PickKind], text: &str,
                 staged.rejected += 1;
                 false
             }
-            PickKind::Image if image_room == 0 => {
+            PickKind::Image if room == 0 || image_room == 0 => {
                 staged.overflow += 1;
                 false
             }
             PickKind::Image => {
+                room -= 1;
                 image_room -= 1;
                 staged.strip.push(AttachmentKind::Image);
                 number += 1;
@@ -258,11 +306,12 @@ pub fn stage_attachments(strip: &[AttachmentKind], add: &[PickKind], text: &str,
                 staged.caret = after;
                 true
             }
-            PickKind::File if file_room == 0 => {
+            PickKind::File if room == 0 || file_room == 0 => {
                 staged.file_overflow += 1;
                 false
             }
             PickKind::File => {
+                room -= 1;
                 file_room -= 1;
                 staged.strip.push(AttachmentKind::File);
                 true
@@ -461,6 +510,28 @@ mod tests {
             let caret = byte_to_utf16(&text, caret);
             assert_eq!(DropExpected { strip: names(&rest), text, caret }, case.expected, "{}", case.name);
         }
+    }
+
+    #[test]
+    fn the_cap_toasts_spell_the_contract_cap() {
+        assert_eq!(COMPOSER_MAX_ATTACHMENTS, crate::contract::SESSIONS_SEND_MAX_ATTACHMENTS);
+        assert_eq!(IMAGE_CAP_TOAST, format!("Up to {COMPOSER_MAX_ATTACHMENTS} images per message"));
+        assert_eq!(FILE_CAP_TOAST, format!("Up to {COMPOSER_MAX_ATTACHMENTS} files per message"));
+        let full = vec![AttachmentKind::File; COMPOSER_MAX_ATTACHMENTS];
+        let staged = stage_attachments(&full, &[PickKind::Image, PickKind::File], "", 0);
+        assert_eq!(staged.toasts(), vec![IMAGE_CAP_TOAST.to_string(), FILE_CAP_TOAST.to_string()]);
+    }
+
+    #[test]
+    fn split_caps_count_each_kind_on_its_own() {
+        let caps = AttachmentCaps::Split { images: 1, files: 2 };
+        let strip = [AttachmentKind::File];
+        let add = [PickKind::Image, PickKind::Image, PickKind::File, PickKind::File];
+        let staged = stage_attachments_within(&strip, &add, "", 0, caps);
+        assert_eq!(staged.taken, vec![true, false, true, false]);
+        assert_eq!((staged.overflow, staged.file_overflow), (1, 1));
+        assert_eq!(staged.text, "[Image #1]");
+        assert_eq!(staged.toasts(), vec![crate::plan_card::copy().answer_attachments_limit.clone()]);
     }
 
     #[test]

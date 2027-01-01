@@ -21,7 +21,12 @@ runner-service = { path = "../runner-service" }
 backend-exponential = { path = "../backend-exponential" }
 api = { path = "../api" }
 domain = { path = "../domain" }
+# #AOS-2: the Agent page's pictures travel in its document as data URLs.
+base64 = "0.22"
 coding = { path = "../coding" }
+# #AOS-1: the `local` kind: the Local desktops' runs on the machine's account store.
+elocal = { path = "../elocal" }
+eagent = { path = "../eagent" }
 steer = { path = "../steer" }
 chat-store = { path = "../chat-store" }
 # #EXP-2340: the device history index (both hosts run its tailer).
@@ -43,6 +48,8 @@ ci-runner = { path = "../ci-runner" }
 # #EXP-1858: speech on a server, headless (no microphone, no speakers).
 etalk = { path = "../etalk", default-features = false }
 etalk-engine = { path = "../etalk-engine" }
+# #AOS-4: the Local AI page (the base models and their download).
+genui-local = { path = "../genui-local" }
 # #EXP-1858: a call's utterance is sealed with its conversation's key.
 enet-core = { path = "../enet-core", default-features = false }
 

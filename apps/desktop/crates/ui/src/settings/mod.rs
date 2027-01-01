@@ -31,6 +31,7 @@
 pub(crate) mod about;
 // #EXP-1629: what the panes' eUI documents share.
 mod doc;
+pub(crate) mod device_doc;
 // #EXP-1629: the bench's Branch rows (IDE vs genUI `trailing`).
 #[cfg(test)]
 pub(crate) mod branch_row_shots;
@@ -75,6 +76,7 @@ pub(crate) mod local_repos;
 pub(crate) mod members;
 pub(crate) mod all_boards;
 pub(crate) mod change_email_dialog;
+pub(crate) mod step_up_dialog;
 pub(crate) mod sign_in_methods;
 pub(crate) mod notifications_prefs;
 // NEW-67: Settings → Personal → Voice (`fixtures/voice.json`).
@@ -106,7 +108,7 @@ pub(crate) mod dialog;
 pub(crate) mod filter;
 use shell::{empty_pane, pane_of, PaneBuild};
 
-use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window};
+use gpui::{App, AppContext as _, Entity, IntoElement, Render, SharedString, Subscription, Window};
 use sync::Store;
 
 use crate::navigation::{nav_for_window, settings_team_id, Navigation};
@@ -132,8 +134,6 @@ use notifications_prefs::NotificationsPrefsPane;
 use voice_prefs::VoicePrefsPane;
 use prompts::{PromptPage, PromptsPane};
 use skills::{SkillPage, SkillsPane};
-use design_systems::{DesignSystemPage, DesignSystemsPane};
-use design_system_editor::DesignSystemEditor;
 use repositories::RepositoriesPane;
 use sessions::SessionsPane;
 use storage::StoragePane;
@@ -227,15 +227,6 @@ pub(crate) enum SettingsSection {
     Skill(String),
     /// #EXP-1660: the skill page in CREATE mode. Owner-only.
     NewSkill,
-    /// #EXP-2329 (design-system-pages.json THE LIST): the team's design
-    /// systems, the Team group's row after Prompts. Every member.
-    DesignSystems,
-    /// #EXP-2329: one system's SPECIMEN PAGE (the payload is its id; empty
-    /// = the team's first, the dev drive). The Design systems row stays lit.
-    DesignSystem(String),
-    /// #EXP-2329: one system's EDITOR (full width of the detail column, no
-    /// settings header). The Design systems row stays lit.
-    DesignSystemEditor(String),
     LocalRepos,
     /// EXP-886: how long this machine keeps finished runs' transcripts and
     /// resume records (`sessionRetentionDays`). Never gated.
@@ -358,8 +349,6 @@ const TEAM_NAV: NavGroup = NavGroup {
         },
         NavItem::leaf("repositories", "Repositories", SettingsSection::Repositories),
         NavItem::leaf("prompts", prompts::PROMPTS_TITLE, SettingsSection::Prompts),
-        // #EXP-2329 (settings-nav.json): Design systems right after Prompts.
-        NavItem::leaf("design-systems", DESIGN_SYSTEMS_TITLE, SettingsSection::DesignSystems),
         NavItem::leaf("mcp", mcp::SETTINGS_MCP.title, SettingsSection::Mcp),
         // #EXP-1660 (settings-nav.json): Skills right after MCP.
         NavItem::leaf("skills", domain::skills::TITLE, SettingsSection::Skills),
@@ -368,10 +357,6 @@ const TEAM_NAV: NavGroup = NavGroup {
         NavItem::leaf("all-boards", "All boards", SettingsSection::AllBoards),
     ],
 };
-
-/// #EXP-2329: the Design systems row's label (design-system-pages.json
-/// `navRow.label`; a test locks the two).
-pub(crate) const DESIGN_SYSTEMS_TITLE: &str = "Design systems";
 
 /// #EXP-2027: the personal nav (see [`TEAM_NAV`]).
 const PERSONAL_NAV: NavGroup = NavGroup {
@@ -608,11 +593,6 @@ pub struct SettingsView {
     /// the open skill page, keyed like `prompt_page`.
     skills: Entity<SkillsPane>,
     skill_page: Option<(String, Entity<SkillPage>)>,
-    /// #EXP-2329: the Design systems list, the open specimen page and the
-    /// open editor (each keyed by its system id).
-    design_systems: Entity<DesignSystemsPane>,
-    design_system_page: Option<(String, Entity<DesignSystemPage>)>,
-    design_system_editor: Option<(String, Entity<DesignSystemEditor>)>,
     repositories: Entity<RepositoriesPane>,
     /// #EXP-1616: the open repo page, keyed by its repository key (rebuilt
     /// on every switch).
@@ -684,7 +664,6 @@ impl SettingsView {
         let repositories = cx.new(|cx| RepositoriesPane::new(nav.clone(), window, cx));
         let prompts = cx.new(|cx| PromptsPane::new(nav.clone(), window, cx));
         let skills = cx.new(|cx| SkillsPane::new(nav.clone(), window, cx));
-        let design_systems = cx.new(|cx| DesignSystemsPane::new(nav.clone(), window, cx));
         let agents_index = cx.new(|cx| agents_index::AgentsIndexPane::new(nav.clone(), window, cx));
         let widget = cx.new(|cx| WidgetPane::new(nav.clone(), window, cx));
         let mcp = cx.new(|cx| McpPane::new(nav.clone(), window, cx));
@@ -718,8 +697,6 @@ impl SettingsView {
             cx.observe(&collections.prompts, |_, _, cx| cx.notify()),
             // #EXP-1660: … and a deleted skill its page.
             cx.observe(&collections.skills, |_, _, cx| cx.notify()),
-            // #EXP-2329: … and a deleted design system its page or editor.
-            cx.observe(&collections.design_systems, |_, _, cx| cx.notify()),
             // #EXP-2549: the device pages follow their rows.
             cx.observe(&collections.devices, |_, _, cx| cx.notify()),
         ];
@@ -741,9 +718,6 @@ impl SettingsView {
             prompt_page: None,
             skills,
             skill_page: None,
-            design_systems,
-            design_system_page: None,
-            design_system_editor: None,
             repositories,
             repo_page: None,
             widget,
@@ -842,61 +816,6 @@ impl SettingsView {
         }
     }
 
-    /// #EXP-2329: the system a `DesignSystem*` section names: its id, or the
-    /// team's first system for the empty dev id; `None` while unknown.
-    fn design_system_id(&self, id: &str, cx: &App) -> Option<String> {
-        if !id.is_empty() {
-            return Some(id.to_string());
-        }
-        let team_id = settings_team_id(&self.nav, cx)?;
-        design_systems::team_systems(cx, &team_id).0.into_iter().next().map(|row| row.id)
-    }
-
-    /// #EXP-2329: one system's specimen page (the prompt page's rules: reuse
-    /// the open page, the skeleton while the shape syncs, the list once the
-    /// system is gone).
-    fn design_system_pane(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) -> PaneBuild {
-        let ready = sync::Store::try_global(cx).is_some_and(|store| store.collections().design_systems.read(cx).is_ready());
-        let Some(id) = self.design_system_id(id, cx) else {
-            return if ready { pane_of(&self.design_systems) } else { std::rc::Rc::new(|_, cx| settings_skeleton("design-system-skeleton", cx)) };
-        };
-        if let Some((_, page)) = self.design_system_page.as_ref().filter(|(key, _)| *key == id) {
-            if page.read(cx).is_gone(cx) {
-                self.design_system_page = None;
-                return pane_of(&self.design_systems);
-            }
-            return pane_of(page);
-        }
-        match design_systems::system_row(cx, &id) {
-            Some(row) => {
-                let team_id = row.team_id.clone().unwrap_or_default();
-                let page = cx.new(|cx| DesignSystemPage::new(id.clone(), team_id, window, cx));
-                self.design_system_page = Some((id, page.clone()));
-                pane_of(&page)
-            }
-            None if !ready => std::rc::Rc::new(|_, cx| settings_skeleton("design-system-skeleton", cx)),
-            None => pane_of(&self.design_systems),
-        }
-    }
-
-    /// #EXP-2329: one system's EDITOR, built off the synced row (kept while
-    /// it shows that system); `None` = not (yet) there.
-    fn design_system_editor(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<Entity<DesignSystemEditor>> {
-        let id = self.design_system_id(id, cx)?;
-        if let Some((_, editor)) = self.design_system_editor.as_ref().filter(|(key, _)| *key == id) {
-            if editor.read(cx).is_gone(cx) {
-                self.design_system_editor = None;
-                return None;
-            }
-            return Some(editor.clone());
-        }
-        let row = design_systems::system_row(cx, &id)?;
-        let team_id = row.team_id.clone().unwrap_or_default();
-        let editor = cx.new(|cx| DesignSystemEditor::new(id.clone(), team_id, window, cx));
-        self.design_system_editor = Some((id, editor.clone()));
-        Some(editor)
-    }
-
     /// #EXP-2549: a device settings page (`row_id` None = not synced yet:
     /// the skeleton), kept while it shows that row and part.
     fn device_pane(&mut self, row_id: Option<String>, part: crate::device_settings::DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> PaneBuild {
@@ -986,10 +905,6 @@ impl SettingsView {
                     .unwrap_or_else(empty_pane)
             }
             SettingsSection::Skill(skill_id) => self.skill_pane(skill_id, window, cx),
-            SettingsSection::DesignSystems => pane_of(&self.design_systems),
-            SettingsSection::DesignSystem(id) => self.design_system_pane(id, window, cx),
-            // Drawn full width above (never in the settings column).
-            SettingsSection::DesignSystemEditor(_) => pane_of(&self.design_systems),
             SettingsSection::Repositories => pane_of(&self.repositories),
             SettingsSection::Repository(key) => {
                 if self.repo_page.as_ref().is_none_or(|(k, _)| k != key) {
@@ -1114,16 +1029,6 @@ impl Render for SettingsView {
         if !matches!(effective, SettingsSection::Account | SettingsSection::Notifications | SettingsSection::Voice | SettingsSection::ApiKeys | SettingsSection::Widget | SettingsSection::Mcp | SettingsSection::McpActivity | SettingsSection::Repository(_)) {
             crate::tab_probe::content("settings", window);
         }
-        // #EXP-2329: THE EDITOR takes the whole detail column (the app
-        // editor's two panes), no settings header; a gone or unknown system
-        // falls back to the list.
-        if let SettingsSection::DesignSystemEditor(id) = &effective {
-            if let Some(editor) = self.design_system_editor(id, window, cx) {
-                return div().size_full().min_h_0().min_w_0().child(editor).into_any_element();
-            }
-        } else {
-            self.design_system_editor = None;
-        }
         let pane = self.pane_for(&effective, window, cx);
 
         // #EXP-2549: the page's head (settings-nav.json `dialog` `pages`):
@@ -1240,8 +1145,20 @@ pub(crate) fn settings_skeleton(id: impl Into<gpui::ElementId>, cx: &App) -> gpu
     crate::feedback::skeleton_rows(id, crate::feedback::SKELETON_ROWS, SETTINGS_ROW_H, cx)
 }
 
-/// `#rrggbb` → Hsla (label/board colors are stored as hex strings).
+/// `#rrggbb` → the Hsla a stored colour (label, board, status, app) is DRAWN
+/// in: itself in dark, readable on white in light (#EXP-2976, appearance.json
+/// INK). A colour picker's swatches show the stored one: [`stored_hex_color`].
 pub(crate) fn parse_hex_color(hex: &str) -> Option<gpui::Hsla> {
+    if !theme::is_light() {
+        return stored_hex_color(hex);
+    }
+    let hex = hex.trim();
+    stored_hex_color(hex)?;
+    Some(domain::appearance::ink_on_light(hex).and_then(|ink| stored_hex_color(&ink)).unwrap_or_else(|| theme::tokens::FOREGROUND.to_hsla()))
+}
+
+/// `#rrggbb` → Hsla, exactly as stored.
+pub(crate) fn stored_hex_color(hex: &str) -> Option<gpui::Hsla> {
     let hex = hex.trim().strip_prefix('#')?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;

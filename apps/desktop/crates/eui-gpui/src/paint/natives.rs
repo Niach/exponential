@@ -698,18 +698,18 @@ pub fn initials(name: &str) -> String {
 }
 
 /// The seeded avatar's hue: `AVATAR_PALETTE[fnv1a32(seed) % 8]`.
-pub fn seed_hue(seed: &str) -> Hsla {
-    color_of(Some(eui_core::avatar::AVATAR_PALETTE[eui_core::avatar::avatar_hue_index(seed)])).unwrap_or_default()
+pub fn seed_hue(mode: Mode, seed: &str) -> Hsla {
+    color_of(Some(eui_core::avatar::avatar_palette_hue(eui_core::avatar::avatar_hue_index(seed), mode))).unwrap_or_default()
 }
 
 /// The fallback's (fill, ink): a hue key's hue at the fill alpha + the hue,
 /// no key (empty) = the `Avatar/fallback` recipe colours. The key is
 /// [`eui_core::avatar::avatar_hue_key`] (#EXP-1754: the seed, else the name).
-pub fn avatar_colors(seed: &str, recipe_bg: Option<Hsla>, recipe_ink: Hsla) -> (Option<Hsla>, Hsla) {
+pub fn avatar_colors(mode: Mode, seed: &str, recipe_bg: Option<Hsla>, recipe_ink: Hsla) -> (Option<Hsla>, Hsla) {
     if seed.is_empty() {
         return (recipe_bg, recipe_ink);
     }
-    let hue = seed_hue(seed);
+    let hue = seed_hue(mode, seed);
     (Some(hue.opacity(eui_core::avatar::AVATAR_FILL_ALPHA)), hue)
 }
 
@@ -803,7 +803,7 @@ pub fn avatar(cx: &LeafCx, window: &mut Window, app: &mut App) -> AnyElement {
     };
     let fallback = PaintStyle::from_visual(&eui_core::style::visual(&fallback_props, eui_core::style::BoxKind::Leaf));
     let key = eui_core::avatar::avatar_hue_key(cx.str("seed"), cx.str("name"), "").unwrap_or("");
-    let (bg, fg) = avatar_colors(key, fallback.bg, fallback.color.unwrap_or(cx.ink));
+    let (bg, fg) = avatar_colors(cx.mode, key, fallback.bg, fallback.color.unwrap_or(cx.ink));
     let size = cx.w.min(cx.h);
     let fs = px_prop(&fallback_props, "fontSize").map_or((size / 2.0).round(), |f| f * cx.scale);
     let weight = fallback_props.get("fontWeight").and_then(Value::as_f64).unwrap_or(400.0) as f32;
@@ -1897,13 +1897,17 @@ mod tests {
         let f: Value = serde_json::from_str(include_str!("../../../../../../packages/exponential-ui/fixtures/avatar.json")).expect("avatar.json");
         let palette: Vec<&str> = f["palette"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert_eq!(palette, eui_core::avatar::AVATAR_PALETTE);
+        let light: Vec<&str> = f["paletteLight"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(light, eui_core::avatar::AVATAR_PALETTE_LIGHT);
         assert_eq!(f["fillAlpha"].as_f64().unwrap() as f32, eui_core::avatar::AVATAR_FILL_ALPHA);
         for case in f["hues"].as_array().unwrap() {
             let (seed, idx) = (case[0].as_str().unwrap(), case[1].as_u64().unwrap() as usize);
             assert_eq!(eui_core::avatar::avatar_hue_index(seed), idx, "hue of {seed:?}");
             if !seed.is_empty() {
                 let hue = color_of(Some(palette[idx])).unwrap();
-                assert_eq!(avatar_colors(seed, None, gpui::black()), (Some(hue.opacity(0.2)), hue), "colours of {seed:?}");
+                assert_eq!(avatar_colors(Mode::Dark, seed, None, gpui::black()), (Some(hue.opacity(0.2)), hue), "colours of {seed:?}");
+                let hue = color_of(Some(light[idx])).unwrap();
+                assert_eq!(avatar_colors(Mode::Light, seed, None, gpui::black()), (Some(hue.opacity(0.2)), hue), "light colours of {seed:?}");
             }
         }
         for case in f["initials"].as_array().unwrap() {
@@ -1922,7 +1926,7 @@ mod tests {
                 }
                 None => (muted, gpui::white()),
             };
-            assert_eq!(avatar_colors(key.unwrap_or(""), muted, gpui::white()), want, "{}", case["case"]);
+            assert_eq!(avatar_colors(Mode::Dark, key.unwrap_or(""), muted, gpui::white()), want, "{}", case["case"]);
         }
     }
 

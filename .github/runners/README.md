@@ -53,6 +53,14 @@ erechnung/erechner):
 - `ci_job`: one planned job, each step in its own `systemd-run --user --scope`
   (`MemoryMax` = the 8 GB, `CPUWeight=1`, SCHED_IDLE + nice 19) inside the
   namespace sandbox that hides the app's data (#EXP-2181).
+  A step's scope is `run-ci-<pid>-<ms>-<n>.scope`. Its memory (#EXP-2892,
+  `crates/ci-runner/src/memory.rs`): a step over 5 of its 8 GB gets 12 once,
+  one step at a time, while the slice's process memory is under 14 of its 24 GB
+  and no big run is there (a run that HOLDS 6 GB, whatever its cap; a leftover
+  `adb` in a finished run's scope does not count); the cap goes back when the
+  slice fills up and the step fits. `desktop-touched` also waits up to 30 min
+  for a big run to end before it builds (`scripts/ci/wait-big-run.sh`). A step
+  the kernel killed for memory says "out of memory" in its log.
 - `ecode_job` (cap `ecode-jobs`): the git work a hosted repository needs from a
   device: `read_file` / `list_dir` to plan a push's or PR's run, the merge
   train's `compose`, `squash` / `merge` / `rebase_onto` to land, `mergeability`,
@@ -294,6 +302,7 @@ binaries, a 43 GB sccache):
 bash .github/runners/linux/install-disk-keeper.sh              # rerun to upgrade; --uninstall
 bash .github/runners/linux/disk-keeper.sh --dry-run             # what it would delete now
 tail ~/.local/state/exponential/disk-keeper.log                 # every removal + WARN lines
+bash .github/runners/linux/disk-watch.sh --who                  # who writes the most right now
 ```
 
 Every 15 minutes, below 80 GB free, it deletes only regenerable build output
@@ -319,6 +328,22 @@ live by the Mac's rule (below); the session's own worktree goes on session end
 (`crates/coding` `run_cleanup`). Still below 60 GB after cleaning = a `WARN`
 line and one desktop notification an hour. The journal (2.4 GB) needs root:
 `SystemMaxUse=1G` in `/etc/systemd/journald.conf` caps it.
+
+**The disk watch** (#EXP-3018; 2026-12-30: 39 GB free to 0 in six minutes,
+between two keeper runs) is a user service installed with the keeper. It looks
+every 5 seconds and reacts when 8 GB went within a minute with less than 150 GB
+left, or below 40 GB free (again for every further 5 GB). It writes who wrote
+the most into the keeper's log (`watch:` lines: session, CI job or container,
+its busiest process, the folders), runs `disk-keeper.sh --urgent` (what ended CI
+jobs left, then whole idle build targets, found by their `CACHEDIR.TAG`), and
+starts the keeper's normal run. It never stops anything.
+
+**CI jobs and the disk:** each job gets a temporary folder of its own as
+`TMPDIR` (`/tmp/exp-ci-<runner pid>-<n>`), removed when it ends; what a killed
+runner left goes at the next runner's start or the keeper's next run. Below 5 GB
+free (`EXP_CI_DISK_FLOOR_GB` in the runner's environment, 0 = off) the runner
+stops the job that wrote the most and says so in its log, and takes no new one
+until there is room.
 
 ## The MacBook
 

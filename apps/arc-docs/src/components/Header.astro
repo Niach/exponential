@@ -1,0 +1,18 @@
+---
+/* The ARC docs' header: the kit's site header with the ARC site's links. */
+import SiteHeader from "@exp/docs-kit/components/SiteHeader.astro"
+import { LINKS } from "../links.ts"
+---
+
+<SiteHeader menus={[]} links={LINKS} />
+
+<style is:global>
+  /* On phones a docs page has the chapter menu, and the site's links are in
+     it (MobileMenuFooter.astro): the header's own menu would be a second,
+     identical button. */
+  @media (max-width: 49.99rem) {
+    [data-has-sidebar] .exp-header .exp-menu {
+      display: none;
+    }
+  }
+</style>

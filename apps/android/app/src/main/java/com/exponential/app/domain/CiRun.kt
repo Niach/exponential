@@ -2,6 +2,7 @@ package com.exponential.app.domain
 
 import at.exponential.domain.ffi.DcCheckGlyph
 import at.exponential.domain.ffi.DcCheckTone
+import at.exponential.domain.ffi.DcChecksFirst
 import at.exponential.domain.ffi.DcCiJob
 import at.exponential.domain.ffi.DcCiGraphJobInput
 import at.exponential.domain.ffi.DcCiJobListRow
@@ -63,6 +64,8 @@ object CiRun {
         val RERUN_FAILED = ciRunCopy("rerunFailed")
         val CANCEL = ciRunCopy("cancel")
         val RERUN_ALL = ciRunCopy("rerunAll")
+        val RUN_FIRST = ciRunCopy("runFirst")
+        val STOP_FIRST = ciRunCopy("stopFirst")
         val MORE = ciRunCopy("more")
         val JOBS_CAPTION: Map<RunStatus, String> =
             listOf(RunStatus.Failed, RunStatus.Running, RunStatus.Queued, RunStatus.Passed, RunStatus.Cancelled)
@@ -74,6 +77,8 @@ object CiRun {
         val SUMMARY_SKIPPED = ciRunCopy("jobSummary.skipped")
         val SUMMARY_ON = ciRunCopy("jobSummary.on")
         val FAILURE_TITLE = ciRunCopy("failure.title")
+        val GO_TO_LINE = ciRunCopy("failure.goToLine")
+        val EXIT_CODE = ciRunCopy("failure.exitCode")
         val OPEN_EXTERNAL = ciRunCopy("openExternal")
         val BREADCRUMB_ROOT = ciRunCopy("breadcrumbRoot")
         val PULL_REQUEST = ciRunCopy("pullRequest")
@@ -86,7 +91,7 @@ object CiRun {
         val NONE = ciRunCopy("none")
         val STATUS: Map<RunStatus, String> = RunStatus.entries.associateWith { ciRunCopy("status.${it.wire}") }
         val REASONS: Map<String, String> =
-            listOf("fork", "paths", "needs", "runner_lost", "reused").associateWith { ciRunCopy("reasons.$it") }
+            listOf("fork", "paths", "needs", "runner_lost", "reused", "unclaimed").associateWith { ciRunCopy("reasons.$it") }
 
         fun title(number: Int): String = ciRunTitle(number.toLong())
     }
@@ -106,6 +111,7 @@ object CiRun {
         val MORE = ciRunTestId("more")
         val FAILURE = ciRunTestId("failure")
         val JOB_CARD = ciRunTestId("jobCard")
+        val GO_TO_LINE = ciRunTestId("goToLine")
     }
 
     private val limits = ciRunLimits()
@@ -119,6 +125,9 @@ object CiRun {
 
     /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
     val JOB_FILTER_ABOVE: Int = limits.jobFilterAbove.toInt()
+
+    /** #EXP-2997: the most lines a diagnostic's message takes. */
+    val FAILURE_LINES: Int = limits.failureLines.toInt()
 
     enum class RunStatus(val wire: String) {
         Queued("queued"), Running("running"), Passed("passed"), Failed("failed"), Cancelled("cancelled")
@@ -194,13 +203,26 @@ object CiRun {
     data class LogSection(val status: String, val duration: String?)
 
     /** THE one default button ([primary], null = not ours to change) and
-     *  the ⋯ menu (`rerunAll`, `openExternal`). */
+     *  the ⋯ menu (`runFirst` | `stopFirst`, `rerunAll`, `openExternal`). */
     data class Actions(val primary: String?, val menu: List<String>)
 
     /** One chip under the title (`dot` = the status chip's colour token). */
     data class Chip(val id: String, val label: String, val icon: String?, val dot: String?)
 
-    data class Failure(val title: String, val message: String)
+    /** [file], [test] and [line] (as LogView numbers it) only with a
+     *  recognised diagnostic (#EXP-2997: [line] is set). */
+    data class Failure(
+        val title: String,
+        val message: String,
+        val file: String? = null,
+        val test: String? = null,
+        val line: Int? = null,
+        val exitCode: String? = null,
+    )
+
+    /** #EXP-2997 `ciLineAnchor`: a log line as LogView's `selection`. The same
+     *  line again is spelled `L6-L6`, so LogView shows it again. */
+    fun lineAnchor(line: Int, current: String?): String = if (current == "L$line") "L$line-L$line" else "L$line"
 
     data class PullRequest(val number: Int, val base: String)
 
@@ -304,19 +326,20 @@ object CiRun {
     /** The selected job's card line: `Failed after 8m 25s on mint`. */
     fun jobSummary(job: Job, nowMs: Long): String = ciRunJobSummary(job.toDc(), nowMs)
 
-    /** The chip strip: status · ref (→ base) · sha · #PR · author · duration · runners. */
-    fun chips(run: Run, jobs: List<Job>, pullRequest: PullRequest?, author: String?, nowMs: Long): List<Chip> =
+    /** The chip strip: status · first · ref (→ base) · sha · #PR · author · duration · runners. */
+    fun chips(run: Run, jobs: List<Job>, pullRequest: PullRequest?, author: String?, nowMs: Long, first: PrChecks.First? = null): List<Chip> =
         ciRunChips(
             run.toDc(),
             jobs.map { it.toDc() },
             pullRequest?.let { DcCiPullRequest(it.number.toLong(), it.base) },
             author?.takeIf { it.isNotEmpty() },
+            first?.let { DcChecksFirst(it.by) },
             nowMs,
         ).map { Chip(it.id, it.label, it.icon, it.dot) }
 
-    /** `Failed in {job}` and the first error line of its log as read. */
+    /** The failed step's diagnostic, else the first error line of its log as read. */
     fun failureSummary(jobCheck: String?, log: String?): Failure? =
-        ciRunFailureSummary(jobCheck, log)?.let { Failure(it.title, it.message) }
+        ciRunFailureSummary(jobCheck, log)?.let { Failure(it.title, it.message, it.file, it.test, it.line?.toInt(), it.exitCode) }
 
     /** The selected job: the requested one, else the first failing, running, any. */
     fun defaultJob(jobs: List<Job>, requested: String?): String? = ciRunDefaultJob(jobs.map { it.toDc() }, requested)
@@ -337,26 +360,28 @@ object CiRun {
 
     /** Which buttons the run shows (#EXP-2172: a GitHub run re-runs and
      *  cancels only once its installation accepted Actions: write; it always
-     *  offers Open on GitHub). */
+     *  offers Open on GitHub). #EXP-2994: [first] = whether its pull request
+     *  goes first, for a team owner; null = nobody may change that here. */
     fun actions(
         state: String,
         error: String?,
         provider: String? = null,
         externalAccess: String? = null,
         externalUrl: String? = null,
+        first: Boolean? = null,
     ): Actions {
         val run = DcCiRun(
             id = "", number = 0, name = "", state = state, error = error, sha = "", startedAt = null, completedAt = null,
             refName = null, provider = provider, externalUrl = externalUrl, externalAccess = externalAccess, title = null, createdAt = null,
             conclusion = null,
         )
-        return actionsOf(run)
+        return actionsOf(run, first)
     }
 
-    fun actions(run: Run): Actions = actionsOf(run.toDc())
+    fun actions(run: Run, first: Boolean? = null): Actions = actionsOf(run.toDc(), first)
 
-    private fun actionsOf(run: DcCiRun): Actions {
-        val actions = ciRunActions(run)
+    private fun actionsOf(run: DcCiRun, first: Boolean?): Actions {
+        val actions = ciRunActions(run, first)
         val primary = when (actions.primary) {
             DcCiPrimary.RERUN_FAILED -> "rerunFailed"
             DcCiPrimary.RERUN_ALL -> "rerunAll"

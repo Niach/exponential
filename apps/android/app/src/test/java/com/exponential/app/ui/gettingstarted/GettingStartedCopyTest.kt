@@ -35,6 +35,15 @@ class GettingStartedCopyTest {
     @Test
     fun `the row geometry is the fixture's`() {
         assertEquals(fixture.string("nextLabel"), GettingStartedCopy.NEXT_LABEL)
+        assertEquals(fixture.string("optionalLabel"), GettingStartedCopy.OPTIONAL_LABEL)
+        assertEquals(fixture.string("completed"), GettingStartedCopy.COMPLETED)
+        assertEquals("4 completed", GettingStartedCopy.completed(4))
+        val workRows = fixture.getValue("workRows").jsonObject
+        assertEquals(workRows.keys, GettingStartedWork.entries.map { it.wire }.toSet())
+        GettingStartedWork.entries.forEach { work ->
+            assertEquals(workRows.getValue(work.wire).jsonObject.string("label"), work.label)
+            assertEquals(workRows.getValue(work.wire).jsonObject.string("cta"), work.cta)
+        }
         assertEquals(fixture.int("maxWidth"), GettingStartedCopy.MAX_WIDTH)
         val row = fixture.getValue("row").jsonObject
         assertEquals(row.int("height"), GettingStartedCopy.ROW_HEIGHT)
@@ -63,6 +72,9 @@ class GettingStartedCopyTest {
         assertEquals(ids.string("row"), GettingStartedCopy.ROW_TEST_ID)
         assertEquals(ids.string("cta"), GettingStartedCopy.CTA_TEST_ID)
         assertEquals(ids.string("docs"), GettingStartedCopy.DOCS_TEST_ID)
+        assertEquals(ids.string("work"), GettingStartedCopy.WORK_TEST_ID)
+        assertEquals(ids.string("optional"), GettingStartedCopy.OPTIONAL_TEST_ID)
+        assertEquals(ids.string("completed"), GettingStartedCopy.COMPLETED_TEST_ID)
         assertEquals(ids.string("entry"), GettingStartedCopy.ENTRY_TEST_ID)
         assertEquals("getting-started-row-board", GettingStartedCopy.rowTestId(GettingStartedStepKey.Board))
     }

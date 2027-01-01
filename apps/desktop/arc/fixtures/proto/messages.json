@@ -51,6 +51,16 @@
     },
     {
       "fields": {
+        "frames": 170,
+        "t": "talk.end",
+        "turn": 1
+      },
+      "link_kind": 3,
+      "name": "talk.end_frames",
+      "plaintext": "10a361746874616c6b2e656e64647475726e01666672616d657318aa"
+    },
+    {
+      "fields": {
         "t": "talk.cancel",
         "turn": 300
       },
@@ -157,15 +167,56 @@
     },
     {
       "fields": {
+        "el": 2,
+        "frame": 258,
+        "n": 70000,
+        "surface": 4000000001,
+        "t": "display.tap"
+      },
+      "link_kind": 3,
+      "name": "display.tap_n",
+      "plaintext": "10a561746b646973706c61792e74617067737572666163651aee6b2801656672616d6519010262656c02616e1a00011170"
+    },
+    {
+      "fields": {
         "surface": 4000000001,
         "t": "display.close"
       },
       "link_kind": 3,
       "name": "display.close",
       "plaintext": "10a261746d646973706c61792e636c6f736567737572666163651aee6b2801"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "n": 8,
+        "off": 960,
+        "t": "pic.get"
+      },
+      "link_kind": 3,
+      "name": "pic.get",
+      "plaintext": "10a46174677069632e6765746269641aefbeadde636f66661903c0616e08"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "t": "pic.bad"
+      },
+      "link_kind": 3,
+      "name": "pic.bad",
+      "plaintext": "10a26174677069632e6261646269641aefbeadde"
+    },
+    {
+      "fields": {
+        "id": "exponential-time-tracker",
+        "t": "apps.open"
+      },
+      "link_kind": 3,
+      "name": "apps.open",
+      "plaintext": "10a2617469617070732e6f70656e62696478186578706f6e656e7469616c2d74696d652d747261636b6572"
     }
   ],
-  "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored.",
+  "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored. `local` `app.begin` also says what was signed (`order`) and with which key (`user`).",
   "events": [
     {
       "fields": {
@@ -199,6 +250,36 @@
       "link_kind": 3,
       "name": "ask",
       "plaintext": "11a461746361736b6361736b63612d37647465787468536869702069743f676f7074696f6e738263596573674e6f74206e6f77"
+    },
+    {
+      "fields": {
+        "ask": "a-7",
+        "t": "ask.done"
+      },
+      "link_kind": 3,
+      "name": "ask_done",
+      "plaintext": "11a261746861736b2e646f6e656361736b63612d37"
+    },
+    {
+      "fields": {
+        "asks": [
+          "a-7",
+          "a-8"
+        ],
+        "t": "asks.open"
+      },
+      "link_kind": 3,
+      "name": "asks_open",
+      "plaintext": "11a261746961736b732e6f70656e6461736b738263612d3763612d38"
+    },
+    {
+      "fields": {
+        "asks": [],
+        "t": "asks.open"
+      },
+      "link_kind": 3,
+      "name": "asks_open_none",
+      "plaintext": "11a261746961736b732e6f70656e6461736b7380"
     },
     {
       "fields": {
@@ -389,6 +470,19 @@
     },
     {
       "fields": {
+        "el": 2,
+        "frame": 258,
+        "n": 70000,
+        "ok": true,
+        "surface": 4000000001,
+        "t": "display.ack"
+      },
+      "link_kind": 3,
+      "name": "display.ack_n",
+      "plaintext": "11a661746b646973706c61792e61636b67737572666163651aee6b2801656672616d6519010262656c02626f6bf5616e1a00011170"
+    },
+    {
+      "fields": {
         "el": 0,
         "frame": 0,
         "ok": false,
@@ -398,6 +492,54 @@
       "link_kind": 3,
       "name": "display.ack_stale",
       "plaintext": "11a561746b646973706c61792e61636b677375726661636507656672616d650062656c00626f6bf4"
+    },
+    {
+      "fields": {
+        "d": "01020304",
+        "id": 4022250974,
+        "off": 960,
+        "size": 964,
+        "t": "pic.part"
+      },
+      "link_kind": 3,
+      "name": "pic.part",
+      "plaintext": "11a56174687069632e706172746269641aefbeadde6473697a651903c4636f66661903c061644401020304"
+    },
+    {
+      "fields": {
+        "id": 4022250974,
+        "t": "pic.none"
+      },
+      "link_kind": 3,
+      "name": "pic.none",
+      "plaintext": "11a26174687069632e6e6f6e656269641aefbeadde"
+    },
+    {
+      "fields": {
+        "apps": [
+          {
+            "id": "exponential-counter",
+            "name": "Zähler"
+          },
+          {
+            "id": "exponential-time-tracker",
+            "name": "Time tracker"
+          }
+        ],
+        "t": "apps.on"
+      },
+      "link_kind": 3,
+      "name": "apps.on",
+      "plaintext": "11a2617467617070732e6f6e646170707382a2626964736578706f6e656e7469616c2d636f756e746572646e616d65675ac3a4686c6572a262696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572"
+    },
+    {
+      "fields": {
+        "apps": [],
+        "t": "apps.on"
+      },
+      "link_kind": 3,
+      "name": "apps.on_none",
+      "plaintext": "11a2617467617070732e6f6e646170707380"
     }
   ],
   "handshake_payloads": [
@@ -405,13 +547,63 @@
       "cert": null,
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "no_cert",
-      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "sealed_screens": false
     },
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "with_cert",
-      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274"
+      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274",
+      "sealed_screens": false
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "waits_for",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740319012c",
+      "sealed_screens": false,
+      "waits_for": 300
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "sealed_screens",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740401",
+      "sealed_screens": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "pictures",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740403",
+      "pictures": true,
+      "sealed_screens": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "whole_asks",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740405",
+      "sealed_screens": true,
+      "whole_asks": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "all_abilities",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740407",
+      "pictures": true,
+      "sealed_screens": true,
+      "whole_asks": true
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "waits_for_nothing",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd702446365727403f6",
+      "sealed_screens": false,
+      "waits_for": null
     }
   ],
   "ignored": [
@@ -635,6 +827,104 @@
         "voice": "0123456789abcdef"
       },
       "name": "settings_set_voice_sound"
+    },
+    {
+      "body": "a161746461707073",
+      "fields": {
+        "t": "apps"
+      },
+      "name": "apps"
+    },
+    {
+      "body": "a4617469617070732e6c697374646170707381a362696465666f6375736176026168480001020304050607646672656507636d6178194000",
+      "fields": {
+        "apps": [
+          {
+            "h": "0001020304050607",
+            "id": "focus",
+            "v": 2
+          }
+        ],
+        "free": 7,
+        "max": 16384,
+        "t": "apps.list"
+      },
+      "name": "apps_list"
+    },
+    {
+      "body": "a5617469617070732e6c697374646170707380646672656508636d6178194000626f6e01",
+      "fields": {
+        "apps": [],
+        "free": 8,
+        "max": 16384,
+        "on": 1,
+        "t": "apps.list"
+      },
+      "name": "apps_list_on"
+    },
+    {
+      "body": "a36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+      "fields": {
+        "m": "a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a92987",
+        "sig": "19c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+        "t": "app.begin"
+      },
+      "name": "app_begin_install",
+      "order": {
+        "file": "7b22666f726d6174223a377d",
+        "id": "focus",
+        "version": 2,
+        "what": "install"
+      },
+      "user": "174553b456dddfc6908ecab1c101fe6ab21e2baa0617795b7d43a63482993fd5"
+    },
+    {
+      "body": "a36174696170702e626567696e616d582da301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802020365666f637573637369675840facc51738ef5f5ec538dfb73a104b35ca8bad68069fa0b992d1f9f05b66b9346904bdfcb977aaeb3f511dbe35a729457faa591809cec25c523c1eb7b3303160c",
+      "fields": {
+        "m": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802020365666f637573",
+        "sig": "facc51738ef5f5ec538dfb73a104b35ca8bad68069fa0b992d1f9f05b66b9346904bdfcb977aaeb3f511dbe35a729457faa591809cec25c523c1eb7b3303160c",
+        "t": "app.begin"
+      },
+      "name": "app_begin_remove",
+      "order": {
+        "id": "focus",
+        "what": "remove"
+      },
+      "user": "174553b456dddfc6908ecab1c101fe6ab21e2baa0617795b7d43a63482993fd5"
+    },
+    {
+      "body": "a26174686170702e6e657874636f66661903c0",
+      "fields": {
+        "off": 960,
+        "t": "app.next"
+      },
+      "name": "app_next"
+    },
+    {
+      "body": "a36174686170702e70617274636f66660061624c7b22666f726d6174223a377d",
+      "fields": {
+        "b": "7b22666f726d6174223a377d",
+        "off": 0,
+        "t": "app.part"
+      },
+      "name": "app_part"
+    },
+    {
+      "body": "a26174686170702e646f6e65626f6bf5",
+      "fields": {
+        "ok": true,
+        "t": "app.done"
+      },
+      "name": "app_done"
+    },
+    {
+      "body": "a36174686170702e646f6e65626f6bf463776879636f6c64",
+      "fields": {
+        "ok": false,
+        "t": "app.done",
+        "why": "old"
+      },
+      "name": "app_done_refused"
     }
   ],
   "local_lenient": [
@@ -662,7 +952,8 @@
       "channel": "chat",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80202035820808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
       "kind": 2,
-      "name": "handshake"
+      "name": "handshake",
+      "screen": false
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -670,7 +961,17 @@
       "channel": "chat",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020303581e000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
       "kind": 3,
-      "name": "sealed"
+      "name": "sealed",
+      "screen": false
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
+      "channel": "chat",
+      "envelope": "a401582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020303581e000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d04f5",
+      "kind": 3,
+      "name": "sealed_screen",
+      "screen": true
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -678,7 +979,8 @@
       "channel": "call",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80207035828000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627",
       "kind": 7,
-      "name": "sealed_audio"
+      "name": "sealed_audio",
+      "screen": false
     }
   ],
   "relay_plain": [
@@ -751,6 +1053,26 @@
       "forward": true,
       "kind": 5,
       "name": "display_refresh_icons"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746762617474657279637063741857686368617267696e67f4",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581ba361746762617474657279637063741857686368617267696e67f4",
+      "forward": true,
+      "kind": 5,
+      "name": "battery"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746762617474657279637063741857686368617267696e67f4",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581ba361746762617474657279637063741857686368617267696e67f4",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_battery_to_arc"
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -871,6 +1193,136 @@
       "forward": false,
       "kind": 5,
       "name": "dropped_settings_set_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746461707073",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050348a161746461707073",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_apps_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746461707073",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050348a161746461707073",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_apps_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a4617469617070732e6c697374646170707380646672656508636d6178194000",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035820a4617469617070732e6c697374646170707380646672656508636d6178194000",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_apps_list_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a4617469617070732e6c697374646170707380646672656508636d6178194000",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035820a4617469617070732e6c697374646170707380646672656508636d6178194000",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_apps_list_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050358aba36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_begin_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050358aba36174696170702e626567696e616d5854a601582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802010365666f6375730402050c0658201d5e68dec1439fd26e4f218ece0fc35e71c946dc208380b2136b595a95a9298763736967584019c7dd2aa4b057df406a0c7b27d52c242e8bf72ceffb0e153b7a32c89b46cfeff0b5a4db51d92f84a36489f680eb8d21b12839b827544a2679939de627b6d10d",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_begin_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174686170702e6e657874636f666600",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050351a26174686170702e6e657874636f666600",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_next_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174686170702e6e657874636f666600",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050351a26174686170702e6e657874636f666600",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_next_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a36174686170702e70617274636f66660061624101",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050355a36174686170702e70617274636f66660061624101",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_part_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a36174686170702e70617274636f66660061624101",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050355a36174686170702e70617274636f66660061624101",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_part_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174686170702e646f6e65626f6bf5",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050350a26174686170702e646f6e65626f6bf5",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_done_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174686170702e646f6e65626f6bf5",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050350a26174686170702e646f6e65626f6bf5",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_app_done_to_endpoint"
+    }
+  ],
+  "screens": [
+    {
+      "fields": {
+        "message": "010203"
+      },
+      "link_kind": 3,
+      "name": "screen",
+      "plaintext": "13010203"
     }
   ]
 }

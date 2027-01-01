@@ -38,8 +38,8 @@ class AgentComposerPromptTest {
     @Test
     fun `the cap is the contract's`() {
         assertEquals(DomainContract.startPromptMaxLength, AgentComposerPrompt.MAX_LENGTH)
-        assertEquals(DomainContract.startPromptMaxImages, AgentComposerPrompt.MAX_IMAGES)
-        assertEquals(MAX_STEER_IMAGES, AgentComposerPrompt.MAX_IMAGES)
+        assertEquals(DomainContract.sessionsSendMaxAttachments, AgentComposerPrompt.MAX_ATTACHMENTS)
+        assertEquals(MAX_STEER_ATTACHMENTS, AgentComposerPrompt.MAX_ATTACHMENTS)
         assertTrue(AgentComposerPrompt.withinLimit("x".repeat(AgentComposerPrompt.MAX_LENGTH)))
         assertFalse(AgentComposerPrompt.withinLimit("x".repeat(AgentComposerPrompt.MAX_LENGTH + 1)))
     }
@@ -61,7 +61,7 @@ class AgentComposerPromptTest {
             AgentComposerPrompt.MAX_LENGTH,
         )
         // Images alone count too; surrounding whitespace is trimmed first.
-        assertTrue(AgentComposerPrompt.withinLimit("   ", imageCount = AgentComposerPrompt.MAX_IMAGES))
+        assertTrue(AgentComposerPrompt.withinLimit("   ", imageCount = AgentComposerPrompt.MAX_ATTACHMENTS))
         assertTrue(AgentComposerPrompt.withinLimit("x".repeat(AgentComposerPrompt.MAX_LENGTH) + "  "))
     }
 

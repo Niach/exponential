@@ -718,6 +718,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_store_ffi_checksum_method_chatstore_page(
     ): Int
+    external fun uniffi_chat_store_ffi_checksum_method_chatstore_pause_maintenance(
+    ): Int
     external fun uniffi_chat_store_ffi_checksum_method_chatstore_put_feed(
     ): Int
     external fun uniffi_chat_store_ffi_checksum_method_chatstore_put_messages(
@@ -804,6 +806,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_store_ffi_fn_method_chatstore_page(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,`beforeSeq`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_chat_store_ffi_fn_method_chatstore_pause_maintenance(`ptr`: Long,`paused`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_chat_store_ffi_fn_method_chatstore_put_feed(`ptr`: Long,`rootId`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,`eventsJson`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_chat_store_ffi_fn_method_chatstore_put_messages(`ptr`: Long,`messagesJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1894,6 +1898,14 @@ public interface ChatStoreInterface {
     fun `page`(`sessionId`: kotlin.String, `deviceId`: kotlin.String, `beforeSeq`: kotlin.ULong, `limit`: kotlin.UInt): kotlin.String
     
     /**
+     * #ERR-59: while paused, `apply_retention` does no maintenance: a running
+     * one ends within moments (nothing half done), a new one returns at once.
+     * The app pauses it while it is hidden: Android ends a hidden app for the
+     * CPU time it takes. A pass cut short is asked for again by the app.
+     */
+    fun `pauseMaintenance`(`paused`: kotlin.Boolean)
+    
+    /**
      * A feed's events as received (`[{seq, event}]`, the wire `activity`
      * events), keyed by the device the session is on; DEDUP keeps the
      * first. Returns how many were new.
@@ -2163,6 +2175,25 @@ open class ChatStore: Disposable, AutoCloseable, ChatStoreInterface
     }
     )
     }
+    
+
+    
+    /**
+     * #ERR-59: while paused, `apply_retention` does no maintenance: a running
+     * one ends within moments (nothing half done), a new one returns at once.
+     * The app pauses it while it is hidden: Android ends a hidden app for the
+     * CPU time it takes. A pass cut short is asked for again by the app.
+     */override fun `pauseMaintenance`(`paused`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_store_ffi_fn_method_chatstore_pause_maintenance(
+        it,
+        
+        FfiConverterBoolean.lower(`paused`),_status)
+}
+    }
+    
     
 
     

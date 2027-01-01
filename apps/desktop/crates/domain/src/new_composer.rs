@@ -17,6 +17,10 @@ const NEW_COMPOSER_JSON: &str = include_str!("../../../../../packages/domain-con
 pub struct NewComposerTestIds {
     pub root: String,
     pub tabs: String,
+    #[serde(rename = "agentPlace")]
+    pub agent_place: String,
+    #[serde(rename = "devicePlace")]
+    pub device_place: String,
     pub more: String,
     #[serde(rename = "teamFilter")]
     pub team_filter: String,
@@ -28,13 +32,14 @@ pub struct NewComposerTestIds {
     pub bottom_row: String,
     pub plus: String,
     pub action: String,
-    pub dot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewComposerCopy {
     pub issue: String,
+    pub agent: String,
+    pub device: String,
     pub create_issue: String,
     pub create: String,
     pub all_teams: String,
@@ -54,6 +59,14 @@ pub struct NewComposerCopy {
     pub agent_placeholder: String,
     /// `What should we build on {device}?`.
     pub device_placeholder: String,
+    /// `{name} is not available.`.
+    pub unavailable: String,
+    pub agent_unavailable: String,
+    pub device_unavailable: String,
+    /// `{name} is offline.`.
+    pub device_offline: String,
+    /// `No agent is signed in on {name}.`.
+    pub device_no_agent: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -157,19 +170,32 @@ pub struct ComposerTabsDevice {
     pub coding: bool,
 }
 
+/// TS `ComposerTargetState`: `Loading` = the target's list is not in yet,
+/// `Missing` = it cannot be sent to now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ComposerTargetState {
+    #[default]
+    Ready,
+    Loading,
+    Missing,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComposerTabs {
-    /// In the row, in order.
-    pub visible: Vec<ComposerTab>,
-    /// In the `···` menu, in order.
-    pub overflow: Vec<ComposerTab>,
+    /// Every target, in order: Issue, the agents, the eligible devices.
+    pub tabs: Vec<ComposerTab>,
     /// The selected tab's value (never empty).
     pub selected: String,
+    /// The selected target: Send only while `Ready`.
+    pub state: ComposerTargetState,
+    /// `Missing`: the line under the box.
+    pub notice: Option<String>,
 }
 
 impl ComposerTabs {
     pub fn selected_tab(&self) -> Option<&ComposerTab> {
-        self.visible.iter().chain(self.overflow.iter()).find(|tab| tab.value == self.selected)
+        self.tabs.iter().find(|tab| tab.value == self.selected)
     }
 }
 
@@ -183,59 +209,156 @@ pub fn device_tab(id: &str) -> String {
     format!("device:{id}")
 }
 
-/// TS `composerTabs`: the top row for a viewer. `picked` = the last pick or
-/// the opener's seed (None / unknown = the default: the Assistant, else the
-/// first agent, else Issue).
-pub fn composer_tabs<'a>(
-    agents: impl IntoIterator<Item = &'a AgentDefRow>,
-    me: Option<&str>,
-    devices: &[ComposerTabsDevice],
-    picked: Option<&str>,
-    form_factor: ComposerFormFactor,
-) -> ComposerTabs {
-    let spec = &*NEW_COMPOSER;
+/// TS `composerTarget`: a tab value's kind and id; None = malformed.
+pub fn composer_target(value: &str) -> Option<(ComposerTabKind, Option<&str>)> {
+    if value == ISSUE_TAB {
+        return Some((ComposerTabKind::Issue, None));
+    }
+    let (kind, id) = value.split_once(':').filter(|(_, id)| !id.is_empty())?;
+    match kind {
+        "agent" => Some((ComposerTabKind::Agent, Some(id))),
+        "device" => Some((ComposerTabKind::Device, Some(id))),
+        _ => None,
+    }
+}
+
+/// What [`composer_tabs`] reads.
+#[derive(Debug, Clone, Copy)]
+pub struct ComposerTabsInput<'a> {
+    pub me: Option<&'a str>,
+    /// Every listed device; only the online coding ones are targets.
+    pub devices: &'a [ComposerTabsDevice],
+    /// The last pick, the opener's seed or the restored tab.
+    pub picked: Option<&'a str>,
+    /// The picked target's last known name.
+    pub picked_name: Option<&'a str>,
+    pub agents_loaded: bool,
+    pub devices_loaded: bool,
+}
+
+/// TS `composerTabs`: the targets for a viewer. The pick stays selected even
+/// when its target is gone; only nothing picked (None, malformed) = the
+/// default (the Assistant, else the first agent, else Issue).
+pub fn composer_tabs<'a>(agents: impl IntoIterator<Item = &'a AgentDefRow>, input: ComposerTabsInput<'_>) -> ComposerTabs {
+    let copy = &NEW_COMPOSER.copy;
     let tab = |value: String, kind, label: String| ComposerTab { value, kind, label, separator_before: false };
-    let mut all = vec![tab(ISSUE_TAB.to_string(), ComposerTabKind::Issue, spec.copy.issue.clone())];
-    all.extend(
-        ordered_agents(agents, me)
-            .into_iter()
-            .map(|agent| tab(agent_tab(&agent.id), ComposerTabKind::Agent, agent.name.clone().unwrap_or_default())),
-    );
-    all.extend(devices.iter().filter(|device| device.online && device.coding).enumerate().map(|(index, device)| ComposerTab {
-        separator_before: index == 0,
-        ..tab(device_tab(&device.id), ComposerTabKind::Device, device.name.clone())
-    }));
-    let selected = match picked.filter(|picked| all.iter().any(|tab| tab.value == *picked)) {
-        Some(picked) => picked.to_string(),
-        None => all.iter().find(|tab| tab.kind == ComposerTabKind::Agent).map_or_else(|| ISSUE_TAB.to_string(), |tab| tab.value.clone()),
+    let mut agents: Vec<ComposerTab> = ordered_agents(agents, input.me)
+        .into_iter()
+        .map(|agent| tab(agent_tab(&agent.id), ComposerTabKind::Agent, agent.name.clone().unwrap_or_default()))
+        .collect();
+    let mut devices: Vec<ComposerTab> = input
+        .devices
+        .iter()
+        .filter(|device| device.online && device.coding)
+        .map(|device| tab(device_tab(&device.id), ComposerTabKind::Device, device.name.clone()))
+        .collect();
+    let picked = input.picked.and_then(|value| composer_target(value).map(|(kind, id)| (value, kind, id)));
+    let mut state = ComposerTargetState::Ready;
+    let mut notice = None;
+    if let Some((value, kind, Some(id))) = picked {
+        let is_agent = kind == ComposerTabKind::Agent;
+        let own = if is_agent { &mut agents } else { &mut devices };
+        if !own.iter().any(|tab| tab.value == value) {
+            let listed = if is_agent { None } else { input.devices.iter().find(|device| device.id == id) };
+            let name = listed.map(|device| device.name.as_str()).filter(|name| !name.is_empty()).or(input.picked_name.filter(|name| !name.is_empty()));
+            let label = name.unwrap_or(if is_agent { &copy.agent } else { &copy.device });
+            own.push(tab(value.to_string(), kind, label.to_string()));
+            let loaded = if is_agent { input.agents_loaded } else { input.devices_loaded };
+            if loaded {
+                state = ComposerTargetState::Missing;
+                let template = match (name, listed) {
+                    (None, _) if is_agent => &copy.agent_unavailable,
+                    (None, _) => &copy.device_unavailable,
+                    (Some(_), None) => &copy.unavailable,
+                    (Some(_), Some(device)) if device.online => &copy.device_no_agent,
+                    (Some(_), Some(_)) => &copy.device_offline,
+                };
+                notice = Some(template.replace("{name}", name.unwrap_or_default()));
+            } else {
+                state = ComposerTargetState::Loading;
+            }
+        }
+    }
+    if let Some(first) = devices.first_mut() {
+        first.separator_before = true;
+    }
+    let mut tabs = vec![tab(ISSUE_TAB.to_string(), ComposerTabKind::Issue, copy.issue.clone())];
+    tabs.extend(agents);
+    tabs.extend(devices);
+    let selected = match picked {
+        Some((value, ..)) => value.to_string(),
+        None => tabs.iter().find(|tab| tab.kind == ComposerTabKind::Agent).map_or_else(|| ISSUE_TAB.to_string(), |tab| tab.value.clone()),
     };
+    ComposerTabs { tabs, selected, state, notice }
+}
+
+/// One place of the top row (#EXP-2974).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposerPlace {
+    /// What it stands for; None = the device picker while no device is picked.
+    pub value: Option<String>,
+    pub kind: ComposerTabKind,
+    pub label: String,
+    pub separator_before: bool,
+    /// The recipient: the selected look, and the tick in its menu.
+    pub selected: bool,
+    /// None = a tab: a press selects `value`. Else a picker: a press only
+    /// opens the menu of these values.
+    pub menu: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ComposerRow {
+    /// The three fixed places instead of one tab per target.
+    pub grouped: bool,
+    pub places: Vec<ComposerPlace>,
+}
+
+/// TS `composerRow`: the top row over [`composer_tabs`]. `fits` = every tab,
+/// at its natural width, fits the row's room (unmeasured = true). A target
+/// that is not ready is no row of its menu.
+pub fn composer_row(composed: &ComposerTabs, form_factor: ComposerFormFactor, fits: bool) -> ComposerRow {
+    let ComposerTabs { tabs, selected, state, .. } = composed;
+    let spec = &*NEW_COMPOSER;
     let limit = match form_factor {
         ComposerFormFactor::Wide => spec.tabs.max_visible.wide,
         ComposerFormFactor::Phone => spec.tabs.max_visible.phone,
     };
-    if all.len() <= limit {
-        return ComposerTabs { visible: all, overflow: Vec::new(), selected };
+    if tabs.len() <= 1 || (fits && tabs.len() <= limit) {
+        let places = tabs
+            .iter()
+            .map(|tab| ComposerPlace {
+                value: Some(tab.value.clone()),
+                kind: tab.kind,
+                label: tab.label.clone(),
+                separator_before: tab.separator_before,
+                selected: tab.value == *selected,
+                menu: None,
+            })
+            .collect();
+        return ComposerRow { grouped: false, places };
     }
-    let mut visible: Vec<ComposerTab> = all[..limit].to_vec();
-    // The selected tab is never hidden: it takes the last visible place.
-    if !visible.iter().any(|tab| tab.value == selected) {
-        if let Some(tab) = all.iter().find(|tab| tab.value == selected) {
-            visible[limit - 1] = tab.clone();
-        }
-    }
-    // A divider only before the first device the row actually shows.
-    let mut seen_device = false;
-    for tab in &mut visible {
-        let is_device = tab.kind == ComposerTabKind::Device;
-        tab.separator_before = is_device && !seen_device;
-        seen_device |= is_device;
-    }
-    let overflow = all
-        .iter()
-        .filter(|tab| !visible.iter().any(|shown| shown.value == tab.value))
-        .map(|tab| ComposerTab { separator_before: false, ..tab.clone() })
+    let places = [ComposerTabKind::Issue, ComposerTabKind::Agent, ComposerTabKind::Device]
+        .into_iter()
+        .filter_map(|kind| {
+            let own: Vec<&ComposerTab> = tabs.iter().filter(|tab| tab.kind == kind).collect();
+            let first = *own.first()?;
+            let current = own.iter().copied().find(|tab| tab.value == *selected);
+            // An unpicked device place names no machine; an agent place, the default.
+            let shown = current.or((kind != ComposerTabKind::Device).then_some(first));
+            let listed = |tab: &&&ComposerTab| tab.value != *selected || *state == ComposerTargetState::Ready;
+            Some(ComposerPlace {
+                value: shown.map(|tab| tab.value.clone()),
+                kind,
+                label: shown.map_or_else(|| spec.copy.device.clone(), |tab| tab.label.clone()),
+                separator_before: false,
+                selected: current.is_some(),
+                menu: (kind != ComposerTabKind::Issue).then(|| own.iter().filter(listed).map(|tab| tab.value.clone()).collect()),
+            })
+        })
         .collect();
-    ComposerTabs { visible, overflow, selected }
+    ComposerRow { grouped: true, places }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -466,7 +589,6 @@ mod tests {
         let spec = &*NEW_COMPOSER;
         assert_eq!(spec.copy.all_teams, "All teams");
         assert_eq!(spec.tabs.max_visible.wide, 7);
-        assert_eq!(spec.test_ids.dot, "new-button-draft-dot");
     }
 
     #[test]
@@ -486,9 +608,45 @@ mod tests {
                 })
                 .collect();
             let devices: Vec<ComposerTabsDevice> = serde_json::from_value(input["devices"].clone()).unwrap();
-            let form: ComposerFormFactor = serde_json::from_value(input["formFactor"].clone()).unwrap();
-            let tabs = composer_tabs(&rows, input["me"].as_str(), &devices, input["picked"].as_str(), form);
+            let tabs = composer_tabs(
+                &rows,
+                ComposerTabsInput {
+                    me: input["me"].as_str(),
+                    devices: &devices,
+                    picked: input["picked"].as_str(),
+                    picked_name: input["pickedName"].as_str(),
+                    agents_loaded: input["agentsLoaded"].as_bool().unwrap_or(true),
+                    devices_loaded: input["devicesLoaded"].as_bool().unwrap_or(true),
+                },
+            );
             assert_eq!(serde_json::to_value(&tabs).unwrap(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn replays_row_cases() {
+        for case in cases("rowCases") {
+            let input = &case["input"];
+            let tabs = input["tabs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tab| ComposerTab {
+                    value: tab["value"].as_str().unwrap().to_string(),
+                    kind: serde_json::from_value(tab["kind"].clone()).unwrap(),
+                    label: tab["label"].as_str().unwrap().to_string(),
+                    separator_before: tab["separatorBefore"].as_bool().unwrap(),
+                })
+                .collect();
+            let composed = ComposerTabs {
+                tabs,
+                selected: input["selected"].as_str().unwrap().to_string(),
+                state: input.get("state").map(|state| serde_json::from_value(state.clone()).unwrap()).unwrap_or_default(),
+                notice: None,
+            };
+            let form: ComposerFormFactor = serde_json::from_value(input["formFactor"].clone()).unwrap();
+            let row = composer_row(&composed, form, input["fits"].as_bool().unwrap());
+            assert_eq!(serde_json::to_value(&row).unwrap(), case["expected"], "{}", case["name"]);
         }
     }
 

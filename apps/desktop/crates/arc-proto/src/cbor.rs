@@ -86,6 +86,15 @@ pub fn req_bool(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<boo
     }
 }
 
+/// A missing or null field is `false`.
+pub fn opt_bool(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<bool> {
+    match get(m, k) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(Error::Malformed(what)),
+    }
+}
+
 /// A 32-byte key as a byte string.
 pub fn key32(v: &Value, what: &'static str) -> Result<[u8; 32]> {
     match v {

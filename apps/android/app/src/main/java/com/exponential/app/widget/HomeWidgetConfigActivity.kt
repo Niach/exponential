@@ -8,12 +8,16 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.exponential.app.data.api.AppWidgetOffer
+import com.exponential.app.data.api.AppWidgetRef
+import com.exponential.app.data.api.AppWidgetsApi
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
@@ -26,6 +30,8 @@ import com.exponential.app.ui.components.picker.Picker
 import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.ui.components.picker.boardPickerItems
+import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.parseColor
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.ExponentialTheme
 import dagger.hilt.EntryPoint
@@ -38,6 +44,7 @@ import dagger.hilt.components.SingletonComponent
 interface HomeWidgetConfigEntryPoint {
     fun authRepository(): AuthRepository
     fun databaseHolder(): DatabaseHolder
+    fun appWidgetsApi(): AppWidgetsApi
 }
 
 /**
@@ -72,6 +79,7 @@ abstract class HomeWidgetConfigActivity(private val kind: HomeWidgetKind) : Comp
                             HomeWidgetKind.Board -> BoardPick(boardRows, teamRows)
                             HomeWidgetKind.MyIssues -> TeamsPick(teamRows)
                             HomeWidgetKind.NeedsYou -> Unit
+                            HomeWidgetKind.App -> AppPick(entry)
                         }
                     }
                 }
@@ -123,6 +131,47 @@ abstract class HomeWidgetConfigActivity(private val kind: HomeWidgetKind) : Comp
         )
     }
 
+    /** #VAPP-358: the widgets every signed-in server's apps offer; dismissing
+     *  without a pick places nothing. */
+    @Composable
+    private fun AppPick(entry: HomeWidgetConfigEntryPoint) {
+        var offers by remember { mutableStateOf<List<Pair<String, AppWidgetOffer>>>(emptyList()) }
+        var loading by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            offers = entry.authRepository().accounts.value.filter { it.token != null }.flatMap { account ->
+                runCatching { entry.appWidgetsApi().list(account.id) }.getOrDefault(emptyList()).map { account.id to it }
+            }
+            loading = false
+        }
+        val refresher = appWidgetsRefresher(this)
+        fun key(accountId: String, appId: String, name: String) = "$accountId/$appId/$name"
+        val placed = remember { refresher.placedWidget(widgetId)?.let { key(it.accountId, it.appId, it.name) } }
+        Picker(
+            items = offers.map { (accountId, offer) ->
+                PickerItem(
+                    value = key(accountId, offer.appId, offer.name),
+                    label = offer.title,
+                    icon = ExpIcons.byName(boardIconName(offer.icon, null)),
+                    color = offer.color?.let { runCatching { parseColor(it) }.getOrNull() },
+                    description = offer.appName,
+                )
+            },
+            mode = PickerMode.Single,
+            value = setOfNotNull(placed),
+            onChange = { picked ->
+                offers.firstOrNull { (accountId, offer) -> key(accountId, offer.appId, offer.name) in picked }?.let { (accountId, offer) ->
+                    refresher.place(widgetId, accountId, AppWidgetRef(offer.appId, offer.name))
+                    save()
+                }
+            },
+            search = offers.size > 8,
+            title = getString(com.exponential.app.R.string.home_widget_pick_app),
+            emptyText = if (loading) "" else HomeWidgets.EMPTY_APPS,
+            open = true,
+            onOpenChange = { open -> if (!open) { if (placed != null) save() else finish() } },
+        )
+    }
+
     private fun save() {
         homeWidgetsRefresher(this).draw(kind, intArrayOf(widgetId))
         setResult(RESULT_OK, result())
@@ -135,3 +184,5 @@ abstract class HomeWidgetConfigActivity(private val kind: HomeWidgetKind) : Comp
 class BoardWidgetConfigActivity : HomeWidgetConfigActivity(HomeWidgetKind.Board)
 
 class MyIssuesWidgetConfigActivity : HomeWidgetConfigActivity(HomeWidgetKind.MyIssues)
+
+class AppWidgetConfigActivity : HomeWidgetConfigActivity(HomeWidgetKind.App)

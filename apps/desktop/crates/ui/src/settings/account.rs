@@ -22,6 +22,7 @@
 
 use std::rc::Rc;
 
+use domain::appearance::{Appearance, LABEL as APPEARANCE_LABEL};
 use eui_gpui::{
     binding::Binding,
     host::HostPlugin,
@@ -91,14 +92,55 @@ pub struct AccountPane {
     #[cfg(test)]
     shot_open: Option<u8>,
     binding: Entity<Binding<Value>>,
-    view: Entity<SurfaceView>,
+    /// The pane's view in the app's window; `None` = headless (#EDE-359:
+    /// eDE's Settings window draws [`Self::document`]).
+    view: Option<Entity<SurfaceView>>,
+    /// #EDE-359: headless, the page Change email opens.
+    go: Option<super::ede::Go>,
     _subscriptions: Vec<Subscription>,
 }
 
+/// #EDE-359: the surface id the pane's document runs under.
+pub(crate) const SURFACE_ID: &str = "settings-account";
+
 impl AccountPane {
     pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let mut this = Self::build(nav, Some(window.window_handle()), None, cx);
+        let plugin = this.plugin();
+        this.view = Some(super::doc::mount_with(SURFACE_ID, super::doc::live(|cx| Self::document(cx)), &this.binding, plugin, true, window, cx));
+        this
+    }
+
+    /// #EDE-359: the pane without a window (eDE's Settings window draws
+    /// it); Change email opens its page through `go`.
+    pub(crate) fn headless(nav: Entity<Navigation>, go: super::ede::Go, cx: &mut gpui::Context<Self>) -> Self {
+        Self::build(nav, None, Some(go), cx)
+    }
+
+    /// The document (the sign-in bands inside).
+    pub(crate) fn document(cx: &App) -> Value {
+        let ink = Ink::of(cx);
+        let sign_in = super::sign_in_methods::document(&ink, cx);
+        document(&ink, &Chrome::of(cx), sign_in)
+    }
+
+    /// The IDE's plugin with the sign-in marks and the account's picture.
+    pub(crate) fn plugin(&self) -> Rc<dyn HostPlugin> {
+        Rc::new(PicturePlugin(super::sign_in_methods::marks_plugin()))
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
+        &self.binding
+    }
+
+    /// The sign-in bands (Change email refetches them).
+    pub(crate) fn sign_in(&self) -> gpui::WeakEntity<SignInMethodsSection> {
+        self.sign_in_methods.downgrade()
+    }
+
+    fn build(nav: Entity<Navigation>, handle: Option<gpui::AnyWindowHandle>, go: Option<super::ede::Go>, cx: &mut gpui::Context<Self>) -> Self {
         let users = sync::Store::global(cx).collections().users.clone();
-        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), cx));
+        let sign_in_methods = cx.new(|cx| SignInMethodsSection::new(nav.clone(), go.clone(), cx));
         let subscriptions = vec![
             // The identity rides the users shape (profile image URL).
             cx.observe(&users, |_, _, cx| cx.notify()),
@@ -107,11 +149,10 @@ impl AccountPane {
         // Every action leaves the binding for the pane: the confirms and the
         // change-email dialog open on its window.
         let pane = cx.weak_entity();
-        let handle = window.window_handle();
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["row", "addPasskey", "copy", "retry", "timezone", "retryTimezone", "diagnostics", "deleteAccount"] {
+            for name in ["row", "addPasskey", "copy", "retry", "timezone", "appearance", "retryTimezone", "diagnostics", "deleteAccount"] {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let context = |key: &str| event.context.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -119,22 +160,21 @@ impl AccountPane {
                     let value = event.payload.as_ref().and_then(|p| p.get("value")).cloned().unwrap_or(Value::Null);
                     let pane = pane.clone();
                     // Deferred: the binding is mid-update and these write it.
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = pane.update(cx, |pane, cx| pane.action(name, &kind, &key, value, window, cx));
-                        });
+                    cx.defer(move |cx| match handle {
+                        Some(handle) => {
+                            let _ = handle.update(cx, |_, window, cx| {
+                                let _ = pane.update(cx, |pane, cx| pane.action(name, &kind, &key, value, Some(window), cx));
+                            });
+                        }
+                        None => {
+                            let _ = pane.update(cx, |pane, cx| pane.action(name, &kind, &key, value, None, cx));
+                        }
                     });
                     None
                 });
             }
             binding
         });
-        let plugin: Rc<dyn HostPlugin> = Rc::new(PicturePlugin(super::sign_in_methods::marks_plugin()));
-        let view = super::doc::mount_with("settings-account", {
-            let ink = Ink::of(cx);
-            let sign_in = super::sign_in_methods::document(&ink, cx);
-            document(&ink, &Chrome::of(cx), sign_in)
-        }, &binding, plugin, true, window, cx);
         Self {
             nav,
             timezone: Timezone::Idle,
@@ -149,7 +189,8 @@ impl AccountPane {
             #[cfg(test)]
             shot_open: None,
             binding,
-            view,
+            view: None,
+            go,
             _subscriptions: subscriptions,
         }
     }
@@ -273,7 +314,7 @@ impl AccountPane {
 
     /// A document action: the sign-in section's (`row`, `addPasskey`,
     /// `copy`, `retry`), or the pane's own.
-    fn action(&mut self, name: &str, kind: &str, key: &str, value: Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn action(&mut self, name: &str, kind: &str, key: &str, value: Value, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         match name {
             "timezone" => {
                 let current = match &self.timezone {
@@ -286,6 +327,13 @@ impl AccountPane {
                     }
                 }
             }
+            "appearance" => {
+                let picked = value.as_str().and_then(|value| Appearance::ALL.into_iter().find(|choice| choice.value() == value));
+                if let Some(choice) = picked.filter(|choice| *choice != crate::appearance::current(cx)) {
+                    crate::appearance::choose(choice, cx);
+                    cx.notify();
+                }
+            }
             "retryTimezone" => self.retry_timezone(cx),
             "diagnostics" => {
                 let on = value.as_bool().unwrap_or(!self.send_diagnostics);
@@ -296,6 +344,12 @@ impl AccountPane {
             "deleteAccount" => {
                 if let Some(url) = self.manage_url(cx) {
                     super::open_url(cx, url);
+                }
+            }
+            // #EDE-359: headless, Change email is a page of eDE's Settings.
+            "row" if kind == "change" && window.is_none() => {
+                if let Some(go) = self.go.clone() {
+                    go(super::ede::GoTo::ChangeEmail, cx);
                 }
             }
             _ => self.sign_in_methods.update(cx, |section, cx| section.action(name, kind, key, window, cx)),
@@ -373,29 +427,38 @@ impl AccountPane {
         let mut projection = self.sign_in_methods.read(cx).project(cx);
         projection["account"] = self.project_identity(cx);
         projection["tz"] = self.project_timezone();
+        projection["appearance"] = json!(crate::appearance::current_ref(cx).value());
         projection["diagnostics"] = json!(self.send_diagnostics);
         projection["hasDanger"] = json!(self.manage_url(cx).is_some());
         projection
     }
 }
 
+impl AccountPane {
+    /// The reads it is due, then the projection (the window's render and
+    /// eDE's page both run it).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
+        self.ensure_timezone_loaded(cx);
+        self.sign_in_methods.update(cx, |section, cx| section.ensure_loaded(cx));
+        let projection = self.project(cx);
+        self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
+    }
+}
+
 impl Render for AccountPane {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "AccountPane").entered();
-        self.ensure_timezone_loaded(cx);
-        self.sign_in_methods.update(cx, |section, cx| section.ensure_loaded(cx));
+        self.sync(cx);
         if matches!(self.timezone, Timezone::Ready(_)) && self.sign_in_methods.read(cx).loaded() {
             crate::tab_probe::content("settings", window);
         }
-        let projection = self.project(cx);
-        self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
         // The bench's open Select: its trigger's press once it is laid out
         // (two painted frames in).
         #[cfg(test)]
         match self.shot_open {
             Some(0) => {
                 self.shot_open = None;
-                self.view.update(cx, |view, cx| {
+                self.view.clone().expect("the bench's view").update(cx, |view, cx| {
                     if let Some(trigger) = view.index_of("timezone.trigger") {
                         view.fire(trigger, "press", None, cx);
                     }
@@ -407,8 +470,8 @@ impl Render for AccountPane {
             }
             // The headless clock stands still: the open popup's enter fade
             // runs out on the frames after the press.
-            None if self.view.read(cx).layers().iter().any(|layer| layer.owner == "timezone") => {
-                self.view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
+            None if self.view.as_ref().is_some_and(|view| view.read(cx).layers().iter().any(|layer| layer.owner == "timezone")) => {
+                self.view.clone().expect("the bench's view").update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
             }
             None => {}
         }
@@ -416,7 +479,7 @@ impl Render for AccountPane {
         let _ = window;
         // An ordinary section pane since EXP-238 — `SettingsView` owns the
         // scroll container and the detail column (`shell::DetailShell`).
-        div().w_full().min_w_0().child(self.view.clone())
+        div().w_full().min_w_0().children(self.view.clone())
     }
 }
 
@@ -526,6 +589,15 @@ fn timezone(ink: &Ink, chrome: &Chrome) -> Value {
     ink.group("timezone_group", vec![select, loading, failed])
 }
 
+/// #EXP-2976 (appearance.json): Light / Dark / System, for this device.
+fn appearance(ink: &Ink) -> Value {
+    let options: Vec<Value> = Appearance::ALL.iter().map(|choice| json!({"value": choice.value(), "label": choice.label()})).collect();
+    let select = json!({"id": "appearance", "component": "Select",
+        "props": {"label": APPEARANCE_LABEL, "name": "appearance", "triggerVariant": "row", "value": path("/pane/appearance"), "options": options},
+        "on": {"change": {"event": {"name": "appearance"}}}});
+    ink.group("appearance_group", vec![select])
+}
+
 /// #LOGS-2 web parity: the Privacy band, one switch row.
 fn privacy(ink: &Ink) -> Value {
     let row = ink.shell("diagnostics", false, json!(true), vec![
@@ -545,7 +617,7 @@ fn privacy(ink: &Ink) -> Value {
 fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
     let mut label = ink.text("danger_band_label", json!("Danger zone"), SM, &chrome.danger);
     label["style"]["fontWeight"] = json!(500);
-    let mut sentence = ink.text("danger_text", json!("Permanently delete your account and every team where you are the only member."), SM, &ink.muted);
+    let mut sentence = ink.text("danger_text", json!("Permanently delete your account and every team where nobody else has joined."), SM, &ink.muted);
     sentence["style"]["flexGrow"] = json!(1);
     sentence["style"]["flexShrink"] = json!(1);
     sentence["style"]["minWidth"] = json!(0);
@@ -566,6 +638,9 @@ fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
 /// sign-in bands, Privacy and the Danger zone.
 fn document(ink: &Ink, chrome: &Chrome, sign_in: [Value; 2]) -> Value {
     let mut children = vec![identity(ink), timezone(ink, chrome)];
+    if domain::appearance::AVAILABLE {
+        children.push(appearance(ink));
+    }
     children.extend(sign_in);
     children.push(privacy(ink));
     children.push(danger_zone(ink, chrome));

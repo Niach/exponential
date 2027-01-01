@@ -537,10 +537,13 @@ if let tracker {
     }
     // A stored lowercase `entry` row is the view's `Entry` (the state maps it).
     let stored = AppExpressHost.Row(id: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", kind: "entry", data: #"{"date":"2026-11-12","hours":7.5,"note":"Review","project":null}"#)
-    switch await press("edit", #"{"date":"2026-11-12","hours":8,"note":null,"project":null,"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
-    case let .commit(writes, _, _):
-        check(writes.map(\.json).map(J.parse) == [J.parse(#"{"op":"upsert","kind":"Entry","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","data":{"hours":8,"note":null}}"#)], "host edit: \(writes.map(\.json))")
-    case let other: check(false, "host edit: \(other)")
+    // #VAPP-360: null = left out, the stored note stays; "" = an emptied field, it clears.
+    for (note, data) in [("null", #"{"hours":8}"#), ("\"\"", #"{"hours":8,"note":null}"#)] {
+        switch await press("edit", #"{"date":"2026-11-12","hours":8,"note":\#(note),"project":null,"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
+        case let .commit(writes, _, _):
+            check(writes.map(\.json).map(J.parse) == [J.parse(#"{"op":"upsert","kind":"Entry","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","data":\#(data)}"#)], "host edit, note \(note): \(writes.map(\.json))")
+        case let other: check(false, "host edit, note \(note): \(other)")
+        }
     }
     switch await press("remove", #"{"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
     case let .commit(writes, _, _):

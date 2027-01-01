@@ -422,20 +422,22 @@ impl McpServerDialogView {
             }
             binding
         });
-        let theme = cx.theme();
-        let chrome = Chrome {
-            radius: f32::from(theme.radius),
-            danger: hex(theme.danger),
-            border: hex(theme.border),
-            button_fg: hex(theme.button_foreground),
-            button_fill: hex(theme.input_background()),
-            button_stroke: hex(theme.input),
-            button_off_fg: hex(theme.muted_foreground.opacity(0.5)),
-            primary: hex(theme.button_primary),
-            primary_fg: hex(theme.button_primary_foreground),
-            primary_hover: hex(theme.button_primary_hover),
-        };
-        let view = super::doc::mount_with("mcp-server-dialog", document(&Ink::of(cx), &chrome), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
+        let view = super::doc::mount_with("mcp-server-dialog", super::doc::live(|cx| {
+            let theme = cx.theme();
+            let chrome = Chrome {
+                radius: f32::from(theme.radius),
+                danger: hex(theme.danger),
+                border: hex(theme.border),
+                button_fg: hex(theme.button_foreground),
+                button_fill: hex(theme.input_background()),
+                button_stroke: hex(theme.input),
+                button_off_fg: hex(theme.muted_foreground.opacity(0.5)),
+                primary: hex(theme.button_primary),
+                primary_fg: hex(theme.button_primary_foreground),
+                primary_hover: hex(theme.button_primary_hover),
+            };
+            document(&Ink::of(cx), &chrome)
+        }), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
         // The content owns the window's height: the rows scroll, the footer
         // stays (`DialogContent::self_scrolling`).
         view.update(cx, |view, cx| {

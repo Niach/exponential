@@ -47,7 +47,7 @@ use crate::issue_files::{
     attachment_label, fetch_attachment_to_temp, format_bytes, icon_for_content_type,
     is_inline_image, is_markdown_attachment,
 };
-use crate::markdown::{placeholder_box, AttachmentTransport, ImageCache, ImageSlot};
+use crate::markdown::{placeholder_box, AttachmentFetchStatus, AttachmentTransport, ImageCache, ImageSlot};
 use crate::media_tile::{render_media_tile, MediaTile};
 use crate::queries;
 use crate::timeline::{IssueTimeline, PendingCommentAttachment, PendingScope};
@@ -488,11 +488,13 @@ pub(crate) fn open_attachment_file(
             Ok(path) => cx.open_with_system(&path),
             Err(error) => {
                 log::warn!("[ui] comment attachment open failed for {attachment_id}: {error}");
-                crate::toast::show(
-                    crate::action_error::failed_toast("open", &label, Some(error.to_string())),
-                    window,
-                    cx,
-                );
+                let toast = match error.downcast_ref::<AttachmentFetchStatus>() {
+                    Some(AttachmentFetchStatus(404)) => {
+                        Toast::error(crate::attachment_markdown_preview::NOT_FOUND_COPY)
+                    }
+                    _ => crate::action_error::failed_toast("open", &label, Some(error.to_string())),
+                };
+                crate::toast::show(toast, window, cx);
             }
         });
     })

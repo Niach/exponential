@@ -789,6 +789,11 @@ pub fn row_target(item: &domain::rows::Notification) -> domain::inbox_route::Inb
         item.issue_id.as_deref(),
         item.session_id.as_deref(),
         item.device_id.as_deref(),
+        domain::inbox_route::RowApp {
+            app_id: item.app_id.as_deref(),
+            screen: item.app_screen.as_deref(),
+            params: item.app_params.as_ref(),
+        },
     )
 }
 
@@ -1073,7 +1078,7 @@ pub(crate) fn session_device_presentation<'a>(
 ) -> SessionDevicePresentation {
     match session_device_row(session, devices) {
         Some(row) => {
-            let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms);
+            let online = crate::device_settings::device_is_online(row, now_ms);
             SessionDevicePresentation {
                 label: row.label.clone().filter(|label| !label.trim().is_empty()),
                 offline: !online,
@@ -1212,9 +1217,9 @@ pub(crate) fn device_launch_settings(value: Option<&serde_json::Value>) -> codin
 /// the picker lists the other machines at first paint instead of seconds
 /// later, and `steer.startSession` still refuses an offline one.
 ///
-/// #EXP-1440: scoped to `team_id`, one of the caller's own machines shared
-/// only with OTHER teams is theirs and never listed
-/// ([`domain::rows::DeviceRow::is_usable_in_team`]).
+/// #EXP-2305 (device-sharing.json `pickupCases`): the caller's own machines
+/// always count, whatever teams they are shared with; scoped to `team_id`, a
+/// teammate's counts only while shared with that team.
 pub(crate) fn remote_launch_devices<'a>(
     rows: impl Iterator<Item = &'a domain::rows::DeviceRow>,
     now_ms: Option<i64>,
@@ -1236,7 +1241,7 @@ pub(crate) fn remote_launch_devices<'a>(
             // #EXP-2473: by `devicePresence.pickable`: the heartbeat (unknown =
             // online), a cloud device while a send can wake it.
             let online = now_ms.is_none_or(|now_ms| {
-                crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms)
+                crate::device_settings::device_is_online(row, now_ms)
             });
             let presence = presence(row, online);
             if !presence.pickable {
@@ -1261,7 +1266,7 @@ pub(crate) fn remote_launch_devices<'a>(
                 .filter(|agent| ready.iter().any(|id| id == agent.id()))
                 .collect();
             let owned = row.user_id.as_deref() == Some(me_user_id);
-            if owned && team_id.is_some_and(|team_id| !row.is_usable_in_team(team_id)) {
+            if !owned && team_id.is_some_and(|team_id| !row.is_shared_with(team_id)) {
                 return None;
             }
             let owner = (!owned)
@@ -1304,19 +1309,22 @@ pub(crate) fn remote_launch_devices<'a>(
     devices
 }
 
-struct OwnDeviceIdGlobal(String);
+/// The id, and whether the app was the device when it was read.
+struct OwnDeviceIdGlobal(String, bool);
 impl gpui::Global for OwnDeviceIdGlobal {}
 
-/// EXP-696: this install's steer device id, resolved ONCE per process.
+/// EXP-696: this install's steer device id, resolved ONCE per role.
 /// `steer::persistent_device_id` READS (and on a first run writes)
 /// settings.json, so it must never sit on a render pass — the machines list
 /// asks for it every frame.
 pub(crate) fn own_device_id(cx: &mut App) -> String {
-    if let Some(global) = cx.try_global::<OwnDeviceIdGlobal>() {
+    // #EXP-2919: signing in can make the computer's service the device.
+    let device = crate::ede_component::Role::current().is_device();
+    if let Some(global) = cx.try_global::<OwnDeviceIdGlobal>().filter(|global| global.1 == device) {
         return global.0.clone();
     }
-    let id = steer::persistent_device_id(&AuthContext::global(cx).data_dir);
-    cx.set_global(OwnDeviceIdGlobal(id.clone()));
+    let id = crate::ede_component::device_id(&AuthContext::global(cx).data_dir);
+    cx.set_global(OwnDeviceIdGlobal(id.clone(), device));
     id
 }
 
@@ -1330,10 +1338,11 @@ pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
     }
     // The id is resolved once per process (the launch cluster asked first).
     let own = cx.try_global::<OwnDeviceIdGlobal>().map(|global| global.0.as_str());
-    if own == Some(device_id) {
+    // #EXP-2919: the computer's service answers off its row like any other.
+    if own == Some(device_id) && crate::ede_component::Role::current().is_device() {
         return crate::coding_flow::CodingHub::global_ref(cx).is_some_and(|hub| {
             let hub = hub.read(cx);
-            crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), coding::computer_switch::effective(hub.settings.computer_use))
+            crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), hub.settings.computer_use)
         });
     }
     let Some(store) = Store::try_global(cx) else {
@@ -1353,7 +1362,7 @@ pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
 /// a signed-in app has not set.
 #[cfg(test)]
 pub(crate) fn set_own_device_id_for_test(id: &str, cx: &mut App) {
-    cx.set_global(OwnDeviceIdGlobal(id.to_string()));
+    cx.set_global(OwnDeviceIdGlobal(id.to_string(), true));
 }
 
 /// How long a FAILED `steer.config` fetch stays un-rearmed. The error path
@@ -1522,8 +1531,8 @@ pub(crate) fn remote_start_enabled(cx: &mut App) -> bool {
 /// runnable agents) rather than from its synced row: the IDE can always
 /// start a run on itself, whether or not its heartbeat has landed. Other
 /// machines only ever join the list while the instance runs a steer relay.
-/// #EXP-1440: scoped to `team_id`, a machine of the caller's shared only
-/// with OTHER teams (this one included) is theirs and never listed.
+/// #EXP-2305: the caller's own machines always count (the owner is never
+/// restricted, device-sharing.json `pickupCases`), whatever `team_id`.
 pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchDevice> {
     let mut devices = launch_devices_with_phones(team_id, cx);
     // #EXP-2746: a phone runs only its `local` agent, which only the launch
@@ -1598,11 +1607,13 @@ pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) ->
             .and_then(|row| row.is_default)
             .unwrap_or(false),
         // This build takes the pick (coding::doctor::RUN_CAPS).
-        computer_use_offered: crate::launch_options::computer_use_offered(
-            true,
-            own_doctor.as_ref(),
-            coding::computer_switch::effective(settings.computer_use),
-        ),
+        // #EXP-2919: beside the computer's service, off its row.
+        computer_use_offered: match crate::ede_component::Role::current() {
+            crate::ede_component::Role::Viewer => device_computer_use_offered(&own_device_id, cx),
+            crate::ede_component::Role::Device => {
+                crate::launch_options::computer_use_offered(true, own_doctor.as_ref(), settings.computer_use)
+            }
+        },
         defaults: settings,
         device_id: own_device_id.clone(),
     };
@@ -1614,10 +1625,8 @@ pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) ->
             .and_then(|user| user.name.clone())
             .filter(|name| !name.is_empty())
     };
-    let own_usable = own_row.as_ref().is_none_or(|row| {
-        team_id.is_none_or(|team_id| row.is_usable_in_team(team_id))
-    });
-    let mut devices = if own_usable { vec![own] } else { Vec::new() };
+    // #EXP-2305: the owner is never restricted on their own machine.
+    let mut devices = vec![own];
     if remote_enabled {
         let rows = collections.devices.read(cx);
         devices.extend(remote_launch_devices(
@@ -1710,7 +1719,7 @@ pub(crate) fn requested_device_note<'a>(
         Some(label) => label.to_string(),
         None => requested.to_string(),
     };
-    if !crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms) {
+    if !crate::device_settings::device_is_online(row, now_ms) {
         return Some(format!("{label} is offline."));
     }
     if row.agent_ids().is_empty() {
@@ -2118,16 +2127,19 @@ mod tests {
         assert_eq!(pickable, [("qwen3.5-2b", true), ("qwen3.5-0.8b", false)]);
     }
 
-    /// #EXP-1440: scoped to a team, an own machine shared only with OTHER
-    /// teams is never listed; personal and team-shared ones are.
+    /// #EXP-2305 (device-sharing.json `pickupCases`): the owner is never
+    /// restricted: scoped to a team, every own machine stays, one shared
+    /// only with OTHER teams too.
     #[test]
-    fn remote_candidates_drop_own_machines_another_team_owns() {
+    fn remote_candidates_keep_every_own_machine() {
         let personal = launch_device_row("r-1", "dev-personal", "Alpha", "me", &["claude"], -30);
         let mut here = launch_device_row("r-2", "dev-here", "Beta", "me", &["claude"], -30);
         here.shared_team_ids = vec!["team-1".into()];
         let mut theirs = launch_device_row("r-3", "dev-theirs", "Gamma", "me", &["claude"], -30);
         theirs.shared_team_ids = vec!["team-2".into()];
-        let rows = vec![personal, here, theirs];
+        let mut mates = launch_device_row("r-4", "dev-mates", "Omega", "mira", &["claude"], -30);
+        mates.shared_team_ids = vec!["team-2".into()];
+        let rows = vec![personal, here, theirs, mates];
         let owner = |_: &str| None;
         let ids = |team: Option<&str>| -> Vec<String> {
             remote_launch_devices(rows.iter(), Some(NOW_MS), team, "me", "dev-own", &owner, &no_cloud)
@@ -2135,9 +2147,9 @@ mod tests {
                 .map(|device| device.device_id)
                 .collect()
         };
-        assert_eq!(ids(Some("team-1")), ["dev-personal", "dev-here"]);
-        // Not team-scoped: every own machine stays.
-        assert_eq!(ids(None), ["dev-personal", "dev-here", "dev-theirs"]);
+        assert_eq!(ids(Some("team-1")), ["dev-personal", "dev-here", "dev-theirs"]);
+        // A teammate's machine only in a team it is shared with.
+        assert_eq!(ids(Some("team-2")), ["dev-personal", "dev-here", "dev-theirs", "dev-mates"]);
     }
 
     /// EXP-749: a machine's ACP-ready subset rides the synced row into the

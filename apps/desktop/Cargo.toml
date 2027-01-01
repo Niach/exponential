@@ -11,7 +11,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "0.14.212"
+version = "0.14.230"
 # The whole repo is Apache-2.0 (EXP-352; verbatim text in the repo-root LICENSE).
 # Every crate inherits this via `license.workspace = true`, except the vendored
 # gpui-markdown-editor which pins its own explicit Apache-2.0.
@@ -261,6 +261,15 @@ opt-level = "s"
 inherits = "wasm"
 opt-level = "z"
 panic = "abort"
+
+# #EXP-2867: release builds carry line tables (CI sets
+# CARGO_PROFILE_RELEASE_DEBUG=line-tables-only for the debug files GlitchTip
+# symbolicates with) for our own crates only. With the whole dependency graph
+# a macOS dSYM was ~1 GB, and GlitchTip's worker (2 GiB) was OOM-killed
+# parsing two at once. Frames in dependencies keep their function names
+# (symbol table), just no file:line.
+[profile.release.package."*"]
+debug = false
 
 [profile.dev]
 debug = "line-tables-only"

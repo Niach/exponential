@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import at.exponential.ui.primitives.DisclosureHeader
 import com.exponential.app.navigation.EntityTarget
 import com.exponential.app.navigation.LocalEntityNavigator
 import com.exponential.app.ui.components.AddDeviceSheet
@@ -56,6 +58,7 @@ import com.exponential.app.ui.components.SubmitSize
 import com.exponential.app.ui.components.InviteLinkCard
 import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.SectionBand
+import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.onboarding.CreateBoardSheet
 import com.exponential.app.ui.theme.DesignTokens
@@ -68,10 +71,12 @@ private const val LaterChevronAlpha = 0.45f
 /**
  * EXP-1270 (EXP-1259 D6): THE Getting started block ×4 — a vertical path in
  * the list language: the group band (title, "N of M", the meter, Docs as a
- * ghost icon button) over flat hairline-divided rows in the fixture's order.
- * A done row is muted with a green check (still tappable: do it again); the
- * ONE next row is expanded (the active fill, its `why` and ONE outline
- * button labelled `cta`); later rows are plain with a quiet chevron. Rows are
+ * ghost icon button) over flat hairline-divided rows. #EXP-2973: the work row
+ * (the first session or issue), the open path steps, the ONE next of them
+ * expanded (the active fill, its `why` and ONE outline button labelled
+ * `cta`), the other open steps under Optional setup, plain with a quiet
+ * chevron, then the done ones folded, muted with a green check (still
+ * tappable: do it again). Rows are
  * at least `row.heightPhone` tall; the block is at most [maxWidth] wide (null
  * = the phone sheet's full width) and never scrolls sideways. Pure UI:
  * [onTarget] runs a row's target ([GettingStartedSection] binds them).
@@ -82,10 +87,14 @@ fun GettingStartedList(
     onTarget: (GettingStartedTarget) -> Unit,
     onDocs: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The first session's or issue's title (null = not known: the label alone). */
+    workTitle: String? = null,
+    onOpenWork: () -> Unit = {},
     /** The block's side inset, so the band lines up with the page gutter. */
     contentPadding: PaddingValues = PaddingValues(0.dp),
     maxWidth: Dp? = GettingStartedCopy.MAX_WIDTH.dp,
 ) {
+    var completedOpen by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .padding(contentPadding)
@@ -104,17 +113,20 @@ fun GettingStartedList(
                 maxLines = 1,
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                model.progress,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(10.dp))
-            ProgressMeter(
-                fraction = if (model.total == 0) 0f else model.done.toFloat() / model.total,
-                modifier = Modifier.weight(1f, fill = false).width(GettingStartedCopy.METER.dp),
-            )
+            // #EXP-2973: no count and no meter without a path.
+            if (model.total > 0) {
+                Text(
+                    model.progress,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(10.dp))
+                ProgressMeter(
+                    fraction = model.done.toFloat() / model.total,
+                    modifier = Modifier.weight(1f, fill = false).width(GettingStartedCopy.METER.dp),
+                )
+            }
             Spacer(Modifier.weight(1f))
             CircleIconButton(
                 ExpIcons.uiDocs,
@@ -125,18 +137,54 @@ fun GettingStartedList(
                 glyphSize = 16.dp,
             )
         }
-        model.entries.forEachIndexed { index, entry ->
-            HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
+        val groups = model.entries.groupBy { it.group }
+        val optional = groups[GettingStartedGroup.Optional].orEmpty()
+        val completed = groups[GettingStartedGroup.Done].orEmpty()
+        model.work?.let { WorkRow(it, workTitle, onOpenWork) }
+        groups[GettingStartedGroup.Path].orEmpty().forEach { entry ->
+            RowDivider()
             val onClick = { onTarget(entry.target) }
-            when {
-                entry.next -> NextRow(entry, onClick)
-                else -> StepRow(entry, onClick)
+            if (entry.next) NextRow(entry, onClick) else StepRow(entry, onClick)
+        }
+        if (optional.isNotEmpty()) {
+            SectionHeader(
+                GettingStartedCopy.OPTIONAL_LABEL,
+                modifier = Modifier.padding(top = 4.dp).testTag(GettingStartedCopy.OPTIONAL_TEST_ID),
+            )
+            optional.forEachIndexed { index, entry ->
+                if (index > 0) RowDivider()
+                StepRow(entry) { onTarget(entry.target) }
             }
-            if (entry.next && index == model.entries.lastIndex) {
-                HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
+        }
+        if (completed.isNotEmpty()) {
+            RowDivider()
+            DisclosureHeader(
+                title = GettingStartedCopy.completed(completed.size),
+                expanded = completedOpen,
+                onToggle = { completedOpen = !completedOpen },
+                titleStyle = MaterialTheme.typography.bodyLarge,
+                titleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                // The rows' icon column: the title starts under theirs.
+                chevronSize = GettingStartedCopy.ROW_ICON.dp,
+                spacing = 12.dp,
+                height = GettingStartedCopy.ROW_HEIGHT_PHONE.dp,
+                modifier = Modifier
+                    .testTag(GettingStartedCopy.COMPLETED_TEST_ID)
+                    .padding(horizontal = GettingStartedCopy.ROW_PADDING.dp),
+            )
+            if (completedOpen) {
+                completed.forEach { entry ->
+                    RowDivider()
+                    StepRow(entry) { onTarget(entry.target) }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
 }
 
 @Composable
@@ -261,9 +309,63 @@ private fun NextRow(entry: GettingStartedEntry, onClick: () -> Unit) {
     }
 }
 
+/** #EXP-2973: the first session or issue: the green check, its title, the
+ *  muted label and the ONE button that opens it (the next row's geometry). */
+@Composable
+private fun WorkRow(work: GettingStartedWork, title: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(
+                horizontal = GettingStartedCopy.ROW_PADDING.dp,
+                vertical = GettingStartedCopy.ROW_EXPANDED_PADDING.dp,
+            )
+            .testTag(GettingStartedCopy.WORK_TEST_ID),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            ExpIcons.uiCheck,
+            contentDescription = null,
+            // Centred on the title's first line.
+            modifier = Modifier.padding(top = 4.dp).size(GettingStartedCopy.ROW_ICON.dp),
+            tint = DesignTokens.Semantic.Green,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title ?: work.label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (title != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    work.label,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            GlassSubmitButton(
+                work.cta,
+                onClick = onClick,
+                size = SubmitSize.Small,
+                outline = true,
+                modifier = Modifier.testTag(GettingStartedCopy.CTA_TEST_ID),
+            )
+        }
+    }
+}
+
 /** The step's concept glyph (`steps[].icon`). */
 internal fun stepIcon(key: GettingStartedStepKey): ImageVector = when (key) {
     GettingStartedStepKey.Board -> ExpIcons.uiFolder
+    GettingStartedStepKey.Issue -> ExpIcons.uiAdd
     GettingStartedStepKey.Repository -> ExpIcons.uiRepository
     GettingStartedStepKey.Github -> ExpIcons.uiGithub
     GettingStartedStepKey.Device -> ExpIcons.uiDevice
@@ -279,12 +381,13 @@ internal fun stepIcon(key: GettingStartedStepKey): ImageVector = when (key) {
 /**
  * The block WITH its targets bound, for every host (an empty board, the
  * Agent home with no board, the More row's sheet): create-board = the
- * create-board sheet, new-repository = New › Repository, push = the Push your
+ * create-board sheet, new-issue = the New composer's Issue tab, new-repository = New › Repository, push = the Push your
  * code sheet (one copyable [CodeBlock]), ci = the CI page, github = the web
  * connect page, add-device / add-server
  * = the ONE device-setup sheet, invite = the invite link, agent = [onOpenAgent]
- * (the Agent page with its composer focused). Renders nothing while loading
- * or once complete.
+ * (the Agent page with its composer focused). [onLeave] runs before a target
+ * that opens a page of its own, so a sheet around the block closes and never
+ * covers it. Renders nothing while loading or once complete.
  */
 @Composable
 fun GettingStartedSection(
@@ -292,12 +395,15 @@ fun GettingStartedSection(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     maxWidth: Dp? = GettingStartedCopy.MAX_WIDTH.dp,
+    onLeave: () -> Unit = {},
     viewModel: GettingStartedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val teamId by viewModel.selectedTeamId.collectAsStateWithLifecycle()
     val origin by viewModel.instanceOrigin.collectAsStateWithLifecycle()
     val push by viewModel.pushCommands.collectAsStateWithLifecycle()
+    val work by viewModel.work.collectAsStateWithLifecycle()
+    val firstBoardId by viewModel.firstBoardId.collectAsStateWithLifecycle()
     val navigator = LocalEntityNavigator.current
     // #EXP-2175: `repositories.hasCode` is re-asked whenever the block
     // re-appears or the app comes back (the push happens in a terminal).
@@ -306,6 +412,10 @@ fun GettingStartedSection(
         onStopOrDispose { }
     }
     val context = LocalContext.current
+    fun leaveFor(target: EntityTarget) {
+        onLeave()
+        navigator.open(target)
+    }
     var sheet by remember { mutableStateOf<GettingStartedTarget?>(null) }
     val model = state.model
     if (state.visible && model != null) {
@@ -313,9 +423,13 @@ fun GettingStartedSection(
             model = model,
             onTarget = { target ->
                 when (target) {
-                    GettingStartedTarget.Agent -> onOpenAgent()
-                    GettingStartedTarget.NewRepository -> teamId?.let { navigator.open(EntityTarget.NewRepository(it)) }
-                    GettingStartedTarget.Ci -> navigator.open(EntityTarget.Ci)
+                    GettingStartedTarget.Agent -> {
+                        onLeave()
+                        onOpenAgent()
+                    }
+                    GettingStartedTarget.NewIssue -> leaveFor(EntityTarget.NewIssue(firstBoardId))
+                    GettingStartedTarget.NewRepository -> teamId?.let { leaveFor(EntityTarget.NewRepository(it)) }
+                    GettingStartedTarget.Ci -> leaveFor(EntityTarget.Ci)
                     // Phones open the web page for the GitHub step (the
                     // contract's phone target).
                     GettingStartedTarget.Github -> origin?.let {
@@ -330,6 +444,17 @@ fun GettingStartedSection(
             modifier = modifier,
             contentPadding = contentPadding,
             maxWidth = maxWidth,
+            workTitle = work?.title,
+            onOpenWork = {
+                work?.let { item ->
+                    leaveFor(
+                        when (item.kind) {
+                            GettingStartedWork.Session -> EntityTarget.Session(item.id)
+                            GettingStartedWork.Issue -> EntityTarget.Issue(item.id)
+                        },
+                    )
+                }
+            },
         )
     }
     when (sheet) {
@@ -374,11 +499,9 @@ fun GettingStartedSheet(onOpenAgent: () -> Unit, onDismiss: () -> Unit) {
     GlassSheet(title = null, onDismiss = onDismiss, modifier = Modifier.testTag("getting-started-sheet")) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             GettingStartedSection(
-                onOpenAgent = {
-                    onDismiss()
-                    onOpenAgent()
-                },
+                onOpenAgent = onOpenAgent,
                 maxWidth = null,
+                onLeave = onDismiss,
             )
             Spacer(Modifier.height(8.dp))
         }

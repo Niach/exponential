@@ -251,7 +251,7 @@ pub(crate) fn voice_rows(cx: &gpui::App) -> VoiceRows {
     let settings = etalk_gpui::speak_replies::settings(cx);
     let device_id = cx
         .try_global::<crate::session::AuthContext>()
-        .map(|auth| steer::persistent_device_id(&auth.data_dir));
+        .map(|auth| crate::ede_component::device_id(&auth.data_dir));
     let voice_device = device_id.as_deref().is_some_and(|id| settings.voice_device_id.as_deref() == Some(id));
     let shared = device_id.as_deref().is_none_or(|id| own_device_shared(id, cx));
     let wake_word = settings.clone().clear_on_none().wake_word;
@@ -640,6 +640,12 @@ fn open_external(url: &'static str, cx: &mut App) {
 
 /// A pill on THIS device.
 pub(crate) fn run_local_action(key: &str, action: DoctorAction, _window: &mut Window, cx: &mut App) {
+    run_local_action_in(key, action, cx)
+}
+
+/// [`run_local_action`] with no window of its own (#EDE-359: eDE's This
+/// Device; its Sign in is never offered there).
+pub(crate) fn run_local_action_in(key: &str, action: DoctorAction, cx: &mut App) {
     match action {
         // EXP-1513: a missing Claude Code installs in place with Anthropic's
         // own installer (`agent_update` installs it), never a docs hop.
@@ -667,7 +673,7 @@ pub(crate) fn run_local_action(key: &str, action: DoctorAction, _window: &mut Wi
             if let Some(url) = privacy_pane_url(key) {
                 open_external(url, cx);
             }
-            crate::computer_indicator::prepare_after_epoch_check();
+            coding::computer::prepare_in_background();
         }
     }
 }
@@ -819,11 +825,6 @@ pub(crate) fn set_local_computer_use(on: bool, cx: &mut App) {
         return;
     }
     settings.computer_use = on;
-    // #EXP-2805 (c): a switch-on in this window is the person's own (the
-    // OS prompt confirms it even after an earlier no).
-    if on {
-        coding::computer_switch::person_switched_on();
-    }
     if let Err(err) = crate::coding_flow::CodingHub::save_settings(&hub, settings, cx) {
         log::warn!("[ui] device readiness: saving computer use failed: {err}");
     }

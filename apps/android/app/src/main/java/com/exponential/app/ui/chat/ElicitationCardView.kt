@@ -60,7 +60,7 @@ internal fun ElicitationAskCard(
 ) {
     var state by remember(row.id) { mutableStateOf<AnswerState?>(null) }
     val settle: (Boolean) -> Unit = { ok -> state = if (ok) AnswerState.Acked else null }
-    val locked = state.locksCard()
+    val locked = state.locksCard() || row.id in com.exponential.app.data.outbox.LocalAnsweringCards.current
     val live = !row.answered && !locked
     val handle = remember(row.id) { CardSurfaceHandle() }
     val form = elicitation.mode == ElicitationCard.Mode.Form

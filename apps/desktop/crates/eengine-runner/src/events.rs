@@ -1,39 +1,15 @@
 //! What reaches the runner from outside the Engine, mapped onto it: the
-//! shell's own events (runner.json `EVENTS`), the window's width (the form
+//! shell's own event (`runner.navigate`), the window's width (the form
 //! factor), deep links `<config id>://<screen>?<params>` and notification taps.
 
-use eengine::consent::ConsentAnswer;
 use eengine::{FormFactor, LifecycleEvent};
 use serde_json::{Map, Value};
 
-/// An event the runner handles itself; `None` from [`runner_event`] = not one.
-#[derive(Clone, Debug, PartialEq)]
-pub enum RunnerEvent {
-    /// `runner.navigate {screen}`: the Engine's `app_navigate`.
-    Navigate { screen: String },
-    /// `runner.permissions`: paint surface `permissions`.
-    Permissions,
-    /// `consent.toggle {scope}`: the grant write, then repaint `permissions`.
-    ConsentToggle { scope: String },
-    /// `consent.answer {answer}`: the pending call's answer, then close `consent`.
-    ConsentAnswer { answer: ConsentAnswer },
-}
-
-/// A client `action` message (genUI's `actionMessage`) → the runner's event.
-pub fn runner_event(message: &Value) -> Option<RunnerEvent> {
+/// The screen the shell's own event opens (`runner.navigate {screen}` in a
+/// client `action` message); `None` = not one.
+pub fn navigates(message: &Value) -> Option<&str> {
     let action = message.get("action")?;
-    let context = action.get("context");
-    let text = |key: &str| context.and_then(|c| c.get(key)).and_then(Value::as_str).map(str::to_string);
-    match action.get("name")?.as_str()? {
-        "runner.navigate" => Some(RunnerEvent::Navigate { screen: text("screen")? }),
-        "runner.permissions" => Some(RunnerEvent::Permissions),
-        "consent.toggle" => Some(RunnerEvent::ConsentToggle { scope: text("scope")? }),
-        "consent.answer" => {
-            let answer = serde_json::from_value(Value::String(text("answer")?)).ok()?;
-            Some(RunnerEvent::ConsentAnswer { answer })
-        }
-        _ => None,
-    }
+    (action.get("name")? == "runner.navigate").then(|| action["context"]["screen"].as_str())?
 }
 
 /// `wide` from genUI's `md` breakpoint up, else `compact`.
@@ -101,14 +77,11 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_events() {
-        assert_eq!(runner_event(&action("runner.navigate", json!({"screen": "albums"}))), Some(RunnerEvent::Navigate { screen: "albums".into() }));
-        assert_eq!(runner_event(&action("runner.permissions", Value::Null)), Some(RunnerEvent::Permissions));
-        assert_eq!(runner_event(&action("consent.toggle", json!({"scope": "photos.read"}))), Some(RunnerEvent::ConsentToggle { scope: "photos.read".into() }));
-        assert_eq!(runner_event(&action("consent.answer", json!({"answer": "once"}))), Some(RunnerEvent::ConsentAnswer { answer: ConsentAnswer::Once }));
-        assert_eq!(runner_event(&action("consent.answer", json!({"answer": "maybe"}))), None);
-        assert_eq!(runner_event(&action("app.save", json!({}))), None);
-        assert_eq!(runner_event(&json!({"error": {}})), None);
+    fn the_shells_event() {
+        assert_eq!(navigates(&action("runner.navigate", json!({"screen": "albums"}))), Some("albums"));
+        assert_eq!(navigates(&action("runner.navigate", json!({}))), None);
+        assert_eq!(navigates(&action("app.save", json!({"screen": "albums"}))), None);
+        assert_eq!(navigates(&json!({"error": {}})), None);
     }
 
     #[test]

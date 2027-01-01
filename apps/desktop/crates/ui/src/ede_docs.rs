@@ -20,7 +20,11 @@
 //!   answers it with the action `ede-dialog {seq, ok}`.
 //!
 //! Keys: `settings:<page>` ([`crate::settings::ede`]); #EDE-360 adds the
-//! Assistant's chat (`assistant`, `chat:<root>`) in [`open`].
+//! Assistant's chat (`assistant`, `chat:<root>`) in [`open`]; #EDE-361 the
+//! New composer (`new`, [`crate::ede_composer`]); #EDE-363 an issue
+//! (`issue:<identifier>`, [`crate::ede_issue`]) and a board (`board:<id>`,
+//! [`crate::ede_board`]); #EDE-362 the Chats list (`chats`,
+//! [`crate::ede_chats`]) and Needs you (`needs-you`, [`crate::ede_needs_you`]).
 
 use std::{
     rc::Rc,
@@ -67,12 +71,29 @@ fn open(key: &str, go: Go, changed: Changed, cx: &mut App) -> Option<Box<dyn Doc
     if crate::ede_chat::is_chat_page(key) {
         return crate::ede_chat::open(key, changed, cx);
     }
+    // #EDE-363: an issue and a board (the shell's own windows).
+    if crate::ede_issue::is_issue_page(key) {
+        return crate::ede_issue::open(key, go, changed, cx);
+    }
+    if crate::ede_board::is_board_page(key) {
+        return crate::ede_board::open(key, go, changed, cx);
+    }
+    if key == crate::ede_composer::PAGE {
+        return crate::ede_composer::open(key, go, changed, cx);
+    }
+    if key == crate::ede_chats::PAGE {
+        return crate::ede_chats::open(key, go, changed, cx);
+    }
+    if key == crate::ede_needs_you::PAGE {
+        return crate::ede_needs_you::open(key, go, changed, cx);
+    }
     None
 }
 
 /// How many pages the holder keeps at once (the Settings window, a chat or
-/// two); the least recently asked goes first.
-const PAGES: usize = 4;
+/// two, the composer, #EDE-363 the issue and board windows open, #EDE-362
+/// the Chats list and Needs you); the least recently asked goes first.
+const PAGES: usize = 18;
 
 /// One shown page.
 struct Shown {
@@ -140,8 +161,10 @@ pub(crate) fn show(key: &str, cx: &mut App) {
         })
     };
     let Some(page) = open(key, go, changed, cx) else {
-        // Unknown key: `null` (the wait answers at once).
-        publisher.read(cx).board.set(key, Value::Null);
+        // Unknown key (the daemon's pages too): `null`, the wait answers at
+        // once; a device page with no `devices` row: `{noDevice: true}`
+        // (#AOS-1), never an endless skeleton.
+        publisher.read(cx).board.set(key, crate::settings::ede::unopened(key));
         return;
     };
     publisher.update(cx, |this, cx| {
@@ -153,6 +176,20 @@ pub(crate) fn show(key: &str, cx: &mut App) {
         }
         this.publish(key, cx);
     });
+}
+
+/// The page `key` built again (what it was built from changed under it):
+/// a shown page, or one the board answered `null` for, is dropped and
+/// shown afresh, so the shell's wait takes the new document (or `null`).
+pub(crate) fn reopen(key: &str, cx: &mut App) {
+    let Some(publisher) = cx.try_global::<Docs>().map(|docs| docs.0.clone()) else { return };
+    let boarded = publisher.update(cx, |this, _| {
+        this.pages.retain(|p| p.key != key);
+        !this.board.wants(key)
+    });
+    if boarded {
+        show(key, cx);
+    }
 }
 
 /// The bus's `doc-event`: the shown page `key` takes it.
@@ -212,6 +249,17 @@ pub(crate) fn toast(title: &str, detail: Option<&str>, cx: &mut App) -> bool {
         this.schedule(&key, cx);
         true
     })
+}
+
+/// The page `key` was left for the one it was opened from: a write that
+/// fails from now on is that one's to say.
+pub(crate) fn left(key: &str, cx: &mut App) {
+    let Some(publisher) = cx.try_global::<Docs>().map(|docs| docs.0.clone()) else { return };
+    publisher.update(cx, |this, _| {
+        if let Some(shown) = this.pages.iter_mut().find(|p| p.key == key) {
+            shown.last_event = None;
+        }
+    });
 }
 
 /// A page's confirm (the app's alert, headless): the shell asks it; `ok`

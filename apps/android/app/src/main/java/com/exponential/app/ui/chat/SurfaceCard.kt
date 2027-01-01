@@ -1,5 +1,6 @@
 package com.exponential.app.ui.chat
 
+import com.exponential.app.ui.theme.AppSurface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -28,7 +29,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.model.SurfaceModel
 import com.exponential.app.domain.ChatExpress
 import com.exponential.app.domain.Chats
@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 /** The surface card's frame fill: THE card surface (N-12 ONE gray ×4, the
  *  bubbles' and cards' fill), opaque so the children's stagger can veil
  *  their own regions in exactly the colour beneath them. */
-private val SurfaceFrameFill: Color = GlassTokens.OpaqueCardFill
+private val SurfaceFrameFill: Color get() = GlassTokens.OpaqueCardFill
 
 /**
  * Session 58cb32df (chats.json SURFACE CARD ×4): an agent's inline
@@ -246,7 +246,7 @@ fun SurfaceCardFrame(
                     }
                     onDispose { model.nodeModifier = null }
                 }
-                ExponentialSurface(model)
+                AppSurface(model)
             } else if (placeholder) {
                 // An open block with no surface yet: THE skeleton (feedback-states.json).
                 SkeletonRows(rows = 2, rowHeight = 24.dp, dot = false)

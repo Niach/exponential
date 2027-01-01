@@ -11,13 +11,14 @@
 
 use std::path::PathBuf;
 
+use arc_proto::app;
 use arc_proto::frame::{self, Close, Hello, Kind, Reassembler};
 use arc_proto::identity::{self, IdentityRecord};
-use arc_proto::local::{Local, Screen, Settings};
-use arc_proto::noise::{HandshakePayload, Initiator, Responder, PATTERN, PROLOGUE};
+use arc_proto::local::{ArcApp, Local, Screen, Settings};
+use arc_proto::noise::{HandshakePayload, Initiator, Responder, WaitsFor, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
-use arc_proto::sealed::{AgentOption, AppItem, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
+use arc_proto::sealed::{AgentOption, AppItem, AppName, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
 use arc_proto::transport::{Receiver, Sender};
 use arc_proto::Error;
 use serde_json::{json, Value};
@@ -245,6 +246,10 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
             }
             .encode(),
             &mut buf,
@@ -257,6 +262,10 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: arc_pk,
                 cert: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
             }
             .encode(),
             &mut buf,
@@ -271,6 +280,94 @@ fn handshake() -> Handshake {
         let n = ti.write_message(ctr, b"cross-check", &mut buf).unwrap();
         assert_eq!(&sealed[8..], &buf[..n]);
     }
+
+    // msg3 with what a newer ARC puts into its payload (amendments 30).
+    let msg3_with = |payload: &[u8], waits_for: WaitsFor| -> Value {
+        let mut si = snow_state(&arc, &arc_e, true);
+        let (mut buf, mut pl) = ([0u8; 1024], [0u8; 1024]);
+        si.write_message(&[], &mut buf).unwrap();
+        si.read_message(&msg2, &mut pl).unwrap();
+        let n = si.write_message(payload, &mut buf).unwrap();
+        let (r, again) = Responder::respond_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+        assert_eq!(again, msg2);
+        let b = r.read_msg3(&buf[..n], |p| p.ed25519_pk == arc_pk).unwrap();
+        assert_eq!(b.peer.waits_for, waits_for);
+        assert_eq!((b.transport.recv.key(), b.transport.send.key()), (k1, k2));
+        with_key_3(
+            json!({ "msg3_payload": h(payload), "msg3": h(&buf[..n]), "handshake_hash": h(b.handshake_hash) }),
+            waits_for,
+        )
+    };
+    let waits = HandshakePayload {
+        ed25519_pk: arc_pk,
+        cert: None,
+        waits_for: WaitsFor::Turn(7),
+        sealed_screens: false,
+        pictures: false,
+        whole_asks: false,
+    }
+    .encode();
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (ours, _) = i.waits_for(WaitsFor::Turn(7)).read_msg2(&msg2, |_| true).unwrap();
+    let with_waits = msg3_with(&waits, WaitsFor::Turn(7));
+    assert_eq!(with_waits["msg3"], h(&ours));
+    let nothing = HandshakePayload {
+        ed25519_pk: arc_pk,
+        cert: None,
+        waits_for: WaitsFor::Nothing,
+        sealed_screens: false,
+        pictures: false,
+        whole_asks: false,
+    }
+    .encode();
+    // One more key than a decoder knows: `5: "a"`.
+    let mut later = waits.clone();
+    later[0] += 1;
+    later.extend([0x05, 0x61, b'a']);
+
+    // Amendments 31: both sides say so, the ARC in msg3 and the endpoint in msg2.
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (r, msg2_31) =
+        Responder::respond_sealing_screens_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+    let (msg3_31, a31) = i.sealed_screens().read_msg2(&msg2_31, |_| true).unwrap();
+    let b31 = r.read_msg3(&msg3_31, |_| true).unwrap();
+    assert!(a31.peer.sealed_screens && b31.peer.sealed_screens);
+    assert_eq!(
+        a31.transport.send.key(),
+        k1,
+        "the payloads don't change the keys"
+    );
+    let ability = |ed25519_pk| {
+        h(HandshakePayload {
+            ed25519_pk,
+            cert: None,
+            waits_for: WaitsFor::Unsaid,
+            sealed_screens: true,
+            pictures: false,
+            whole_asks: false,
+        }
+        .encode())
+    };
+    let sealed_screens = json!({
+        "description": "Amendments 31 (#ARC-115): the same handshake when both sides know key 4 (uint, a bit field). Bit 0 in msg3 = the ARC takes screens as sealed SCREEN; in msg2 = the endpoint sends them only so to such an ARC, which then refuses plain DISPLAY. Other bits, and a value that is no uint, are ignored. k1 and k2 stay the same.",
+        "msg2_payload": ability(ep_pk), "msg2": h(&msg2_31),
+        "msg3_payload": ability(arc_pk), "msg3": h(&msg3_31),
+        "handshake_hash": h(b31.handshake_hash),
+    });
+
+    // Amendments 34: the ARC paints pictures, said in msg3 only.
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (r, _) = Responder::respond_sealing_screens_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+    let (msg3_34, _) = i.pictures().read_msg2(&msg2_31, |_| true).unwrap();
+    let b34 = r.read_msg3(&msg3_34, |_| true).unwrap();
+    assert!(b34.peer.sealed_screens && b34.peer.pictures);
+    assert_eq!(b34.transport.recv.key(), k1);
+    let pictures = json!({
+        "description": "Amendments 34 (#ARC-134): the handshake of `sealed_screens` with an ARC that paints pictures: key 4 of msg3 also has bit 1. Bit 1 implies bit 0. msg2 is that of `sealed_screens`.",
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: true, pictures: true, whole_asks: false }.encode()),
+        "msg3": h(&msg3_34),
+        "handshake_hash": h(b34.handshake_hash),
+    });
 
     let json = json!({
         "description": "Noise_XX_25519_ChaChaPoly_BLAKE2b, prologue \"arc/noise/v1\", ARC = initiator (docs/proto.md#handshake). Static keys = X25519 form of the ed25519 seeds; ephemerals fixed (test only). msg2/msg3 payloads = CBOR {1: ed25519_pk} (no cert). k1 = ARC -> endpoint, k2 = endpoint -> ARC (raw Split, 32 B each).",
@@ -287,10 +384,18 @@ fn handshake() -> Handshake {
             "ephemeral_sk": h(ep_e),
         },
         "msg1": h(&msg1),
-        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None }.encode()),
+        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, pictures: false, whole_asks: false }.encode()),
         "msg2": h(&msg2),
-        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None }.encode()),
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false, pictures: false, whole_asks: false }.encode()),
         "msg3": h(&msg3),
+        "msg3_variants": {
+            "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 5) is ignored. k1 and k2 stay the same.",
+            "waits_for": with_waits,
+            "waits_for_nothing": msg3_with(&nothing, WaitsFor::Nothing),
+            "waits_for_and_unknown_key": msg3_with(&later, WaitsFor::Turn(7)),
+        },
+        "sealed_screens": sealed_screens,
+        "pictures": pictures,
         "handshake_hash": h(a.handshake_hash),
         "k1": h(k1),
         "k2": h(k2),
@@ -327,7 +432,7 @@ fn transport(hs: &Handshake) -> Value {
             .encode()
             .unwrap(),
             2 => Sealed::AudioEnd { stream: 0, frames: 1 }.encode().unwrap(),
-            3 => Sealed::Command(Command::TalkEnd { turn: 1 }).encode().unwrap(),
+            3 => Sealed::Command(Command::TalkEnd { turn: 1, frames: None }).encode().unwrap(),
             n => vec![n as u8],
         }
     };
@@ -432,7 +537,16 @@ fn cbor() -> Value {
         sealed(
             "talk.end",
             json!({"t": "talk.end", "turn": 1}),
-            Sealed::Command(Command::TalkEnd { turn: 1 }),
+            Sealed::Command(Command::TalkEnd { turn: 1, frames: None }),
+        ),
+        // Amendments 28 (#ARC-94).
+        sealed(
+            "talk.end_frames",
+            json!({"t": "talk.end", "turn": 1, "frames": 170}),
+            Sealed::Command(Command::TalkEnd {
+                turn: 1,
+                frames: Some(170),
+            }),
         ),
         sealed(
             "talk.cancel",
@@ -502,12 +616,41 @@ fn cbor() -> Value {
                 surface: 4_000_000_001,
                 frame: Some(258),
                 el: 2,
+                n: None,
+            }),
+        ),
+        // Amendments 36: a tap with its number.
+        sealed(
+            "display.tap_n",
+            json!({"t": "display.tap", "surface": 4_000_000_001u32, "frame": 258, "el": 2, "n": 70_000}),
+            Sealed::Command(Command::DisplayTap {
+                surface: 4_000_000_001,
+                frame: Some(258),
+                el: 2,
+                n: Some(70_000),
             }),
         ),
         sealed(
             "display.close",
             json!({"t": "display.close", "surface": 4_000_000_001u32}),
             Sealed::Command(Command::DisplayClose { surface: 4_000_000_001 }),
+        ),
+        // Amendments 34 (#ARC-134): pictures.
+        sealed(
+            "pic.get",
+            json!({"t": "pic.get", "id": 4_022_250_974u32, "off": 960, "n": 8}),
+            Sealed::Command(Command::PicGet { id: 0xefbe_adde, off: 960, n: 8 }),
+        ),
+        sealed(
+            "pic.bad",
+            json!({"t": "pic.bad", "id": 4_022_250_974u32}),
+            Sealed::Command(Command::PicBad { id: 0xefbe_adde }),
+        ),
+        // Amendments 35 (#ARC-67).
+        sealed(
+            "apps.open",
+            json!({"t": "apps.open", "id": "exponential-time-tracker"}),
+            Sealed::Command(Command::AppsOpen { id: "exponential-time-tracker".into() }),
         ),
     ];
     let events = vec![
@@ -532,6 +675,23 @@ fn cbor() -> Value {
                 text: "Ship it?".into(),
                 options: vec!["Yes".into(), "Not now".into()],
             }),
+        ),
+        sealed(
+            "ask_done",
+            json!({"t": "ask.done", "ask": "a-7"}),
+            Sealed::Event(Event::AskDone { ask: "a-7".into() }),
+        ),
+        sealed(
+            "asks_open",
+            json!({"t": "asks.open", "asks": ["a-7", "a-8"]}),
+            Sealed::Event(Event::AsksOpen {
+                asks: vec!["a-7".into(), "a-8".into()],
+            }),
+        ),
+        sealed(
+            "asks_open_none",
+            json!({"t": "asks.open", "asks": []}),
+            Sealed::Event(Event::AsksOpen { asks: vec![] }),
         ),
         sealed(
             "notify",
@@ -684,6 +844,19 @@ fn cbor() -> Value {
                 frame: 258,
                 el: 2,
                 ok: true,
+                n: None,
+            }),
+        ),
+        // Amendments 36.
+        sealed(
+            "display.ack_n",
+            json!({"t": "display.ack", "surface": 4_000_000_001u32, "frame": 258, "el": 2, "ok": true, "n": 70_000}),
+            Sealed::Event(Event::DisplayAck {
+                surface: 4_000_000_001,
+                frame: 258,
+                el: 2,
+                ok: true,
+                n: Some(70_000),
             }),
         ),
         sealed(
@@ -694,8 +867,37 @@ fn cbor() -> Value {
                 frame: 0,
                 el: 0,
                 ok: false,
+                n: None,
             }),
         ),
+        // Amendments 34.
+        sealed(
+            "pic.part",
+            json!({"t": "pic.part", "id": 4_022_250_974u32, "size": 964, "off": 960, "d": "01020304"}),
+            Sealed::Event(Event::PicPart {
+                id: 0xefbe_adde,
+                size: 964,
+                off: 960,
+                d: vec![1, 2, 3, 4],
+            }),
+        ),
+        sealed(
+            "pic.none",
+            json!({"t": "pic.none", "id": 4_022_250_974u32}),
+            Sealed::Event(Event::PicNone { id: 0xefbe_adde }),
+        ),
+        // Amendments 35 (#ARC-67).
+        sealed(
+            "apps.on",
+            json!({"t": "apps.on", "apps": [{"id": "exponential-counter", "name": "Zähler"}, {"id": "exponential-time-tracker", "name": "Time tracker"}]}),
+            Sealed::Event(Event::AppsOn {
+                apps: vec![
+                    AppName { id: "exponential-counter".into(), name: "Zähler".into() },
+                    AppName { id: "exponential-time-tracker".into(), name: "Time tracker".into() },
+                ],
+            }),
+        ),
+        sealed("apps.on_none", json!({"t": "apps.on", "apps": []}), Sealed::Event(Event::AppsOn { apps: vec![] })),
     ];
     let audio = vec![
         sealed(
@@ -743,6 +945,22 @@ fn cbor() -> Value {
         );
         b
     };
+    // Amendments 31: a DISPLAY message as it is, here the longest one too.
+    let longest = vec![0x5a; arc_proto::sealed::MAX_SCREEN];
+    assert_eq!(
+        1 + longest.len() + arc_proto::transport::OVERHEAD,
+        arc_proto::frame::MAX_MESSAGE
+    );
+    assert!(Sealed::Screen(vec![0; longest.len() + 1]).encode().is_err());
+    assert_eq!(
+        Sealed::decode(&Sealed::Screen(longest.clone()).encode().unwrap()).unwrap(),
+        Sealed::Screen(longest)
+    );
+    let screens = vec![sealed(
+        "screen",
+        json!({"message": "010203"}),
+        Sealed::Screen(vec![1, 2, 3]),
+    )];
     let ignored = vec![
         json!({ "name": "unknown_type", "plaintext": h([0x7e, 0x01, 0x02]) }),
         json!({ "name": "unknown_event_t", "plaintext": h(unknown_event) }),
@@ -758,6 +976,22 @@ fn cbor() -> Value {
     let user = seq32(0xa0);
     let cert: Vec<u8> = (0..154u32).map(|i| i as u8).collect();
     let rev: Vec<u8> = (0..137u32).map(|i| (i as u8).wrapping_mul(3)).collect();
+    // Amendments 32: the user's signed orders to keep an app and to drop it.
+    let user_key = ed25519_dalek::SigningKey::from_bytes(&seq32(0x60));
+    let begin = |m: Vec<u8>| -> Local {
+        use ed25519_dalek::Signer;
+        let sig = user_key.sign(&app::signed_bytes(&m)).to_bytes();
+        Local::AppBegin { m, sig }
+    };
+    let app_file = br#"{"format":7}"#;
+    let install = begin(app::install(&arc_pk, "focus", 2, app_file).unwrap());
+    let begin_case = |name: &str, order: Value, l: Local| -> Value {
+        let Local::AppBegin { m, sig } = &l else { unreachable!() };
+        let mut v = local(name, json!({"t": "app.begin", "m": h(m), "sig": h(sig)}), l.clone());
+        v["order"] = order;
+        v["user"] = json!(h(user_key.verifying_key().to_bytes()));
+        v
+    };
     let locals = vec![
         local(
             "trust",
@@ -917,6 +1151,60 @@ fn cbor() -> Value {
                 ..Default::default()
             }),
         ),
+        // Amendments 32: apps that run on the ARC.
+        local("apps", json!({"t": "apps"}), Local::Apps),
+        local(
+            "apps_list",
+            json!({"t": "apps.list", "apps": [{"id": "focus", "v": 2, "h": "0001020304050607"}], "free": 7, "max": 16384}),
+            Local::AppsList {
+                apps: vec![ArcApp {
+                    id: "focus".into(),
+                    version: 2,
+                    hash: [0, 1, 2, 3, 4, 5, 6, 7],
+                }],
+                free: 7,
+                max: 16384,
+                on: false,
+            },
+        ),
+        // Amendments 35: this ARC lists a computer's apps too.
+        local(
+            "apps_list_on",
+            json!({"t": "apps.list", "apps": [], "free": 8, "max": 16384, "on": 1}),
+            Local::AppsList {
+                apps: vec![],
+                free: 8,
+                max: 16384,
+                on: true,
+            },
+        ),
+        begin_case(
+            "app_begin_install",
+            json!({"what": "install", "id": "focus", "version": 2, "file": h(app_file)}),
+            install.clone(),
+        ),
+        begin_case(
+            "app_begin_remove",
+            json!({"what": "remove", "id": "focus"}),
+            begin(app::remove(&arc_pk, "focus").unwrap()),
+        ),
+        local("app_next", json!({"t": "app.next", "off": 960}), Local::AppNext { off: 960 }),
+        local(
+            "app_part",
+            json!({"t": "app.part", "off": 0, "b": h(app_file)}),
+            Local::AppPart {
+                off: 0,
+                b: app_file.to_vec(),
+            },
+        ),
+        local("app_done", json!({"t": "app.done", "ok": true}), Local::AppDone { refused: None }),
+        local(
+            "app_done_refused",
+            json!({"t": "app.done", "ok": false, "why": "old"}),
+            Local::AppDone {
+                refused: Some("old".into()),
+            },
+        ),
     ];
 
     // Valid messages with a value the decoder ignores: `fields` is what is
@@ -951,22 +1239,23 @@ fn cbor() -> Value {
         ignored_screen("display_refresh_screen_too_large", refresh_sized(368, 1025, false)),
     ];
 
-    let env = |name: &str, kind: Kind, bytes: Vec<u8>| -> Value {
-        let e = Envelope { arc_pk, kind, bytes };
+    let env = |name: &str, kind: Kind, bytes: Vec<u8>, screen: bool| -> Value {
+        let e = Envelope { arc_pk, kind, bytes, screen };
         let b = e.encode().unwrap();
         assert_eq!(Envelope::decode(&b).unwrap(), e);
-        json!({ "name": name, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": format!("{:?}", e.channel()).to_lowercase(), "bytes": h(&e.bytes), "envelope": h(b) })
+        json!({ "name": name, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": format!("{:?}", e.channel()).to_lowercase(), "bytes": h(&e.bytes), "screen": screen, "envelope": h(b) })
     };
     let relay = vec![
-        env("handshake", Kind::Handshake, seq32(0x80).to_vec()),
-        env("sealed", Kind::Sealed, (0..30u8).collect()),
-        env("sealed_audio", Kind::SealedAudio, (0..40u8).collect()),
+        env("handshake", Kind::Handshake, seq32(0x80).to_vec(), false),
+        env("sealed", Kind::Sealed, (0..30u8).collect(), false),
+        env("sealed_screen", Kind::Sealed, (0..30u8).collect(), true),
+        env("sealed_audio", Kind::SealedAudio, (0..40u8).collect(), false),
     ];
 
     // Amendments 7: LOCAL and DISPLAY across the relay, with the phone's
     // allowlist (`forward`). The dropped cases are there to be replayed too.
     let plain = |name: &str, direction: Direction, kind: Kind, bytes: Vec<u8>| -> Value {
-        let e = Envelope { arc_pk, kind, bytes };
+        let e = Envelope { arc_pk, kind, bytes, screen: false };
         let b = e.encode().unwrap();
         assert_eq!(Envelope::decode(&b).unwrap(), e);
         let forward = kind_forwards(kind, direction)
@@ -978,7 +1267,7 @@ fn cbor() -> Value {
         json!({ "name": name, "direction": dir, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": "chat", "bytes": h(&e.bytes), "envelope": h(b), "forward": forward })
     };
     let lb = |l: Local| l.encode().unwrap();
-    let relay_plain = vec![
+    let mut relay_plain = vec![
         plain(
             "display",
             Direction::ToArc,
@@ -1015,6 +1304,18 @@ fn cbor() -> Value {
             Direction::ToEndpoint,
             Kind::Local,
             lb(refresh_icons()),
+        ),
+        plain(
+            "battery",
+            Direction::ToEndpoint,
+            Kind::Local,
+            lb(Local::Battery { pct: 87, charging: false }),
+        ),
+        plain(
+            "dropped_battery_to_arc",
+            Direction::ToArc,
+            Kind::Local,
+            lb(Local::Battery { pct: 87, charging: false }),
         ),
         // The phone judges nothing: also this body goes on unchanged.
         plain(
@@ -1110,11 +1411,46 @@ fn cbor() -> Value {
             })),
         ),
     ];
+    // Amendments 32: the apps on an ARC are the phone's business, both ways.
+    for (name, l) in [
+        ("apps", Local::Apps),
+        (
+            "apps_list",
+            Local::AppsList {
+                apps: vec![],
+                free: 8,
+                max: 16384,
+                on: false,
+            },
+        ),
+        ("app_begin", install),
+        ("app_next", Local::AppNext { off: 0 }),
+        ("app_part", Local::AppPart { off: 0, b: vec![1] }),
+        ("app_done", Local::AppDone { refused: None }),
+    ] {
+        for (to, direction) in [("arc", Direction::ToArc), ("endpoint", Direction::ToEndpoint)] {
+            let v = plain(&format!("dropped_{name}_to_{to}"), direction, Kind::Local, lb(l.clone()));
+            assert_eq!(v["forward"], json!(false));
+            relay_plain.push(v);
+        }
+    }
 
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
         assert_eq!(HandshakePayload::decode(&b).unwrap(), p);
-        json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "payload": h(b) })
+        let mut v = with_key_3(
+            json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "sealed_screens": p.sealed_screens, "payload": h(b) }),
+            p.waits_for,
+        );
+        // Amendments 34: there exactly when bit 1 is.
+        if p.pictures {
+            v["pictures"] = json!(true);
+        }
+        // Amendments 37: there exactly when bit 2 is.
+        if p.whole_asks {
+            v["whole_asks"] = json!(true);
+        }
+        v
     };
     let payloads = vec![
         payload(
@@ -1122,6 +1458,10 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
             },
         ),
         payload(
@@ -1129,15 +1469,86 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
+            },
+        ),
+        payload(
+            "waits_for",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Turn(300),
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
+            },
+        ),
+        payload(
+            "sealed_screens",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                pictures: false,
+                whole_asks: false,
+            },
+        ),
+        payload(
+            "pictures",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                pictures: true,
+                whole_asks: false,
+            },
+        ),
+        payload(
+            "whole_asks",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                pictures: false,
+                whole_asks: true,
+            },
+        ),
+        payload(
+            "all_abilities",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+                pictures: true,
+                whole_asks: true,
+            },
+        ),
+        payload(
+            "waits_for_nothing",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Nothing,
+                sealed_screens: false,
+                pictures: false,
+                whole_asks: false,
             },
         ),
     ];
 
     json!({
-        "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored.",
+        "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored. `local` `app.begin` also says what was signed (`order`) and with which key (`user`).",
         "commands": commands,
         "events": events,
         "audio": audio,
+        "screens": screens,
         "ignored": ignored,
         "local": locals,
         "local_lenient": local_lenient,
@@ -1145,6 +1556,16 @@ fn cbor() -> Value {
         "relay_plain": relay_plain,
         "handshake_payloads": payloads,
     })
+}
+
+/// `waits_for` in a vector is there exactly when key 3 is.
+fn with_key_3(mut vector: Value, waits_for: WaitsFor) -> Value {
+    match waits_for {
+        WaitsFor::Unsaid => {}
+        WaitsFor::Nothing => vector["waits_for"] = Value::Null,
+        WaitsFor::Turn(turn) => vector["waits_for"] = json!(turn),
+    }
+    vector
 }
 
 fn pairing_vectors(hs: &Handshake) -> Value {
@@ -1291,7 +1712,35 @@ fn voice_wire() -> Value {
             v(
                 "agent.use",
                 json!({"t": "agent.use", "who": "exponential"}),
-                Sealed::Command(Command::AgentUse { who: "exponential".into() }),
+                Sealed::Command(Command::AgentUse { who: "exponential".into(), account: None, model: None }),
+            ),
+            v(
+                "agent.use: a login and a model",
+                json!({"t": "agent.use", "who": "claude", "account": "0a1b2c3d", "model": "opus"}),
+                Sealed::Command(Command::AgentUse {
+                    who: "claude".into(),
+                    account: Some("0a1b2c3d".into()),
+                    model: Some("opus".into()),
+                }),
+            ),
+            v(
+                "agent.link",
+                json!({"t": "agent.link"}),
+                Sealed::Command(Command::AgentLink),
+            ),
+            v(
+                "agent.link.cancel",
+                json!({"t": "agent.link.cancel"}),
+                Sealed::Command(Command::AgentLinkCancel),
+            ),
+            v(
+                "agent.use: only a model",
+                json!({"t": "agent.use", "who": "codex", "model": "gpt-6-sol"}),
+                Sealed::Command(Command::AgentUse {
+                    who: "codex".into(),
+                    account: None,
+                    model: Some("gpt-6-sol".into()),
+                }),
             ),
             v("apps.get", json!({"t": "apps.get"}), Sealed::Command(Command::AppsGet)),
             v(
@@ -1309,6 +1758,19 @@ fn voice_wire() -> Value {
                     id: "exponential-time-tracker".into(),
                     arc: ARC_KEY,
                 }),
+            ),
+            v(
+                "apps.choose",
+                json!({"t": "apps.choose", "arc": hex::encode(ARC_KEY), "ids": ["exponential-counter", "exponential-time-tracker"]}),
+                Sealed::Command(Command::AppsChoose {
+                    arc: ARC_KEY,
+                    ids: vec!["exponential-counter".into(), "exponential-time-tracker".into()],
+                }),
+            ),
+            v(
+                "apps.choose: none",
+                json!({"t": "apps.choose", "arc": hex::encode(ARC_KEY), "ids": []}),
+                Sealed::Command(Command::AppsChoose { arc: ARC_KEY, ids: vec![] }),
             ),
         ],
         "endpoint_to_phone": [
@@ -1367,9 +1829,19 @@ fn voice_wire() -> Value {
             agent_info("the service starts", "exponential", "ready", None, &[("exponential", "starting", None)]),
             agent_info("the voice downloads", "exponential", "loading", Some(42), &[("exponential", "ready", None)]),
             agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
-            apps_info("not signed in", false, None),
-            apps_info("available", true, None),
-            apps_info("showing on an ARC", true, Some(ARC_KEY)),
+            agent_info_24("Exponential answers", "exponential", None, None, false),
+            agent_info_24("a login and a model are picked", "claude", Some("0a1b2c3d"), Some("opus"), false),
+            agent_info_24("it keeps the ARC's session while the phone is away", "exponential", None, None, true),
+            agent_link_info("confirm", Some(("https://app.exponential.at", "ABCD2345"))),
+            agent_link_info("done", None),
+            agent_link_info("already", None),
+            agent_link_info("local", None),
+            agent_link_info("failed", None),
+            apps_info("not signed in", false, None, None),
+            apps_info("available", true, None, None),
+            apps_info("showing on an ARC", true, Some(ARC_KEY), None),
+            apps_info("in no ARC's list", true, None, Some(&[])),
+            apps_info("in an ARC's list", true, None, Some(&[ARC_KEY])),
         ],
     })
 }
@@ -1380,11 +1852,11 @@ fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
     json!({ "name": name, "fields": fields, "bytes": h(b) })
 }
 
-/// An `agent.info` of amendments 21.
 /// An ARC's ed25519 key in the `apps.*` vectors.
 const ARC_KEY: [u8; 32] = [0xa7; 32];
 
-fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::Value {
+/// `on`: `None` = a computer before amendments 35.
+fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>, on: Option<&[[u8; 32]]>) -> serde_json::Value {
     let item = AppItem {
         id: "exponential-time-tracker".into(),
         name: "Time tracker".into(),
@@ -1392,6 +1864,7 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
         team: "Exponential".into(),
         state: if arc.is_some() { "showing" } else { "available" }.into(),
         arc,
+        on: on.map(<[_]>::to_vec),
     };
     let apps = if signed_in { vec![item] } else { Vec::new() };
     let fields = json!({
@@ -1402,6 +1875,9 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
             if let Some(arc) = a.arc {
                 m["arc"] = json!(hex::encode(arc));
             }
+            if let Some(on) = &a.on {
+                m["on"] = on.iter().map(hex::encode).collect();
+            }
             m
         }).collect::<Vec<_>>(),
     });
@@ -1409,6 +1885,22 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
     voice_vector(&format!("apps.info: {name}"), fields, message)
 }
 
+/// An `agent.link.info` of amendments 26; `confirm` = its server and code.
+fn agent_link_info(state: &str, confirm: Option<(&str, &str)>) -> serde_json::Value {
+    let mut fields = json!({"t": "agent.link.info", "state": state});
+    if let Some((server, code)) = confirm {
+        fields["server"] = json!(server);
+        fields["code"] = json!(code);
+    }
+    let message = Sealed::Event(Event::AgentLinkInfo {
+        state: state.into(),
+        server: confirm.map(|c| c.0.into()),
+        code: confirm.map(|c| c.1.into()),
+    });
+    voice_vector(&format!("agent.link.info: {state}"), fields, message)
+}
+
+/// An `agent.info` of amendments 21, as a computer before 24 sends it.
 fn agent_info(
     name: &str,
     who: &str,
@@ -1437,6 +1929,43 @@ fn agent_info(
         voice: voice.into(),
         progress,
         options: options.collect(),
+        account: None,
+        model: None,
+        key: None,
+        keeps: false,
+    });
+    voice_vector(&format!("agent.info: {name}"), fields, message)
+}
+
+/// A computer's local device key in the `agent.info` vectors.
+const COMPUTER_KEY: [u8; 32] = [0xc4; 32];
+
+/// An `agent.info` of amendments 24; `keeps` = 27.
+fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&str>, keeps: bool) -> serde_json::Value {
+    let mut fields = json!({"t": "agent.info", "who": who, "voice": "ready", "key": hex::encode(COMPUTER_KEY)});
+    fields["options"] = json!([{"who": who, "state": "ready"}]);
+    if let Some(account) = account {
+        fields["account"] = json!(account);
+    }
+    if let Some(model) = model {
+        fields["model"] = json!(model);
+    }
+    if keeps {
+        fields["keeps"] = json!(true);
+    }
+    let message = Sealed::Event(Event::AgentInfo {
+        who: who.into(),
+        voice: "ready".into(),
+        progress: None,
+        options: vec![AgentOption {
+            who: who.into(),
+            state: "ready".into(),
+            code: None,
+        }],
+        account: account.map(str::to_string),
+        model: model.map(str::to_string),
+        key: Some(COMPUTER_KEY),
+        keeps,
     });
     voice_vector(&format!("agent.info: {name}"), fields, message)
 }

@@ -81,6 +81,7 @@ import at.exponential.ui.primitives.ChoiceTiles
 import at.exponential.ui.primitives.ChoiceTilesStyle
 import at.exponential.ui.primitives.LocalPrimitiveTokens
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.gettingstarted.GettingStarted
 import com.exponential.app.domain.TeamImage
@@ -253,8 +254,8 @@ internal fun TeamSetupTopRow(progress: String?, onClose: (() -> Unit)?) {
 @Composable
 private fun NavRow(model: TeamSetupViewModel) = TeamSetupNavRow(
     canGoBack = model.canGoBack,
-    skippable = TeamSetup.isSkippable(model.step),
-    showPrimary = model.step != TeamSetup.Step.Join || !(model.inviteExpired || model.inviteUsed),
+    skippable = model.showSkip,
+    showPrimary = model.showPrimary,
     primaryLabel = model.primaryLabel,
     primaryEnabled = model.primaryEnabled,
     busy = model.busy,
@@ -279,8 +280,9 @@ internal fun TeamSetupNavRow(
     val ink = MaterialTheme.colorScheme.onSurface
     // #EXP-2766 (phones): ONE full-width primary, Back and Skip for now as
     // ghost buttons in the row above it; every target at least 48 dp.
+    // #EXP-2973: without a primary, Skip is that full-width button, outlined.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canGoBack || skippable) {
+        if (canGoBack || (skippable && showPrimary)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 if (canGoBack) {
                     Row(
@@ -298,7 +300,7 @@ internal fun TeamSetupNavRow(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (skippable) {
+                if (skippable && showPrimary) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -320,6 +322,14 @@ internal fun TeamSetupNavRow(
                 enabled = primaryEnabled,
                 loading = busy,
                 modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.ADVANCE),
+            )
+        } else if (skippable) {
+            GlassSubmitButton(
+                label = Copy.SKIP,
+                onClick = onSkip,
+                enabled = !busy,
+                outline = true,
+                modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.SKIP),
             )
         }
     }
@@ -376,6 +386,8 @@ private fun SetupRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     subtitle: String? = null,
+    /** #EXP-2873: [subtitle] is a signed-out device's line. */
+    signedOut: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     /** Drawn right after the title on its line (a device's sandbox badge);
@@ -445,7 +457,7 @@ private fun SetupRow(
                     }
                 }
             }
-            subtitle?.let { Muted(it) }
+            subtitle?.let { if (signedOut) com.exponential.app.ui.components.DeviceSignedOutLine(it) else Muted(it) }
         }
         trailing()
     }
@@ -812,7 +824,9 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
     SetupRow(
         device.deviceLabel,
         icon = deviceIcon(device, isCloudDevice(device)),
-        subtitle = deviceSubtitle(device, com.exponential.app.ui.components.devicePresence(device).badge?.label),
+        subtitle = DevicesList.signedOutLine(device.signedOut, device.isMine)
+            ?: deviceSubtitle(device, com.exponential.app.ui.components.devicePresence(device).badge?.label),
+        signedOut = device.signedOut,
         afterTitle = badge?.let { kind -> { onWidth -> SetupBadge(row.deviceId, kind, onWidth) } },
     ) {
         GlassSwitch(

@@ -202,17 +202,12 @@ class DesignSystemPagesTest {
     }
 
     @Test
-    fun `navRow equals settings-nav`() {
-        val nav = fixture.getValue("navRow").jsonObject
-        val row = SettingsNav.row(nav.str("id")!!)
-        assertEquals(nav.str("label"), row.label)
-        assertEquals(nav.str("icon"), row.icon)
-        assertEquals(nav.str("group"), row.group)
-        assertEquals(nav.str("visible"), row.visible)
-        assertEquals(nav.getValue("phone").jsonPrimitive.boolean, row.phone)
-        val team = SettingsNavGroups.PHONE_TEAM
-        assertEquals(team.indexOf(nav.str("after")!!) + 1, team.indexOf(nav.str("id")!!))
-        assertEquals(nav.str("label"), DesignSystemPages.Copy.TITLE)
+    fun `pages of their own, no settings row (#EXP-3001)`() {
+        val page = fixture.getValue("routes").jsonObject.str("page")!!.replace("{team}", "acme").replace("{id}", "y-1")
+        assertEquals("https://x.test$page", WebLinks.designSystemUrl("https://x.test/", "acme", "y-1"))
+        assertTrue(SettingsNav.ROWS.none { it.id == "design-systems" })
+        assertTrue("design-systems" !in SettingsNavGroups.PHONE_TEAM)
+        assertEquals(fixture.str("title"), DesignSystemPages.Copy.TITLE)
     }
 
     @Test

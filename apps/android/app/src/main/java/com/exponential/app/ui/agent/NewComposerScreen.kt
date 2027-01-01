@@ -33,6 +33,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.domain.AgentComposerPrompt
 import com.exponential.app.domain.ComposerDraft
+import com.exponential.app.domain.ComposerTargets
+import com.exponential.app.domain.LaunchDeviceRules
 import com.exponential.app.domain.ComposerMenu
 import com.exponential.app.domain.ComposerMenuConditions
 import com.exponential.app.domain.ComposerContextRow
@@ -44,8 +46,7 @@ import com.exponential.app.domain.IssueDraftPage
 import com.exponential.app.domain.IssuePriority
 import com.exponential.app.domain.IssuePropertySelect
 import com.exponential.app.domain.IssueStatusCategory
-import com.exponential.app.domain.MAX_STEER_FILES
-import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.domain.NewComposer
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.SlashCommands
@@ -139,10 +140,12 @@ fun NewComposerScreen(
     LaunchedEffect(teamId) { dataViewModel.setTeam(teamId) }
     LaunchedEffect(Unit) { viewModel.ensureAssistant() }
     val me by viewModel.me.collectAsStateWithLifecycle()
-    val agents by dataViewModel.agents.collectAsStateWithLifecycle()
+    val loadedAgents by dataViewModel.agents.collectAsStateWithLifecycle()
+    val agents = loadedAgents.orEmpty()
     val agentDefinitions by viewModel.agentDefinitions.collectAsStateWithLifecycle()
     val memberTeams by viewModel.memberTeams.collectAsStateWithLifecycle()
     val candidateDevices by viewModel.candidateDevices.collectAsStateWithLifecycle()
+    val listedDevices by viewModel.listedDevices.collectAsStateWithLifecycle()
     val deviceRows by dataViewModel.deviceRows.collectAsStateWithLifecycle()
     val device by viewModel.device.collectAsStateWithLifecycle()
     val launch by viewModel.launch.collectAsStateWithLifecycle()
@@ -153,7 +156,7 @@ fun NewComposerScreen(
     val starting by viewModel.starting.collectAsStateWithLifecycle()
     val runState by viewModel.runState.collectAsStateWithLifecycle()
     val steerEnabled by viewModel.steerEnabled.collectAsStateWithLifecycle()
-    val pickedTab by viewModel.tab.collectAsStateWithLifecycle()
+    val pick by viewModel.pick.collectAsStateWithLifecycle()
     val teamFilter by viewModel.teamFilter.collectAsStateWithLifecycle()
     val agentModel by viewModel.agentModel.collectAsStateWithLifecycle()
     val agentEffort by viewModel.agentEffort.collectAsStateWithLifecycle()
@@ -189,55 +192,56 @@ fun NewComposerScreen(
     FailedActionToast(issueMessage, onShown = issueViewModel::consumeMessage)
 
     // ── The tabs ────────────────────────────────────────────────────────────
-    // Reads the live states (a restore computes them again after its wait).
     // #EXP-2782: this server's agents and devices, then the other servers'
     // (never their Assistant, ComposerAccounts); the default pick is always
     // this server's, so only a person's pick moves the composer.
-    fun currentTabs(picked: String?): NewComposer.Tabs {
-        val localAgents = agents.mapIndexed { index, a ->
-            NewComposer.TabsAgent(
-                id = a.agentId,
-                name = a.name,
-                role = if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else null,
-                ownerId = if (a.assistant) me else null,
-                sortOrder = index,
-            )
-        }
-        val localDevices = candidateDevices.orEmpty().map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) }
-        val localIds = localDevices.map { it.id }.toSet()
-        val otherAgents = elsewhere.agents.mapIndexed { index, a ->
-            NewComposer.TabsAgent(id = a.agentId, name = a.name, role = null, ownerId = null, sortOrder = agents.size + index)
-        }
-        // One daemon on two other servers is ONE tab (the first server's).
-        val otherDevices = elsewhere.devices.filter { it.deviceId !in localIds }.distinctBy { it.deviceId }
-            .map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) }
-        val localDefault = NewComposer.tabs(localAgents, me, localDevices, null, NewComposer.FormFactor.Phone).selected
-        fun all(pick: String) = NewComposer.tabs(
-            agents = localAgents + otherAgents,
+    // #EXP-2974 (ComposerTargets): a pick stays, whatever its target does.
+    val lists = remember(loadedAgents, me, listedDevices, elsewhere, steerEnabled, launch.requestedDeviceId, launch.pickedDeviceId) {
+        ComposerTargets.Lists(
+            agents = agents.mapIndexed { index, a ->
+                NewComposer.TabsAgent(
+                    id = a.agentId,
+                    name = a.name,
+                    role = if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else null,
+                    ownerId = if (a.assistant) me else null,
+                    sortOrder = index,
+                )
+            },
             me = me,
-            devices = localDevices + otherDevices,
-            picked = pick,
-            formFactor = NewComposer.FormFactor.Phone,
+            devices = listedDevices.orEmpty().map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = it.pickable, coding = it.hasRunnableAgent) },
+            agentsLoaded = loadedAgents != null,
+            devicesLoaded = listedDevices != null,
+            steeringOff = steerEnabled == false,
+            launchDeviceId = LaunchDeviceRules.resolve(
+                listedDevices.orEmpty().filter(LaunchDeviceRules::startable),
+                launch.requestedDeviceId,
+                launch.pickedDeviceId,
+            )?.deviceId,
+            otherAgents = elsewhere.agents.mapIndexed { index, a ->
+                NewComposer.TabsAgent(id = a.agentId, name = a.name, role = null, ownerId = null, sortOrder = agents.size + index)
+            },
+            // One device can sit on two servers under one id: only once this
+            // server's devices are known does another one's count.
+            otherDevices = if (listedDevices == null && steerEnabled != false) {
+                emptyList()
+            } else {
+                elsewhere.devices.map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) }
+            },
         )
-        // A pick not listed (yet) falls back to THIS server's default, never
-        // to another server's first agent.
-        val base = all(localDefault)
-        return if (picked != null && (base.visible + base.overflow).any { it.value == picked }) all(picked) else base
     }
-    val tabs = remember(agents, me, candidateDevices, pickedTab, elsewhere) { currentTabs(pickedTab) }
+    val tabs = remember(pick, lists) { ComposerTargets.resolve(pick, lists) }
     // #EXP-2782: the tabs that are this server's (the rest move the composer).
-    val localTabValues = remember(agents, candidateDevices) {
-        setOf(NewComposer.ISSUE_TAB) + agents.map { NewComposer.agentTab(it.agentId) } +
-            candidateDevices.orEmpty().map { NewComposer.deviceTab(it.deviceId) }
+    val localTabValues = remember(lists) {
+        setOf(NewComposer.ISSUE_TAB) + lists.agents.map { NewComposer.agentTab(it.id) } + lists.devices.map { NewComposer.deviceTab(it.id) }
     }
     val tabAgents = agents + elsewhere.agents
-    val tabDevices = candidateDevices.orEmpty() + elsewhere.devices
+    val tabDevices = listedDevices.orEmpty() + elsewhere.devices
     var pendingMove by remember { mutableStateOf<ComposerMove?>(null) }
     // #EXP-2782: a share still being delivered holds a move back (the files
     // read into THIS composer first, then go with it).
     var deliveringShare by remember { mutableStateOf(false) }
-    val allTabs = tabs.visible + tabs.overflow
-    val selected = allTabs.firstOrNull { it.value == tabs.selected } ?: allTabs.first()
+    val allTabs = tabs.tabs
+    val selected = tabs.selectedTab
     val selectedAgent = selected.id?.takeIf { selected.kind == NewComposer.TabKind.Agent }?.let { id -> agents.firstOrNull { it.agentId == id } }
     val tabIcons = remember(allTabs, tabAgents, tabDevices) {
         allTabs.associate { tab ->
@@ -259,33 +263,38 @@ fun NewComposerScreen(
         }.toMap()
     }
     // The selected tab names the recipient / the machine (never a draft write).
-    LaunchedEffect(selected.value, candidateDevices == null) {
-        // #EXP-2782: another server's tab moves the composer there (looked
-        // at again once this server's devices land: a device tab picked before
-        // then may turn out to be another server's).
-        // A device can sit on two servers under one id: only once this
-        // server's devices are known does a device tab count as elsewhere.
-        val known = selected.kind != NewComposer.TabKind.Device || candidateDevices != null
-        if (known) elsewhere.accountOfTab(selected.value, localTabValues)?.let { account ->
+    LaunchedEffect(selected, tabs.state, pick.follow, localTabValues) {
+        // #EXP-2782: another server's tab moves the composer there.
+        if (pick.follow) elsewhere.accountOfTab(selected.value, localTabValues)?.takeIf { tabs.state == NewComposer.TargetState.Ready }?.let { account ->
             pendingMove = ComposerMove(account, tab = selected.value)
             return@LaunchedEffect
         }
-        viewModel.showTab(selected.value)
+        viewModel.showTab(selected)
         when (selected.kind) {
             NewComposer.TabKind.Agent -> viewModel.setRecipient(selected.id)
             NewComposer.TabKind.Device -> {
                 viewModel.setRecipient(null)
-                selected.id?.let(viewModel::followDeviceTab)
+                if (tabs.state == NewComposer.TargetState.Ready) selected.id?.let(viewModel::followDeviceTab)
             }
             NewComposer.TabKind.Issue -> viewModel.setRecipient(null)
         }
+    }
+    // #EXP-2974: the default becomes the pick once something is written, a
+    // play button's device once it resolves; never under a draft still being
+    // restored (its own tab comes first).
+    val hasContent = NewComposer.hasContent(draft, issue.title, images.map { it.key.toString() })
+    LaunchedEffect(pick, lists, hasContent, restoredRaw == null) {
+        if (restoredRaw == null) viewModel.settlePick(lists, hasContent)
     }
 
     // ── Restore (composer-draft.json `restoreCases`) ────────────────────────
     LaunchedEffect(restoredRaw) {
         val raw = restoredRaw ?: return@LaunchedEffect
+        // #EXP-2974: the draft's own target first (never clamped), the rest
+        // once the lists it is clamped to are in.
+        if (!viewModel.carriedIn) ComposerDraft.restore(raw, ComposerDraft.Available(emptyList(), emptyList(), emptyList())).let { viewModel.restoreTab(it.tab, it.tabName) }
         withTimeoutOrNull(RESTORE_WAIT_MS) {
-            snapshotFlow { agents.isNotEmpty() && memberTeams.isNotEmpty() }.first { it }
+            snapshotFlow { loadedAgents != null && memberTeams.isNotEmpty() }.first { it }
         }
         // #EXP-2782: moved here from another server: its text wins.
         if (viewModel.carriedIn) {
@@ -295,9 +304,6 @@ fun NewComposerScreen(
         val state = ComposerDraft.restore(
             raw,
             ComposerDraft.Available(
-                tabs = currentTabs(null).let { it.visible + it.overflow }.map { it.value } +
-                    // A device still resolving keeps its tab (its pick drops below if it never shows).
-                    listOfNotNull((raw as? kotlinx.serialization.json.JsonObject)?.get("tab")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }?.takeIf { it.startsWith("device:") && candidateDevices == null }),
                 teamIds = memberTeams.map { it.id },
                 deviceIds = candidateDevices.orEmpty().map { it.deviceId },
                 repositoryIds = teamRepos.map { it.id },
@@ -318,14 +324,10 @@ fun NewComposerScreen(
         viewModel.setDraft(next.text)
     }
 
-    // A play button's issues (or prompt) start a Temporary session: its
-    // device's tab, and the issues stand in the text as chips (once).
+    // A play button's issues start a Temporary session (its device's tab,
+    // ComposerTargets) and stand in the text as chips (once).
     val subject by viewModel.subject.collectAsStateWithLifecycle()
     val pool by viewModel.startCandidates.collectAsStateWithLifecycle()
-    LaunchedEffect(device?.deviceId) {
-        val settled = device ?: return@LaunchedEffect
-        if (viewModel.seed.hasSubject && viewModel.seed.tab == null) viewModel.seedTab(NewComposer.deviceTab(settled.deviceId))
-    }
     var refsPlaced by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(subject, pool, issueRefCandidates) {
         if (refsPlaced) return@LaunchedEffect
@@ -509,10 +511,12 @@ fun NewComposerScreen(
         assistant = toMyAssistant,
         pinsModel = selectedAgent?.let { a -> !a.assistant && agentDefinitions.firstOrNull { it.id == a.agentId }?.let { d -> (d.runnerDefaults.model ?: d.model) != null } == true } == true,
     )
-    val canSend = when (selected.kind) {
+    // #EXP-2974: WHAT IS LIT IS WHAT SEND USES: this target or none.
+    val sendTo = ComposerTargets.sendTo(pick, lists)
+    val canSend = tabs.state == NewComposer.TargetState.Ready && when (selected.kind) {
         NewComposer.TabKind.Issue -> IssueDraftPage.createEnabled(issue.title, issue.boardId != null, issue.creating, uploadsInFlight)
-        NewComposer.TabKind.Agent -> selectedAgent != null && hasMessage && withinLimit && !busy && teamId != null
-        NewComposer.TabKind.Device -> device != null && !agentNotReady && hasMessage && withinLimit && !busy && teamId != null && steerEnabled == true
+        NewComposer.TabKind.Agent -> sendTo != null && selectedAgent != null && hasMessage && withinLimit && !busy && teamId != null
+        NewComposer.TabKind.Device -> sendTo != null && device?.deviceId == sendTo.id && !agentNotReady && hasMessage && withinLimit && !busy && teamId != null && steerEnabled == true
     }
     fun act() {
         if (!canSend) return
@@ -524,7 +528,7 @@ fun NewComposerScreen(
                 )
                 issueViewModel.create()
             }
-            else -> viewModel.submit()
+            else -> sendTo?.let(viewModel::submit)
         }
     }
     val actionLabel = when (row.action) {
@@ -602,8 +606,7 @@ fun NewComposerScreen(
                 try {
                 when (val pick = waiting.pick) {
                     null -> Unit
-                    com.exponential.app.domain.ComposerAgentRow.TEMPORARY_PICK ->
-                        device?.let { viewModel.pickTab(NewComposer.deviceTab(it.deviceId)) }
+                    com.exponential.app.domain.ComposerAgentRow.TEMPORARY_PICK -> viewModel.seekDevice()
                     else -> viewModel.pickTab(NewComposer.agentTab(pick))
                 }
                 waiting.teamId?.let { viewModel.setTeamFilter(listOf(it)) }
@@ -645,23 +648,12 @@ fun NewComposerScreen(
         tabs = tabs,
         tabIcons = tabIcons,
         tabIconColors = tabIconColors,
-        onPickTab = viewModel::pickTab,
+        onPickTab = { value -> viewModel.pickTab(value, allTabs.firstOrNull { it.value == value }?.label) },
         onBack = ::leave,
         backEnabled = !menuOpen,
         moreOpen = moreOpen,
         onMoreOpenChange = { moreOpen = it },
         more = { close ->
-            tabs.overflow.forEach { tab ->
-                NewComposerMoreRow(
-                    label = tab.label,
-                    icon = newComposerTabGlyph(tab, agents.firstOrNull { it.agentId == tab.id }?.assistant == true),
-                    onClick = {
-                        close()
-                        viewModel.pickTab(tab.value)
-                    },
-                    modifier = Modifier.testTag("${NewComposer.TestIds.MORE}-${tab.value}"),
-                )
-            }
             NewComposerMoreRow(
                 label = NewComposer.Copy.DISCARD,
                 icon = ExpIcons.uiClose,
@@ -997,7 +989,7 @@ fun NewComposerScreen(
             effortValue = effortLabel(launch.effort),
             mcpValue = mcpPickValue(mcpServerIds.size),
             computerUse = if (temporary) computerUse else agentComputerUse,
-            canAttach = images.count { it.isImage } < MAX_STEER_IMAGES || images.count { !it.isImage } < MAX_STEER_FILES,
+            canAttach = images.size < MAX_STEER_ATTACHMENTS,
             onRow = { id ->
                 plusMenuOpen = false
                 when (id) {

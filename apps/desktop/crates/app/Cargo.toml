@@ -37,8 +37,6 @@ staging = ["ui/staging", "api/staging"]
 # itself still waits for Send diagnostics or EXP_FRAME_STATS).
 default = ["frame-stats"]
 frame-stats = ["ui/frame-stats"]
-# #EXP-2805 (c): the held Computer use switch (coding/held-computer-switch).
-held-computer-switch = ["coding/held-computer-switch"]
 # #VAPP-318: erechner's test ports for the local-app acceptance pictures (never released).
 erechner-sample = ["ui/erechner-sample"]
 # #EDE-227: builds the `exponential-app` binary (apps/ede/packaging/stage.sh).
@@ -46,6 +44,11 @@ ede-component = []
 
 [dependencies]
 ui = { path = "../ui" }
+# #EXP-2939: this computer's service, which the app brings (`exp-desktop daemon`).
+exp-cli = { path = "../cli" }
+runner = { path = "../runner" }
+# #EXP-2939: the tray's icon and windows, drawn by the app.
+arc-tray = { path = "../arc-tray" }
 # #EXP-2555: the main thread above same-weight work (rtkit on Linux).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 # #PERF-34: launch's main-thread steps as named spans (the hang watchdog's).
@@ -95,6 +98,10 @@ core-foundation = "0.9"
 # gpui_linux's X11 backend, resvg as gpui's SVG renderer), so this adds no new
 # weight; resvg mirrors gpui's version and needs no features (the logo is pure
 # paths — feature unification with gpui's set picks the rest up anyway).
+# #EXP-2939: the service's launcher (`__service`).
+[target.'cfg(windows)'.dependencies]
+runner-service = { path = "../runner-service" }
+
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 x11rb = "0.13"
 resvg = { version = "0.45", default-features = false }

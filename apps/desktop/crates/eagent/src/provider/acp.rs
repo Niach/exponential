@@ -37,6 +37,15 @@ impl AcpAgent {
         AcpAgent { agent: LocalAgent::with_program(agent, program), runtime: None }
     }
 
+    /// #AOS-1: runs spend logins of the machine's account store
+    /// ([`LocalAgent::with_store`]): the brief's account, else the last used
+    /// one, moved off a signed-out or walled login; with none usable the
+    /// start is refused instead of falling back to the CLI's default login.
+    pub fn with_store(mut self, store: crate::accounts::AccountStore) -> Self {
+        self.agent = self.agent.with_store(store);
+        self
+    }
+
     /// Drive every run's connection on the host's tokio runtime (`None` =
     /// each run owns one).
     pub fn runtime(mut self, handle: tokio::runtime::Handle) -> Self {
@@ -84,9 +93,22 @@ impl AcpAgent {
         if let Some(handle) = &self.runtime {
             request = request.runtime(handle.clone());
         }
+        if self.agent.store().is_some() {
+            let model = Some(brief.options.model.as_str()).filter(|model| !model.trim().is_empty());
+            let pick = self.agent.pick_account(brief.account.as_deref(), model);
+            let Some(account) = pick.account else {
+                return Err(Failure::new(ErrorCode::Unavailable, &no_login(self.agent.agent())));
+            };
+            request = request.account(account);
+        }
         request.options = brief.options;
         Ok(request)
     }
+}
+
+/// The refusal of a start with no usable login of `agent` in the store.
+pub fn no_login(agent: CodingAgent) -> String {
+    format!("Sign in to {} on this computer first.", agent.label())
 }
 
 /// A start error as eCore's failure shape.

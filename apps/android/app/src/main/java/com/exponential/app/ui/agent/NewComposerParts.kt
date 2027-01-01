@@ -32,6 +32,8 @@ import com.exponential.app.ui.components.GlassSheetDefaults
 import com.exponential.app.ui.components.ScrimColor
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
+import com.exponential.app.ui.theme.SystemBars
+import com.exponential.app.ui.theme.AppMode
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,14 +72,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.ComposerMenu
-import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.NewComposer
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.components.ComposerSubmitButton
 import com.exponential.app.ui.components.ComposerToolButton
 import com.exponential.app.ui.components.GenUiSelect
-import com.exponential.app.ui.components.GenUiTab
-import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.GenUiTabsVariant
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
@@ -148,44 +147,6 @@ internal object NewComposerGlyphs {
     const val REPOSITORY = "github"
     /** A pinned model's read-only value (concept coding-assistant). */
     const val MODEL = "sparkles"
-}
-
-/** A phone tab's label, capped so three tabs fit the row. */
-internal fun shortTabLabel(label: String): String =
-    if (label.length <= TAB_LABEL_MAX) label else label.take(TAB_LABEL_MAX - 1).trimEnd() + "…"
-
-private const val TAB_LABEL_MAX = 12
-
-/**
- * The top row: THE genUI Tabs (`quiet`), the devices after a divider
- * (`separatorBefore` on the first device, new-composer.json). [icons] = each
- * tab's glyph, [iconColors] = an agent's colour on its glyph.
- */
-@Composable
-internal fun NewComposerTabsRow(
-    tabs: List<NewComposer.Tab>,
-    selected: String,
-    icons: Map<String, String>,
-    onPick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    iconColors: Map<String, String> = emptyMap(),
-) {
-    GenUiTabsBar(
-        tabs = tabs.map { tab ->
-            GenUiTab(
-                value = tab.value,
-                label = shortTabLabel(tab.label),
-                icon = icons[tab.value],
-                iconColor = iconColors[tab.value],
-                separatorBefore = tab.separatorBefore,
-            )
-        },
-        selected = selected,
-        onSelect = onPick,
-        modifier = modifier.testTag(NewComposer.TestIds.TABS),
-        variant = NEW_COMPOSER_TABS_VARIANT,
-        surfaceId = "new-composer-tabs",
-    )
 }
 
 /** One option of a bottom-row Select. */
@@ -416,8 +377,8 @@ private val SHEET_FIELD_MAX = 240.dp
  * was opened on (bottom-anchored on the keyboard, rounded top, the page
  * dimmed behind it); the Issue tab alone is FULL SCREEN. Switching between
  * them grows the sheet into the page and back (`motion.presentMs`, one
- * spring; reduced motion = instant). Top: the genUI Tabs and `···` (the
- * overflow tabs, the team filter, Discard draft: [more]); THE BOX holds the
+ * spring; reduced motion = instant). Top: the targets ([NewComposerTargetsRow])
+ * and `···` (draft actions only: [more]); THE BOX holds the
  * Issue title, the ONE text, then `+` and the primary action pinned bottom
  * right; the field Selects stand in the quiet row UNDER the box
  * ([ComposerSelectsRow]). The full-screen Issue page wears THE round Back
@@ -454,6 +415,8 @@ internal fun NewComposerPage(
     backEnabled: Boolean = true,
     /** Slides up on first show (the styleguide stands still). */
     animateIn: Boolean = true,
+    /** The styleguide shows this picker's menu open. */
+    openMenu: NewComposer.TabKind? = null,
     /** The `+`'s anchored add-file menu. */
     plusAnchor: @Composable () -> Unit = {},
     /** An agent tab's colour on its glyph (`iconColor`, by tab value). */
@@ -468,7 +431,7 @@ internal fun NewComposerPage(
     fields: @Composable RowScope.() -> Unit,
 ) {
     val reduce = LocalReduceMotion.current
-    val selectedKind = (tabs.visible + tabs.overflow).firstOrNull { it.value == tabs.selected }?.kind ?: NewComposer.TabKind.Issue
+    val selectedKind = tabs.selectedTab.kind
     val full = NewComposer.presentation(NewComposer.FormFactor.Phone, expanded = false, kind = selectedKind) ==
         NewComposer.Presentation.Fullscreen
     // 0 = the docked sheet, 1 = the full-screen page (one spring between).
@@ -500,6 +463,8 @@ internal fun NewComposerPage(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val maxPx = constraints.maxHeight
         val p = grow.value
+        // The full page's own clock ink; over the dimmed page it is white.
+        SystemBars(light = AppMode.light && p > 0.5f)
         // The page behind, dimmed (a tap = Back). Gone under the full page.
         Box(
             modifier = Modifier
@@ -559,9 +524,9 @@ internal fun NewComposerPage(
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = (12f - 10f * p).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NewComposerTabsRow(
-                    tabs = tabs.visible,
-                    selected = tabs.selected,
+                NewComposerTargetsRow(
+                    tabs = tabs,
+                    openMenu = openMenu,
                     icons = tabIcons,
                     iconColors = tabIconColors,
                     onPick = onPickTab,
@@ -653,6 +618,8 @@ internal fun NewComposerPage(
                 )
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { strip() }
             }
+            // #EXP-2974: why the picked target cannot take the message now.
+            tabs.notice?.let { NewComposerNotice(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) }
             ComposerSelectsRow(
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
                 fadeKey = tabs.selected,
@@ -662,7 +629,7 @@ internal fun NewComposerPage(
     }
 }
 
-/** A `···` row: an overflow tab, the team filter, Discard draft. */
+/** A `···` row: a draft action (Discard draft). */
 @Composable
 internal fun NewComposerMoreRow(
     label: String,
@@ -691,13 +658,6 @@ internal fun NewComposerMoreRow(
     )
 }
 
-/** The glyph of a tab as a menu row draws it. */
-internal fun newComposerTabGlyph(tab: NewComposer.Tab, assistant: Boolean): androidx.compose.ui.graphics.vector.ImageVector = when (tab.kind) {
-    NewComposer.TabKind.Issue -> ExpIcons.navCreateIssue
-    NewComposer.TabKind.Device -> ExpIcons.uiDevice
-    NewComposer.TabKind.Agent -> if (assistant) ExpIcons.codingAssistant else ExpIcons.settingsAgents
-}
-
 /**
  * + › Issue on the New composer (the Context multi-pick): THE issue search
  * list, checking a row splices its `#IDENT` chip into the text, unchecking
@@ -713,7 +673,10 @@ internal fun NewComposerContextPage(
     val checked = remember(issues, text) {
         issues.filter { Regex("(^|\\s)#${Regex.escape(it.identifier)}(?![\\w-])").containsMatchIn(text) }.map { it.id }.toSet()
     }
-    val rows = remember(issues, query) { IssueSearch.rank(issues, query, exclude = emptySet()) }
+    // #EXP-2608: off the main thread through the page's own core index (the
+    // first frame at once, so the page never opens empty).
+    val index = com.exponential.app.ui.components.rememberIssueIndex(issues)
+    val rows = com.exponential.app.ui.components.rememberRankedOffMain(issues, query) { index.rank(issues, query) }
     val byId = remember(rows) { rows.associateBy { it.id } }
     val items = remember(rows) { rows.map { PickerItem(value = it.id, label = it.title, keywords = listOf(it.identifier, it.title)) } }
     Column(modifier = Modifier.fillMaxWidth().testTag("new-composer-context")) {

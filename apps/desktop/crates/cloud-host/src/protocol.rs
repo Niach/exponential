@@ -52,8 +52,8 @@ pub enum ServerToHost {
 }
 
 impl ServerToHost {
-    /// Long transfers run beside the command loop: one VM's backup never
-    /// holds up another VM's wake.
+    /// Long transfers run beside the VM's other commands: a device wakes
+    /// while its backup uploads.
     pub fn in_background(&self) -> bool {
         matches!(self, Self::Backup { .. } | Self::RestoreBackup { .. })
     }
@@ -71,6 +71,22 @@ impl ServerToHost {
             | Self::SessionBusy { cmd_id, .. }
             | Self::Backup { cmd_id, .. }
             | Self::RestoreBackup { cmd_id, .. } => cmd_id,
+        }
+    }
+
+    pub fn vm_id(&self) -> &str {
+        match self {
+            Self::Create { vm_id, .. }
+            | Self::Suspend { vm_id, .. }
+            | Self::Resume { vm_id, .. }
+            | Self::Reset { vm_id, .. }
+            | Self::Delete { vm_id, .. }
+            | Self::ClearInstallToken { vm_id, .. }
+            | Self::SetBalloon { vm_id, .. }
+            | Self::NewPeriod { vm_id, .. }
+            | Self::SessionBusy { vm_id, .. }
+            | Self::Backup { vm_id, .. }
+            | Self::RestoreBackup { vm_id, .. } => vm_id,
         }
     }
 }

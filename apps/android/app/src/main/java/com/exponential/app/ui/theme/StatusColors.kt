@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.exponential.app.domain.IssuePriority
 import com.exponential.app.domain.IssueStatus
 import com.exponential.app.domain.ResolvedIssueStatus
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.parseIsoDateOrNull
 import java.time.LocalDate
 
@@ -14,12 +14,12 @@ import java.time.LocalDate
 // gap on Android was that every status/priority icon was tinted one muted
 // zinc-400 — these restore the color.
 
-private val Neutral = DesignTokens.Semantic.Neutral
-private val Yellow = DesignTokens.Semantic.Yellow
-private val Green = DesignTokens.Semantic.Green
-private val Red = DesignTokens.Semantic.Red
-private val Orange = DesignTokens.Semantic.Orange
-private val Blue = DesignTokens.Semantic.Blue
+private val Neutral get() = DesignTokens.Semantic.Neutral
+private val Yellow get() = DesignTokens.Semantic.Yellow
+private val Green get() = DesignTokens.Semantic.Green
+private val Red get() = DesignTokens.Semantic.Red
+private val Orange get() = DesignTokens.Semantic.Orange
+private val Blue get() = DesignTokens.Semantic.Blue
 
 fun statusColor(status: IssueStatus): Color = when (status) {
     IssueStatus.Backlog -> Neutral
@@ -43,7 +43,7 @@ fun statusColor(status: IssueStatus): Color = when (status) {
 fun resolvedStatusColor(status: ResolvedIssueStatus): Color {
     status.builtinKey?.let { return statusColor(it) }
     val hex = status.colorHex?.takeIf { it.isNotBlank() } ?: return Neutral
-    return parseColor(hex)
+    return inkColor(hex)
 }
 
 fun priorityColor(priority: IssuePriority): Color = when (priority) {

@@ -241,6 +241,7 @@ object Observability {
             options.setBeforeBreadcrumb { breadcrumb, _ -> SentryScrubber.scrub(breadcrumb) }
         }
         setUser(userId)
+        prefs?.let { AppExits.report(app, it) }
     }
 }
 

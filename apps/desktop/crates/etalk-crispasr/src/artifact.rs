@@ -174,6 +174,27 @@ pub fn is_ready(dir: &Path, artifact: &Artifact) -> bool {
     read_manifest(dir, artifact).is_some_and(|files| files.iter().all(|(_, name)| dir.join(name).is_file()))
 }
 
+/// #EXP-2311: move `artifact` from `from` (an earlier pin's dir) into `to`
+/// when `from` has it ready and `to` does not: its kept files, then its
+/// manifest (the manifest last, so a half move is never ready). Nothing is
+/// trusted by the move: [`verify`] re-hashes every file before it is
+/// loaded. Whether it is ready in `to` afterwards.
+pub fn adopt(from: &Path, to: &Path, artifact: &Artifact) -> bool {
+    if is_ready(to, artifact) {
+        return true;
+    }
+    let Some(files) = read_manifest(from, artifact).filter(|_| is_ready(from, artifact)) else { return false };
+    if fs::create_dir_all(to).is_err() {
+        return false;
+    }
+    for (_, name) in &files {
+        if fs::rename(from.join(name), to.join(name)).is_err() {
+            return false;
+        }
+    }
+    fs::rename(manifest_path(from, artifact), manifest_path(to, artifact)).is_ok() && is_ready(to, artifact)
+}
+
 /// Re-hash every kept file of `artifact` against its manifest. Run before
 /// a library is loaded or a model is parsed; a mismatch (or a symlink)
 /// deletes that file and the manifest (the next [`ensure`] fetches it

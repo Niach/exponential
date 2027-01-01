@@ -1,16 +1,15 @@
 //! The Engine's contract (`packages/eengine/fixtures`), compiled in. Each
-//! fixture's `$comment` is the spec; [`crate::lifecycle`], [`crate::broker`],
-//! [`crate::consent`], [`crate::providers`], [`crate::outbox`], [`crate::tools`] and
-//! [`crate::pdf`] and [`crate::runner`] replay them
-//! (`tests/fixtures.rs`), as the TS twin `@exp/eengine` does.
+//! fixture's `$comment` is the spec; [`crate::lifecycle`], [`crate::providers`],
+//! [`crate::outbox`], [`crate::tools`], [`crate::pdf`] and [`crate::runner`]
+//! replay them (`tests/fixtures.rs`), as the TS twin `@exp/eengine` does.
 
 use std::sync::LazyLock;
 
 use serde_json::Value;
 
 pub const LIFECYCLE_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/lifecycle.json");
-pub const CONSENT_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/consent.json");
-pub const CAPABILITIES_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/capabilities.json");
+/// #AOS-3: the native tools an app reaches through `device.*` ports.
+pub const DEVICE_PORTS_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/device-ports.json");
 pub const PROVIDERS_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/providers.json");
 pub const RUNNER_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/runner.json");
 /// #VAPP-313: ports, the one permission model (host port SDK, broker, outbox runner, triggers, jobs).
@@ -24,8 +23,7 @@ fn parse(text: &str, name: &str) -> Value {
 }
 
 pub static LIFECYCLE: LazyLock<Value> = LazyLock::new(|| parse(LIFECYCLE_JSON, "lifecycle.json"));
-pub static CONSENT: LazyLock<Value> = LazyLock::new(|| parse(CONSENT_JSON, "consent.json"));
-pub static CAPABILITIES: LazyLock<Value> = LazyLock::new(|| parse(CAPABILITIES_JSON, "capabilities.json"));
+pub static DEVICE_PORTS: LazyLock<Value> = LazyLock::new(|| parse(DEVICE_PORTS_JSON, "device-ports.json"));
 pub static PROVIDERS: LazyLock<Value> = LazyLock::new(|| parse(PROVIDERS_JSON, "providers.json"));
 pub static RUNNER: LazyLock<Value> = LazyLock::new(|| parse(RUNNER_JSON, "runner.json"));
 pub static PORTS: LazyLock<Value> = LazyLock::new(|| parse(PORTS_JSON, "ports.json"));

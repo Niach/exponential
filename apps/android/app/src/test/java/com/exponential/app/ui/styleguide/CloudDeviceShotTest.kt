@@ -9,10 +9,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import com.exponential.app.ui.components.RigActivities
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -34,6 +36,9 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h1600dp-420dpi")
 class CloudDeviceShotTest {
+    @get:Rule
+    val activities = RigActivities()
+
     @Test
     fun `the cloud-device specimen renders`() {
         val dir = System.getenv("EXP_ANDROID_SHOTS")
@@ -41,7 +46,7 @@ class CloudDeviceShotTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java)
         // The app's screens draw edge to edge, no action bar.
         controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
-        val activity = controller.setup().get()
+        val activity = activities.setup(controller)
         activity.setContent {
             ExponentialTheme {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {

@@ -34,13 +34,19 @@ start() {
   [ -f "$file" ] || exit 5
   exec=$(sed -n 's/^ExecStart=//p' "$file")
   env=$(sed -n 's/^Environment=//p' "$file")
+  # systemd creates the unit's log.
+  log=$(sed -n 's/^StandardOutput=append://p' "$file"); [ -z "$log" ] || : >> "$log"
   setsid env $env $exec </dev/null >>"$UNIT_PIDS/$unit.log" 2>&1 &
   echo $! > "$pidfile"
 }
+runs() { kill -0 "$(cat "$pidfile" 2>/dev/null || echo 0x)" 2>/dev/null; }
+link="$XDG_CONFIG_HOME/systemd/user/default.target.wants/$unit.service"
 case "$verb" in
-  enable) if [ -n "$now" ]; then start; fi;;
+  enable) mkdir -p "${link%/*}"; ln -sf "$file" "$link"; if [ -n "$now" ]; then runs || start; fi;;
+  start) runs || start;;
+  stop) stop;;
   restart) stop; start;;
-  disable) if [ -n "$now" ]; then stop; fi;;
+  disable) rm -f "$link"; if [ -n "$now" ]; then stop; fi;;
 esac
 exit 0
 "#;
@@ -52,6 +58,15 @@ echo $$ > "$ARCD_DATA_DIR/cli-daemon.pid"
 while :; do sleep 0.1; done
 "#;
 
+/// Every executable these tests run is written by a child `sh` (`$1` = the
+/// source, `$2` = `to`). A write descriptor of this process could leak into a
+/// sibling test's fork (open there until that child execs), and running the
+/// file meanwhile fails with ETXTBSY (#EXP-2907; as `coding`'s run shim).
+fn write_by_child(script: &str, source: &str, to: &Path) {
+    let status = Command::new("/bin/sh").args(["-c", script, "sh", source]).arg(to).status().unwrap();
+    assert!(status.success(), "writing {}: {status}", to.display());
+}
+
 struct Machine {
     root: PathBuf,
 }
@@ -61,7 +76,7 @@ impl Machine {
         let root = std::env::temp_dir().join(format!("exp-arc-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let machine = Self { root };
-        for dir in ["fake", "units", "run"] {
+        for dir in ["fake", "units", "run/systemd"] {
             std::fs::create_dir_all(machine.root.join(dir)).unwrap();
         }
         std::fs::create_dir_all(machine.config().join("systemd/user")).unwrap();
@@ -70,7 +85,11 @@ impl Machine {
         std::fs::write(machine.data().join("settings.json"), "{\"cliAutoUpdate\": false}\n").unwrap();
         machine.script("fake/systemctl", SYSTEMCTL);
         machine.script("fake/loginctl", "#!/bin/sh\necho yes\n");
-        std::fs::copy(env!("CARGO_BIN_EXE_exponential"), machine.bin().join("exponential")).unwrap();
+        write_by_child(
+            r#"cp -- "$1" "$2" && chmod 755 "$2""#,
+            env!("CARGO_BIN_EXE_exponential"),
+            &machine.bin().join("exponential"),
+        );
         machine
     }
 
@@ -94,9 +113,7 @@ impl Machine {
     }
 
     fn script(&self, path: &str, text: &str) {
-        let path = self.root.join(path);
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_by_child(r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, text, &self.root.join(path));
     }
 
     fn command(&self, program: &Path) -> Command {
@@ -245,6 +262,12 @@ fn text(output: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
+/// The ARC's settings in the registry of `data`.
+fn config(data: &Path) -> Value {
+    let registry: Value = serde_json::from_slice(&std::fs::read(data.join("backends.json")).unwrap()).unwrap();
+    registry["backends"].as_array().unwrap().iter().find(|entry| entry["kind"] == "arc").unwrap()["config"].clone()
+}
+
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = vec![];
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -266,6 +289,9 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
     let installed = machine.run("exponential", &["daemon", "install"]);
     assert!(installed.status.success(), "{}", text(&installed));
     wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    // The host adopts the signed-in account as its root backend (#AOS-1).
+    wait("the adopted account", || machine.ids().len() == 1);
+    let account_only = machine.ids();
     let device = machine.old_arcd();
     let before = files(&machine.old().join("arc"));
 
@@ -275,7 +301,7 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
 
     let dry = machine.run("exponential", &["arc", "migrate", "--dry-run"]);
     assert!(dry.status.success() && text(&dry).contains("nothing changed"), "{}", text(&dry));
-    assert!(machine.old_pid().is_some() && machine.ids().is_empty());
+    assert!(machine.old_pid().is_some() && machine.ids() == account_only);
 
     let moved = machine.run("exponential", &["arc", "migrate"]);
     assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
@@ -312,7 +338,7 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
     let back = machine.run("arcd", &["migrate", "--rollback"]);
     assert!(back.status.success(), "{}{}", text(&back), machine.logs());
     wait("the older arcd again", || machine.old_pid().is_some());
-    assert!(machine.worker("arc").is_none() && machine.ids().is_empty());
+    assert!(machine.worker("arc").is_none() && machine.ids() == account_only);
     assert!(!store.exists());
     assert!(std::fs::read_to_string(machine.bin().join("arcd")).unwrap().starts_with("#!"));
     let after = files(&machine.old().join("arc"));
@@ -354,4 +380,333 @@ fn a_failed_migration_puts_the_older_arcd_back() {
     wait("the older arcd again", || machine.old_pid().is_some());
     assert!(machine.ids().is_empty() && machine.worker("arc").is_none());
     assert!(!machine.data().join("arcd-migration.json").exists());
+}
+
+/// The service moves an older arcd in by itself; one cut off half way goes
+/// back and moves again; a person's way back stays.
+#[test]
+fn the_service_moves_an_older_arcd_in_by_itself() {
+    let machine = Machine::new("itself");
+    machine.sign_in();
+    let device = machine.old_arcd();
+    let old_store = files(&machine.old().join("arc").join(&device));
+    let old_config = config(&machine.old());
+    // A migration killed after the older arcd stopped: nobody has the key.
+    machine.systemctl(&["--user", "disable", "--now", "arcd.service"]);
+    let old = machine.old();
+    std::fs::create_dir_all(machine.data().join("arc").join(&device)).unwrap();
+    let record = json!({
+        "moved": [], "legacy": old, "backends": [], "devices": [device.clone()], "root": null,
+        "link": null, "service": true, "installed": true, "unfinished": true,
+    });
+    std::fs::write(machine.data().join("arcd-migration.json"), record.to_string()).unwrap();
+
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    let whole = || {
+        let record = std::fs::read_to_string(machine.data().join("arcd-migration.json")).unwrap_or_default();
+        record.contains("\"unfinished\": false")
+    };
+    wait(&format!("the older arcd moved{}", machine.logs()), whole);
+    assert!(machine.old_pid().is_none() && !old.exists());
+    assert!(!machine.config().join("systemd/user/arcd.service").exists());
+    assert_eq!(machine.ids().len(), 2, "{:?}{}", machine.ids(), machine.logs());
+    // The same pairing with the same settings.
+    let store = machine.data().join("arc").join(&device);
+    let kept = || {
+        for name in ["identity", "cert", "registry", "voices/mine/voice.wav"] {
+            let before = old_store.iter().find(|(path, _)| path.ends_with(name)).unwrap();
+            assert_eq!(std::fs::read(store.join(name)).unwrap(), before.1, "{name}");
+        }
+        assert_eq!(config(&machine.data()), old_config);
+    };
+    let worker = machine.worker("arc").unwrap_or_else(|| panic!("no worker{}", machine.logs()));
+    kept();
+
+    // Started again, there is nothing left to do.
+    let done = || ["arcd-migration.json", "backends.json"].map(|name| std::fs::read(machine.data().join(name)).unwrap());
+    let before = done();
+    machine.systemctl(&["--user", "restart", "exponential-daemon"]);
+    wait("the ARC's worker again", || machine.worker("arc").is_some_and(|pid| pid != worker));
+    let worker = machine.worker("arc");
+    std::thread::sleep(Duration::from_secs(15));
+    assert!(done() == before && machine.worker("arc") == worker && machine.old_pid().is_none(), "a second start changes nothing{}", machine.logs());
+    kept();
+
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    machine.systemctl(&["--user", "restart", "exponential-daemon"]);
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(machine.old_pid().is_some() && !machine.ids().contains(&"arc".to_string()), "a person put it back{}", machine.logs());
+}
+
+/// Files of an older arcd without its service: the service leaves them, and
+/// the pairing in use, alone.
+#[test]
+fn leftovers_of_an_older_arcd_stay_where_they_are() {
+    let machine = Machine::new("leftovers");
+    std::fs::create_dir_all(machine.old()).unwrap();
+    machine.pair(&machine.old());
+    let left = files(&machine.old());
+    std::fs::create_dir_all(machine.data()).unwrap();
+    add_pairing(&machine.data(), "arc", 1);
+    let settings = config(&machine.data());
+    let store = machine.data().join("arc").join(settings["device"].as_str().unwrap());
+    let key = || ["identity", "cert", "registry"].map(|name| std::fs::read(store.join(name)).unwrap());
+    let pairing = key();
+
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the ARC's worker", || machine.worker("arc").is_some());
+    // Past the service's first look (10 s).
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(files(&machine.old()) == left, "the leftovers stay{}", machine.logs());
+    assert!(key() == pairing && config(&machine.data()) == settings, "the pairing in use stays{}", machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert_eq!(std::fs::read_dir(machine.data().join("arc")).unwrap().count(), 1);
+    for note in ["arcd-migration.json", "arcd-stays"] {
+        assert!(!machine.data().join(note).exists(), "{note}{}", machine.logs());
+    }
+}
+
+/// Cut off at any point, the way back has the older arcd running as it was.
+#[test]
+fn a_migration_cut_off_anywhere_leaves_the_older_arcd_usable() {
+    let next = std::sync::atomic::AtomicUsize::new(1);
+    let whole = std::sync::atomic::AtomicUsize::new(usize::MAX);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if at >= whole.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                if !cut_off(at) {
+                    whole.fetch_min(at, std::sync::atomic::Ordering::SeqCst);
+                    return;
+                }
+            });
+        }
+    });
+    // Seven notes at least: each is a cut before and one after.
+    assert!(whole.into_inner() > 14, "the cuts reach the end");
+}
+
+/// `false` = the migration has no point `at`: it went through.
+fn cut_off(at: usize) -> bool {
+    let machine = Machine::new(&format!("cut-{at}"));
+    let device = machine.old_arcd();
+    let store = machine.old().join("arc").join(&device);
+    let (before, settings) = (files(&store), config(&machine.old()));
+    let moved = machine.command(&machine.bin().join("exponential")).args(["arc", "migrate"]).env("EXP_TEST_CUT", at.to_string()).output().unwrap();
+    if moved.status.success() {
+        return false;
+    }
+    assert_eq!(moved.status.code(), Some(99), "cut {at}: {}", text(&moved));
+    if machine.data().join("arcd-migration.json").exists() {
+        let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+        assert!(back.status.success(), "cut {at}: {}{}", text(&back), machine.logs());
+    }
+    wait(&format!("the older arcd after cut {at}"), || machine.old_pid().is_some());
+    assert_eq!(files(&store), before, "cut {at}");
+    assert_eq!(config(&machine.old()), settings, "cut {at}");
+    assert!(std::fs::read_to_string(machine.bin().join("arcd")).unwrap().starts_with("#!"), "cut {at}: its own program");
+    // One holder of the key.
+    assert!(machine.ids().is_empty() && machine.worker("arc").is_none(), "cut {at}: {:?}", machine.ids());
+    assert!(!machine.data().join("arc").join(&device).exists(), "cut {at}");
+    true
+}
+
+/// The same person is paired with this runner already: the older arcd only
+/// goes away.
+#[test]
+fn an_older_arcd_of_a_person_paired_here_only_goes() {
+    let machine = Machine::new("known");
+    machine.old_arcd();
+    std::fs::create_dir_all(machine.data()).unwrap();
+    machine.pair(&machine.data());
+    let moved = machine.run("exponential", &["arc", "migrate"]);
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert!(machine.old_pid().is_none() && !machine.old().exists());
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert_eq!(machine.ids(), ["arc"], "this runner's own pairing stays");
+}
+
+/// What `exponential arc pair` leaves behind for the phone `n`: its store
+/// under `data` and its entry in the registry, as the running daemon sees a
+/// pairing appear (#ARC-72).
+fn add_pairing(data: &Path, id: &str, n: u8) {
+    use device_registry::{net::now_secs, Approver, Caps, CertRequest, DeviceKind, Registry, Seed};
+    let seed = [n; 32];
+    let device = arc_proto::identity::ed25519_pk(&seed);
+    let approver = Approver::new(Seed::from_bytes([n + 100; 32]).user_key());
+    let request = CertRequest { device, kind: DeviceKind::Runner, caps: Caps::RUNNER, name: "desk".into() };
+    let cert = approver.certify(&request, now_secs(), None).unwrap();
+    let mut registry = Registry::new(approver.user());
+    registry.add_cert(cert.clone()).unwrap();
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    backend_arc::store::Store::of(data, &hex(&device))
+        .save_paired(&backend_arc::store::Paired { seed, cert, registry })
+        .unwrap();
+    let path = data.join("backends.json");
+    let mut backends: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!({ "version": 1, "backends": [] }));
+    backends["backends"].as_array_mut().unwrap().push(json!({ "id": id, "kind": "arc", "config": {
+        "device": hex(&device), "user": hex(&approver.user().0), "name": "desk",
+        "agent": "claude", "cwd": data, "language": "en", "speech": false, "local": true,
+    }}));
+    // As `Registry::save`: never a half-written file.
+    let tmp = data.join("backends.json.new");
+    std::fs::write(&tmp, backends.to_string()).unwrap();
+    std::fs::rename(tmp, path).unwrap();
+}
+
+/// #ARC-72 fault 1: the daemon reads the registry again, so a phone paired
+/// while it runs is answered without a restart, the account's own daemon
+/// included (it turns into the host).
+#[test]
+fn an_arc_paired_while_the_account_daemon_runs_is_answered() {
+    let machine = Machine::new("paired-account");
+    machine.sign_in();
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    // The host adopts the signed-in account as its root backend (#AOS-1), as
+    // `exponential arc pair` would. Its entry stays as saved: another one in
+    // its place restarts the account's worker (#EXP-2907).
+    wait("the adopted account", || machine.ids().len() == 1);
+    let account = machine.ids().remove(0);
+    wait("the account's worker", || machine.worker(&account).is_some());
+    let serving = machine.worker(&account);
+    add_pairing(&machine.data(), "arc", 1);
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+
+    add_pairing(&machine.data(), "arc-2", 2);
+    wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
+    assert_eq!(machine.worker(&account), serving, "the account goes on too{}", machine.logs());
+}
+
+#[test]
+fn an_arc_paired_while_an_arc_only_daemon_runs_is_answered() {
+    let machine = Machine::new("paired-arc");
+    add_pairing(&machine.data(), "arc", 1);
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+
+    add_pairing(&machine.data(), "arc-2", 2);
+    wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
+}
+
+/// `exponential login` in a terminal of a computer that so far only answers
+/// an ARC: its running daemon serves the account too, without a restart. The
+/// phone waits for just that after "Sign in to Exponential on it".
+#[test]
+fn a_login_beside_an_arc_only_daemon_is_served() {
+    let machine = Machine::new("login-arc");
+    add_pairing(&machine.data(), "arc", 1);
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+    assert_eq!(machine.ids(), ["arc"]);
+
+    let instance = session_server();
+    let login = |who: &str| {
+        let done = machine
+            .command(&machine.bin().join("exponential"))
+            .args(["login", "--instance", &instance])
+            .env("EXP_TOKEN", who)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{}", text(&done));
+        done
+    };
+    let is_device = "registered as a device.";
+    let first_login = login("a");
+    assert!(text(&first_login).contains(is_device), "{}", text(&first_login));
+    let ids = machine.ids();
+    assert_eq!(ids.len(), 2, "{ids:?} {}", text(&first_login));
+    let account = ids.iter().find(|id| *id != "arc").unwrap();
+    wait(&format!("the account's worker{}", machine.logs()), || machine.worker(account).is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the ARC goes on{}", machine.logs());
+
+    // A second account is the person's to add, and login says so.
+    let second = login("b");
+    assert_eq!(machine.ids(), ids);
+    assert!(!text(&second).contains(is_device), "{}", text(&second));
+    let add = "exponential backends add exponential --account b@example.test";
+    assert!(text(&second).contains(add), "{}", text(&second));
+}
+
+/// An instance where the token `a` is the session of a@example.test, and
+/// nothing else.
+fn session_server() -> String {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let asked = lines.next().unwrap_or_default();
+                let head: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+                let who = head.iter().find_map(|line| line.split_once("Bearer ")).map_or("", |(_, token)| token.trim());
+                let (status, body) = if asked.starts_with("GET /api/auth/get-session") {
+                    ("200 OK", json!({"user": {"id": format!("user-{who}"), "email": format!("{who}@example.test")}}).to_string())
+                } else {
+                    ("404 Not Found", "{}".to_string())
+                };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    base
+}
+
+/// #EXP-2931: with "Run in the background" off the service runs with the app
+/// and ends after it; a login that makes sure of it leaves the switch off.
+#[test]
+fn a_service_that_is_off_runs_with_the_app() {
+    let machine = Machine::new("background");
+    let running = || runner_core::host::daemon_pid(&machine.data()).is_some();
+    let starts_at_login = || machine.config().join("systemd/user/default.target.wants/exponential-daemon.service").symlink_metadata().is_ok();
+    let install = |args: &[&str]| {
+        let done = machine.run("exponential", &[&["daemon", "install"], args].concat());
+        assert!(done.status.success(), "{}", text(&done));
+    };
+    install(&["--unless-off"]);
+    wait("a first install", running);
+    assert!(starts_at_login(), "a new computer's switch is on");
+
+    // The app is open, and the person turns the switch off in it.
+    let app = std::fs::File::create(machine.data().join("app-open")).unwrap();
+    app.lock_shared().unwrap();
+    machine.systemctl(&["--user", "disable", "exponential-daemon"]);
+    std::thread::sleep(Duration::from_secs(40));
+    assert!(running(), "the app is open{}", machine.logs());
+    drop(app);
+    wait("the service ends after the app", || !running());
+
+    install(&["--unless-off"]);
+    wait("the next login", running);
+    assert!(!starts_at_login(), "a login leaves the switch off");
+    let removed = machine.run("exponential", &["daemon", "uninstall"]);
+    assert!(removed.status.success(), "{}", text(&removed));
+    wait("the removed service", || !running());
+    install(&["--unless-off"]);
+    wait("the login after", running);
+    assert!(!starts_at_login(), "a removed service comes back off");
+    install(&[]);
+    assert!(starts_at_login(), "installing the command line turns it on");
 }

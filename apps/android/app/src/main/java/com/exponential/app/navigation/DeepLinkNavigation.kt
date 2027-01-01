@@ -237,6 +237,29 @@ fun NavHostController.openLinkDestination(destination: LinkDestination, uri: Uri
         is LinkDestination.AppScreen -> navigate(Routes.appScreen(destination.appId, destination.screen, destination.params))
         is LinkDestination.CiRun -> navigate(Routes.ciRun(destination.runId, destination.job ?: query("job")))
         is LinkDestination.Repo -> navigate(Routes.repo(destination.teamId, destination.repositoryId, destination.tab, destination.focus))
+        is LinkDestination.DesignSystems -> navigateDeepLink(Routes.designSystems(destination.teamId))
+        is LinkDestination.DesignSystem -> navigateDeepLink(Routes.designSystem(destination.id))
         LinkDestination.CiPage -> navigateDeepLink(Routes.CI)
     }
+}
+
+/** #EXP-3001: a design system's editor, always OVER its page (its Back). */
+fun NavHostController.openDesignSystemEditor(designSystemId: String, tab: String? = null) {
+    val top = currentBackStackEntry
+    if (top?.arguments?.getString("designSystemId") == designSystemId) {
+        if (top.destination.route == Routes.DESIGN_SYSTEM_EDITOR_PATTERN) return
+    } else {
+        navigate(Routes.designSystem(designSystemId))
+    }
+    navigate(Routes.designSystemEditor(designSystemId, tab))
+}
+
+/** #EXP-3001: Delete drops the system's page and editor and lands on [teamId]'s list. */
+fun NavHostController.leaveDeletedDesignSystem(teamId: String) {
+    val pages = setOf(Routes.DESIGN_SYSTEM_PATTERN, Routes.DESIGN_SYSTEM_EDITOR_PATTERN)
+    val account = currentBackStackEntry?.let(ScreenAccounts::of)
+    while (currentBackStackEntry?.destination?.route in pages) {
+        if (!popBackStack()) break
+    }
+    ScreenAccounts.open(account) { navigateDeepLink(Routes.designSystems(teamId)) }
 }

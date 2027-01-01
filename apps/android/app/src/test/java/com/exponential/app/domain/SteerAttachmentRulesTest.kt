@@ -4,8 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-// Wave D ×4: "Add file or image" takes ANY file — images 4 × 10 MB, files
-// 4 × 50 MB, ONE size-refusal copy, a separate file-cap copy.
+// Wave D ×4: "Add file or image" takes ANY file — images up to 10 MB, files
+// up to 50 MB, ONE size-refusal copy; #EXP-2900: 25 attachments TOGETHER, the
+// toast naming the refused pick's kind.
 class SteerAttachmentRulesTest {
 
     private val mb = 1024L * 1024
@@ -13,8 +14,10 @@ class SteerAttachmentRulesTest {
     @Test
     fun `the copy is the pinned contract`() {
         assertEquals("Images up to 10 MB and files up to 50 MB can be attached", STEER_ATTACHMENT_REJECTED)
-        assertEquals("Up to 4 files per message", STEER_FILES_CAP)
-        assertEquals("Up to 4 images per message", STEER_IMAGES_CAP)
+        assertEquals(25, MAX_STEER_ATTACHMENTS)
+        assertEquals(DomainContract.sessionsSendMaxAttachments, MAX_STEER_ATTACHMENTS)
+        assertEquals("Up to 25 files per message", STEER_FILES_CAP)
+        assertEquals("Up to 25 images per message", STEER_IMAGES_CAP)
     }
 
     @Test
@@ -30,11 +33,14 @@ class SteerAttachmentRulesTest {
     }
 
     @Test
-    fun `images and files cap separately`() {
-        assertEquals(STEER_IMAGES_CAP, steerAttachmentRefusal(4, 0, isImage = true, sizeBytes = 1))
-        assertNull(steerAttachmentRefusal(4, 0, isImage = false, sizeBytes = 1))
-        assertEquals(STEER_FILES_CAP, steerAttachmentRefusal(0, 4, isImage = false, sizeBytes = 1))
-        assertNull(steerAttachmentRefusal(0, 4, isImage = true, sizeBytes = 1))
+    fun `images and files share one cap`() {
+        assertNull(steerAttachmentRefusal(24, 0, isImage = true, sizeBytes = 1))
+        assertNull(steerAttachmentRefusal(12, 12, isImage = false, sizeBytes = 1))
+        assertEquals(STEER_IMAGES_CAP, steerAttachmentRefusal(25, 0, isImage = true, sizeBytes = 1))
+        assertEquals(STEER_FILES_CAP, steerAttachmentRefusal(25, 0, isImage = false, sizeBytes = 1))
+        assertEquals(STEER_FILES_CAP, steerAttachmentRefusal(0, 25, isImage = false, sizeBytes = 1))
+        assertEquals(STEER_IMAGES_CAP, steerAttachmentRefusal(0, 25, isImage = true, sizeBytes = 1))
+        assertEquals(STEER_IMAGES_CAP, steerAttachmentRefusal(20, 5, isImage = true, sizeBytes = 1))
     }
 
     @Test

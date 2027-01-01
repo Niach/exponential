@@ -1,5 +1,5 @@
 // #VAPP-265 (Engine E5, capabilities v1): the native half of a capability on
-// Android. packages/eengine/fixtures/capabilities.json is the contract: the
+// Android. packages/eengine/fixtures/device-ports.json is the contract: the
 // Engine's bridge validates the app's arguments, maps them to the NATIVE
 // arguments (bytes as base64 `data`) and stores the bytes a result carries;
 // a capability here only talks to the platform and answers an MCP call result
@@ -172,7 +172,7 @@ object Times {
     }
 }
 
-/** capabilities.json `v1.mimeByExtension` (+ a few more), for names without a known type. */
+/** device-ports.json `v1.mimeByExtension` (+ a few more), for names without a known type. */
 object Mime {
     val byExtension: Map<String, String> = mapOf(
         "csv" to "text/csv", "gif" to "image/gif", "heic" to "image/heic", "heif" to "image/heif",

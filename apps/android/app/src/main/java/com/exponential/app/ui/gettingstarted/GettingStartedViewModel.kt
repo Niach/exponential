@@ -11,8 +11,13 @@ import com.exponential.app.domain.RunnerSettings
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.ExponentialDatabase
+import com.exponential.app.data.db.IssueEntity
+import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.accountDatabaseFlow
+import com.exponential.app.data.db.keyedMessages
+import com.exponential.app.data.db.observeFirstTitleRowsByRoot
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.pendingInvites
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -106,9 +111,19 @@ class GettingStartedViewModel @Inject constructor(
     private val boards = teamScoped(emptyList()) { db, teamId ->
         db.boardDao().observeByTeam(teamId)
     }
-    private val codingSessions = teamScoped(emptyList()) { db, teamId ->
-        db.sessionDao().observeByTeam(teamId)
-    }
+
+    /** #EXP-2973: the team's first root chat (an agent's own conversation and
+     *  an app's editor are none). */
+    private val firstSession = teamScoped<SessionEntity?>(null) { db, teamId ->
+        db.sessionDao().observeByTeam(teamId).map { rows ->
+            rows.firstOrNull { it.parentId == null && it.agentId == null && it.appId == null }
+        }
+    }.distinctUntilChanged()
+
+    /** #EXP-2973: the team's first issue. */
+    private val firstIssue = teamScoped<IssueEntity?>(null) { db, teamId ->
+        db.issueDao().observeFirstByTeam(teamId)
+    }.distinctUntilChanged()
     /** #EXP-2175: the team's repositories (hosted or linked), sidebar order. */
     private val repositories = teamScoped(emptyList()) { db, teamId ->
         db.repositoryDao().observeByTeam(teamId)
@@ -151,14 +166,14 @@ class GettingStartedViewModel @Inject constructor(
     private val signals = combine(
         ownDevices,
         boards,
-        codingSessions,
+        combine(firstSession, firstIssue) { session, issue -> (session != null) to (issue != null) }.distinctUntilChanged(),
         // "Any open invite" = pending (unaccepted AND unexpired): a revoked or
         // lapsed link must not tick the step (EXP-630 keeps revoked rows).
         combine(members, invites) { memberRows, inviteRows ->
             memberRows.size > 1 || pendingInvites(inviteRows).isNotEmpty()
         },
         ciSignals,
-    ) { devices, boardRows, sessions, invitedTeam, (hasRepository, hasRunner, green) ->
+    ) { devices, boardRows, (hasSession, hasIssue), invitedTeam, (hasRepository, hasRunner, green) ->
         // The MCP and widget steps never render on phones (`phones: false`),
         // so their signals stay false here.
         GettingStartedSignals(
@@ -166,12 +181,49 @@ class GettingStartedViewModel @Inject constructor(
             hasRepository = hasRepository,
             hasRunner = hasRunner,
             hasGreenRun = green,
-            hasDesktopDevice = devices.any { it.kind == "desktop" },
+            hasDesktopDevice = devices.any { com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) },
             hasServerDevice = devices.any { it.kind == "server" },
-            hasCodingSession = sessions.isNotEmpty(),
+            hasIssue = hasIssue,
+            hasCodingSession = hasSession,
             hasInvitedTeam = invitedTeam,
         )
     }
+
+    /** #EXP-2973: what the work row shows and opens. */
+    data class WorkItem(val kind: GettingStartedWork, val id: String, val title: String)
+
+    /** THE session title (`SessionTree.sessionTitle`) of the first chat. */
+    private val sessionWork: Flow<WorkItem?> = combine(dbFlow, firstSession) { db, row -> db to row }
+        .flatMapLatest { (db, row) ->
+            if (db == null || row == null) return@flatMapLatest flowOf(null)
+            val rootId = row.rootId.ifEmpty { row.id }
+            db.sessionIssueDao().observeByRoot(rootId).flatMapLatest { links ->
+                combine(
+                    db.issueDao().observeByIds(links.map { it.issueId }.distinct()),
+                    db.keyedMessages(db.messageDao().observeFirstTitleRowsByRoot(rootId)),
+                ) { issues, messages ->
+                    WorkItem(
+                        GettingStartedWork.Session,
+                        row.id,
+                        SessionTree.sessionTitle(
+                            SessionTree.session(row),
+                            links.map(SessionTree::sessionIssue),
+                            issues.map { SessionTree.issue(it) },
+                            messages,
+                        ),
+                    )
+                }
+            }
+        }
+
+    val work: StateFlow<WorkItem?> = combine(sessionWork, firstIssue) { session, issue ->
+        session ?: issue?.let { WorkItem(GettingStartedWork.Issue, it.id, it.title) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The board New issue opens on (the team's first). */
+    val firstBoardId: StateFlow<String?> = boards
+        .map { it.firstOrNull()?.id }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Whether the team has a board yet — the Agent home shows the block until it does. */
     val hasBoard: StateFlow<Boolean?> = boards

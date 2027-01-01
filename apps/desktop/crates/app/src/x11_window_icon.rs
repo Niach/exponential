@@ -217,9 +217,9 @@ mod tests {
     fn logo_renders_visible_and_transparent_pixels() {
         let payload = rasterize_net_wm_icon(ICON_SVG, &[64]).unwrap();
         let pixels = &payload[2..];
-        // The white disc must produce fully-opaque white (0xffffffff — also
+        // The white mark must produce fully-opaque white (0xffffffff — also
         // proves the alpha is straight, not premultiplied), and the corners
-        // outside the disc must stay fully transparent.
+        // outside the plate must stay fully transparent.
         assert!(pixels.contains(&0xffff_ffff), "no opaque white pixel");
         assert_eq!(pixels[0] >> 24, 0, "corner pixel should be transparent");
     }

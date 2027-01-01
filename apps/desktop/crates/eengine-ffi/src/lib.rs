@@ -4,21 +4,18 @@
 //! providers and keep the painters (`docs/spec/apps.md` §13.1).
 //!
 //! Shape of the contract:
-//! - `Engine(host, identity, providers)`: one per host process. `load(file)`
-//!   verifies and validates a package file (or a bare package) and answers
-//!   an `AppInstance`.
+//! - `Engine(host, identity, providers)`: one per host process.
+//!   `loadApp(file, id)` verifies and validates a format 7 app and answers an
+//!   `AppInstance` that runs under `id` (an exported app's own).
 //! - `AppInstance`: `event(lifecycle event)` → effects (open/persist/flush
 //!   are carried out through the providers), `recordsValue(source)`,
-//!   `call(name, args, newIds)` → `CallResult` (a value, a consent sheet to
-//!   paint, or a refusal), `answerConsent`, `setGrant` (the Permissions
-//!   sheet's Switch), `permissionsSheet()`, the outbox. With `hub`:
-//!   `agentAccess(run)` serves the app's capabilities to an on-device agent.
+//!   `call(name, args, newIds)` → `CallResult` (a value or a refusal),
+//!   `action` and `finishAction` (a press), the outbox.
 //! - The providers are foreign traits Swift/Kotlin implement: `RecordStore`
 //!   (optional: the default is the SQLite store under `dataDir`, feature
 //!   `sqlite`), `BlobStore` (optional: files under `dataDir`), `Vault`
 //!   (Keychain, Keystore), `WindowHost`, `Capability` (native tools),
-//!   `ConsentUi` (optional: answer the sheet inline), `SyncTransport`
-//!   (optional: queue writes in the outbox), `CallAudit`, `EngineClock`.
+//!   `SyncTransport` (optional: queue writes in the outbox), `EngineClock`.
 //! - JSON text crosses where the Engine's own types are JSON (packages,
 //!   rows, events, effects, MCP tools and results, genUI surfaces), like
 //!   genUI's facade; the fixtures under `packages/eengine/fixtures` spell them.
@@ -30,9 +27,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
 
-use eengine::broker::Verdict;
-use eengine::consent::{ConsentAnswer as CoreAnswer, GrantVia};
-use eengine::instance::{CallResult as CoreCall, LoadError};
+use eengine::instance::CallResult as CoreCall;
 use eengine::lifecycle::LifecycleEvent;
 use eengine::outbox::{OutboxMode, OutboxResult};
 use eengine::providers as core;
@@ -123,7 +118,7 @@ pub trait BlobStore: Send + Sync {
     fn delete(&self, app: String, id: String) -> Result<(), EngineError>;
 }
 
-/// Where secrets, grants and the last screen live (Keychain, Keystore).
+/// Where secrets and the last screen live (Keychain, Keystore).
 #[uniffi::export(with_foreign)]
 pub trait Vault: Send + Sync {
     fn read(&self, key: String) -> Option<String>;
@@ -146,7 +141,7 @@ pub trait WindowHost: Send + Sync {
     fn present(&self, app: String, screen: String, params_json: String, how: Presentation);
 }
 
-/// A native tool provider mounted under its catalog name (`photos`):
+/// A native tool provider mounted under its name (`photos`):
 /// MCP tool objects in, MCP call results out.
 #[uniffi::export(with_foreign)]
 pub trait Capability: Send + Sync {
@@ -155,49 +150,6 @@ pub trait Capability: Send + Sync {
     fn tools_json(&self) -> String;
     /// One call; answers an MCP call result (`{content, isError?}`).
     fn call(&self, tool: String, arguments_json: String) -> Result<String, EngineError>;
-}
-
-/// The person's answer to the consent sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum ConsentAnswer {
-    Allow,
-    Once,
-    Deny,
-    Dismiss,
-}
-
-impl From<ConsentAnswer> for CoreAnswer {
-    fn from(answer: ConsentAnswer) -> Self {
-        match answer {
-            ConsentAnswer::Allow => CoreAnswer::Allow,
-            ConsentAnswer::Once => CoreAnswer::Once,
-            ConsentAnswer::Deny => CoreAnswer::Deny,
-            ConsentAnswer::Dismiss => CoreAnswer::Dismiss,
-        }
-    }
-}
-
-/// The ask sheet (consent.json `consentSheet`): a genUI surface.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ConsentSheet {
-    pub scope: String,
-    /// The surface's components (JSON array).
-    pub components_json: String,
-    /// Its data model (JSON object).
-    pub data_json: String,
-}
-
-impl From<&eengine::ConsentSheet> for ConsentSheet {
-    fn from(sheet: &eengine::ConsentSheet) -> Self {
-        ConsentSheet { scope: sheet.scope.clone(), components_json: text(&sheet.components), data_json: text(&sheet.data) }
-    }
-}
-
-/// A host that answers the sheet inline (it blocks for the answer). Without
-/// one, `call` answers `CallResult.ask` and the host answers later.
-#[uniffi::export(with_foreign)]
-pub trait ConsentUi: Send + Sync {
-    fn ask(&self, app: String, sheet: ConsentSheet) -> ConsentAnswer;
 }
 
 /// An optional transport to an authority (Exponential: tRPC out). With one,
@@ -227,23 +179,6 @@ pub trait SyncedListener: Send + Sync {
     fn changed(&self);
     /// A replay nobody awaits was refused: the failed-action toast.
     fn refused(&self, entry_json: String, verb: String, message: Option<String>);
-}
-
-/// One broker audit row (audit.json's shape).
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CallAuditRow {
-    pub app_id: String,
-    pub client_id: String,
-    pub tool: String,
-    pub status: String,
-    pub error: Option<String>,
-    pub args_hash: String,
-}
-
-/// Where the broker's audit rows go.
-#[uniffi::export(with_foreign)]
-pub trait CallAudit: Send + Sync {
-    fn record(&self, row: CallAuditRow);
 }
 
 /// The clock (tests pin it); absent = the system clock.
@@ -386,14 +321,6 @@ impl eengine::Capability for Native {
     }
 }
 
-struct Consent(Arc<dyn ConsentUi>);
-
-impl eengine::ConsentUi for Consent {
-    fn ask(&self, app: &str, sheet: &eengine::ConsentSheet) -> CoreAnswer {
-        self.0.ask(app.into(), sheet.into()).into()
-    }
-}
-
 struct Transport(Arc<dyn SyncTransport>);
 
 impl core::SyncTransport for Transport {
@@ -444,14 +371,6 @@ impl eengine::SyncedListener for Heard {
 
     fn refused(&self, entry: &eengine::outbox::OutboxEntry, verb: &str, pushed: &core::Pushed) {
         self.0.refused(text(entry), verb.into(), pushed.message.clone());
-    }
-}
-
-struct Audit(Arc<dyn CallAudit>);
-
-impl eengine::CallAudit for Audit {
-    fn record(&self, row: eengine::broker::BrokerAuditRow) {
-        self.0.record(CallAuditRow { app_id: row.app_id, client_id: row.client_id, tool: row.tool, status: row.status, error: row.error, args_hash: row.args_hash });
     }
 }
 
@@ -544,11 +463,6 @@ pub struct EngineProviders {
     pub sync: Option<Arc<dyn SyncTransport>>,
     #[uniffi(default = [])]
     pub capabilities: Vec<Arc<dyn Capability>>,
-    /// Some = the sheet is answered inline; None = `CallResult.ask`.
-    #[uniffi(default = None)]
-    pub consent: Option<Arc<dyn ConsentUi>>,
-    #[uniffi(default = None)]
-    pub audit: Option<Arc<dyn CallAudit>>,
     /// None = the system clock.
     #[uniffi(default = None)]
     pub clock: Option<Arc<dyn EngineClock>>,
@@ -584,8 +498,6 @@ impl From<core::Failure> for EngineError {
 #[derive(uniffi::Object)]
 pub struct Engine {
     config: core::HostConfig,
-    #[cfg(feature = "hub")]
-    hub: std::sync::OnceLock<emcp::hub::Hub>,
 }
 
 #[uniffi::export]
@@ -602,8 +514,8 @@ impl Engine {
         let mut capabilities: Vec<Arc<dyn eengine::Capability>> = Vec::new();
         for inner in providers.capabilities {
             let name = inner.name();
-            if !eengine::broker::capability_name_valid(&name) {
-                return Err(invalid(format!("capabilities: `{name}` is not a catalog capability")));
+            if !core::capability_name_valid(&name) {
+                return Err(invalid(format!("capabilities: `{name}` is not a capability name")));
             }
             if !names.insert(name.clone()) {
                 return Err(invalid(format!("capabilities: `{name}` twice")));
@@ -629,26 +541,24 @@ impl Engine {
             },
             sync: providers.sync.map(|s| Arc::new(Transport(s)) as Arc<dyn core::SyncTransport>),
             capabilities,
-            consent: providers.consent.map(|c| Arc::new(Consent(c)) as Arc<dyn eengine::ConsentUi>),
-            audit: providers.audit.map(|a| Arc::new(Audit(a)) as Arc<dyn eengine::CallAudit>),
+            extensions: Vec::new(),
         };
-        Ok(Arc::new(Engine {
-            config,
-            #[cfg(feature = "hub")]
-            hub: std::sync::OnceLock::new(),
-        }))
+        Ok(Arc::new(Engine { config }))
     }
 
-    /// Load a package file (`{package, signature?}`) or a bare package:
-    /// verify its signature, validate it, reconcile its grants.
-    pub fn load(self: Arc<Self>, file_json: String) -> Result<Arc<AppInstance>, EngineError> {
-        let _span = tracing::debug_span!("eengine_ffi.load", bytes = file_json.len()).entered();
-        let file = parse("file", &file_json)?;
-        match eengine::AppInstance::load(self.config.clone(), &file) {
-            Ok(instance) => Ok(Arc::new(AppInstance { engine: self.clone(), inner: Mutex::new(instance) })),
-            Err(LoadError::Signature(issues)) => Err(EngineError::Load { kind: "signature".into(), issues_json: text(&issues) }),
-            Err(LoadError::Invalid(issues)) => Err(EngineError::Load { kind: "invalid".into(), issues_json: text(&issues) }),
-        }
+    /// Load an app: a format 7 envelope runs under `app_id` (an exported
+    /// app's own) with the host's capabilities as its device ports.
+    pub fn load_app(self: Arc<Self>, file_json: String, app_id: String) -> Result<Arc<AppInstance>, EngineError> {
+        let _span = tracing::debug_span!("eengine_ffi.load_app", bytes = file_json.len()).entered();
+        let envelope = parse("file", &file_json)?;
+        let mut config = self.config.clone();
+        let devices = eengine_plan::Devices::new(&app_id, &envelope, config.blobs.clone(), config.capabilities.clone());
+        let view = eengine_plan::view(&envelope, &app_id, devices.kinds())
+            .map_err(|kind| EngineError::Load { kind: if kind == eengine::RunnerFailure::Signature { "signature" } else { "invalid" }.into(), issues_json: "[]".into() })?;
+        config.storage = Arc::new(eengine_plan::Kinds7(config.storage));
+        let instance = eengine::AppInstance::load(config.clone(), &view).map_err(|issues| EngineError::Load { kind: "invalid".into(), issues_json: text(&issues) })?;
+        let app = eengine_plan::App { envelope, app: app_id.clone(), storage: config.storage, stored: app_id, device: core::engine_viewer(&config.identity.identity()).id, devices };
+        Ok(Arc::new(AppInstance { app, inner: Mutex::new(instance) }))
     }
 }
 
@@ -783,6 +693,12 @@ pub fn runner_toast(message: String) -> String {
     text(&eengine::runner_toast(&message))
 }
 
+/// The app's own toast's components (`ui.toast`), its words as they are.
+#[uniffi::export]
+pub fn runner_say(message: String, tone: String) -> String {
+    text(&eengine::runner_say(&message, &tone))
+}
+
 /// The facade's version (= the `eengine-v*` tag it ships under).
 #[uniffi::export]
 pub fn engine_version() -> String {
@@ -796,9 +712,6 @@ pub fn engine_features() -> Vec<String> {
     if cfg!(feature = "sqlite") {
         features.push("sqlite".to_string());
     }
-    if cfg!(feature = "hub") {
-        features.push("hub".to_string());
-    }
     features
 }
 
@@ -809,9 +722,6 @@ pub fn engine_features() -> Vec<String> {
 pub enum CallResult {
     /// The call's value (JSON).
     Value { json: String },
-    /// The person decides first: paint `sheet`, then `answerConsent` with
-    /// the same call and `verdictJson`.
-    Ask { verdict_json: String, sheet: ConsentSheet },
     /// Refused (the failed-action toast's reason).
     Refused { code: String, message: String },
 }
@@ -820,36 +730,50 @@ impl From<CoreCall> for CallResult {
     fn from(result: CoreCall) -> Self {
         match result {
             CoreCall::Value(value) => CallResult::Value { json: text(&value) },
-            CoreCall::Ask(verdict, sheet) => CallResult::Ask { verdict_json: text(&verdict), sheet: (&sheet).into() },
             CoreCall::Refused(failure) => CallResult::Refused { code: failure.code, message: failure.message },
         }
     }
 }
 
-/// A stored grant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum GrantValue {
-    Granted,
-    Denied,
+/// A surface's data at `path` (`ui.setSurface`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SurfaceSet {
+    pub path: String,
+    pub value_json: String,
 }
 
-/// An on-device agent's way in to the app's capabilities (feature `hub`):
-/// MCP Proxy's loopback hub and the run's bearer token.
-#[cfg(feature = "hub")]
+/// A pressed action whose records are written: the sets
+/// are next, then `AppInstance.finishAction` with `after_json`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct AgentAccess {
-    /// `http://127.0.0.1:<port>/mcp`.
-    pub url: String,
-    pub token: String,
-    /// The tools the agent sees (`<capability>__<tool>`).
-    pub tools: Vec<String>,
+pub struct LandedAction {
+    pub sets: Vec<SurfaceSet>,
+    pub after_json: String,
+}
+
+/// A screen to open.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ActionScreen {
+    pub screen: String,
+    pub params_json: String,
+}
+
+/// What is left to show of an action: its toasts (each surface `toast`'s
+/// components) and the screen it opens. Nothing after a dialog the person closed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct ActionEnd {
+    pub toasts: Vec<String>,
+    pub navigate: Option<ActionScreen>,
+}
+
+fn failed(reason: String) -> EngineError {
+    EngineError::Failure { code: "failed".into(), reason }
 }
 
 /// One running app.
 #[derive(uniffi::Object)]
 pub struct AppInstance {
-    #[cfg_attr(not(feature = "hub"), allow(dead_code))]
-    engine: Arc<Engine>,
+    /// The app as its actions run.
+    app: eengine_plan::App,
     inner: Mutex<eengine::AppInstance>,
 }
 
@@ -868,21 +792,6 @@ impl AppInstance {
     /// The validated package (JSON).
     pub fn package_json(&self) -> String {
         self.with(|i| text(i.package()))
-    }
-
-    /// The verified signer's key; None = unsigned.
-    pub fn signer(&self) -> Option<String> {
-        self.with(|i| i.signer().map(str::to_string))
-    }
-
-    /// The package's capability manifest, the ceiling: `[{id, why, origins?}]`.
-    pub fn manifest_json(&self) -> String {
-        self.with(|i| text(&i.manifest()))
-    }
-
-    /// Scope id → `granted` | `denied` (absent = undecided).
-    pub fn grants_json(&self) -> String {
-        self.with(|i| text(&i.grants()))
     }
 
     /// `{phase, screen, params}`.
@@ -908,35 +817,55 @@ impl AppInstance {
     }
 
     /// A host function call from the app's UI: `records_upsert` /
-    /// `records_delete` / `records_batch`, `app_navigate`, or a capability
-    /// (`<capability>.<tool>`, through the broker). `newIds` = the client
+    /// `records_delete` / `records_batch`, `app_navigate`, or a device the
+    /// app declares (`photos_pick`). `newIds` = the client
     /// ids of the creates, in order.
     pub fn call(&self, name: String, args_json: String, new_ids: Vec<String>) -> Result<CallResult, EngineError> {
         let _span = tracing::debug_span!("eengine_ffi.call", name = name.as_str()).entered();
         let args = parse("args", &args_json)?;
+        if self.app.devices.functions().contains(&name) {
+            return Ok(match self.app.devices.call(&name, &args) {
+                Ok(value) => CallResult::Value { json: text(&value) },
+                Err(message) => CallResult::Refused { code: "failed".into(), message },
+            });
+        }
         Ok(self.with(|i| i.call(&name, &args, &new_ids)).into())
     }
 
-    /// The person answered the sheet of an `ask` for this call (the answer is the gesture).
-    pub fn answer_consent(&self, name: String, args_json: String, verdict_json: String, answer: ConsentAnswer) -> Result<CallResult, EngineError> {
+    /// A press of `action` (a view marked `express: {actions}`) over
+    /// the app's records, its device reads answered by the capabilities; its
+    /// writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+    /// Blocks on dialogs: off the main thread, on the one thread that writes.
+    /// A failure's `reason` is the toast.
+    pub fn action(&self, action: String, args_json: String, today: Option<String>) -> Result<LandedAction, EngineError> {
+        let _span = tracing::debug_span!("eengine_ffi.action", action = action.as_str()).entered();
         let args = parse("args", &args_json)?;
-        let verdict: Verdict = serde_json::from_str(&verdict_json).map_err(|e| invalid(format!("verdict: {e}")))?;
-        Ok(self.with(|i| i.answer_consent(&name, &args, &verdict, answer.into())).into())
+        let app = &self.app;
+        let planned = app.action(&action, &args, app.device.clone(), |_| today).run().map_err(failed)?;
+        if !planned.writes.is_empty() {
+            let ids: Vec<String> = planned.writes.iter().filter(|w| w.get("id").is_none()).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+            if let CoreCall::Refused(f) = self.with(|i| i.call("records_batch", &serde_json::json!({"writes": planned.writes}), &ids)) {
+                return Err(failed(f.message));
+            }
+        }
+        Ok(LandedAction {
+            sets: planned.sets.iter().map(|(path, value)| SurfaceSet { path: path.clone(), value_json: text(value) }).collect(),
+            after_json: text(&serde_json::json!({"calls": planned.calls, "toasts": planned.toasts, "navigate": planned.navigate})),
+        })
     }
 
-    /// The Permissions sheet's Switch (the host's consent UI, after the
-    /// person's gesture); `value` None = revoke.
-    pub fn set_grant(&self, scope: String, value: Option<GrantValue>) -> Result<(), EngineError> {
-        let value = value.map(|v| match v {
-            GrantValue::Granted => eengine::GrantValue::Granted,
-            GrantValue::Denied => eengine::GrantValue::Denied,
-        });
-        self.with(|i| i.set_grant(GrantVia::ConsentUi, true, &scope, value)).map_err(|reason| EngineError::Failure { code: "FORBIDDEN".into(), reason: reason.into() })
-    }
-
-    /// The Permissions sheet: a genUI surface's components (JSON array).
-    pub fn permissions_sheet_json(&self) -> String {
-        self.with(|i| text(&i.permissions_sheet()))
+    /// The rest of a landed action (`LandedAction.after_json`): its device calls
+    /// in order, then what is left to show. Blocks like `action`.
+    pub fn finish_action(&self, after_json: String) -> Result<ActionEnd, EngineError> {
+        let after = parse("after", &after_json)?;
+        if !self.app.devices.run(after["calls"].as_array().map_or(&[], Vec::as_slice)).map_err(failed)? {
+            return Ok(ActionEnd::default());
+        }
+        let string = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        Ok(ActionEnd {
+            toasts: after["toasts"].as_array().into_iter().flatten().map(|t| runner_say(string(&t[0]), string(&t[1]))).collect(),
+            navigate: after["navigate"].as_array().map(|n| ActionScreen { screen: string(&n[0]), params_json: text(&n[1]) }),
+        })
     }
 
     /// The outbox entries still pending or acked (JSON array; empty without a sync provider).
@@ -958,48 +887,4 @@ impl AppInstance {
     pub fn flush(&self) {
         self.with(|i| i.flush());
     }
-}
-
-#[cfg(feature = "hub")]
-#[uniffi::export]
-impl AppInstance {
-    /// Serve the app's capabilities to the on-device agent run `run` over
-    /// MCP Proxy's in-process hub (loopback + bearer token); every call
-    /// meets the same broker as the app's UI. A new token for a run
-    /// replaces its last one.
-    pub fn agent_access(&self, run: String) -> Result<AgentAccess, EngineError> {
-        let session = emcp::SessionId::new(run.as_str()).map_err(|_| invalid(format!("run: `{run}` is not a session id")))?;
-        let hub = match self.engine.hub.get() {
-            Some(hub) => hub,
-            None => {
-                let info = emcp::ServerInfo { name: "eengine".into(), version: engine_version(), instructions: None };
-                let hub = emcp::hub::Hub::serve(info, Arc::new(NoHubAudit)).map_err(|e| EngineError::Failure { code: "INTERNAL".into(), reason: e })?;
-                let _ = self.engine.hub.set(hub);
-                self.engine.hub.get().expect("set above")
-            }
-        };
-        let broker = self.with(|i| i.broker().clone());
-        eengine::hub::mount_capabilities(hub, &broker).map_err(invalid)?;
-        // What the hub lists: the catalog's v1 tools of the manifest's scopes the host provides.
-        let tools = eengine::hub::listed_tools(&broker).into_iter().filter_map(|(capability, t)| Some(format!("{capability}__{}", t.get("name")?.as_str()?))).collect();
-        let token = hub.grant(&session, &run, eengine::hub::agent_grant(&broker));
-        Ok(AgentAccess { url: hub.url().to_string(), token: token.as_str().to_string(), tools })
-    }
-
-    /// The run's token dies (feature `hub`).
-    pub fn revoke_agent(&self, run: String) {
-        if let (Some(hub), Ok(session)) = (self.engine.hub.get(), emcp::SessionId::new(run.as_str())) {
-            hub.revoke(&session);
-        }
-    }
-}
-
-/// The hub's own rows: every capability call already leaves the broker's
-/// row in the host's `CallAudit`.
-#[cfg(feature = "hub")]
-struct NoHubAudit;
-
-#[cfg(feature = "hub")]
-impl emcp::hub::AuditSink for NoHubAudit {
-    fn record(&self, _row: emcp::contract::hub::AuditRow) {}
 }

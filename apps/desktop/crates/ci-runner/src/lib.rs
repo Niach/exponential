@@ -13,6 +13,7 @@
 //! - an update is about to restart ([`Runner::set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
 //!   running jobs instead, at most until each one's timeout ([`hold_left`]);
 //! - a game runs and the settings say `pauseWhenBusy` (#EXP-2377: games only);
+//! - the disk is nearly full (#EXP-3018, [`disk`]);
 //! - the host requires the namespace sandbox and this machine cannot hide the
 //!   app's data from a job (#EXP-2181).
 //!
@@ -20,7 +21,9 @@
 //! and handed back (`ci.release`), and the server queues it again (every time, #EXP-2377; a lost runner only once).
 
 pub mod busy;
+mod disk;
 pub mod ecode_jobs;
+mod memory;
 pub mod sandbox;
 
 use std::collections::{BTreeMap, HashSet};
@@ -33,6 +36,7 @@ use api::TrpcClient;
 use ecode::{GitRemote, JobSpec, LogSink, MapSecrets, StepState};
 use serde_json::Value;
 
+pub use disk::Limits as DiskLimits;
 pub use ecode_jobs::{job_main as ecode_job_main, ECODE_JOBS_CAP, ECODE_JOB_COMMAND};
 pub use sandbox::{sandbox_main, Containment, JobSandbox, SANDBOX_ARG};
 
@@ -271,6 +275,9 @@ fn decline(runner: &Runner, command: &JobCommand) -> Option<(bool, String)> {
     if let Err(reason) = runner.readiness() {
         return Some((false, format!("This computer cannot run CI jobs: {reason}.")));
     }
+    if let Some(reason) = disk::too_full(disk::free_bytes(&runner.work_root), disk::floor()) {
+        return Some((true, reason));
+    }
     if command.pause_when_busy {
         if let Some(reason) = busy::busy_reason() {
             return Some((true, format!("Paused: {reason}.")));
@@ -304,6 +311,20 @@ fn job_secrets(trpc: &TrpcClient, job_id: &str, token: &str) -> Result<(Vec<(Str
     }
     let out: Out = trpc.mutation("ci.jobSecrets", &Input { job_id, token })?;
     Ok((out.values.into_iter().collect(), out.notice.filter(|n| !n.is_empty())))
+}
+
+/// How often one job goes back to the queue for a failed checkout. The server
+/// queues a released job again every time, so a commit whose fetch never works
+/// has to end red here instead of going round for good.
+const MAX_HAND_BACKS: u32 = 10;
+
+/// Counts a hand-back of `job_id`; false once it has had them all.
+fn may_hand_back(job_id: &str) -> bool {
+    static COUNTS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+    let mut counts = COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let count = counts.entry(job_id.to_string()).or_default();
+    *count += 1;
+    *count <= MAX_HAND_BACKS
 }
 
 /// `ci.release{jobId, token}`: the job goes back to the queue (once).
@@ -407,6 +428,19 @@ fn run_claimed(
     let sandbox = JobSandbox::new(&runner.work_root, containment);
     let outcome = ecode::run_job(&sandbox, &remote, &secrets, job, &mut sink);
     sink.flush();
+    // #EXP-2830: a checkout the server or the network failed is no result
+    // of the commit: back to the queue; a job the server does not take back
+    // finishes red below.
+    if outcome.hand_back && !abort.load(Ordering::SeqCst) && !sink.cancel && may_hand_back(&job.id) {
+        match release(trpc, &job.id, token) {
+            Ok(true) => {
+                log::warn!("ci job {}: its checkout failed on the server's side; handed back", job.id);
+                return (true, "Handed back: the checkout failed on the server's side.".to_string());
+            }
+            Ok(false) => {}
+            Err(err) => log::warn!("ci job {}: release failed ({err})", job.id),
+        }
+    }
     if abort.load(Ordering::SeqCst) {
         // The host quits or restarts: the job goes back to the queue. Never
         // `finish` it: a server without `ci.release` concludes it by its own
@@ -522,6 +556,14 @@ pub(crate) mod tests {
 
     /// The decline tests share the process-wide drain flag.
     pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
+
+    // #EXP-2830
+    #[test]
+    fn a_job_is_handed_back_a_limited_number_of_times() {
+        assert!((0..MAX_HAND_BACKS).all(|_| may_hand_back("job-that-never-fetches")));
+        assert!(!may_hand_back("job-that-never-fetches"));
+        assert!(may_hand_back("another-job"));
+    }
 
     #[test]
     fn the_command_payload_carries_the_runner_settings() {

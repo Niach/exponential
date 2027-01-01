@@ -56,18 +56,20 @@ const COPY_ACCOUNT_ACTIONS: &str = "Account actions";
 // Resolving the device
 // ---------------------------------------------------------------------------
 
-/// This machine's steer device id (`steer::persistent_device_id`), read once
-/// per data dir. `None` without a signed-in app context (tests).
+/// This machine's steer device id (`ede_component::device_id`), read once per
+/// data dir and role. `None` without a signed-in app context (tests).
 fn own_steer_id(cx: &App) -> Option<String> {
     thread_local! {
-        static OWN: RefCell<Option<(PathBuf, String)>> = const { RefCell::new(None) };
+        static OWN: RefCell<Option<(PathBuf, bool, String)>> = const { RefCell::new(None) };
     }
     let data_dir = cx.try_global::<crate::session::AuthContext>()?.data_dir.clone();
-    if let Some(hit) = OWN.with(|own| own.borrow().as_ref().filter(|(dir, _)| *dir == data_dir).map(|(_, id)| id.clone())) {
+    // #EXP-2919: signing in can make the computer's service the device.
+    let device = crate::ede_component::Role::current().is_device();
+    if let Some(hit) = OWN.with(|own| own.borrow().as_ref().filter(|(dir, was, _)| *dir == data_dir && *was == device).map(|(_, _, id)| id.clone())) {
         return Some(hit);
     }
-    let id = steer::persistent_device_id(&data_dir);
-    OWN.with(|own| *own.borrow_mut() = Some((data_dir, id.clone())));
+    let id = crate::ede_component::device_id(&data_dir);
+    OWN.with(|own| *own.borrow_mut() = Some((data_dir, device, id.clone())));
     Some(id)
 }
 
@@ -519,6 +521,9 @@ pub(crate) fn render_header(row: Option<&DeviceRow>, title: SharedString, online
     } else {
         crate::icons::device_icon(picked, server)
     };
+    // #EXP-2873 (devices-list.json `signedOut`): wins over every other state.
+    let ended = domain::devices_list::signed_out_line(row.is_some_and(|row| row.is_signed_out()), mine);
+    let signed_out = ended.is_some();
     let status = h_flex()
         .flex_shrink_0()
         .items_center()
@@ -545,15 +550,18 @@ pub(crate) fn render_header(row: Option<&DeviceRow>, title: SharedString, online
     };
     // #EXP-2169: THE entity heading (the CI and repo pages' too).
     crate::scroll_pane::page_heading(Icon::new(glyph), title, cx)
-        .children(cloud.map(|view| crate::cloud_device::header_badges(view, cx)).unwrap_or_default())
+        .children(cloud.map(|view| crate::cloud_device::header_badges(view, signed_out, cx)).unwrap_or_default())
         .when_some(row.and_then(|row| row.version.clone()), |this, version| {
             this.child(div().flex_shrink_0().text_sm().text_color(muted).child(SharedString::from(format!("v{version}"))))
         })
-        .when(row.is_some() && cloud.is_none(), |this| this.child(status))
+        .map(|this| match ended {
+            Some(line) => this.child(div().flex_shrink_0().text_sm().text_color(theme::tokens::YELLOW.to_hsla()).child(line)),
+            None => this.when(row.is_some() && cloud.is_none(), |this| this.child(status)),
+        })
         // #EXP-2231: THE sandbox badge of a shared device (it reads the
         // signed-in viewer: none without a store, the specimens).
         .children(
-            row.filter(|_| sync::Store::try_global(cx).is_some())
+            row.filter(|_| !signed_out && sync::Store::try_global(cx).is_some())
                 .and_then(|row| crate::device_sandbox::row_badge(row, cx))
                 .map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)),
         )
@@ -740,7 +748,7 @@ impl Render for DevicePageView {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let online = row
             .as_ref()
-            .is_some_and(|row| crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms));
+            .is_some_and(|row| crate::device_settings::device_is_online(row, now_ms));
         let me = crate::queries::active_account(cx).map(|account| account.user_id);
         let mine = row.as_ref().and_then(|row| row.user_id.as_deref()).is_some_and(|user| me.as_deref() == Some(user));
 
@@ -751,6 +759,10 @@ impl Render for DevicePageView {
         let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cloud.as_ref(), cx));
         if let Some(row) = row.as_ref() {
             crate::tab_probe::content("device", window);
+            if mine && row.is_signed_out() {
+                let origin = crate::machines::server_install_origin(cx);
+                column = column.child(crate::device_signed_out::alert("device-page-signed-out", row, cloud.as_ref(), &origin, window, cx));
+            }
             if let Some(view) = cloud.as_ref() {
                 column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, row.device_id.as_deref(), cx));
             }

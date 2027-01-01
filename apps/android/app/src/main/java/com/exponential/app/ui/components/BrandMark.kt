@@ -15,19 +15,16 @@ import com.exponential.app.ui.theme.DesignTokens
  * mark the way a file edit wears the wrench — and (EXP-1253) the Agent home's
  * headline.
  *
- * EXP-1275: painted from the ONE copy of the logo's stripe geometry
- * ([FeedbackStates.STRIPES], the same cubics the animated [FeedbackMark]
- * sweeps), the stripes CUT through to the ground behind the mark. [size] is
- * the disc's diameter. Only the splash drawable (an OS resource) keeps its own
- * copy of the paths.
+ * EXP-1275: painted from the logo's own edges ([com.exponential.app.domain.LogoMark],
+ * the ones the animated [FeedbackMark] sweeps). [size] is the square it sits in.
  */
 @Composable
 fun ExponentialMark(
     size: Dp = 12.dp,
     modifier: Modifier = Modifier,
     /**
-     * Paint the disc in ONE colour (the foreground for the home headline);
-     * null = the logo's own light disc.
+     * Paint the mark in ONE colour (the foreground for the home headline);
+     * null = the logo's own light ink.
      */
     tint: Color? = null,
 ) {

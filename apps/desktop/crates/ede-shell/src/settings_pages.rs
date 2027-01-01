@@ -27,11 +27,11 @@ fn env_path(var: &str) -> Option<PathBuf> {
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
 
-fn config_home() -> PathBuf {
+pub(crate) fn config_home() -> PathBuf {
     env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
 }
 
@@ -39,8 +39,12 @@ fn config_dirs() -> Vec<PathBuf> {
     std::env::var_os("XDG_CONFIG_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect()).unwrap_or_else(|| vec![PathBuf::from("/etc/xdg")])
 }
 
-fn data_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))];
+pub(crate) fn data_home() -> PathBuf {
+    env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))
+}
+
+pub(crate) fn data_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![data_home()];
     dirs.extend(std::env::var_os("XDG_DATA_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect::<Vec<_>>()).unwrap_or_else(|| vec![PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")]));
     dirs
 }
@@ -61,6 +65,7 @@ pub fn pages_json() -> Value {
         "mouse": mouse_json(),
         "hotcorners": hot_corners_json(&settings::read_table()),
         "screensaver": screensaver_json(&settings::read_table()),
+        "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
     })
 }
@@ -155,6 +160,13 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
         }
         other => Err(format!("{other}: the compositor applies no such setting yet")),
     }
+}
+
+/// #EDE-303: `gsettings get <schema> <key>` (reads dconf, never a write;
+/// the first-run wizard's Import).
+pub(crate) fn gsettings_get(schema: &str, key: &str) -> Option<String> {
+    let out = Command::new("gsettings").args(["get", schema, key]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
@@ -285,8 +297,15 @@ pub fn screensaver_json(t: &toml::Table) -> Value {
         "lockAfter": lock_after.to_string(),
         "options": steps.into_iter().map(|s| json!({"label": label(s), "value": s.to_string()})).collect::<Vec<_>>(),
         "onSuspend": on_suspend,
-        "locker": if command.is_empty() { "Exponential's lock screen".to_string() } else { command.join(" ") },
+        "locker": if command.is_empty() { "arcOS's lock screen".to_string() } else { command.join(" ") },
     })
+}
+
+/// Privacy › Computer Use (#EXP-2898): Exponential's one screen
+/// permission, as the compositor keeps it; the switch writes it through
+/// the compositor (`Request::ScreenPermission`), which takes the screen back.
+pub fn privacy_json(permission: ede_protocol::ScreenPermission) -> Value {
+    json!({"screen": permission.allowed == Some(true)})
 }
 
 /// The people who log in here (`/etc/passwd`: uid 1000 to 59999 with a login shell), by name.
@@ -310,6 +329,11 @@ pub fn parse_users(text: &str) -> Vec<Value> {
 // ---- keyboard layouts: xkb's evdev.lst ----------------------------------------
 
 const XKB_LAYOUTS: &str = "/usr/share/X11/xkb/rules/evdev.lst";
+
+/// The xkb layouts' names (`{label, value}`), as the Keyboard page lists them.
+pub(crate) fn xkb_layouts() -> Vec<Value> {
+    std::fs::read_to_string(XKB_LAYOUTS).map(|t| parse_layouts(&t)).unwrap_or_default()
+}
 
 /// The `! layout` block of `evdev.lst` (`  us              English (US)`)
 /// as Select options sorted by name.
@@ -764,6 +788,7 @@ fn demo_pages() -> Value {
         "mouse": mouse_json(),
         "hotcorners": hot_corners_json(&toml::Table::new()),
         "screensaver": screensaver_json(&toml::Table::new()),
+        "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
     })
 }

@@ -20,7 +20,9 @@ import kotlinx.serialization.json.JsonObject
  * the app goes to the background. Until a write has landed, its text is the
  * key's LOCAL copy ([local]), so a composer that remounts in between never
  * shows an older synced row. A failed write is silent: the local copy stays
- * and the next write retries.
+ * and the next write retries. #ERR-59: that local copy is also on disk
+ * ([ComposerDraftJournal]) until the write lands, and comes back with
+ * [restore] after a crash or a kill.
  *
  * Every call runs on [scope]'s (single, main) thread; no locks.
  */
@@ -28,6 +30,7 @@ class ComposerDraftWriter(
     private val scope: CoroutineScope,
     private val transport: Transport,
     private val debounceMs: Long = ComposerDraft.DEBOUNCE_MS,
+    private val journal: ComposerDraftJournal? = null,
 ) {
     interface Transport {
         /** Upsert the row (and mirror it locally, so the synced copy matches). */
@@ -66,6 +69,9 @@ class ComposerDraftWriter(
     /** The key's own write not yet landed (null = nothing pending). */
     fun local(id: Id): String? = entries[id]?.text
 
+    /** The state of that write (a `new` row only). */
+    fun localState(id: Id): JsonObject? = entries[id]?.state?.state
+
     fun localFlow(id: Id): Flow<String?> = locals.map { it[id] }.distinctUntilChanged()
 
     /** Record the field's text; it is written [debounceMs] later, or at once. */
@@ -76,12 +82,67 @@ class ComposerDraftWriter(
         entry.state = state
         entry.dirty = true
         publish()
+        record(id, entry)
         entry.timer?.cancel()
         entry.timer = null
         if (now) {
             flush(id)
             return
         }
+        schedule(id, entry)
+    }
+
+    /** The key's team became known: text typed before that can go out now. */
+    fun team(id: Id, teamId: String) {
+        val entry = entries[id] ?: return
+        if (teamId.isEmpty() || entry.teamId == teamId) return
+        entry.teamId = teamId
+        entry.dirty = true
+        record(id, entry)
+        entry.timer?.cancel()
+        schedule(id, entry)
+    }
+
+    /**
+     * #ERR-59: the drafts a former process never got to the server are local
+     * copies again and go out now. A key typed into since the start wins.
+     */
+    fun restore(records: List<ComposerDraftJournal.Record>) {
+        val back = records.mapNotNull { record ->
+            val id = Id(record.accountId, record.key)
+            if (id in entries) return@mapNotNull null
+            entries[id] = Entry(record.teamId, record.text, record.state?.let { StateWrite(it, record.keep) })
+                .apply { dirty = true }
+            id
+        }
+        if (back.isEmpty()) return
+        publish()
+        back.forEach(::flush)
+    }
+
+    /** A deliberate sign-out: the account's unsent drafts go, on disk too. */
+    fun forget(accountId: String) {
+        for (id in entries.keys.filter { it.accountId == accountId }) {
+            entries.remove(id)?.timer?.cancel()
+            journal?.remove(id)
+        }
+        publish()
+    }
+
+    private fun record(id: Id, entry: Entry) {
+        journal?.put(
+            ComposerDraftJournal.Record(
+                accountId = id.accountId,
+                key = id.key,
+                teamId = entry.teamId,
+                text = entry.text,
+                state = entry.state?.state,
+                keep = entry.state?.keep == true,
+            ),
+        )
+    }
+
+    private fun schedule(id: Id, entry: Entry) {
         entry.timer = scope.launch {
             delay(debounceMs)
             entry.timer = null
@@ -107,7 +168,8 @@ class ComposerDraftWriter(
         val entry = entries[id] ?: return
         entry.timer?.cancel()
         entry.timer = null
-        if (entry.writing || !entry.dirty) return
+        // No team yet: the server would refuse it; [team] sends it later.
+        if (entry.writing || !entry.dirty || entry.teamId.isEmpty()) return
         val text = entry.text
         val state = entry.state
         entry.dirty = false
@@ -138,6 +200,7 @@ class ComposerDraftWriter(
         }
         if (!entry.dirty && entry.timer == null) {
             entries.remove(id)
+            journal?.remove(id)
             publish()
         }
     }

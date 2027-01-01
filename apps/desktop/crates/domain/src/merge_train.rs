@@ -7,7 +7,7 @@
 //! synced `pull_requests.merge_*` columns. The cases replay the fixture by
 //! path (no registry: registering it breaks no leg).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use serde::Deserialize;
@@ -46,6 +46,8 @@ pub struct PillCopy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuCopy {
+    pub run_first: String,
+    pub stop_first: String,
     pub merge_now: String,
     pub hold: String,
     pub resume: String,
@@ -270,6 +272,10 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
         contract::PR_MERGE_STATE_DRAFT => status(copy.draft.clone(), G::PrDraft, Muted),
         // #FEED-314: the forge refused its landing; the worker retries.
         contract::PR_MERGE_STATE_QUEUED if input.wait == Some("forge") => status(copy.forge_error.clone(), G::CiQueued, Red),
+        // #EXP-2942: it needs a CI runner and none is online.
+        contract::PR_MERGE_STATE_QUEUED if input.wait == Some("runner") => status(crate::pr_checks::HELD_OFFLINE.to_string(), G::CiQueued, Muted),
+        // #EXP-2866: a team owner's.
+        contract::PR_MERGE_STATE_QUEUED if input.wait == Some("owner") => status(crate::pr_checks::HELD_OWNER.to_string(), G::CiQueued, Muted),
         contract::PR_MERGE_STATE_QUEUED => {
             let label = match input.position.filter(|p| *p > 0) {
                 Some(position) => copy.queued_at.replace("{position}", &ordinal(position)),
@@ -328,6 +334,9 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergeMenuEntry {
     Checks,
+    /// #EXP-2994: its checks go first.
+    RunFirst,
+    StopFirst,
     MergeNow,
     Hold,
     Resume,
@@ -338,6 +347,8 @@ impl MergeMenuEntry {
     pub fn id(self) -> &'static str {
         match self {
             Self::Checks => "checks",
+            Self::RunFirst => "run-first",
+            Self::StopFirst => "stop-first",
             Self::MergeNow => "merge-now",
             Self::Hold => "hold",
             Self::Resume => "resume",
@@ -347,7 +358,9 @@ impl MergeMenuEntry {
 }
 
 /// `mergeMenuEntries` (the chat header's `…`): the
-/// Checks submenu (any viewer, the PR has rows), Merge now (owners; a live
+/// Checks submenu (any viewer, the PR has rows), Run checks first | Stop
+/// running first (#EXP-2994; owners, while `first` or our own CI is `waiting`
+/// on it), Merge now (owners; a live
 /// PR not draft, merged or conflict), Hold | Resume auto-merge (members; a
 /// live PR not draft or merged: Resume while held), Close PR (members, live
 /// PR). `state` = contract `prState`, None = no PR.
@@ -357,6 +370,8 @@ pub fn merge_menu_entries(
     owner: bool,
     checks: usize,
     merge_state: Option<&str>,
+    first: bool,
+    waiting: bool,
 ) -> Vec<MergeMenuEntry> {
     let Some(state) = state else {
         return Vec::new();
@@ -371,6 +386,9 @@ pub fn merge_menu_entries(
     }
     let ms = merge_state.unwrap_or(contract::PR_MERGE_STATE_CHECKS);
     let settled = ms == contract::PR_MERGE_STATE_DRAFT || ms == contract::PR_MERGE_STATE_MERGED;
+    if owner && (first || waiting) {
+        entries.push(if first { MergeMenuEntry::StopFirst } else { MergeMenuEntry::RunFirst });
+    }
     if owner && !settled && ms != contract::PR_MERGE_STATE_CONFLICT {
         entries.push(MergeMenuEntry::MergeNow);
     }
@@ -501,6 +519,114 @@ pub fn event_line(outcome: Option<&str>) -> Option<&'static str> {
     MERGE_TRAIN.copy.events.get(outcome?).map(String::as_str)
 }
 
+/// What this app showed of a pull request (fixture `approvalChanges`): the
+/// commit of its changes, and whether its last approval was refused as out
+/// of date.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalChanges {
+    pub changes: Option<String>,
+    pub refused: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApprovalEvent<'a> {
+    Loaded { head_sha: Option<&'a str>, files: usize },
+    Shown { head_sha: Option<&'a str> },
+    Refused,
+}
+
+impl ApprovalChanges {
+    /// The first load counts; later only changes on screen do, and after a
+    /// refusal nothing else.
+    pub fn step(&self, event: ApprovalEvent<'_>) -> Self {
+        let (head_sha, counts) = match event {
+            ApprovalEvent::Refused => return Self { changes: None, refused: true },
+            ApprovalEvent::Shown { head_sha } => (head_sha, true),
+            ApprovalEvent::Loaded { head_sha, files } => {
+                (head_sha, files == 0 || (self.changes.is_none() && !self.refused))
+            }
+        };
+        match head_sha.filter(|sha| counts && !sha.is_empty()) {
+            Some(sha) => Self { changes: Some(sha.to_string()), refused: false },
+            None => self.clone(),
+        }
+    }
+}
+
+/// The commit an approval names for one pull request; `look` = the person
+/// opens the changes first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalSeen {
+    pub head_sha: Option<String>,
+    pub look: bool,
+}
+
+/// Fixture `approvalSeen`: the commit the changes showed, else the single
+/// commit the pull request's check rows are about; two or none = the call
+/// names none.
+pub fn approval_seen<'a>(seen: &ApprovalChanges, checks: impl IntoIterator<Item = &'a str>) -> ApprovalSeen {
+    if let Some(changes) = &seen.changes {
+        return ApprovalSeen { head_sha: Some(changes.clone()), look: false };
+    }
+    if seen.refused {
+        return ApprovalSeen { head_sha: None, look: true };
+    }
+    let mut checks = checks.into_iter().filter(|sha| !sha.is_empty());
+    let first = checks.next();
+    let head_sha = first.filter(|first| checks.all(|sha| sha == *first)).map(str::to_string);
+    ApprovalSeen { head_sha, look: false }
+}
+
+/// One pull request an approval lands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalInput {
+    pub id: String,
+    pub seen: ApprovalChanges,
+    /// The commits its check rows are about.
+    pub checks: Vec<String>,
+}
+
+/// The approve call (fixture `approvalCall`): the pull request to look at
+/// first, else the commits it names (`heads` by pull request id).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalCall {
+    pub look: Option<String>,
+    pub head_sha: Option<String>,
+    pub heads: BTreeMap<String, String>,
+}
+
+/// The call over the pull requests that land, bottom first.
+pub fn approval_call(pulls: &[ApprovalInput], stack: bool) -> ApprovalCall {
+    let seen: Vec<(&str, ApprovalSeen)> = pulls
+        .iter()
+        .map(|pull| (pull.id.as_str(), approval_seen(&pull.seen, pull.checks.iter().map(String::as_str))))
+        .collect();
+    if let Some((id, _)) = seen.iter().find(|(_, seen)| seen.look) {
+        return ApprovalCall { look: Some(id.to_string()), ..ApprovalCall::default() };
+    }
+    if !stack {
+        let head_sha = seen.into_iter().next().and_then(|(_, seen)| seen.head_sha);
+        return ApprovalCall { head_sha, ..ApprovalCall::default() };
+    }
+    let heads = seen.into_iter().filter_map(|(id, seen)| Some((id.to_string(), seen.head_sha?))).collect();
+    ApprovalCall { heads, ..ApprovalCall::default() }
+}
+
+/// The pull requests a refused approval is about (fixture
+/// `approvalRefused`): the one the server's message names, else all of them.
+pub fn approval_refused(message: &str, pulls: &[(String, Option<i64>)]) -> Vec<String> {
+    let named: Vec<String> = pulls
+        .iter()
+        .filter(|(_, number)| number.is_some_and(|number| message.starts_with(&format!("#{number} "))))
+        .map(|(id, _)| id.clone())
+        .collect();
+    if named.is_empty() {
+        pulls.iter().map(|(id, _)| id.clone()).collect()
+    } else {
+        named
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,6 +653,86 @@ mod tests {
         assert_eq!(merge_mode_label("auto"), "Automatic");
         assert_eq!(merge_mode_label("future"), "Automatic");
         assert_eq!(fixture["mergeNowPrompt"]["id"], crate::prompts::MERGE_NOW_PR.id);
+    }
+
+    fn approval_input(input: &Value) -> ApprovalInput {
+        ApprovalInput {
+            id: input["id"].as_str().unwrap_or_default().to_string(),
+            seen: ApprovalChanges {
+                changes: input["changes"].as_str().map(str::to_string),
+                refused: input["refused"].as_bool().unwrap(),
+            },
+            checks: input["checks"].as_array().unwrap().iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        }
+    }
+
+    #[test]
+    fn approval_changes_match_the_fixture() {
+        let cases = fixture()["approvalChanges"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let state = case["events"].as_array().unwrap().iter().fold(ApprovalChanges::default(), |state, event| {
+                let head_sha = event["headSha"].as_str();
+                state.step(match event["type"].as_str().unwrap() {
+                    "loaded" => ApprovalEvent::Loaded { head_sha, files: event["files"].as_u64().unwrap() as usize },
+                    "shown" => ApprovalEvent::Shown { head_sha },
+                    "refused" => ApprovalEvent::Refused,
+                    other => panic!("unknown event {other}"),
+                })
+            });
+            let expected = ApprovalChanges {
+                changes: case["expected"]["changes"].as_str().map(str::to_string),
+                refused: case["expected"]["refused"].as_bool().unwrap(),
+            };
+            assert_eq!(state, expected, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn approval_seen_matches_the_fixture() {
+        let cases = fixture()["approvalSeen"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let input = approval_input(&case["input"]);
+            let seen = approval_seen(&input.seen, input.checks.iter().map(String::as_str));
+            assert_eq!(seen.head_sha.as_deref(), case["expected"]["headSha"].as_str(), "{}", case["name"]);
+            assert_eq!(seen.look, case["expected"]["look"].as_bool().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn approval_call_matches_the_fixture() {
+        let cases = fixture()["approvalCall"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let pulls: Vec<ApprovalInput> = case["input"]["prs"].as_array().unwrap().iter().map(approval_input).collect();
+            let call = approval_call(&pulls, case["input"]["stack"].as_bool().unwrap());
+            let expected = &case["expected"];
+            assert_eq!(call.look.as_deref(), expected["look"].as_str(), "{}", case["name"]);
+            assert_eq!(call.head_sha.as_deref(), expected["headSha"].as_str(), "{}", case["name"]);
+            let heads: BTreeMap<String, String> = expected["heads"]
+                .as_object()
+                .map(|heads| heads.iter().map(|(id, sha)| (id.clone(), sha.as_str().unwrap().to_string())).collect())
+                .unwrap_or_default();
+            assert_eq!(call.heads, heads, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn approval_refused_matches_the_fixture() {
+        let cases = fixture()["approvalRefused"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let pulls: Vec<(String, Option<i64>)> = case["input"]["prs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pull| (pull["id"].as_str().unwrap().to_string(), pull["number"].as_i64()))
+                .collect();
+            let refused = approval_refused(case["input"]["message"].as_str().unwrap(), &pulls);
+            let expected: Vec<&str> = case["expected"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            assert_eq!(refused, expected, "{}", case["name"]);
+        }
     }
 
     #[test]
@@ -580,6 +786,8 @@ mod tests {
                 input["owner"].as_bool().unwrap(),
                 input["checks"].as_u64().unwrap() as usize,
                 input["mergeState"].as_str(),
+                input["first"] == true,
+                input["waiting"] == true,
             )
             .into_iter()
             .map(MergeMenuEntry::id)

@@ -154,7 +154,7 @@ class ChatStoreManagerTest {
     private val lockedIds = mutableSetOf<String>()
     private val tails = SteerTailFiles(File(dir, "steer-tail"))
 
-    private fun manager() = ChatStoreManager(
+    private fun manager(shown: Flow<Boolean> = MutableStateFlow(true)) = ChatStoreManager(
         dataDir = File(dir, "chat-store"),
         tailFiles = tails,
         signedIn = signedIn,
@@ -166,7 +166,8 @@ class ChatStoreManagerTest {
         keys = keys,
         scope = scope,
         nowMs = { now },
-        timings = ChatStoreTimings(writeDebounceMs = 20, messagesDebounceMs = 20, keysDebounceMs = 20, openWaitMs = 5_000, wipeTries = 2),
+        timings = ChatStoreTimings(writeDebounceMs = 20, messagesDebounceMs = 20, keysDebounceMs = 20, openWaitMs = 5_000, readyWaitMs = 1_000, wipeTries = 2),
+        shown = shown,
     )
 
     private fun session(id: String, deviceId: String = "d1", rootId: String = id, userId: String = "u1", shared: Boolean = false, sealKey: String? = null, teamId: String = "t1") =
@@ -239,6 +240,22 @@ class ChatStoreManagerTest {
         assertNull(stores.openTail("s1"))
     }
 
+    /** #ERR-59: a process a push started reads no messages (nothing synced since the app was open); opening it takes them in. */
+    @Test
+    fun aHiddenStartTakesNoMessagesInUntilTheAppIsOpened() = runBlocking {
+        session("s1")
+        val shown = MutableStateFlow(false)
+        val stores = manager(shown)
+        stores.start()
+        waitUntil("the store open") { stores.openAccountId == "acct1" }
+        rows.messagesStampFlow.value = "1"
+        keys.value += 1
+        delay(300)
+        assertEquals(emptyList<Pair<Long, Int>>(), synchronized(rows.pages) { rows.pages.toList() })
+        shown.value = true
+        waitUntil("the messages taken in") { synchronized(rows.pages) { rows.pages.isNotEmpty() } }
+    }
+
     /** An old build's #PERF-9 tail file left on disk. */
     private fun oldTail(accountId: String, sessionId: String, text: String): File =
         File(dir, "steer-tail/$accountId/$sessionId.tail").apply {
@@ -307,6 +324,7 @@ class ChatStoreManagerTest {
         session("s1")
         val stores = manager()
         stores.start()
+        stores.setForeground(true)
         waitUntil("the store open") { stores.openAccountId == "acct1" }
         val feed = stores.feedStore("s1")
         // Prose 40 days old, a tool step 10 days old, one from today.
@@ -328,6 +346,39 @@ class ChatStoreManagerTest {
         settings.setDays(null)
         assertEquals(-1, prefs.value)
         assertNull(KeepToolSteps.decode(prefs.value))
+    }
+
+    /** #ERR-59: Android ends a hidden app for the CPU time it takes. */
+    @Test
+    fun aHiddenAppLeavesTheMaintenanceToTheForegroundAndTheBackgroundWindow() = runBlocking {
+        session("s1")
+        val stores = manager()
+        stores.start()
+        waitUntil("the store open") { stores.openAccountId == "acct1" }
+        suspend fun recordOld(seq: Long) {
+            stores.feedStore("s1").record(listOf(TailEvent(tool(seq.toInt(), now - 90 * day), seq)))
+            stores.flushFeeds()
+        }
+        val store = stores.openStoreForTests!!
+        recordOld(1)
+        // Started hidden (a push): the pass due at open waits.
+        Thread.sleep(300)
+        assertEquals(1uL, store.count("s1", "d1"))
+        stores.setForeground(true)
+        waitUntil("the window applied in front") { store.count("s1", "d1") == 0uL }
+        stores.setForeground(false)
+        recordOld(2)
+        settings.setDays(7)
+        Thread.sleep(300)
+        assertEquals(1uL, store.count("s1", "d1"))
+        // The charging window: also without a node, and over only once it is through.
+        assertFalse(stores.backgroundPass())
+        assertEquals(0uL, store.count("s1", "d1"))
+        // Hidden again after it.
+        recordOld(3)
+        settings.setDays(14)
+        Thread.sleep(300)
+        assertEquals(1uL, store.count("s1", "d1"))
     }
 
     @Test

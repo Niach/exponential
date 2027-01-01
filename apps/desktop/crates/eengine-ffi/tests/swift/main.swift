@@ -1,5 +1,5 @@
 // #VAPP-263: the Swift binding suite. Runs an app through the facade with
-// Swift providers (the lifecycle, writes, the consent round trip, the
+// Swift providers (the lifecycle, writes, a device call, the
 // default SQLite store) and replays packages/eengine/fixtures/providers.json
 // `validateCases`.
 //   bash apps/desktop/crates/eengine-ffi/run-binding-tests.sh swift
@@ -34,7 +34,7 @@ final class Nav: WindowHost, @unchecked Sendable {
 final class Photos: Capability, @unchecked Sendable {
     func name() -> String { "photos" }
     func toolsJson() -> String { "[]" }
-    // A native result per capabilities.json's nativeOutputSchema.
+    // A native result per device-ports.json's nativeOutputSchema.
     func call(tool: String, argumentsJson: String) throws -> String { #"{"structuredContent":{"photos":[]}}"# }
 }
 
@@ -43,20 +43,22 @@ final class Pinned: EngineClock, @unchecked Sendable {
 }
 
 let package = #"""
-{"formatVersion":6,"id":"acme.album","name":"Album","version":"1.0.0","catalogId":"https://ui.exponential.at/catalogs/core/v1",
- "functions":["records_*","app_navigate","photos_pick"],"sources":["records:*"],
- "records":{"note":{"title":"Note","schema":{"type":"object","properties":{"text":{"type":"string"}}},"policy":{"update":"author","delete":"owners"}}},
- "capabilities":[{"id":"photos.read","why":"Pick the photos for an album."}],
+{"format":"exponential-app","version":7,"kind":"app","id":"acme-album","packageVersion":"1.0.0","engine":1,"name":"Album","body":{
+ "catalogId":"https://ui.exponential.at/catalogs/core/v1","sources":["records:*"],
+ "records":{"Note":{"title":"Note","fields":{"text":{"type":"Text?"}},"policy":{"update":"author","delete":"owners"}}},
+ "ports":{"photos":{"kind":"device.photos","ops":["pick"],"why":"Pick the photos for an album."}},
  "screens":[{"template":"albums","title":"Albums"},{"template":"page","title":"Page","nav":false}],
- "templates":{"albums":{"components":[{"id":"root","component":"Text","text":"Albums"}]},"page":{"components":[{"id":"root","component":"Text","text":"Page"}]}}}
+ "templates":{"albums":{"components":[{"id":"root","component":"Text","text":"Albums"}]},"page":{"components":[{"id":"root","component":"Text","text":"Page"}]}}}}
 """#
+
+let appId = "at.acme.album"
 
 func host(_ dataDir: String?) -> EngineHost {
     EngineHost(kind: "exported", platform: "ios", formFactor: "phone", locale: "en", zone: nil, network: .off, dataDir: dataDir)
 }
 
 func count(_ app: AppInstance) -> Int {
-    guard let value = app.recordsValue(source: "records:note") else { return -1 }
+    guard let value = app.recordsValue(source: "records:Note") else { return -1 }
     return ((json(value) as! [String: Any])["count"] as! NSNumber).intValue
 }
 
@@ -64,13 +66,13 @@ func count(_ app: AppInstance) -> Int {
 let keychain = Keychain()
 let nav = Nav()
 let engine = try! Engine(host: host(nil), identity: .local(deviceId: "d-1"), providers: EngineProviders(vault: keychain, window: nav, capabilities: [Photos()], clock: Pinned()))
-let app = try! engine.load(fileJson: package)
-check(app.appId() == "acme.album", "appId")
+let app = try! engine.loadApp(fileJson: package, appId: appId)
+check(app.appId() == appId, "appId")
 check(!app.queues(), "no sync provider: writes go to the store")
 let effects = json(try! app.event(eventJson: #"{"type":"launch"}"#)) as! [[String: Any]]
 check(effects.contains { $0["effect"] as? String == "flush" }, "launch flushes: \(effects)")
 check(nav.opened.last == "albums", "launch opens the first screen: \(nav.opened)")
-if case let .value(created) = try! app.call(name: "records_upsert", argsJson: #"{"kind":"note","data":{"text":"hi"}}"#, newIds: ["n1"]) {
+if case let .value(created) = try! app.call(name: "records_upsert", argsJson: #"{"kind":"Note","data":{"text":"hi"}}"#, newIds: ["n1"]) {
     check(created == #"{"id":"n1"}"#, "upsert answers the id: \(created)")
 } else { check(false, "upsert refused") }
 check(count(app) == 1, "the record is there")
@@ -78,24 +80,14 @@ _ = try! app.call(name: "app_navigate", argsJson: #"{"screen":"page"}"#, newIds:
 check(nav.opened.last == "page", "navigate opens the screen")
 do { _ = try app.event(eventJson: "{"); check(false, "bad JSON throws") } catch EngineError.Invalid { check(true, "") } catch { check(false, "\(error)") }
 
-// The consent round trip.
-guard case let .ask(verdict, sheet) = try! app.call(name: "photos_pick", argsJson: "{}", newIds: []) else { fatalError("no sheet") }
-check(sheet.scope == "photos.read", "the sheet's scope")
-let title = ((json(sheet.componentsJson) as! [[String: Any]])[0]["title"] as? String) ?? ""
-check(title == "Allow Album to access your photos?", "the sheet's title: \(title)")
-if case let .value(picked) = try! app.answerConsent(name: "photos_pick", argsJson: "{}", verdictJson: verdict, answer: .allow) {
-    check(picked.contains(#""photos":[]"#), "the capability ran: \(picked)")
-} else { check(false, "allow did not run the call") }
-check(app.grantsJson() == #"{"photos.read":"granted"}"#, "the grant persists: \(app.grantsJson())")
-check(keychain.values["eengine/grants/acme.album"]?.contains("granted") == true, "in the Vault")
-try! app.setGrant(scope: "photos.read", value: nil)
-if case .ask = try! app.call(name: "photos_pick", argsJson: "{}", newIds: []) { check(true, "") } else { check(false, "revoked: asks again") }
-if case let .refused(_, message) = try! app.call(name: "camera_capture", argsJson: "{}", newIds: []) {
-    check(message == "notDeclared", "undeclared: \(message)")
-} else { check(false, "camera.capture ran") }
+// A declared device runs, nobody asks; any other is refused.
+if case let .value(picked) = try! app.call(name: "photos_pick", argsJson: "{}", newIds: []) {
+    check(picked == #"{"photos":[]}"#, "the capability ran: \(picked)")
+} else { check(false, "photos_pick refused") }
+if case .refused = try! app.call(name: "camera_capture", argsJson: "{}", newIds: []) { check(true, "") } else { check(false, "camera_capture ran") }
 
-// A bad package says why.
-do { _ = try engine.load(fileJson: #"{"formatVersion":4}"#); check(false, "format 4 loaded") }
+// Another format says why.
+do { _ = try engine.loadApp(fileJson: #"{"formatVersion":6}"#, appId: appId); check(false, "format 6 loaded") }
 catch let EngineError.Load(kind, _) { check(kind == "invalid", "load kind \(kind)") } catch { check(false, "\(error)") }
 
 // The default SQLite store keeps records across Engines (feature `sqlite`).
@@ -104,9 +96,9 @@ if engineFeatures().contains("sqlite") {
     try? FileManager.default.removeItem(atPath: dir)
     for round in 0..<2 {
         let e = try! Engine(host: host(dir), identity: .local(deviceId: "d-1"), providers: EngineProviders(vault: Keychain(), window: Nav()))
-        let a = try! e.load(fileJson: package)
+        let a = try! e.loadApp(fileJson: package, appId: appId)
         _ = try! a.event(eventJson: #"{"type":"launch"}"#)
-        if round == 0 { _ = try! a.call(name: "records_upsert", argsJson: #"{"kind":"note","data":{}}"#, newIds: ["n1"]) }
+        if round == 0 { _ = try! a.call(name: "records_upsert", argsJson: #"{"kind":"Note","data":{}}"#, newIds: ["n1"]) }
         check(count(a) == 1, "round \(round): the record survives")
     }
     try? FileManager.default.removeItem(atPath: dir)

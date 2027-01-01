@@ -4,18 +4,53 @@
 # marketing download links resolve it), so this release sets
 # make_latest: false and the CLI's own update check lists releases and
 # filters by tag prefix.
+#
+# A TEST build: run it by hand on master with `test_version`. It publishes a
+# prerelease `cli-test-v<version>`, ARC installers included. install.sh and
+# install.ps1 take the version /api/version offers; without it they, and installed
+# CLIs, take the newest `cli-v*` release, offered or not, so a build for testers
+# must never carry that prefix. Create the tag first, on the
+# commit to build: only an admin may create `*-v*` tags, a workflow may not.
+#   gh api repos/Niach/exponential/git/refs -f ref=refs/tags/cli-test-v<version> -f sha=<master's sha>
 name: build-cli
 
 on:
   push:
     tags: ["cli-v*"]
   workflow_dispatch:
+    inputs:
+      test_version:
+        description: Publish a test build of this version (cli-test-v…, a prerelease), from master only. Empty = build only
+        type: string
+        default: ''
 
 jobs:
   license-audit:
     runs-on: ubuntu-latest
+    outputs:
+      arc: ${{ steps.arc.outputs.ship }}
     steps:
       - uses: actions/checkout@v4
+      - name: A test build is x.y.z, from master, its tag exists
+        if: inputs.test_version
+        env:
+          VERSION: ${{ inputs.test_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::a test build runs on master only"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::test_version is x.y.z"; exit 1; }
+          at="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2Fcli-test-v$VERSION" --jq .sha)" || at=none
+          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::create the tag cli-test-v$VERSION on $GITHUB_SHA first (see the top of this file)"; exit 1; }
+      # While .github/cli-release-without-arc exists, a cli-v* release ships
+      # the CLI only: no ARC.dmg, ARC-Setup.exe or ARC .deb/.rpm. Deleting
+      # the file brings back the signed ARC.dmg requirement below. A test
+      # build always ships it.
+      - name: Does this release ship ARC?
+        id: arc
+        env:
+          TEST: ${{ inputs.test_version }}
+        run: |
+          if [ -z "$TEST" ] && [ -f .github/cli-release-without-arc ]; then echo "ship=false" >> "$GITHUB_OUTPUT"; else echo "ship=true" >> "$GITHUB_OUTPUT"; fi
       - uses: ./.github/actions/cargo-fetch
         with:
           dir: ''
@@ -62,7 +97,7 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.target }}
-      # Version from the cli-v* tag (0.0.0 on workflow_dispatch) — compiled
+      # Version from the cli-v* tag (by hand: `test_version`, else 0.0.0) — compiled
       # in via EXP_CLI_VERSION so `exponential version`, the x-client-version
       # header (`cli/<version>`) and the self-update compare all agree.
       - uses: ./.github/actions/cargo-fetch
@@ -71,10 +106,12 @@ jobs:
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST: ${{ inputs.test_version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#cli-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # EXP_UPDATE_PUBKEY pins the updater feed key (EXP-1430): a build
       # carrying it only self-updates to a signed SHA256SUMS.txt.
@@ -90,11 +127,15 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
           # A clean Windows has no Visual C++ runtime: it is linked in.
           if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          # #EXP-2867: Windows keeps dependencies' line tables (a PDB names
+          # only what has codeview; Cargo.toml drops them elsewhere).
+          dep_debug=()
+          if [ "$RUNNER_OS" = "Windows" ]; then dep_debug=(--config 'profile.release.package."*".debug="line-tables-only"'); fi
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
-            -p exp-cli --target ${{ matrix.target }}
+            -p exp-cli --target ${{ matrix.target }} ${dep_debug[@]+"${dep_debug[@]}"}
           if [ "$RUNNER_OS" = "Windows" ]; then
             cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
-              -p runner-service --target ${{ matrix.target }}
+              -p runner-service --target ${{ matrix.target }} ${dep_debug[@]+"${dep_debug[@]}"}
           fi
       # #FEED-244: the app-screen renderer (`exponential-shot`), its own
       # binary and its OWN cargo invocation: it links gpui with
@@ -151,6 +192,8 @@ jobs:
           mkdir -p arc
           cp "$out/arc-tray.exe" arc/ARC.exe
           cp "$out/exponential.exe" "$out/exponential-service.exe" arc/
+          # What the speech libraries need and a new Windows doesn't have.
+          pwsh -NoProfile -File apps/desktop/crates/arc-tray/packaging/vc-runtime.ps1 "$(cygpath -w "$PWD/arc")"
           "C:/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=${{ steps.ver.outputs.version }} \
             "-DBIN=$(cygpath -w "$PWD/arc")" "-DOUT=$(cygpath -w "$PWD/dist/ARC-Setup.exe")" \
             apps/desktop/crates/arc-tray/packaging/arc.nsi
@@ -190,6 +233,75 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # #EXP-2954: the plain Mac CLIs get ARC.app's identity, in a job that compiles
+  # nothing. It replaces the build's ad-hoc files, so everything after it (ARC.dmg,
+  # the voice check, the checksums) takes the signed ones. No keys (a branch):
+  # they stay ad-hoc; a release or test build fails instead.
+  sign-macos:
+    needs: [build, license-audit]
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 15
+    environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+      intel: ${{ steps.intel.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apple silicon
+        uses: actions/download-artifact@v4
+        with:
+          name: exp-cli-aarch64-apple-darwin
+          path: aarch64
+      # A red Intel build holds no release: without its signed file here, the
+      # release job drops it.
+      - name: Intel
+        id: intel
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: exp-cli-x86_64-apple-darwin
+          path: x86_64
+      - name: Sign
+        id: sign
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          PUBLISHES: ${{ startsWith(github.ref, 'refs/tags/') || inputs.test_version != '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MACOS_CERT_P12" ]; then
+            [ "$PUBLISHES" = false ] || { echo "::error::no Developer ID signing keys: no release with an ad-hoc Mac CLI"; exit 1; }
+            echo "::warning::no Developer ID signing keys: the Mac CLI stays ad-hoc signed"
+            echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          programs=()
+          for f in aarch64/exponential-aarch64-apple-darwin x86_64/exponential-x86_64-apple-darwin; do
+            if [ -f "$f" ]; then chmod +x "$f"; programs+=("$f"); fi
+          done
+          [ -f aarch64/exponential-aarch64-apple-darwin ] || { echo "::error::no Apple silicon CLI"; exit 1; }
+          apps/desktop/crates/arc-tray/packaging/sign-macos-cli.sh "${programs[@]}"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: It starts
+        if: steps.sign.outputs.signed == 'true'
+        run: aarch64/exponential-aarch64-apple-darwin version
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: exp-cli-aarch64-apple-darwin
+          path: aarch64/*
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true' && steps.intel.outcome == 'success'
+        with:
+          name: exp-cli-x86_64-apple-darwin
+          path: x86_64/*
+          overwrite: true
+          if-no-files-found: error
+
   # #EXP-2808: ARC.dmg, the ARC menu bar app (crates/arc-tray) with the
   # runner beside it in Contents/MacOS, both universal. The app copies that
   # runner to ~/.local/bin and runs the copy. Signed, notarized and stapled
@@ -197,8 +309,8 @@ jobs:
   # hardened runtime and its microphone entitlement. No signing secrets =
   # an ad-hoc ARC.zip and a warning.
   arc-macos:
-    needs: [build]
-    if: ${{ !cancelled() }}
+    needs: [build, license-audit, sign-macos]
+    if: ${{ !cancelled() && needs.sign-macos.result == 'success' && (needs.license-audit.outputs.arc == 'true' || !startsWith(github.ref, 'refs/tags/')) }}
     runs-on: macos-26
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     steps:
@@ -212,10 +324,12 @@ jobs:
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST: ${{ inputs.test_version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#cli-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: The runners this release built
         uses: actions/download-artifact@v4
@@ -291,10 +405,60 @@ jobs:
             .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg dist/ARC-unsigned.dmg
             echo "path=dist/ARC-unsigned.dmg" >> "$GITHUB_OUTPUT"
           fi
+      # The newest published ARC.dmg older than this build, to update over.
+      # A branch build is 0.0.0, older than any: the two newest published
+      # ones then, one over the other.
+      - name: An earlier ARC to update
+        id: update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DMG: ${{ steps.dmg.outputs.path }}
+          SIGNED: ${{ steps.arc.outputs.signed }}
+        run: |
+          set -euo pipefail
+          get() { mkdir -p "$RUNNER_TEMP/$1"; gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern ARC.dmg --dir "$RUNNER_TEMP/$1"; }
+          this="$(dist/ARC.app/Contents/MacOS/exponential version | awk '{ print $NF }')"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=60" --jq '.[] | select(.draft | not) | select(.tag_name | startswith("cli-")) | select(any(.assets[]; .name == "ARC.dmg")) | .tag_name' | sort -t v -k 2 -rV > tags
+          if [ "$this" = 0.0.0 ]; then
+            to="$(sed -n 1p tags)"
+            get "$to"
+            DMG="$RUNNER_TEMP/$to/ARC.dmg"
+            SIGNED=true
+            this="${to##*v}"
+          fi
+          while read -r tag; do
+            version="${tag##*v}"
+            [ "$version" != "$this" ] && [ "$(printf '%s\n' "$version" "$this" | sort -V | tail -1)" = "$this" ] || continue
+            get "$tag"
+            echo "update: $tag -> $this"
+            { echo "earlier=$RUNNER_TEMP/$tag/ARC.dmg"; echo "dmg=$DMG"; echo "signed=$SIGNED"; } >> "$GITHUB_OUTPUT"
+            break
+          done < tags
+          rm tags
       # This runner is a clean Mac, thrown away afterwards: install the dmg
       # as a person does, open it, run the real service, remove it all.
       - name: Install, open and remove ARC (smoke)
-        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "${{ steps.dmg.outputs.path }}" "${{ steps.arc.outputs.signed }}"
+        env:
+          SMOKE_PICTURES: ${{ runner.temp }}/pictures
+          DMG: ${{ steps.dmg.outputs.path }}
+          SIGNED: ${{ steps.arc.outputs.signed }}
+        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED"
+      - name: Update an earlier ARC (smoke)
+        env:
+          SMOKE_PICTURES: ${{ runner.temp }}/pictures
+          DMG: ${{ steps.update.outputs.dmg }}
+          SIGNED: ${{ steps.update.outputs.signed }}
+          EARLIER: ${{ steps.update.outputs.earlier }}
+        run: |
+          [ -n "$EARLIER" ] || { echo "::warning::no earlier ARC.dmg is published: the update was not tried"; exit 0; }
+          apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED" "$EARLIER"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: arc-app-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
       # Only a signed ARC.dmg that passed the smoke test (Gatekeeper and the
       # stapled ticket included) reaches the release.
       - uses: actions/upload-artifact@v4
@@ -310,11 +474,24 @@ jobs:
           path: dist/ARC-unsigned.dmg
           if-no-files-found: error
 
+  # Every package hears: installed from the files above, it fetches the speech
+  # library and transcribes a recording. Runs whenever ARC was built (test builds and
+  # branches too); a release that ships ARC waits for it.
+  voice:
+    needs: [build, arc-macos, license-audit]
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' && needs.arc-macos.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/smoke-voice-cli.yml
+
   release:
-    needs: [build, arc-macos]
-    # Every cli release carries its signed, smoke-tested ARC.dmg: a red or
-    # skipped arc-macos stops the release instead of shipping without it.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') && needs.arc-macos.result == 'success' }}
+    needs: [build, arc-macos, license-audit, sign-macos, voice]
+    # Every cli release that ships ARC carries its signed, smoke-tested
+    # ARC.dmg: a red or skipped arc-macos stops the release instead of
+    # shipping without it. Without ARC (.github/cli-release-without-arc)
+    # arc-macos does not run and no ARC file is published.
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' && needs.sign-macos.outputs.signed == 'true' && (startsWith(github.ref, 'refs/tags/cli-v') || (inputs.test_version && github.ref == 'refs/heads/master')) && ((needs.arc-macos.result == 'success' && needs.voice.result == 'success') || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
@@ -327,18 +504,29 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Require every target
+        env:
+          SHIP_ARC: ${{ needs.license-audit.outputs.arc }}
+          INTEL_SIGNED: ${{ needs.sign-macos.outputs.intel == 'success' }}
         run: |
           set -euo pipefail
+          # Never the build's own ad-hoc one (#EXP-2954).
+          [ "$INTEL_SIGNED" = true ] || rm -f dist/exponential-x86_64-apple-darwin dist/exponential-shot-x86_64-apple-darwin
+          if [ "$SHIP_ARC" = false ]; then
+            rm -f dist/ARC*
+            ls dist | grep -i '^ARC' && { echo "::error::an ARC file is in a release without ARC" >&2; exit 1; }
+          fi
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             [ -f "dist/exponential-$target" ] || { echo "missing exponential-$target" >&2; exit 1; }
             [ -f "dist/exponential-shot-$target" ] || { echo "missing exponential-shot-$target" >&2; exit 1; }
           done
-          for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
-            [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
-          done
+          if [ "$SHIP_ARC" != false ]; then
+            for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
+              [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
+            done
+          fi
           [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
           [ -f dist/exponential-x86_64-apple-darwin ] || echo "::warning::this release has no Intel Mac build"
-          [ -f dist/ARC.dmg ] || { echo "::error::missing ARC.dmg (no signed, smoke-tested one was built)" >&2; exit 1; }
+          [ "$SHIP_ARC" = false ] || [ -f dist/ARC.dmg ] || { echo "::error::missing ARC.dmg (no signed, smoke-tested one was built)" >&2; exit 1; }
           if ls dist | grep -i -E '^ARC.*\.(zip|app)$|unsigned'; then echo "::error::an unsigned ARC build is in the release files" >&2; exit 1; fi
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
       # licence text — put LICENSE + NOTICE on the release page (and in the
@@ -370,6 +558,10 @@ jobs:
         with:
           # NEVER latest — desktop owns releases/latest (see header comment).
           make_latest: false
+          tag_name: ${{ inputs.test_version && format('cli-test-v{0}', inputs.test_version) || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !!inputs.test_version }}
+          body: ${{ inputs.test_version && '**Test build, not a release.** For invited testers only. Installed apps are not offered it.' || '' }}
           files: dist/*
           fail_on_unmatched_files: true
           generate_release_notes: true

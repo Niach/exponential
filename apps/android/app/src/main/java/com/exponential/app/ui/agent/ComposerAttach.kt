@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.exponential.app.domain.ComposerAddFileChoice
-import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.icons.ExpIcons
@@ -66,14 +66,14 @@ internal fun rememberComposerAttachPicker(onPick: (ComposerPick) -> Unit): Compo
     val latestOnPick by rememberUpdatedState(onPick)
     // ContentResolver reads can stream from a cloud-backed provider:
     // [readComposerPick] stays off the main thread. One pick at a time through
-    // the VM, so its caps (4 images, 4 files) + toasts apply.
+    // the VM, so its shared cap (#EXP-2900) + toasts apply.
     fun read(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch { for (uri in uris) latestOnPick(readComposerPick(context, uri)) }
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { read(it) }
     val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(MAX_STEER_IMAGES),
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_STEER_ATTACHMENTS),
     ) { read(it) }
     // Saved: the camera can outlive this activity's process.
     var shot by rememberSaveable { mutableStateOf<String?>(null) }

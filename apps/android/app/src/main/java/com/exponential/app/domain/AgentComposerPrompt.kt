@@ -8,17 +8,18 @@ package com.exponential.app.domain
  * ride it as the steer embed format ([buildSteerImageMessage], byte-identical
  * ×4): prose, blank line, one `![image](/api/attachments/<id>)` line per
  * upload, `[Image #k]` markers in the prose, then (wave D) one
- * `[<filename>](/api/attachments/<id>)` line per non-image file. The contract caps both
- * (`startPrompt`). Mirrors iOS `AgentComposerPrompt`.
+ * `[<filename>](/api/attachments/<id>)` line per non-image file. The contract caps the length
+ * (`startPrompt`) and the attachments (`sessionsSend`). Mirrors iOS `AgentComposerPrompt`.
  */
 object AgentComposerPrompt {
 
     /** The contract's `startPrompt.maxLength` (16384). */
     const val MAX_LENGTH: Int = DomainContract.startPromptMaxLength
 
-    /** The contract's `startPrompt.maxImages` — the same four the steer
-     * composer carries ([MAX_STEER_IMAGES]). */
-    const val MAX_IMAGES: Int = DomainContract.startPromptMaxImages
+    /** #EXP-2900: the ONE attachment cap (contract
+     * `sessionsSend.maxAttachments`), images and files together, the same the
+     * steer composer carries ([MAX_STEER_ATTACHMENTS]). */
+    const val MAX_ATTACHMENTS: Int = DomainContract.sessionsSendMaxAttachments
 
     /**
      * The `prompt` to send: null when there is nothing to say (blank text and

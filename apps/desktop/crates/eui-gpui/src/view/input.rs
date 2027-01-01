@@ -40,6 +40,37 @@ pub(crate) enum FieldInput {
     Multi(Entity<TextareaState>),
 }
 
+/// #EDE-302: the caret in the field's text ink. The setter exists only in the
+/// vendored gpui-component (feature `vendored-caret`); without it the caret
+/// keeps the host theme's `caret`.
+trait CaretInk: Sized {
+    fn caret_ink(self, ink: gpui::Hsla) -> Self;
+}
+
+impl CaretInk for Input {
+    fn caret_ink(self, ink: gpui::Hsla) -> Self {
+        #[cfg(feature = "vendored-caret")]
+        return self.caret_color(ink);
+        #[cfg(not(feature = "vendored-caret"))]
+        {
+            let _ = ink;
+            self
+        }
+    }
+}
+
+impl CaretInk for gpui_component::input::Textarea {
+    fn caret_ink(self, ink: gpui::Hsla) -> Self {
+        #[cfg(feature = "vendored-caret")]
+        return self.caret_color(ink);
+        #[cfg(not(feature = "vendored-caret"))]
+        {
+            let _ = ink;
+            self
+        }
+    }
+}
+
 /// An `Input{type: password}` (A2UI's obscured TextField): its text is
 /// drawn as bullets and never exposed to accessibility (eDE's lock screen
 /// showed the typed password).
@@ -749,11 +780,11 @@ impl SurfaceView {
             // `currentColor`), never the host's gpui-component theme `caret`
             // (eDE's shell keeps the stock light one: a black caret on its
             // dark fields, there and invisible).
-            FieldInput::Line(s) if row_variant => Input::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink.opacity(0.7)).h_auto().px_0().py_0().text_right().into_any_element(),
+            FieldInput::Line(s) if row_variant => Input::new(s).caret_ink(ink).appearance(false).font(font).text_size(px(size)).text_color(ink.opacity(0.7)).h_auto().px_0().py_0().text_right().into_any_element(),
             // Round 2 §7: the text starts at border + paddingHorizontal (the
             // field's own content box): no input padding of its own.
-            FieldInput::Line(s) => Input::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).px_0().py_0().w(px(field_w)).h(px(h)).into_any_element(),
-            FieldInput::Multi(s) => gpui_component::input::Textarea::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).w(px(field_w)).h(px(h)).into_any_element(),
+            FieldInput::Line(s) => Input::new(s).caret_ink(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).px_0().py_0().w(px(field_w)).h(px(h)).into_any_element(),
+            FieldInput::Multi(s) => gpui_component::input::Textarea::new(s).caret_ink(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).w(px(field_w)).h(px(h)).into_any_element(),
         };
         // A press in the field is the field's (caret, selection): it never
         // bubbles to a host's own press handling, like the pressable leaves claim theirs.

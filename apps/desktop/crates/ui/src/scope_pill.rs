@@ -378,7 +378,7 @@ impl ScopePill {
 
     /// #EXP-2625 (scope-picker.json `select`): the genUI Select's props.
     /// #EXP-2782: one team or one board, never a multi pick.
-    fn select_props(&self, cx: &App) -> serde_json::Value {
+    pub(crate) fn select_props(&self, cx: &App) -> serde_json::Value {
         let world = world(self.only.as_deref(), cx);
         let images: HashMap<String, Option<String>> = sync::Store::try_global(cx)
             .map(|store| {

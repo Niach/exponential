@@ -13,7 +13,6 @@ pub mod bar;
 mod host;
 pub mod meeting;
 pub mod push_to_talk;
-mod screen_voice;
 pub mod speak_replies;
 #[cfg(test)]
 mod test_support;

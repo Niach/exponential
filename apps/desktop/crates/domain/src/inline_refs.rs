@@ -417,6 +417,8 @@ pub fn link_team_slug(link: &AppLink) -> Option<&str> {
         | AppLink::Pull { team_slug, .. }
         | AppLink::Branch { team_slug, .. }
         | AppLink::Commit { team_slug, .. }
+        | AppLink::DesignSystems { team_slug }
+        | AppLink::DesignSystem { team_slug, .. }
         | AppLink::CiRun { team_slug, .. } => Some(team_slug),
         AppLink::App { .. } | AppLink::External { .. } | AppLink::Ignore => None,
     }
@@ -758,6 +760,8 @@ mod tests {
             AppLink::Branch { team_slug, repo, git_ref } => json!({"kind": "branch", "teamSlug": team_slug, "repo": repo, "ref": git_ref}),
             AppLink::Commit { team_slug, repo, sha } => json!({"kind": "commit", "teamSlug": team_slug, "repo": repo, "sha": sha}),
             AppLink::CiRun { team_slug, run_id, job_id } => json!({"kind": "ciRun", "teamSlug": team_slug, "runId": run_id, "jobId": job_id}),
+            AppLink::DesignSystems { team_slug } => json!({"kind": "designSystems", "teamSlug": team_slug}),
+            AppLink::DesignSystem { team_slug, design_system_id } => json!({"kind": "designSystem", "teamSlug": team_slug, "designSystemId": design_system_id}),
             AppLink::App { path } => json!({"kind": "app", "path": path}),
             AppLink::External { url } => json!({"kind": "external", "url": url}),
             AppLink::Ignore => json!({"kind": "ignore"}),

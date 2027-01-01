@@ -290,21 +290,32 @@ pub(crate) async fn put(shared: &Shared, space: SpaceId, key: String, value: Vec
     Ok(record)
 }
 
-/// Pulls `space` from `peer`; returns how many records won their key.
-pub(crate) async fn sync_from(shared: &Shared, space: SpaceId, peer: EndpointId) -> Result<usize> {
+/// What [`crate::Node::sync_space`] brought.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Synced {
+    /// The peer's valid records of the space. 0 = the peer holds nothing of
+    /// it: it isn't in the space, or the space is empty.
+    pub received: usize,
+    /// Those that won their key here.
+    pub applied: usize,
+}
+
+/// Pulls `space` from `peer`.
+pub(crate) async fn sync_from(shared: &Shared, space: SpaceId, peer: EndpointId) -> Result<Synced> {
     let conn = shared.connect(peer, RECORDS_SYNC_ALPN).await?;
     let (mut send, mut recv) = conn.open_bi().await.map_err(crate::node::on_conn(&conn))?;
     send.write_all(&space).await.map_err(crate::node::on_conn(&conn))?;
     send.finish().map_err(crate::node::on_conn(&conn))?;
-    let mut applied = 0;
+    let mut synced = Synced::default();
     while let Some(frame) = read_frame(&mut recv, GOSSIP_MAX_MESSAGE).await.map_err(|e| crate::node::classify(&conn, e))? {
         let record = Record::decode(&frame)?;
-        if record.space == space && apply_remote(shared, record) {
-            applied += 1;
+        if record.space == space && record.verify() {
+            synced.received += 1;
+            synced.applied += usize::from(apply_remote(shared, record));
         }
     }
     conn.close(0u32.into(), b"done");
-    Ok(applied)
+    Ok(synced)
 }
 
 #[derive(Debug, Clone)]

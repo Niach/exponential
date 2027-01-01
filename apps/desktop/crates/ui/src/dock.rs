@@ -409,7 +409,9 @@ pub(crate) fn pile(
         let (row_id, expandable) = (row.id.clone(), row.expandable);
         let opener = state.clone();
         // #EXP-2293: a folded ask unfolds in the band, never a sheet.
-        let ask = matches!(row.kind, domain::dock::DockKind::Plan | domain::dock::DockKind::Question).then(|| on_ask.clone()).flatten();
+        // #EXP-2974: so does the collected row, wherever it is pressed.
+        let collected = row.id == crate::decision_card::COLLECTED_ROW_ID && on_ask.is_some();
+        let ask = (collected || matches!(row.kind, domain::dock::DockKind::Plan | domain::dock::DockKind::Question)).then(|| on_ask.clone()).flatten();
         let heights = measured.clone();
         let measure_id = row.id.clone();
         cards.push(
@@ -423,7 +425,7 @@ pub(crate) fn pile(
                         window.refresh();
                     }
                 })
-                .child(dock_card(row, hidden, action, cx).when(expandable && item.visible, |card| {
+                .child(dock_card(row, hidden, action, cx).when((expandable || (collected && is_front)) && item.visible, |card| {
                     card.role(gpui::Role::Button).aria_label(format!("{}: {}", row.label, row.title)).on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         if let Some(ask) = &ask {

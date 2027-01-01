@@ -1,12 +1,13 @@
 //! VAPP-228 (X2, fixtures/app-records.json `csvImport`): the Data tab's
 //! `Import…` opens this dialog (web `app-csv-import-dialog.tsx`), the app
-//! import dialog's pattern: a monospace field for a CSV + `Choose file`; an
-//! OWNER's `Author` select first (`Me`, then the header columns), then one
-//! labelled select per field (`data_columns` order; the header columns, then
-//! `Skip`; auto-matched on a new header); the first rows preview as the Data
-//! tab's phone rows (title = the first field, the rest ` · `) each with its
-//! issues (the model's plus eUI's `validate_record`), the ready summary,
-//! `tooMany` inline; `Import {n}` = ONE `apps.records.batch` (`via:
+//! import dialog's pattern: a monospace field for a CSV + `Choose file`; the
+//! folding Column mapping band over one labelled select per field
+//! (`data_columns` order; the header columns, then `Skip`; auto-matched on a
+//! new header); an OWNER's `Author` select (`Me`, then the header columns);
+//! #EXP-2999: the counts, THE SKIPPED CARD (one row the import leaves out
+//! with its issues, the model's plus eUI's `validate_record`; the chevrons
+//! step, `Edit row` selects its line in the field), then the first ready rows
+//! as the Data tab's phone rows; `tooMany` inline; the skipped count beside `Import {n}` = ONE `apps.records.batch` (`via:
 //! import`) of the ready rows, then the Undo toast titled `copy.imported`.
 //! A BAD_REQUEST shows inline, anything else is the failed-action toast.
 //! The pure model is `domain::app_records`.
@@ -27,17 +28,22 @@ use gpui_component::{
 use serde_json::{json, Value};
 
 use domain::app_records::{
-    cell_text, csv_author_column, csv_auto_map, csv_parse, csv_records, csv_summary, data_columns, CsvAuthor,
-    CsvMember, CsvRecord, CsvTable, DataSchema, APP_CSV_IMPORT, DATA_TAB,
+    cell_text, csv_author_column, csv_auto_map, csv_counts, csv_issue_text, csv_mapping_open, csv_parse, csv_records,
+    csv_row_title, csv_skipped, data_columns, CsvAuthor, CsvMember, CsvRecord, CsvTable, DataSchema, APP_CSV_IMPORT, DATA_TAB,
 };
 
 use crate::app_data_tab::RecordFormView;
 use crate::controls::{PointerMenuButtonExt as _, WebControl as _};
+use crate::icons::registry;
 use crate::native_dialog::{self, DialogContent, DialogSpec};
 
 /// The dialog's width and its height cap (web `sm:max-w-lg`, 85dvh).
 const CSV_WIDTH: f32 = 512.;
 const CSV_HEIGHT: f32 = 640.;
+
+/// The text each kind's dialog held when it closed (`csvImport` CLOSING KEEPS
+/// THE TEXT): the Data tab's; Cancel and a finished import drop their kind's.
+pub(crate) type CsvTexts = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>;
 
 /// What the dialog imports into.
 pub(crate) struct CsvImportTarget {
@@ -50,6 +56,7 @@ pub(crate) struct CsvImportTarget {
     pub(crate) me: Option<String>,
     /// An OWNER's team members for the Author column (`None` = no pick).
     pub(crate) members: Option<Vec<CsvMember>>,
+    pub(crate) texts: CsvTexts,
 }
 
 /// Open the import dialog (the Data tab's `Import…`).
@@ -78,6 +85,10 @@ pub(crate) struct AppCsvImportView {
     table: CsvTable,
     mapping: BTreeMap<String, Option<usize>>,
     author_column: Option<usize>,
+    /// The mapping's fold (`None` = `csv_mapping_open` decides).
+    mapping_fold: Option<bool>,
+    /// The skipped row on the card (clamped).
+    skipped_at: usize,
     /// The rows with every issue (the model's, then the host's check).
     records: Vec<CsvRecord>,
     /// The server's BAD_REQUEST message, inline under the preview.
@@ -99,28 +110,44 @@ impl AppCsvImportView {
         })];
         let fields = data_columns(&target.schema);
         let mapping = csv_auto_map(&fields, &[]);
-        Self {
+        let held = target.texts.borrow().get(&target.kind).cloned().unwrap_or_default();
+        let mut this = Self {
             target,
             fields,
             text,
             table: CsvTable::default(),
             mapping,
             author_column: None,
+            mapping_fold: None,
+            skipped_at: 0,
             records: Vec::new(),
             error: None,
             pending: crate::feedback::Pending::default(),
             focused: false,
             body_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
+        };
+        if !held.is_empty() {
+            this.text.update(cx, |state, cx| state.set_value(held, window, cx));
+            this.refresh_text(cx);
         }
+        this
+    }
+
+    fn forget_text(&self) {
+        self.target.texts.borrow_mut().remove(&self.target.kind);
     }
 
     /// Re-read the text; a new header = a new first pick.
     fn refresh_text(&mut self, cx: &mut gpui::Context<Self>) {
-        let table = csv_parse(&self.text.read(cx).value().to_string());
+        let text = self.text.read(cx).value().to_string();
+        let table = csv_parse(&text);
+        self.target.texts.borrow_mut().insert(self.target.kind.clone(), text);
         if table.header != self.table.header {
             self.mapping = csv_auto_map(&self.fields, &table.header);
             self.author_column = self.target.members.as_ref().and_then(|_| csv_author_column(&table.header));
+            self.mapping_fold = None;
+            self.skipped_at = 0;
         }
         self.table = table;
         self.refresh_records();
@@ -160,6 +187,17 @@ impl AppCsvImportView {
 
     fn too_many(&self) -> bool {
         self.records.len() > APP_CSV_IMPORT.max_rows
+    }
+
+    /// EDIT ROW: the row's own characters in the field, selected and in view.
+    fn edit_row(&mut self, row: usize, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(source) = self.table.rows.iter().find(|r| r.row == row).map(|r| r.source.clone()) else { return };
+        self.text.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.set_selected_range(source, cx);
+        });
+        self.body_scroll.set_offset(gpui::point(px(0.), px(0.)));
+        cx.notify();
     }
 
     /// `Choose file`: the native open panel; the file's text fills the field.
@@ -221,6 +259,7 @@ impl AppCsvImportView {
                 this.pending.finish();
                 match result {
                     Ok(out) => {
+                        this.forget_text();
                         native_dialog::close_dialog_window(window, cx);
                         let title = APP_CSV_IMPORT.copy.imported.replace("{n}", &out.ids.len().to_string());
                         crate::app_data_tab::toast_record_undo_titled(&app_id, title, out.event_ids, "editor", cx);
@@ -277,44 +316,136 @@ impl AppCsvImportView {
         .into_any_element()
     }
 
-    /// The mapping: an owner's Author first, then one row per field.
+    /// The mapping: the folding band over one row per field, then an owner's Author.
     fn render_map(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        let mut rows: Vec<Div> = Vec::new();
-        if self.target.members.is_some() {
+        let open = self.mapping_fold.unwrap_or_else(|| csv_mapping_open(&self.target.schema.required, &self.mapping));
+        let band = crate::surface::glass_section_band_fold(
+            "app-csv-mapping",
+            APP_CSV_IMPORT.copy.mapping.clone(),
+            self.fields.len(),
+            !open,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.mapping_fold = Some(!open);
+            cx.notify();
+        }));
+        let fields = open.then(|| {
+            let rows = self
+                .fields
+                .iter()
+                .map(|name| {
+                    let required = self.target.schema.required.contains(name);
+                    let control = self.column_select(SharedString::from(format!("app-csv-field-{name}")), ColumnSlot::Field(name.clone()), cx);
+                    crate::surface::glass_row_shell()
+                        .child(RecordFormView::label_text(name.clone(), required, cx))
+                        .child(h_flex().flex_1().min_w_0().justify_end().child(control))
+                })
+                .collect();
+            crate::surface::glass_group_rows(rows)
+        });
+        let author = self.target.members.is_some().then(|| {
             let control = self.column_select(SharedString::from("app-csv-author-select"), ColumnSlot::Author, cx);
-            rows.push(
-                crate::surface::glass_row_shell()
-                    .child(RecordFormView::label_text(DATA_TAB.copy.author.clone(), true, cx))
-                    .child(
-                        h_flex()
-                            .id(SharedString::from(APP_CSV_IMPORT.test_ids.author.clone()))
-                            .flex_1()
-                            .min_w_0()
-                            .justify_end()
-                            .child(control),
-                    ),
-            );
-        }
-        for name in &self.fields {
-            let required = self.target.schema.required.contains(name);
-            let control = self.column_select(SharedString::from(format!("app-csv-field-{name}")), ColumnSlot::Field(name.clone()), cx);
-            rows.push(
-                crate::surface::glass_row_shell()
-                    .child(RecordFormView::label_text(name.clone(), required, cx))
-                    .child(h_flex().flex_1().min_w_0().justify_end().child(control)),
-            );
-        }
-        crate::surface::glass_group_rows(rows)
+            crate::surface::glass_group_rows(vec![crate::surface::glass_row_shell()
+                .child(RecordFormView::label_text(DATA_TAB.copy.author.clone(), true, cx))
+                .child(
+                    h_flex()
+                        .id(SharedString::from(APP_CSV_IMPORT.test_ids.author.clone()))
+                        .flex_1()
+                        .min_w_0()
+                        .justify_end()
+                        .child(control),
+                )])
+        });
+        v_flex()
             .id(SharedString::from(APP_CSV_IMPORT.test_ids.map.clone()))
+            .w_full()
+            .gap_3()
+            .child(v_flex().w_full().child(band).children(fields))
+            .children(author)
     }
 
-    /// The first rows as the Data tab's phone rows, each with its issues.
-    fn render_preview(&self, cx: &App) -> impl IntoElement {
+    /// THE SKIPPED CARD: one row the import leaves out, why, and the way to it.
+    fn render_skipped(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         let spec = &*APP_CSV_IMPORT;
         let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
-        let rows = self
-            .records
-            .iter()
+        let skipped = csv_skipped(&self.records);
+        let at = self.skipped_at.min(skipped.len().saturating_sub(1));
+        let record = *skipped.get(at)?;
+        let row = record.row;
+        let cells = self.table.rows.iter().find(|r| r.row == row).map(|r| r.cells.as_slice()).unwrap_or_default();
+        let title = csv_row_title(&self.fields, &record.data, cells, &self.mapping);
+        let title = if title.is_empty() { DATA_TAB.copy.empty_title.clone() } else { title };
+        let more = record.issues.len().saturating_sub(spec.issues_shown);
+        let total = skipped.len();
+        let step = |id: &'static str, icon, label: &str, to: Option<usize>, cx: &mut gpui::Context<Self>| {
+            crate::controls::ghost_icon_button(id, gpui_component::Icon::new(icon), cx)
+                .accessibility_label(label.to_string())
+                .disabled(to.is_none())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(to) = to {
+                        this.skipped_at = to;
+                        cx.notify();
+                    }
+                }))
+        };
+        let steps = (total > 1).then(|| {
+            h_flex()
+                .items_center()
+                .justify_end()
+                .gap_1()
+                .text_xs()
+                .text_color(muted)
+                .child(step("app-csv-previous", registry::UI_CHEVRON_LEFT, &spec.copy.previous, at.checked_sub(1), cx))
+                .child(spec.copy.step.replace("{n}", &(at + 1).to_string()).replace("{total}", &total.to_string()))
+                .child(step("app-csv-next", registry::UI_CHEVRON_RIGHT, &spec.copy.next, (at + 1 < total).then_some(at + 1), cx))
+        });
+        Some(
+            crate::surface::glass_row_card()
+                .id(SharedString::from(spec.test_ids.skipped.clone()))
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .p_3()
+                .text_sm()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(gpui_component::Icon::new(registry::UI_ERROR).size_4().flex_shrink_0().text_color(danger))
+                        .child(div().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(title))
+                        .child(div().flex_shrink_0().text_xs().text_color(muted).child(spec.copy.row.replace("{n}", &row.to_string())))
+                        .child(div().flex_1())
+                        .child(
+                            Button::new(SharedString::from(spec.test_ids.edit_row.clone()))
+                                .outline()
+                                .cursor_pointer()
+                                .web_sm()
+                                .label(spec.copy.edit_row.clone())
+                                .on_click(cx.listener(move |this, _, window, cx| this.edit_row(row, window, cx))),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .children(record.issues.iter().take(spec.issues_shown).map(|issue| div().child(csv_issue_text(row, issue))))
+                        .children((more > 0).then(|| div().text_color(muted).child(spec.copy.more_issues.replace("{n}", &more.to_string())))),
+                )
+                .children(steps)
+                .into_any_element(),
+        )
+    }
+
+    /// The counts, the skipped card, then the first ready rows as the Data
+    /// tab's phone rows.
+    fn render_preview(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let spec = &*APP_CSV_IMPORT;
+        let (muted, danger, success) = (cx.theme().muted_foreground, cx.theme().danger, cx.theme().success);
+        let counts = csv_counts(&self.records);
+        let rows: Vec<Div> = self
+            .ready()
+            .into_iter()
             .take(spec.preview_rows)
             .map(|record| {
                 let title = self.fields.first().map(|name| cell_text(record.data.get(name))).unwrap_or_default();
@@ -331,34 +462,34 @@ impl AppCsvImportView {
                 } else {
                     div().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(title)
                 };
-                let issues = (!record.issues.is_empty()).then(|| {
-                    v_flex()
-                        .mt_1()
-                        .gap_0p5()
-                        .text_xs()
-                        .font_family(theme::terminal::FONT_FAMILY)
-                        .text_color(danger)
-                        .children(record.issues.iter().take(spec.issues_shown).map(|issue| div().child(SharedString::from(issue.clone()))))
-                        .children((record.issues.len() > spec.issues_shown).then(|| {
-                            div().child(spec.copy.more_issues.replace("{n}", &(record.issues.len() - spec.issues_shown).to_string()))
-                        }))
-                });
-                crate::surface::glass_row_shell().py_2().text_sm().child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(title_el)
-                        .children((!subtitle.is_empty()).then(|| div().mt_0p5().min_w_0().truncate().text_xs().text_color(muted).child(subtitle)))
-                        .children(issues),
-                )
+                crate::surface::glass_row_shell()
+                    .py_2()
+                    .text_sm()
+                    .child(gpui_component::Icon::new(registry::UI_CHECK).size_4().flex_shrink_0().text_color(success))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(title_el)
+                            .children((!subtitle.is_empty()).then(|| div().mt_0p5().min_w_0().truncate().text_xs().text_color(muted).child(subtitle))),
+                    )
             })
             .collect();
         v_flex()
             .id(SharedString::from(spec.test_ids.preview.clone()))
             .w_full()
-            .gap_1p5()
-            .child(crate::surface::glass_group_rows(rows))
-            .child(div().px_1().text_xs().text_color(muted).child(csv_summary(&self.records)))
+            .gap_2()
+            .child(
+                h_flex()
+                    .px_1()
+                    .gap_2()
+                    .text_sm()
+                    .child(div().flex_1().min_w_0().font_weight(gpui::FontWeight::MEDIUM).child(counts.rows))
+                    .child(div().text_color(success).child(counts.ready))
+                    .children(counts.skipped.map(|skipped| div().text_color(danger).child(skipped))),
+            )
+            .children(self.render_skipped(cx))
+            .children((!rows.is_empty()).then(|| crate::surface::glass_group_rows(rows)))
             .children(self.too_many().then(|| {
                 div().px_1().text_sm().text_color(danger).child(spec.copy.too_many.replace("{max}", &spec.max_rows.to_string()))
             }))
@@ -366,7 +497,15 @@ impl AppCsvImportView {
 
     fn footer(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let ready = self.ready().len();
-        let label = APP_CSV_IMPORT.copy.import_action.replace("{n}", &ready.to_string());
+        let counts = csv_counts(&self.records);
+        let label = counts.action;
+        let skipped = counts.skipped.map(|skipped| {
+            div()
+                .id(SharedString::from(APP_CSV_IMPORT.test_ids.skipped_count.clone()))
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(skipped)
+        });
         h_flex()
             .flex_shrink_0()
             .items_center()
@@ -384,10 +523,12 @@ impl AppCsvImportView {
                     .disabled(self.pending.active())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if !this.pending.active() {
+                            this.forget_text();
                             native_dialog::close_dialog_window(window, cx);
                         }
                     })),
             )
+            .children(skipped)
             .child(self.pending.apply(
                 Button::new(SharedString::from(APP_CSV_IMPORT.test_ids.confirm.clone()))
                     .primary()

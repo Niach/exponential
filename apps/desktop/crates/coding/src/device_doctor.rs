@@ -56,6 +56,13 @@ pub const KEY_MEMORY_ESCAPED: &str = "memory_escaped";
 /// #EXP-1892: the storage row of writers a full disk refuses (see
 /// [`add_disk_writes`]).
 pub const KEY_DISK_WRITES: &str = "disk_writes";
+/// #EXP-3019: the required row of a daemon whose local database can't be
+/// opened (see [`add_database`]).
+pub const KEY_DATABASE: &str = "database";
+pub const DATABASE_LABEL: &str = "Local database";
+pub const DATABASE_CLOSED: &str = "Can't be opened · trying again";
+/// Each agent's detail while it lasts.
+pub const DATABASE_WAIT: &str = "Waits for the local database";
 /// #EXP-2144: the storage row of a newer build that waits for its restart
 /// (see [`add_app_update`]).
 pub const KEY_APP_UPDATE: &str = "app_update";
@@ -78,8 +85,8 @@ pub const SPACE_READY: &str = "Ready · not a security barrier";
 pub const KEY_SPACE_SIGNALS: &str = "space_signals";
 pub const SPACE_SIGNALS_LABEL: &str = "Space guard";
 pub const SPACE_SIGNALS: &str = "Agents can end your apps";
-pub const SPACE_NEEDS_DESKTOP: &str = "Needs Exponential Desktop";
-pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update Exponential Desktop";
+pub const SPACE_NEEDS_DESKTOP: &str = "Needs arcOS";
+pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update arcOS";
 pub const SPACE_DRIVER: &str = "Not on this driver yet";
 /// NEW-55: the speech row when the voice is loaded.
 pub const READY: &str = "Ready";
@@ -92,12 +99,6 @@ pub const NEEDS_RELOGIN: &str = "Needs re-login";
 pub const GRANTED: &str = "Granted";
 pub const NOT_GRANTED: &str = "Not granted";
 pub const UNAVAILABLE: &str = "Not available here";
-/// #EXP-2805 (c): the switch is asked for and waits for the person's
-/// password on this Mac (`copy.confirmOnThisMac`).
-pub const CONFIRM_ON_THIS_MAC: &str = "Confirm on this Mac";
-/// #EXP-2805 (c): switched off, but its confirmation could not be dropped
-/// yet (retried at every look; `copy.offPending`).
-pub const OFF_PENDING: &str = "Off · restart Exponential to finish";
 /// An agent whose version passes the floor but whose deep ACP probe failed
 /// (`exponential doctor`'s codex handshake). Not in the fixture's copy.
 pub const NOT_RESPONDING: &str = "Not responding";
@@ -584,17 +585,8 @@ fn managed_codex_item(check: &ToolCheck) -> Option<DoctorItem> {
 
 fn computer_items(settings: &Settings, computer: &ComputerState) -> Vec<DoctorItem> {
     let group = DoctorGroup::ComputerUse;
-    match crate::computer_switch::current(settings.computer_use) {
-        // #EXP-2805 (c): an off whose record could not be dropped yet.
-        crate::computer_switch::Switch::Off if crate::computer_switch::ENFORCED && crate::computer_switch::store().clear_pending() => {
-            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(OFF_PENDING)];
-        }
-        crate::computer_switch::Switch::Off => return vec![item(KEY_COMPUTER_USE, group, DoctorState::Off)],
-        // #EXP-2805 (c): asked for, not confirmed on this machine yet.
-        crate::computer_switch::Switch::NeedsConfirm => {
-            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(CONFIRM_ON_THIS_MAC)];
-        }
-        crate::computer_switch::Switch::On => {}
+    if !settings.computer_use {
+        return vec![item(KEY_COMPUTER_USE, group, DoctorState::Off)];
     }
     let (permissions, space) = match computer {
         ComputerState::Unsupported(reason) => {
@@ -750,7 +742,7 @@ pub fn add_space_signals(doctor: &mut DeviceDoctor, open: bool) {
 /// The computer state, asked only while the switch is on: nothing is asked
 /// of the OS or of the desktop for a switched-off feature.
 fn computer_state(settings: &Settings, read: impl FnOnce() -> ComputerState) -> ComputerState {
-    if crate::computer_switch::effective(settings.computer_use) {
+    if settings.computer_use {
         read()
     } else {
         ComputerState::Unsupported(None)
@@ -801,6 +793,25 @@ pub fn add_key_holder(doctor: &mut DeviceDoctor, running: bool, off: Option<&str
     let mut row = item(KEY_KEY_HOLDER, DoctorGroup::Storage, DoctorState::Action).detail(detail);
     row.label = Some("Encryption keys".to_string());
     doctor.items.push(row);
+}
+
+/// #EXP-3019 (device-doctor.json): the daemon learns of its sessions from its
+/// local database, so while that can't be opened nothing starts here: an error
+/// row after Git, and no agent reads `ok`, which every client takes as not
+/// ready. Open = nothing changes.
+pub fn add_database(doctor: &mut DeviceDoctor, open: bool) {
+    if open {
+        return;
+    }
+    for row in doctor.items.iter_mut().filter(|row| row.group == DoctorGroup::Agents && row.state == DoctorState::Ok) {
+        row.state = DoctorState::Off;
+        row.detail = Some(DATABASE_WAIT.to_string());
+        row.action = None;
+    }
+    let mut row = item(KEY_DATABASE, DoctorGroup::Required, DoctorState::Error).detail(DATABASE_CLOSED);
+    row.label = Some(DATABASE_LABEL.to_string());
+    let after = doctor.items.iter().rposition(|row| row.group == DoctorGroup::Required).map_or(0, |at| at + 1);
+    doctor.items.insert(after, row);
 }
 
 /// #EXP-1950 (install-trust.json): the daemon is a NEW install its account's
@@ -1441,7 +1452,7 @@ mod tests {
             // NEW-78: the first case's machine, plus its microphone row.
             6..=10 => case_input(0),
             // EXP-1375: the first case's machine, plus its storage group.
-            11 | 12 | 14 | 20 | 21 => case_input(0),
+            11 | 12 | 14 | 20 | 21 | 22 => case_input(0),
             // #EXP-1899: the first case's machine, switched on in a Wayland session.
             13 => {
                 let (report, _, _) = case_input(0);
@@ -1449,11 +1460,11 @@ mod tests {
             }
             // #EXP-1514: the first case's machine, switched on, on Linux:
             // the agent space row says what this desktop can do.
-            15..=18 | 22 => {
+            15..=18 | 23 => {
                 use crate::computer::{SpaceBlock, SpaceOffer};
                 let (report, _, _) = case_input(0);
                 let offer = match index {
-                    15 | 22 => SpaceOffer::Offered,
+                    15 | 23 => SpaceOffer::Offered,
                     16 => SpaceOffer::No(SpaceBlock::NotDesktop),
                     17 => SpaceOffer::No(SpaceBlock::OlderDesktop),
                     _ => SpaceOffer::No(SpaceBlock::Unavailable("no systemd user manager".into())),
@@ -1475,7 +1486,7 @@ mod tests {
     fn every_fixture_case_builds_exactly() {
         let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
         let cases = fixture["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 23, "a new fixture case needs an input here");
+        assert_eq!(cases.len(), 24, "a new fixture case needs an input here");
         for (index, case) in cases.iter().enumerate() {
             let name = case["name"].as_str().unwrap();
             let (report, settings, computer) = case_input(index);
@@ -1498,8 +1509,9 @@ mod tests {
                 add_app_update_at(&mut doctor, "0.14.182", "25 Nov 07:56", index == 21);
             }
             add_key_holder(&mut doctor, index != 12, None);
+            add_database(&mut doctor, index != 22);
             // #EDE-340: signals open, said only under a space that is offered.
-            add_space_signals(&mut doctor, matches!(index, 11 | 16..=19 | 22));
+            add_space_signals(&mut doctor, matches!(index, 11 | 16..=19 | 23));
             assert_eq!(
                 low_disk(&doctor),
                 case["composerWarning"].as_str() == Some(KEY_DISK),
@@ -1569,8 +1581,6 @@ mod tests {
             ("granted", GRANTED),
             ("notGranted", NOT_GRANTED),
             ("unavailable", UNAVAILABLE),
-            ("confirmOnThisMac", CONFIRM_ON_THIS_MAC),
-            ("offPending", OFF_PENDING),
             ("noInputDevice", NO_INPUT_DEVICE),
             ("needsRuntime", NEEDS_RUNTIME),
             ("downloading", DOWNLOADING),
@@ -1769,6 +1779,10 @@ mod tests {
             row.detail.as_deref(),
             Some(copy["diskWritesFailing"].as_str().unwrap().replace("{writers}", "log, state").replace("{when}", "16 Nov 18:45").as_str())
         );
+        // #EXP-3019
+        for (key, text) in [("databaseLabel", DATABASE_LABEL), ("databaseClosed", DATABASE_CLOSED), ("databaseWait", DATABASE_WAIT)] {
+            assert_eq!(copy[key].as_str(), Some(text));
+        }
         // #EXP-2144: a newer build this device does not run yet.
         let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_app_update(&mut doctor, None, std::time::SystemTime::now());
@@ -1887,7 +1901,7 @@ mod tests {
         let mut seen = SpaceSeen::default();
         assert_eq!(seen.see(SpaceOffer::Unknown), SpaceOffer::Unknown, "no answer ever: nothing stands");
         // #EXP-2065: a first read that timed out (eDE's consent question
-        // open) says Not responding, never Update Exponential Desktop.
+        // open) says Not responding, never Update arcOS.
         assert_eq!(space_row(&SpaceOffer::Unknown), (DoctorState::Missing, NOT_RESPONDING));
         assert_eq!(seen.see(SpaceOffer::Offered), SpaceOffer::Offered);
         assert_eq!(seen.see(SpaceOffer::Unknown), SpaceOffer::Offered);

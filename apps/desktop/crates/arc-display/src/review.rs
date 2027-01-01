@@ -6,10 +6,11 @@ use arc_core::bridge::Surface;
 use eui_core::surface::{PlacedFrame, PlacedNode};
 use eui_micro::assets::{self, Assets};
 use eui_micro::display::{Op, Rect, SCALE};
+use eui_micro::picture::{MAX_AREA, MAX_EDGE, MAX_PICTURES};
 use eui_micro::{measure, render, ScreenSpec};
 use serde_json::Value;
 
-use crate::Display;
+use crate::{Display, Origin};
 
 /// How far content may stand over the circle's edge, in device px (a corner
 /// of a text's box is empty).
@@ -17,33 +18,42 @@ const TOLERANCE: i32 = 3;
 
 /// Everyday words that are no icon's name → the closest icons there are.
 const CLOSEST: &[(&str, &[&str])] = &[
-    ("rain drizzle shower umbrella wet water", &["droplet", "cloud"]),
-    ("snow fog mist wind weather overcast", &["cloud", "droplet"]),
-    ("storm thunder lightning bolt energy", &["zap", "cloud"]),
-    ("temperature thermometer heat hot", &["flame", "sun"]),
-    ("sunrise sunset clear day", &["sun", "cloud"]),
+    ("rain drizzle shower wet hail", &["cloud-rain", "umbrella", "droplet"]),
+    ("water", &["droplet"]),
+    ("snow ice frost cold", &["snowflake", "cloud"]),
+    ("fog mist haze", &["cloud-fog", "cloud"]),
+    ("windy breeze", &["wind"]),
+    ("weather overcast", &["cloud", "cloud-sun"]),
+    ("storm thunder lightning bolt", &["cloud-lightning", "zap"]),
+    ("energy", &["zap"]),
+    ("temperature heat hot", &["thermometer", "flame"]),
+    ("sunrise sunset clear day", &["sun", "cloud-sun"]),
     ("night sleep bed", &["moon"]),
-    ("timer alarm time stopwatch hour", &["clock", "hourglass", "bell"]),
-    ("train bus bike bicycle taxi fuel parking drive", &["car", "map-pin"]),
+    ("alarm time stopwatch hour", &["timer", "alarm-clock", "clock"]),
+    ("train tram subway metro railway", &["train-front"]),
+    ("coach", &["bus"]),
+    ("bicycle cycling", &["bike"]),
+    ("taxi fuel parking drive", &["car", "map-pin"]),
     ("flight airplane travel", &["plane", "globe"]),
     (
         "navigation route directions walk footprints steps location",
         &["map-pin", "arrow-up", "compass"],
     ),
-    ("turn corner", &["arrow-left", "arrow-right", "corner-down-right"]),
+    ("turn corner", &["corner-up-left", "corner-up-right", "undo-2"]),
     ("home", &["house"]),
     (
-        "food restaurant utensils fork pizza dinner lunch cooking",
-        &["coffee", "store"],
+        "food restaurant fork pizza dinner lunch cooking",
+        &["utensils", "coffee"],
     ),
     ("wine beer drink tea cup", &["coffee", "droplet"]),
     ("euro dollar money cash bank banknote price", &["wallet", "credit-card"]),
     ("shop cart groceries basket", &["shopping-cart", "shopping-bag"]),
     ("lamp light bulb", &["lightbulb"]),
-    ("battery charge", &["battery-medium", "battery-charging"]),
+    ("battery charge", &["battery-full", "battery-low", "battery-charging"]),
     ("speaker sound volume", &["volume-2"]),
     ("tv film movie", &["video", "play", "monitor"]),
-    ("pill medicine doctor health hospital", &["stethoscope", "heart"]),
+    ("medicine tablet", &["pill"]),
+    ("doctor health hospital", &["stethoscope", "heart"]),
     ("fitness workout gym run", &["dumbbell", "activity"]),
     ("tree plant flower garden", &["tree-pine", "leaf"]),
     ("trash delete bin remove", &["trash-2", "x"]),
@@ -59,7 +69,7 @@ const CLOSEST: &[(&str, &[&str])] = &[
     ("email", &["mail"]),
     ("person contact people", &["user", "users"]),
     ("birthday party cake present", &["gift", "star"]),
-    ("like thumbs", &["heart", "check"]),
+    ("like thumbs", &["thumbs-up", "thumbs-down", "heart"]),
     ("news", &["newspaper"]),
     ("delivery parcel box", &["package", "truck"]),
     ("work job meeting", &["briefcase", "calendar"]),
@@ -97,6 +107,7 @@ fn closest(assets: &Assets, name: &str) -> Vec<String> {
                 "notification",
                 "attachment",
                 "ui",
+                "everyday",
             ];
             !own.contains(&n.split('-').next().unwrap_or(""))
         })
@@ -132,6 +143,11 @@ fn device(f: &PlacedFrame) -> Rect {
 /// What keeps `surface` from looking as meant on the round ARC, one sentence
 /// each; empty = fine. `Err` = it can't be laid out at all.
 pub fn problems(surface: &Surface) -> Result<Vec<String>, String> {
+    problems_from(surface, Origin::default())
+}
+
+/// [`problems`] of a surface from `origin`.
+pub fn problems_from(surface: &Surface, origin: Origin) -> Result<Vec<String>, String> {
     let assets = Assets::embedded();
     let spec = ScreenSpec::DEFAULT;
     let mut micro = Display::screen_for(surface)?;
@@ -178,6 +194,30 @@ pub fn problems(surface: &Surface) -> Result<Vec<String>, String> {
         out.push(format!("The ARC can't draw these characters: {}", list.join(" ")));
     }
 
+    // Where the painter puts them: a root smaller than the screen sits in its
+    // middle (`render::display_list`).
+    let root = nodes.iter().find(|n| n.parent.is_none() && n.layer == 0);
+    let root = root.and_then(|n| layout.frames.iter().find(|f| f.index == n.index));
+    let (dx, dy) = root.map_or((0.0, 0.0), |root| {
+        let (w, h) = spec.logical();
+        let middle = |at: f32, len: f32, edge: f32| if len < edge { (edge - len) / 2.0 - at } else { 0.0 };
+        (middle(root.x, root.w, w), middle(root.y, root.h, h))
+    });
+    let images: Vec<(&PlacedNode, Rect)> = nodes
+        .iter()
+        .filter(live)
+        .filter(|n| n.component == "Image")
+        .filter_map(|n| {
+            let f = layout.frames.iter().find(|f| f.index == n.index)?;
+            Some((n, device(&PlacedFrame { x: f.x + dx, y: f.y + dy, ..*f })))
+        })
+        .collect();
+    // An app's pictures are never loaded, so they are nothing to refuse.
+    let loads = origin != Origin::App;
+    if loads {
+        out.extend(pictures(&images, origin));
+    }
+
     // What lies wholly outside the screen paints nothing at all.
     let (mut top, mut bottom) = (f32::MAX, f32::MIN);
     let mut cut: Vec<String> = Vec::new();
@@ -194,10 +234,15 @@ pub fn problems(surface: &Surface) -> Result<Vec<String>, String> {
             cut.extend(words(n));
         }
     }
-    // The rest by what it paints.
+    // The rest by what it paints, pictures as if they were there already.
+    micro.set_pictures(loads);
     let list = micro.display_list(0.0);
     for item in &list.items {
         let whole = render::op_bounds(assets, &item.op);
+        // A description takes what room there is.
+        if !loads && matches!(item.op, Op::Text { .. }) && images.iter().any(|(_, rect)| rect.intersects(&whole)) {
+            continue;
+        }
         let inner = Rect::new(
             whole.x + TOLERANCE,
             whole.y + TOLERANCE,
@@ -210,8 +255,13 @@ pub fn problems(surface: &Surface) -> Result<Vec<String>, String> {
             _ => None,
         };
         let shortened = text.is_some_and(|t| t.ends_with(assets::ELLIPSIS)) && !authors_ellipsis(surface, text);
-        if clipped || shortened || !spec.shows(&inner) {
-            cut.push(text.map_or("a shape".to_string(), |t| format!("\"{t}\"")));
+        let radius = match &item.op {
+            Op::Fill { r, .. } | Op::Stroke { r, .. } | Op::Image { r, .. } => (r - TOLERANCE).max(0),
+            _ => 0,
+        };
+        let shape = if images.iter().any(|(_, rect)| *rect == whole) { "a picture" } else { "a shape" };
+        if clipped || shortened || !spec.shows_rounded(&inner, radius) {
+            cut.push(text.map_or(shape.to_string(), |t| format!("\"{t}\"")));
         }
     }
     let mut seen = std::collections::HashSet::new();
@@ -234,6 +284,37 @@ pub fn problems(surface: &Surface) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// What is wrong with the pictures: each needs a description and an address
+/// that `origin` may name, and the ARC takes only so many.
+fn pictures(images: &[(&PlacedNode, Rect)], origin: Origin) -> Vec<String> {
+    let mut out = Vec::new();
+    for (n, rect) in images {
+        let prop = |k: &str| n.props.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        if prop("alt").is_none() {
+            out.push(format!("The picture {} needs `alt`: a few words that take its place where it can't be shown.", n.id));
+        }
+        let https = |s: &str| s.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"));
+        let from = match origin {
+            Origin::ThisComputer => "an https address or the full path of a file on this computer",
+            Origin::Elsewhere | Origin::App => "an https address",
+        };
+        if !prop("src").is_some_and(|s| https(s) || (origin == Origin::ThisComputer && std::path::Path::new(s).is_absolute())) {
+            out.push(format!("The picture {} needs `src`: {from}.", n.id));
+        }
+        if n.props.contains_key("width") || n.props.contains_key("height") {
+            out.push(format!("The picture {} takes its size from `style`: {{\"width\": 164, \"height\": 164}}.", n.id));
+        }
+        if rect.w > MAX_EDGE || rect.h > MAX_EDGE {
+            out.push(format!("The picture {} is larger than the screen.", n.id));
+        }
+    }
+    let area: i64 = images.iter().map(|(_, r)| r.area()).sum();
+    if images.len() > MAX_PICTURES || (images.len() > 1 && area > MAX_AREA) {
+        out.push(format!("A screen has at most {MAX_PICTURES} pictures, together no larger than the whole screen."));
+    }
+    out
+}
+
 /// The author wrote the … themself.
 fn authors_ellipsis(surface: &Surface, text: Option<&String>) -> bool {
     fn has(v: &Value, t: &str) -> bool {
@@ -254,7 +335,7 @@ mod tests {
     use serde_json::json;
 
     fn review(root: Value) -> Vec<String> {
-        problems(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap()).unwrap()
+        problems_from(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap(), Origin::Elsewhere).unwrap()
     }
 
     fn text(id: &str, text: &str) -> Value {
@@ -264,9 +345,10 @@ mod tests {
     #[test]
     fn every_example_of_the_skill_is_fine() {
         for example in arc_core::skill::examples() {
-            let surface: Surface = serde_json::from_str(example).unwrap_or_else(|e| panic!("{e}: {example}"));
+            let value: Value = serde_json::from_str(example).unwrap_or_else(|e| panic!("{e}: {example}"));
+            let surface = arc_core::a2ui::surface_arg(&value).unwrap().unwrap();
             surface.check().unwrap();
-            assert_eq!(problems(&surface).unwrap(), Vec::<String>::new(), "{example}");
+            assert_eq!(problems_from(&surface, Origin::Elsewhere).unwrap(), Vec::<String>::new(), "{example}");
         }
     }
 
@@ -289,11 +371,16 @@ mod tests {
 
     #[test]
     fn an_unknown_icon_gets_the_closest_ones() {
-        // `cloud-rain` and `bus` are in the pack since #ARC-66's everyday icons.
-        let found = review(json!({ "id": "i", "component": "Icon", "props": { "name": "drizzle" } }));
-        assert_eq!(found, ["There is no icon \"drizzle\". Close ones: droplet, cloud."]);
-        let row = review(json!({ "id": "r", "component": "Row", "props": { "title": "Taxi", "icon": "taxi" } }));
-        assert!(row[0].contains("no icon \"taxi\"") && row[0].contains("car"), "{row:?}");
+        let found = review(json!({ "id": "i", "component": "Icon", "props": { "name": "rain" } }));
+        assert_eq!(
+            found,
+            ["There is no icon \"rain\". Close ones: cloud-rain, umbrella, droplet."]
+        );
+        let row = review(json!({ "id": "r", "component": "Row", "props": { "title": "Bus", "icon": "tram" } }));
+        assert!(
+            row[0].contains("no icon \"tram\"") && row[0].contains("train-front"),
+            "{row:?}"
+        );
         assert_eq!(closest(Assets::embedded(), "qqq").len(), 2);
     }
 
@@ -313,6 +400,56 @@ mod tests {
         assert!(long[0].contains("doesn't fit"), "{long:?}");
         let wait = review(text("t", "Wait…"));
         assert!(wait.is_empty(), "{wait:?}");
+    }
+
+    #[test]
+    fn pictures_say_what_is_wrong_with_them() {
+        let image = |props: Value, edge: u32| json!({ "id": "p", "component": "Image", "props": props, "style": { "width": edge, "height": edge } });
+        let from = |root: Value, origin| problems_from(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap(), origin).unwrap();
+        let web = json!({ "src": "https://example.com/a.png", "alt": "A cat" });
+        assert_eq!(review(image(web.clone(), 164)), Vec::<String>::new());
+        // The whole round screen, as the root.
+        let full = json!({ "id": "p", "component": "Image", "props": { "src": "https://example.com/a.png", "alt": "A cat", "aspectRatio": 1 } });
+        assert_eq!(review(full), Vec::<String>::new());
+        // A square that large loses its corners.
+        let cut = review(json!({ "id": "s", "component": "Stack", "children": [image(web.clone(), 200)] }));
+        assert!(cut[0].contains("Cut off: a picture"), "{cut:?}");
+
+        let path = if cfg!(windows) { "C:\\a.png" } else { "/tmp/a.png" };
+        let file = image(json!({ "src": path, "alt": "A cat" }), 100);
+        assert_eq!(from(file.clone(), Origin::ThisComputer), Vec::<String>::new());
+        assert_eq!(from(file, Origin::Elsewhere), ["The picture p needs `src`: an https address."]);
+        for src in ["http://example.com/a.png", "data:image/png;base64,aa", "a.png", "file:///tmp/a.png", ""] {
+            let found = from(image(json!({ "src": src, "alt": "A cat" }), 100), Origin::ThisComputer);
+            assert_eq!(found, ["The picture p needs `src`: an https address or the full path of a file on this computer."], "{src}");
+        }
+        assert!(review(image(json!({ "src": "https://example.com/a.png", "alt": " " }), 100))[0].contains("needs `alt`"));
+        assert!(review(image(json!({ "src": "https://example.com/a.png", "alt": "A", "width": 50 }), 100))[0].contains("`style`"));
+        let many: Vec<Value> = (0..5)
+            .map(|i| {
+                let mut one = image(web.clone(), 20);
+                one["id"] = json!(format!("p{i}"));
+                one
+            })
+            .collect();
+        let found = review(json!({ "id": "s", "component": "Stack", "children": many }));
+        assert_eq!(found[0], "A screen has at most 4 pictures, together no larger than the whole screen.");
+    }
+
+    /// Whatever an app's picture names and however long its description is,
+    /// the screen is fine; the rest of it is still looked at.
+    #[test]
+    fn an_apps_picture_is_no_reason_to_refuse() {
+        let app = |children: Value| {
+            let root = json!({ "id": "s", "component": "Stack", "children": children });
+            problems(&serde_json::from_value(json!({ "version": "1.0", "root": root })).unwrap()).unwrap()
+        };
+        let image = |props: Value| json!({ "id": "p", "component": "Image", "props": props, "style": { "width": 200, "height": 40 } });
+        for props in [json!({ "src": "app-file:1", "alt": "A cat on a chair ".repeat(20) }), json!({ "src": "https://example.com/a.png" })] {
+            assert_eq!(app(json!([image(props)])), Vec::<String>::new());
+        }
+        let long = text("t", &"a long line that goes on and on ".repeat(20));
+        assert!(app(json!([image(json!({ "alt": "A cat" })), long]))[0].contains("doesn't fit"));
     }
 
     #[test]

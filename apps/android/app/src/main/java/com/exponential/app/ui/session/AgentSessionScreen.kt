@@ -90,6 +90,7 @@ import com.exponential.app.domain.label
 import com.exponential.app.domain.localAnswerSummary
 import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.LocalToaster
+import com.exponential.app.ui.components.failedAction
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.PillMode
 import com.exponential.app.ui.components.PillSize
@@ -130,8 +131,8 @@ import kotlinx.coroutines.delay
 // the title dot and the face tabs belong to the host (`WorkScreen`).
 // Identical UX to the iOS RunFace (glass design system).
 
-internal val LiveGreen = DesignTokens.Semantic.Live
-internal val ConnectingYellow = DesignTokens.Semantic.Yellow
+internal val LiveGreen get() = DesignTokens.Semantic.Live
+internal val ConnectingYellow get() = DesignTokens.Semantic.Yellow
 
 /** EXP-1051: how long the Usage sheet's transient notice (a refused account
  *  switch) stays up — long enough to read one sentence, short enough that it
@@ -574,6 +575,12 @@ private fun RunFaceContent(
     // FEED-79 (EXP-1259 D10): a failed kill call (EXP-268) is the error toast
     // with Retry — success needs nothing: the synced row flips to ended.
     val toaster = LocalToaster.current
+    val answerFailure by viewModel.answerFailure.collectAsStateWithLifecycle()
+    LaunchedEffect(answerFailure) {
+        val failure = answerFailure ?: return@LaunchedEffect
+        toaster.failedAction(failure.verb, failure.thing, failure.message)
+        viewModel.clearAnswerFailure()
+    }
     LaunchedEffect(killError) {
         val failure = killError ?: return@LaunchedEffect
         // S-3: chats.json `copy.stopTurn` (the composer's stop-turn).
@@ -1428,6 +1435,8 @@ private fun RunFaceContent(
         ) {
         // THE session composer (shared with the chat + the agent channel);
         // the face hands it its banners and the strips around the menus.
+        // #EXP-2974: a reader further up collects arriving asks in one row.
+        androidx.compose.runtime.CompositionLocalProvider(com.exponential.app.ui.components.LocalTranscriptFollowing provides follow) {
         SessionComposer(
             viewModel = viewModel,
             expanded = composerExpanded,
@@ -1441,6 +1450,7 @@ private fun RunFaceContent(
             modelMenu = modelMenu,
             modifier = Modifier.onSizeChanged { if (it.height != bandHeightPx) bandHeightPx = it.height },
         )
+        }
         }
     }
 

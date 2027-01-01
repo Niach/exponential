@@ -21,7 +21,7 @@
 # At DISK_KEEPER_WARN_PCT (80) used, at most once an hour: GlitchTip's
 # debug-file retention + its unreferenced chunks (step 4 below) now, not at
 # the daily 03:40 task. A release uploads its debug files (12-10: 4.9 GB for
-# desktop+Android+iOS 0.14.202) while the release that falls out of the last 3
+# desktop+Android+iOS 0.14.202) while the release that falls out of the last 2
 # stays until that task; that overlap plus the next web image is what pushes a
 # release day over 80% (#ERR-40, WEB-SERVER-E).
 # At DISK_KEEPER_EMERGENCY_PCT (90) used, first aid, before the box fills:
@@ -75,7 +75,7 @@ worker_tmp() {
 worker_tmp
 retention() {
   # refuses (deleting nothing) without floors; the chunks go regardless.
-  run docker exec -e GLITCHTIP_DIF_KEEP=3 "$GLITCHTIP_WORKER" python /ops/glitchtip_maintenance.py retention --apply
+  run docker exec -e GLITCHTIP_DIF_KEEP=2 "$GLITCHTIP_WORKER" python /ops/glitchtip_maintenance.py retention --apply
   run docker exec "$GLITCHTIP_WORKER" python /ops/glitchtip_maintenance.py chunks
   [ -n "$dry_run" ] || touch "$RETENTION_STAMP"
 }

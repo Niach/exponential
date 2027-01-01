@@ -1,41 +1,24 @@
 //! VAPP-261: an `AppInstance`, one running app over a host's providers:
-//! load and verify its package, drive its lifecycle (lifecycle.json) and
+//! load its package, drive its lifecycle (lifecycle.json) and
 //! carry out the effects, resolve `records:<kind>` sources against the store
-//! with genUI's one records query, dispatch `records_*`, `app_navigate` and
-//! capability calls (the broker), and keep O1's outbox when the host has a
+//! with genUI's one records query, dispatch `records_*` and
+//! `app_navigate`, and keep O1's outbox when the host has a
 //! sync provider (outbox.json: direct writes otherwise).
 
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use std::sync::Arc;
-
-use crate::broker::{CallFrom, GrantValue, Grants, ManifestEntry, Verdict};
-use crate::capability::{Broker, BrokerAnswer, BrokerSetup, ConsentSheet};
-use crate::consent::{grants_on_package, ConsentAnswer, GrantVia};
 use crate::lifecycle::{lifecycle_step, Effect, LifecycleContext, LifecycleEvent, LifecycleState, Phase};
 use crate::outbox::{outbox_flush, outbox_outcome, outbox_request, outbox_writes, OutboxCall, OutboxEntry, OutboxMode, OutboxOutcome, OutboxState, OutboxWrite};
-use crate::package::{package_of, signer_of, validate, verify_package_file, Issue, Verification};
+use crate::package::{validate, Issue};
 use crate::providers::{engine_record_refusal, engine_viewer, Failure, HostConfig, Presentation, RecordWrite, WriteBatch};
-
-/// Why a package could not load.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LoadError {
-    /// The file is signed and the signature does not verify.
-    Signature(Vec<Issue>),
-    /// The package fails genUI's validation.
-    Invalid(Vec<Issue>),
-}
 
 /// What a host function call answers.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallResult {
     /// The call's value.
     Value(Value),
-    /// The person decides first (consent.json): paint the sheet, then
-    /// [`AppInstance::answer_consent`] with the same call.
-    Ask(Verdict, ConsentSheet),
     /// Refused (the failed-action toast's reason).
     Refused(Failure),
 }
@@ -50,45 +33,21 @@ pub struct AppInstance {
     config: HostConfig,
     pkg: Value,
     app_id: String,
-    signer: Option<String>,
-    broker: Arc<Broker>,
     state: LifecycleState,
     outbox: Vec<OutboxEntry>,
 }
 
 impl AppInstance {
-    /// Load a package file (or a bare package): verify its signature when it
-    /// carries one, validate the package, reconcile its grants.
-    pub fn load(config: HostConfig, file: &Value) -> Result<Self, LoadError> {
+    /// Load an app's package (the one its screens run on) after genUI's
+    /// validation; `Err` = its issues.
+    pub fn load(config: HostConfig, pkg: &Value) -> Result<Self, Vec<Issue>> {
         let _span = tracing::debug_span!("engine.load").entered();
-        let verification = verify_package_file(file);
-        if let Verification::Invalid { issues } = &verification {
-            return Err(LoadError::Signature(issues.clone()));
-        }
-        let pkg = package_of(file).clone();
-        let issues = validate(&pkg);
+        let issues = validate(pkg, &config.extensions);
         if !issues.is_empty() {
-            return Err(LoadError::Invalid(issues));
+            return Err(issues);
         }
         let app_id = pkg.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        let signer = signer_of(&verification).map(str::to_string);
-        let manifest = ManifestEntry::of_package(&pkg);
-        let key = crate::consent::grants_record(&app_id, signer.as_deref().unwrap_or(""), &manifest, &Grants::new()).0;
-        let grants = grants_on_package(config.vault.read(&key).as_deref(), signer.as_deref().unwrap_or(""), &manifest);
-        let broker = Arc::new(Broker::new(BrokerSetup {
-            app_id: app_id.clone(),
-            app_name: pkg.get("name").and_then(Value::as_str).unwrap_or(&app_id).to_string(),
-            signer: signer.clone().unwrap_or_default(),
-            manifest,
-            grants,
-            capabilities: config.capabilities.clone(),
-            vault: config.vault.clone(),
-            blobs: config.blobs.clone(),
-            screens: eui_core::host::package_screens(&pkg).iter().filter_map(|s| s.get("template").and_then(Value::as_str).map(str::to_string)).collect(),
-            consent: config.consent.clone(),
-            audit: config.audit.clone(),
-        }));
-        Ok(AppInstance { config, pkg, app_id, signer, broker, state: LifecycleState::default(), outbox: Vec::new() })
+        Ok(AppInstance { config, pkg: pkg.clone(), app_id, state: LifecycleState::default(), outbox: Vec::new() })
     }
 
     pub fn app_id(&self) -> &str {
@@ -97,38 +56,6 @@ impl AppInstance {
 
     pub fn package(&self) -> &Value {
         &self.pkg
-    }
-
-    pub fn signer(&self) -> Option<&str> {
-        self.signer.as_deref()
-    }
-
-    pub fn manifest(&self) -> &[ManifestEntry] {
-        self.broker.manifest()
-    }
-
-    pub fn grants(&self) -> Grants {
-        self.broker.grants()
-    }
-
-    /// The instance's broker (the hub mounts its capabilities through it, `hub`).
-    pub fn broker(&self) -> &Arc<Broker> {
-        &self.broker
-    }
-
-    /// The person answered the sheet of an `Ask` for this call (the answer is the gesture).
-    pub fn answer_consent(&mut self, name: &str, args: &Value, verdict: &Verdict, answer: ConsentAnswer) -> CallResult {
-        brokered(self.broker.answer(CallFrom::Ui, None, name, args, verdict, answer))
-    }
-
-    /// The Permissions sheet's Switch: only the ConsentUi, after a gesture.
-    pub fn set_grant(&mut self, via: GrantVia, gesture: bool, scope: &str, value: Option<GrantValue>) -> Result<(), &'static str> {
-        self.broker.set_grant(via, gesture, scope, value)
-    }
-
-    /// The Permissions sheet (a genUI surface).
-    pub fn permissions_sheet(&self) -> Vec<Value> {
-        self.broker.permissions_sheet()
     }
 
     pub fn state(&self) -> &LifecycleState {
@@ -158,7 +85,6 @@ impl AppInstance {
         let cx = LifecycleContext { pkg: &self.pkg, last_screen: last };
         let (next, effects) = lifecycle_step(&self.state, event, &cx);
         self.state = next;
-        self.broker.set_foreground(self.state.phase == Phase::Foreground);
         for effect in &effects {
             match effect {
                 Effect::Open { screen, params } => self.config.window.open(&self.app_id, screen, params, Presentation::Replace),
@@ -192,11 +118,12 @@ impl AppInstance {
         let now = self.config.clock.now();
         let me = self.me();
         let viewer = engine_viewer(&self.config.identity.identity());
-        let names = HashMap::new();
+        let names = self.config.identity.names();
+        let today = self.config.zone.as_ref().and_then(|z| z.today(&now));
         let ctx = eui_core::host::RecordsContext {
             me: Some(&me),
             now: &now,
-            today: None,
+            today: today.as_deref(),
             names: &names,
             computed: computed.as_ref(),
             refs: refs.as_ref(),
@@ -209,8 +136,8 @@ impl AppInstance {
     }
 
     /// A host function call from the app's UI: `records_upsert` /
-    /// `records_delete` / `records_batch`, `app_navigate`, or a capability
-    /// (`<capability>.<tool>`, through the broker).
+    /// `records_delete` / `records_batch` or `app_navigate`. A device call
+    /// is the host's (`eengine-plan`'s `Devices`).
     pub fn call(&mut self, name: &str, args: &Value, new_ids: &[String]) -> CallResult {
         let _span = tracing::debug_span!("engine.call", name).entered();
         match name {
@@ -226,7 +153,7 @@ impl AppInstance {
                 }
                 Err(e) => CallResult::Refused(Failure::new("BAD_REQUEST", e)),
             },
-            _ => brokered(self.broker.call(CallFrom::Ui, None, name, args)),
+            _ => CallResult::Refused(Failure::new("UNKNOWN_TOOL", "unknownTool")),
         }
     }
 
@@ -301,22 +228,6 @@ impl AppInstance {
         // Acked entries keep overlaying until the store reflects them (outboxPrune).
         let rows: Vec<crate::outbox::OutboxRow> = self.config.storage.rows(&self.app_id).unwrap_or_default().into_iter().map(outbox_row).collect();
         self.outbox = crate::outbox::outbox_prune(&self.outbox, &rows, &now);
-    }
-}
-
-/// VAPP-271: app UI reads a capability's answer as its `structuredContent`
-/// (an action step's `results.<name>`); an `isError` result is the call's
-/// refusal, its text the toast. Every host (the desktop runner, the FFI)
-/// maps a broker answer through this one function.
-pub fn brokered(answer: BrokerAnswer) -> CallResult {
-    match answer {
-        BrokerAnswer::Result(result) if result.get("isError").and_then(Value::as_bool) == Some(true) => {
-            let text = result.pointer("/content/0/text").and_then(Value::as_str).unwrap_or("failed");
-            CallResult::Refused(Failure::new("failed", text))
-        }
-        BrokerAnswer::Result(result) => CallResult::Value(result.get("structuredContent").cloned().unwrap_or(Value::Null)),
-        BrokerAnswer::Ask(verdict, sheet) => CallResult::Ask(verdict, sheet),
-        BrokerAnswer::Refused(failure) => CallResult::Refused(failure),
     }
 }
 

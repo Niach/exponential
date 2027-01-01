@@ -422,7 +422,7 @@ impl ChatTranscript {
         let host = Rc::new(TranscriptHost { state: self.state.clone(), md: md.clone() });
         let doc = document();
         let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
-        let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, Mode::Dark, window, cx);
+        let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme, host, theme::mode(), window, cx);
         // The FOLLOW and the reader's place (paging, rows measured above
         // them) are the document's, settled in the frame it lays out; the
         // paging sentinel is never the reader's row.
@@ -1059,6 +1059,10 @@ impl HostPlugin for TranscriptHost {
     // #EXP-1947: the source rule and THE image menu pass through.
     fn image_source(&self, src: &str, alt: &str) -> Option<eui_gpui::host::ImageSourceVerdict> {
         self.md.image_source(src, alt)
+    }
+
+    fn image_failed(&self, src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+        self.md.image_failed(src, alt)
     }
 
     fn has_image_menu(&self, cx: &App) -> bool {

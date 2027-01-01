@@ -185,6 +185,38 @@ impl ContextSelect {
             }
             .into_any_element();
         }
+        // DEV-ONLY (`EXP_DEV_COMPOSER_MODEL_OPEN=1`): the New composer's
+        // Model pick opens once, for the `new-composer-model` capture.
+        let dev_model = self.slot == ContextSlot::Model
+            && self.key.as_ref() == "new-composer"
+            && mount.is_none()
+            && self.on_pick.is_some()
+            && !self.disabled
+            && crate::screens::dev_composer_model_open();
+        let host = self.select_host(mount);
+        if !dev_model {
+            return host.render();
+        }
+        crate::picker::deferred(move |window, cx| {
+            use gpui_component::ElementExt as _;
+            let bounds = window.use_keyed_state(SharedString::from(format!("{}-bounds", host.key)), cx, |_, _| gpui::Bounds::<gpui::Pixels>::default());
+            let open = crate::screens::take_dev_composer_model(*bounds.read(cx), window, cx);
+            gpui::div()
+                .flex()
+                .min_w_0()
+                .on_prepaint(move |painted, _, cx| {
+                    if *bounds.read(cx) != painted {
+                        bounds.update(cx, |bounds, _| *bounds = painted);
+                    }
+                })
+                .child(crate::select_host::SelectHost { open, ..host }.build(window, cx))
+                .into_any_element()
+        })
+        .into_any_element()
+    }
+
+    /// THE Select over this value (`mount` = a host's trigger, if any).
+    fn select_host(self, mount: Option<crate::select_host::Hosted>) -> crate::select_host::SelectHost {
         let props = self.props();
         let on_pick = self.on_pick.clone();
         let on_change: crate::select_host::OnSelectChange = Rc::new(move |value, window, cx| {
@@ -204,7 +236,6 @@ impl ContextSelect {
             open_on_mount: false,
             on_change,
         }
-        .render()
     }
 }
 

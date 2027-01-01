@@ -603,7 +603,7 @@ impl SteerSessionView {
         let key = item_key(&self.session_id, item);
         let current = open.current.as_ref().filter(|stop| stop.key == key && !stop.output).map(|stop| stop.local);
         let theme = eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID);
-        let colors = eui_gpui::paint::highlight::MarkColors::of(theme.as_deref(), eui_core::theme::Mode::Dark);
+        let colors = eui_gpui::paint::highlight::MarkColors::of(theme.as_deref(), theme::mode());
         eui_core::text_highlight::highlight_ranges(title, &open.query)
             .into_iter()
             .enumerate()

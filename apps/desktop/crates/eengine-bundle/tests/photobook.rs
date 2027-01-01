@@ -1,14 +1,16 @@
-//! VAPP-271: the Photobook sample prepares for export: a core-catalog
-//! package declaring exactly photos, files.write, print and share, offline.
+//! VAPP-271: the Photobook sample (format 7, samples/apps/v7/photobook)
+//! prepares for export: a core-catalog app whose device ports are exactly
+//! photos, files.write, print and share, offline.
 //! Until the pinned signer signs it, only `--allow-unsigned` takes it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use eengine_bundle::manifest::android_permissions;
 use eengine_bundle::prepare;
 use serde_json::json;
 
-const FILE: &[u8] = include_bytes!("../../../../../samples/apps/photobook.app.json");
+const FILE: &[u8] = include_bytes!("../../../../../samples/apps/v7/photobook/package.json");
 
 #[test]
 fn the_photobook_prepares() {
@@ -19,13 +21,14 @@ fn the_photobook_prepares() {
     }
     let prepared = prepare(FILE, &toml, !signed).expect("the Photobook prepares");
     assert_eq!(prepared.scopes, ["files.write", "photos.read", "print.pdf", "share.send"]);
+    assert!(android_permissions(&prepared.scopes, &prepared.functions, &prepared.config).is_empty(), "it only picks photos");
     assert_eq!(prepared.package["catalogId"], "https://ui.exponential.at/catalogs/core/v1");
 }
 
 const ID: &str = "at.exponential.samples.photobook";
 
 /// "Photobook builds": the signed sample with its committed icon and
-/// bundle.toml (`samples/apps/photobook.*`), WITHOUT `--allow-unsigned`, on
+/// bundle.toml (`samples/apps/photobook.{icon.svg,bundle.toml}`), WITHOUT `--allow-unsigned`, on
 /// stub kits unless `EENGINE_BUNDLE_RUNNERS=<dir>` holds real ones
 /// (`check-photobook-bundle.yml`, `check-eengine-runner-windows.yml`).
 /// `EENGINE_BUNDLE_OUT=<dir>` keeps the outputs (`<dir>/<target>/`). The
@@ -49,7 +52,7 @@ impl Bundle {
     fn run(&self, target: &str) -> anyhow::Result<Vec<(String, eengine_bundle::targets::Output)>> {
         let samples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../samples/apps");
         eengine_bundle::run(&eengine_bundle::Options {
-            package: format!("{samples}/photobook.app.json").into(),
+            package: format!("{samples}/v7/photobook/package.json").into(),
             icon: format!("{samples}/photobook.icon.svg").into(),
             config: format!("{samples}/photobook.bundle.toml").into(),
             targets: vec![target.into()],

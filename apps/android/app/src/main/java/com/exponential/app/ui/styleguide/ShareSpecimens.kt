@@ -104,7 +104,6 @@ private fun SpecimenComposer(testId: String, text: String, attachments: List<Pen
         me = "me",
         devices = emptyList(),
         picked = NewComposer.agentTab("release"),
-        formFactor = NewComposer.FormFactor.Phone,
     )
     val icons = specimenAgents.associate { NewComposer.agentTab(it.agentId) to if (it.assistant) NewComposerGlyphs.ASSISTANT else it.icon } +
         (NewComposer.ISSUE_TAB to NewComposerGlyphs.ISSUE)

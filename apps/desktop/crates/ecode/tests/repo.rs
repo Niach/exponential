@@ -120,6 +120,37 @@ fn mergeability_squash_and_bundles() {
     assert_eq!(repo.bundle_verify(&dir.0.join("base.bundle")).unwrap().prerequisites, Vec::<String>::new());
 }
 
+/// #FEED-424: packs another process fetches while a store is open are read:
+/// by a reader that has read nothing yet, one that has, and a store that was
+/// just made (gix's own default leaves a small store room for 32 packs).
+#[test]
+fn packs_added_while_a_store_is_open_are_read() {
+    plain_spawn_policy();
+    let dir = TempDir::new("packs");
+    let source = LocalRepo::init_bare(dir.0.join("source.git")).unwrap().with_identity(me());
+    let created = LocalRepo::init_bare(dir.0.join("store.git")).unwrap();
+    let mut add_pack = |n: usize| {
+        let sha = source.commit(None, &files(&[("a", Some(&format!("{n}")))]), &format!("c{n}")).unwrap();
+        let (revs, pack) = (dir.0.join("revs"), dir.0.join("one.pack"));
+        std::fs::write(&revs, format!("{sha}\n")).unwrap();
+        source.git().args(["pack-objects", "--revs", "--stdout", "--quiet"]).run_files(Some(&revs), Some(&pack)).unwrap();
+        created.git().args(["index-pack", "--stdin"]).run_files(Some(&pack), None).unwrap();
+        sha
+    };
+    let first = add_pack(0);
+    let unread = LocalRepo::open(dir.0.join("store.git")).unwrap();
+    let read = LocalRepo::open(dir.0.join("store.git")).unwrap();
+    assert_eq!(read.read_file(&first, "a").unwrap().unwrap(), b"0");
+
+    let added: Vec<String> = (1..=60).map(&mut add_pack).collect();
+    for (who, repo) in [("unread", &unread), ("read", &read), ("created", &created)] {
+        for (n, sha) in added.iter().enumerate() {
+            let text = repo.read_file(sha, "a").unwrap_or_else(|e| panic!("{who}, pack {}: {e}", n + 1));
+            assert_eq!(text.unwrap(), format!("{}", n + 1).as_bytes());
+        }
+    }
+}
+
 /// #EXP-2820: a test process is no host: it spawns with the plain policy
 /// (a host installs the disclaiming one; without any, macOS refuses).
 fn plain_spawn_policy() {

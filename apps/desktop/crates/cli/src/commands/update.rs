@@ -100,6 +100,17 @@ fn nudge_running_daemon(data_dir: &std::path::Path, out: &mut impl std::io::Writ
         let _ = writeln!(out, "{}", live_sessions_notice(pid, live, queued, daemon::restart_hint()));
         return;
     }
+    // A restart would cut it off. The service moves onto the new version by
+    // itself, but for the worker of this computer's own agents (`local`).
+    if super::arc::answers(data_dir) {
+        let minutes = backend_arc::worker::LONGEST.as_secs() / 60;
+        let _ = writeln!(
+            out,
+            "Your ARC is getting an answer, so the daemon (pid {pid}) isn't restarted. Your ARC moves to the new version once the answer is there, within {minutes} minutes; this computer's own agents (the `local` backend) stay on the previous version until the daemon's next restart. To cut the answer off and restart now: {}",
+            daemon::restart_hint()
+        );
+        return;
+    }
     match daemon::restart_service() {
         Ok(true) => {
             let _ = writeln!(out, "Daemon restarted on the new version.");

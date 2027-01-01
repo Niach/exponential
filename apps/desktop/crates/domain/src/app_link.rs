@@ -63,6 +63,10 @@ pub enum AppLink {
     Commit { team_slug: String, repo: String, sha: String },
     /// #EXP-2742: the CI run page; `job_id` = its `?job=` (empty = none).
     CiRun { team_slug: String, run_id: String, job_id: Option<String> },
+    /// #EXP-3001: the team's design systems list.
+    DesignSystems { team_slug: String },
+    /// #EXP-3001: one design system's page.
+    DesignSystem { team_slug: String, design_system_id: String },
     /// Another page on THIS instance: the path as written (query + hash
     /// kept), resolved against the instance origin by the caller.
     App { path: String },
@@ -209,6 +213,12 @@ fn route(team: &str, rest: &[&str], path: &str) -> Option<AppLink> {
         ["agent"] => AppLink::AgentHome { team_slug },
         ["inbox"] => AppLink::Inbox { team_slug },
         ["devices"] | ["settings", "devices"] => AppLink::Devices { team_slug },
+        // #EXP-3001: pages of their own; the old settings links open them.
+        ["design-systems"] | ["settings", "design-systems"] => AppLink::DesignSystems { team_slug },
+        ["design-systems", id] | ["settings", "design-systems", id] => AppLink::DesignSystem {
+            team_slug,
+            design_system_id: id.to_string(),
+        },
         ["settings", section] => AppLink::Settings {
             team_slug,
             section: section.to_string(),
@@ -308,6 +318,8 @@ pub fn route_link_path(link: &AppLink) -> Option<String> {
             e(run_id),
             job_id.as_deref().map(|job| format!("?job={}", e(job))).unwrap_or_default()
         ),
+        AppLink::DesignSystems { team_slug } => format!("/t/{}/design-systems", e(team_slug)),
+        AppLink::DesignSystem { team_slug, design_system_id } => format!("/t/{}/design-systems/{}", e(team_slug), e(design_system_id)),
         _ => return None,
     })
 }
@@ -503,6 +515,7 @@ mod tests {
         sha: Option<String>,
         run_id: Option<String>,
         job_id: Option<String>,
+        design_system_id: Option<String>,
     }
 
     impl FixtureLink {
@@ -577,6 +590,11 @@ mod tests {
                     run_id: self.run_id.unwrap(),
                     job_id: self.job_id,
                 },
+                "designSystems" => AppLink::DesignSystems { team_slug: self.team_slug.unwrap() },
+                "designSystem" => AppLink::DesignSystem {
+                    team_slug: self.team_slug.unwrap(),
+                    design_system_id: self.design_system_id.unwrap(),
+                },
                 "app" => AppLink::App { path: self.path.unwrap() },
                 "external" => AppLink::External { url: self.url.unwrap() },
                 "ignore" => AppLink::Ignore,
@@ -646,6 +664,17 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "app-link fixture failures:\n{}", failures.join("\n"));
+    }
+
+    /// #EXP-3001: the built paths are design-system-pages.json's `routes`.
+    #[test]
+    fn design_system_paths_are_the_routes() {
+        let route = |key: &str| crate::design_systems::pages(&format!("/routes/{key}")).as_str().unwrap().replace("{team}", "a%20b").replace("{id}", "y-1");
+        let list = AppLink::DesignSystems { team_slug: "a b".into() };
+        let page = AppLink::DesignSystem { team_slug: "a b".into(), design_system_id: "y-1".into() };
+        assert_eq!(route_link_path(&list), Some(route("list")));
+        assert_eq!(route_link_path(&page), Some(route("page")));
+        assert_eq!(classify_app_link(&route("page"), ""), page);
     }
 
     #[test]

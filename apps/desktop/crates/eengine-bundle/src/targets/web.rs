@@ -65,16 +65,13 @@ pub fn bundle(job: &Job) -> Result<Output> {
     Ok(Output { files: vec![dir], notes: Vec::new() })
 }
 
-/// Every string the package and the runner's shell (runner.json, consent.json)
-/// carry: an icon is a string prop (`icon`, a tab's icon, a data-bound value),
+/// Every string the package and the runner's shell (runner.json) carry: an icon is a string prop (`icon`, a tab's icon, a data-bound value),
 /// so whatever names a glyph among them may be drawn. Over-inclusion costs a
 /// few bytes; a miss paints genUI's missing-icon fallback.
 pub fn icon_candidates(package: &Value) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     strings(package, &mut out);
-    for shell in [eengine::contract::RUNNER_JSON, eengine::contract::CONSENT_JSON] {
-        strings(&serde_json::from_str(shell).expect("the eengine fixtures parse"), &mut out);
-    }
+    strings(&serde_json::from_str(eengine::contract::RUNNER_JSON).expect("the eengine fixtures parse"), &mut out);
     out
 }
 
@@ -226,8 +223,8 @@ mod tests {
     fn candidates_cover_the_package_and_the_shell() {
         let names = icon_candidates(&json!({"templates": {"home": {"root": {"component": "Button", "icon": "camera"}}}}));
         assert!(names.contains("camera"));
-        // runner.json's shell draws these (the permissions entry, the failure screen).
-        assert!(names.contains("ui-permission") && names.contains("ui-error"));
+        // runner.json's shell draws this (the failure screen).
+        assert!(names.contains("ui-error"));
     }
 
     #[test]

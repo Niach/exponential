@@ -5831,6 +5831,21 @@ struct AskQuestion {
     options: Vec<(String, Option<String>)>,
 }
 
+/// What an option says beside its label: its description, and whatever else
+/// it carries (a `preview`), so nobody picks it without that.
+fn option_description(option: &Value) -> Option<String> {
+    let fields = option.as_object()?;
+    let rest = fields.iter().filter(|(key, _)| !matches!(key.as_str(), "label" | "description"));
+    let rest = rest.filter_map(|(_, value)| match value {
+        Value::Null | Value::Bool(false) => None,
+        Value::String(text) => Some(text.clone()),
+        other => Some(other.to_string()),
+    });
+    let description = fields.get("description").and_then(Value::as_str).map(str::to_string);
+    let said: Vec<String> = description.into_iter().chain(rest).filter(|text| !text.trim().is_empty()).collect();
+    (!said.is_empty()).then(|| said.join("\n"))
+}
+
 fn ask_questions(input: &Value) -> Vec<AskQuestion> {
     input
         .get("questions")
@@ -5848,11 +5863,7 @@ fn ask_questions(input: &Value) -> Vec<AskQuestion> {
                                 .iter()
                                 .filter_map(|option| {
                                     let label = option.get("label")?.as_str()?.to_string();
-                                    let description = option
-                                        .get("description")
-                                        .and_then(Value::as_str)
-                                        .map(str::to_string);
-                                    Some((label, description))
+                                    Some((label, option_description(option)))
                                 })
                                 .collect()
                         })
@@ -6061,7 +6072,9 @@ fn claude_config_dir(env: &[(String, String)]) -> Option<PathBuf> {
         .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
     {
         Some(dir) => Some(dir),
-        None => Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude")),
+        // Not `$HOME`: Windows has none, and without its transcript no
+        // conversation is ever resumed.
+        None => Some(dirs::home_dir()?.join(".claude")),
     }
 }
 

@@ -392,7 +392,7 @@ impl DoctorReport {
         if !check.ok {
             return None;
         }
-        let Some(dir) = crate::agent_profiles::account_dir(data_dir, Some(agent), account) else {
+        if crate::agent_profiles::account_dir(data_dir, Some(agent), account).is_none() {
             return Some(ToolCheck {
                 ok: false,
                 error: Some(Tool::no_profile_message(agent)),
@@ -400,13 +400,14 @@ impl DoctorReport {
                 signed_in_profile: None,
                 ..check.clone()
             });
-        };
+        }
         let id = account.map(str::trim).unwrap_or_default();
         if check.signed_in_profile.as_deref() == Some(id) {
             return None;
         }
         let program = settings.resolved_path_for(agent);
-        if probe_profile_signed_in(agent, &program, path_env, &dir) != Some(false) {
+        let root = crate::agent_profiles::config_root(data_dir, agent, id);
+        if probe_profile_signed_in(agent, &program, path_env, root.as_deref()) != Some(false) {
             return None;
         }
         let email = crate::agent_profiles::known_email(data_dir, agent, id);
@@ -557,8 +558,9 @@ impl DoctorReport {
                 {
                     Some(probe) => (probe.account.clone(), probe.usage_eligible),
                     None => match crate::agent_profiles::profile_dir(data_dir, agent, &profile.id) {
-                        Some(dir) => {
-                            let (_, probe) = probe_profile_full(agent, program, &path_env, &dir, now);
+                        Some(_) => {
+                            let root = crate::agent_profiles::config_root(data_dir, agent, &profile.id);
+                            let (_, probe) = probe_profile_full(agent, program, &path_env, root.as_deref(), now);
                             (probe.account, probe.usage_eligible)
                         }
                         None => (
@@ -579,7 +581,7 @@ impl DoctorReport {
                 // token-only profile (its browser login gone) keeps the
                 // email it last signed in as: the token names nobody.
                 let token = match agent {
-                    CodingAgent::Claude => crate::agent_profiles::profile_dir(data_dir, agent, &profile.id)
+                    CodingAgent::Claude => crate::agent_profiles::config_root(data_dir, agent, &profile.id)
                         .and_then(|dir| crate::claude_token::read(&dir)),
                     CodingAgent::Codex => None,
                 };
@@ -863,10 +865,11 @@ fn apply_auth_gate(check: &mut ToolCheck, program: &str, path_env: &str, data_di
     let mut active_probe: Option<(AgentAccount, bool)> = None;
     let mut probes = Vec::new();
     for id in &ids {
-        let Some(dir) = crate::agent_profiles::profile_dir(data_dir, agent, id) else {
+        if crate::agent_profiles::profile_dir(data_dir, agent, id).is_none() {
             continue;
-        };
-        let (raw, probe) = probe_profile_full(agent, program, path_env, &dir, &now);
+        }
+        let root = crate::agent_profiles::config_root(data_dir, agent, id);
+        let (raw, probe) = probe_profile_full(agent, program, path_env, root.as_deref(), &now);
         match raw {
             Some(true) if signed_in_profile.is_none() => signed_in_profile = Some(id.clone()),
             None => any_unknown = true,
@@ -951,7 +954,7 @@ fn probe_profile_full(
     agent: CodingAgent,
     program: &str,
     path_env: &str,
-    config_dir: &Path,
+    config_dir: Option<&Path>,
     now: &str,
 ) -> (Option<bool>, ProfileAuth) {
     let signed_out = |now: &str| AgentAccount {
@@ -962,7 +965,8 @@ fn probe_profile_full(
     let Some(key) = crate::agent_profiles::config_env_var(agent) else {
         return (Some(false), ProfileAuth { account: signed_out(now), usage_eligible: false });
     };
-    let config = Some((key, config_dir));
+    // #AOS-1: `None` = a linked profile, the CLI's own home.
+    let config = config_dir.map(|dir| (key, dir));
     match agent {
         CodingAgent::Claude => {
             let (raw, mut auth) = match probe_claude_auth_status_in(program, path_env, config) {
@@ -980,7 +984,7 @@ fn probe_profile_full(
             // stays the browser login's (the endpoint is out of the token's
             // scope); a token-only login is read through the CLI probe
             // instead (EXP-1607, `agent_usage::usage_targets`).
-            if crate::claude_token::valid(config_dir).is_some() {
+            if config_dir.and_then(crate::claude_token::valid).is_some() {
                 auth.account.signed_in = true;
                 return (Some(true), auth);
             }
@@ -1014,7 +1018,7 @@ pub(crate) fn probe_profile_signed_in(
     agent: CodingAgent,
     program: &str,
     path_env: &str,
-    config_dir: &Path,
+    config_dir: Option<&Path>,
 ) -> Option<bool> {
     eagent::accounts::profiles::probe_signed_in(agent, program, path_env, config_dir)
 }

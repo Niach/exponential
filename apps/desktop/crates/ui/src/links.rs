@@ -215,10 +215,13 @@ pub(crate) fn open_link(href: &str, team_slug: Option<&str>, window: &mut Window
     let team = team_slug.map(str::to_string).or_else(|| active_team_slug(window, cx));
     // #EXP-2549 (settings-nav.json `dialog` `linkCases`): every settings
     // URL opens the Settings dialog on its page over what shows.
-    if open_settings_link(href, &origin, team.as_deref(), window, cx) {
+    // #EXP-3001: but a design system's old settings link is its page.
+    let link = classify_app_link_in_team(href, &origin, team.as_deref());
+    let design_system = matches!(link, AppLink::DesignSystems { .. } | AppLink::DesignSystem { .. });
+    if !design_system && open_settings_link(href, &origin, team.as_deref(), window, cx) {
         return;
     }
-    match classify_app_link_in_team(href, &origin, team.as_deref()) {
+    match link {
         AppLink::Ignore => log::info!("link ignored: {href}"),
         AppLink::External { url } => crate::markdown::open_link_href(&url),
         link => open_in_app(link, absolute_url(href, team.as_deref(), &origin), window, cx),
@@ -342,6 +345,8 @@ fn link_team(link: &AppLink) -> Option<String> {
         | AppLink::Pull { team_slug, .. }
         | AppLink::Branch { team_slug, .. }
         | AppLink::Commit { team_slug, .. }
+        | AppLink::DesignSystems { team_slug }
+        | AppLink::DesignSystem { team_slug, .. }
         | AppLink::CiRun { team_slug, .. } => Some(team_slug.clone()),
         AppLink::App { path } => app_path_team(path),
         AppLink::External { .. } | AppLink::Ignore => None,
@@ -460,6 +465,16 @@ fn resolve(link: &AppLink, team_id: Option<&str>, cx: &App) -> Target {
         AppLink::Pull { repo, number, .. } => repo_target(repo, true, team_id, RepoFocus::Pull(*number as i64), cx),
         AppLink::Branch { repo, git_ref, .. } => repo_target(repo, false, team_id, RepoFocus::Branch(git_ref.clone()), cx),
         AppLink::Commit { repo, sha, .. } => repo_target(repo, false, team_id, RepoFocus::Commit(sha.clone()), cx),
+        AppLink::DesignSystems { .. } => found(Screen::DesignSystems { team_id: team_id.to_string() }),
+        AppLink::DesignSystem { design_system_id, .. } => {
+            let screen = Screen::DesignSystem { id: design_system_id.clone() };
+            match crate::settings::design_systems::system_row(cx, design_system_id) {
+                // The page says it is not there.
+                None => Target::NotFound(Some(Landing::Screen(screen))),
+                Some(row) if row.team_id.as_deref() == Some(team_id) => found(screen),
+                Some(_) => Target::NotFound(None),
+            }
+        }
         AppLink::App { .. } | AppLink::External { .. } | AppLink::Ignore => Target::NotFound(None),
     }
 }

@@ -31,9 +31,10 @@ import androidx.compose.ui.unit.dp
 import at.exponential.ui.primitives.MeterTrack
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.TrpcException
-import com.exponential.app.data.api.isOfflineError
+import com.exponential.app.data.api.isTransportError
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.domain.CloudDevice
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.WeeklyUsage
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.icons.ExpIcons
@@ -125,6 +126,8 @@ fun isCloudDevice(device: SteerDevice): Boolean = LocalCloudDeviceSource.current
  * of the online dot / Offline line; every other device keeps the heartbeat.
  */
 fun CloudDeviceSource.presence(device: SteerDevice): CloudDevice.Presence {
+    // #EXP-2873: a signed-out one is offline, no cloud state.
+    if (device.signedOut) return CloudDevice.devicePresence(online = false, cloud = null)
     val view = device.rowId?.let(::view)
     return CloudDevice.devicePresence(device.online, view?.let { CloudDevice.CloudPresenceInput(it.state, it.queued) } ?: device.cloud)
 }
@@ -157,7 +160,7 @@ private fun rememberCloudCreate(): (action: String, tier: String?, teamId: Strin
             // `Couldn't <verb> cloud device` (the toast's words are
             // FeedbackStates'), a refusal's fixture copy as its description.
             source.act(action, tier, teamId).onFailure { error ->
-                val message = if (error is TrpcException || isOfflineError(error)) trpcErrorMessage(error, "") else null
+                val message = if (error is TrpcException || isTransportError(error)) trpcErrorMessage(error, "") else null
                 toaster.failedAction(action, CloudDevice.Copy.TITLE.lowercase(), message)
             }
         }
@@ -360,10 +363,15 @@ private fun StepRow(step: CloudDevice.ProgressStep) {
 
 // ── THE device page's cloud pieces ──
 
-/** The header's badges: the tier (`tiers[tier].label`), then the state (`stateBadge`). */
+/** The header's badges: the tier (`tiers[tier].label`), then the state
+ *  (`stateBadge`), or #EXP-2873's line while the device is [signedOut]. */
 @Composable
-fun CloudDeviceBadges(view: CloudDevice.View) {
+fun CloudDeviceBadges(view: CloudDevice.View, signedOut: Boolean = false) {
     GlassPill(CloudDevice.TIERS[view.tier]?.label.orEmpty(), size = PillSize.Sm, modifier = Modifier.testTag("cloud-tier-badge"))
+    DevicesList.signedOutLine(signedOut, mine = true)?.let {
+        DeviceSignedOutLine(it)
+        return
+    }
     CloudDevice.stateBadge(view.state, view.queued)?.let { badge ->
         GlassPill(badge.label, size = PillSize.Sm, dot = toneColor(badge.tone), modifier = Modifier.testTag("cloud-state-badge"))
     }
@@ -479,9 +487,34 @@ fun CloudDeviceConfirm(action: String, onConfirm: () -> Unit, onDismiss: () -> U
     )
 }
 
+/** #EXP-2873: the signed-out notice's way to Reset, behind the same question
+ *  as the menu's and disabled where the menu's is. */
+@Composable
+fun CloudResetButton(view: CloudDevice.View) {
+    val act = rememberCloudAction()
+    var asking by remember { mutableStateOf(false) }
+    GlassPill(
+        CloudDevice.Copy.RESET_CONFIRM,
+        size = PillSize.Sm,
+        enabled = CloudDevice.menuItems(view.state).any { it.key == "reset" && it.enabled },
+        onClick = { asking = true },
+        modifier = Modifier.testTag("cloud-device-signed-out-reset"),
+    )
+    if (asking) {
+        CloudDeviceConfirm(
+            action = "reset",
+            onConfirm = {
+                asking = false
+                act("reset", null)
+            },
+            onDismiss = { asking = false },
+        )
+    }
+}
+
 /** The header's second line: the cloud glyph, the tier + state badges, the version. */
 @Composable
-fun CloudDeviceBadgeLine(view: CloudDevice.View, version: String?, modifier: Modifier = Modifier) {
+fun CloudDeviceBadgeLine(view: CloudDevice.View, version: String?, modifier: Modifier = Modifier, signedOut: Boolean = false) {
     Row(
         modifier = modifier.testTag("cloud-device-badges"),
         verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +526,7 @@ fun CloudDeviceBadgeLine(view: CloudDevice.View, version: String?, modifier: Mod
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
             modifier = Modifier.size(16.dp),
         )
-        CloudDeviceBadges(view)
+        CloudDeviceBadges(view, signedOut)
         version?.takeIf { it.isNotBlank() }?.let {
             Text(
                 "v$it",
@@ -512,10 +545,11 @@ fun CloudDeviceSections(
     view: CloudDevice.View,
     version: String?,
     modifier: Modifier = Modifier,
+    signedOut: Boolean = false,
     onOwnAccount: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CloudDeviceBadgeLine(view, version, Modifier.padding(horizontal = 16.dp))
+        CloudDeviceBadgeLine(view, version, Modifier.padding(horizontal = 16.dp), signedOut)
         CloudLimitAlert(view, Modifier.padding(horizontal = 16.dp), onOwnAccount)
         CloudUsageSection(view)
     }

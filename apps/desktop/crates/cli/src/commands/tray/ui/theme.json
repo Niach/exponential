@@ -1,5 +1,5 @@
 {
- "$comment": "The ARC design system (486ff30c, version 1), its values unchanged. Only `recipes` is this app's: the base theme paints link buttons and progress bars in `primary`, the ARC app in its blue, and a design system in Exponential takes no recipes.",
+ "$comment": "The ARC design system (486ff30c, version 1), its values unchanged. Only `recipes` is this app's: the base theme paints link buttons and progress bars in `primary`, the ARC app in its blue, a switch that is off in `accent`, which here is that blue, and an empty checkbox in a line nobody sees on black, and a design system in Exponential takes no recipes.",
  "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
  "id": "arc",
  "name": "ARC",
@@ -58,6 +58,18 @@
     }
    ]
   },
+  "Checkbox": {
+   "box": [
+    {
+     "when": {
+      "checked": false
+     },
+     "style": {
+      "borderColor": "$color.mutedForeground"
+     }
+    }
+   ]
+  },
   "Progress": {
    "fill": [
     {
@@ -66,6 +78,18 @@
      },
      "style": {
       "backgroundColor": "$color.accent"
+     }
+    }
+   ]
+  },
+  "Switch": {
+   "track": [
+    {
+     "when": {
+      "checked": false
+     },
+     "style": {
+      "backgroundColor": "$color.border"
      }
     }
    ]

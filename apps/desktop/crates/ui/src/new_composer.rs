@@ -5,22 +5,23 @@
 //! [`crate::composer_dialog`]); this module draws what the fixture adds:
 //!
 //! - the TOP ROW: THE genUI Tabs (Issue · agents · a divider · the online
-//!   coding devices) and the `···` menu, then the team filter, expand and
-//!   close on the right ([`top_row`]);
+//!   coding devices), or #EXP-2974 once they no longer fit the three fixed
+//!   places Issue · the agent picker · the device picker
+//!   ([`places_element`]); the `···` menu (Discard draft), then the team
+//!   filter, expand and close on the right ([`top_row`]);
 //! - the TEAM FILTER: THE genUI Select, multiple, subtle; All teams the
 //!   default and the only checked row ([`team_filter_select`]);
 //! - the BOTTOM ROW: the Selects in a quiet row UNDER the box, ellipsizing
 //!   then scrolling behind a fade, cross-fading on a tab switch; `+` and
 //!   send / Create stay in the box and never shrink ([`bottom_row`]);
-//! - the DRAFT: the one `new:<userId>` row, its dot on the New button and
-//!   the "Draft saved · Reopen" toast ([`draft_key`], [`has_draft`],
-//!   [`draft_saved_toast`]).
+//! - the DRAFT: the one `new:<userId>` row and the "Draft saved · Reopen"
+//!   toast, no dot on the New button ([`draft_target`], [`draft_saved_toast`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use domain::new_composer::{
-    team_filter_pick, ComposerTab, ComposerTabKind, ComposerTabs, TeamFilter, NEW_COMPOSER,
+    team_filter_pick, ComposerPlace, ComposerTab, ComposerTabKind, ComposerTabs, TeamFilter, ISSUE_TAB, NEW_COMPOSER,
 };
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, AnimationExt as _, App, SharedString, Window};
@@ -75,9 +76,8 @@ pub(crate) fn tab_icon_color(tab: &ComposerTab, agents: &[domain::rows::AgentDef
 /// before the first device (`separatorBefore`), agents' glyphs in their
 /// colour (`iconColor`), bound to `/tab`, so the indicator slides across
 /// the whole row. Pure.
-pub(crate) fn tabs_tree(tabs: &ComposerTabs, icon: &dyn Fn(&ComposerTab) -> String, color: &dyn Fn(&ComposerTab) -> Option<String>) -> Value {
+pub(crate) fn tabs_tree(tabs: &[ComposerTab], icon: &dyn Fn(&ComposerTab) -> String, color: &dyn Fn(&ComposerTab) -> Option<String>) -> Value {
     let headers: Vec<Value> = tabs
-        .visible
         .iter()
         .map(|tab| {
             let mut header = json!({"label": tab.label, "value": tab.value, "icon": icon(tab)});
@@ -107,7 +107,10 @@ const MORE_W: f32 = 32.;
 
 /// A label's shaped width at the Tabs' 14 px.
 fn label_width(label: &str, window: &Window) -> f32 {
-    let font = window.text_style().font();
+    shaped_width(label, window.text_style().font(), window)
+}
+
+fn shaped_width(label: &str, font: gpui::Font, window: &Window) -> f32 {
     let run = gpui::TextRun { len: label.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     let text = window.text_system().shape_line(SharedString::from(label.to_string()), px(14.), &[run], None);
     f32::from(text.width).ceil()
@@ -128,32 +131,206 @@ impl Default for FitMetrics {
     }
 }
 
-/// The row as wide as `room` lets it be: the fixture's `maxVisible` is the
-/// most, and a narrower card moves the last tabs into `···` too, the
-/// SELECTED one never (it keeps the last visible place), the divider
-/// before the first device still shown. `···` takes its room only when
-/// it shows (`more`: it lists something besides the tabs, Discard draft;
-/// else only once a tab goes into it). Pure.
-pub(crate) fn fit_tabs(mut tabs: ComposerTabs, room: f32, width: &dyn Fn(&ComposerTab) -> f32, metrics: FitMetrics, more: bool) -> ComposerTabs {
-    let total = |visible: &[ComposerTab]| {
-        let divider = if visible.iter().any(|tab| tab.kind == ComposerTabKind::Device) { metrics.separator } else { 0. };
-        metrics.inset + divider + visible.iter().map(width).sum::<f32>() + metrics.gap * visible.len().saturating_sub(1) as f32
-    };
-    if more || !tabs.overflow.is_empty() || total(&tabs.visible) > room {
-        let room = room - MORE_W;
-        while tabs.visible.len() > 1 && total(&tabs.visible) > room {
-            let Some(drop) = tabs.visible.iter().rposition(|tab| tab.value != tabs.selected) else { break };
-            let tab = tabs.visible.remove(drop);
-            tabs.overflow.insert(0, ComposerTab { separator_before: false, ..tab });
+/// #EXP-2974 (`composerRow` `fits`): every tab, at its natural width, fits
+/// `room` beside `···`. Its place is always held back, so Discard draft
+/// showing never regroups the row. Unmeasured (0) = it fits. Pure.
+pub(crate) fn tabs_fit(tabs: &[ComposerTab], room: f32, width: &dyn Fn(&ComposerTab) -> f32, metrics: FitMetrics) -> bool {
+    if room <= 0. {
+        return true;
+    }
+    let divider = if tabs.iter().any(|tab| tab.separator_before) { metrics.separator } else { 0. };
+    let used = metrics.inset + divider + tabs.iter().map(width).sum::<f32>() + metrics.gap * tabs.len().saturating_sub(1) as f32;
+    used <= room - MORE_W + 0.5
+}
+
+/// The tabs' room, measured as the row paints. What stands beside it (the
+/// team filter) comes and goes with the tab, so [`Self::steady`] is the
+/// smallest room at the row's present width: a switch never regroups it.
+#[derive(Default)]
+pub(crate) struct RowRoom {
+    outer: std::cell::Cell<f32>,
+    track: std::cell::Cell<f32>,
+    held: std::cell::Cell<Option<(f32, f32)>>,
+}
+
+impl RowRoom {
+    /// The room as last painted, 0 before the first paint.
+    pub(crate) fn steady(&self) -> f32 {
+        let next = steady_room(self.held.get(), self.outer.get(), self.track.get());
+        self.held.set(Some(next));
+        next.1
+    }
+
+    fn note(cell: &std::cell::Cell<f32>, width: gpui::Pixels, window: &mut Window) {
+        let width = f32::from(width);
+        if (cell.get() - width).abs() > 0.5 {
+            cell.set(width);
+            window.refresh();
         }
     }
-    let mut seen_device = false;
-    for tab in &mut tabs.visible {
-        let is_device = tab.kind == ComposerTabKind::Device;
-        tab.separator_before = is_device && !seen_device;
-        seen_device |= is_device;
+}
+
+/// `(outer, room)` for the next fit: the smaller room while the row keeps
+/// its width, else the room there is now. Pure.
+fn steady_room(before: Option<(f32, f32)>, outer: f32, room: f32) -> (f32, f32) {
+    match before {
+        Some((width, held)) if (width - outer).abs() < 1. && held > 0. => (outer, held.min(room)),
+        _ => (outer, room),
     }
-    tabs
+}
+
+/// A place's room around its label: the insets, the glyph and its gap; a
+/// picker's chevron and its gap too.
+const PLACE_CHROME_W: f32 = 40.;
+const PICKER_CHROME_W: f32 = 56.;
+/// Between two places.
+const PLACE_GAP_W: f32 = 2.;
+
+/// The widths of the pickers in `room`: each its natural width, else an even
+/// share, a short one giving its spare room to the others. Pure.
+fn share_widths(natural: &[f32], room: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..natural.len()).collect();
+    order.sort_by(|a, b| natural[*a].total_cmp(&natural[*b]));
+    let mut widths = vec![0.; natural.len()];
+    let mut left = room.max(0.);
+    for (taken, index) in order.into_iter().enumerate() {
+        widths[index] = natural[index].min(left / (natural.len() - taken) as f32);
+        left -= widths[index];
+    }
+    widths
+}
+
+/// A picker place's Select props: its targets, the tick only on the
+/// recipient (an unselected place has none, so its default is a pick like
+/// any other row); an empty menu never opens. Pure.
+pub(crate) fn place_props(place: &ComposerPlace, tabs: &[ComposerTab], icon: &dyn Fn(&ComposerTab) -> String, color: &dyn Fn(&ComposerTab) -> Option<String>) -> Value {
+    let title = place_title(place.kind);
+    let options: Vec<Value> = place
+        .menu
+        .iter()
+        .flatten()
+        .filter_map(|value| tabs.iter().find(|tab| tab.value == *value))
+        .map(|tab| {
+            let mut option = json!({"label": tab.label, "value": tab.value, "icon": icon(tab)});
+            if let Some(color) = color(tab) {
+                option["iconColor"] = json!(color);
+            }
+            option
+        })
+        .collect();
+    json!({
+        "name": place_test_id(place.kind),
+        "title": title,
+        "align": "start",
+        "popupMinWidth": 240,
+        "value": place.value.as_deref().filter(|_| place.selected).unwrap_or_default(),
+        "disabled": options.is_empty(),
+        "options": options,
+    })
+}
+
+fn place_title(kind: ComposerTabKind) -> &'static str {
+    let copy = &NEW_COMPOSER.copy;
+    match kind {
+        ComposerTabKind::Issue => &copy.issue,
+        ComposerTabKind::Agent => &copy.agent,
+        ComposerTabKind::Device => &copy.device,
+    }
+}
+
+fn place_test_id(kind: ComposerTabKind) -> &'static str {
+    let ids = &NEW_COMPOSER.test_ids;
+    match kind {
+        ComposerTabKind::Issue => ISSUE_TAB,
+        ComposerTabKind::Agent => &ids.agent_place,
+        ComposerTabKind::Device => &ids.device_place,
+    }
+}
+
+/// #EXP-2974: the GROUPED row: Issue (a press selects it), the agent picker
+/// and the device picker (a press only opens the menu, a pick there selects
+/// the target). The look is the quiet Tabs' header with a chevron.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn places_element(
+    key: &str,
+    places: &[ComposerPlace],
+    tabs: &[ComposerTab],
+    icon: &dyn Fn(&ComposerTab) -> String,
+    color: &dyn Fn(&ComposerTab) -> Option<String>,
+    room: f32,
+    dev_open: Option<ComposerTabKind>,
+    on_pick: OnNewPick,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let font = gpui::Font { weight: gpui::FontWeight::MEDIUM, ..window.text_style().font() };
+    let natural = |place: &ComposerPlace| shaped_width(&place.label, font.clone(), window) + 1. + if place.menu.is_some() { PICKER_CHROME_W } else { PLACE_CHROME_W };
+    let pickers: Vec<f32> = places.iter().filter(|place| place.menu.is_some()).map(natural).collect();
+    let fixed: f32 = places.iter().filter(|place| place.menu.is_none()).map(natural).sum();
+    let free = if room > 0. { room - MORE_W - fixed - PLACE_GAP_W * places.len().saturating_sub(1) as f32 } else { f32::MAX };
+    let mut widths = share_widths(&pickers, free).into_iter();
+    h_flex()
+        .id(SharedString::from(format!("{key}-{}", NEW_COMPOSER.test_ids.tabs)))
+        .min_w_0()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(PLACE_GAP_W))
+        .children(places.iter().map(|place| {
+            let own = place.value.as_deref().and_then(|value| tabs.iter().find(|tab| tab.value == value));
+            let glyph = own.map_or_else(|| "ui-device".to_string(), icon);
+            let tint = own.and_then(color).and_then(|color| crate::issue_header::parse_hex_color(&color));
+            let ink = if place.selected { cx.theme().foreground } else { cx.theme().muted_foreground };
+            let id = SharedString::from(format!("{key}-{}", place_test_id(place.kind)));
+            let title = place_title(place.kind);
+            let name = if place.label == title { title.to_string() } else { format!("{title}: {}", place.label) };
+            let face = div()
+                .id(SharedString::from(format!("{id}-button")))
+                .role(gpui::Role::Button)
+                .aria_label(SharedString::from(name))
+                .aria_toggled(if place.selected { gpui::Toggled::True } else { gpui::Toggled::False })
+                .tab_index(0)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .h(px(28.))
+                .px(px(10.))
+                .rounded(px(9.))
+                .cursor_pointer()
+                .text_size(px(14.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(ink)
+                .hover(|face| face.text_color(cx.theme().foreground))
+                .when(place.selected, |face| face.bg(if theme::is_light() { gpui::black() } else { gpui::white() }.opacity(0.055)))
+                .children(crate::exponential_ui_host::icon_path(&glyph).map(|path| Icon::empty().path(path).size(px(16.)).flex_shrink_0().text_color(tint.unwrap_or(ink))))
+                .child(div().min_w_0().truncate().child(SharedString::from(place.label.clone())));
+            let Some(_) = &place.menu else {
+                let (value, on_pick) = (place.value.clone().unwrap_or_default(), on_pick.clone());
+                return face.on_click(move |_, window, cx| on_pick(value.clone(), window, cx)).into_any_element();
+            };
+            let trigger = face
+                .w(px(widths.next().unwrap_or_default().floor()))
+                .child(Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(12.)).flex_shrink_0().text_color(ink.opacity(0.8)))
+                .into_any_element();
+            let on_pick = on_pick.clone();
+            let on_change: crate::select_host::OnSelectChange = Rc::new(move |value, window, cx| {
+                if !value.is_empty() {
+                    on_pick(value, window, cx);
+                }
+            });
+            crate::select_host::SelectHost {
+                key: id.clone(),
+                element_id: id,
+                props: place_props(place, tabs, icon, color),
+                mount: Some(crate::select_host::Hosted::Trigger(trigger)),
+                style: None,
+                open: false,
+                open_on_mount: dev_open == Some(place.kind),
+                on_change,
+            }
+            .render()
+        }))
+        .into_any_element()
 }
 
 /// The Tabs' change event name.
@@ -195,7 +372,7 @@ impl eui_gpui::host::HostPlugin for TabsPlugin {
 
 /// THE genUI Tabs of the top row, in their own surface (`key` namespaces
 /// the kept state), `selected` written to `/tab`.
-/// The painted row, measured ([`fit_tabs`] reads it): each header's width
+/// The painted row, measured ([`tabs_fit`] reads it): each header's width
 /// by label, and the row's gaps, divider and insets.
 #[derive(Default)]
 pub(crate) struct TabMeasure {
@@ -273,7 +450,7 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
                 let options = eui_gpui::view::SurfaceViewOptions {
                     surface_id: "new-composer-tabs".into(),
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-                    mode: eui_core::theme::Mode::Dark,
+                    mode: theme::mode(),
                     host: plugin,
                     // #EXP-2696: laid out wide, the host's box hugs the tabs.
                     width: Some(crate::select_host::HUG_LAYOUT_WIDTH),
@@ -405,14 +582,11 @@ pub(crate) fn team_filter_select(key: &str, filter: &TeamFilter, teams: &[Filter
     crate::select_host::SelectHost { key: id.clone(), element_id: id, props, mount: None, style: None, open: false, open_on_mount: dev_open, on_change }.render()
 }
 
-/// The `···` menu's Select props: the tabs that did not fit, then Discard
-/// draft while there is one. Pure.
-pub(crate) fn more_props(overflow: &[ComposerTab], icon: &dyn Fn(&ComposerTab) -> String, can_discard: bool) -> Value {
+/// The `···` menu's Select props: Discard draft while there is one (#EXP-2974:
+/// a target never hides in it). Pure.
+pub(crate) fn more_props(can_discard: bool) -> Value {
     let copy = &NEW_COMPOSER.copy;
-    let mut options: Vec<Value> = overflow.iter().map(|tab| json!({"label": tab.label, "value": tab.value, "icon": icon(tab)})).collect();
-    if can_discard {
-        options.push(json!({"label": copy.discard, "value": DISCARD, "icon": "ui-close"}));
-    }
+    let options: Vec<Value> = can_discard.then(|| json!({"label": copy.discard, "value": DISCARD, "icon": "ui-close"})).into_iter().collect();
     json!({"name": NEW_COMPOSER.test_ids.more, "title": copy.more, "value": "", "options": options, "popupMinWidth": 200})
 }
 
@@ -473,15 +647,18 @@ pub(crate) fn window_buttons(key: &str, expanded: bool, on_expand: OnNewPress, o
 
 /// THE TOP ROW: the tabs and `···` on the left (they give way first), the
 /// team filter and the window buttons pinned right.
-pub(crate) fn top_row(key: &str, tabs: AnyElement, more: Option<AnyElement>, filter: Option<AnyElement>, end: Vec<AnyElement>, room: Rc<std::cell::Cell<f32>>) -> AnyElement {
+pub(crate) fn top_row(key: &str, tabs: AnyElement, more: Option<AnyElement>, filter: Option<AnyElement>, end: Vec<AnyElement>, room: Rc<RowRoom>) -> AnyElement {
+    let outer = room.clone();
     h_flex()
         .id(SharedString::from(format!("{key}-{}-top", NEW_COMPOSER.test_ids.root)))
+        .relative()
         .w_full()
         .min_w_0()
         .items_center()
         .gap_1()
         .child(
             h_flex()
+                .relative()
                 .flex_1()
                 .min_w_0()
                 .items_center()
@@ -489,16 +666,11 @@ pub(crate) fn top_row(key: &str, tabs: AnyElement, more: Option<AnyElement>, fil
                 .overflow_hidden()
                 .child(tabs)
                 .children(more)
-                // The tabs' room ([`fit_tabs`]): a change redraws once.
-                .on_prepaint(move |bounds, window, _| {
-                    let width = f32::from(bounds.size.width);
-                    if (room.get() - width).abs() > 0.5 {
-                        room.set(width);
-                        window.refresh();
-                    }
-                }),
+                // The tabs' room ([`RowRoom`]): a change redraws once.
+                .on_prepaint(move |bounds, window, _| RowRoom::note(&room.track, bounds.size.width, window)),
         )
         .child(h_flex().flex_shrink_0().items_center().gap_0p5().children(filter).children(end))
+        .on_prepaint(move |bounds, window, _| RowRoom::note(&outer.outer, bounds.size.width, window))
         .into_any_element()
 }
 
@@ -528,6 +700,7 @@ pub(crate) fn bottom_row_switch_ms(reduced: bool) -> Option<u64> {
 pub(crate) fn bottom_row(key: &str, tab: &str, values: Vec<AnyElement>) -> AnyElement {
     let id = SharedString::from(format!("{key}-{}", NEW_COMPOSER.test_ids.bottom_row));
     let fade_id = SharedString::from(format!("{id}-{tab}"));
+    let empty = values.is_empty();
     crate::picker::deferred(move |window, cx| {
         let scroll = window.use_keyed_state(SharedString::from(format!("{id}-scroll")), cx, |_, _| gpui::ScrollHandle::new()).read(cx).clone();
         let fade = bottom_fade_shows(f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
@@ -538,6 +711,8 @@ pub(crate) fn bottom_row(key: &str, tab: &str, values: Vec<AnyElement>) -> AnyEl
             .min_w_0()
             .items_center()
             .gap_1()
+            // A target that is not ready has no values; the row keeps its place.
+            .when(empty, |row| row.h(px(28.)))
             .overflow_x_scroll()
             .track_scroll(&scroll)
             .children(values.into_iter().map(|value| div().flex_shrink_0().min_w_0().max_w(px(BOTTOM_VALUE_MAX_W)).overflow_hidden().child(value)));
@@ -578,31 +753,10 @@ pub(crate) fn create_label() -> SharedString {
     SharedString::from(NEW_COMPOSER.copy.create_issue.clone())
 }
 
-/// The New composer's draft key: `new:<userId>` (None = signed out).
-pub(crate) fn draft_key(cx: &App) -> Option<String> {
-    draft_target(cx).map(|target| target.key())
-}
-
 /// The New composer's draft target.
 pub(crate) fn draft_target(cx: &App) -> Option<domain::composer_draft::Target> {
     let me = crate::queries::active_account(cx)?.user_id;
     Some(domain::composer_draft::Target::new(domain::composer_draft::Kind::New, me))
-}
-
-/// The New button's draft DOT shows (a `new:` row, or content this client
-/// has not written yet).
-pub(crate) fn has_draft(cx: &App) -> bool {
-    draft_key(cx).is_some_and(|key| crate::composer_drafts::has_draft(&key, cx))
-}
-
-/// The DOT itself (`new-button-draft-dot`): 6 px, the primary colour.
-pub(crate) fn draft_dot(cx: &App) -> AnyElement {
-    div()
-        .id(SharedString::from(NEW_COMPOSER.test_ids.dot.clone()))
-        .size(px(6.))
-        .rounded_full()
-        .bg(cx.theme().primary)
-        .into_any_element()
 }
 
 /// "Draft saved · Reopen": a closing composer kept its draft; Reopen opens
@@ -618,7 +772,7 @@ pub(crate) fn draft_saved_toast(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::new_composer::{composer_tabs, ComposerFormFactor, ComposerTabsDevice};
+    use domain::new_composer::{composer_row, composer_tabs, ComposerFormFactor, ComposerTabsDevice, ComposerTabsInput};
 
     fn agent(id: &str, name: &str, role: &str, sort: f64) -> domain::rows::AgentDefRow {
         serde_json::from_value(json!({"id": id, "name": name, "role": role, "owner_id": "u1", "sort_order": sort})).unwrap()
@@ -627,14 +781,18 @@ mod tests {
     fn sample() -> ComposerTabs {
         let agents = vec![agent("a0", "Assistant", "assistant", 0.), agent("a1", "Builder", "agent", 1.)];
         let devices = vec![ComposerTabsDevice { id: "d1".into(), name: "mint".into(), online: true, coding: true }];
-        composer_tabs(&agents, Some("u1"), &devices, None, ComposerFormFactor::Wide)
+        tabs_of(&agents, &devices, None)
+    }
+
+    fn tabs_of(agents: &[domain::rows::AgentDefRow], devices: &[ComposerTabsDevice], picked: Option<&str>) -> ComposerTabs {
+        composer_tabs(agents, ComposerTabsInput { me: Some("u1"), devices, picked, picked_name: None, agents_loaded: true, devices_loaded: true })
     }
 
     /// The tabs: ONE quiet Tabs bound to `/tab`, the divider before the
     /// first device, agents tinted, Issue and the Assistant not.
     #[test]
     fn the_tabs_are_one_quiet_row() {
-        let tree = tabs_tree(&sample(), &|tab| tab.value.clone(), &|tab| (tab.value == "agent:a1").then(|| "#ff0000".to_string()));
+        let tree = tabs_tree(&sample().tabs, &|tab| tab.value.clone(), &|tab| (tab.value == "agent:a1").then(|| "#ff0000".to_string()));
         assert_eq!(tree["component"], "Tabs");
         assert_eq!(tree["props"]["variant"], "quiet");
         assert_eq!(tree["props"]["value"], json!({"@path": "/tab"}));
@@ -700,32 +858,62 @@ mod tests {
         assert_eq!(bottom_row_switch_ms(true), None);
     }
 
-    /// A narrow row moves the last tabs into `···`, never the selected
-    /// one, and keeps the divider before the device it shows.
+    /// Every tab at its natural width beside `···`, or the row groups.
     #[test]
-    fn a_narrow_row_fits_its_tabs() {
-        let agents = vec![agent("a0", "Assistant", "assistant", 0.), agent("a1", "Builder", "agent", 1.), agent("a2", "Release", "agent", 2.)];
-        let devices = vec![ComposerTabsDevice { id: "d1".into(), name: "mint".into(), online: true, coding: true }];
-        let tabs = composer_tabs(&agents, Some("u1"), &devices, Some("device:d1"), ComposerFormFactor::Wide);
-        assert_eq!(tabs.visible.len(), 5);
-        let fitted = fit_tabs(tabs.clone(), 3. * 100. + 2. * TAB_GAP_W + MORE_W, &|_| 100., FitMetrics::default(), false);
-        let shown: Vec<&str> = fitted.visible.iter().map(|tab| tab.value.as_str()).collect();
-        assert_eq!(shown, ["issue", "agent:a0", "device:d1"]);
-        assert!(fitted.visible[2].separator_before);
-        let hidden: Vec<&str> = fitted.overflow.iter().map(|tab| tab.value.as_str()).collect();
-        assert_eq!(hidden, ["agent:a1", "agent:a2"]);
-        // Room enough: nothing moves.
-        assert_eq!(fit_tabs(tabs.clone(), 10_000., &|_| 100., FitMetrics::default(), false), tabs);
-        // Everything fits without `···`: its room is not held back.
-        let exact = 5. * 100. + 4. * TAB_GAP_W;
-        assert_eq!(fit_tabs(tabs.clone(), exact, &|_| 100., FitMetrics::default(), false).visible.len(), 5);
-        assert_eq!(fit_tabs(tabs.clone(), exact - 1., &|_| 100., FitMetrics::default(), false).visible.len(), 4);
-        // A shown `···` (Discard draft) holds its room back.
-        assert_eq!(fit_tabs(tabs.clone(), exact, &|_| 100., FitMetrics::default(), true).visible.len(), 4);
+    fn a_narrow_row_does_not_fit_its_tabs() {
+        let tabs = sample().tabs;
+        assert_eq!(tabs.len(), 4);
+        let exact = 4. * 100. + 3. * TAB_GAP_W + MORE_W;
+        assert!(tabs_fit(&tabs, exact, &|_| 100., FitMetrics::default()));
+        assert!(!tabs_fit(&tabs, exact - 1., &|_| 100., FitMetrics::default()));
+        assert!(tabs_fit(&tabs, 0., &|_| 100., FitMetrics::default()), "unmeasured");
         // The measured divider and insets count.
         let metrics = FitMetrics { gap: 2., separator: 9., inset: 6. };
-        assert_eq!(fit_tabs(tabs.clone(), 6. + 9. + 5. * 100. + 4. * 2., &|_| 100., metrics, false).visible.len(), 5);
-        assert_eq!(fit_tabs(tabs.clone(), 6. + 9. + 5. * 100. + 4. * 2. - 1., &|_| 100., metrics, false).visible.len(), 4);
+        let exact = 6. + 9. + 4. * 100. + 3. * 2. + MORE_W;
+        assert!(tabs_fit(&tabs, exact, &|_| 100., metrics));
+        assert!(!tabs_fit(&tabs, exact - 1., &|_| 100., metrics));
+    }
+
+    /// The team filter coming and going never flips the row back and forth;
+    /// a resize measures anew.
+    #[test]
+    fn the_room_holds_still_across_a_tab_switch() {
+        let held = steady_room(None, 800., 780.);
+        assert_eq!(held, (800., 780.));
+        let held = steady_room(Some(held), 800., 660.);
+        assert_eq!(held, (800., 660.));
+        assert_eq!(steady_room(Some(held), 800., 780.), (800., 660.));
+        assert_eq!(steady_room(Some(held), 900., 880.), (900., 880.));
+        assert_eq!(steady_room(Some((0., 0.)), 0., 500.), (0., 500.), "nothing painted yet");
+    }
+
+    #[test]
+    fn the_pickers_share_their_room() {
+        assert_eq!(share_widths(&[100., 120.], 300.), [100., 120.]);
+        assert_eq!(share_widths(&[300., 300.], 200.), [100., 100.]);
+        assert_eq!(share_widths(&[60., 300.], 200.), [60., 140.]);
+        assert_eq!(share_widths(&[300., 60.], 200.), [140., 60.]);
+        assert_eq!(share_widths(&[300.], 200.), [200.]);
+        assert_eq!(share_widths(&[300., 60.], -5.), [0., 0.]);
+        assert_eq!(share_widths(&[300., 60.], f32::MAX), [300., 60.]);
+    }
+
+    /// The grouped row: the agent picker ticks the recipient, the device
+    /// picker, not picked, ticks nothing.
+    #[test]
+    fn the_pickers_list_their_targets() {
+        let tabs = sample();
+        let row = composer_row(&tabs, ComposerFormFactor::Wide, false);
+        assert!(row.grouped);
+        let color = |tab: &ComposerTab| (tab.value == "agent:a1").then(|| "#ff0000".to_string());
+        let agent = place_props(&row.places[1], &tabs.tabs, &|tab| tab.value.clone(), &color);
+        assert_eq!(agent["value"], "agent:a0");
+        assert_eq!(agent["options"][1], json!({"label": "Builder", "value": "agent:a1", "icon": "agent:a1", "iconColor": "#ff0000"}));
+        assert_eq!(agent["disabled"], false);
+        let device = place_props(&row.places[2], &tabs.tabs, &|tab| tab.value.clone(), &color);
+        assert_eq!((device["value"].as_str(), device["title"].as_str()), (Some(""), Some("Device")));
+        let empty = ComposerPlace { menu: Some(Vec::new()), ..row.places[2].clone() };
+        assert_eq!(place_props(&empty, &tabs.tabs, &|_| String::new(), &color)["disabled"], true);
     }
 
     /// The painted row's gaps, divider and insets; an unpainted header's
@@ -745,13 +933,13 @@ mod tests {
         assert!(estimate < 70. && estimate > 65.);
     }
 
+    /// #EXP-2974: `···` holds Discard draft alone, never a target.
     #[test]
-    fn the_more_menu_lists_the_overflow_then_discard() {
-        let tab = ComposerTab { value: "agent:a9".into(), kind: ComposerTabKind::Agent, label: "Release".into(), separator_before: false };
-        let props = more_props(&[tab], &|_| "x".into(), true);
-        assert_eq!(props["options"][0]["value"], "agent:a9");
-        assert_eq!(props["options"][1]["value"], DISCARD);
-        assert_eq!(props["options"][1]["label"], "Discard draft");
-        assert!(more_props(&[], &|_| "x".into(), false)["options"].as_array().unwrap().is_empty());
+    fn the_more_menu_only_discards() {
+        let props = more_props(true);
+        assert_eq!(props["options"].as_array().unwrap().len(), 1);
+        assert_eq!(props["options"][0]["value"], DISCARD);
+        assert_eq!(props["options"][0]["label"], "Discard draft");
+        assert!(more_props(false)["options"].as_array().unwrap().is_empty());
     }
 }

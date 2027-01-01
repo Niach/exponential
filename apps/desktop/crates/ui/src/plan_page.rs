@@ -472,7 +472,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(card_title.clone())),
+                .child(crate::decision_card::selectable_text(format!("plan-{message_id}-title"), &card_title, cx)),
         )
         .child(line);
 
@@ -594,7 +594,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
             .min_w_0()
             .max_h(px(question_cap))
             .overflow_y_scroll()
-            .child(question)
+            .child(crate::decision_card::scrolled(question))
     });
     let foot = v_flex()
         .flex_shrink_0()

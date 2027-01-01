@@ -43,9 +43,18 @@ struct Run {
 struct Warming {
     turn: u32,
     since: Instant,
-    /// Who was told `loading` and wants to know how it ends.
-    phones: Vec<String>,
 }
+
+/// How long the `failures`-th failed try to hear in a row is waited after.
+/// The second follows soon: a short trouble passes unnoticed.
+fn try_again(failures: u32) -> Duration {
+    match failures {
+        0 | 1 => Duration::from_secs(5),
+        n => Duration::from_secs(60 << (n - 2).min(6)).min(Duration::from_secs(3600)),
+    }
+}
+/// How often it is looked whether the person asked to try again.
+const ASKED: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Listen {
@@ -54,6 +63,16 @@ pub(super) struct Listen {
     /// Speech listened once since the start, and did not fail since.
     proven: bool,
     turns: u32,
+    /// Tries to hear that failed in a row, and when the next one is due.
+    failures: u32,
+    due: Option<Instant>,
+    /// A download of this try makes progress: it may hear soon.
+    coming: bool,
+    /// The phones that were told `loading` or `unavailable` and want to know
+    /// when that changes.
+    phones: Vec<String>,
+    /// When it was last looked at [`crate::speech::Speech::asked_again`].
+    looked: Option<Instant>,
 }
 
 impl Listen {
@@ -156,30 +175,98 @@ impl Hub {
             return self.listen_info(vec![phone], "ready");
         }
         // At once, so that the phone knows this computer can tell.
-        self.listen_info(vec![phone.clone()], "loading");
-        if let Some(w) = self.listen.warming.as_mut() {
-            if !w.phones.contains(&phone) {
-                w.phones.push(phone);
+        let state = if self.cannot_hear() { "unavailable" } else { "loading" };
+        self.listen_info(vec![phone.clone()], state);
+        if !self.listen.phones.contains(&phone) {
+            self.listen.phones.push(phone);
+        }
+        // After a failure the next try has its time.
+        if self.listen.failures == 0 {
+            self.warm(now);
+        }
+    }
+
+    /// Whether this computer can't hear: it never can, or what that needs
+    /// could not be fetched or loaded, twice in a row. Until then, and while
+    /// a download makes progress, it is getting ready.
+    pub(super) fn cannot_hear(&self) -> bool {
+        !self.speech.hears() || (self.listen.failures >= 2 && !self.listen.coming)
+    }
+
+    /// Loads the recognizer (its download first), unless speech is in use:
+    /// then the next tick asks again. After a failure the worker is told not
+    /// to wait any longer, once per try.
+    fn warm(&mut self, now: Instant) {
+        if self.listen.warming.is_some() || self.turn.is_some() || self.sample.is_some() || self.listen.is_busy() {
+            return;
+        }
+        if self.listen.failures > 0 {
+            self.speech.retry();
+        }
+        let turn = self.listen.next_turn();
+        self.listen.warming = Some(Warming { turn, since: now });
+        self.listen.due = None;
+        let hint = self.listen_hint("");
+        self.speech.begin(turn, hint);
+    }
+
+    /// Fetches what hearing needs before the first question does, and tries
+    /// again what failed.
+    fn warm_tick(&mut self, now: Instant) {
+        if self.listen.proven || self.listen.warming.is_some() || !self.speech.hears() {
+            return;
+        }
+        let look = self.listen.looked.is_none_or(|at| now.saturating_duration_since(at) >= ASKED);
+        if self.listen.failures == 0 {
+            let first = self.listen.looked.is_none();
+            self.listen.looked = Some(now);
+            if self.listen.due.is_some_and(|due| now >= due) || (first && !self.speech.fetched()) {
+                // Speech may be in use: then once it no longer is.
+                self.listen.due = Some(now);
+                self.warm(now);
             }
             return;
         }
-        if self.turn.is_some() || self.sample.is_some() || self.listen.is_busy() {
-            return;
+        if look {
+            self.listen.looked = Some(now);
+            if self.cannot_hear() && self.speech.asked_again() {
+                self.listen.due = Some(now);
+            }
         }
-        let turn = self.listen.next_turn();
-        self.listen.warming = Some(Warming {
-            turn,
-            since: now,
-            phones: vec![phone],
-        });
-        let hint = self.listen_hint("");
-        self.speech.begin(turn, hint);
+        if self.listen.due.is_some_and(|due| now >= due) {
+            self.warm(now);
+        }
+    }
+
+    /// It can't hear now. A failed try counts; the turns that fail until the
+    /// next one don't.
+    fn deaf(&mut self, why: &str, now: Instant) {
+        self.listen.proven = false;
+        let tried = self.listen.warming.take();
+        if let Some(w) = &tried {
+            self.speech.end(w.turn);
+        }
+        let counts = tried.is_some() || self.listen.failures == 0 || self.listen.coming;
+        if counts {
+            self.listen.coming = false;
+            self.listen.failures += 1;
+            self.listen.due = Some(now + try_again(self.listen.failures));
+        }
+        let cannot = self.cannot_hear();
+        if cannot && counts {
+            log::warn!("arc: this computer can't hear: {why}");
+            self.speech.deaf(Some(why));
+            self.listen_info(self.listen.phones.clone(), "unavailable");
+        }
+        self.listen_fail(if cannot { "unavailable" } else { "loading" });
     }
 
     /// The recognizer is needed for something else: loading goes on there.
     pub(super) fn stop_warming(&mut self) {
         if let Some(w) = self.listen.warming.take() {
             self.speech.end(w.turn);
+            // Not found out yet: again once speech is free.
+            self.listen.due = Some(w.since);
         }
     }
 
@@ -192,7 +279,7 @@ impl Hub {
     }
 
     fn listen_start(&mut self, phone: String, listen: u32, lang: &str, now: Instant) {
-        if !self.speech.hears() {
+        if self.cannot_hear() {
             return self.listen_error(&phone, listen, "unavailable");
         }
         // The phone's old turn is over: it can't have two.
@@ -249,9 +336,7 @@ impl Hub {
     }
 
     pub(super) fn listen_peer_gone(&mut self, phone: &str) {
-        if let Some(w) = self.listen.warming.as_mut() {
-            w.phones.retain(|p| p != phone);
-        }
+        self.listen.phones.retain(|p| p != phone);
         if self.listen.run.as_ref().is_some_and(|r| r.phone == phone) {
             self.listen_drop();
         }
@@ -262,6 +347,11 @@ impl Hub {
         let text = clip(r.heard.join(" ").trim(), MAX_TEXT);
         if text.is_empty() && !r.listening {
             return self.listen_fail("loading");
+        }
+        // Its end is all here: `listen.end` waits for the last sound's ack.
+        if r.mic.is_torn() {
+            log::warn!("arc: too much of a turn the phone let us hear is missing");
+            return self.listen_fail("error");
         }
         if let Some((phone, listen)) = self.listen_drop() {
             self.listen_event(
@@ -278,27 +368,39 @@ impl Hub {
     /// Speech for a listened turn or a check; `true` = it was ours.
     pub(super) fn on_listen_speech(&mut self, e: &SpeechEvent, now: Instant) -> bool {
         let of = match e {
-            SpeechEvent::Unavailable { deaf: true, .. } => {
-                self.listen.proven = false;
-                if let Some(w) = self.listen.warming.take() {
-                    self.speech.end(w.turn);
-                    self.listen_info(w.phones, "unavailable");
-                }
-                self.listen_fail("unavailable");
+            SpeechEvent::Unavailable { deaf: true, reason } => {
+                self.deaf(reason, now);
                 return false;
+            }
+            SpeechEvent::Coming => {
+                if self.listen.failures > 0 && !self.listen.coming {
+                    self.listen.coming = true;
+                    self.speech.deaf(None);
+                    self.listen_info(self.listen.phones.clone(), "loading");
+                }
+                return true;
             }
             SpeechEvent::Unavailable { .. } => return false,
             SpeechEvent::Heard { turn, .. }
             | SpeechEvent::Audio { turn, .. }
             | SpeechEvent::Open { turn }
+            | SpeechEvent::Flushed { turn }
             | SpeechEvent::Listening { turn }
-            | SpeechEvent::Spoken { turn } => *turn,
+            | SpeechEvent::Spoken { turn }
+            | SpeechEvent::Unspoken { turn, .. } => *turn,
         };
         if matches!(e, SpeechEvent::Listening { .. }) {
-            self.listen.proven = true;
-            if let Some(w) = self.listen.warming.take_if(|w| w.turn == of) {
+            let warmed = self.listen.warming.take_if(|w| w.turn == of);
+            if !self.listen.proven {
+                self.listen.proven = true;
+                (self.listen.failures, self.listen.due, self.listen.coming) = (0, None, false);
+                self.speech.deaf(None);
+                let phones = std::mem::take(&mut self.listen.phones);
+                self.listen_info(phones, "ready");
+            }
+            if let Some(w) = warmed {
+                self.speech.listening(w.turn);
                 self.speech.end(w.turn);
-                self.listen_info(w.phones, "ready");
                 return true;
             }
         }
@@ -346,6 +448,7 @@ impl Hub {
     }
 
     pub(super) fn listen_tick(&mut self, now: Instant) {
+        self.warm_tick(now);
         let Some(r) = self.listen.run.as_ref() else { return };
         match r.ended {
             Some(closes) if now >= closes => self.listen_close(),

@@ -12,7 +12,7 @@
 //! shell (#VAPP-273); `main.rs` opens the one window with it.
 //!
 //! No chrome of its own, no updater, no telemetry, no account: every pixel
-//! is a genUI surface (`app`, `consent`, `permissions`, `toast`), and
+//! is a genUI surface (`app`, `toast`), and
 //! nothing in this crate installs a log, crash or analytics sink.
 
 pub mod assets;

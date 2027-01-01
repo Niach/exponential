@@ -1,6 +1,6 @@
 [package]
 name = "eengine-runner"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -37,15 +37,19 @@ runner = ["dep:gpui_platform", "log/release_max_level_off"]
 [dependencies]
 eengine = { path = "../eengine", features = ["sqlite"] }
 eengine-desktop = { path = "../eengine-desktop" }
+eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
 eui-core = { path = "../eui-core" }
 # No `net`: the runner never reaches the network for its UI (file:/data: media only).
-eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
+eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }
 gpui.workspace = true
 gpui_platform = { workspace = true, optional = true }
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
 serde_json = { workspace = true }
 uuid = { workspace = true }
+# The computer's zone.
+chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 dirs = { workspace = true }
 flume = { workspace = true }
 url = "2.5"

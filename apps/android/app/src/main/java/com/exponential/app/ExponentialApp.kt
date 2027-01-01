@@ -22,6 +22,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import io.ktor.client.HttpClient
 
@@ -37,6 +38,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var composerDrafts: com.exponential.app.data.composer.ComposerDrafts
     @Inject lateinit var appRecordOutbox: com.exponential.app.ui.apps.AppRecordOutbox
     @Inject lateinit var sessionOutbox: com.exponential.app.data.outbox.SessionOutbox
+    @Inject lateinit var answerOutbox: com.exponential.app.data.outbox.AnswerOutbox
     @Inject lateinit var pushTokenManager: PushTokenManager
     @Inject lateinit var enetNodeManager: EnetNodeManager
     @Inject lateinit var timezoneClaimer: TimezoneClaimer
@@ -59,11 +61,15 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // #LOGS-2: before Hilt injects, so a crash building the graph is reported.
         Observability.start(this)
         super.onCreate()
+        // #EXP-2976: before the first frame, so Light never flashes dark.
+        com.exponential.app.ui.theme.AppMode.start(this)
         // #EXP-1629: a genUI theme's `JetBrains Mono` = the bundled face.
         at.exponential.ui.ExponentialUi.registerFont(com.exponential.app.ui.theme.EXP_MONO_FAMILY, com.exponential.app.ui.theme.ExpMono)
         // #EXP-2427: genUI on a phone always draws the phone density (rows 44, body 16),
         // whatever a surface's own width; a tablet: derived from the width.
         if (resources.configuration.smallestScreenWidthDp < 600) at.exponential.ui.model.SurfaceSettings.defaultFormFactor = "phone"
+        // #EXP-2937: a failed request says offline only without a network.
+        com.exponential.app.data.net.NetworkStatus.install(this)
         createIssueNotificationChannel()
         // Self-heal a device that already carries a duplicate server row, before
         // anything opens its DB or starts its pipelines.
@@ -96,6 +102,12 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         appRecordOutbox.start()
         // #FEED-237: resend the session messages the server never answered.
         sessionOutbox.start()
+        // #EXP-2937: the answers the server never took, at launch and on every
+        // sync kick (foreground, network back).
+        answerOutbox.start()
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            syncManager.lastKickAt.drop(1).collect { answerOutbox.kick() }
+        }
         pushTokenManager.start()
         // EXP-1457: one eNet node per signed-in account, started lazily on
         // Dispatchers.IO (JNA + the .so never load on the main thread).
@@ -123,12 +135,17 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // the ~10s of stale content on open (EXP-264) had degenerated into.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                // #ERR-59: what was kept for the hidden app is over: rows change now.
+                homeWidgetsRefresher.forget()
+                AppFront.set(true)
+                appIconBadge.forget()
                 // Order matters and must stay this way (EXP-656): setForeground
                 // stamps lastKickAt, which the steer store fans out to its
                 // connections, and setForeground(true) below then calls
                 // resume() on each of them. Adding a kick of either kind here
                 // buys nothing and costs a second redial per open session.
                 syncManager.setForeground(true)
+                composerDrafts.retry()
                 // EXP-1531: the network may have changed while we were away:
                 // the eNet nodes re-probe and migrate their paths.
                 enetNodeManager.networkChange("foreground")
@@ -150,6 +167,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
             }
 
             override fun onStop(owner: LifecycleOwner) {
+                AppFront.set(false)
                 // #FEED-219: the app hiding writes every pending composer
                 // draft now (web's `pagehide`).
                 composerDrafts.flushAll()

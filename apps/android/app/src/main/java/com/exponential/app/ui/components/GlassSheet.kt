@@ -2,6 +2,7 @@ package com.exponential.app.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.Ink
 import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.launch
 
@@ -75,6 +77,9 @@ class SheetPrimaryAction(
     val icon: ImageVector? = null,
     /** The button's test tag (a fixture-pinned id, e.g. `agent-composer-implement`). */
     val testTag: String? = null,
+    /** #EXP-2999: a muted word beside the button (what it leaves out). */
+    val note: String? = null,
+    val noteTestTag: String? = null,
 )
 
 /**
@@ -84,7 +89,7 @@ class SheetPrimaryAction(
  */
 object GlassSheetDefaults {
     /** Opaque #18181B: the sheet continues the app gradient where it ends. */
-    val ContainerColor: Color = GlassTokens.BackgroundBottom
+    val ContainerColor: Color get() = GlassTokens.BackgroundBottom
 
     /** 24dp top corners — the `xl3` rung, iOS `GlassSheetTokens.cornerRadius`, web `rounded-t-3xl`. M3's default is 28. */
     val CornerRadius = DesignTokens.Radius.Xl3
@@ -93,9 +98,9 @@ object GlassSheetDefaults {
     const val FittedMaxHeightFraction = 0.85f
 
     /** The drag handle is the ONLY dismiss affordance a sheet advertises (no ✕, no Cancel). */
-    val DragHandleColor: Color = Color.White.copy(alpha = TextEmphasis.Quaternary)
+    val DragHandleColor: Color get() = Ink.copy(alpha = TextEmphasis.Quaternary)
 
-    val TitleColor: Color = Color.White.copy(alpha = 0.9f)
+    val TitleColor: Color get() = Ink.copy(alpha = 0.9f)
 
     /** [GlassSheetRow]'s gutter, so a title lines up with the rows beneath it. */
     val HorizontalPadding = 20.dp
@@ -130,6 +135,8 @@ fun GlassSheet(
     modifier: Modifier = Modifier,
     height: SheetHeight = SheetHeight.Fitted,
     primaryAction: SheetPrimaryAction? = null,
+    /** #EXP-2998: what the sheet edits, before its name (a device's icon). */
+    titleIcon: ImageVector? = null,
     /** N-12: the Dock sheet wears the card's fill (ONE gray ×4). */
     containerColor: Color = GlassSheetDefaults.ContainerColor,
     content: @Composable ColumnScope.() -> Unit,
@@ -193,9 +200,13 @@ fun GlassSheet(
                             bottom = 12.dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    titleIcon?.let { SettingsScopeIcon(it) }
                     Text(
                         title,
+                        maxLines = if (titleIcon != null) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         color = GlassSheetDefaults.TitleColor,
                         modifier = Modifier.weight(1f),
@@ -220,37 +231,52 @@ fun GlassSheet(
             // FEED-79: a failed action's toast draws above this sheet.
             OverlayToastHost()
             if (primaryAction != null) {
-                GlassSubmitButton(
-                    label = primaryAction.label,
-                    onClick = primaryAction.onClick,
-                    enabled = primaryAction.enabled && !primaryAction.loading,
-                    modifier = Modifier.padding(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(
                         start = GlassSheetDefaults.HorizontalPadding,
                         end = GlassSheetDefaults.HorizontalPadding,
                         top = 12.dp,
                         bottom = 16.dp,
-                    ).then(primaryAction.testTag?.let { Modifier.testTag(it) } ?: Modifier),
-                    // EXP-694: both take the button's own content color — an
-                    // enabled submit is now a solid near-white fill, so a white
-                    // glyph would vanish on it.
-                    icon = when {
-                        primaryAction.loading -> ({
-                            InlineSpinner(
-                                size = 16.dp,
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                        })
-                        primaryAction.icon != null -> ({
-                            Icon(
-                                primaryAction.icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        })
-                        else -> null
-                    },
-                )
+                    ),
+                ) {
+                    if (primaryAction.note != null) {
+                        Text(
+                            primaryAction.note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .then(primaryAction.noteTestTag?.let { Modifier.testTag(it) } ?: Modifier),
+                        )
+                    }
+                    GlassSubmitButton(
+                        label = primaryAction.label,
+                        onClick = primaryAction.onClick,
+                        enabled = primaryAction.enabled && !primaryAction.loading,
+                        modifier = Modifier.weight(1f).then(primaryAction.testTag?.let { Modifier.testTag(it) } ?: Modifier),
+                        // EXP-694: both take the button's own content color — an
+                        // enabled submit is now a solid near-white fill, so a white
+                        // glyph would vanish on it.
+                        icon = when {
+                            primaryAction.loading -> ({
+                                InlineSpinner(
+                                    size = 16.dp,
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current,
+                                )
+                            })
+                            primaryAction.icon != null -> ({
+                                Icon(
+                                    primaryAction.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            })
+                            else -> null
+                        },
+                    )
+                }
             } else {
                 Spacer(Modifier.height(12.dp))
             }
@@ -266,7 +292,7 @@ fun GlassSheetRow(
     onClick: () -> Unit,
     selected: Boolean = false,
     enabled: Boolean = true,
-    labelColor: Color = Color.White.copy(alpha = if (enabled) 0.9f else TextEmphasis.Quaternary),
+    labelColor: Color = Ink.copy(alpha = if (enabled) 0.9f else TextEmphasis.Quaternary),
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -298,7 +324,7 @@ fun GlassSheetRow(
                 ExpIcons.uiCheck,
                 contentDescription = "Selected",
                 modifier = Modifier.size(18.dp),
-                tint = Color.White,
+                tint = Ink,
             )
         }
     }

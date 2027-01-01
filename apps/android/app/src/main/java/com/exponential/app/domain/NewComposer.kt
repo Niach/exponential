@@ -11,6 +11,8 @@ object NewComposer {
     object TestIds {
         const val ROOT = "new-composer"
         const val TABS = "new-composer-tabs"
+        const val AGENT_PLACE = "new-composer-agents"
+        const val DEVICE_PLACE = "new-composer-devices"
         const val MORE = "new-composer-more"
         const val TEAM_FILTER = "new-composer-teams"
         const val EXPAND = "new-composer-expand"
@@ -20,11 +22,12 @@ object NewComposer {
         const val BOTTOM_ROW = "new-composer-row"
         const val PLUS = "new-composer-plus"
         const val ACTION = "new-composer-action"
-        const val DOT = "new-button-draft-dot"
     }
 
     object Copy {
         const val ISSUE = "Issue"
+        const val AGENT = "Agent"
+        const val DEVICE = "Device"
         const val CREATE_ISSUE = "Create issue"
         const val CREATE = "Create"
         const val ALL_TEAMS = "All teams"
@@ -41,6 +44,11 @@ object NewComposer {
         const val DESCRIPTION_PLACEHOLDER = "Add description…"
         const val AGENT_PLACEHOLDER = "Message {name}…"
         const val DEVICE_PLACEHOLDER = "What should we build on {device}?"
+        const val UNAVAILABLE = "{name} is not available."
+        const val AGENT_UNAVAILABLE = "This agent is not available."
+        const val DEVICE_UNAVAILABLE = "This device is not available."
+        const val DEVICE_OFFLINE = "{name} is offline."
+        const val DEVICE_NO_AGENT = "No agent is signed in on {name}."
 
         fun agentPlaceholder(name: String) = AGENT_PLACEHOLDER.replace("{name}", name)
         fun devicePlaceholder(device: String) = DEVICE_PLACEHOLDER.replace("{device}", device)
@@ -93,46 +101,136 @@ object NewComposer {
 
     data class TabsDevice(val id: String, val name: String, val online: Boolean, val coding: Boolean)
 
-    data class Tabs(val visible: List<Tab>, val overflow: List<Tab>, val selected: String)
+    /** Whether the selected target can take the message now. */
+    enum class TargetState(val wire: String) {
+        Ready("ready"),
+        /** Its list is not in yet: Send held, no notice. */
+        Loading("loading"),
+        /** Gone, or listed but not startable: Send held, the notice says why. */
+        Missing("missing"),
+        ;
+
+        companion object {
+            fun fromWire(wire: String): TargetState? = entries.firstOrNull { it.wire == wire }
+        }
+    }
+
+    /** #EXP-2974: every target in order, the selected one and its state. */
+    data class Tabs(val tabs: List<Tab>, val selected: String, val state: TargetState, val notice: String?) {
+        /** The selected tab (always listed). */
+        val selectedTab: Tab get() = tabs.first { it.value == selected }
+    }
 
     const val ISSUE_TAB = "issue"
     fun agentTab(id: String) = "agent:$id"
     fun deviceTab(id: String) = "device:$id"
 
-    /** The top row for a viewer. [picked] = the last pick or the opener's
-     *  seed (null/unknown = the default: the Assistant, else the first
-     *  agent, else Issue). */
+    /** What a tab value names; [id] null = Issue. */
+    data class Target(val kind: TabKind, val id: String?)
+
+    private val TARGET = Regex("^(agent|device):(.+)$")
+
+    /** `composerTarget`: null = malformed (nothing picked). */
+    fun target(value: String?): Target? {
+        if (value == ISSUE_TAB) return Target(TabKind.Issue, null)
+        val match = value?.let(TARGET::find) ?: return null
+        return Target(TabKind.fromWire(match.groupValues[1])!!, match.groupValues[2])
+    }
+
+    /**
+     * `composerTabs` (#EXP-2974): A PICK STAYS. The default (the Assistant,
+     * else the first agent, else Issue) applies only while nothing is
+     * [picked]; a picked target that is gone keeps its tab under its listed
+     * name, else [pickedName], and holds Send. [devices] = every listed one.
+     */
     fun tabs(
         agents: List<TabsAgent>,
         me: String?,
         devices: List<TabsDevice>,
         picked: String?,
-        formFactor: FormFactor,
+        pickedName: String? = null,
+        agentsLoaded: Boolean = true,
+        devicesLoaded: Boolean = true,
     ): Tabs {
-        val issue = Tab(ISSUE_TAB, TabKind.Issue, Copy.ISSUE, false)
         val agentTabs = AgentSettings.Assistant.orderedAgents(agents, me) {
             AgentSettings.Assistant.OrderLike(it.role, it.ownerId, it.name, it.sortOrder)
-        }.map { Tab(agentTab(it.id), TabKind.Agent, it.name, false) }
+        }.map { Tab(agentTab(it.id), TabKind.Agent, it.name, false) }.toMutableList()
         val deviceTabs = devices.filter { it.online && it.coding }
-            .mapIndexed { index, device -> Tab(deviceTab(device.id), TabKind.Device, device.name, index == 0) }
-        val all = listOf(issue) + agentTabs + deviceTabs
-        val selected = picked?.takeIf { p -> all.any { it.value == p } }
-            ?: all.firstOrNull { it.kind == TabKind.Agent }?.value
-            ?: ISSUE_TAB
-        val limit = formFactor.maxVisible
-        if (all.size <= limit) return Tabs(all, emptyList(), selected)
-        val visible = all.take(limit).toMutableList()
-        // The selected tab is never hidden: it takes the last visible place.
-        if (visible.none { it.value == selected }) visible[limit - 1] = all.first { it.value == selected }
-        val shown = visible.map { it.value }.toSet()
-        var seenDevice = false
-        val fixed = visible.map { tab ->
-            val first = tab.kind == TabKind.Device && !seenDevice
-            if (tab.kind == TabKind.Device) seenDevice = true
-            tab.copy(separatorBefore = first)
+            .map { Tab(deviceTab(it.id), TabKind.Device, it.name, false) }.toMutableList()
+        val target = target(picked)
+        val fallback = agentTabs.firstOrNull()?.value ?: ISSUE_TAB
+        var state = TargetState.Ready
+        var notice: String? = null
+        if (target != null && target.kind != TabKind.Issue) {
+            val agent = target.kind == TabKind.Agent
+            val own = if (agent) agentTabs else deviceTabs
+            if (own.none { it.value == picked }) {
+                val listed = if (agent) null else devices.firstOrNull { it.id == target.id }
+                val name = listed?.name?.ifEmpty { null } ?: pickedName?.ifEmpty { null }
+                own += Tab(picked!!, target.kind, name ?: if (agent) Copy.AGENT else Copy.DEVICE, false)
+                if (if (agent) agentsLoaded else devicesLoaded) {
+                    state = TargetState.Missing
+                    notice = when {
+                        name == null -> if (agent) Copy.AGENT_UNAVAILABLE else Copy.DEVICE_UNAVAILABLE
+                        listed == null -> Copy.UNAVAILABLE
+                        listed.online -> Copy.DEVICE_NO_AGENT
+                        else -> Copy.DEVICE_OFFLINE
+                    }.replace("{name}", name.orEmpty())
+                } else {
+                    state = TargetState.Loading
+                }
+            }
         }
-        val overflow = all.filter { it.value !in shown }.map { it.copy(separatorBefore = false) }
-        return Tabs(fixed, overflow, selected)
+        return Tabs(
+            tabs = listOf(Tab(ISSUE_TAB, TabKind.Issue, Copy.ISSUE, false)) + agentTabs +
+                deviceTabs.mapIndexed { index, tab -> tab.copy(separatorBefore = index == 0) },
+            selected = if (target != null) picked!! else fallback,
+            state = state,
+            notice = notice,
+        )
+    }
+
+    /** One place of the top row. [value] null = the unpicked device picker;
+     *  [menu] null = a tab (a press selects it), else a picker's rows. */
+    data class Place(
+        val value: String?,
+        val kind: TabKind,
+        val label: String,
+        val separatorBefore: Boolean,
+        val selected: Boolean,
+        val menu: List<String>?,
+    )
+
+    data class Row(val grouped: Boolean, val places: List<Place>)
+
+    /** `composerRow` (#EXP-2974): one tab per target while they are few and
+     *  all fit ([fits], measured), else Issue · agent picker · device picker. */
+    fun row(
+        tabs: List<Tab>,
+        selected: String,
+        state: TargetState = TargetState.Ready,
+        formFactor: FormFactor,
+        fits: Boolean,
+    ): Row {
+        if (tabs.size <= 1 || (fits && tabs.size <= formFactor.maxVisible)) {
+            return Row(false, tabs.map { Place(it.value, it.kind, it.label, it.separatorBefore, it.value == selected, null) })
+        }
+        val places = TabKind.entries.mapNotNull { kind ->
+            val own = tabs.filter { it.kind == kind }
+            if (own.isEmpty()) return@mapNotNull null
+            val current = own.firstOrNull { it.value == selected }
+            val shown = current ?: if (kind == TabKind.Device) null else own.first()
+            Place(
+                value = shown?.value,
+                kind = kind,
+                label = shown?.label ?: Copy.DEVICE,
+                separatorBefore = false,
+                selected = current != null,
+                // A target that cannot be picked now is no row of its menu.
+                menu = if (kind == TabKind.Issue) null else own.filter { it !== current || state == TargetState.Ready }.map { it.value },
+            )
+        }
+        return Row(true, places)
     }
 
     enum class FieldMode(val wire: String) { Pick("pick"), Read("read") }

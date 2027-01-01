@@ -22,6 +22,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use runner::app_start::exec_escape;
+
 use crate::channel::{APP_ID, APP_NAME};
 
 fn scheme_entry() -> String {
@@ -50,50 +52,16 @@ fn applications_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|dir| dir.join("applications"))
 }
 
-/// Render an executable path as ONE Exec argument per the Desktop Entry spec.
-/// An unquoted Exec value is split on whitespace, so `~/My Apps/Exp.AppImage`
-/// silently resolved to the nonexistent `~/My` and every `exponential://`
-/// deep link died with no diagnostic. Quoting rules are the spec's
-/// double-escape: inside double quotes, `"` `` ` `` `$` `\` take an escape
-/// backslash, and BOTH backslashes then double again for the key-file string
-/// layer; literal `%` becomes `%%` so it can't read as a field code.
-fn exec_escape(path: &Path) -> String {
-    let raw = path.display().to_string();
-    const NEEDS_QUOTING: &[char] = &[
-        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#',
-        '(', ')', '`',
-    ];
-    if !raw.contains(NEEDS_QUOTING) {
-        return raw.replace('%', "%%");
-    }
-    let mut inner = String::with_capacity(raw.len() + 2);
-    for c in raw.chars() {
-        match c {
-            // Literal backslash: `\` → quoting `\\` → key-file `\\\\`.
-            '\\' => inner.push_str("\\\\\\\\"),
-            // Quoting escape `\<c>`, whose backslash doubles at the
-            // key-file layer → `\\<c>`.
-            '"' | '`' | '$' => {
-                inner.push_str("\\\\");
-                inner.push(c);
-            }
-            '%' => inner.push_str("%%"),
-            _ => inner.push(c),
-        }
-    }
-    format!("\"{inner}\"")
-}
-
 fn desktop_file_name() -> String {
     format!("{APP_ID}.desktop")
 }
 
-/// The white-on-transparent logo (the variant that reads on the dark shelves
-/// desktop Linux defaults to), embedded so the RUNNING app can install it as
+/// The app icon (the white mark on its dark plate, readable on light and dark
+/// shelves), embedded so the RUNNING app can install it as
 /// its hicolor icon — the AppImage's bundled icon lives inside the squashfs
 /// where no icon theme can see it (EXP-68). Shared with `x11_window_icon`,
 /// which rasterizes the same bytes into `_NET_WM_ICON` (EXP-79).
-pub(crate) const ICON_SVG: &[u8] = include_bytes!("../../../assets/icons/logo-white.svg");
+pub(crate) const ICON_SVG: &[u8] = include_bytes!("../../../assets/icons/logo-app.svg");
 
 /// Install the app icon into the user hicolor theme
 /// (`~/.local/share/icons/hicolor/scalable/apps/<APP_ID>.svg`) so the
@@ -293,7 +261,7 @@ mod tests {
             trimmed.starts_with("<svg")
                 || trimmed.starts_with("<?xml")
                 || trimmed.starts_with("<!DOCTYPE svg"),
-            "logo-white.svg must start with an SVG magic prefix, not `{}`",
+            "logo-app.svg must start with an SVG magic prefix, not `{}`",
             &trimmed[..trimmed.len().min(16)],
         );
     }

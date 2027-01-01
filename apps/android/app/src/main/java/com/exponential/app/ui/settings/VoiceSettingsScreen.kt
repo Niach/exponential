@@ -201,7 +201,7 @@ class VoiceSettingsViewModel @Inject constructor(
         val teamNames = teams.associate { it.id to it.name }
         val own = devices.filter { it.userId == userId }
         val deviceOptions = Voice.voiceDeviceOptions(
-            own.map { Voice.DeviceLike(deviceId = it.deviceId, name = it.label, kind = it.kind) },
+            own.map { Voice.DeviceLike(deviceId = it.deviceId, name = it.label, kind = com.exponential.app.domain.DesktopApp.pickerKindOfRow(it.kind, it.caps) ?: it.kind) },
         )
         val byId = own.associateBy { it.deviceId }
         Vocabulary(
@@ -218,7 +218,7 @@ class VoiceSettingsViewModel @Inject constructor(
             agentNames = agents.associate { it.id to it.name },
             desktopAudio = own.associate { it.deviceId to (parseDeviceDoctor(it.doctor)?.desktopAudio ?: DesktopAudioDoctor()) },
             doctors = own.associate { it.deviceId to parseDeviceDoctor(it.doctor) },
-            online = own.filter { DeviceLiveness.isOnline(it.lastSeenAt, now) }.map { it.deviceId }.toSet(),
+            online = own.filter { DeviceLiveness.isOnline(it, now) }.map { it.deviceId }.toSet(),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Vocabulary())
 

@@ -369,6 +369,11 @@ RustBuffer uniffi_chat_store_ffi_fn_method_chatstore_open_tail(uint64_t ptr, Rus
 RustBuffer uniffi_chat_store_ffi_fn_method_chatstore_page(uint64_t ptr, RustBuffer session_id, RustBuffer device_id, uint64_t before_seq, uint32_t limit, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_FN_METHOD_CHATSTORE_PAUSE_MAINTENANCE
+#define UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_FN_METHOD_CHATSTORE_PAUSE_MAINTENANCE
+void uniffi_chat_store_ffi_fn_method_chatstore_pause_maintenance(uint64_t ptr, int8_t paused, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_FN_METHOD_CHATSTORE_PUT_FEED
 #define UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_FN_METHOD_CHATSTORE_PUT_FEED
 uint32_t uniffi_chat_store_ffi_fn_method_chatstore_put_feed(uint64_t ptr, RustBuffer root_id, RustBuffer session_id, RustBuffer device_id, RustBuffer events_json, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -793,6 +798,12 @@ uint16_t uniffi_chat_store_ffi_checksum_method_chatstore_open_tail(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_CHECKSUM_METHOD_CHATSTORE_PAGE
 #define UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_CHECKSUM_METHOD_CHATSTORE_PAGE
 uint16_t uniffi_chat_store_ffi_checksum_method_chatstore_page(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_CHECKSUM_METHOD_CHATSTORE_PAUSE_MAINTENANCE
+#define UNIFFI_FFIDEF_UNIFFI_CHAT_STORE_FFI_CHECKSUM_METHOD_CHATSTORE_PAUSE_MAINTENANCE
+uint16_t uniffi_chat_store_ffi_checksum_method_chatstore_pause_maintenance(void
     
 );
 #endif

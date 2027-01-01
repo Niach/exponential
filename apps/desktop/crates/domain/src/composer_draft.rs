@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use crate::new_composer::{composer_has_content, TeamFilter};
+use crate::new_composer::{composer_has_content, composer_target, TeamFilter};
 
 /// The fixture's `debounceMs`.
 pub const DEBOUNCE_MS: u64 = 800;
@@ -139,6 +139,8 @@ pub struct DraftPicks {
 pub struct ComposerDraftState {
     /// A new-composer.json tab value (None = the composer's default).
     pub tab: Option<String>,
+    /// #EXP-2974: the tab's target by name, for when it is gone.
+    pub tab_name: Option<String>,
     pub teams: TeamFilter,
     pub issue: Option<DraftIssue>,
     pub picks: DraftPicks,
@@ -149,7 +151,6 @@ pub struct ComposerDraftState {
 /// What the viewer has now: a restored state is clamped to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DraftAvailable {
-    pub tabs: Vec<String>,
     pub team_ids: Vec<String>,
     pub device_ids: Vec<String>,
     pub repository_ids: Vec<String>,
@@ -181,6 +182,7 @@ impl ComposerDraftState {
         }
         json!({
             "tab": opt(&self.tab),
+            "tabName": opt(&self.tab_name),
             "teams": self.teams.to_json(),
             "issue": self.issue.as_ref().map_or(Value::Null, |issue| json!({
                 "title": issue.title,
@@ -248,8 +250,11 @@ pub fn restore_state(raw: &Value, available: &DraftAvailable) -> ComposerDraftSt
             label_ids: string_list(at("labelIds")),
         }
     });
+    // Never clamped (#EXP-2974): `composer_tabs` says whether it is there.
+    let tab = non_empty(get("tab")).filter(|tab| composer_target(tab).is_some());
     ComposerDraftState {
-        tab: non_empty(get("tab")).filter(|tab| available.tabs.contains(tab)),
+        tab_name: tab.as_ref().and_then(|_| non_empty(get("tabName"))),
+        tab,
         teams: if teams.is_empty() { TeamFilter::All } else { TeamFilter::Teams(teams) },
         issue,
         picks,
@@ -463,7 +468,6 @@ mod tests {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct AvailableJson {
-        tabs: Vec<String>,
         team_ids: Vec<String>,
         device_ids: Vec<String>,
         repository_ids: Vec<String>,
@@ -567,7 +571,7 @@ mod tests {
         assert!(!cases.is_empty());
         for case in cases {
             let a = case.input.available;
-            let available = DraftAvailable { tabs: a.tabs, team_ids: a.team_ids, device_ids: a.device_ids, repository_ids: a.repository_ids };
+            let available = DraftAvailable { team_ids: a.team_ids, device_ids: a.device_ids, repository_ids: a.repository_ids };
             let restored = restore_state(&case.input.state, &available);
             assert_eq!(restored.to_json(), case.expected, "{}", case.name);
             // What restores writes back unchanged.

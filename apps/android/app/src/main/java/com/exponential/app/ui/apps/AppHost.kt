@@ -1,5 +1,6 @@
 package com.exponential.app.ui.apps
 
+import com.exponential.app.ui.theme.AppSurfaceMode
 import com.exponential.app.domain.listed
 import android.content.Context
 import android.net.Uri
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,8 +76,8 @@ import at.exponential.ui.host.TimeZoneOffset
 import at.exponential.ui.host.UrlPolicy
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceSettings
-import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
+import com.exponential.app.data.api.uploadTimeout
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.DeviceEntity
@@ -125,7 +127,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -616,8 +617,7 @@ fun rememberAppHost(
 ): ExponentialHost {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    // VAPP-215: the batch's Undo outlives the call that toasted it.
-    val undoScope = rememberCoroutineScope()
+    val linkScope = rememberCoroutineScope()
     // The markdown links' rule for an allowed href (web + iOS alike): an
     // instance link opens in-app, anything else in the Custom Tab; no
     // instance known = the SDK's system opener.
@@ -989,7 +989,7 @@ fun rememberAppHost(
                     // VAPP-215: a package action's writes toast Undo for 10 s (app-records.json `history`).
                     if (account != null && app != null) {
                         toaster.recordUndo("batch", eventIds) {
-                            undoScope.launch {
+                            RecordUndoScope.launch {
                                 try {
                                     api.recordsUndo(account, app, eventIds, via = "app")
                                 } catch (e: Exception) {
@@ -1178,7 +1178,7 @@ fun rememberAppHost(
                             if (source == null || (link !is AppLink.AppHome && link !is AppLink.AppScreen)) {
                                 current.openHref(url)
                             } else {
-                                undoScope.launch {
+                                linkScope.launch {
                                     val href = crossAppHref(link, current.origin, source, db.first())
                                     if (href != null) current.openHref(href) else toaster.error(LINK_NO_ACCESS)
                                 }
@@ -1203,7 +1203,7 @@ fun rememberAppHost(
                     ),
                 ),
                 theme = theme?.let { t -> t.string?.let(ThemeHandle::builtin) ?: ThemeHandle.loadOrDefault(t.json) } ?: ThemeHandle.builtin(APP_THEME_ID),
-                mode = Mode.Dark,
+                mode = AppSurfaceMode,
                 // VAPP-200: at app access `read` every surface is read-only.
                 settings = SurfaceSettings(readOnly = readOnly),
                 plugin = AppHostPlugin(picks),
@@ -1224,6 +1224,8 @@ fun rememberAppHost(
         formHost = built
         built
     }
+    val mode = AppSurfaceMode
+    LaunchedEffect(host, mode) { if (host.mode != mode) host.setMode(mode) }
     DisposableEffect(host) { onDispose { host.dispose() } }
     return host
 }
@@ -1247,7 +1249,7 @@ private suspend fun uploadAppFile(
     val (body, boundary) = buildImageUploadBody(bytes, filename, contentType)
     val response = client.post("$origin${Apps.appUploadPath(appId)}") {
         // A large file on a slow uplink needs the file route's budget.
-        timeout { requestTimeoutMillis = 300_000 }
+        uploadTimeout(300_000)
         if (token != null) header("Authorization", "Bearer $token")
         setBody(ByteArrayContent(bytes = body, contentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)))
     }
@@ -1260,6 +1262,10 @@ private suspend fun uploadAppFile(
     }
     return answer?.get("url")?.string ?: error("The upload answered no url")
 }
+
+/** VAPP-215: a batch's Undo outlives the call, and (#FEED-421) the screen, that
+ *  toasted it: a delete that returns to its list keeps its Undo. */
+private val RecordUndoScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
 private var mcpRequestId = 0
 

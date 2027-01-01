@@ -12,9 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /** The main looper. */
@@ -84,11 +84,13 @@ class ComponentActivityHost(
     }
 }
 
-private val launchKeys = AtomicInteger()
-
-/** Launch an Activity Result contract on the host and block for its output. */
+/**
+ * Launch an Activity Result contract on the host and block for its output. The
+ * key is random: Android hands an answer that outlived its process to whoever
+ * registers the same key next.
+ */
 fun <I, O> ActivityHost.launch(contract: ActivityResultContract<I, O>, input: I): O = await { activity, done ->
-    val key = "at.exponential.engine.capabilities.${launchKeys.incrementAndGet()}"
+    val key = "at.exponential.engine.capabilities.${UUID.randomUUID()}"
     var launcher: androidx.activity.result.ActivityResultLauncher<I>? = null
     launcher = activity.activityResultRegistry.register(key, contract) { output ->
         launcher?.unregister()

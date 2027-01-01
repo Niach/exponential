@@ -71,7 +71,9 @@ class SessionRowsTest {
                 headersOf("Content-Type", "application/json"),
             )
         }
-        val rows = SessionShapes.fetch(HttpClient(engine), json, "http://test/", "token", SessionShapes.tree("r"))
+        val rows = SessionShapes.fetch(HttpClient(engine), "http://test/", "token", SessionShapes.tree("r")).use { body ->
+            ArrayList<com.exponential.app.data.db.SessionEntity>().also { out -> body.open().use { SessionShapes.forEachRow(json, it) { row -> out.add(row) } } }
+        }
         assertEquals(listOf("c1", "c2"), rows.map { it.id })
         assertEquals("r", rows[0].parentId)
         assertEquals("/api/shapes/sessions", seen!!.encodedPath)
@@ -84,10 +86,35 @@ class SessionRowsTest {
     fun `a failed read throws, a mangled body too`() {
         val engine = MockEngine { respond("", HttpStatusCode.InternalServerError) }
         assertThrows(kotlinx.io.IOException::class.java) {
-            runBlocking { SessionShapes.fetch(HttpClient(engine), json, "http://test", "token", SessionShapes.LIVE) }
+            runBlocking { SessionShapes.fetch(HttpClient(engine), "http://test", "token", SessionShapes.LIVE) }
         }
         assertThrows(kotlinx.io.IOException::class.java) { SessionShapes.rows(json, "<html>") }
         assertEquals(emptyList<Any>(), SessionShapes.rows(json, """{"metadata":{},"data":[]}"""))
+        assertThrows(kotlinx.io.IOException::class.java) { SessionShapes.rows(json, "  ") }
+        assertThrows(kotlinx.io.IOException::class.java) { SessionShapes.rows(json, """{"data":[${row("c", "r", "r", "2026-12-02T00:00:00Z")},""") }
+    }
+
+    // #ERR-54 / ANDROID-49: a subset body streams row by row, whatever the
+    // order of its keys, and keeps only the inserts.
+    @Test
+    fun `a subset body streams its inserts in order`() {
+        val update = """{"key":"x","headers":{"operation":"update"},"value":{"id":"u"}}"""
+        val body = """ {"data":[${row("c1", "r", "r", "2026-12-02T00:00:00Z")},$update,${row("c2", "c1", "r", "2026-12-03T00:00:00Z")}],"metadata":{"xmin":"1","xip_list":[]},"extra":1}"""
+        val seen = ArrayList<String>()
+        SessionShapes.forEachRow(json, body.byteInputStream()) { seen.add(it.id) }
+        assertEquals(listOf("c1", "c2"), seen)
+        assertEquals(listOf("c1"), SessionShapes.rows(json, "\n[${row("c1", "r", "r", "2026-12-02T00:00:00Z")}]").map { it.id })
+    }
+
+    @Test
+    fun `a big subset body is spooled, not held`() = runBlocking {
+        val many = (1..2_000).joinToString(",") { row("c$it", "r", "r", "2026-12-02T00:00:00Z") }
+        val engine = MockEngine { respond("""{"metadata":{},"data":[$many]}""", HttpStatusCode.OK) }
+        var count = 0
+        SessionShapes.fetch(HttpClient(engine), "http://test", "token", SessionShapes.tree("r")).use { body ->
+            body.open().use { SessionShapes.forEachRow(json, it) { count++ } }
+        }
+        assertEquals(2_000, count)
     }
 
     @Test

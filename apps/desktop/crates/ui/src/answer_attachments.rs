@@ -7,7 +7,8 @@
 //! card's drop look) stages them into the current step's field. ONE strip per
 //! card ([`crate::plan_card::CardDraft::attachments`], the card's DRAFT shared
 //! by the band card and the plan page, never synced) through
-//! `domain::composer_attachments` ([`PendingImages`]): the same caps, kinds
+//! `domain::composer_attachments` ([`PendingImages`]): the answer's own caps
+//! (`plan_card::answer_attachment_caps`, four of each; #EXP-2900), the same kinds
 //! and toasts, `[Image #N]` at the caret of the field it came through, and
 //! the X renumbers EVERY field of the card. The decision uploads the strip
 //! (the chat composer's team upload) and sends the ids as the answer's
@@ -76,7 +77,8 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
     }
     let field = key.and_then(|key| field_of(message_id, key, cx));
     let (text, caret) = field.as_ref().map(|field| field_draft(field, cx)).unwrap_or_default();
-    let outcome = card::draft_mut(message_id, cx).attachments.stage_text(files, &text, caret);
+    let caps = domain::plan_card::answer_attachment_caps();
+    let outcome = card::draft_mut(message_id, cx).attachments.stage_text_within(files, &text, caret, caps);
     if let (Some(field), Some((_, inserted))) = (field, outcome.inserted) {
         field.update(cx, |state, cx| state.insert(inserted, window, cx));
     }

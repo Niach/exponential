@@ -131,8 +131,8 @@ impl Seed {
     }
 }
 
-/// The user's signing key: it signs device certificates and revocations,
-/// nothing else. Held only by the devices the user approves others with.
+/// The user's signing key: it signs device certificates, revocations and the
+/// apps the user's phone puts on an ARC, nothing else. Held only by the devices the user approves others with.
 pub struct UserKey(SigningKey);
 
 impl fmt::Debug for UserKey {

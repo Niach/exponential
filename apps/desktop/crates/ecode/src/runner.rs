@@ -111,7 +111,14 @@ pub struct StepState {
 pub struct JobOutcome {
     pub conclusion: CheckConclusion,
     pub steps: Vec<StepState>,
+    /// #EXP-2830: the checkout failed on the server's or the network's side
+    /// after every try: nothing of the commit ran, so the host hands the job
+    /// back instead of reporting it red.
+    pub hand_back: bool,
 }
+
+/// The waits between a job's checkout tries (`Error::infrastructure` only).
+const CHECKOUT_RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(20), Duration::from_secs(60)];
 
 /// Where a running job's output goes. Every text is already redacted.
 pub trait LogSink: Send {
@@ -153,6 +160,22 @@ pub trait Sandbox: Send + Sync {
     fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf>;
     /// The command that runs `script` in `cwd` (no env yet: the runner sets it).
     fn shell(&self, cwd: &Path, script: &str) -> Command;
+    /// The step's process runs (`pid`, the command [`Sandbox::shell`] built).
+    fn started(&self, _pid: u32) {}
+    /// The step's process is gone (`None` = timed out or cancelled); why it
+    /// failed, when the sandbox knows more than its exit status.
+    fn ended(&self, _status: Option<ExitStatus>) -> Option<String> {
+        None
+    }
+    /// Env vars of the sandbox's own for every step (before the job's).
+    fn env(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+        vec![]
+    }
+    /// Asked while a step runs: why it has to stop now; it then fails with
+    /// that reason.
+    fn stop(&self) -> Option<String> {
+        None
+    }
     /// Host env vars a step may inherit (the allowlist).
     fn passthrough(&self) -> &[String];
     /// Removes the workspace (best effort).
@@ -251,7 +274,8 @@ impl Sandbox for ProcessSandbox {
         let target = job_ref(job);
         let by_sha = remote.fetch(&mirror, &[&format!("+{}:{target}", job.sha)]);
         if let Err(error) = by_sha {
-            let Some(git_ref) = &job.git_ref else { return Err(error) };
+            // #EXP-2830: a server that is away is no missing commit.
+            let Some(git_ref) = job.git_ref.as_ref().filter(|_| !error.infrastructure()) else { return Err(error) };
             remote.fetch(&mirror, &[&format!("+{git_ref}:{target}")])?;
         }
         let workspace = self.workspace(job);
@@ -338,6 +362,8 @@ enum Ended {
     Exit(ExitStatus),
     TimedOut,
     Cancelled,
+    /// The sandbox stopped it ([`Sandbox::stop`]).
+    Stopped(String),
 }
 
 fn spawn_group(command: &mut Command) -> std::io::Result<Child> {
@@ -405,6 +431,29 @@ pub fn run_job(
     job: &JobSpec,
     sink: &mut dyn LogSink,
 ) -> JobOutcome {
+    run_job_with(sandbox, remote, secrets, job, sink, &CHECKOUT_RETRY_DELAYS)
+}
+
+/// Waits `delay` unless the job is cancelled or its time is up; false = stop.
+fn wait_to_retry(delay: Duration, job_deadline: Instant, sink: &mut dyn LogSink) -> bool {
+    let until = Instant::now() + delay;
+    while Instant::now() < until {
+        if sink.cancelled() || Instant::now() >= job_deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250).min(delay));
+    }
+    true
+}
+
+fn run_job_with(
+    sandbox: &dyn Sandbox,
+    remote: &dyn Remote,
+    secrets: &dyn SecretSource,
+    job: &JobSpec,
+    sink: &mut dyn LogSink,
+    retry_delays: &[Duration],
+) -> JobOutcome {
     let started = Instant::now();
     let job_deadline = started + Duration::from_secs((job.timeout_min.max(1) as u64) * 60);
     let mut steps: Vec<StepState> = job
@@ -422,16 +471,29 @@ pub fn run_job(
     let say = |sink: &mut dyn LogSink, text: &str| sink.log(&secrets.redact(&job.secrets, text));
 
     say(sink, &format!("##[group]Checkout {}\n", short(&job.sha)));
-    let workspace = match sandbox.prepare(job, remote) {
-        Ok(workspace) => workspace,
-        Err(error) => {
-            say(sink, &format!("##[error]checkout failed: {error}\n"));
-            return finish(sink, steps, CheckConclusion::Failure);
+    let mut delays = retry_delays.iter();
+    let workspace = loop {
+        let error = match sandbox.prepare(job, remote) {
+            Ok(workspace) => break workspace,
+            Err(error) => error,
+        };
+        let infrastructure = error.infrastructure();
+        if let Some(delay) = delays.next().filter(|_| infrastructure) {
+            say(sink, &format!("##[warning]checkout failed: {error}; trying again in {} s\n", delay.as_secs()));
+            if wait_to_retry(*delay, job_deadline, sink) {
+                continue;
+            }
+            if sink.cancelled() {
+                return finish(sink, steps, CheckConclusion::Cancelled);
+            }
         }
+        say(sink, &format!("##[error]checkout failed: {error}\n"));
+        return JobOutcome { hand_back: infrastructure, ..finish(sink, steps, CheckConclusion::Failure) };
     };
     say(sink, "##[endgroup]\n");
 
     let mut conclusion = CheckConclusion::Success;
+    let mut stopped = false;
     for index in 0..job.steps.len() {
         let step = &job.steps[index];
         if conclusion != CheckConclusion::Success {
@@ -446,16 +508,22 @@ pub fn run_job(
 
         let result = run_step(sandbox, secrets, job, step, &workspace, job_deadline, sink);
         let step_conclusion = match result {
-            Ok(Ended::Exit(status)) if status.success() => CheckConclusion::Success,
-            Ok(Ended::Exit(status)) => {
-                say(sink, &format!("##[error]exited with {}\n", describe_exit(status)));
+            Ok((Ended::Exit(status), _)) if status.success() => CheckConclusion::Success,
+            Ok((Ended::Exit(status), why)) => {
+                let exit = format!("exited with {}", describe_exit(status));
+                say(sink, &format!("##[error]{}\n", why.map_or_else(|| exit.clone(), |why| format!("{why}; {exit}"))));
                 CheckConclusion::Failure
             }
-            Ok(Ended::TimedOut) => {
+            Ok((Ended::Stopped(why), _)) => {
+                say(sink, &format!("##[error]{why}\n"));
+                stopped = true;
+                CheckConclusion::Failure
+            }
+            Ok((Ended::TimedOut, _)) => {
                 say(sink, "##[error]timed out; the process tree was killed\n");
                 CheckConclusion::TimedOut
             }
-            Ok(Ended::Cancelled) => {
+            Ok((Ended::Cancelled, _)) => {
                 say(sink, "##[error]cancelled; the process tree was killed\n");
                 CheckConclusion::Cancelled
             }
@@ -470,10 +538,10 @@ pub fn run_job(
         steps[index].completed_at = Some(now_ms());
         let job_fails = match step_conclusion {
             CheckConclusion::Success => false,
-            // A job-level timeout or a cancel ends the job however the step
-            // is configured.
+            // A job-level timeout, a cancel or a stop by the sandbox ends the
+            // job however the step is configured.
             CheckConclusion::TimedOut | CheckConclusion::Cancelled => true,
-            _ => !step.continue_on_error,
+            _ => stopped || !step.continue_on_error,
         };
         if job_fails {
             conclusion = step_conclusion;
@@ -490,7 +558,7 @@ fn finish(sink: &mut dyn LogSink, mut steps: Vec<StepState>, conclusion: CheckCo
         step.conclusion = Some(CheckConclusion::Skipped);
     }
     sink.steps(&steps);
-    JobOutcome { conclusion, steps }
+    JobOutcome { conclusion, steps, hand_back: false }
 }
 
 fn short(sha: &str) -> &str {
@@ -516,7 +584,7 @@ fn run_step(
     workspace: &Path,
     job_deadline: Instant,
     sink: &mut dyn LogSink,
-) -> Result<Ended> {
+) -> Result<(Ended, Option<String>)> {
     let cwd = step_dir(workspace, step.working_directory.as_deref())
         .ok_or_else(|| Error::Invalid("workingDirectory leaves the workspace".into()))?;
     let mut command = sandbox.shell(&cwd, &step.run);
@@ -526,6 +594,7 @@ fn run_step(
             command.env(name, value);
         }
     }
+    command.envs(sandbox.env());
     command.env("CI", "true").env("EXP_CI", "true").env("EXP_CI_JOB", &job.id).env("EXP_CI_SHA", &job.sha);
     command.env("GITHUB_WORKSPACE", workspace).env("EXP_CI_WORKSPACE", workspace);
     // The step's env already merges top < job < matrix < step (the planner).
@@ -541,6 +610,7 @@ fn run_step(
     // privacy grants (the env was cleared above).
     crate::spawn_policy::apply(&mut command, true).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
     let mut child = spawn_group(&mut command).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
+    sandbox.started(child.id());
 
     let (tx, rx) = mpsc::channel::<String>();
     let readers = [
@@ -588,6 +658,11 @@ fn run_step(
             ended = Some(Ended::Cancelled);
             break;
         }
+        if let Some(why) = sandbox.stop() {
+            kill_tree(&mut child);
+            ended = Some(Ended::Stopped(why));
+            break;
+        }
     }
     // A backgrounded grandchild may hold the pipes open past the shell's
     // exit: the group goes with the step.
@@ -598,6 +673,14 @@ fn run_step(
             libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
         };
     }
+    let ended = ended.unwrap_or(Ended::Cancelled);
+    let exit = match &ended {
+        Ended::Exit(status) => Some(*status),
+        _ => None,
+    };
+    // A step that was cut short: what left its group (`setsid`) and holds a
+    // pipe goes with the sandbox, or the readers wait for it.
+    let mut why = if exit.is_none() { sandbox.ended(None) } else { None };
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
     }
@@ -606,7 +689,10 @@ fn run_step(
     if !rest.is_empty() {
         sink.log(&secrets.redact(&job.secrets, &rest));
     }
-    Ok(ended.unwrap_or(Ended::Cancelled))
+    if exit.is_some() {
+        why = sandbox.ended(exit);
+    }
+    Ok((ended, why))
 }
 
 #[cfg(test)]
@@ -655,6 +741,70 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+    }
+
+    /// Fails its first `failures` checkouts with `error`, then checks out.
+    struct Flaky {
+        inner: ProcessSandbox,
+        failures: std::sync::atomic::AtomicUsize,
+        error: fn() -> Error,
+        tries: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Sandbox for Flaky {
+        fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf> {
+            use std::sync::atomic::Ordering::SeqCst;
+            self.tries.fetch_add(1, SeqCst);
+            if self.failures.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+                return Err((self.error)());
+            }
+            self.inner.prepare(job, remote)
+        }
+        fn shell(&self, cwd: &Path, script: &str) -> Command {
+            self.inner.shell(cwd, script)
+        }
+        fn passthrough(&self) -> &[String] {
+            self.inner.passthrough()
+        }
+        fn release(&self, job: &JobSpec, workspace: &Path) {
+            self.inner.release(job, workspace)
+        }
+    }
+
+    // #EXP-2830: three runs went red, one bounced its train, on a storage 503.
+    #[test]
+    fn a_checkout_that_fails_on_the_server_is_tried_again_then_handed_back() {
+        let away = || Error::git("git fetch", "fatal: http 503: download from the bucket failed");
+        let missing = || Error::git("git fetch", "fatal: remote error: upload-pack: not our ref");
+        let (origin, sha) = origin();
+        let remote = GitRemote::anonymous(origin.0.display().to_string());
+        let delays = [Duration::from_millis(1); 2];
+        let run = |failures: usize, error: fn() -> Error| {
+            let root = tempdir::Dir::new("flaky");
+            let sandbox = Flaky { inner: ProcessSandbox::new(&root.0), failures: failures.into(), error, tries: 0.into() };
+            let mut sink = MemorySink::default();
+            let outcome = run_job_with(&sandbox, &remote, &MapSecrets::default(), &job(&sha, vec![step("read", "cat hello.txt")]), &mut sink, &delays);
+            (outcome.conclusion, outcome.hand_back, sandbox.tries.into_inner())
+        };
+        assert_eq!(run(2, away), (CheckConclusion::Success, false, 3));
+        assert_eq!(run(9, away), (CheckConclusion::Failure, true, 3));
+        // The commit's own fault is a verdict, at once.
+        assert_eq!(run(9, missing), (CheckConclusion::Failure, false, 1));
+    }
+
+    #[test]
+    fn only_the_servers_side_counts_as_infrastructure() {
+        let git = |detail: &str| Error::git("git fetch", detail).infrastructure();
+        assert!(git("fatal: http 503: download from the bucket failed"));
+        assert!(git("fatal: http 0: error sending request"));
+        assert!(git("fatal: unable to access 'https://x/': The requested URL returned error: 502"));
+        assert!(git("fatal: unable to access 'https://x/': Could not resolve host: x"));
+        assert!(!git("fatal: http 404: no such repository"));
+        assert!(!git("fatal: unable to access 'https://x/': The requested URL returned error: 403"));
+        assert!(!git("fatal: couldn't find remote ref 5035035"));
+        assert!(Error::Http { status: 500, detail: String::new() }.infrastructure());
+        assert!(!Error::Http { status: 401, detail: String::new() }.infrastructure());
+        assert!(!Error::Invalid("not a commit sha".into()).infrastructure());
     }
 
     fn step(name: &str, run: &str) -> JobStep {
@@ -793,6 +943,50 @@ mod tests {
         );
         assert_eq!(outcome.conclusion, CheckConclusion::Success);
         assert!(sink.text.contains("after\n"));
+    }
+
+    // #EXP-3018
+    #[cfg(unix)]
+    #[test]
+    fn a_step_the_sandbox_stops_ends_the_job_with_the_reason() {
+        struct Stops(ProcessSandbox);
+        impl Sandbox for Stops {
+            fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf> {
+                self.0.prepare(job, remote)
+            }
+            fn shell(&self, cwd: &Path, script: &str) -> Command {
+                self.0.shell(cwd, script)
+            }
+            fn env(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+                vec![("SANDBOX_SAYS".into(), "own".into()), ("GREETING".into(), "sandbox".into())]
+            }
+            fn stop(&self) -> Option<String> {
+                Some("the disk is full".into())
+            }
+            fn passthrough(&self) -> &[String] {
+                self.0.passthrough()
+            }
+            fn release(&self, job: &JobSpec, workspace: &Path) {
+                self.0.release(job, workspace)
+            }
+        }
+        if !crate::git_available() {
+            return;
+        }
+        let (origin, sha) = origin();
+        let root = tempdir::Dir::new("root");
+        let mut hang = step("hang", "echo \"$SANDBOX_SAYS $GREETING\"; sleep 300");
+        hang.continue_on_error = true;
+        let spec = job(&sha, vec![hang, step("never", "echo never")]);
+        let mut sink = MemorySink::default();
+        let started = Instant::now();
+        let remote = GitRemote::anonymous(origin.0.to_string_lossy());
+        let outcome = run_job(&Stops(ProcessSandbox::new(&root.0)), &remote, &MapSecrets::default(), &spec, &mut sink);
+        assert!(started.elapsed() < Duration::from_secs(60));
+        assert_eq!(outcome.conclusion, CheckConclusion::Failure);
+        assert_eq!(outcome.steps[1].conclusion, Some(CheckConclusion::Skipped));
+        assert!(sink.text.contains("##[error]the disk is full\n"), "{}", sink.text);
+        assert!(sink.text.contains("own hello\n"), "the job's own env wins: {}", sink.text);
     }
 
     #[cfg(unix)]

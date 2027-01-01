@@ -18,11 +18,16 @@ twin is `packages/eengine/src` (npm `@exponential_app/engine`).
     `dataDir` = where the default stores live, None = in memory).
   - `EngineIdentity` = `member {userId, role?, access?}` | `local {deviceId}` | `peer {key}`.
   - `EngineProviders`: `vault` and `window` are required; `storage`,
-    `blobs`, `sync`, `capabilities`, `consent`, `audit`, `clock` are optional.
-  - `load(fileJson)` → `AppInstance`: a package file (`{package, signature?}`)
-    or a bare package, verified, validated, its grants reconciled.
-    `EngineError.load {kind: signature | invalid, issuesJson}` says why not.
+    `blobs`, `sync`, `capabilities`, `clock` are optional.
+  - `loadApp(fileJson, appId)` → `AppInstance`: a format 7 app, verified and
+    validated, under `appId` (an exported app's bundle id), its device ports
+    served by `capabilities`. `EngineError.load {kind: signature | invalid,
+    issuesJson}` says why not.
 - `AppInstance`:
+  - `action(name, argsJson, today)` → `LandedAction {sets, afterJson}`: an
+    action, run over the app's records and devices, its writes
+    landed. Apply the sets, then `finishAction(afterJson)` → `{toasts,
+    navigate}` runs its device calls. Both block on dialogs.
   - `event(eventJson)` → the effects (JSON). `{"type":"launch"}`,
     `foreground`, `background`, `terminate`, `online`, `deepLink`,
     `notificationTap` (lifecycle.json). Open, persist and flush are carried
@@ -30,18 +35,11 @@ twin is `packages/eengine/src` (npm `@exponential_app/engine`).
   - `recordsValue(source)`: a `records:<kind>?…` source's value, the
     outbox laid over the store's rows (None = not a records source).
   - `call(name, argsJson, newIds)` → `CallResult` = `value {json}` |
-    `ask {verdictJson, sheet}` | `refused {code, message}`, for
-    `records_upsert` / `records_delete` / `records_batch`, `app_navigate`
-    and capabilities (`photos.pick`, through the broker).
-  - `answerConsent(name, argsJson, verdictJson, answer)`: the person's answer
-    to an `ask` (`allow | once | deny | dismiss`).
-  - `setGrant(scope, value?)`, `permissionsSheetJson()`, `grantsJson()`,
-    `manifestJson()`: the Permissions sheet (consent.json).
+    `refused {code, message}`, for `records_upsert` / `records_delete` /
+    `records_batch`, `app_navigate` and the devices the app declares
+    (`photos_pick`).
   - `outboxJson()`, `pending()`, `queues()`, `flush()`: O1's outbox when
     the host has a `SyncTransport`.
-  - Feature `hub`: `agentAccess(run)` → `{url, token, tools}` serves the
-    app's capabilities to an on-device agent over MCP Proxy's loopback hub,
-    through the same broker; `revokeAgent(run)`.
 - `validateHostConfig(configJson)` (providers.json `validateCases`),
   `engineVersion()`, `engineFeatures()`.
 
@@ -51,12 +49,10 @@ The providers, implemented in Swift or Kotlin:
 |---|---|---|
 | `RecordStore` | an app's rows, batches with `writeId`, history, `subscribe` → `RecordsListener.changed` | SQLite at `<dataDir>/records.sqlite` (feature `sqlite`); in memory without a `dataDir` |
 | `BlobStore` | record files | files under `<dataDir>/blobs`; in memory without a `dataDir` |
-| `Vault` | secrets, grants, the last screen (Keychain, Keystore) | required |
+| `Vault` | secrets, the last screen (Keychain, Keystore) | required |
 | `WindowHost` | `present(app, screen, paramsJson, how)`: `replace`, `push`, `sheet` | required |
-| `Capability` | a native tool provider under its catalog name: `toolsJson()`, `call(tool, argumentsJson)` (MCP tools and results) | none |
-| `ConsentUi` | answers the consent sheet inline (blocks) | none: `call` answers `ask` and the host paints the sheet |
+| `Capability` | a native tool provider under its name: `toolsJson()`, `call(tool, argumentsJson)` (MCP tools and results) | none |
 | `SyncTransport` | replays outbox entries (`{"ok":true,"answer":…}` / `{"transport":true}` / `{"code":…,"message":…,"invalid":…}`) | none: writes go to the store |
-| `CallAudit` | the broker's audit rows | none |
 | `EngineClock` | ISO time | the system clock |
 
 JSON text crosses wherever the Engine's own types are JSON (packages, rows,
@@ -80,7 +76,7 @@ Errors: `EngineError` = `invalid {reason}` | `load {kind, issuesJson}` |
 ## Capabilities (Swift)
 
 `swift/` (#VAPP-265) = the native half of capabilities v1
-(`packages/eengine/fixtures/capabilities.json`), ONE SwiftPM module per
+(`packages/eengine/fixtures/device-ports.json`), ONE SwiftPM module per
 capability (#VAPP-268) so an App Store app links a privacy framework only
 when it declares the capability (ITMS-90683: a linked API needs its purpose
 string): `ExponentialEnginePhotos` (Photos, PhotosUI), `ExponentialEngineFiles`,
@@ -121,7 +117,7 @@ stores files and shapes app results; these only see native arguments
 ## Capabilities (Kotlin)
 
 The AAR also ships the native capabilities v1 (#VAPP-265,
-`packages/eengine/fixtures/capabilities.json`), package
+`packages/eengine/fixtures/device-ports.json`), package
 `at.exponential.engine.capabilities` (`android/src/main/kotlin`):
 
 ```kotlin
@@ -170,12 +166,9 @@ runs the pure parts on the plain JVM (fakes behind `PhotoLibrary`,
 
 ## Features
 
-`sqlite` (default): the SQLite record store. `hub`: MCP Proxy's in-process
-hub (tokio, hyper, rmcp). No Voice, P2P or `eui-gen`. The products ship the
-defaults; a host that builds the facade itself picks its set with
-`EENGINE_FFI_FEATURES="sqlite,hub"` (or `""`) in every script below, and
-regenerates the bindings with the same set (the `hub` methods only exist in
-a `hub` build).
+`sqlite` (default): the SQLite record store. No Voice, P2P or `eui-gen`. A
+host that builds the facade itself without it sets `EENGINE_FFI_FEATURES=""`
+in every script below.
 
 ## Build
 

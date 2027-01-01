@@ -19,7 +19,7 @@ pub fn take() {
     let base = match Client::inherited() {
         Some(Ok(client)) => Some(client),
         Some(Err(e)) => {
-            eprintln!("exponential-sealed: the inherited channel: {e}");
+            eprintln!("arcos-sealed: the inherited channel: {e}");
             None
         }
         None => None,

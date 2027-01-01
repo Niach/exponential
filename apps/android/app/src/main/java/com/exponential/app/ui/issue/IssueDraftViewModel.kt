@@ -367,7 +367,7 @@ class IssueDraftViewModel @Inject constructor(
 
     /** `#IDENTIFIER` autocomplete: the target team's issues, newest first. */
     val issueRefCandidates: StateFlow<List<IssueRefTarget>> = combine(
-        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() },
         teamBoards,
         statuses,
     ) { issues, boards, statusRows ->

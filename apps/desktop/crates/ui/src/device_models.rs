@@ -22,98 +22,17 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use eui_gpui::host::ActionEvent;
-use eui_gpui::view::SurfaceView;
-use gpui::{div, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
+use gpui::{div, App, Context, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
 use serde_json::{json, Value};
 
 pub use domain::device_models::*;
 use domain::device_models::Context as ModelsContext;
 use domain::rows::DeviceRow;
 
-use crate::ci_run::{mount, show};
 use crate::queries;
 
 /// How often the local page reads the report while it shows.
 const LOCAL_REFRESH: Duration = Duration::from_secs(1);
-
-/// The document's events.
-pub(crate) const EVENT_ACTION: &str = "device-model-action";
-pub(crate) const EVENT_MENU: &str = "device-model-menu";
-pub(crate) const EVENT_REVEAL: &str = "device-model-reveal";
-pub(crate) const EVENT_CONFIRM: &str = "device-model-remove-confirm";
-pub(crate) const EVENT_CANCEL: &str = "device-model-remove-cancel";
-
-fn press(name: &str, context: Value) -> Value {
-    json!({"press": {"event": {"name": name, "context": context}}})
-}
-
-fn row_node(row: &Row) -> Value {
-    let mut trailing = Vec::new();
-    if let Some(badge) = &row.badge {
-        trailing.push(json!({
-            "id": format!("{}.badge", test_id("row", &row.id)),
-            "component": "Badge",
-            "props": {"text": badge.text, "variant": badge.variant},
-        }));
-    }
-    if let Some(button) = &row.button {
-        trailing.push(json!({
-            "id": test_id("button", &row.id),
-            "component": "Button",
-            "props": {"label": button.label, "icon": button.icon, "variant": "outline", "size": "sm"},
-            // #EXP-2302: a peer row's Download names its source.
-            "on": press(EVENT_ACTION, json!({"action": button.action, "id": row.id, "from": row.source.as_ref().map(|s| s.device_id.clone())})),
-        }));
-    }
-    if !row.menu.is_empty() {
-        let items: Vec<Value> = row
-            .menu
-            .iter()
-            .map(|item| json!({"label": item.label, "value": item.action, "icon": item.icon, "destructive": item.destructive}))
-            .collect();
-        let id = test_id("menu", &row.id);
-        trailing.push(json!({
-            "id": id,
-            "component": "Menu",
-            "props": {"label": copy("title"), "align": "end", "items": items},
-            "on": {"select": {"event": {"name": EVENT_MENU, "context": {"id": row.id}}}},
-            "children": [{"id": format!("{id}.button"), "component": "Button", "props": {"icon": "ellipsis", "variant": "ghost", "size": "icon-xs", "label": row.title}}],
-        }));
-    }
-    let mut children = Vec::new();
-    if let Some(progress) = &row.progress {
-        children.push(json!({
-            "id": format!("{}.progress", test_id("row", &row.id)),
-            "component": "Progress",
-            "props": {"value": progress.value, "valueText": progress.text},
-        }));
-    }
-    if let Some(alert) = &row.alert {
-        children.push(json!({
-            "id": format!("{}.alert", test_id("row", &row.id)),
-            "component": "Alert",
-            "props": {"type": "error", "title": alert.title, "message": alert.message},
-        }));
-    }
-    let mut node = json!({
-        "id": test_id("row", &row.id),
-        "component": "Row",
-        "props": {"title": row.title, "subtitle": row.subtitle, "icon": row.icon},
-    });
-    if !trailing.is_empty() {
-        node["slots"] = json!({"trailing": {
-            "id": format!("{}.trailing", test_id("row", &row.id)),
-            "component": "Stack",
-            "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
-            "children": trailing,
-        }});
-    }
-    if !children.is_empty() {
-        node["props"]["open"] = json!(true);
-        node["children"] = json!(children);
-    }
-    node
-}
 
 /// #EXP-2511 / #EXP-2519 (one card level): the notice is an inline row of
 /// the Models card (the type's glyph and tone, the title over the muted
@@ -269,18 +188,42 @@ pub(crate) struct ModelsSection {
     from: Option<String>,
     merged: Option<DeviceModels>,
     last_render: Option<Instant>,
-    view: Entity<SurfaceView>,
-    last: Value,
+    part: crate::ci_run::Part,
 }
 
 impl ModelsSection {
     pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let part = crate::ci_run::Part::mounted(surface_id, Self::actions(cx), window, cx);
+        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, part }
+    }
+
+    /// #EDE-359: kept for a page's document (no view of its own).
+    pub(crate) fn headless(cx: &mut Context<Self>) -> Self {
+        let part = crate::ci_run::Part::headless(Self::actions(cx));
+        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, part }
+    }
+
+    fn actions(cx: &mut Context<Self>) -> Rc<dyn Fn(ActionEvent, &mut App)> {
         let weak = cx.entity().downgrade();
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+        Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
-        });
-        let view = mount(surface_id, on_action, window, cx);
-        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, view, last: Value::Null }
+        })
+    }
+
+    pub(crate) fn part(&self) -> &crate::ci_run::Part {
+        &self.part
+    }
+
+    /// The document as the source reads now (`false` = no block).
+    pub(crate) fn sync(&mut self, cx: &mut Context<Self>) -> bool {
+        self.last_render = Some(Instant::now());
+        self.update_private(cx);
+        let Some(view) = self.view_model() else {
+            return false;
+        };
+        let tree = models_tree(&view, self.page(), self.confirm.as_ref().map(|(_, name)| name.as_str()));
+        self.part.show(tree, cx);
+        true
     }
 
     /// The IDE's own device: reads the in-process report every second while
@@ -318,11 +261,6 @@ impl ModelsSection {
         DeviceModels::parse(Some(&serde_json::to_value(etalk_engine::device_models::report(&data_dir)).ok()?))
     }
 
-    /// Whether the block shows at all (a reported `models`).
-    pub(crate) fn shows(&self) -> bool {
-        self.view_model().is_some()
-    }
-
     fn data_dir(cx: &App) -> Option<PathBuf> {
         cx.try_global::<crate::session::AuthContext>().map(|auth| auth.data_dir.clone())
     }
@@ -348,7 +286,7 @@ impl ModelsSection {
     /// rows and `devices.privateModels` (refetched when stale).
     fn update_private(&mut self, cx: &mut Context<Self>) {
         let own = match &self.source {
-            Some(ModelsSource::Local) => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Local) => Self::data_dir(cx).map(|dir| crate::ede_component::device_id(&dir)),
             Some(ModelsSource::Remote { row, owner: true, .. }) => row.device_id.clone(),
             _ => return,
         };
@@ -477,7 +415,7 @@ impl ModelsSection {
         let via_server = from.is_some() || (action == "activate" && ui);
         // The device the server call targets: the row's, or this machine's.
         let server_target = match self.source.clone() {
-            Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| crate::ede_component::device_id(&dir)),
             Some(ModelsSource::Remote { row, .. }) => row.device_id.clone(),
             _ => None,
         };
@@ -533,14 +471,10 @@ impl ModelsSection {
 impl Render for ModelsSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ModelsSection").entered();
-        self.last_render = Some(Instant::now());
-        self.update_private(cx);
-        let Some(view) = self.view_model() else {
+        if !self.sync(cx) {
             return div();
-        };
-        let tree = models_tree(&view, self.page(), self.confirm.as_ref().map(|(_, name)| name.as_str()));
-        show(&self.view, &mut self.last, tree, cx);
-        div().w_full().min_w_0().child(self.view.clone())
+        }
+        div().w_full().min_w_0().children(self.part.view())
     }
 }
 

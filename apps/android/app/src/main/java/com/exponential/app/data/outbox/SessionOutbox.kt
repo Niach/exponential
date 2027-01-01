@@ -60,6 +60,12 @@ class SessionOutbox @Inject constructor(
         val onSent: (SessionsSendResult) -> Unit = {},
         /** #EXP-2161: the send was refused (the bubble fails either way). */
         val onFailed: (Throwable) -> Unit = {},
+        /**
+         * #ERR-59: the entry is in the outbox (true: a restart sends it, the
+         * composer may forget the text) or could not be stored (false: nothing
+         * holds the text but the composer). Off the main thread.
+         */
+        val onStored: (Boolean) -> Unit = {},
     )
 
     private val scope = CoroutineScope(
@@ -115,18 +121,28 @@ class SessionOutbox @Inject constructor(
                     Observability.nonFatal(TAG, "outbox file write failed", t)
                 }
             }
-            holder.database(accountId).outboxDao().upsert(
-                OutboxEntity(
-                    clientId = clientId,
-                    sessionId = sessionId,
-                    text = text,
-                    createdAt = Instant.now().toString(),
-                    state = MessageDelivery.Local.Sending.wire,
-                    messageId = null,
-                    attachmentIds = landed.takeIf { it.isNotEmpty() }?.joinToString(","),
-                    pendingFiles = OutboxFiles.encode(files),
-                ),
-            )
+            try {
+                holder.database(accountId).outboxDao().upsert(
+                    OutboxEntity(
+                        clientId = clientId,
+                        sessionId = sessionId,
+                        text = text,
+                        createdAt = Instant.now().toString(),
+                        state = MessageDelivery.Local.Sending.wire,
+                        messageId = null,
+                        attachmentIds = landed.takeIf { it.isNotEmpty() }?.joinToString(","),
+                        pendingFiles = OutboxFiles.encode(files),
+                    ),
+                )
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                Observability.nonFatal(TAG, "outbox entry not stored", t)
+                builders.remove(clientId)
+                removeFiles(clientId)
+                builder.onStored(false)
+                return@launch
+            }
+            builder.onStored(true)
             run(accountId, clientId)
         }
         return clientId

@@ -1,0 +1,31 @@
+---
+/* The foot of the chapter menu on phones: the site's links, so a phone has
+   one menu button (Header.astro hides the other). In place of Starlight's
+   footer, which has nothing to show here: no social links, one theme, one
+   language. */
+import { LINKS } from "../links.ts"
+
+const path = Astro.url.pathname
+---
+
+<nav class="arc-site-links" aria-label="Site">
+  {LINKS.map((item) => <a href={item.href} aria-current={path.startsWith(item.href) ? `page` : undefined}>{item.label}</a>)}
+</nav>
+
+<style>
+  .arc-site-links {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--sl-color-gray-6);
+    padding-block: 0.75rem;
+  }
+  .arc-site-links a {
+    padding: 0.6rem 0.5rem;
+    color: var(--sl-color-gray-1);
+    font-size: var(--sl-text-lg);
+    text-decoration: none;
+  }
+  .arc-site-links a[aria-current="page"] {
+    color: var(--sl-color-white);
+  }
+</style>

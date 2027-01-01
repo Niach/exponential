@@ -56,4 +56,19 @@ class RepoCiSectionTreeTest {
         val loading = repoCiSectionTree("ecode", emptyList(), emptyList(), null, githubStatuses = false, actionsRunners = false, manager = true)
         assertEquals(listOf(RepoCi.TestIds.CI), loading.kids().map { it.id() })
     }
+
+    /** #EXP-2861: pull request secrets go on only in the web app; here the switch is disabled while off. */
+    @Test
+    fun pullRequestSecretsOnlyGoOffHere() {
+        fun disabled(on: Boolean): Boolean {
+            val tree = repoCiSectionTree("github", emptyList(), emptyList(), secrets, githubStatuses = false, actionsRunners = false, manager = true, pullRequestSecrets = on)
+            val row = tree.kids()[0].kids().first { it.id() == "repo-ci-pull-request-secrets-row" }
+            return row.kids()[0].props().getValue("disabled").jsonPrimitive.content.toBoolean()
+        }
+        assertEquals(true, disabled(false))
+        assertEquals(false, disabled(true))
+        val tree = repoCiSectionTree("github", emptyList(), emptyList(), secrets, githubStatuses = false, actionsRunners = false, manager = true)
+        val statuses = tree.kids()[0].kids().first { it.id() == "repo-ci-github-statuses-row" }
+        assertEquals("false", statuses.kids()[0].props().getValue("disabled").jsonPrimitive.content)
+    }
 }

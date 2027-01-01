@@ -8,6 +8,9 @@
 //! - `0x12` PAIR (phone → ARC, amendments 11): `proof[32]`
 //!   ([`crate::pairing::proof`]), the first transport message of a session
 //!   started from a scanned QR
+//! - `0x13` SCREEN (endpoint → ARC, amendments 31): one DISPLAY message, only
+//!   to an ARC that said so
+//!   ([`crate::noise::HandshakePayload::sealed_screens`])
 //!
 //! Unknown types and unknown `"t"` values decode to `Unknown` and are
 //! ignored, not errors. AUDIO and AUDIO_END travel in SEALED_AUDIO link
@@ -24,6 +27,9 @@ pub const TYPE_AUDIO_END: u8 = 0x02;
 pub const TYPE_COMMAND: u8 = 0x10;
 pub const TYPE_EVENT: u8 = 0x11;
 pub const TYPE_PAIR: u8 = 0x12;
+pub const TYPE_SCREEN: u8 = 0x13;
+/// The longest DISPLAY message that still fits a link message once sealed.
+pub const MAX_SCREEN: usize = crate::frame::MAX_MESSAGE - crate::transport::OVERHEAD - 1;
 /// The last ARC → endpoint (mic) stream id; higher ids are endpoint → ARC (TTS).
 pub const MAX_UPLINK_STREAM: u8 = 0x7f;
 
@@ -44,6 +50,8 @@ pub enum Sealed {
     Pair {
         proof: [u8; crate::pairing::PROOF_LEN],
     },
+    /// Part of a screen: a DISPLAY message, at most [`MAX_SCREEN`] bytes.
+    Screen(Vec<u8>),
     /// A type this version doesn't know: ignore it.
     Unknown(u8),
 }
@@ -72,6 +80,13 @@ impl Sealed {
             Sealed::Pair { proof } => {
                 v.push(TYPE_PAIR);
                 v.extend_from_slice(proof);
+            }
+            Sealed::Screen(message) => {
+                if message.len() > MAX_SCREEN {
+                    return Err(Error::TooLarge(message.len()));
+                }
+                v.push(TYPE_SCREEN);
+                v.extend_from_slice(message);
             }
             Sealed::Unknown(_) => return Err(Error::Malformed("unknown type")),
         }
@@ -105,6 +120,7 @@ impl Sealed {
             TYPE_PAIR => Sealed::Pair {
                 proof: body.try_into().map_err(|_| Error::Malformed("pair"))?,
             },
+            TYPE_SCREEN => Sealed::Screen(body.to_vec()),
             t => Sealed::Unknown(t),
         })
     }
@@ -125,7 +141,8 @@ pub enum Command {
     /// `talk.start {turn}`: push-to-talk pressed; mic audio follows.
     TalkStart { turn: u32 },
     /// `talk.end {turn}`: released; the turn's audio is complete.
-    TalkEnd { turn: u32 },
+    /// `frames` (amendments 28) = how many mic packets it has.
+    TalkEnd { turn: u32, frames: Option<u16> },
     /// `talk.cancel {turn}`.
     TalkCancel { turn: u32 },
     /// `ask.answer {ask, option, turn?}`: `option` indexes the ask's `options`.
@@ -177,9 +194,21 @@ pub enum Command {
     /// Amendments 21 (#ARC-63), phone → endpoint only: who answers on this
     /// computer. `agent.get {}`, answered with `agent.info`.
     AgentGet,
-    /// `agent.use {who}`: `exponential` | `claude` | `codex` answers from now
-    /// on, also while its sign-in is missing. Answered with `agent.info`.
-    AgentUse { who: String },
+    /// `agent.use {who, account?, model?}`: `exponential` | `claude` | `codex`
+    /// answers from now on, also while its sign-in is missing. Answered with
+    /// `agent.info`. Amendments 24 (#ARC-44), only with `claude` or `codex`:
+    /// `account` = the login's id in the computer's account store, `model` =
+    /// one of that CLI's models; left out = as picked before.
+    AgentUse {
+        who: String,
+        account: Option<String>,
+        model: Option<String>,
+    },
+    /// Amendments 26 (#ARC-44), phone → endpoint only: sign this computer in
+    /// to Exponential. `agent.link {}`, answered with `agent.link.info`.
+    AgentLink,
+    /// `agent.link.cancel {}`: the phone that asked no longer wants it.
+    AgentLinkCancel,
     /// Amendments 23 (#ARC-67), phone → endpoint only: the user's apps on
     /// this computer. `apps.get {}`, answered with `apps.info`.
     AppsGet,
@@ -188,26 +217,53 @@ pub enum Command {
     AppsShow { id: String, arc: [u8; 32] },
     /// `apps.hide {id, arc}`: it stops. Answered with `apps.info`.
     AppsHide { id: String, arc: [u8; 32] },
+    /// Amendments 35 (#ARC-67), phone → endpoint only: `apps.choose {arc,
+    /// ids}`: the apps in that ARC's own list, in this order; none = an empty
+    /// list. At most [`MAX_LISTED_APPS`]. Answered with `apps.info`.
+    AppsChoose { arc: [u8; 32], ids: Vec<String> },
+    /// Amendments 35, ARC → endpoint: `apps.open {id}`, the person picked an
+    /// app of the last [`Event::AppsOn`].
+    AppsOpen { id: String },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
-    /// table.
-    DisplayTap { surface: u32, frame: Option<u16>, el: u16 },
+    /// table. `n` (amendments 36) = the ARC's number for this tap; the same
+    /// `surface` and `n` again is the same tap, sent once more.
+    DisplayTap { surface: u32, frame: Option<u16>, el: u16, n: Option<u32> },
     /// `display.close {surface}`: the person left the surface.
     DisplayClose { surface: u32 },
+    /// `pic.get {id, off, n}` (amendments 34, #ARC-134): up to `n` parts of
+    /// picture `id` from byte `off` on; `id` = the IMAGE op's `pic`. As sent:
+    /// a missing `n` is read as 1, [`pic_parts`] says how many it gets.
+    PicGet { id: u32, off: u32, n: u32 },
+    /// `pic.bad {id}` (amendments 34): the picture didn't work there. The
+    /// description takes its place, for the rest of the session.
+    PicBad { id: u32 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
 
 /// The mic stream of the voice wizard's takes (talk turns use 0x00).
 pub const VOICE_STREAM: u8 = 0x01;
+/// The mic stream of a talk turn.
+pub const TALK_STREAM: u8 = 0x00;
 /// The most packets in one `listen.audio` (1 s), and a packet's size.
 pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;
+/// The most parts one `pic.get` gets (amendments 34).
+pub const MAX_PIC_PARTS: u32 = 8;
+/// The most bytes in one `pic.part`, and in a whole picture (amendments 34).
+pub const MAX_PIC_PART: usize = 960;
+pub const MAX_PIC: usize = 48 * 1024;
 /// The most options in one `agent.info`.
 pub const MAX_AGENT_OPTIONS: usize = 8;
 /// The most apps in one `apps.info`.
 pub const MAX_APPS: usize = 32;
+/// The most apps in an ARC's own list (`apps.choose`, `apps.on`), and the
+/// caps on an id and on a name there (bytes).
+pub const MAX_LISTED_APPS: usize = 16;
+pub const MAX_APP_ID: usize = 64;
+pub const MAX_APP_NAME: usize = 60;
 /// The most voices a `voices` list carries.
 pub const MAX_VOICES: usize = 16;
 /// The cap on a voice's name and a wizard line (bytes).
@@ -226,10 +282,18 @@ pub struct AgentOption {
     pub code: Option<String>,
 }
 
-/// One of `apps.info`'s apps: `{id, name, about?, team, state, arc?}`.
+/// One of `apps.on`'s apps: `{id, name}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppName {
+    pub id: String,
+    pub name: String,
+}
+
+/// One of `apps.info`'s apps: `{id, name, about?, team, state, arc?, on?}`.
 /// `about` = one line on what it does, from the app. `state` =
 /// `available` | `showing`; `arc` = the ed25519 key of the ARC it shows on,
-/// only while `showing`.
+/// only while `showing`. `on` (amendments 35) = the ARCs whose own list it is
+/// in, empty for none; `None` = the computer is older and keeps no such list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppItem {
     pub id: String,
@@ -238,6 +302,7 @@ pub struct AppItem {
     pub team: String,
     pub state: String,
     pub arc: Option<[u8; 32]>,
+    pub on: Option<Vec<[u8; 32]>>,
 }
 
 /// One row of `voices`: `{id, name, lang}` (`lang` = the language the
@@ -325,6 +390,12 @@ pub enum Event {
         text: String,
         options: Vec<String>,
     },
+    /// Amendments 37 (#ARC-135) `ask.done {ask}`: that question is no longer
+    /// open (answered elsewhere, withdrawn or declined).
+    AskDone { ask: String },
+    /// Amendments 37 `asks.open {asks[]}`: all questions still open for this
+    /// ARC, before any of them is sent again; it takes away every other one.
+    AsksOpen { asks: Vec<String> },
     /// `notify {title?, text, priority}`.
     Notify {
         title: Option<String>,
@@ -387,21 +458,43 @@ pub enum Event {
     /// for 10 s) | `error`.
     ListenError { listen: u32, reason: String },
     /// Amendments 21 (#ARC-63), endpoint → phone only: `agent.info {who,
-    /// voice, progress?, options[]}`. `who` answers now (empty = nobody
+    /// voice, progress?, options[], account?, model?, key, keeps?}`. `who` answers now (empty = nobody
     /// chosen); `voice` = `ready` | `loading` | `unavailable`; `progress` =
     /// the percent of its download, only while `loading`. At most [`MAX_AGENT_OPTIONS`].
-    /// Sent again when something changes.
+    /// Sent again when something changes. Amendments 24 (#ARC-44): `account`
+    /// and `model` = what is picked for `who`; `key` = the public half of the
+    /// computer's local device key, `None` only from a computer before 24.
+    /// Amendments 27 (#ARC-94): `keeps` = it keeps the ARC's session while
+    /// the phone is away; missing = `false`. Information only.
     AgentInfo {
         who: String,
         voice: String,
         progress: Option<u8>,
         options: Vec<AgentOption>,
+        account: Option<String>,
+        model: Option<String>,
+        key: Option<[u8; 32]>,
+        keeps: bool,
+    },
+    /// Amendments 26 (#ARC-44), endpoint → phone only: `agent.link.info
+    /// {state, server?, code?}`, at once and again on every change. `state` =
+    /// `confirm` | `done` | `already` | `local` | `failed`; `server` and
+    /// `code` only with `confirm`: the code to approve, and where. `code` is
+    /// never logged.
+    AgentLinkInfo {
+        state: String,
+        server: Option<String>,
+        code: Option<String>,
     },
     /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
     /// {signedIn, apps[]}`, at once for `apps.*` and again when something
     /// changes. `signedIn: false` = the computer has no Exponential sign-in;
     /// `apps` is empty then. At most [`MAX_APPS`].
     AppsInfo { signed_in: bool, apps: Vec<AppItem> },
+    /// Amendments 35 (#ARC-67), endpoint → ARC: `apps.on {apps[]}`, the
+    /// computer's apps in the ARC's own list, always all of them, in order.
+    /// At most [`MAX_LISTED_APPS`].
+    AppsOn { apps: Vec<AppName> },
     /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
     /// `display.tap` with its fields; `ok: false` = dropped as stale.
     DisplayAck {
@@ -409,7 +502,13 @@ pub enum Event {
         frame: u16,
         el: u16,
         ok: bool,
+        n: Option<u32>,
     },
+    /// `pic.part {id, size, off, d}` (amendments 34): bytes `off..` of a
+    /// picture of `size` bytes, the answer to a `pic.get`.
+    PicPart { id: u32, size: u32, off: u32, d: Vec<u8> },
+    /// `pic.none {id}` (amendments 34): there is no such picture (any more).
+    PicNone { id: u32 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
@@ -452,6 +551,11 @@ fn u32_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u32> {
     u32::try_from(cbor::req_uint(m, k, what)?).map_err(|_| Error::Malformed(what))
 }
 
+/// `n` (amendments 36): only a missing one is none; a bad one is an error.
+fn tap_number(m: &[(Value, Value)], what: &'static str) -> Result<Option<u32>> {
+    cbor::get(m, "n").map(|_| u32_field(m, "n", what)).transpose()
+}
+
 fn u16_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u16> {
     u16::try_from(cbor::req_uint(m, k, what)?).map_err(|_| Error::Malformed(what))
 }
@@ -486,11 +590,17 @@ impl Command {
             Command::ListenCancel { .. } => "listen.cancel",
             Command::AgentGet => "agent.get",
             Command::AgentUse { .. } => "agent.use",
+            Command::AgentLink => "agent.link",
+            Command::AgentLinkCancel => "agent.link.cancel",
             Command::AppsGet => "apps.get",
             Command::AppsShow { .. } => "apps.show",
             Command::AppsHide { .. } => "apps.hide",
+            Command::AppsChoose { .. } => "apps.choose",
+            Command::AppsOpen { .. } => "apps.open",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
+            Command::PicGet { .. } => "pic.get",
+            Command::PicBad { .. } => "pic.bad",
             Command::Unknown(t) => t,
         }
     }
@@ -498,8 +608,14 @@ impl Command {
     pub fn to_value(&self) -> Result<Value> {
         let mut m = vec![entry("t", text(self.t()))];
         match self {
-            Command::TalkStart { turn } | Command::TalkEnd { turn } | Command::TalkCancel { turn } => {
+            Command::TalkStart { turn } | Command::TalkCancel { turn } => {
                 m.push(entry("turn", uint(*turn as u64)));
+            }
+            Command::TalkEnd { turn, frames } => {
+                m.push(entry("turn", uint(*turn as u64)));
+                if let Some(frames) = frames {
+                    m.push(entry("frames", uint(*frames as u64)));
+                }
             }
             Command::AskAnswer { ask, option, turn } => {
                 m.push(entry("ask", checked(ask)?));
@@ -526,12 +642,31 @@ impl Command {
                 m.push(entry("voice", checked(voice)?));
                 m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
             }
-            Command::ListenCheck | Command::AgentGet | Command::AppsGet => {}
+            Command::ListenCheck
+            | Command::AgentGet
+            | Command::AgentLink
+            | Command::AgentLinkCancel
+            | Command::AppsGet => {}
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
             }
-            Command::AgentUse { who } => m.push(entry("who", checked(who)?)),
+            Command::AppsChoose { arc, ids } => {
+                listed(ids.len())?;
+                let ids = ids.iter().map(|id| capped(id, MAX_APP_ID)).collect::<Result<_>>()?;
+                m.push(entry("arc", Value::Bytes(arc.to_vec())));
+                m.push(entry("ids", Value::Array(ids)));
+            }
+            Command::AppsOpen { id } => m.push(entry("id", capped(id, MAX_APP_ID)?)),
+            Command::AgentUse { who, account, model } => {
+                m.push(entry("who", checked(who)?));
+                if let Some(account) = account {
+                    m.push(entry("account", checked(account)?));
+                }
+                if let Some(model) = model {
+                    m.push(entry("model", checked(model)?));
+                }
+            }
             Command::ListenStart { listen, lang } => {
                 m.push(entry("listen", uint(*listen as u64)));
                 m.push(entry("lang", checked(lang)?));
@@ -546,14 +681,23 @@ impl Command {
             Command::ListenEnd { listen } | Command::ListenCancel { listen } => {
                 m.push(entry("listen", uint(*listen as u64)));
             }
-            Command::DisplayTap { surface, frame, el } => {
+            Command::DisplayTap { surface, frame, el, n } => {
                 m.push(entry("surface", uint(*surface as u64)));
                 if let Some(frame) = frame {
                     m.push(entry("frame", uint(*frame as u64)));
                 }
                 m.push(entry("el", uint(*el as u64)));
+                if let Some(n) = n {
+                    m.push(entry("n", uint(*n as u64)));
+                }
             }
             Command::DisplayClose { surface } => m.push(entry("surface", uint(*surface as u64))),
+            Command::PicGet { id, off, n } => {
+                m.push(entry("id", uint(*id as u64)));
+                m.push(entry("off", uint(*off as u64)));
+                m.push(entry("n", uint(*n as u64)));
+            }
+            Command::PicBad { id } => m.push(entry("id", uint(*id as u64))),
             Command::Unknown(_) => return Err(Error::Malformed("unknown command")),
         }
         Ok(Value::Map(m))
@@ -568,6 +712,11 @@ impl Command {
             },
             "talk.end" => Command::TalkEnd {
                 turn: u32_field(m, "turn", W)?,
+                // A number that is none must not cost the turn its end.
+                frames: cbor::opt_uint(m, "frames", W)
+                    .ok()
+                    .flatten()
+                    .and_then(|n| u16::try_from(n).ok()),
             },
             "talk.cancel" => Command::TalkCancel {
                 turn: u32_field(m, "turn", W)?,
@@ -642,7 +791,11 @@ impl Command {
             "agent.get" => Command::AgentGet,
             "agent.use" => Command::AgentUse {
                 who: cbor::req_text(m, "who", W)?,
+                account: cbor::opt_text(m, "account", W)?,
+                model: cbor::opt_text(m, "model", W)?,
             },
+            "agent.link" => Command::AgentLink,
+            "agent.link.cancel" => Command::AgentLinkCancel,
             "apps.get" => Command::AppsGet,
             t @ ("apps.show" | "apps.hide") => {
                 let id = cbor::req_text(m, "id", W)?;
@@ -652,6 +805,24 @@ impl Command {
                     _ => Command::AppsHide { id, arc },
                 }
             }
+            "apps.choose" => {
+                let ids = array(m, "ids", W)?;
+                listed(ids.len())?;
+                Command::AppsChoose {
+                    arc: cbor::key32(cbor::get(m, "arc").ok_or(Error::Malformed(W))?, W)?,
+                    ids: ids
+                        .iter()
+                        .map(|id| match id {
+                            Value::Text(id) if id.len() <= MAX_APP_ID => Ok(id.clone()),
+                            Value::Text(id) => Err(Error::TooLarge(id.len())),
+                            _ => Err(Error::Malformed(W)),
+                        })
+                        .collect::<Result<_>>()?,
+                }
+            }
+            "apps.open" => Command::AppsOpen {
+                id: capped_field(m, "id", MAX_APP_ID, W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -660,13 +831,37 @@ impl Command {
                     Some(_) => Some(u16_field(m, "frame", W)?),
                 },
                 el: u16_field(m, "el", W)?,
+                n: tap_number(m, W)?,
             },
             "display.close" => Command::DisplayClose {
                 surface: u32_field(m, "surface", W)?,
             },
+            "pic.get" => Command::PicGet {
+                id: u32_field(m, "id", W)?,
+                off: u32_field(m, "off", W)?,
+                // Any larger number means the most there is.
+                n: cbor::opt_uint(m, "n", W)?.map_or(1, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+            },
+            "pic.bad" => Command::PicBad {
+                id: u32_field(m, "id", W)?,
+            },
             t => Command::Unknown(t.to_owned()),
         })
     }
+}
+
+/// The list of texts under `key`.
+fn texts(m: &[(Value, Value)], key: &str, what: &'static str) -> Result<Vec<String>> {
+    let Some(Value::Array(a)) = cbor::get(m, key) else {
+        return Err(Error::Malformed(what));
+    };
+    a.iter()
+        .map(|t| match t {
+            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Ok(s.clone()),
+            Value::Text(s) => Err(Error::TooLarge(s.len())),
+            _ => Err(Error::Malformed(what)),
+        })
+        .collect()
 }
 
 impl Event {
@@ -676,6 +871,8 @@ impl Event {
             Event::State { .. } => "state",
             Event::Reply { .. } => "reply",
             Event::Ask { .. } => "ask",
+            Event::AskDone { .. } => "ask.done",
+            Event::AsksOpen { .. } => "asks.open",
             Event::Notify { .. } => "notify",
             Event::Pong => "pong",
             Event::Transcript { .. } => "transcript",
@@ -693,8 +890,12 @@ impl Event {
             Event::ListenText { .. } => "listen.text",
             Event::ListenError { .. } => "listen.error",
             Event::AgentInfo { .. } => "agent.info",
+            Event::AgentLinkInfo { .. } => "agent.link.info",
             Event::AppsInfo { .. } => "apps.info",
+            Event::AppsOn { .. } => "apps.on",
             Event::DisplayAck { .. } => "display.ack",
+            Event::PicPart { .. } => "pic.part",
+            Event::PicNone { .. } => "pic.none",
             Event::Unknown(t) => t,
         }
     }
@@ -715,6 +916,11 @@ impl Event {
                     Value::Array(options.iter().map(|o| checked(o)).collect::<Result<_>>()?),
                 ));
             }
+            Event::AskDone { ask } => m.push(entry("ask", checked(ask)?)),
+            Event::AsksOpen { asks } => m.push(entry(
+                "asks",
+                Value::Array(asks.iter().map(|a| checked(a)).collect::<Result<_>>()?),
+            )),
             Event::Notify {
                 title,
                 text: t,
@@ -836,6 +1042,10 @@ impl Event {
                 voice,
                 progress,
                 options,
+                account,
+                model,
+                key,
+                keeps,
             } => {
                 if options.len() > MAX_AGENT_OPTIONS {
                     return Err(Error::TooLarge(options.len()));
@@ -856,6 +1066,27 @@ impl Event {
                     m.push(entry("progress", uint(u64::from((*progress).min(100)))));
                 }
                 m.push(entry("options", Value::Array(options)));
+                if let Some(account) = account {
+                    m.push(entry("account", checked(account)?));
+                }
+                if let Some(model) = model {
+                    m.push(entry("model", checked(model)?));
+                }
+                if let Some(key) = key {
+                    m.push(entry("key", Value::Bytes(key.to_vec())));
+                }
+                if *keeps {
+                    m.push(entry("keeps", Value::Bool(true)));
+                }
+            }
+            Event::AgentLinkInfo { state, server, code } => {
+                m.push(entry("state", checked(state)?));
+                if let Some(server) = server {
+                    m.push(entry("server", checked(server)?));
+                }
+                if let Some(code) = code {
+                    m.push(entry("code", checked(code)?));
+                }
             }
             Event::AppsInfo { signed_in, apps } => {
                 if apps.len() > MAX_APPS {
@@ -876,18 +1107,46 @@ impl Event {
                         if let Some(arc) = &a.arc {
                             m.push(entry("arc", Value::Bytes(arc.to_vec())));
                         }
+                        if let Some(on) = &a.on {
+                            let on = on.iter().map(|arc| Value::Bytes(arc.to_vec())).collect();
+                            m.push(entry("on", Value::Array(on)));
+                        }
                         Ok(Value::Map(m))
                     })
                     .collect::<Result<_>>()?;
                 m.push(entry("signedIn", Value::Bool(*signed_in)));
                 m.push(entry("apps", Value::Array(apps)));
             }
-            Event::DisplayAck { surface, frame, el, ok } => {
+            Event::AppsOn { apps } => {
+                listed(apps.len())?;
+                let apps = apps
+                    .iter()
+                    .map(|a| {
+                        Ok(Value::Map(vec![
+                            entry("id", capped(&a.id, MAX_APP_ID)?),
+                            entry("name", capped(&a.name, MAX_APP_NAME)?),
+                        ]))
+                    })
+                    .collect::<Result<_>>()?;
+                m.push(entry("apps", Value::Array(apps)));
+            }
+            Event::DisplayAck { surface, frame, el, ok, n } => {
                 m.push(entry("surface", uint(*surface as u64)));
                 m.push(entry("frame", uint(*frame as u64)));
                 m.push(entry("el", uint(*el as u64)));
                 m.push(entry("ok", Value::Bool(*ok)));
+                if let Some(n) = n {
+                    m.push(entry("n", uint(*n as u64)));
+                }
             }
+            Event::PicPart { id, size, off, d } => {
+                pic_part(*size, *off, d.len())?;
+                m.push(entry("id", uint(*id as u64)));
+                m.push(entry("size", uint(*size as u64)));
+                m.push(entry("off", uint(*off as u64)));
+                m.push(entry("d", Value::Bytes(d.clone())));
+            }
+            Event::PicNone { id } => m.push(entry("id", uint(*id as u64))),
             Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
         }
         Ok(Value::Map(m))
@@ -905,23 +1164,18 @@ impl Event {
                 text: cbor::req_text(m, "text", W)?,
             },
             "ask" => {
-                let options = match cbor::get(m, "options") {
-                    Some(Value::Array(a)) => a
-                        .iter()
-                        .map(|o| match o {
-                            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Ok(s.clone()),
-                            Value::Text(s) => Err(Error::TooLarge(s.len())),
-                            _ => Err(Error::Malformed(W)),
-                        })
-                        .collect::<Result<_>>()?,
-                    _ => return Err(Error::Malformed(W)),
-                };
                 Event::Ask {
                     ask: cbor::req_text(m, "ask", W)?,
                     text: cbor::req_text(m, "text", W)?,
-                    options,
+                    options: texts(m, "options", W)?,
                 }
             }
+            "ask.done" => Event::AskDone {
+                ask: cbor::req_text(m, "ask", W)?,
+            },
+            "asks.open" => Event::AsksOpen {
+                asks: texts(m, "asks", W)?,
+            },
             "notify" => Event::Notify {
                 title: cbor::opt_text(m, "title", W)?,
                 text: cbor::req_text(m, "text", W)?,
@@ -1057,8 +1311,20 @@ impl Event {
                     voice: cbor::req_text(m, "voice", W)?,
                     progress: cbor::opt_uint(m, "progress", W)?.map(|p| p.min(100) as u8),
                     options,
+                    account: cbor::opt_text(m, "account", W)?,
+                    model: cbor::opt_text(m, "model", W)?,
+                    key: match cbor::get(m, "key") {
+                        None | Some(Value::Null) => None,
+                        Some(v) => Some(cbor::key32(v, W)?),
+                    },
+                    keeps: cbor::opt_bool(m, "keeps", W)?,
                 }
             }
+            "agent.link.info" => Event::AgentLinkInfo {
+                state: cbor::req_text(m, "state", W)?,
+                server: cbor::opt_text(m, "server", W)?,
+                code: cbor::opt_text(m, "code", W)?,
+            },
             "apps.info" => {
                 let apps = match cbor::get(m, "apps") {
                     Some(Value::Array(a)) if a.len() <= MAX_APPS => a
@@ -1075,6 +1341,11 @@ impl Event {
                                     None | Some(Value::Null) => None,
                                     Some(v) => Some(cbor::key32(v, W)?),
                                 },
+                                on: match cbor::get(am, "on") {
+                                    None | Some(Value::Null) => None,
+                                    Some(Value::Array(on)) => Some(on.iter().map(|arc| cbor::key32(arc, W)).collect::<Result<_>>()?),
+                                    Some(_) => return Err(Error::Malformed(W)),
+                                },
                             })
                         })
                         .collect::<Result<_>>()?,
@@ -1086,15 +1357,69 @@ impl Event {
                     apps,
                 }
             }
+            "apps.on" => {
+                let apps = array(m, "apps", W)?;
+                listed(apps.len())?;
+                Event::AppsOn {
+                    apps: apps
+                        .iter()
+                        .map(|a| {
+                            let am = cbor::map(a, W)?;
+                            Ok(AppName {
+                                id: capped_field(am, "id", MAX_APP_ID, W)?,
+                                name: capped_field(am, "name", MAX_APP_NAME, W)?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                }
+            }
             "display.ack" => Event::DisplayAck {
                 surface: u32_field(m, "surface", W)?,
                 frame: u16_field(m, "frame", W)?,
                 el: u16_field(m, "el", W)?,
                 ok: cbor::req_bool(m, "ok", W)?,
+                n: tap_number(m, W)?,
+            },
+            "pic.part" => {
+                let (size, off) = (u32_field(m, "size", W)?, u32_field(m, "off", W)?);
+                let Some(Value::Bytes(d)) = cbor::get(m, "d") else {
+                    return Err(Error::Malformed(W));
+                };
+                pic_part(size, off, d.len())?;
+                Event::PicPart {
+                    id: u32_field(m, "id", W)?,
+                    size,
+                    off,
+                    d: d.clone(),
+                }
+            }
+            "pic.none" => Event::PicNone {
+                id: u32_field(m, "id", W)?,
             },
             t => Event::Unknown(t.to_owned()),
         })
     }
+}
+
+/// How many parts a `pic.get` with this `n` gets: 1 to [`MAX_PIC_PARTS`].
+pub fn pic_parts(n: u32) -> u32 {
+    n.clamp(1, MAX_PIC_PARTS)
+}
+
+/// Checks a `pic.part`: inside its picture, and exactly 960 B unless it is the
+/// picture's last one.
+fn pic_part(size: u32, off: u32, len: usize) -> Result<()> {
+    if len > MAX_PIC_PART {
+        return Err(Error::TooLarge(len));
+    }
+    if size as usize > MAX_PIC {
+        return Err(Error::TooLarge(size as usize));
+    }
+    let end = u64::from(off) + len as u64;
+    if len == 0 || end > u64::from(size) || (len < MAX_PIC_PART && end < u64::from(size)) {
+        return Err(Error::Malformed("pic.part"));
+    }
+    Ok(())
 }
 
 /// Checks the packets of a `listen.audio` by their sizes.
@@ -1108,6 +1433,21 @@ fn listen_packets(sizes: impl ExactSizeIterator<Item = usize>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Checks the length of an ARC's own app list.
+fn listed(n: usize) -> Result<()> {
+    match n <= MAX_LISTED_APPS {
+        true => Ok(()),
+        false => Err(Error::TooLarge(n)),
+    }
+}
+
+fn array<'a>(m: &'a [(Value, Value)], k: &str, what: &'static str) -> Result<&'a [Value]> {
+    match cbor::get(m, k) {
+        Some(Value::Array(a)) => Ok(a),
+        _ => Err(Error::Malformed(what)),
+    }
 }
 
 fn capped(s: &str, max: usize) -> Result<Value> {
@@ -1129,6 +1469,61 @@ fn capped_field(m: &[(Value, Value)], k: &str, max: usize, what: &'static str) -
 mod tests {
     use super::*;
 
+    /// Amendments 34: `n` may be missing, 0 or too large, never something else.
+    #[test]
+    fn how_many_parts_a_pic_get_gets() {
+        let get = |n: Option<Value>| {
+            let mut m = vec![entry("t", text("pic.get")), entry("id", uint(1)), entry("off", uint(960))];
+            m.extend(n.map(|n| entry("n", n)));
+            Command::from_value(&Value::Map(m)).map(|c| match c {
+                Command::PicGet { id: 1, off: 960, n } => pic_parts(n),
+                c => panic!("{c:?}"),
+            })
+        };
+        for (n, parts) in [(None, 1), (Some(0), 1), (Some(1), 1), (Some(8), 8), (Some(9), 8), (Some(u64::MAX), 8)] {
+            assert_eq!(get(n.map(uint)).unwrap(), parts, "{n:?}");
+        }
+        assert!(get(Some(text("8"))).is_err());
+        assert!(get(Some(Value::Integer((-1).into()))).is_err());
+    }
+
+    /// Amendments 34: a part is never empty, larger than 960 B, shorter unless
+    /// it is the last one, outside its picture, or of a picture over 48 KB.
+    #[test]
+    fn a_part_stays_inside_its_picture() {
+        let part = |size: u32, off: u32, len: usize| Event::PicPart {
+            id: 1,
+            size,
+            off,
+            d: vec![7; len],
+        };
+        for ok in [part(1, 0, 1), part(960, 0, 960), part(MAX_PIC as u32, MAX_PIC as u32 - 5, 5)] {
+            let bytes = Sealed::Event(ok.clone()).encode().unwrap();
+            assert_eq!(Sealed::decode(&bytes).unwrap(), Sealed::Event(ok));
+        }
+        for (size, off, len) in [
+            (10, 0, 0),
+            (10, 10, 1),
+            (10, 8, 3),
+            // Short, and not the last one.
+            (10, 0, 9),
+            (2000, 960, 959),
+            (10, u32::MAX, 1),
+            (2000, 0, 961),
+            (MAX_PIC as u32 + 1, 0, 960),
+        ] {
+            assert!(part(size, off, len).to_value().is_err());
+            let m = vec![
+                entry("t", text("pic.part")),
+                entry("id", uint(1)),
+                entry("size", uint(size.into())),
+                entry("off", uint(off.into())),
+                entry("d", Value::Bytes(vec![7; len])),
+            ];
+            assert!(Event::from_value(&Value::Map(m)).is_err());
+        }
+    }
+
     /// Amendments 17: only `frame` may be missing, and a bad one is an error.
     #[test]
     fn a_tap_may_come_without_a_frame() {
@@ -1147,7 +1542,8 @@ mod tests {
             Sealed::Command(Command::DisplayTap {
                 surface: 7,
                 frame: None,
-                el: 2
+                el: 2,
+                n: None
             })
         );
         assert_eq!(got.encode().unwrap(), bytes);
@@ -1172,6 +1568,54 @@ mod tests {
         );
     }
 
+    /// Amendments 26 both ways: one side is always older for a while.
+    #[test]
+    fn agent_link_between_old_and_new() {
+        // To an older endpoint `agent.link` is what `agent.dance` is here:
+        // ignored, never an error.
+        for t in ["agent.dance", "agent.link.dance"] {
+            let v = Value::Map(vec![entry("t", text(t))]);
+            assert_eq!(Command::from_value(&v).unwrap(), Command::Unknown(t.into()));
+            assert_eq!(Event::from_value(&v).unwrap(), Event::Unknown(t.into()));
+        }
+        // A newer side adds keys and states.
+        let v = Value::Map(vec![entry("later", uint(1)), entry("t", text("agent.link"))]);
+        assert_eq!(Command::from_value(&v).unwrap(), Command::AgentLink);
+        let v = Value::Map(vec![entry("t", text("agent.link.info")), entry("later", uint(1)), entry("state", text("resting"))]);
+        let info = Event::AgentLinkInfo { state: "resting".into(), server: None, code: None };
+        assert_eq!(Event::from_value(&v).unwrap(), info);
+    }
+
+    /// Amendments 35: the caps hold on both sides, and the fullest list fits
+    /// in one message.
+    #[test]
+    fn an_arcs_app_list_is_capped() {
+        let app = |id: usize, name: usize| AppName { id: "i".repeat(id), name: "n".repeat(name) };
+        let on = |apps: Vec<AppName>| Sealed::Event(Event::AppsOn { apps });
+        let full = on(vec![app(MAX_APP_ID, MAX_APP_NAME); MAX_LISTED_APPS]);
+        let bytes = full.encode().unwrap();
+        assert!(bytes.len() < 3 * 1024, "{}", bytes.len());
+        assert_eq!(Sealed::decode(&bytes).unwrap(), full);
+        for bad in [vec![app(1, 1); MAX_LISTED_APPS + 1], vec![app(MAX_APP_ID + 1, 1)], vec![app(1, MAX_APP_NAME + 1)]] {
+            assert!(matches!(on(bad).encode(), Err(Error::TooLarge(_))));
+        }
+        let decode = |t: &str, key: &str, value: Value| {
+            let v = Value::Map(vec![entry("t", text(t)), entry("arc", Value::Bytes(vec![7; 32])), entry(key, value)]);
+            (Command::from_value(&v), Event::from_value(&v))
+        };
+        let many = Value::Array(vec![text("a"); MAX_LISTED_APPS + 1]);
+        let long = text(&"a".repeat(MAX_APP_ID + 1));
+        for (t, key, value) in [("apps.choose", "ids", many), ("apps.choose", "ids", Value::Array(vec![long.clone()])), ("apps.open", "id", long)] {
+            assert!(matches!(decode(t, key, value).0, Err(Error::TooLarge(_))), "{t}");
+        }
+        let long = Value::Map(vec![entry("id", text("a")), entry("name", text(&"a".repeat(MAX_APP_NAME + 1)))]);
+        for apps in [vec![long.clone()], vec![long; MAX_LISTED_APPS + 1]] {
+            assert!(matches!(decode("apps.on", "apps", Value::Array(apps)).1, Err(Error::TooLarge(_))));
+        }
+        assert!(decode("apps.choose", "ids", text("a")).0.is_err());
+        assert!(decode("apps.choose", "ids", Value::Array(vec![uint(1)])).0.is_err());
+    }
+
     #[test]
     fn any_key_order_and_extra_keys() {
         let v = Value::Map(vec![
@@ -1179,7 +1623,11 @@ mod tests {
             entry("zz", Value::Null),
             entry("t", text("talk.end")),
         ]);
-        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7 });
+        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: None });
+        for (frames, read) in [(uint(170), Some(170)), (uint(70_000), None), (text("170"), None)] {
+            let v = Value::Map(vec![entry("t", text("talk.end")), entry("turn", uint(7)), entry("frames", frames)]);
+            assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: read });
+        }
     }
 
     #[test]

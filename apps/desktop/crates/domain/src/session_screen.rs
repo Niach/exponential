@@ -354,6 +354,8 @@ pub fn session_screen(
     requested: Option<&str>,
     open: Option<&str>,
     counts: SessionScreenCounts,
+    // #EXP-2999: an app with no version yet: its wide Preview is the chat alone.
+    blank: bool,
 ) -> SessionScreen {
     let spec = kind_spec(kind);
     let counted = &SESSION_SCREEN.counted;
@@ -409,7 +411,7 @@ pub fn session_screen(
     } else if active == SessionScreenTab::Chat {
         SessionScreenLayout::Chat
     } else if wide && spec.beside_tab.as_deref() == Some(active.as_str()) {
-        SessionScreenLayout::Beside
+        if blank { SessionScreenLayout::Chat } else { SessionScreenLayout::Beside }
     } else {
         SessionScreenLayout::Tab
     };
@@ -839,6 +841,7 @@ mod tests {
                 input["requested"].as_str(),
                 input["open"].as_str(),
                 counts,
+                input["blank"].as_bool().unwrap_or(false),
             );
             assert_eq!(serde_json::to_value(&actual).unwrap(), case["expected"], "{}", case["name"]);
         }

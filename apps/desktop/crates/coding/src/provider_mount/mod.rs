@@ -46,7 +46,7 @@ use policy::{ActAllowance, ActAnswer, ActCleared, ActConsumer, ActDecision, ActP
 /// The server's name and its config key (`mcp__providers__<provider>__<op>`).
 pub const SERVER_NAME: &str = eagent::engine::host_tools::PROVIDERS_SERVER_NAME;
 
-/// The env var a run's token rides in where there is no local endpoint.
+/// The env var a run's token rides in.
 pub const TOKEN_ENV: &str = "EXP_PROVIDERS_TOKEN";
 
 /// The longest a call may take, whatever the client allows.
@@ -602,13 +602,12 @@ fn grant(data_dir: &Path, instances: &[Arc<Instance>], id: RunId, client_timeout
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let local = emcp::local::supported();
-    let url = if local { live.server.local_url()? } else { live.server.url().to_string() };
+    let url = live.server.url().to_string();
     let label = id.label.clone();
     // Listing a package in the switch is granting its reads.
     let mounted: Vec<Mounted> = instances.iter().map(|i| Mounted { instance: i.clone(), read_granted: true }).collect();
     live.mount.admit(id, &mounted, client_timeout);
-    let token = if local { live.server.grant_local(&session, &label) } else { live.server.grant(&session, &label) };
+    let token = live.server.grant(&session, &label);
     Ok(Grant { url, token: token.into() })
 }
 

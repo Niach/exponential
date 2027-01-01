@@ -26,7 +26,7 @@ use super::{js_trim, utf16_cmp};
 use super::calendar::{
     calendar_month, calendar_timeline, calendar_week_view, day_of, period_start, shift_period, span_of, tones_of, CalendarSpan, CALENDAR_LANES_DEFAULT, CALENDAR_LANES_MAX, TIMELINE_COLUMNS_DEFAULT, TIMELINE_COLUMNS_MAX, TIMELINE_SCALES,
 };
-use crate::dates::{date_bucket, days_in_month, parse_day, weekday_of, DateBucket, DATE_BUCKETS};
+use crate::dates::{date_bucket, days_in_month, parse_day, streak_of, weekday_of, DateBucket, DATE_BUCKETS, STREAK_GRACE_MAX};
 use crate::json::{number, number_to_string};
 
 /// The binding scheme: `records:<kind>[?query]`.
@@ -45,7 +45,7 @@ pub const RECORDS_ROW_KEYS: &[&str] = &["id", "createdAt", "updatedAt", "created
 pub const RECORDS_FILTER_OPS: &[&str] = &["eq", "gt", "gte", "lt", "lte", "in", "between"];
 /// The JSON form's spellings of the operators.
 pub const RECORDS_OP_ALIASES: &[(&str, &str)] = &[("=", "eq"), ("==", "eq"), (">", "gt"), (">=", "gte"), ("<", "lt"), ("<=", "lte")];
-pub const RECORDS_AGGREGATE_OPS: &[&str] = &["sum", "avg", "min", "max", "count", "countDistinct", "first", "last"];
+pub const RECORDS_AGGREGATE_OPS: &[&str] = &["sum", "avg", "min", "max", "count", "countDistinct", "first", "last", "streak"];
 pub const RECORDS_RUNNING_OPS: &[&str] = &["sum", "count", "avg", "min", "max"];
 /// Names an aggregate may not take (a group's and a total's own keys).
 pub const RECORDS_AGGREGATE_RESERVED: &[&str] = &["count", "sum", "running", "rows"];
@@ -207,6 +207,7 @@ pub enum RecordsAggregateOp {
     CountDistinct,
     First,
     Last,
+    Streak,
 }
 
 impl RecordsAggregateOp {
@@ -220,6 +221,7 @@ impl RecordsAggregateOp {
             "countDistinct" => Some(Self::CountDistinct),
             "first" => Some(Self::First),
             "last" => Some(Self::Last),
+            "streak" => Some(Self::Streak),
             _ => None,
         }
     }
@@ -232,6 +234,9 @@ pub struct RecordsAggregate {
     pub op: RecordsAggregateOp,
     /// `None` = `count` of the rows.
     pub field: Option<String>,
+    /// VAPP-359: `streak` only: the missed days in a row it survives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -817,11 +822,16 @@ pub fn parse_records_json(json: &Value, kind: Option<&str>) -> (RecordsQuery, Ve
                 let op = list.and_then(|l| l.first()).and_then(Value::as_str).and_then(RecordsAggregateOp::parse);
                 let len = list.map_or(0, Vec::len);
                 let field = list.filter(|l| l.len() > 1).and_then(|l| l[1].as_str()).map(js_trim).filter(|f| !f.is_empty());
+                let streak = op == Some(RecordsAggregateOp::Streak);
+                let grace = match list.filter(|l| streak && l.len() == 3).map(|l| l[2].as_f64()) {
+                    None => Some(0),
+                    Some(g) => g.filter(|g| g.fract() == 0.0 && (0.0..=STREAK_GRACE_MAX as f64).contains(g)).map(|g| g as u16),
+                };
                 match op {
-                    Some(op) if len <= 2 && !(len > 1 && field.is_none()) && (op == RecordsAggregateOp::Count || field.is_some()) => {
-                        query.aggregate.push(RecordsAggregate { name: name.clone(), op, field: field.map(str::to_string) });
+                    Some(op) if grace.is_some() && len <= if streak { 3 } else { 2 } && !(len > 1 && field.is_none()) && (op == RecordsAggregateOp::Count || field.is_some()) => {
+                        query.aggregate.push(RecordsAggregate { name: name.clone(), op, field: field.map(str::to_string), grace: grace.filter(|_| streak) });
                     }
-                    _ => issue(&mut issues, at, format!("an aggregate is [{}, field] (count: the field is optional)", RECORDS_AGGREGATE_OPS.join("|"))),
+                    _ => issue(&mut issues, at, format!("an aggregate is [{}, field] (count: the field is optional; streak: then the missed days it survives, 0 to {STREAK_GRACE_MAX})", RECORDS_AGGREGATE_OPS.join("|"))),
                 }
             }
         }
@@ -1322,7 +1332,7 @@ fn prefix(s: &str, n: usize) -> String {
 }
 
 /// One aggregate over rows in the query's order.
-fn aggregate_of(agg: &RecordsAggregate, rows: &[&RecordRowRef]) -> Value {
+fn aggregate_of(agg: &RecordsAggregate, rows: &[&RecordRowRef], today: i64) -> Value {
     let values: Vec<Field> = match &agg.field {
         Some(f) => rows.iter().map(|r| field(r, f)).collect(),
         None => Vec::new(),
@@ -1363,6 +1373,7 @@ fn aggregate_of(agg: &RecordsAggregate, rows: &[&RecordRowRef]) -> Value {
         }
         RecordsAggregateOp::First => values.first().map_or(Value::Null, json_of),
         RecordsAggregateOp::Last => values.last().map_or(Value::Null, json_of),
+        RecordsAggregateOp::Streak => json!(streak_of(values.iter().filter_map(|v| day_of(&text(v))), today, i64::from(agg.grace.unwrap_or(0)))),
     }
 }
 
@@ -1371,13 +1382,13 @@ fn sum_of(row: &RecordRowRef, f: &str) -> f64 {
 }
 
 /// count, sum?, then every aggregate: a group's, `totals`' and `before`'s columns.
-fn summary(query: &RecordsQuery, rows: &[&RecordRowRef], out: &mut Map<String, Value>) {
+fn summary(query: &RecordsQuery, rows: &[&RecordRowRef], today: i64, out: &mut Map<String, Value>) {
     out.insert("count".into(), json!(rows.len()));
     if let Some(sum) = &query.sum {
         out.insert("sum".into(), number(round(rows.iter().fold(0.0, |acc, row| acc + sum_of(row, sum)))));
     }
     for agg in &query.aggregate {
-        out.insert(agg.name.clone(), aggregate_of(agg, rows));
+        out.insert(agg.name.clone(), aggregate_of(agg, rows, today));
     }
 }
 
@@ -1795,7 +1806,7 @@ fn records_value_in(all: &[RecordRowRef], rows: &[RecordRowRef], query: &Records
             }
         }
         for g in &mut groups {
-            summary(query, &g.rows, &mut g.out);
+            summary(query, &g.rows, today_n, &mut g.out);
         }
         let mut columns: Vec<&str> = Vec::new();
         for g in &query.group {
@@ -1848,12 +1859,12 @@ fn records_value_in(all: &[RecordRowRef], rows: &[RecordRowRef], query: &Records
     }
     if !query.aggregate.is_empty() {
         let mut totals = Map::new();
-        summary(query, &matched, &mut totals);
+        summary(query, &matched, today_n, &mut totals);
         out.insert("totals".into(), Value::Object(totals));
     }
     if query.before.is_some() {
         let mut b = Map::new();
-        summary(query, &before, &mut b);
+        summary(query, &before, today_n, &mut b);
         out.insert("before".into(), Value::Object(b));
     }
     Some(Value::Object(out))

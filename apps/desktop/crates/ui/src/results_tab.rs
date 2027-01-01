@@ -316,11 +316,13 @@ pub(crate) fn changes_row(
     line.into_any_element()
 }
 
-/// THE review pane's back row: `‹ Results` · `Changes` · `+A −D · N files`.
+/// THE review pane's back row: `‹ Results` · `Changes` · the totals (`None` =
+/// the file tree beside the diff says them) · `1 of 3 viewed`.
 pub(crate) fn review_header(
-    files: usize,
-    additions: u32,
-    deletions: u32,
+    // The tab it goes back to.
+    back_label: String,
+    totals: Option<(usize, u32, u32)>,
+    progress: Option<crate::pr_diff::ViewedProgress>,
     on_back: Rc<dyn Fn(&mut Window, &mut App)>,
     cx: &App,
 ) -> AnyElement {
@@ -328,7 +330,7 @@ pub(crate) fn review_header(
     let back = h_flex()
         .id("chat-results-review-back")
         .role(gpui::Role::Button)
-        .aria_label(SharedString::from(RESULTS_TAB.tab.copy.label.clone()))
+        .aria_label(SharedString::from(back_label.clone()))
         .flex_shrink_0()
         .gap_1p5()
         .px_2()
@@ -339,7 +341,7 @@ pub(crate) fn review_header(
         .hover(|style| style.bg(theme::tokens::glass::FILL_ROW.to_hsla()))
         .on_click(move |_, window, cx| on_back(window, cx))
         .child(Icon::from(registry::UI_BACK).with_size(px(16.)))
-        .child(div().text_sm().child(SharedString::from(RESULTS_TAB.tab.copy.label.clone())));
+        .child(div().text_sm().child(SharedString::from(back_label)));
     h_flex()
         .w_full()
         .min_w_0()
@@ -360,14 +362,24 @@ pub(crate) fn review_header(
                 .font_weight(FontWeight::MEDIUM)
                 .child(SharedString::from(RESULTS_TAB.tab.copy.changes.clone())),
         )
-        .child(crate::diff_pane::counts(additions, deletions, cx))
-        .child(
+        .children(totals.map(|(_, additions, deletions)| crate::diff_pane::counts(additions, deletions, cx)))
+        .children(totals.filter(|_| progress.is_none()).map(|(files, ..)| {
             div()
                 .flex_shrink_0()
                 .text_xs()
                 .text_color(muted)
-                .child(SharedString::from(format!("· {}", domain::session_results::guide_file_count_label(files)))),
-        )
+                .child(SharedString::from(format!("· {}", domain::session_results::guide_file_count_label(files))))
+        }))
+        .children(progress.map(|progress| {
+            h_flex()
+                .flex_shrink_0()
+                .gap_1p5()
+                .items_center()
+                .text_xs()
+                .text_color(muted)
+                .children(progress.all.then(crate::diff::viewed_mark))
+                .child(SharedString::from(progress.label))
+        }))
         .into_any_element()
 }
 

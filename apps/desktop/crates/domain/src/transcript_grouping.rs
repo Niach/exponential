@@ -66,7 +66,7 @@ pub struct TranscriptCopy {
 }
 
 #[derive(Debug, Deserialize)]
-struct Fixture {
+pub(crate) struct Fixture {
     layout: TranscriptLayout,
     copy: TranscriptCopy,
     /// #EXP-1864: the Exponential tool rows that draw as THE inline marker.
@@ -594,6 +594,16 @@ static MEMBER_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^Message from (.+?) \(member ([^,)\s]+)\): ([\s\S]*)$").expect("the member-input pattern compiles")
 });
 
+/// #EXP-3020 fixture `spoken.lead`: where the ARC skill starts in the agent's
+/// input ([`crate::arc_skill::with_arc_skill`]).
+pub const SPOKEN_LEAD: &str = "\n\n[arc] The user spoke this on their ARC.";
+
+/// #EXP-3020 (`spokenInputCases`): a message spoken on an ARC without the
+/// skill the device adds for the agent; any other text as it is.
+pub fn spoken_words(text: &str) -> &str {
+    text.split_once(SPOKEN_LEAD).map_or(text, |(words, _)| words)
+}
+
 /// #EXP-1990 (`memberInputCases`): a person's message as the device words
 /// it in a team agent's group chat (`coding::pickup::input_text`), so the
 /// agent and the transcript know who wrote it.
@@ -939,7 +949,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn fixture() -> Value {
-        serde_json::from_str(TRANSCRIPT_GROUPING_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("transcript-grouping.json")).unwrap()
     }
 
     fn opt(value: &Value) -> Option<String> {
@@ -1054,6 +1064,18 @@ mod tests {
             });
             assert_eq!(got.unwrap_or(Value::Null), case["expected"], "{name}");
         }
+    }
+
+    /// #EXP-3020: `spokenInputCases`, and what the device really hands the
+    /// agent reads as the words.
+    #[test]
+    fn every_spoken_input_case_reads() {
+        let fixture = fixture();
+        assert_eq!(fixture["spoken"]["lead"], SPOKEN_LEAD);
+        for case in fixture["spokenInputCases"].as_array().unwrap() {
+            assert_eq!(spoken_words(case["text"].as_str().unwrap()), case["expected"], "{}", case["name"]);
+        }
+        assert_eq!(spoken_words(&crate::arc_skill::with_arc_skill("What's next?", Some("arc"))), "What's next?");
     }
 
     #[test]

@@ -29,7 +29,7 @@ object WebLinks {
 
     /** #EXP-2773: a design system's specimen page. */
     fun designSystemUrl(base: String, teamSlug: String, designSystemId: String): String =
-        "${teamBase(base, teamSlug)}/settings/design-systems/${encodeRouteValue(designSystemId)}"
+        "${teamBase(base, teamSlug)}/design-systems/${encodeRouteValue(designSystemId)}"
 
     fun sessionUrl(base: String, teamSlug: String, sessionId: String): String = "${teamBase(base, teamSlug)}/sessions/${encodeRouteValue(sessionId)}"
 

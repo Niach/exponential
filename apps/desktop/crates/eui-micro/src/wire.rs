@@ -31,6 +31,9 @@ pub const FLAG_KEY: i64 = 1;
 pub const FLAG_INPUT: i64 = 2;
 /// An element's flags bit 0: the device's action key taps it.
 pub const ELEMENT_PRIMARY: i64 = 1;
+/// An element's flags bit 1: every press of it counts, the device doesn't
+/// wait for one to be taken before the next (#ARC-3 amendments 36).
+pub const ELEMENT_REPEAT: i64 = 2;
 /// The most elements an input table has.
 pub const MAX_ELEMENTS: usize = 32;
 
@@ -57,6 +60,7 @@ pub struct Element {
     /// The hit rectangle, clipped.
     pub rect: Rect,
     pub primary: bool,
+    pub repeat: bool,
 }
 
 /// What a tap can hit, in paint order (the last one under the finger wins).
@@ -115,6 +119,7 @@ fn encode_op(op: &WireOp, out: &mut Vec<u8>) {
             cbor::text(out, text);
         }
         WireOp::Draw(Op::Icon { x, y, icon, size, color }) => ints(out, &[5, *x as i64, *y as i64, *icon as i64, *size as i64, *color as i64]),
+        WireOp::Draw(Op::Image { rect, r, pic }) => ints(out, &[7, rect.x as i64, rect.y as i64, rect.w as i64, rect.h as i64, *r as i64, *pic as i64]),
     }
 }
 
@@ -134,7 +139,8 @@ fn encode_table(t: &InputTable, out: &mut Vec<u8>) {
     cbor::int(out, t.surface as i64);
     for e in &t.elements {
         cbor::array(out, 6);
-        for v in [e.el as i64, e.rect.x as i64, e.rect.y as i64, e.rect.w as i64, e.rect.h as i64, if e.primary { ELEMENT_PRIMARY } else { 0 }] {
+        let flags = if e.primary { ELEMENT_PRIMARY } else { 0 } | if e.repeat { ELEMENT_REPEAT } else { 0 };
+        for v in [e.el as i64, e.rect.x as i64, e.rect.y as i64, e.rect.w as i64, e.rect.h as i64, flags] {
             cbor::int(out, v);
         }
     }
@@ -375,6 +381,14 @@ fn decode_op(v: &cbor::Value) -> Result<WireOp, String> {
             WireOp::Draw(Op::Text { x: n(1)?, baseline: n(2)?, font: n(3)? as u8, color: c(4)?, text })
         }
         5 => WireOp::Draw(Op::Icon { x: n(1)?, y: n(2)?, icon: n(3)? as u16, size: n(4)? as u8, color: c(5)? }),
+        7 => {
+            let rect = Rect::new(n(1)?, n(2)?, n(3)?, n(4)?);
+            let edge = 1..=crate::picture::MAX_EDGE;
+            if !edge.contains(&rect.w) || !edge.contains(&rect.h) {
+                return Err(format!("a {} × {} picture", rect.w, rect.h));
+            }
+            WireOp::Draw(Op::Image { rect, r: n(5)?, pic: c(6)? })
+        }
         other => return Err(format!("unknown op {other}")),
     })
 }
@@ -393,7 +407,7 @@ fn decode_table(v: &cbor::Value) -> Result<InputTable, String> {
         }
         let v = ints(&e[..6])?;
         let el = u16::try_from(v[0]).map_err(|_| format!("input element {}", v[0]))?;
-        elements.push(Element { el, rect: Rect::new(v[1] as i32, v[2] as i32, v[3] as i32, v[4] as i32), primary: v[5] & ELEMENT_PRIMARY != 0 });
+        elements.push(Element { el, rect: Rect::new(v[1] as i32, v[2] as i32, v[3] as i32, v[4] as i32), primary: v[5] & ELEMENT_PRIMARY != 0, repeat: v[5] & ELEMENT_REPEAT != 0 });
     }
     if elements.len() > MAX_ELEMENTS {
         return Err(format!("{} input elements (at most {MAX_ELEMENTS})", elements.len()));

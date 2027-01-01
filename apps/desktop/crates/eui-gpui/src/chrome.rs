@@ -64,6 +64,12 @@ pub struct Chrome {
     pub fill_section: Hsla,
     /// A row, a group, a checkbox square (`glass.fillRow`).
     pub fill_row: Hsla,
+    /// #EXP-2976: a group's or a row card's ground: [`Self::fill_row`] on
+    /// dark, a white card on light (web `bg-glass-group`).
+    pub fill_group: Hsla,
+    /// The hairline a group wears where its fill does not lift it off the page
+    /// (light); `None` = no outline.
+    pub stroke_group: Option<Hsla>,
     /// A card, a pill, a glass icon button (`glass.fillCard`).
     pub fill_card: Hsla,
     /// N-12: ONE gray ×4 — THE card fill: `glass.fillCard` composited over
@@ -129,6 +135,8 @@ impl Default for Chrome {
         Self {
             fill_section: srgb8(255, 255, 255, 10),
             fill_row: srgb8(255, 255, 255, 15),
+            fill_group: srgb8(255, 255, 255, 15),
+            stroke_group: None,
             fill_card: srgb8(255, 255, 255, 15),
             fill_card_opaque: composite(srgb8(23, 23, 23, 255), srgb8(255, 255, 255, 15)),
             fill_panel: srgb8(255, 255, 255, 10),
@@ -186,6 +194,7 @@ impl Chrome {
             let at = |alpha: f32| Hsla { a: fg.a * alpha, ..fg };
             chrome.fill_section = at(FILL_ALPHAS[0]);
             chrome.fill_row = at(FILL_ALPHAS[1]);
+            chrome.fill_group = chrome.fill_row;
             chrome.fill_card = at(FILL_ALPHAS[2]);
             chrome.fill_panel = at(FILL_ALPHAS[3]);
             chrome.fill_active = at(FILL_ALPHAS[4]);

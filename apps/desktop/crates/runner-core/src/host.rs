@@ -4,6 +4,35 @@
 //! read them without the host loop).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long this computer has been on, sleep included: a clock nobody can
+/// set, the same in every process. Starts again with a reboot.
+pub fn since_boot() -> Duration {
+    #[cfg(unix)]
+    {
+        // Linux' CLOCK_MONOTONIC stands still during sleep, macOS' doesn't.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(target_os = "macos")]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: a valid clock and our own struct.
+        unsafe { libc::clock_gettime(CLOCK, &mut now) };
+        Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+        // SAFETY: no arguments, never fails.
+        Duration::from_millis(unsafe { GetTickCount64() })
+    }
+}
 
 /// The daemon's pidfile.
 pub fn pidfile(data_dir: &Path) -> PathBuf {
@@ -44,8 +73,11 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 /// The names the runner's binary is started under: `arcd` is a link to
-/// `exponential` (#EXP-2807), and Linux names a process after the link.
-const RUNNER_NAMES: [&str; 2] = ["exponential", "arcd"];
+/// `exponential` (#EXP-2807), and Linux names a process after the link;
+/// `exp-desktop` is the desktop app's, which brings the service with it
+/// (#EXP-2939).
+const RUNNER_NAMES: [&str; 3] = ["exponential", "arcd", APP_NAME];
+const APP_NAME: &str = "exp-desktop";
 
 fn is_runner_name(name: &str) -> bool {
     RUNNER_NAMES.contains(&name)
@@ -61,6 +93,10 @@ fn pid_is_runner(pid: u32) -> bool {
         // /proc/<pid>/comm is the executable name truncated to 15 bytes:
         // both names fit whole.
         match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
+            // The app's window is no runner.
+            Ok(comm) if comm.trim() == APP_NAME => {
+                std::fs::read(format!("/proc/{pid}/cmdline")).map_or(true, |line| line.split(|byte| *byte == 0).nth(1) == Some(b"daemon"))
+            }
             Ok(comm) => is_runner_name(comm.trim()),
             Err(_) => true,
         }
@@ -84,7 +120,8 @@ fn pid_is_runner(pid: u32) -> bool {
             .is_none_or(|name| name.to_str().is_some_and(is_runner_name))
     }
     // Every sign-out on Windows leaves a pidfile behind, so the identity
-    // counts. An update renames the running exe to `.exponential.….exe`.
+    // counts. An update renames the running exe to `.exponential.….exe`,
+    // ARC's setup and `install.ps1` to `exponential.exe.old-…`.
     #[cfg(windows)]
     {
         runner_service::win::image(pid).is_none_or(|path| {
@@ -101,7 +138,29 @@ fn pid_is_runner(pid: u32) -> bool {
 #[cfg(any(windows, test))]
 fn is_windows_runner(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
-    name.trim_start_matches('.').split('.').next().is_some_and(is_runner_name)
+    let name = name.trim_start_matches('.').split('.').next().unwrap_or_default();
+    // The desktop app keeps its download's name.
+    is_runner_name(name) || name.starts_with("exponential-production")
+}
+
+/// #EXP-2939: this process is the desktop app's program (`runner::inside_app`).
+static IN_APP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn enter_app() {
+    IN_APP.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn in_app() -> bool {
+    IN_APP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// What to start instead of this process's own binary ([`set_program`]).
+static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// This process runs from `program`, an AppImage: its own binary is in a
+/// mount that ends with it.
+pub fn set_program(program: PathBuf) {
+    let _ = PROGRAM.set(program);
 }
 
 /// The path this binary lives at, healed of Linux's post-replace artifact
@@ -113,6 +172,9 @@ fn is_windows_runner(file_name: &str) -> bool {
 /// the real binary. Strip the suffix whenever the raw path is gone and the
 /// stripped sibling exists.
 pub fn running_exe() -> std::io::Result<std::path::PathBuf> {
+    if let Some(program) = PROGRAM.get() {
+        return Ok(program.clone());
+    }
     Ok(heal_deleted_suffix(std::env::current_exe()?))
 }
 
@@ -140,12 +202,22 @@ mod tests {
 
     #[test]
     fn a_windows_runner_is_known_by_its_file_also_after_an_update() {
-        for name in ["exponential.exe", "Exponential.EXE", ".exponential.__relocated__x1.exe", "arcd.exe"] {
+        for name in ["exponential.exe", "Exponential.EXE", ".exponential.__relocated__x1.exe", "exponential.exe.old-nsl814E.tmp", "arcd.exe"] {
             assert!(is_windows_runner(name), "{name}");
         }
         for name in ["exponential-service.exe", "exponential-tray.exe", "svchost.exe"] {
             assert!(!is_windows_runner(name), "{name}");
         }
+    }
+
+    /// Its old workers run on under the name the setup gives their file: under
+    /// another one the new service starts a second worker beside each, and a
+    /// removal leaves the old ones running.
+    #[test]
+    fn arcs_setup_keeps_the_running_programs_name() {
+        let setup = include_str!("../../arc-tray/packaging/arc.nsi");
+        let renames: Vec<_> = setup.lines().map(str::trim).filter(|line| line.starts_with("Rename ")).collect();
+        assert_eq!(renames, [r#"Rename "$INSTDIR\${name}" "$INSTDIR\${name}.old-$4""#]);
     }
 
     #[test]

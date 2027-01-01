@@ -759,6 +759,10 @@ impl HostPlugin for AppMarkdownHost {
         self.media.image_source(src, alt)
     }
 
+    fn image_failed(&self, _src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+        Some(eui_gpui::host::ImageFailed { text: domain::image_actions::unavailable_text(alt), icon: Some("editor-image".into()) })
+    }
+
     fn has_image_menu(&self, cx: &App) -> bool {
         self.media.has_image_menu(cx)
     }
@@ -930,11 +934,11 @@ fn new_surface(id: &SharedString, host: Rc<AppMarkdownHost>, text: &str, highlig
     let options = SurfaceViewOptions {
         surface_id: format!("md-{id}"),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
+        mode: theme::mode(),
         host,
         width: None,
         settings: theme::motion::reduce_motion().then(|| eui_core::surface::SurfaceSettings {
-            mode: eui_core::theme::ModeSetting::Dark,
+            mode: crate::exponential_ui_host::mode_setting(),
             reduced_motion: true,
             ..Default::default()
         }),
@@ -1039,7 +1043,10 @@ impl gpui::RenderOnce for MarkdownView {
                 surfaces.slots.remove(&stale);
             }
         }
-        div().w_full().min_w_0().child(view)
+        // #EXP-2936: the leaf clips itself, so without a viewport every press on
+        // its text is at an edge and scrolls whatever is around it.
+        let (enter, leave) = eui_gpui::paint::markdown_selection::host_viewport_markers();
+        div().relative().w_full().min_w_0().child(enter).child(view).child(leave)
     }
 }
 

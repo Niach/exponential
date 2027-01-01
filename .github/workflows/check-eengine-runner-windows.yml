@@ -9,7 +9,7 @@ name: check-eengine-runner-windows
 # #VAPP-270 (E7): then the Windows kit from that binary, `--target windows` on
 # the web runner's sample (NSIS from the image, else choco), and the setup.exe installed
 # silently, checked (files, the URL protocol, a 20 s run) and uninstalled.
-# #VAPP-271 (E8): the bundled app is the SIGNED Photobook (samples/apps/photobook.*,
+# #VAPP-271 (E8): the bundled app is the SIGNED Photobook (samples/apps/v7/photobook,
 # no --allow-unsigned); its setup.exe and a screenshot of its running window
 # (CopyFromScreen) are uploaded as artifacts for 7 days.
 # Informational: not part of `gate`. IME and real rendering need hardware.
@@ -19,6 +19,7 @@ on:
     paths:
       - ".github/workflows/check-eengine-runner-windows.yml"
       - "apps/desktop/crates/eengine-runner/**"
+      - "apps/desktop/crates/eengine-plan/**"
       - "apps/desktop/crates/eengine-desktop/**"
       - "apps/desktop/crates/eengine/**"
       - "apps/desktop/crates/eui-gpui/**"
@@ -26,6 +27,7 @@ on:
       - "scripts/runner-kits/windows.sh"
       - "scripts/runner-kits.sh"
       - "samples/apps/photobook*"
+      - "samples/apps/v7/photobook/**"
   workflow_dispatch:
 
 permissions:
@@ -88,7 +90,7 @@ jobs:
           foreach ($f in "Photobook.exe", "app.ico", "NOTICES.txt", "uninstall.exe", "app\package.app.json", "app\runner.json") {
             if (!(Test-Path "$dir\$f")) { Write-Error "not installed: $f"; exit 1 }
           }
-          if ((Get-FileHash "$dir\app\package.app.json").Hash -ne (Get-FileHash "samples/apps/photobook.app.json").Hash) { Write-Error "the installed package is not the signed Photobook byte for byte"; exit 1 }
+          if ((Get-FileHash "$dir\app\package.app.json").Hash -ne (Get-FileHash "samples/apps/v7/photobook/package.json").Hash) { Write-Error "the installed package is not the signed Photobook byte for byte"; exit 1 }
           if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Photobook.lnk")) { Write-Error "no Start-menu shortcut"; exit 1 }
           $key = "HKCU:\Software\Classes\at.exponential.samples.photobook"
           $cmd = (Get-ItemProperty "$key\shell\open\command")."(default)"

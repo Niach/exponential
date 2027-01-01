@@ -7,13 +7,15 @@
 //! - `tasks_list`, `tasks_add`, `tasks_update`: the tasks module.
 //! - `ci_report`: the latest CI runs (from ecode or any CI the agent reads)
 //!   for the ARC's CI glance.
+//! - `save_app` (#AOS-5): on arcOS, a screen kept as an app ([`crate::save_app`]).
 //! - `generate_ui` (#ARC-27, when the machine's genUI model is on): an
 //!   `<a2ui>` Express block from the machine's genUI model ([`crate::genui`]).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use arc_core::bridge::{Surface, CORE_MICRO_CATALOG, CORE_MICRO_COMPONENTS, SURFACE_VERSION};
+use arc_core::bridge::{CORE_MICRO_CATALOG, CORE_MICRO_COMPONENTS, SURFACE_VERSION};
+use arc_display::Origin;
 use emcp::{Caller, ToolProvider};
 use serde_json::{json, Value};
 
@@ -32,7 +34,7 @@ pub struct ArcTools {
 }
 
 impl ArcTools {
-    /// `genui`: `generate_ui`'s chain (`None` = the genUI model is off).
+    /// `genui`: `generate_ui` (listed while the Interface job isn't Off).
     pub fn new(modules: Arc<Mutex<Modules>>, hub: flume::Sender<Input>, genui: Option<Arc<Genui>>) -> Self {
         ArcTools { modules, hub, genui }
     }
@@ -57,7 +59,10 @@ fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
 impl ToolProvider for ArcTools {
     fn tools(&self) -> Result<Vec<Value>, String> {
         let mut tools = self.arc_tools();
-        if self.genui.is_some() {
+        if crate::save_app::on_arcos() {
+            tools.push(app_host::save::tool());
+        }
+        if self.genui.as_ref().is_some_and(|genui| genui.on()) {
             tools.push(crate::genui::tool_spec());
         }
         Ok(tools)
@@ -78,7 +83,7 @@ impl ArcTools {
                 "name": "show",
                 "title": "Show on the ARC",
                 "description": format!(
-                    "Draw on the ARC's small screen: round (233 x 233 logical px) or rectangular (184 x 224), depending on the model. The surface is laid out for the screen it lands on, clear of its edges and centred, so it needs no padding; keep it short and size nothing in px wider than 160. target is `arc`. The surface is genUI's {{version: \"1.0\", root, data?}} on {}: root is a node {{id, component, props?, style?, children?}}, props may bind data with {{\"@path\": \"/x\"}}. Components: {}. The latest surface stays on the ARC until the next show; surface null clears it. A node with on: {{press: {{event: {{name, context?}}}}}} can be tapped: the tap comes back to you as a message; answer it with another show.",
+                    "Draw on the ARC's small round screen. The surface is laid out and centred for you with room for 164 x 164 px, and nothing scrolls: add no padding and keep it short. target is `arc`. surface is a list of A2UI 1.0 messages on the catalog {}: [{{version: \"1.0\", updateComponents: {{surfaceId: \"arc\", components: [...]}}}}], each component flat {{id, component, ...props, style?, on?, children?: [ids]}}, the one with id \"root\" drawn; updateDataModel fills {{\"@path\": \"/x\"}} bindings (genUI's nested {{version, root, data}} is still taken). Components: {}. The latest surface stays on the ARC until the next show; surface null clears it. A node with on: {{press: {{event: {{name, context?}}}}}} can be tapped: the tap comes back to you as a message; answer it with another show. An Image is a picture: src (an https address or the full path of a PNG, JPEG or WebP file on this computer), always alt, and its size in style. If it doesn't fit, or an icon doesn't exist, nothing is shown and the answer says what to change.",
                     CORE_MICRO_CATALOG,
                     CORE_MICRO_COMPONENTS.join(", ")
                 ),
@@ -87,13 +92,9 @@ impl ArcTools {
                     "properties": {
                         "target": { "type": "string", "enum": ["arc", "charm"] },
                         "surface": {
-                            "type": ["object", "null"],
-                            "properties": {
-                                "version": { "const": SURFACE_VERSION },
-                                "root": { "type": "object" },
-                                "data": { "type": "object" }
-                            },
-                            "required": ["version", "root"]
+                            "description": "A2UI 1.0 messages; null clears. genUI's nested {version, root, data} is still taken.",
+                            "type": ["array", "object", "null"],
+                            "items": { "type": "object", "properties": { "version": { "const": SURFACE_VERSION } }, "required": ["version"] }
                         }
                     },
                     "required": ["target", "surface"]
@@ -164,6 +165,7 @@ impl ArcTools {
     fn arc_call(&self, _caller: &Caller, name: &str, args: Value) -> Value {
         match name {
             "show" => self.show(&args),
+            app_host::save::TOOL if crate::save_app::on_arcos() => crate::save_app::call(&args),
             "tasks_list" => ok(json!({ "tasks": self.modules.lock().unwrap().tasks() })),
             "tasks_add" => {
                 let r = self.modules.lock().unwrap().add_task(
@@ -213,10 +215,13 @@ impl ArcTools {
         }
         let surface = match args.get("surface") {
             None => return text_result("surface is required (null clears the screen)", true),
-            Some(Value::Null) => None,
-            Some(v) => match serde_json::from_value::<Surface>(v.clone()) {
-                Ok(s) => Some(s),
-                Err(e) => return text_result(format!("surface: {e}"), true),
+            Some(v) => match arc_core::a2ui::surface_arg(v) {
+                Ok(None) => None,
+                Ok(Some(s)) => match arc_display::Display::check_drawing_from(&s, Origin::ThisComputer) {
+                    Ok(()) => Some(s),
+                    Err(e) => return text_result(e, true),
+                },
+                Err(e) => return text_result(e, true),
             },
         };
         let (tx, rx) = flume::bounded(1);
@@ -224,6 +229,8 @@ impl ArcTools {
             .hub
             .send(Input::Show {
                 surface,
+                // The agent behind this tool runs here: only its screens may name files.
+                origin: Origin::ThisComputer,
                 reply: Some(tx),
             })
             .is_err()

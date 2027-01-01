@@ -191,6 +191,28 @@ pub fn day_from_number(n: i64) -> CalendarDay {
     CalendarDay { y: yoe + era * 400 + i64::from(m <= 2), m, d }
 }
 
+/// VAPP-359: the most missed days in a row a streak may allow.
+pub const STREAK_GRACE_MAX: i64 = 365;
+
+/// VAPP-359: THE streak (`streakOf` in dates.ts): how many different days
+/// (day numbers, any order, repeats count once) run back from `today` without
+/// a gap of more than `grace` missed days. Today not logged yet never breaks
+/// it; days after today are ignored. 0 = the streak is over.
+pub fn streak_of(days: impl IntoIterator<Item = i64>, today: i64, grace: i64) -> u64 {
+    let mut past: Vec<i64> = days.into_iter().filter(|d| *d <= today).collect();
+    past.sort_unstable_by(|a, b| b.cmp(a));
+    past.dedup();
+    let (mut count, mut next) = (0, today);
+    for day in past {
+        if next - day > grace + 1 {
+            break;
+        }
+        count += 1;
+        next = day;
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

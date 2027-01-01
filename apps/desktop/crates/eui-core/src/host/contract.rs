@@ -196,6 +196,7 @@ pub fn host_contract() -> Value {
                 "navigateFunction": super::screens::NAVIGATE_FUNCTION,
                 "paramsKey": super::screens::SCREEN_PARAMS_KEY,
                 "widgetSizes": super::screens::WIDGET_SIZES,
+                "widgetSlots": super::screens::WIDGET_SLOTS.iter().map(|(slot, sizes)| (slot.to_string(), json!(sizes))).collect::<serde_json::Map<_, _>>(),
             },
             "capabilities": {
                 "max": super::capabilities::MAX_CAPABILITIES,

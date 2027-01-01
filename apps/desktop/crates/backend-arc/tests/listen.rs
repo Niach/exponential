@@ -7,6 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_display::Display;
+use arc_proto::frame::Kind;
+use arc_proto::noise::{HandshakePayload, Initiator};
+use arc_proto::relay::Envelope;
 use arc_proto::sealed::{Command, Event, Sealed};
 use arc_proto::voice_wire;
 use backend_arc::agent::Agent;
@@ -14,9 +17,11 @@ use backend_arc::hub::listen::{LISTEN_SILENCE, LOAD_WAIT};
 use backend_arc::hub::{Hub, Input, Output, FINAL_WAIT, SETTLE};
 use backend_arc::modules::Modules;
 use backend_arc::net::StaticTrust;
-use backend_arc::session::Me;
+use backend_arc::publisher;
+use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{SpeakAs, Speech, SpeechEvent};
-use device_registry::{Registry, UserId};
+use device_registry::net::now_secs;
+use device_registry::{Approver, Caps, CertRequest, DeviceKind, Registry, Seed};
 
 const PHONE: &str = "phone";
 const OTHER: &str = "other-phone";
@@ -28,6 +33,12 @@ struct Log {
     /// The turn last begun, and the samples it got.
     turn: Mutex<u32>,
     samples: Mutex<usize>,
+    /// What hearing needs is not on this computer yet.
+    missing: AtomicBool,
+    /// Why it can't hear, as this computer's screens were told.
+    told: Mutex<Option<String>>,
+    /// The person asked there to try again.
+    again: AtomicBool,
 }
 
 struct Recognizer(Arc<Log>);
@@ -53,6 +64,18 @@ impl Speech for Recognizer {
     fn end(&mut self, _turn: u32) {
         self.0.said.lock().unwrap().push("end".into());
     }
+    fn fetched(&self) -> bool {
+        !self.0.missing.load(Ordering::SeqCst)
+    }
+    fn retry(&mut self) {
+        self.0.said.lock().unwrap().push("retry".into());
+    }
+    fn deaf(&mut self, why: Option<&str>) {
+        *self.0.told.lock().unwrap() = why.map(str::to_string);
+    }
+    fn asked_again(&self) -> bool {
+        self.0.again.swap(false, Ordering::SeqCst)
+    }
 }
 
 struct NoAgent;
@@ -62,7 +85,20 @@ impl Agent for NoAgent {
         panic!("a listened turn reached this computer's agent");
     }
     fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn refuse(&mut self, _ask: &str) {}
     fn interrupt(&mut self) {}
+}
+
+/// Whoever writes is the user's phone.
+struct APhone;
+
+impl Trust for APhone {
+    fn check(&self, _: &HandshakePayload) -> Result<(), String> {
+        Err("no ARC here".into())
+    }
+    fn is_phone(&self, _: &str) -> bool {
+        true
+    }
 }
 
 struct Rig {
@@ -73,10 +109,14 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::trusting(Arc::new(APhone))
+    }
+
+    fn trusting(trust: Arc<dyn Trust>) -> Self {
         let log: Arc<Log> = Arc::default();
         let hub = Hub::new(
             Me::new([7; 32], None),
-            Arc::new(StaticTrust(Registry::new(UserId([1; 32])))),
+            trust,
             Box::new(Recognizer(log.clone())),
             Box::new(NoAgent),
             Display::new(None),
@@ -226,6 +266,32 @@ fn nothing_heard_is_an_empty_text() {
     assert_eq!(r.tick(FINAL_WAIT), to_phone(text(1, "", true)));
 }
 
+/// #ARC-94: words with a piece missing are nobody's question.
+#[test]
+fn a_turn_with_a_piece_missing_is_not_heard() {
+    // The numbers of the first packet of each message of 50, and the end.
+    for (seqs, whole) in [
+        (vec![0, 50], true),
+        (vec![0, 75], true),
+        (vec![0, 76], false),
+        (vec![25, 75], true),
+        (vec![26, 76], false),
+        (vec![0, 70, 140, 210], false),
+    ] {
+        let mut r = Rig::new();
+        r.start(1);
+        r.speech(|turn| SpeechEvent::Listening { turn });
+        for seq in &seqs {
+            let opus = packets(50);
+            r.phone(Command::ListenAudio { listen: 1, seq: *seq, opus });
+        }
+        r.speech(heard("merge"));
+        r.phone(Command::ListenEnd { listen: 1 });
+        let ends = if whole { text(1, "merge", true) } else { failed(1, "error") };
+        assert_eq!(r.tick(FINAL_WAIT), to_phone(ends), "{seqs:?}");
+    }
+}
+
 #[test]
 fn cancel_and_a_lost_phone_drop_the_turn() {
     let mut r = Rig::new();
@@ -305,4 +371,138 @@ fn a_computer_without_speech_says_so() {
     };
     assert_eq!(r.phone(start), to_phone(failed(1, "unavailable")));
     assert_eq!(r.said(), Vec::<String>::new());
+}
+
+fn cannot(why: &str) -> impl Fn(u32) -> SpeechEvent + '_ {
+    move |_| SpeechEvent::Unavailable { reason: why.into(), deaf: true }
+}
+
+/// Nothing there and nothing to be had: tried twice at once, then it says so,
+/// and goes on trying, ever more rarely or when the person asks.
+#[test]
+fn a_computer_that_never_gets_its_speech_says_so() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    // Before the first question.
+    r.tick(Duration::ZERO);
+    assert_eq!(r.said(), ["begin en"]);
+    assert_eq!(r.phone(Command::ListenCheck), to_phone(info("loading")));
+    assert_eq!(r.speech(cannot("no library")), []);
+    assert_eq!(*r.log.told.lock().unwrap(), None, "one failure is not told");
+    assert_eq!(r.tick(Duration::from_millis(4_900)), []);
+    assert_eq!(r.said(), ["end"]);
+    r.tick(Duration::from_millis(100));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    assert_eq!(r.speech(cannot("no library")), to_phone(info("unavailable")));
+    assert_eq!(r.log.told.lock().unwrap().as_deref(), Some("no library"));
+    r.said();
+
+    assert_eq!(r.from(OTHER, Command::ListenCheck), [(OTHER.to_string(), info("unavailable"))]);
+    let start = Command::ListenStart { listen: 1, lang: "de".into() };
+    assert_eq!(r.phone(start), to_phone(failed(1, "unavailable")));
+    // A worker that fails meanwhile makes the next try no later.
+    r.speech(cannot("ended"));
+    r.tick(Duration::from_secs(59));
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.tick(Duration::from_secs(1));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    r.speech(cannot("no library"));
+    r.said();
+    r.tick(Duration::from_secs(61));
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.log.again.store(true, Ordering::SeqCst);
+    r.tick(Duration::from_secs(1));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    // This time it comes: loading while it does, then everybody hears of it.
+    let both = |state: &str| vec![(PHONE.to_string(), info(state)), (OTHER.to_string(), info(state))];
+    assert_eq!(r.speech(|_| SpeechEvent::Coming), both("loading"));
+    assert_eq!(r.speech(|_| SpeechEvent::Coming), []);
+    assert_eq!(*r.log.told.lock().unwrap(), None);
+    assert_eq!(r.speech(|turn| SpeechEvent::Listening { turn }), both("ready"));
+    assert_eq!(r.phone(Command::ListenCheck), to_phone(info("ready")));
+    r.said();
+    r.tick(Duration::from_secs(4000));
+    assert_eq!(r.said(), Vec::<String>::new());
+}
+
+/// A question in the middle of the first download: it goes on afterwards, so
+/// that its end is noticed.
+#[test]
+fn a_question_does_not_end_the_first_download() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    r.tick(Duration::ZERO);
+    r.start(1);
+    assert_eq!(r.said(), ["begin en", "end", "begin de"]);
+    r.phone(Command::ListenCancel { listen: 1 });
+    r.tick(Duration::ZERO);
+    assert_eq!(r.said(), ["end", "begin en"]);
+    r.speech(|turn| SpeechEvent::Listening { turn });
+    r.said();
+    r.tick(Duration::from_secs(60));
+    assert_eq!(r.said(), Vec::<String>::new());
+}
+
+/// A try that is due while speech is in use waits for its end, and only then
+/// tells the worker to try again: once, not on every tick.
+#[test]
+fn a_try_that_is_due_waits_for_the_question() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    r.tick(Duration::ZERO);
+    r.speech(cannot("no library"));
+    r.start(1);
+    r.said();
+    for _ in 0..120 {
+        r.tick(Duration::from_millis(50));
+    }
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.phone(Command::ListenCancel { listen: 1 });
+    r.said();
+    for _ in 0..20 {
+        r.tick(Duration::from_millis(50));
+    }
+    assert_eq!(r.said(), ["retry", "begin en"]);
+}
+
+/// Only a phone that is one of the user's devices now steers this computer
+/// (#ARC-87): not another computer, an ARC, a removed phone or a stranger.
+#[test]
+fn only_a_current_phone_is_heard() {
+    let approver = Approver::new(Seed::from_bytes([5; 32]).user_key());
+    let id = |seed: u8| enet_core::Identity::from_bytes([seed; 32]).endpoint_id();
+    let mut registry = Registry::new(approver.user());
+    let devices = [
+        (1, DeviceKind::Phone, true),
+        (2, DeviceKind::Runner, false),
+        (3, DeviceKind::Remote, false),
+        (4, DeviceKind::Desktop, false),
+        // Removed below.
+        (5, DeviceKind::Phone, false),
+    ];
+    for (seed, kind, _) in devices {
+        let request = CertRequest { device: *id(seed).as_bytes(), kind, caps: Caps::NONE, name: "x".into() };
+        registry.add_cert(approver.certify(&request, now_secs(), None).unwrap()).unwrap();
+    }
+    registry.add_revocation(approver.revoke(id(5).as_bytes(), now_secs())).unwrap();
+    let mut rig = Rig::trusting(Arc::new(StaticTrust(registry)));
+    // Something the live feed keeps for those who come later.
+    rig.hub.handle(Input::Speech(SpeechEvent::Unavailable { reason: "x".into(), deaf: false }), rig.now);
+    let stranger = (6, DeviceKind::Phone, false);
+    for (seed, kind, heard) in devices.into_iter().chain([stranger]) {
+        for command in [Command::VoicesGet, Command::ListenStart { listen: 1, lang: "de".into() }] {
+            let answers = rig.from(&id(seed).to_string(), command.clone());
+            assert_eq!(!answers.is_empty(), heard, "{seed} {kind:?} {command:?}");
+        }
+        assert_eq!(!rig.said().is_empty(), heard, "{seed} {kind:?}");
+        // The live feed (what is said and shown here), and an ARC's handshake.
+        let subscribe = [publisher::MAGIC, br#"{"t":"subscribe","since":0}"#].concat();
+        let (_, hello) = Initiator::start(&[8; 32], None).unwrap();
+        let handshake = Envelope { arc_pk: [8; 32], kind: Kind::Handshake, bytes: hello, screen: false }.encode().unwrap();
+        for bytes in [subscribe, handshake] {
+            let sent = rig.hub.handle(Input::Relay { from: id(seed).to_string(), bytes }, rig.now);
+            assert_eq!(!sent.is_empty(), heard, "{seed} {kind:?}");
+        }
+    }
+    assert!(rig.from("no endpoint", Command::VoicesGet).is_empty());
 }

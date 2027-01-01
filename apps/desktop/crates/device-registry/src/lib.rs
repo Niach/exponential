@@ -35,7 +35,7 @@ use std::fmt;
 
 pub use cert::{Caps, CertRequest, DeviceCert, DeviceKind, Revocation};
 pub use net::{space_id, RegistryNode};
-pub use pair::{accept_grant, compare_code, pairing_code, Approver, Candidate, CandidateStep, PairMessage, PairRequest, Scanned};
+pub use pair::{accept_grant, compare_code, pairing_code, shown_name, Approver, Candidate, CandidateStep, PairMessage, PairRequest, Scanned};
 pub use registry::{Change, DeviceEntry, Presence, Registry, Status};
 pub use scan::{Answer, ScanLink, ScanRefusal, ScanWindow, ScannedOffer};
 pub use words::{Seed, UserKey, WordsError};

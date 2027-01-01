@@ -163,7 +163,7 @@ object Chats {
             const val LABEL = 11
             const val GAP = 4
             const val DISC = 60
-            const val MARK = 50
+            const val MARK = 32
             const val RAISE = 16
             const val RING = 4
             const val GLOW = 26
@@ -941,6 +941,9 @@ object Chats {
     /** EXP-1459: the preview kind of a locked message, painted italic muted like `working`. */
     const val PREVIEW_KIND_LOCKED = "locked"
 
+    /** #EXP-2973: a chat without a message: its row draws the title alone. */
+    const val PREVIEW_KIND_EMPTY = "empty"
+
     /** The root conversation's preview line (`previewCases`). */
     /** [visible] = the viewer's synced session ids (null = no check, #EXP-1399 review). */
     fun chatPreview(
@@ -1014,6 +1017,11 @@ object Chats {
     }
 
     private fun pad2(n: Int) = n.toString().padStart(2, '0')
+
+    /** #EXP-2973: a row without a message has no time (its creation date
+     *  read as a message's). */
+    private fun rowTime(preview: ChatPreview, at: String?, now: String, utcOffsetMinutes: Int): String =
+        if (at == null || preview.kind == PREVIEW_KIND_EMPTY) "" else chatTimeLabel(at, now, utcOffsetMinutes)
 
     /** The trailing time label (`timeCases`): the viewer's local day by
      *  [utcOffsetMinutes]. */
@@ -1200,6 +1208,7 @@ object Chats {
                 }
             }
             val activityAt = newest ?: conversation?.createdAt
+            val preview = if (id != null) chatPreview(id, messages, agent.needsYou, agent.busy, me = me, members = members) else ChatPreview("empty", Copy.PREVIEW_EMPTY)
             AgentChatRow(
                 agentId = agent.agentId,
                 sessionId = id,
@@ -1207,8 +1216,8 @@ object Chats {
                 icon = agent.icon,
                 color = agent.color,
                 assistant = agent.assistant,
-                preview = if (id != null) chatPreview(id, messages, agent.needsYou, agent.busy, me = me, members = members) else ChatPreview("empty", Copy.PREVIEW_EMPTY),
-                time = activityAt?.let { chatTimeLabel(it, now, utcOffsetMinutes) } ?: "",
+                preview = preview,
+                time = rowTime(preview, activityAt, now, utcOffsetMinutes),
                 activityAt = activityAt,
                 unreadCount = if (id != null) unreadCount(id, messages, reads) else 0,
                 needsYou = agent.needsYou,
@@ -1281,6 +1290,7 @@ object Chats {
                 }
             }
             val activityAt = newest ?: session?.createdAt
+            val preview = if (id != null) chatPreview(id, messages, needsYou, busy, me = me, members = members) else ChatPreview("empty", Copy.PREVIEW_EMPTY)
             AppChatRow(
                 appId = app.appId,
                 slug = app.slug,
@@ -1288,8 +1298,8 @@ object Chats {
                 name = app.name,
                 icon = app.icon,
                 color = app.color,
-                preview = if (id != null) chatPreview(id, messages, needsYou, busy, me = me, members = members) else ChatPreview("empty", Copy.PREVIEW_EMPTY),
-                time = activityAt?.let { chatTimeLabel(it, now, utcOffsetMinutes) } ?: "",
+                preview = preview,
+                time = rowTime(preview, activityAt, now, utcOffsetMinutes),
                 activityAt = activityAt,
                 unreadCount = if (id != null) unreadCount(id, messages, reads) else 0,
                 needsYou = needsYou,

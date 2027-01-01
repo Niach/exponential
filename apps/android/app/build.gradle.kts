@@ -146,7 +146,7 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
 class HostLib(val lib: String, val build: String, val crates: List<String>)
 val hostLibs = listOf(
     HostLib("exponential_net_ffi", "cargo build -p exponential-net-ffi --release --features cli", listOf("enet-core", "exponential-net-ffi")),
-    HostLib("eengine_ffi", "cargo build -p eengine-ffi --release --features cli", listOf("eengine", "eengine-core", "eengine-express", "eengine-ffi", "eui-core")),
+    HostLib("eengine_ffi", "cargo build -p eengine-ffi --release --features cli", listOf("eengine", "eengine-core", "eengine-express", "eengine-plan", "eengine-ffi", "eui-core")),
     HostLib("chat_store_ffi", "cargo build -p chat-store-ffi --release", listOf("chat-store", "chat-store-ffi")),
     HostLib("domain_ffi", "cargo build -p domain-ffi --release", listOf("domain", "domain-ffi", "eengine", "eengine-core", "eui-core", "uicore-model")),
     HostLib("exponential_ui_ffi", "cargo build -p exponential-ui-ffi --release", listOf("eui-core", "eui-motion", "exponential-ui-ffi")),
@@ -269,8 +269,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 266
-        versionName = "0.14.183"
+        versionCode = 277
+        versionName = "0.14.194"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.

@@ -20,10 +20,10 @@
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${BUILD}</string>
-    <!-- #EXP-2827: the permission epoch. The release's designated requirement
-         names it (info [ExpTccEpoch] = "2"), so Screen Recording and
-         Accessibility granted to this epoch never reach an older signed
-         Exponential; the app resets its own two grants once per epoch. -->
+    <!-- Frozen: never change or remove. Desktop 0.14.211 and 0.14.212 were
+         signed with a requirement naming info [ExpTccEpoch] = "2", and macOS
+         checks every later build against the requirement stored with Screen
+         Recording and Accessibility. Keeping the key keeps those grants. -->
     <key>ExpTccEpoch</key>
     <string>2</string>
     <key>LSMinimumSystemVersion</key>

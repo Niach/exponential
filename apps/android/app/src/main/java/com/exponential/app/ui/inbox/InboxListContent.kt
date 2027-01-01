@@ -1,5 +1,6 @@
 package com.exponential.app.ui.inbox
 
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.EmptyStateCopy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,12 +39,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.db.NotificationEntity
 import com.exponential.app.domain.DomainContract
+import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SkeletonRows
+import com.exponential.app.ui.components.dockIcon
 import com.exponential.app.ui.components.IssueRowContent
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.compactRelativeTime
+import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.flatRow
@@ -68,9 +74,15 @@ fun InboxListContent(
     // #EXP-1534: an agent_signed_out row opens its device's settings
     // (the `devices` row id).
     onOpenDevice: (String) -> Unit = {},
+    // #VAPP-356: an app's own notification opens the app on its screen.
+    onOpenApp: (InboxRoute.AppTarget) -> Unit = {},
     // EXP-933: an issue row whose latest notification is an agent's message
     // opens the issue on its Results face.
     onOpenIssueGuide: (String) -> Unit = onOpenIssue,
+    /** #EXP-2974 (inbox-route.json NEEDS YOU FIRST): null = nothing waits. */
+    needsYou: InboxRoute.NeedsYouSection? = null,
+    onOpenNeedsYouRow: (messageId: String) -> Unit = {},
+    onOpenNeedsYou: () -> Unit = {},
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -78,7 +90,7 @@ fun InboxListContent(
     if (!state.loaded) {
         // EXP-1275: the first load = skeleton rows in the inbox row's geometry.
         SkeletonRows(modifier = modifier.padding(horizontal = 16.dp).padding(top = 4.dp), rowHeight = 56.dp)
-    } else if (state.entries.isEmpty()) {
+    } else if (state.entries.isEmpty() && needsYou == null) {
         EmptyState(EmptyStateCopy.inbox, modifier = modifier)
     } else {
         LazyColumn(
@@ -86,6 +98,42 @@ fun InboxListContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = BottomBarInset),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (needsYou != null) {
+                item(key = "needs-you:header") {
+                    SectionHeader(
+                        InboxRoute.NeedsYouSpec.TITLE,
+                        modifier = Modifier.testTag(InboxRoute.NeedsYouSpec.SECTION_ID),
+                        trailing = {
+                            Text(
+                                "${needsYou.count}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = onOpenNeedsYou)
+                                    .testTag(InboxRoute.NeedsYouSpec.VIEW_ALL_ID)
+                                    .padding(start = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    InboxRoute.NeedsYouSpec.VIEW_ALL,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                                )
+                                RowChevron()
+                            }
+                        },
+                    )
+                }
+                items(needsYou.rows, key = { "needs-you:${it.messageId}" }) { row -> NeedsYouInboxRow(row) { onOpenNeedsYouRow(row.messageId) } }
+                if (state.entries.isNotEmpty()) {
+                    item(key = "needs-you:updates") {
+                        SectionHeader(InboxRoute.NeedsYouSpec.UPDATES, modifier = Modifier.padding(top = 8.dp).testTag(InboxRoute.NeedsYouSpec.UPDATES_ID))
+                    }
+                }
+            }
             items(state.entries, key = { it.key }) { entry ->
                 when (entry) {
                     is InboxEntry.Issue -> InboxRow(entry.group) {
@@ -106,6 +154,7 @@ fun InboxListContent(
                         unread = entry.unread,
                     ) {
                         viewModel.markMessageRead(entry.notification)
+                        entry.app?.let(onOpenApp)
                         entry.sessionId?.let(onOpenSession)
                     }
                     // A blocked run (EXP-980): marks read and opens the run —
@@ -134,6 +183,56 @@ fun InboxListContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowChevron() {
+    Icon(
+        ExpIcons.uiChevronRight,
+        contentDescription = null,
+        modifier = Modifier.size(14.dp),
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+    )
+}
+
+/** #EXP-2974: one waiting question or plan; a tap opens it where Needs you
+ *  does, never answered here. */
+@Composable
+private fun NeedsYouInboxRow(row: InboxRoute.NeedsYouRow, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .testTag(InboxRoute.NeedsYouSpec.ROW_ID)
+            .flatRow()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TypeIconBadge(dockIcon(row.icon), tint = DesignTokens.Semantic.Yellow)
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                row.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            row.age,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+        )
+        RowChevron()
     }
 }
 
@@ -240,7 +339,10 @@ private fun MessageInboxRow(
 
 /** Circular muted container with a small type icon (shared row leading). */
 @Composable
-private fun TypeIconBadge(icon: ImageVector) {
+private fun TypeIconBadge(
+    icon: ImageVector,
+    tint: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+) {
     Box(
         Modifier
             .size(28.dp)
@@ -252,7 +354,7 @@ private fun TypeIconBadge(icon: ImageVector) {
             icon,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            tint = tint,
         )
     }
 }

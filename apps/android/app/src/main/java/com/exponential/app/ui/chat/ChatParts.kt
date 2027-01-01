@@ -129,7 +129,7 @@ import com.exponential.app.ui.issue.NeedsInputAmber
 import com.exponential.app.ui.markdown.LocalIssueRefBare
 import com.exponential.app.ui.markdown.MarkdownView
 import com.exponential.app.ui.markdown.MdStyle
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.session.LeadText
 import com.exponential.app.ui.session.QuestionCard
 import com.exponential.app.ui.session.WorkCardView
@@ -206,7 +206,7 @@ fun AgentGlyph(icon: String?, color: String?, size: androidx.compose.ui.unit.Dp,
     val glyph = icon?.let { ExpIcons.byName(it) }
         ?: ExpIcons.byName(SessionTree.ListCopy.AGENT_DEFAULT_ICON)
         ?: ExpIcons.settingsAgents
-    val tint = runCatching { parseColor(color ?: SessionTree.ListCopy.AGENT_DEFAULT_COLOR) }
+    val tint = runCatching { inkColor(color ?: SessionTree.ListCopy.AGENT_DEFAULT_COLOR) }
         .getOrDefault(MaterialTheme.colorScheme.onSurface)
     Icon(glyph, contentDescription = null, tint = tint, modifier = modifier.size(size))
 }
@@ -1145,6 +1145,8 @@ fun ChatDock(
     decide: com.exponential.app.ui.components.DecisionActions? = null,
     /** The asking child's name (a card's caption); the root = null. */
     sessionName: (String) -> String? = { null },
+    /** #EXP-2974: when an ask's message was made (epoch ms). */
+    askTime: (String) -> Long? = { null },
     band: com.exponential.app.ui.components.DecisionBandState? = null,
 ) {
     val suggested = remember(rows, suggestions != null) {
@@ -1152,8 +1154,10 @@ fun ChatDock(
     }
     val byId = remember(rows) { rows.associateBy { it.id } }
     if (decide != null) {
-        val asks = remember(rows, sessionName) { com.exponential.app.ui.components.waitingDecisionAsks(rows, sessionName) }
-        val state = band ?: remember { com.exponential.app.ui.components.DecisionBandState() }
+        val asks = remember(rows, sessionName, askTime) {
+            com.exponential.app.ui.components.waitingDecisionAsks(rows, sessionName, askTime)
+        }
+        val state = band ?: com.exponential.app.ui.components.rememberDecisionBandState()
         com.exponential.app.ui.components.DecisionDock(
             asks = asks,
             sources = suggested + sources,

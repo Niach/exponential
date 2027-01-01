@@ -123,7 +123,7 @@ impl Ink {
             muted: hex(theme.muted_foreground),
             muted_glyph: hex(theme.muted_foreground),
             primary: hex(theme.primary),
-            fill_row: hex(chrome.fill_row),
+            fill_row: hex(chrome.fill_group),
             stroke_row: hex(chrome.stroke_row),
             fill_card: hex(chrome.fill_card),
             stroke_card: hex(chrome.stroke_card),
@@ -157,7 +157,13 @@ impl Ink {
 
     /// `glass_group`: the radius-12 `fill_row` block.
     pub(super) fn group(&self, id: &str, children: Vec<Value>) -> Value {
-        json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "borderRadius": self.radius_lg, "backgroundColor": self.fill_row, "overflow": "hidden"}, "children": children})
+        let mut group = json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "borderRadius": self.radius_lg, "backgroundColor": self.fill_row, "overflow": "hidden"}, "children": children});
+        // #EXP-2976: a white card wears its hairline on the white dialog.
+        if let Some(stroke) = crate::controls::ide_chrome().stroke_group {
+            group["style"]["borderWidth"] = json!(1);
+            group["style"]["borderColor"] = json!(hex(stroke));
+        }
+        group
     }
 
     /// The hairline a group row draws above itself (`glass_row_divider`).
@@ -513,7 +519,26 @@ pub(super) fn bound_values(tree: &Value) -> std::collections::HashSet<(String, S
 
 /// The pane's document as a [`SurfaceView`] in the Exponential theme, its actions
 /// and inputs routed to `binding`, everything else to the IDE's plugin.
-pub(super) fn mount<S: 'static>(surface_id: &str, tree: Value, binding: &gpui::Entity<eui_gpui::binding::Binding<S>>, window: &mut gpui::Window, cx: &mut App) -> gpui::Entity<eui_gpui::view::SurfaceView> {
+/// A document and, for one that follows the look, how it is written.
+pub(super) struct Doc {
+    tree: Option<Value>,
+    build: Option<Box<dyn Fn(&App) -> Value>>,
+}
+
+impl From<Value> for Doc {
+    fn from(tree: Value) -> Self {
+        Self { tree: Some(tree), build: None }
+    }
+}
+
+/// #EXP-2976: a document that bakes the look's colours ([`Ink`]): written
+/// again by `build` when the app turns light or dark. What the person typed
+/// stays (it lives in the binding, not in the tree).
+pub(super) fn live(build: impl Fn(&App) -> Value + 'static) -> Doc {
+    Doc { tree: None, build: Some(Box::new(build)) }
+}
+
+pub(super) fn mount<S: 'static>(surface_id: &str, tree: impl Into<Doc>, binding: &gpui::Entity<eui_gpui::binding::Binding<S>>, window: &mut gpui::Window, cx: &mut App) -> gpui::Entity<eui_gpui::view::SurfaceView> {
     mount_with(surface_id, tree, binding, std::rc::Rc::new(ide_plugin()), false, window, cx)
 }
 
@@ -525,22 +550,24 @@ pub(super) fn ide_plugin() -> crate::exponential_ui_host::IdePlugin {
 
 /// [`mount`] with the pane's own plugin under the binding; `lift_layers`
 /// opens its popups at window level, as the IDE's picker popovers do.
-pub(super) fn mount_with<S: 'static>(surface_id: &str, tree: Value, binding: &gpui::Entity<eui_gpui::binding::Binding<S>>, inner: std::rc::Rc<dyn eui_gpui::host::HostPlugin>, lift_layers: bool, window: &mut gpui::Window, cx: &mut App) -> gpui::Entity<eui_gpui::view::SurfaceView> {
+pub(super) fn mount_with<S: 'static>(surface_id: &str, tree: impl Into<Doc>, binding: &gpui::Entity<eui_gpui::binding::Binding<S>>, inner: std::rc::Rc<dyn eui_gpui::host::HostPlugin>, lift_layers: bool, window: &mut gpui::Window, cx: &mut App) -> gpui::Entity<eui_gpui::view::SurfaceView> {
     use gpui::AppContext as _;
     use std::rc::Rc;
     let host: Rc<dyn eui_gpui::host::HostPlugin> = Rc::new(eui_gpui::binding::BindingHost::new(binding, inner));
     let options = eui_gpui::view::SurfaceViewOptions {
         surface_id: surface_id.into(),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
+        mode: theme::mode(),
         host,
         lift_layers,
         // #EXP-2549: the settings pages draw inside the Settings dialog's
         // layer: their popups paint above it.
         layer_priority: super::dialog::LAYER_PRIORITY,
-        settings: Some(eui_core::surface::SurfaceSettings { mode: eui_core::theme::ModeSetting::Dark, reduced_motion: theme::motion::reduce_motion(), ..Default::default() }),
+        settings: Some(eui_core::surface::SurfaceSettings { mode: crate::exponential_ui_host::mode_setting(), reduced_motion: theme::motion::reduce_motion(), ..Default::default() }),
         ..Default::default()
     };
+    let Doc { tree, build } = tree.into();
+    let tree = tree.or_else(|| build.as_ref().map(|build| build(cx))).unwrap_or(Value::Null);
     #[cfg(debug_assertions)]
     let bound = bound_values(&tree);
     // #EXP-1887: a twin id doubles its accessibility node, and gpui's debug
@@ -569,6 +596,19 @@ pub(super) fn mount_with<S: 'static>(surface_id: &str, tree: Value, binding: &gp
         }
         #[cfg(not(debug_assertions))]
         let _ = &outcome;
+        if let Some(build) = build {
+            let mut light = theme::is_light();
+            cx.observe_global::<gpui_component::Theme>(move |view: &mut eui_gpui::view::SurfaceView, cx| {
+                if light == theme::is_light() {
+                    return;
+                }
+                light = theme::is_light();
+                if let Ok(tree) = serde_json::from_value(build(cx)) {
+                    view.set_nested(tree, cx);
+                }
+            })
+            .detach();
+        }
         view
     });
     binding.update(cx, |binding, cx| binding.attach(&view, cx));

@@ -236,6 +236,37 @@ pub type SandboxProbe = fn(&ci_runner::Containment, &Path) -> Result<(), String>
 /// daemon restart. A working one is never probed again.
 pub const SANDBOX_REPROBE: Duration = Duration::from_secs(10 * 60);
 
+/// #FEED-417: a hold for the sandbox lasts until a person fixes the host (a
+/// warning); one for a busy machine ends by itself.
+fn hold_level(sandbox: &Result<(), String>) -> log::Level {
+    if sandbox.is_err() { log::Level::Warn } else { log::Level::Info }
+}
+
+/// #FEED-417: one line per reason the daemon's runners are held, present
+/// only while one is. They live in the daemon's process, so `exponential
+/// status` and `doctor` read this.
+fn held_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("cli-actions-runner-held")
+}
+
+/// Writes [`held_file`]; no line = no file.
+pub fn record_held(data_dir: &Path, lines: &[String]) -> std::io::Result<()> {
+    let file = held_file(data_dir);
+    if !lines.is_empty() {
+        return std::fs::write(file, lines.join("\n"));
+    }
+    match std::fs::remove_file(file) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// What [`record_held`] left: `held: <why> · <repositories>` lines. Only a
+/// running daemon's are true.
+pub fn read_held(data_dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(held_file(data_dir)).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
 /// The per-repository runners of this device.
 pub struct Supervisor<H, D> {
     host: H,
@@ -248,6 +279,10 @@ pub struct Supervisor<H, D> {
     /// The sandbox probe's verdict and when (`Err` = why it cannot hide
     /// here; re-probed after [`SANDBOX_REPROBE`]).
     sandbox: Option<(Result<(), String>, Instant)>,
+    /// #FEED-417: the data directory whose [`held_file`] says what is held.
+    held_dir: Option<PathBuf>,
+    /// The lines [`held_file`] has now (`None` = never written).
+    held_written: Option<Vec<String>>,
     /// What the last targets read said (logged on change only).
     last_read: Option<String>,
 }
@@ -285,7 +320,7 @@ fn kill_group(child: &mut Child) {
 
 impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
     pub fn new(host: H, dist: D, root: PathBuf) -> Self {
-        Self { host, dist, root, served: BTreeMap::new(), confinement: Confinement::default(), busy: || None, sandbox_probe: ci_runner::sandbox::hiding_available, sandbox: None, last_read: None }
+        Self { host, dist, root, served: BTreeMap::new(), confinement: Confinement::default(), busy: || None, sandbox_probe: ci_runner::sandbox::hiding_available, sandbox: None, held_dir: None, held_written: None, last_read: None }
     }
 
     /// #FEED-378: how its runners are confined.
@@ -298,6 +333,31 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
     pub fn with_busy(mut self, busy: BusyProbe) -> Self {
         self.busy = busy;
         self
+    }
+
+    /// #FEED-417: where `exponential status` and `doctor` read what is held.
+    pub fn with_held_dir(mut self, data_dir: PathBuf) -> Self {
+        self.held_dir = Some(data_dir);
+        self
+    }
+
+    /// Keeps [`held_file`] in step with the served runners (a failed write
+    /// is tried again on the next tick).
+    fn publish_held(&mut self) {
+        let Some(data_dir) = &self.held_dir else { return };
+        let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for served in self.served.values() {
+            if let Some(held) = &served.held {
+                by_reason.entry(held).or_default().push(served.target.url.trim_start_matches("https://github.com/"));
+            }
+        }
+        let lines: Vec<String> = by_reason
+            .into_iter()
+            .map(|(held, repositories)| format!("{} · {}", held.split_whitespace().collect::<Vec<_>>().join(" "), repositories.join(", ")))
+            .collect();
+        if self.held_written.as_ref() != Some(&lines) && record_held(data_dir, &lines).is_ok() {
+            self.held_written = Some(lines);
+        }
     }
 
     fn note_read(&mut self, note: String, warn: bool) {
@@ -446,7 +506,7 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
             }
             if let Some(hold) = hold {
                 if served.held.as_ref() != Some(&hold) {
-                    log::info!("actions runner {}: {hold}", served.target.name);
+                    log::log!(hold_level(&sandbox), "actions runner {}: {hold}", served.target.name);
                     served.held = Some(hold);
                 }
                 continue;
@@ -475,6 +535,7 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
                 }
             }
         }
+        self.publish_held();
     }
 
     /// The runner's own environment: [`KEPT_ENV`] (+ `LC_*`, + `DOCKER_HOST`
@@ -669,6 +730,8 @@ pub fn spawn(ctx: std::sync::Arc<crate::context::Ctx>) {
             api::ci::actions_runner_token(&self.0.trpc, &self.1, repository_id, kind).map_err(|e| e.to_string())
         }
     }
+    // A previous daemon's holds are not this one's.
+    let _ = record_held(&ctx.data_dir, &[]);
     if platform_asset().is_none() {
         return;
     }
@@ -694,9 +757,10 @@ pub fn spawn(ctx: std::sync::Arc<crate::context::Ctx>) {
         log::warn!("actions runner: this OS has no sandbox: GitHub Actions jobs run as this user, with its files and network");
     }
     let device_id = ctx.device_id();
+    let data_dir = ctx.data_dir.clone();
     let spawned = std::thread::Builder::new().name("exp-actions-runner".into()).spawn(move || {
         let mut supervisor =
-            Supervisor::new(Live(ctx, device_id), dist, root).with_confinement(confinement).with_busy(ci_runner::busy::busy_reason);
+            Supervisor::new(Live(ctx, device_id), dist, root).with_confinement(confinement).with_busy(ci_runner::busy::busy_reason).with_held_dir(data_dir);
         let mut last: Option<Instant> = None;
         loop {
             if last.is_none_or(|at| at.elapsed() >= RECONCILE_EVERY) {
@@ -734,6 +798,15 @@ mod tests {
         }
     }
 
+    /// Writes an executable through a child `sh`. A write descriptor of this
+    /// process could leak into another test's fork (open there until that
+    /// child execs), and running the file meanwhile fails with ETXTBSY
+    /// (#EXP-2948, #EXP-2949; as `cli`'s tests/arc.rs).
+    fn write_by_child(path: &Path, text: &str) {
+        let status = Command::new("/bin/sh").args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh", text]).arg(path).status().unwrap();
+        assert!(status.success(), "writing {}: {status}", path.display());
+    }
+
     /// Stub scripts: config.sh logs its args and writes `.runner` (remove
     /// deletes it; like the real one it refuses a configured directory);
     /// run.sh logs its HOME and sleeps, or exits at once when asked.
@@ -742,7 +815,6 @@ mod tests {
     }
     impl RunnerDist for StubDist {
         fn install(&self, dir: &Path) -> Result<(), String> {
-            use std::os::unix::fs::PermissionsExt;
             std::fs::create_dir_all(dir).unwrap();
             let log = self.log.display();
             let config = format!(
@@ -750,8 +822,7 @@ mod tests {
             );
             let run = format!("#!/bin/sh\necho \"run HOME=$HOME\" >> {log}\n[ -f exit-now ] && exit 0\nexec sleep 30\n");
             for (name, body) in [("config.sh", config), ("run.sh", run)] {
-                std::fs::write(dir.join(name), body).unwrap();
-                std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+                write_by_child(&dir.join(name), &body);
             }
             Ok(())
         }
@@ -860,16 +931,19 @@ mod tests {
         let root = scratch("busy");
         let log = root.join("log.txt");
         let (host, targets, tokens) = fake(vec![target("r1")]);
-        let mut sup = Supervisor::new(host, StubDist { log: log.clone() }, root.join("runners")).with_busy(|| Some("a game is running"));
+        let mut sup = Supervisor::new(host, StubDist { log: log.clone() }, root.join("runners")).with_busy(|| Some("a game is running")).with_held_dir(root.clone());
         sup.reconcile();
         assert!(sup.running().is_empty());
         assert!(tokens.borrow().is_empty());
         assert_eq!(sup.served["r1"].held.as_deref(), Some("held: busy (a game is running)"));
+        assert_eq!(hold_level(&Ok(())), log::Level::Info);
+        assert_eq!(read_held(&root), ["held: busy (a game is running) · o/r1"]);
         // Pause off: the game does not hold it.
         *targets.borrow_mut() = Ok(vec![Target { pause_when_busy: false, ..target("r1") }]);
         sup.reconcile();
         assert_eq!(sup.running(), ["r1"]);
         assert!(sup.served["r1"].held.is_none());
+        assert!(read_held(&root).is_empty());
         // Pause on again while it listens idle: it stops listening.
         *targets.borrow_mut() = Ok(vec![target("r1")]);
         sup.reconcile();
@@ -888,13 +962,21 @@ mod tests {
     #[test]
     fn no_sandbox_where_one_is_required_serves_nothing() {
         let root = scratch("nosandbox");
-        let (host, _, tokens) = fake(vec![target("r1")]);
+        let (host, targets, tokens) = fake(vec![target("r1"), target("r2")]);
         let confinement = Confinement { require: true, ..Default::default() };
-        let mut sup = Supervisor::new(host, StubDist { log: root.join("log.txt") }, root.join("runners")).with_confinement(confinement);
+        let mut sup = Supervisor::new(host, StubDist { log: root.join("log.txt") }, root.join("runners"))
+            .with_confinement(confinement)
+            .with_held_dir(root.clone());
         sup.reconcile();
         assert!(sup.running().is_empty());
         assert!(tokens.borrow().is_empty());
         assert!(sup.served["r1"].held.as_deref().is_some_and(|h| h.starts_with("held: the sandbox cannot confine jobs here")));
+        // #FEED-417: a warning, and `exponential status` can read why.
+        assert_eq!(hold_level(&sup.sandbox_ready()), log::Level::Warn);
+        assert_eq!(read_held(&root), ["held: the sandbox cannot confine jobs here (no sandbox helper) · o/r1, o/r2"]);
+        *targets.borrow_mut() = Ok(vec![]);
+        sup.reconcile();
+        assert!(read_held(&root).is_empty(), "nothing served, nothing held");
         let _ = std::fs::remove_dir_all(&root);
     }
 

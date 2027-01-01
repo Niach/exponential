@@ -582,7 +582,7 @@ pub enum Parked {
 /// parent create their worktrees in the same second, and every
 /// `worktree add -b` (tracking) or checkout that writes the config races
 /// for the one lock file.
-const CONFIG_LOCK_RETRY: [std::time::Duration; 4] = [
+pub(crate) const CONFIG_LOCK_RETRY: [std::time::Duration; 4] = [
     std::time::Duration::from_millis(250),
     std::time::Duration::from_millis(750),
     std::time::Duration::from_millis(1500),
@@ -599,7 +599,7 @@ pub fn config_lock_contention(err: &GitError) -> bool {
 
 /// Run `op` again after each of `waits` while it fails on
 /// [`config_lock_contention`]; any other outcome returns at once.
-fn retry_config_lock<T>(
+pub(crate) fn retry_config_lock<T>(
     waits: &[std::time::Duration],
     mut op: impl FnMut() -> Result<T, GitError>,
 ) -> Result<T, GitError> {
@@ -1246,7 +1246,7 @@ fn checked_out_at(clone: &Path, branch: &str) -> Option<PathBuf> {
 
 /// Path equality that survives symlinked roots (macOS `/tmp` → `/private/tmp`,
 /// where git reports the resolved path and we hold the symlinked one).
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }

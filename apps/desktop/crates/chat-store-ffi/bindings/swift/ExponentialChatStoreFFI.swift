@@ -961,6 +961,14 @@ public protocol ChatStoreProtocol: AnyObject, Sendable {
     func page(sessionId: String, deviceId: String, beforeSeq: UInt64, limit: UInt32) throws  -> String
     
     /**
+     * #ERR-59: while paused, `apply_retention` does no maintenance: a running
+     * one ends within moments (nothing half done), a new one returns at once.
+     * The app pauses it while it is hidden: Android ends a hidden app for the
+     * CPU time it takes. A pass cut short is asked for again by the app.
+     */
+    func pauseMaintenance(paused: Bool) 
+    
+    /**
      * A feed's events as received (`[{seq, event}]`, the wire `activity`
      * events), keyed by the device the session is on; DEDUP keeps the
      * first. Returns how many were new.
@@ -1169,6 +1177,21 @@ open func page(sessionId: String, deviceId: String, beforeSeq: UInt64, limit: UI
         FfiConverterUInt32.lower(limit),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * #ERR-59: while paused, `apply_retention` does no maintenance: a running
+     * one ends within moments (nothing half done), a new one returns at once.
+     * The app pauses it while it is hidden: Android ends a hidden app for the
+     * CPU time it takes. A pass cut short is asked for again by the app.
+     */
+open func pauseMaintenance(paused: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_store_ffi_fn_method_chatstore_pause_maintenance(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(paused),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2097,6 +2120,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_store_ffi_checksum_method_chatstore_page() != 20685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_store_ffi_checksum_method_chatstore_pause_maintenance() != 15703) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_store_ffi_checksum_method_chatstore_put_feed() != 837) {

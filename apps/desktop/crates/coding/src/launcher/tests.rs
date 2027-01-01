@@ -396,16 +396,16 @@ fn apply_mcp_env_gives_claude_the_token_only_on_the_acp_arm() {
 #[test]
 fn apply_subagent_model_env_sets_the_claude_var_only_when_picked() {
     let base = SpawnSpec::new("agent").env("KEEP", "1");
-    let picked = apply_subagent_model_env(base.clone(), CodingAgent::Claude, "sonnet");
+    let picked = apply_subagent_model_env(base.clone(), CodingAgent::Claude, "haiku");
     assert_eq!(picked.env.len(), 2, "{:?}", picked.env);
     assert_eq!(
         picked.env[1],
-        ("CLAUDE_CODE_SUBAGENT_MODEL".to_string(), "sonnet".to_string())
+        ("CLAUDE_CODE_SUBAGENT_MODEL".to_string(), "haiku".to_string())
     );
     // The value is the `--model` flag's, so the two can never drift.
     let flag = crate::argv::shell_args(
         &LaunchOptions {
-            model: "sonnet".to_string(),
+            model: "haiku".to_string(),
             ..LaunchOptions::defaults_for(&Settings::default(), CodingAgent::Claude)
         },
         &crate::argv::AgentMcp::ClaudeFile,
@@ -421,19 +421,23 @@ fn apply_subagent_model_env_sets_the_claude_var_only_when_picked() {
         assert_eq!(spawn.env, base.env, "{blank:?}");
     }
     // Codex has no subagent model to pin.
-    let codex = apply_subagent_model_env(base.clone(), CodingAgent::Codex, "sonnet");
+    let codex = apply_subagent_model_env(base.clone(), CodingAgent::Codex, "haiku");
     assert_eq!(codex.env, base.env);
 }
 
-/// Fable is always 5.2: a claude spawn pins the CLI's `fable` alias (so a
-/// typed `/model fable` lands on 5.2), a Fable pick reaches `--model` and
-/// the subagent env as the 5.2 id, and the default stays Opus.
+/// Fable is always 5.2 and Opus 5.6: a claude spawn pins the CLI's `fable`
+/// and `opus` aliases (so a typed `/model opus` lands on 5.6), a Fable pick
+/// reaches `--model` and the subagent env as the 5.2 id, an Opus (or retired
+/// Sonnet) pick as the 5.6 id, and the default stays Opus.
 #[test]
 fn fable_is_always_5_2_and_the_default_stays_opus() {
     let base = SpawnSpec::new("agent");
     assert_eq!(
         apply_fable_model_env(base.clone(), CodingAgent::Claude).env,
-        vec![("ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(), "claude-fable-5-2".to_string())]
+        vec![
+            ("ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(), "claude-fable-5-2".to_string()),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL".to_string(), "claude-opus-5-6".to_string()),
+        ]
     );
     assert!(apply_fable_model_env(base.clone(), CodingAgent::Codex).env.is_empty());
 
@@ -451,7 +455,10 @@ fn fable_is_always_5_2_and_the_default_stays_opus() {
     };
     assert_eq!(model_flag("fable"), "claude-fable-5-2");
     assert_eq!(model_flag("claude-fable-5-1"), "claude-fable-5-2");
-    assert_eq!(model_flag("opus"), "opus");
+    assert_eq!(model_flag("opus"), "claude-opus-5-6");
+    assert_eq!(model_flag("claude-opus-5-5"), "claude-opus-5-6");
+    assert_eq!(model_flag("sonnet"), "claude-opus-5-6");
+    assert_eq!(model_flag("haiku"), "haiku");
     let fable_subagents = apply_subagent_model_env(base, CodingAgent::Claude, "fable");
     assert_eq!(fable_subagents.env[0].1, "claude-fable-5-2");
 }
@@ -651,8 +658,8 @@ fn a_roots_pickers_decide_the_options() {
     assert_eq!(plain.subagent_model, "opus");
     assert_eq!(plain.subagent_model_or_model(), "opus");
     let mut pinned = root.clone();
-    pinned.subagent_model = Some("sonnet".to_string());
-    assert_eq!(session_launch_options(&pinned, &host, &deps.settings).subagent_model, "sonnet");
+    pinned.subagent_model = Some("haiku".to_string());
+    assert_eq!(session_launch_options(&pinned, &host, &deps.settings).subagent_model, "haiku");
     // A blank model anywhere still launches explicit.
     let mut blank_host = base_options();
     blank_host.model = String::new();
@@ -709,13 +716,13 @@ fn a_switch_that_is_off_gives_no_grant_whatever_the_session_says() {
     assert_eq!(options.computer_use, Some(true));
     let mut mcp = ResolvedMcp::default();
     use crate::computer_place::Placed;
-    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", "from your account", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 
     deps.settings.computer_use = true;
     let opted_out = session_launch_options(&row("s-2", None), &base_options(), &deps.settings);
     assert_eq!(opted_out.computer_use, Some(false));
-    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", "from your account", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 }
 
@@ -929,7 +936,7 @@ fn a_failed_space_grant_is_never_the_screen() {
     on.computer_use = true;
     let options = session_launch_options(&on, &base_options(), &deps.settings);
     let mut mcp = ResolvedMcp::default();
-    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", "from your account", false));
+    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", false));
     // #FEED-313: the run is told why, and its end says it when it says nothing.
     assert_eq!(placed, crate::computer_place::Placed::None(Some("no free port".to_string())));
     assert_eq!(epilot::cannot_run("s-refused").as_deref(), Some("no free port"));
@@ -951,7 +958,7 @@ fn a_launch_leaves_the_work_screen_pick_alone() {
     // Saved while the launch prepared (the hosts' `set_work_display`).
     epilot::set_work_display(Some("display-2".to_string()));
     let mut mcp = ResolvedMcp::default();
-    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", "from your account", false);
+    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", false);
     epilot::revoke("s-pick");
     assert_eq!(epilot::work_display().as_deref(), Some("display-2"));
 }
@@ -1344,7 +1351,7 @@ fn screen_memory_needs_a_private_voice_conversation() {
     assert!(screen_memory_allowed(&call));
     call.session.shared = true;
     assert!(!screen_memory_allowed(&call));
-    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s"));
+    assert!(!attach_screen_memory(false, &mut mcp, "sess-s"));
     assert!(mcp.servers.is_empty());
 }
 
@@ -1813,6 +1820,22 @@ fn app_missing_412_maps_to_github_app_missing() {
     assert!(worktrees.seen.lock().unwrap().is_empty(), "no git without a token");
 }
 
+/// A 412 that is not about the GitHub App never says the App is missing.
+#[test]
+fn another_412_is_not_the_github_app() {
+    let refused = |message: &str| {
+        token_error_reason(ApiError::Http { status: 412, message: message.to_string() }, "acme/web").unwrap()
+    };
+    match refused("acme/web is archived for this team. Restore it in team settings.") {
+        reason @ DisabledReason::TokenDenied { .. } => assert!(reason.message().starts_with("acme/web is archived")),
+        other => panic!("expected TokenDenied, got {other:?}"),
+    }
+    assert!(matches!(
+        refused("The GitHub App no longer has access to acme/web."),
+        DisabledReason::GithubAppMissing { .. }
+    ));
+}
+
 #[test]
 fn token_403_maps_to_token_denied() {
     let dir = temp_dir("denied");
@@ -2062,20 +2085,8 @@ fn a_skipped_mcp_pick_rides_the_prepared_launch() {
     );
     let names: Vec<&str> = prepared.acp.servers.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["codemode"]);
-    // #EXP-2805: an unsandboxed run's code mode is a local grant: loopback
-    // with no header on Linux (a `__mcp-bridge` relay on macOS), and no
-    // code-mode token anywhere in its env.
-    assert_eq!(prepared.acp.servers[0].token_env, None);
-    assert!(prepared.acp.servers[0].headers.is_empty(), "{:?}", prepared.acp.servers[0].headers);
-    let local = match &prepared.acp.servers[0].transport {
-        eagent::mcp::McpWireTransport::Http { url } => cfg!(target_os = "linux") && url.starts_with("http://127.0.0.1:"),
-        eagent::mcp::McpWireTransport::Stdio { args, .. } => !cfg!(target_os = "linux") && args[0] == emcp::local::bridge::ARGV_MARKER,
-    };
-    assert!(local, "{:?}", prepared.acp.servers[0].transport);
-    assert!(!prepared.spawn.env.iter().any(|(key, _)| key == codemode::TOKEN_ENV), "{:?}", prepared.spawn.env);
+    assert_eq!(prepared.acp.servers[0].token_env.as_deref(), Some(codemode::TOKEN_ENV));
     assert!(!prepared.acp.mcp_secrets.is_empty());
-    let secrets = prepared.acp.mcp_secrets.clone().into_vec();
-    assert!(secrets.iter().all(|secret| !prepared.spawn.env.iter().any(|(_, value)| value == secret)));
     // S-3: the codemode server explains itself; no playbook section.
     assert!(!prepared.acp.system_append.contains("# Code mode"));
 }
@@ -2993,6 +3004,130 @@ fn a_resume_recreates_a_reclaimed_worktree() {
     assert!(captured.lock().unwrap()[0].contains("repositories.credentials"));
 }
 
+const HOSTED_TOKEN: &str = r#"{"result":{"data":{"remoteUrl":"exp://team/web","username":"x-access-token","token":"exp_secret","fullName":"team/web","defaultBranch":"main","expiresAt":"2026-07-03T12:55:00.000Z"}}}"#;
+
+/// [`FakeWorktrees`] that follows a board, or refuses to.
+struct Following {
+    inner: Arc<FakeWorktrees>,
+    refuse: bool,
+    asked: std::sync::Mutex<Vec<(String, bool)>>,
+}
+
+impl WorktreeProvider for Following {
+    fn prepare(
+        &self,
+        repos_root: &Path,
+        full_name: &str,
+        default_branch: &str,
+        branch: &str,
+        url: &TokenUrl,
+        expires_at: Option<&str>,
+        parked: Parked,
+    ) -> Result<PathBuf, GitError> {
+        self.inner.prepare(repos_root, full_name, default_branch, branch, url, expires_at, parked)
+    }
+
+    fn follow(&self, req: &FollowRequest) -> Result<Followed, GitError> {
+        self.asked.lock().unwrap().push((req.address.to_string(), req.previous.is_some()));
+        if self.refuse {
+            return Err(GitError { op: "follow".to_string(), detail: "in doubt".to_string() });
+        }
+        Ok(Followed { created: CreatedWorktree { path: req.worktree.to_path_buf(), note: None }, fetched: false })
+    }
+}
+
+/// #EXP-2863: the row names the repository its board moved to: the resume
+/// follows, the record keeps its own repository (the shared checkout's) and
+/// no refresher gets either. In doubt it resumes exactly as recorded.
+#[test]
+fn a_resume_follows_its_board_or_stays_as_recorded() {
+    const MOVED: &str = r#"{"error":{"message":"acme/web is archived for this team.","code":-32012,"data":{"code":"PRECONDITION_FAILED","httpStatus":412}}}"#;
+    // (follow refused, old credentials to be had)
+    for (n, (refuse, old)) in [(false, true), (false, false), (true, true), (true, false)].into_iter().enumerate() {
+        let dir = temp_dir(&format!("resume-follow-{n}"));
+        let (base, _captured) = canned_server_recording(vec![
+            (200, HOSTED_TOKEN.to_string()),
+            if old { (200, TOKEN_OK.to_string()) } else { (412, MOVED.to_string()) },
+            (200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string()),
+        ]);
+        let cwd = dir.0.join("repos").join("acme").join("web.worktrees").join("session-1a2b3c4d");
+        fs::create_dir_all(&cwd).unwrap();
+        let inner = fake_worktrees(&cwd);
+        let provider = Arc::new(Following { inner: inner.clone(), refuse, asked: Default::default() });
+        let mut deps = make_deps(&base, &dir.0, provider.clone());
+        let mut record = resume_record(&dir.0, &format!("sess-follow-{n}"));
+        record.cwd = cwd.clone();
+        record.clone = Some(dir.0.join("repos").join("acme").join("web"));
+        record.repo = Some("acme/web".to_string());
+        record.repository_id = Some(format!("repo-follow-old-{n}"));
+        record.branch = Some("exp/session-1a2b3c4d".to_string());
+        record.base_branch = Some("main".to_string());
+        seed_transcript(&dir.0, &mut deps, "claude-1");
+        let session_id = record.session_id.clone();
+        let mut req = resume_request(record);
+        let hosted = format!("repo-follow-new-{n}");
+        req.session.repository_id = Some(hosted.clone());
+
+        let prepared = launch(req, &deps);
+        assert_eq!(*provider.asked.lock().unwrap(), vec![("exp://team/web".to_string(), old)]);
+        let as_recorded = inner.seen.lock().unwrap().clone();
+        if refuse && !old {
+            match prepared.unwrap() {
+                Prepared::Disabled(DisabledReason::TokenDenied { message }) => assert!(message.contains("archived"), "{message}"),
+                other => panic!("expected TokenDenied, got {other:?}"),
+            }
+            assert!(as_recorded.is_empty());
+            continue;
+        }
+        let prepared = ready(prepared);
+        assert_eq!(prepared.worktree, cwd);
+        let stored = crate::run_registry::get(&deps.data_dir, &session_id).unwrap();
+        assert_eq!(stored.repository_id, Some(format!("repo-follow-old-{n}")));
+        if refuse {
+            assert_eq!(as_recorded.len(), 1);
+            assert_eq!(as_recorded[0].0, "acme/web");
+            assert_eq!(prepared.repository_id, stored.repository_id);
+            assert_eq!(stored.followed_repository(), None);
+        } else {
+            assert!(as_recorded.is_empty());
+            assert_eq!(prepared.repository_id, None);
+            assert_eq!(stored.followed_repository(), Some(hosted.as_str()));
+        }
+    }
+}
+
+/// A chat that follows its board already never goes back to the recorded
+/// repository because the new one's credentials or address fail for a moment.
+#[test]
+fn a_following_resume_never_goes_back_by_an_error() {
+    const DOWN: &str = r#"{"error":{"message":"down","code":-32603,"data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":500}}}"#;
+    for mint_fails in [true, false] {
+        let dir = temp_dir(&format!("resume-following-{mint_fails}"));
+        let base = canned_server(vec![
+            if mint_fails { (500, DOWN.to_string()) } else { (200, HOSTED_TOKEN.to_string()) },
+            (200, TOKEN_OK.to_string()),
+        ]);
+        let cwd = dir.0.join("repos").join("acme").join("web.worktrees").join("session-1a2b3c4d");
+        fs::create_dir_all(&cwd).unwrap();
+        let inner = fake_worktrees(&cwd);
+        let provider = Arc::new(Following { inner: inner.clone(), refuse: true, asked: Default::default() });
+        let deps = make_deps(&base, &dir.0, provider.clone());
+        let mut record = resume_record(&dir.0, "sess-following");
+        record.cwd = cwd.clone();
+        record.clone = Some(dir.0.join("repos").join("acme").join("web"));
+        record.repo = Some("acme/web".to_string());
+        record.repository_id = Some(format!("repo-following-old-{mint_fails}"));
+        record.branch = Some("exp/session-1a2b3c4d".to_string());
+        let hosted = format!("repo-following-new-{mint_fails}");
+        record.set_followed_repository(Some(&hosted));
+        let mut req = resume_request(record);
+        req.session.repository_id = Some(hosted);
+        let failed = launch(req, &deps);
+        assert!(failed.is_err(), "{failed:?}");
+        assert!(inner.seen.lock().unwrap().is_empty(), "never prepared at the recorded repository");
+    }
+}
+
 /// #EXP-1479: a reclaimed worktree resumed by a MESSAGE whose text reads
 /// empty still carries the note, never "Nothing has been asked yet": a
 /// person asked something. Only a resume no message woke waits unasked.
@@ -3434,32 +3569,4 @@ fn a_brief_with_memories_writes_the_profiles_memory_dir() {
     assert_eq!(file.parent().unwrap().file_name().unwrap(), "memory");
     assert_eq!(fs::read_to_string(file.with_file_name("MEMORY.md")).unwrap(), "- [ci](ci.md) — CI rules\n");
     assert!(!prepared.acp.system_append.contains("# Team memory"), "claude reads its own memory dir");
-}
-
-/// #EXP-2804 (review 5): the per-run prompt for the person's screen says
-/// who started the run, from the row's facts, never from its title.
-#[test]
-fn the_runs_origin_comes_from_the_rows_facts() {
-    let own_account = "u-own";
-    let mut own = row("s-own", None);
-    own.title = Some("queued by you at this computer".to_string());
-    own.user_id = Some("u-own".to_string());
-    assert_eq!(run_origin(&own, false, own_account), "from your account: this computer, the web, a phone or a program with your key");
-    assert_eq!(run_origin(&own, true, own_account), "run for another agent session");
-    // Another member's session (a shared one) on this device is not yours.
-    let mut theirs = own.clone();
-    theirs.user_id = Some("u-mira".to_string());
-    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team");
-    theirs.user_id = None;
-    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team", "no starter is nobody's own");
-    let mut child = row("s-child", None);
-    child.parent_id = Some("s-parent".to_string());
-    assert_eq!(run_origin(&child, false, own_account), "queued by another agent session");
-    let mut agent = row("s-agent", None);
-    agent.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&agent, false, own_account), "queued by a team agent");
-    let mut app = row("s-app", None);
-    app.app_id = Some("app-1".to_string());
-    app.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&app, false, own_account), "queued by an app");
 }

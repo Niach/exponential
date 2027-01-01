@@ -533,12 +533,12 @@ fn ci_run_cases_replay_through_the_binding() {
     for case in f["chips"].as_array().unwrap() {
         let pr = case["pullRequest"].as_object().map(|pr| DcCiPullRequest { number: pr["number"].as_i64().unwrap(), base: text(&pr["base"]) });
         let chips =
-            ci_run_chips(ci_run_of(&case["run"]), ci_jobs(&case["jobs"]), pr, s(&case["author"]), iso_ms(case["now"].as_str().unwrap())).unwrap();
+            ci_run_chips(ci_run_of(&case["run"]), ci_jobs(&case["jobs"]), pr, s(&case["author"]), case["first"].as_object().map(|first| DcChecksFirst { by: s(&first["by"]) }), iso_ms(case["now"].as_str().unwrap())).unwrap();
         let got: Vec<Value> = chips.iter().map(|c| json!({"id": c.id, "label": c.label, "icon": c.icon, "dot": c.dot})).collect();
         assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
     }
     for case in f["actions"].as_array().unwrap() {
-        let actions = ci_run_actions(ci_run_of(case)).unwrap();
+        let actions = ci_run_actions(ci_run_of(case), case["first"].as_bool()).unwrap();
         let primary = actions.primary.map(|p| match p {
             DcCiPrimary::RerunFailed => "rerunFailed",
             DcCiPrimary::RerunAll => "rerunAll",
@@ -822,12 +822,13 @@ fn ci_run_page_bundles_the_single_reads() {
     let steps = vec![DcCiStep { name: "build".into(), status: "completed".into(), conclusion: Some("failure".into()), started_at: Some(0), completed_at: Some(5_000) }];
     let now = 1_794_564_600_000;
     let log = Some("##[error]boom\n".to_string());
+    let first = DcChecksFirst { by: Some("Mara".into()) };
     for selected in [None, Some("a".to_string()), Some("b".to_string()), Some("gone".to_string())] {
-        let page = ci_run_page(run.clone(), jobs.clone(), None, Some("Ann".into()), now, selected.clone(), steps.clone(), log.clone()).unwrap();
+        let page = ci_run_page(run.clone(), jobs.clone(), None, Some("Ann".into()), Some(first.clone()), true, now, selected.clone(), steps.clone(), log.clone()).unwrap();
         let shown = selected.clone().or(ci_run_default_job(jobs.clone(), None).unwrap());
         assert_eq!(page.selected, shown);
-        assert_eq!(page.chips, ci_run_chips(run.clone(), jobs.clone(), None, Some("Ann".into()), now).unwrap());
-        assert_eq!(page.actions, ci_run_actions(run.clone()).unwrap());
+        assert_eq!(page.chips, ci_run_chips(run.clone(), jobs.clone(), None, Some("Ann".into()), Some(first.clone()), now).unwrap());
+        assert_eq!(page.actions, ci_run_actions(run.clone(), Some(true)).unwrap());
         assert_eq!(page.job_rows, ci_run_job_rows(jobs.clone(), now).unwrap());
         assert_eq!(page.jobs_caption, ci_run_jobs_caption(jobs.clone()).unwrap());
         let statuses: Vec<_> = jobs.iter().map(|j| ci_run_job_status(j.status.clone(), j.conclusion.clone()).unwrap()).collect();

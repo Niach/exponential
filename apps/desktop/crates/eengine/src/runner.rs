@@ -1,6 +1,6 @@
 //! E6 (#VAPP-266 … #VAPP-269): the runner, the prebuilt shell an exported
-//! app runs in. It has no chrome of its own: its navigation, its Permissions
-//! entry, a bundle that cannot load and the failed-action toast are genUI
+//! app runs in. It has no chrome of its own: its navigation,
+//! a bundle that cannot load and the failed-action toast are genUI
 //! surfaces built here from existing components, so every runner (gpui,
 //! Compose, SwiftUI over `eengine-ffi`, the web's TS twin) paints the same
 //! thing. Locked by `packages/eengine/fixtures/runner.json`.
@@ -8,7 +8,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::broker::{scope_def, ConsentKind, ManifestEntry};
 use crate::contract::{strings, RUNNER};
 use crate::providers::NetworkPolicy;
 
@@ -28,9 +27,9 @@ pub enum RunnerFailure {
     Missing,
     /// `runner.json` has issues.
     Config,
-    /// The package file's signature does not verify.
+    /// The app's signature does not verify.
     Signature,
-    /// genUI refuses the package.
+    /// Not an app this runner can run.
     Invalid,
     /// The web only: another tab of the origin holds the app.
     Busy,
@@ -139,32 +138,19 @@ pub fn runner_config_value(input: &Value) -> Value {
     json!({"config": config, "issues": issues})
 }
 
-/// Does the package declare an `ask` scope (the shell then offers Permissions)?
-pub fn runner_has_permissions(pkg: &Value) -> bool {
-    ManifestEntry::of_package(pkg).iter().any(|m| scope_def(&m.id).is_some_and(|(_, s)| !s.host_only && s.consent == ConsentKind::Ask))
-}
-
-fn event(name: &str, context: Option<Value>) -> Value {
-    match context {
-        Some(context) => json!({"event": {"name": name, "context": context}}),
-        None => json!({"event": {"name": name}}),
-    }
+/// A press that opens `screen`.
+fn navigate(screen: Value) -> Value {
+    json!({"event": {"name": "runner.navigate", "context": {"screen": screen}}})
 }
 
 fn shell(key: &str) -> Value {
     RUNNER["shell"][key].clone()
 }
 
-fn copy(key: &str) -> Value {
-    RUNNER["copy"][key].clone()
-}
-
-/// The shell around one screen's template: its components and its extra data
-/// (always `Some`: without navigation or Permissions only the scrolling page box).
-fn shell_components(pkg: &Value, screen: &str, components: &[Value], form: FormFactor) -> Option<(Vec<Value>, Option<Value>)> {
+/// The shell around one screen's template: its components and its extra
+/// data (without navigation only the scrolling page box).
+fn shell_components(pkg: &Value, screen: &str, components: &[Value], form: FormFactor) -> (Vec<Value>, Option<Value>) {
     let nav = eui_core::host::nav_screens(pkg);
-    let permissions = runner_has_permissions(pkg);
-    let tabs = nav.len() >= 2;
     let page = components.iter().map(|c| {
         if c.get("id").and_then(Value::as_str) == Some("root") {
             let mut c = c.clone();
@@ -174,84 +160,59 @@ fn shell_components(pkg: &Value, screen: &str, components: &[Value], form: FormF
             c.clone()
         }
     });
-    if !tabs && !permissions {
+    if nav.len() < 2 {
         let mut out = vec![json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "height": "100%", "overflowY": "auto"}, "children": ["runner_page"]})];
         out.extend(page);
-        return Some((out, None));
+        return (out, None);
     }
     let title_of = |s: &Map<String, Value>| s.get("title").cloned().unwrap_or_else(|| s["template"].clone());
-    let icon = shell("permissionsIcon");
     let mut out = Vec::new();
     match form {
         FormFactor::Wide => {
-            let mut nav_children = vec![json!("runner_title")];
-            if tabs {
-                nav_children.push(json!("runner_screens"));
-            }
-            if permissions {
-                nav_children.push(json!("runner_permissions"));
-            }
             out.push(json!({"id": "root", "component": "Stack", "direction": "horizontal", "gap": "none", "align": "stretch", "style": {"height": "100%"}, "children": ["runner_sidebar"]}));
             out.push(json!({"id": "runner_sidebar", "component": "Sidebar", "width": shell("sidebarWidth"), "collapseBelow": "never", "children": ["runner_scroll"], "slots": {"sidebar": "runner_nav"}}));
             out.push(json!({"id": "runner_scroll", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "overflowY": "auto"}, "children": ["runner_page"]}));
-            out.push(json!({"id": "runner_nav", "component": "Stack", "gap": "sm", "style": {"padding": "$spacing.sm"}, "children": nav_children}));
+            out.push(json!({"id": "runner_nav", "component": "Stack", "gap": "sm", "style": {"padding": "$spacing.sm"}, "children": ["runner_title", "runner_screens"]}));
             out.push(json!({"id": "runner_title", "component": "Heading", "text": pkg.get("name").and_then(Value::as_str).unwrap_or(""), "level": shell("titleLevel")}));
-            if tabs {
-                out.push(json!({"id": "runner_screens", "component": "List", "children": (0..nav.len()).map(|i| format!("runner_screen_{i}")).collect::<Vec<_>>()}));
-                for (i, s) in nav.iter().enumerate() {
-                    let mut row = Map::new();
-                    row.insert("id".into(), json!(format!("runner_screen_{i}")));
-                    row.insert("component".into(), json!("Row"));
-                    row.insert("title".into(), title_of(s));
-                    if let Some(icon) = s.get("icon").filter(|i| truthy(i)) {
-                        row.insert("icon".into(), icon.clone());
-                    }
-                    row.insert("selected".into(), json!(s["template"].as_str() == Some(screen)));
-                    row.insert("density".into(), json!("compact"));
-                    row.insert("pressable".into(), json!(true));
-                    row.insert("on".into(), json!({"press": event("runner.navigate", Some(json!({"screen": s["template"]})))}));
-                    out.push(Value::Object(row));
+            out.push(json!({"id": "runner_screens", "component": "List", "children": (0..nav.len()).map(|i| format!("runner_screen_{i}")).collect::<Vec<_>>()}));
+            for (i, s) in nav.iter().enumerate() {
+                let mut row = Map::new();
+                row.insert("id".into(), json!(format!("runner_screen_{i}")));
+                row.insert("component".into(), json!("Row"));
+                row.insert("title".into(), title_of(s));
+                if let Some(icon) = s.get("icon").filter(|i| truthy(i)) {
+                    row.insert("icon".into(), icon.clone());
                 }
-            }
-            if permissions {
-                out.push(json!({"id": "runner_permissions", "component": "Row", "title": copy("permissions"), "icon": icon, "density": "compact", "pressable": true, "on": {"press": event("runner.permissions", None)}}));
+                row.insert("selected".into(), json!(s["template"].as_str() == Some(screen)));
+                row.insert("density".into(), json!("compact"));
+                row.insert("pressable".into(), json!(true));
+                row.insert("on".into(), json!({"press": navigate(s["template"].clone())}));
+                out.push(Value::Object(row));
             }
             out.extend(page);
-            Some((out, None))
+            (out, None)
         }
         FormFactor::Compact => {
-            let mut bar = Vec::new();
-            if tabs {
-                bar.push(json!("runner_tabs_box"));
-            }
-            if permissions {
-                bar.push(json!("runner_permissions"));
-            }
             out.push(json!({"id": "root", "component": "Stack", "gap": "none", "style": {"height": "100%"}, "children": ["runner_main", "runner_separator", "runner_bar"]}));
             out.push(json!({"id": "runner_main", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "overflowY": "auto"}, "children": ["runner_page"]}));
             out.push(json!({"id": "runner_separator", "component": "Separator"}));
-            out.push(json!({"id": "runner_bar", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "justify": "end", "style": {"padding": "$spacing.sm"}, "children": bar}));
-            if tabs {
-                out.push(json!({"id": "runner_tabs_box", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minWidth": 0}, "children": ["runner_tabs"]}));
-                let tab_list: Vec<Value> = nav
-                    .iter()
-                    .map(|s| {
-                        let mut t = Map::new();
-                        t.insert("label".into(), title_of(s));
-                        t.insert("value".into(), s["template"].clone());
-                        if let Some(icon) = s.get("icon").filter(|i| truthy(i)) {
-                            t.insert("icon".into(), icon.clone());
-                        }
-                        Value::Object(t)
-                    })
-                    .collect();
-                out.push(json!({"id": "runner_tabs", "component": "Tabs", "tabs": tab_list, "value": {"@path": "/runner/screen"}, "fill": true, "on": {"change": event("runner.navigate", Some(json!({"screen": {"@path": "/runner/screen"}})))}}));
-            }
-            if permissions {
-                out.push(json!({"id": "runner_permissions", "component": "Button", "label": copy("permissions"), "icon": icon, "size": "icon", "variant": "ghost", "on": {"press": event("runner.permissions", None)}}));
-            }
+            out.push(json!({"id": "runner_bar", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "justify": "end", "style": {"padding": "$spacing.sm"}, "children": ["runner_tabs_box"]}));
+            out.push(json!({"id": "runner_tabs_box", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minWidth": 0}, "children": ["runner_tabs"]}));
+            let tab_list: Vec<Value> = nav
+                .iter()
+                .map(|s| {
+                    let mut t = Map::new();
+                    t.insert("label".into(), title_of(s));
+                    t.insert("value".into(), s["template"].clone());
+                    if let Some(icon) = s.get("icon").filter(|i| truthy(i)) {
+                        t.insert("icon".into(), icon.clone());
+                    }
+                    Value::Object(t)
+                })
+                .collect();
+            out.push(json!({"id": "runner_tabs", "component": "Tabs", "tabs": tab_list, "value": {"@path": "/runner/screen"}, "fill": true, "on": {"change": navigate(json!({"@path": "/runner/screen"}))}}));
             out.extend(page);
-            Some((out, tabs.then(|| json!({"runner": {"screen": screen}}))))
+            (out, Some(json!({"runner": {"screen": screen}})))
         }
     }
 }
@@ -269,7 +230,7 @@ fn truthy(v: &Value) -> bool {
 
 /// The package the runner's PAINTER installs: every screen's template
 /// wrapped in the shell for `form`; a package without screens gets one (its
-/// first template). The Engine keeps the original package (signature, grants).
+/// first template). The Engine keeps the original package.
 pub fn runner_package(pkg: &Value, form: FormFactor) -> Value {
     let Some(obj) = pkg.as_object() else { return pkg.clone() };
     let templates = obj.get("templates").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -285,7 +246,7 @@ pub fn runner_package(pkg: &Value, form: FormFactor) -> Value {
         let id = s["template"].as_str().unwrap_or_default();
         let Some(t) = templates.get(id).and_then(Value::as_object) else { continue };
         let Some(components) = t.get("components").and_then(Value::as_array) else { continue };
-        let Some((components, data)) = shell_components(&out_value, id, components, form) else { continue };
+        let (components, data) = shell_components(&out_value, id, components, form);
         let mut t = t.clone();
         t.insert("components".into(), Value::Array(components));
         if let Some(Value::Object(extra)) = data {
@@ -305,8 +266,21 @@ pub fn runner_failure(kind: RunnerFailure) -> Vec<Value> {
     vec![json!({"id": "root", "component": "EmptyState", "icon": shell("failureIcon"), "title": RUNNER["copy"]["failed"]["title"], "description": RUNNER["copy"]["failed"][key.as_str()]})]
 }
 
-/// The failed-action toast (surface `toast`); a broker reason code reads as `copy.refusals`.
+/// The failed-action toast (surface `toast`); a reason reads as
+/// `copy.refusals`: the whole reason's words, else its code's (before the `:`).
 pub fn runner_toast(message: &str) -> Vec<Value> {
-    let title = RUNNER["copy"]["refusals"].get(message).and_then(Value::as_str).unwrap_or(message);
+    let refusals = &RUNNER["copy"]["refusals"];
+    let words = |key: &str| refusals.get(key).and_then(Value::as_str);
+    let title = words(message).or_else(|| words(message.split_once(": ")?.0)).unwrap_or(message);
     vec![json!({"id": "root", "component": "Toast", "title": title, "type": "error"})]
+}
+
+/// The app's own toast (`ui.toast`), its words as they are, in its tone.
+pub fn runner_say(message: &str, tone: &str) -> Vec<Value> {
+    let kind = match tone {
+        "danger" => "error",
+        "success" | "warning" | "error" => tone,
+        _ => "info",
+    };
+    vec![json!({"id": "root", "component": "Toast", "title": message, "type": kind})]
 }

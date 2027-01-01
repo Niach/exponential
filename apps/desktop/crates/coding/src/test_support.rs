@@ -212,6 +212,17 @@ pub(crate) fn sign_in_profile(data_dir: &Path, agent: crate::agent::CodingAgent,
     fs::write(dir.join(".signed-in"), "1").unwrap();
 }
 
+/// #EXP-3029: a stand-in CLI running the shell `body`, safe to start at once
+/// ([`wait_until_executable`]). The probe's `--version` exits before `body`,
+/// so one that logs its calls or sleeps never sees it.
+#[cfg(unix)]
+pub(crate) fn write_stub(stub: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(stub, format!("#!/bin/sh\n[ \"$1\" = --version ] && exit 0\n{body}\n")).unwrap();
+    fs::set_permissions(stub, fs::Permissions::from_mode(0o755)).unwrap();
+    wait_until_executable(stub);
+}
+
 /// EXP-781: probe a freshly written stub until exec'ing it stops answering
 /// `ETXTBSY`, then hand it out.
 ///

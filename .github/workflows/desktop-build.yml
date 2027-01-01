@@ -11,6 +11,10 @@ on:
       matrix:
         type: string
         required: true
+      test-version:
+        description: build-desktop.yml's test_version (checked there), empty on a tag
+        type: string
+        default: ""
 
 jobs:
   build:
@@ -56,17 +60,19 @@ jobs:
           else
             echo "flags=" >> "$GITHUB_OUTPUT"
           fi
-      # Version strings (from the desktop-v* tag; falls back to 0.0.0 on
-      # workflow_dispatch). Derived BEFORE the build so it can be compiled into
+      # Version strings (from the desktop-v* tag; on workflow_dispatch the
+      # test_version, else 0.0.0). Derived BEFORE the build so it can be compiled into
       # the binary (the in-app update check compares the running version against
       # the latest GitHub release), and reused by macOS packaging below.
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST_VERSION: ${{ inputs.test-version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#desktop-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST_VERSION:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build (${{ matrix.channel }})
@@ -91,8 +97,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
+          # #EXP-2867: Cargo.toml drops dependencies' line tables from release
+          # builds (a 1 GB dSYM OOM-killed GlitchTip's worker). A PDB names
+          # only what has codeview, so Windows keeps them: dependency frames
+          # would lose their names there, not just file:line.
+          dep_debug=()
+          if [ "$RUNNER_OS" = "Windows" ]; then dep_debug=(--config 'profile.release.package."*".debug="line-tables-only"'); fi
           cargo_build() {
-            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p app ${{ steps.feat.outputs.flags }} "$@"
+            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p app ${{ steps.feat.outputs.flags }} ${dep_debug[@]+"${dep_debug[@]}"} "$@"
           }
           case "$TARGET" in
             universal-apple-darwin) slices="aarch64-apple-darwin x86_64-apple-darwin" ;;
@@ -225,14 +237,6 @@ jobs:
           bundle-id: ${{ steps.stage.outputs.bundle_id }}
           executable: exp-desktop
           info-plist: apps/desktop/assets/packaging/Info.plist
-          # #EXP-2827: the permission epoch's designated requirement (signed builds).
-          designated-requirement: ${{ steps.stage.outputs.designated_requirement }}
-          # #EXP-2827: the permission canary, nested (no epoch, no entitlements).
-          helper-binary: ${{ steps.stage.outputs.helper_binary }}
-          helper-name: ExpTccCanary
-          helper-executable: exp-tcc-canary
-          helper-plist: ${{ steps.stage.outputs.helper_plist }}
-          helper-requirement: ${{ steps.stage.outputs.helper_requirement }}
           # NEW-78: device.audio-input (push to talk's microphone).
           entitlements: apps/desktop/assets/packaging/exp-desktop.entitlements
           icon: apps/desktop/assets/icons/logo-macos.svg

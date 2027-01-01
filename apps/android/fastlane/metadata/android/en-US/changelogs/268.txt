@@ -1,0 +1,4 @@
+- No more running out of memory when opening or catching up on a long chat
+- A device's settings pick its teams for sessions
+- A password reset by email signs you out everywhere
+- Plan and question cards draw previews in their session's design system

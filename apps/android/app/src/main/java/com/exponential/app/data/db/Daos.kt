@@ -83,8 +83,11 @@ abstract class IssueDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM issues WHERE upper(identifier) IN (:identifiers)")
     abstract suspend fun byIdentifiers(identifiers: List<String>): List<IssueEntity>
 
-    @Query("SELECT * FROM issues WHERE board_id = :boardId ORDER BY sort_order, created_at")
-    abstract fun observeByBoard(boardId: String): Flow<List<IssueEntity>>
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE board_id = :boardId ORDER BY sort_order, created_at")
+    protected abstract fun briefByBoard(boardId: String): Flow<List<IssueEntity>>
+
+    /** One board's issues, brief: the instances [observeAllBrief] hands out (#EXP-2909). */
+    fun observeByBoard(boardId: String): Flow<List<IssueEntity>> = briefByBoard(boardId).sharingBriefRows()
 
     // All issues (used by the inbox to resolve titles + the "needs review" list).
     @Query("SELECT * FROM issues")
@@ -106,15 +109,16 @@ abstract class IssueDao(private val db: RoomDatabase) {
 
     // #EXP-2793 (ANDROID-45): [pageByIds] with each description cut to its
     // first DESCRIPTION_BRIEF_CHARS characters (SQLite substr counts characters).
-    @Query(
-        "SELECT id, board_id, number, identifier, title, substr(description, 1, $DESCRIPTION_BRIEF_CHARS) AS description, " +
-            "status, status_id, priority, assignee_id, creator_id, source, due_date, sort_order, completed_at, duplicate_of_id, " +
-            "estimate, draft_id, assignee_agent_id, creator_agent_id, via_app_id, created_at, updated_at " +
-            "FROM issues WHERE id IN (:ids)",
-    )
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE id IN (:ids)")
     abstract suspend fun briefPageByIds(ids: List<String>): List<IssueEntity>
 
-    private val sharedBrief by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }, { allIds() }) { briefPageByIds(it) } }
+    // #EXP-2909: one cache for every brief read (the whole table, a board, my
+    // issues): the same row is one instance whichever read a screen holds.
+    private val briefRows = CanonicalRows<IssueEntity> { it.id }
+    private val sharedBrief by lazy { db.pagedTableRows("issues", briefRows, { allIds() }) { briefPageByIds(it) }.sharedRead() }
+
+    private fun Flow<List<IssueEntity>>.sharingBriefRows(): Flow<List<IssueEntity>> =
+        map { briefRows.canonical(it) }.flowOn(Dispatchers.Default)
 
     /**
      * #EXP-2793 (ANDROID-45): every issue, each description cut to its first
@@ -125,6 +129,9 @@ abstract class IssueDao(private val db: RoomDatabase) {
      * with its descriptions (23 MB on the ANDROID-45 rig) stayed reachable
      * from the Chats list and every chat for that ranking alone. Read only:
      * never write one of these rows back.
+     * #EXP-2909: also every screen that stays on the back stack under a chat
+     * (the issue page, the board list, My Issues, the composers): one still on
+     * [observeAll] keeps a second copy of the table, with whole descriptions.
      */
     fun observeAllBrief(): Flow<List<IssueEntity>> = sharedBrief
 
@@ -142,8 +149,18 @@ abstract class IssueDao(private val db: RoomDatabase) {
     abstract fun observeIdentifiersByTeam(teamId: String): Flow<List<String>>
 
     // Cross-board "My Issues" view (masterplan §5a): everything assigned to me.
-    @Query("SELECT * FROM issues WHERE assignee_id = :userId ORDER BY sort_order, created_at")
-    abstract fun observeByAssignee(userId: String): Flow<List<IssueEntity>>
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE assignee_id = :userId ORDER BY sort_order, created_at")
+    protected abstract fun briefByAssignee(userId: String): Flow<List<IssueEntity>>
+
+    /** Everything assigned to [userId], brief (as [observeByBoard]). */
+    fun observeByAssignee(userId: String): Flow<List<IssueEntity>> = briefByAssignee(userId).sharingBriefRows()
+
+    // #EXP-2973: a team's first issue (Getting started's work row).
+    @Query(
+        "SELECT i.* FROM issues i JOIN boards b ON b.id = i.board_id " +
+            "WHERE b.team_id = :teamId AND b.deleted_at IS NULL ORDER BY i.created_at, i.id LIMIT 1"
+    )
+    abstract fun observeFirstByTeam(teamId: String): Flow<IssueEntity?>
 
     // VAPP-119: a team's issues (through their boards), the app host's `exp:issues`.
     @Query("SELECT i.* FROM issues i JOIN boards b ON b.id = i.board_id WHERE b.team_id = :teamId")
@@ -441,7 +458,8 @@ abstract class SessionDao(private val db: RoomDatabase) {
 
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     abstract fun rawObserveById(id: String): Flow<SessionEntity?>
-    fun observeById(id: String): Flow<SessionEntity?> = rawObserveById(id).openedSession()
+    fun observeById(id: String): Flow<SessionEntity?> =
+        rawObserveById(id).openedWith { row, keys -> row?.let { canonicalOpened.canonical(SealedContent.session(it, keys)) } }
 
     // RAW (sealed as synced): writers and link resolution, never a screen.
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
@@ -524,10 +542,16 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // with the keys holds its latest input), and the raw rows' reuse died
     // with them (nothing else held them): a sealed account re-read and kept
     // its whole table twice, the chat-open OOM of 0.14.180.
-    private val canonicalAll = CanonicalRows<SessionEntity> { it.id }
+    // #EXP-2901: ONE cache of opened rows for every read of this database
+    // (the whole table, a tree, rows by id, one row): a chat's tree, its
+    // linked sessions and the Chats list point at the same opened row and
+    // digest. Digest-less reads ([observeTreeNoDigest]) have their own (a
+    // row without its digest is never equal to the row with it).
+    private val canonicalOpened = CanonicalRows<SessionEntity> { it.id }
+    private val canonicalNoDigest = CanonicalRows<SessionEntity> { it.id }
     private val sharedAll by lazy {
         SealedKeys.keys.flatMapLatest { keys ->
-            db.pagedTableRows("sessions", canonicalAll, { allIds() }) { ids -> pageByIds(ids).map { SealedContent.session(it, keys) } }
+            db.pagedTableRows("sessions", canonicalOpened, { allIds() }) { ids -> pageByIds(ids).map { SealedContent.session(it, keys) } }
         }.flowOn(Dispatchers.Default).sharedRead()
     }
     fun observeAll(): Flow<List<SessionEntity>> = sharedAll
@@ -537,9 +561,29 @@ abstract class SessionDao(private val db: RoomDatabase) {
     fun observeByTeam(teamId: String): Flow<List<SessionEntity>> = rawObserveByTeam(teamId).openedSessions()
 
     // One tree: the root and every descendant, creation order.
-    @Query("SELECT * FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
-    abstract fun rawObserveTree(rootId: String): Flow<List<SessionEntity>>
-    fun observeTree(rootId: String): Flow<List<SessionEntity>> = rawObserveTree(rootId).openedSessions()
+    @Query("SELECT id FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
+    abstract suspend fun treeIds(rootId: String): List<String>
+
+    @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE id IN (:ids)")
+    abstract suspend fun pageByIdsNoDigest(ids: List<String>): List<SessionEntity>
+
+    // #EXP-2901: ONE shared, opened read per tree, however many screens read
+    // it (the chat, its agent sessions, the cards): paged by id like
+    // [observeAll], every unchanged row the instance already held. Each
+    // reader used to re-read and re-open the whole tree on every sessions
+    // write and keep its own opened copy (a 2,000-child tree: ~6 copies,
+    // 41 MB of digests on a 256 MB heap). The flows outlive no reader
+    // ([sharedRead] drops the rows 5 s after the last one leaves).
+    private val sharedTrees = java.util.concurrent.ConcurrentHashMap<String, Flow<List<SessionEntity>>>()
+    private val sharedTreesNoDigest = java.util.concurrent.ConcurrentHashMap<String, Flow<List<SessionEntity>>>()
+
+    fun observeTree(rootId: String): Flow<List<SessionEntity>> = sharedTrees.getOrPut(rootId) {
+        SealedKeys.keys.flatMapLatest { keys ->
+            db.pagedTableRows("sessions", canonicalOpened, { treeIds(rootId) }, SharedReads.TREE_INTERVAL_MS) { ids ->
+                pageByIds(ids).map { SealedContent.session(it, keys) }
+            }
+        }.flowOn(Dispatchers.Default).sharedRead()
+    }
 
     // #EXP-1380: the sessions a chat's cards name (another tree's root).
     @Query("SELECT * FROM sessions WHERE id IN (:ids) ORDER BY created_at, id")
@@ -550,9 +594,19 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // definitions live in `agents`), creation order.
     // #ERR-19: [observeTree] / [observeAgents] / [observeLive] WITHOUT the
     // digest, for readers that never read it (SESSION_COLUMNS_NO_DIGEST).
-    @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
-    abstract fun rawObserveTreeNoDigest(rootId: String): Flow<List<SessionEntity>>
-    fun observeTreeNoDigest(rootId: String): Flow<List<SessionEntity>> = rawObserveTreeNoDigest(rootId).openedSessions()
+    fun observeTreeNoDigest(rootId: String): Flow<List<SessionEntity>> = sharedTreesNoDigest.getOrPut(rootId) {
+        SealedKeys.keys.flatMapLatest { keys ->
+            db.pagedTableRows("sessions", canonicalNoDigest, { treeIds(rootId) }, SharedReads.TREE_INTERVAL_MS) { ids ->
+                pageByIdsNoDigest(ids).map { SealedContent.session(it, keys) }
+            }
+        }.flowOn(Dispatchers.Default).sharedRead()
+    }
+
+    // #EXP-2901: every other opened read hands back the opened rows already
+    // held ([canonicalOpened]): one retained copy per digest, whoever reads it.
+    private fun Flow<List<SessionEntity>>.openedSessions(
+        rows: CanonicalRows<SessionEntity> = canonicalOpened,
+    ): Flow<List<SessionEntity>> = openedWith { synced, keys -> rows.canonical(synced.map { SealedContent.session(it, keys) }) }
 
     /** #EXP-2161 (`rootMark`): what every synced session is, for the key rules. */
     @Query("SELECT id, parent_id, user_id, agent_id FROM sessions")
@@ -560,7 +614,7 @@ abstract class SessionDao(private val db: RoomDatabase) {
 
     @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE parent_id IS NULL AND agent_id IS NOT NULL ORDER BY created_at, id")
     abstract fun rawObserveAgentsNoDigest(): Flow<List<SessionEntity>>
-    fun observeAgentsNoDigest(): Flow<List<SessionEntity>> = rawObserveAgentsNoDigest().openedSessions()
+    fun observeAgentsNoDigest(): Flow<List<SessionEntity>> = rawObserveAgentsNoDigest().openedSessions(canonicalNoDigest)
 
     @Query("SELECT * FROM sessions WHERE parent_id IS NULL AND agent_id IS NOT NULL ORDER BY created_at, id")
     abstract fun rawObserveAgents(): Flow<List<SessionEntity>>
@@ -891,11 +945,6 @@ private const val TITLE_ROW = "(card IS NULL OR card = 'null') AND (author_kind 
 private fun Flow<List<MessageEntity>>.openedMessages(): Flow<List<MessageEntity>> =
     openedWith { rows, keys -> rows.map { SealedContent.message(it, keys) } }
 
-private fun Flow<List<SessionEntity>>.openedSessions(): Flow<List<SessionEntity>> =
-    openedWith { rows, keys -> rows.map { SealedContent.session(it, keys) } }
-
-private fun Flow<SessionEntity?>.openedSession(): Flow<SessionEntity?> =
-    openedWith { row, keys -> row?.let { SealedContent.session(it, keys) } }
 
 /** The synced value [open]ed with each key set of [keys]; the synced value
  *  is dropped once opened (never kept beside it: #ERR-53). */
@@ -970,6 +1019,10 @@ interface AppVersionDao {
 // VAPP-122: an app's records (the `records:<kind>` bindings derive over them).
 @Dao
 interface AppRecordDao {
+    /** One line per app that changes with any of its records (#VAPP-358, the App widget). */
+    @Query("SELECT app_id || ':' || COUNT(*) || ':' || MAX(updated_at) FROM app_records GROUP BY app_id ORDER BY app_id")
+    fun observeStamps(): Flow<List<String>>
+
     @Query("SELECT * FROM app_records WHERE app_id = :appId ORDER BY created_at DESC, id")
     fun observeByApp(appId: String): Flow<List<AppRecordEntity>>
 
@@ -1588,7 +1641,7 @@ interface RepositoryDao {
     suspend fun clear()
 }
 
-// #EXP-2329: the team design systems (Settings › Design systems), their
+// #EXP-2329: the team design systems (their own pages), their
 // published versions (document-less) and the team / repository defaults.
 @Dao
 interface DesignSystemDao {
@@ -1705,3 +1758,9 @@ interface CloudDeviceDao {
 
 /** #EXP-2793: the most of a description [IssueDao.observeAllBrief] keeps. */
 const val DESCRIPTION_BRIEF_CHARS = 256
+
+/** Every column of an [IssueEntity], the description cut to [DESCRIPTION_BRIEF_CHARS] (SQLite substr counts characters). */
+private const val ISSUE_BRIEF_COLUMNS =
+    "id, board_id, number, identifier, title, substr(description, 1, $DESCRIPTION_BRIEF_CHARS) AS description, " +
+        "status, status_id, priority, assignee_id, creator_id, source, due_date, sort_order, completed_at, duplicate_of_id, " +
+        "estimate, draft_id, assignee_agent_id, creator_agent_id, via_app_id, created_at, updated_at"

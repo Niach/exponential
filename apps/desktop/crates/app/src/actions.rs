@@ -19,13 +19,13 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| ui::quit_reason::quit("Quit (the menu or Ctrl+Q)", cx));
+    cx.on_action(|_: &Quit, cx| ui::background::leave("Quit (the menu or Ctrl+Q)", cx));
     cx.on_action(|_: &NewWindow, cx| crate::windows::open_shell_window(cx));
     // Phase-2 session wiring: the sidebar footer's Sign out flips the §5
     // state machine (pipeline stop + token delete + route to login).
     // (Account DELETION is deliberately web/mobile-only — EXP-69 removed the
     // desktop flow.)
-    cx.on_action(|_: &ui::SignOut, cx| ui::sign_out_active(cx));
+    cx.on_action(|_: &ui::SignOut, cx| drop(ui::sign_out_active(cx)));
 
     #[cfg(target_os = "macos")]
     cx.bind_keys([

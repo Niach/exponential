@@ -24,7 +24,13 @@ genui-local = { path = "../genui-local" }
 # EXP-1424: the wake word's model detector (tract, pure Rust) for phrases
 # with a published model; the files are pinned downloads like the others.
 etalk-wakeword = { path = "../etalk-wakeword" }
+serde = { workspace = true }
 serde_json = { workspace = true }
+# #ARC-46: the way to the one process with the models: audio as text, and
+# the proof that both sides are this person's.
+base64 = "0.22"
+sha2 = { workspace = true }
+uuid = { workspace = true }
 log = "0.4"
 # NEW-55: the echo canceller of LOCAL calls (the voice device's own microphone
 # with its speakers): pure Rust (Apache-2.0), so no cmake, libclang or
@@ -43,10 +49,15 @@ cpal = "0.16"
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# #ARC-46: the free memory of an NVIDIA card (the driver's own library).
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+libloading = "0.8"
+
+# The free space before a download.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
-# EXP-1424: the wake tests fetch livekit-wakeword's test model by sha256
-# (crates/etalk-wakeword/tests/common).
-sha2 = { workspace = true }
 # NEW-55: the `call_latency` example times the call's Opus frames (NEW-88:
 # through `etalk-codec`, so `--features etalk-codec/libopus` times libopus).
 etalk-codec = { path = "../etalk-codec" }

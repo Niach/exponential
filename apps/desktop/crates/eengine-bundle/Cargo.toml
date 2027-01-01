@@ -1,6 +1,6 @@
 [package]
 name = "eengine-bundle"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -13,6 +13,10 @@ name = "eengine_bundle"
 
 [dependencies]
 eengine = { path = "../eengine" }
+eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
+eui-core = { path = "../eui-core" }
+ring = "0.17"
 anyhow = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"

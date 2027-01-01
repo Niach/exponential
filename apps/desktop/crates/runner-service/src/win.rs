@@ -9,17 +9,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr::null;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenProcess, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
+    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW, SetEvent, TerminateProcess, WaitForMultipleObjects,
     WaitForSingleObject, CREATE_NO_WINDOW, EVENT_MODIFY_STATE, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE,
+    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, SYNCHRONIZATION_SYNCHRONIZE,
 };
+
+use crate::{Keeper, Next, EXE, SERVICE_ARG, SUPERVISED_FLAG};
 
 const SERVICE_STOP: &str = "Local\\exponential-service-stop";
 const SERVICE_LOCK: &str = "Local\\exponential-service";
@@ -107,6 +109,12 @@ pub fn alive(pid: u32) -> bool {
     pid != 0 && exit_status(pid).is_none()
 }
 
+/// Ends `pid` without asking it.
+pub fn kill(pid: u32) -> bool {
+    // SAFETY: plain calls on a pid and the handle it opened.
+    unsafe { owned(OpenProcess(PROCESS_TERMINATE, 0, pid)).is_ok_and(|process| TerminateProcess(process.as_raw_handle(), 1) != 0) }
+}
+
 /// The file `pid` runs.
 pub fn image(pid: u32) -> Option<PathBuf> {
     // SAFETY: the buffer and its length belong together.
@@ -133,9 +141,23 @@ fn exit_status(pid: u32) -> Option<Option<i32>> {
     }
 }
 
+/// This process' own input and output stay its own: a child inherits every
+/// inheritable handle, also with its three set to null. One that outlives
+/// this process would hold a pipe open whose reader waits for its end
+/// (`$out = exponential daemon install 2>&1`).
+fn keep_own_output() {
+    for handle in [io::stdin().as_raw_handle(), io::stdout().as_raw_handle(), io::stderr().as_raw_handle()] {
+        // SAFETY: a flag of this process' own handle; without one it fails.
+        // `Stdio::inherit` hands on a copy, so other children still get it.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
 /// Starts the launcher `exe`; `args` go to the daemon. Returns at once.
 pub fn start_service(exe: &Path, log: &Path, args: &[String]) -> io::Result<()> {
+    keep_own_output();
     Command::new(exe)
+        .args(own_arg(exe))
         .arg(log)
         .args(args)
         .stdin(Stdio::null())
@@ -145,9 +167,82 @@ pub fn start_service(exe: &Path, log: &Path, args: &[String]) -> io::Result<()> 
         .map(drop)
 }
 
+/// What makes `exe` the launcher: [`EXE`] is nothing else, the desktop app
+/// is told ([`SERVICE_ARG`]).
+pub fn own_arg(exe: &Path) -> Option<&'static str> {
+    (!exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case(EXE))).then_some(SERVICE_ARG)
+}
+
+/// The launcher: keeps `<daemon> daemon` running until it ends by itself or
+/// [`stop_service`] is called.
+pub fn keep(daemon: &Path, log: &Path, args: &[OsString]) {
+    /// Longer than the daemon's own quit (80 s for its workers).
+    const HANDOVER: Duration = Duration::from_secs(100);
+
+    let Ok(Some(place)) = Place::take(HANDOVER) else { return };
+    let mut keeper = Keeper::default();
+    loop {
+        let output = || {
+            std::fs::OpenOptions::new().create(true).append(true).open(log).map_or_else(|_| Stdio::null(), Stdio::from)
+        };
+        let started = Instant::now();
+        let child = Command::new(daemon)
+            .args(["daemon", SUPERVISED_FLAG])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(output())
+            .stderr(output())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        let status = match child {
+            Ok(mut child) => {
+                if place.stop_asked(Some(&child), None) {
+                    // One that only starts has no ear yet.
+                    while !request_stop(child.id()) && started.elapsed() < Duration::from_secs(10) {
+                        if matches!(child.try_wait(), Ok(Some(_))) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    while still_runs(&mut child, HANDOVER) {
+                        let _ = child.kill();
+                    }
+                    return;
+                }
+                child.wait().ok().and_then(|status| status.code())
+            }
+            Err(_) => None,
+        };
+        match keeper.ended(status, started.elapsed()) {
+            Next::Stop => return,
+            Next::StartIn(wait) if place.stop_asked(None, Some(wait)) => return,
+            Next::StartIn(_) => {}
+        }
+    }
+
+    /// Whether `child` still runs after `patience`.
+    fn still_runs(child: &mut std::process::Child, patience: Duration) -> bool {
+        let until = Instant::now() + patience;
+        while Instant::now() < until {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        true
+    }
+}
+
 /// Asks the running launcher to stop its daemon and end; false when none runs.
 pub fn stop_service() -> bool {
     Event::set(SERVICE_STOP)
+}
+
+/// Whether a launcher is there, also one that waits for another's place: it
+/// would start the daemon again once that one stopped.
+pub fn launcher_runs() -> bool {
+    // SAFETY: `name` outlives the call; the handle is checked and closed.
+    owned(unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(SERVICE_LOCK).as_ptr()) }).is_ok()
 }
 
 /// The launcher's place: one per signed-in user.
@@ -225,11 +320,15 @@ mod tests {
 
     #[test]
     fn one_launcher_at_a_time() {
+        assert!(!launcher_runs());
         let place = Place::take(Duration::ZERO).unwrap().unwrap();
+        assert!(launcher_runs());
         let second = std::thread::spawn(|| Place::take(Duration::ZERO).unwrap().is_none());
         assert!(second.join().unwrap());
         assert!(!place.stop_asked(None, Some(Duration::ZERO)));
         assert!(stop_service());
         assert!(place.stop_asked(None, Some(Duration::from_secs(1))));
+        drop(place);
+        assert!(!launcher_runs());
     }
 }

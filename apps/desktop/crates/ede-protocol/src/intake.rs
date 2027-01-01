@@ -1,5 +1,5 @@
 //! #EDE-172 (P13): the services daemon's intake. With `[session] helpers =
-//! "compositor"` the compositor starts `exponential-services serve` with
+//! "compositor"` the compositor starts `arcos-services serve` with
 //! one end of a `SOCK_SEQPACKET` pair at fd 3 ([`crate::CONTROL_FD_ENV`])
 //! and binds no `services.sock`. For each [`crate::Request::OpenServices`]
 //! it sends one message over it: a [`Handed`] (JSON) with the daemon's end
@@ -27,7 +27,7 @@ pub struct Handed {
     /// #EDE-316: asked by the shell the compositor started itself (its
     /// helper's channel or one that helper opened on its own grant): the
     /// person. Never derived from a session name (the root session is also
-    /// what a consented `exponential-ctl` or a `control.toml` binary holds).
+    /// what a `control.toml` binary holds).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub person: bool,
 }

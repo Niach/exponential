@@ -212,11 +212,21 @@ class AppsTest {
             assertEquals(name, case["canPublish"]!!.jsonPrimitive.content.toBooleanStrict(), Apps.canPublish(app))
             assertEquals(name, case["grant"]!!.jsonPrimitive.int, Apps.grantVersion(app))
             assertEquals(name, case["pill"]!!.jsonPrimitive.content, Apps.listPill(app))
+            assertEquals(name, case["editorPill"]!!.jsonPrimitive.content, Apps.editorPill(app))
+            assertEquals(name, case["publishLabel"]!!.let { if (it is JsonNull) null else it.jsonPrimitive.content }, Apps.publishDraftLabel(app))
             for (row in case["rows"]!!.jsonArray.map { it.jsonArray }) {
                 val number = row[0].jsonPrimitive.int
                 assertEquals("$name v$number", row[1].jsonPrimitive.content, Apps.versionRow(app, number).wire)
             }
         }
+    }
+
+    @Test
+    fun `a version's actions name it`() {
+        assertEquals(
+            listOf("Publish v1", "Restore v1 as draft", "v1 needs an update"),
+            listOf(Apps.publishLabel(1), Apps.restoreLabel(1), Apps.needsUpdateLabel(1)),
+        )
     }
 
     // #VAPP-220: automationRow replays `automationRowCases` and locks `copy.automations`.
@@ -470,7 +480,8 @@ class AppsTest {
             c("versions") to Apps.Copy.VERSIONS, c("head") to Apps.Copy.HEAD, c("noNote") to Apps.Copy.NO_NOTE,
             c("byAgent") to Apps.Copy.BY_AGENT, c("viewing") to Apps.Copy.VIEWING, c("restore") to Apps.Copy.RESTORE,
             c("restored") to Apps.Copy.RESTORED, c("restoredNote") to Apps.Copy.RESTORED_NOTE, c("empty") to Apps.Copy.EMPTY,
-            c("publish") to Apps.Copy.PUBLISH, c("published") to Apps.Copy.PUBLISHED,
+            c("live") to Apps.Copy.LIVE, c("publishDraft") to Apps.Copy.PUBLISH_DRAFT, c("publishVersion") to Apps.Copy.PUBLISH_VERSION,
+            c("exitPreview") to Apps.Copy.EXIT_PREVIEW, c("published") to Apps.Copy.PUBLISHED,
             c("publishedToast") to Apps.Copy.PUBLISHED_TOAST, c("publishNothing") to Apps.Copy.PUBLISH_NOTHING,
             c("migrating") to Apps.Copy.MIGRATING, c("migratingOf") to Apps.Copy.MIGRATING_OF, c("migrationFailed") to Apps.Copy.MIGRATION_FAILED,
             c("chatEmpty") to Apps.Copy.CHAT_EMPTY, c("previewEmpty") to Apps.Copy.PREVIEW_EMPTY,
@@ -484,7 +495,7 @@ class AppsTest {
             menu["delete"]!!.jsonPrimitive.content to Apps.Copy.MENU_DELETE,
             menu["edit"]!!.jsonPrimitive.content to Apps.Copy.MENU_EDIT,
             c("runEmpty") to Apps.Copy.RUN_EMPTY,
-            c("needsUpdate") to Apps.Copy.NEEDS_UPDATE,
+            c("needsUpdate") to Apps.Copy.NEEDS_UPDATE, c("needsUpdateVersion") to Apps.Copy.NEEDS_UPDATE_VERSION,
             tabs["chat"]!!.jsonPrimitive.content to Apps.Copy.TAB_CHAT,
             tabs["preview"]!!.jsonPrimitive.content to Apps.Copy.TAB_PREVIEW,
             tabs["data"]!!.jsonPrimitive.content to Apps.Copy.TAB_DATA,
@@ -510,6 +521,7 @@ class AppsTest {
         assertEquals(null, copy["builtin"])
 
         val preview = fixture["preview"]!!.jsonObject
+        assertEquals(fixture["start"]!!.jsonObject["maxWidth"]!!.jsonPrimitive.int, Apps.Start.MAX_WIDTH)
         assertEquals(preview["radius"]!!.jsonPrimitive.int, Apps.Preview.RADIUS)
         assertEquals(preview["padding"]!!.jsonPrimitive.int, Apps.Preview.PADDING)
         assertEquals(preview["surfaceId"]!!.jsonPrimitive.content, Apps.Preview.SURFACE_ID)
@@ -537,6 +549,7 @@ class AppsTest {
             "mcpTools" to Apps.TestIds.MCP_TOOLS, "mcpToolRow" to Apps.TestIds.MCP_TOOL_ROW,
             "policies" to Apps.TestIds.POLICIES, "policyRow" to Apps.TestIds.POLICY_ROW,
             "eventsTab" to Apps.TestIds.EVENTS_TAB, "recentRuns" to Apps.TestIds.RECENT_RUNS, "runRow" to Apps.TestIds.RUN_ROW,
+            "start" to Apps.TestIds.START, "exitPreview" to Apps.TestIds.EXIT_PREVIEW,
         )
         assertEquals(ids.keys, expectedIds.keys)
         for ((key, value) in expectedIds) assertEquals(ids[key]!!.jsonPrimitive.content, value)
@@ -586,6 +599,12 @@ class AppsTest {
             val want = case["shell"]!!.let { if (it is JsonNull) null else it.jsonPrimitive.content }
             val got = Apps.screenShell(case["screens"]!!.jsonPrimitive.int, case["phone"]!!.jsonPrimitive.content.toBooleanStrict())
             assertEquals(case.toString(), want, got?.wire)
+        }
+        val steps = fixture["screenStepCases"]!!.jsonArray.map { it.jsonObject }
+        assert(steps.isNotEmpty())
+        for (case in steps) {
+            fun at(key: String) = (case[key] as? JsonObject)?.let { it["screen"]!!.jsonPrimitive.content to strings(it["params"]!!.jsonObject) }
+            assertEquals(case.toString(), case["step"]!!.jsonPrimitive.content, Apps.screenStep(at("shown")!!, at("previous"), at("target")!!).wire)
         }
         val paths = fixture["screenPathCases"]!!.jsonArray.map { it.jsonObject }
         assert(paths.isNotEmpty())

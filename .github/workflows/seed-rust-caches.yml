@@ -89,7 +89,7 @@ jobs:
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle
           -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk
-          --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
+          --features eengine/sqlite,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
       - name: Build the vendored gpui-pre-linux patch tests
         working-directory: apps/desktop
         run: cargo test --no-run --locked -p gpui-pre-linux --lib
@@ -145,9 +145,9 @@ jobs:
         working-directory: apps/desktop
         run: cargo test --no-run --locked -p epilot --lib
       # test.yml `ede-goldens-lite` restores this entry too: the lock client.
-      - name: Build the lock client (exponential-sealed)
+      - name: Build the lock client (arcos-sealed)
         working-directory: apps/desktop
-        run: cargo build --locked -p ede-shell --bin exponential-sealed
+        run: cargo build --locked -p ede-shell --bin arcos-sealed
       - uses: ./.github/actions/drop-master-caches
         with:
           prefix: v0-rust-ede-Linux-

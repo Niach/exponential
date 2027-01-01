@@ -277,6 +277,21 @@ impl Approver {
     pub fn revoke(&self, device: &DeviceKey, now: u64) -> Revocation {
         Revocation::issue(&self.key, *device, now)
     }
+
+    /// The order that makes `arc` keep an app file: LOCAL `app.begin`'s `m`
+    /// and `sig` (amendments 32). `arc_proto::app` checks id and size.
+    #[cfg(feature = "arc-proto")]
+    pub fn sign_app(
+        &self,
+        arc: &DeviceKey,
+        id: &str,
+        version: u32,
+        file: &[u8],
+    ) -> arc_proto::Result<(Vec<u8>, [u8; 64])> {
+        let m = arc_proto::app::install(arc, id, version, file)?;
+        let sig = self.key.sign(&arc_proto::app::signed_bytes(&m));
+        Ok((m, sig))
+    }
 }
 
 /// What the new device does after a message.
@@ -434,7 +449,7 @@ impl Candidate {
         if let Err(why) = window.open(&offer, &self.device(), from, now) {
             return CandidateStep::Reply(PairMessage::ScanRefused(why).encode());
         }
-        let scanned = Scanned { approver: *from, name: printable(&offer.name), answer: Answer::from_byte(offer.answer) };
+        let scanned = Scanned { approver: *from, name: shown_name(&offer.name, "Phone"), answer: Answer::from_byte(offer.answer) };
         self.current =
             Some(Current { peer: *from, user: offer.user, scan: Some((offer, scanned)), confirmed: true, granted: None });
         CandidateStep::Reply(self.request_message())
@@ -445,8 +460,23 @@ impl Candidate {
     }
 }
 
-/// `name` without what could move a cursor or turn the text around it.
-fn printable(name: &str) -> String {
-    let turns = |c: char| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    name.chars().filter(|c| !c.is_control() && !turns(*c)).collect()
+/// A device's name for a screen: what another device calls itself, so without
+/// what moves a cursor, turns the text around it or can't be seen, on one
+/// line and at most [`crate::cert::MAX_NAME`] bytes. `fallback` when nothing
+/// is left of it.
+pub fn shown_name(name: &str, fallback: &str) -> String {
+    let unseen = |c: char| {
+        matches!(c, '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}'
+            | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    // They only join or colour what stands beside them (an emoji).
+    let joins = |c: char| matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}');
+    let seen: String = name.chars().filter(|c| c.is_whitespace() || !(c.is_control() || unseen(*c))).collect();
+    let line = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = crate::cert::clip_name(&line).trim_end().to_string();
+    if short.chars().all(joins) {
+        return fallback.to_string();
+    }
+    short
 }

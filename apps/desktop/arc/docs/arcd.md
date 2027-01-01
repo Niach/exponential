@@ -20,7 +20,7 @@ arcd doctor               # pairing, devices, agent login, speech
 | --- | --- |
 | `pair [--name] [--agent claude\|codex] [--cwd] [--language auto\|de\|en] [--no-speech]` | `backends add arc`: pairs with the phone and adds a backend |
 | `agent [list]`, `agent use <claude\|codex> <account> <model>` | The logins the agent can run on, with health and usage; picks one for this ARC |
-| `voice …`, `genui …` | The voices; the genUI model |
+| `voice …`, `genui …` | The voices; the Interface model |
 | `doctor`, `caps` | Checks; what this build can do |
 | `install` | An older arcd's pairing first (`migrate`), then the daemon's service |
 | `migrate [--dry-run] [--now]`, `migrate --rollback` | Below |
@@ -29,7 +29,8 @@ arcd doctor               # pairing, devices, agent login, speech
 Everything is in Exponential's data dir (`$EXP_DATA_DIR`, else
 `~/.local/share/exponential`, or `~/Library/Application Support/at.exponential`
 on macOS): the registry `backends.json`, each pairing in `arc/<device>/`
-(`identity`, the seed, 0600; `cert`, `registry`, `surface.json`,
+(`identity`, the seed, 0600; `scanned.json`, 0600, only between a scan and
+the start of the service, see proto.md; `cert`, `registry`, `surface.json`,
 `modules.json`, `agent-session`, `agent.json`, `voices/`), the speech models
 in `talk/` and the logins, both shared with Exponential. One service runs it:
 `exponential-daemon` (systemd) or `at.exponential.cli` (launchd).
@@ -48,10 +49,16 @@ brings its pairing over, so the phone and the ARC keep working unpaired:
 4. The pairing joins `backends.json`, beside the account the daemon serves
    already. The daemon restarts into one worker per backend.
 
-It runs only when asked for. While the daemon hosts sessions it refuses
-(`--now` overrides: they continue after the restart). When a step fails it puts
-everything back.
-`--rollback` does that later, with the voices and device list of today. What
+The installed service does this by itself, soon after it starts and once no
+session runs in it, when the older arcd's own service is installed; files
+alone stay where they are. A move that fails is tried again with the next version;
+one that was cut off is put back at the next start and then done again. By
+hand, `arcd migrate` refuses while the daemon hosts sessions (`--now`
+overrides: they continue after the restart). When a step fails it puts
+everything back. A pairing with a person this runner is paired with already is
+not copied: it goes away with the older arcd.
+`--rollback` does that later, with the voices and device list of today, and
+the service leaves the older arcd alone from then on. What
 a drop-in of the old unit set no longer applies; the dry run lists them.
 
 ## Agent login
@@ -64,7 +71,8 @@ picks CLI, login (profile id or email) and model, one pick per ARC backend
 Every fresh run picks as Exponential's own sessions do
 (`eagent::accounts`): the chosen login, unless it is signed out or a claude
 login out of quota, then the next healthy one. The ARC says so once with the
-next answer, and the phone's feed gets a `note`. The conversation goes on when
+next answer, and the phone's feed gets a `note`; both name the agent, never
+the login or its address. The conversation goes on when
 the login the run starts on has it: claude logins share their conversations,
 codex logins do not. With nothing picked it is the login last used on this
 computer. Without Exponential's logins the agent uses the CLI's own login.
@@ -89,6 +97,14 @@ SEALED_AUDIO on `call`, never decrypting. An ARC is trusted when the
 registry has a live cert with the `remote` cap for its key
 (`device_registry::noise::check`). Per sealed ARC arcd keeps one session; a
 new msg1 restarts it.
+
+When the phone's connection goes, arcd keeps the session (amendments 27, up to
+24 hours, in memory only) and sends nothing until that phone relays the ARC's
+next message; the phone's and the ARC's place in the registry is checked first,
+as with every message. A removal ends the session at once. A running turn works
+on. Its answer is kept as text for 10 minutes: at most 60 s old it is spoken
+when the phone is back, otherwise only shown. An open question waits too; words
+the person was still saying are dropped.
 
 On a session arcd sends EVENT `state` (`idle`, `listening`, `thinking`,
 `speaking`), `glance` (`tasks`, `ci`) and, unless the ARC is known to ask for it
@@ -124,30 +140,27 @@ The agent gets an MCP server `arc` (emcp, local, a bearer token per run):
 
 | Tool | What |
 | --- | --- |
-| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages; `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
+| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages, sent inside the session (amendments 31); `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
 | `tasks_list`, `tasks_add`, `tasks_update` | The ARC's task list (until #ARC-7); changes go out as a `tasks` glance |
 | `ci_report` | A CI run's state, shown as the `ci` glance |
-| `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Off when `arcd genui use off` |
+| `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Not listed while Interface is Off |
 
 ### generate_ui
 
-`generate_ui` runs on this machine's genUI model, the chain of
-Exponential's genUI model contract (genui-model.json):
+`generate_ui` draws with the computer's Interface model, the one setting
+the desktop app, the phone and the web show under Models (model-jobs.json):
 
-1. **Local:** a private genUI model imported on this machine (`arcd genui
-   import <file.gguf> --id r9-4b --name …`), run by genui-local's pinned
-   `llama-server` on the GPU (Vulkan on Linux, Metal on macOS): a draft
-   under the Express grammar, then one critique pass. The default pick
-   `local` is the contract's `localDefault` (r9-4b; below 12 GB of RAM the
-   smaller `localLowRam` model when it is imported).
-2. **Hosted fallback:** this machine's claude CLI in print mode (`haiku` by
-   default) when no local model or runtime is there or the local model fails.
+1. **Interface:** a model of a connected Claude account, or Qwen3.5 with our
+   adapter on this machine (genui-local's pinned `llama-server` on the GPU,
+   Vulkan on Linux, Metal on macOS: a draft under the Express grammar, then
+   one critique pass). Off = the tool isn't offered.
+2. **Emergency fallback:** when that one is missing, signed out or fails.
 
-The weights stay on the machine: arcd never downloads, uploads or offers a
-genUI model; only the pinned llama.cpp runtime is downloaded. The setting
-is `<data>/genui.json` (`arcd genui use <local[:id]|haiku|sonnet|off>
-[--fallback …]`); `arcd genui` and `arcd doctor` show the chain;
-`arcd genui generate <request>` is one call by hand.
+The adapter stays on the machine: arcd never downloads, uploads or offers
+it. The setting is `<data>/models.json`, read on every call, so a change
+needs no restart (`arcd genui use <model> [--fallback <model>]`; what
+`genui.json` held converts once). `arcd genui` and `arcd doctor` show the
+chain; `arcd genui generate <request>` is one call by hand.
 
 A live feed of the same events (steer-style `AF1` frames: subscribe with a
 `since`, catch up, then live) goes to the phone for its own screens.

@@ -768,8 +768,20 @@ private data class PullRequestIdInput(val pullRequestId: String)
 @Serializable
 private data class HoldPullRequestInput(val pullRequestId: String, val hold: Boolean)
 
+/** #EXP-2994: `pullRequests.runFirst`. */
 @Serializable
-private data class MergePullRequestInput(val pullRequestId: String, val stack: Boolean? = null)
+private data class RunFirstInput(val pullRequestId: String, val first: Boolean)
+
+@Serializable
+private data class RunFirstResult(val refused: String? = null)
+
+@Serializable
+private data class MergePullRequestInput(
+    val pullRequestId: String,
+    val stack: Boolean? = null,
+    val headSha: String? = null,
+    val heads: Map<String, String>? = null,
+)
 
 /** `pullRequests.merge`'s answer: [queued] = a merge queue took it; [error]
  *  = GitHub's refusal (render via `MergeFailure`). */
@@ -787,20 +799,42 @@ data class PullRequestFile(
     val additions: Int = 0,
     val deletions: Int = 0,
     val patch: String? = null,
+    /** #EXP-2975: names this file's patch; null = it can't be marked as viewed
+     *  (or the server is older). */
+    val viewKey: String? = null,
+    /** This account marked exactly this patch as viewed. */
+    val viewed: Boolean = false,
+)
+
+/** [complete] false = the forge may have left files out. */
+@Serializable
+data class PullRequestFilesResult(
+    val files: List<PullRequestFile> = emptyList(),
+    val complete: Boolean = false,
+    /** The commit they are of (#EXP-3000: what an approval names). */
+    val headSha: String? = null,
 )
 
 @Serializable
-data class PullRequestFilesResult(val files: List<PullRequestFile> = emptyList())
+data class SetFileViewedInput(val pullRequestId: String, val viewKey: String, val viewed: Boolean)
 
 @Singleton
 class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
 
-    /** Squash-merge; [stack] = merge THROUGH this member of a native stack. */
-    suspend fun merge(accountId: String, pullRequestId: String, stack: Boolean? = null): PullRequestMergeResult =
+    /** Squash-merge; [stack] = merge THROUGH this member of a native stack;
+     *  [headSha] = the commit the person saw (CONFLICT when another is newest),
+     *  [heads] = the same per PR of the stack, by id. */
+    suspend fun merge(
+        accountId: String,
+        pullRequestId: String,
+        stack: Boolean? = null,
+        headSha: String? = null,
+        heads: Map<String, String>? = null,
+    ): PullRequestMergeResult =
         trpc.mutation(
             accountId,
             path = "pullRequests.merge",
-            input = MergePullRequestInput(pullRequestId, stack),
+            input = MergePullRequestInput(pullRequestId, stack, headSha, heads),
             inputSerializer = MergePullRequestInput.serializer(),
             outputSerializer = PullRequestMergeResult.serializer(),
         )
@@ -827,6 +861,17 @@ class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
         )
     }
 
+    /** #EXP-2994 (pr-checks.json FIRST): an owner's Run checks first ([first]
+     *  true) / Stop running first; the server's words when it refuses. */
+    suspend fun runFirst(accountId: String, pullRequestId: String, first: Boolean): String? =
+        trpc.mutation(
+            accountId,
+            path = "pullRequests.runFirst",
+            input = RunFirstInput(pullRequestId, first),
+            inputSerializer = RunFirstInput.serializer(),
+            outputSerializer = RunFirstResult.serializer(),
+        ).refused
+
     /** Close without merging. */
     suspend fun close(accountId: String, pullRequestId: String) {
         trpc.mutationUnit(
@@ -837,13 +882,25 @@ class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
         )
     }
 
-    /** The PR's changed files (the Guide's Changes rows). */
-    suspend fun files(accountId: String, pullRequestId: String): List<PullRequestFile> =
+    /** The PR's changed files, with this account's viewed marks, and their
+     *  commit. */
+    suspend fun files(accountId: String, pullRequestId: String): PullRequestFilesResult =
         trpc.query(
             accountId,
             path = "pullRequests.files",
             input = PullRequestIdInput(pullRequestId),
             inputSerializer = PullRequestIdInput.serializer(),
             outputSerializer = PullRequestFilesResult.serializer(),
-        ).files
+        )
+
+    /** #EXP-2975: mark a file's patch as viewed for this account, or take the
+     *  mark back. It never touches the PR. */
+    suspend fun setFileViewed(accountId: String, pullRequestId: String, viewKey: String, viewed: Boolean) {
+        trpc.mutationUnit(
+            accountId,
+            path = "pullRequests.setFileViewed",
+            input = SetFileViewedInput(pullRequestId, viewKey, viewed),
+            inputSerializer = SetFileViewedInput.serializer(),
+        )
+    }
 }

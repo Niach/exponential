@@ -130,10 +130,12 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
         // agent's coding CLI: not a machine an agent runs on.
         .filter(|row| !row.is_phone())
         .filter(|row| {
-            // #EXP-1440: an own machine shared only with OTHER teams is theirs.
+            // #EXP-2305 (device-sharing.json `pickupCases`): the owner is
+            // never restricted on their own machines; a teammate's counts
+            // when shared with the team.
             let mine = me.as_deref().is_some_and(|me| row.user_id.as_deref() == Some(me));
             match team_id {
-                Some(team_id) => (mine && row.is_usable_in_team(team_id)) || row.is_shared_with(team_id),
+                Some(team_id) => mine || row.is_shared_with(team_id),
                 None => mine,
             }
         })
@@ -179,10 +181,11 @@ fn agent_device(row: &domain::rows::DeviceRow, me: Option<&str>, team_id: Option
         label: row.label.clone().unwrap_or_else(|| device_id.clone()),
         icon: row.icon.clone(),
         server: row.is_server(),
-        kind: row.kind.clone(),
-        online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+        // #EXP-2919: a service beside the desktop app counts as one.
+        kind: if row.has_desktop_app() { Some("desktop".to_string()) } else { row.kind.clone() },
+        online: crate::device_settings::device_is_online(row, now_ms),
         cloud_badge: None,
-        pickable: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+        pickable: crate::device_settings::device_is_online(row, now_ms),
         is_default: me.is_some_and(|me| row.user_id.as_deref() == Some(me)) && row.is_default.unwrap_or(false),
         team_shared: team_id.is_some_and(|team_id| row.is_shared_with(team_id)),
         agents,
@@ -247,7 +250,7 @@ pub(crate) fn space_picks(rows: &[domain::rows::DeviceRow], teams: &[(String, St
                 device_id: row.device_id.clone().filter(|id| !id.is_empty())?,
                 user_id: row.user_id.clone().unwrap_or_default(),
                 label: row.label.clone().unwrap_or_default(),
-                online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+                online: crate::device_settings::device_is_online(row, now_ms),
                 assistant_team_ids: row.assistant_team_ids.clone(),
                 space_host_id: row.space_host_id.clone().filter(|id| !id.is_empty()),
             })
@@ -261,7 +264,7 @@ pub(crate) fn space_picks(rows: &[domain::rows::DeviceRow], teams: &[(String, St
                 let host = rows.iter().find(|device| {
                     device.device_id.as_deref() == Some(row.id.as_str()) && device.user_id.as_deref() != Some(me) && device.is_assistant_team(&section.team_id)
                 });
-                let online = host.is_some_and(|host| crate::device_settings::row_is_online(host.last_seen_at.as_deref(), now_ms));
+                let online = host.is_some_and(|host| crate::device_settings::device_is_online(host, now_ms));
                 SpacePick {
                     value: format!("{}:{}", section.team_id, row.id),
                     label: if row.label.is_empty() { row.id.clone() } else { row.label.clone() },
@@ -554,6 +557,8 @@ pub struct AgentDetailPane {
     wake_invalid: Option<String>,
     clip_busy: bool,
     wake_placeholder: String,
+    /// #EXP-2976: the look `root` is written in.
+    light: bool,
     /// #EXP-1847: the member's voice settings (`voice.get`, once per page),
     /// every agent's voice fallback, as on web; `None` until they landed
     /// (the settings this IDE last received stand in).
@@ -691,6 +696,7 @@ impl AgentDetailPane {
             wake_invalid: None,
             clip_busy: false,
             wake_placeholder,
+            light: theme::is_light(),
             member_voice: None,
             member_voice_requested: false,
             wake_word_error: None,
@@ -1905,8 +1911,10 @@ impl AgentDetailPane {
         // #EXP-1847: the wake phrase's placeholder names the agent (a
         // static prop): a renamed agent rebuilds the tree.
         let placeholder = domain::agent_settings::agent_wake_phrase_placeholder(agent.name.as_deref().unwrap_or_default());
-        if self.slot.is_none() && (placeholder != self.wake_placeholder || teams != self.doc_teams) {
-            let root = document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams);
+        let light = theme::is_light();
+        if light != self.light || (self.slot.is_none() && (placeholder != self.wake_placeholder || teams != self.doc_teams)) {
+            self.light = light;
+            let root = if self.slot.is_some() { slot_document(&Ink::of(cx)) } else { document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams) };
             let tree: eui_core::NestedNode = serde_json::from_value(root.clone()).expect("the agent document parses");
             if let Some(view) = self.view.clone() {
                 view.update(cx, |view, cx| {

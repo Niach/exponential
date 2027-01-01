@@ -1,5 +1,5 @@
 //! #EXP-2820: the spawn policy as a host installs it
-//! ([`coding::disclaim_agent_spawns`], first in this `main` as in the app's
+//! ([`coding::run_env::install`], first in this `main` as in the app's
 //! and the CLI's). On macOS:
 //! - eCode's hook disclaims a CI step (cleared env) and its git and repo
 //!   commands;
@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 const REPORT: &str = "--exp-2820-report";
 
 fn main() {
-    coding::disclaim_agent_spawns();
+    coding::run_env::install();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some(REPORT) => {

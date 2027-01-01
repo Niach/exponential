@@ -226,6 +226,13 @@ object TeamSetup {
         else -> Copy.CONTINUE
     }
 
+    /** The people step's buttons (`peopleNavCases`, #EXP-2973). */
+    data class PeopleNav(val primary: String?, val skip: Boolean)
+
+    /** The empty form only skips; a copied link counts as inviting, so it just continues. */
+    fun peopleNav(count: Int, linkCopied: Boolean): PeopleNav =
+        if (count == 0 && !linkCopied) PeopleNav(null, true) else PeopleNav(primaryLabel(Step.People, count), count > 0)
+
     // ── Devices step ──
 
     data class Device(

@@ -39,7 +39,6 @@ import androidx.test.rule.GrantPermissionRule
 import com.exponential.app.data.steer.STEER_NO_FEED_IDLE_TITLE
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.DevicesList
-import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.Apps
@@ -58,7 +57,6 @@ import com.exponential.app.domain.ResultsTab
 import com.exponential.app.domain.SearchList
 import androidx.activity.compose.setContent
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
-import com.exponential.app.ui.gettingstarted.GettingStartedStepKey
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenScreen
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenTestId
 import com.exponential.app.ui.styleguide.FeedbackStatesScreen
@@ -127,6 +125,8 @@ import com.exponential.app.ui.styleguide.ChatHeaderSpecimenTestId
 import com.exponential.app.ui.styleguide.ChatHeaderSpecimenScreen
 import com.exponential.app.ui.styleguide.DeviceAttentionSpecimenScreen
 import com.exponential.app.ui.styleguide.DeviceAttentionSpecimenTestId
+import com.exponential.app.ui.styleguide.DeviceSignedOutSpecimenScreen
+import com.exponential.app.ui.styleguide.DeviceSignedOutSpecimenTestId
 import com.exponential.app.ui.styleguide.OsLiveActivityChipSpecimenScreen
 import com.exponential.app.ui.styleguide.OsLiveActivityChipSpecimenTestId
 import com.exponential.app.ui.styleguide.OsLiveActivitySpecimenScreen
@@ -205,11 +205,11 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview · sg_app-record-history ·
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
  *   sg_app-events (#EXP-1850) ·
- *   sg_device-attention · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
+ *   sg_device-attention · sg_device-signed-out (#EXP-2873) · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
- *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_annotate (#EXP-2740) · sg_needs-you · sg_results-tab ·
+ *   sg_session-synced-tail · sg_chat-results · sg_review-diff · sg_session-details (#EXP-2295) · sg_plan-page · sg_annotate (#EXP-2740) · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
  *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-boards · sg_settings-members ·
@@ -296,10 +296,16 @@ class StyleguideScreenshotsTest {
             // #EXP-2763: the + sheet's first row, Team · All teams ›; an
             // existing chat's composer with no team pick.
             "sg_new-composer-plus", "sg_session-composer",
+            // #EXP-2900: a composer holding 25 attachments.
+            "sg_composer-attachments",
             // #EXP-2772: a device tab's + sheet with Design · Acme ›.
             "sg_new-composer-design",
             // #EXP-2782: a device tab's Account pick open (THE AccountPicker).
             "sg_new-composer-account",
+            // Opus 5.6: the Assistant tab's Model pick open (Fable, Opus, Haiku).
+            "sg_new-composer-model",
+            // #EXP-2974: the grouped targets, the agent picker's menu open.
+            "sg_new-composer-agents",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -317,6 +323,8 @@ class StyleguideScreenshotsTest {
             "sg_team-avatar",
             // #EXP-1643: the device cards' attention badge + THE account panel.
             "sg_device-attention",
+            // #EXP-2873: a signed-out device: its notice by kind and its card.
+            "sg_device-signed-out",
             // #EXP-2231: the sandbox's group, badges and session chip.
             "sg_device-sandbox",
             // #EXP-2369: the cloud device's cards, page top and limit state.
@@ -785,18 +793,12 @@ class StyleguideScreenshotsTest {
             Espresso.closeSoftKeyboard()
             flow.settle()
             flow.screenshot("sg_issue-create")
-            // #EXP-2668 (scope-picker.json `chip`): the board chip, the FIRST
-            // property chip, opens THE team › board Select (its sheet).
+            // #EXP-2668: the team › board Select open (its sheet). Since
+            // #EXP-2696 it is the bottom row's first pick, no property chip.
             if (ScreenshotFlow.anyRequested("sg_issue-create-board")) {
-                val chip = composeRule.onNode(hasTestTag(ScopePicker.TEST_ID_CHIP))
-                // The picked board's own row in the sheet: its name, once more than the chip says it.
-                val picked = chip.fetchSemanticsNode().config
-                    .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty()
-                    .joinToString("") { it.text }.substringAfterLast(" › ")
-                fun rows() = composeRule.onAllNodes(hasText(picked), useUnmergedTree = true).fetchSemanticsNodes().size
-                val before = rows()
-                chip.performClick()
-                composeRule.waitUntil(NAV_TIMEOUT) { rows() > before }
+                composeRule.onNode(hasTestTag("${NewComposer.TestIds.BOTTOM_ROW}-teamBoard")).performClick()
+                // A board that is NOT picked is named by the open sheet alone.
+                flow.waitFor(hasText(EMPTY_BOARD_NAME), NAV_TIMEOUT, useUnmergedTree = true)
                 flow.settle()
                 flow.screenshot("sg_issue-create-board")
                 Espresso.pressBack()
@@ -868,7 +870,7 @@ class StyleguideScreenshotsTest {
             // #EXP-2295: then sg_session-details: the same chat's `…` ›
             // Session details (THE session details page: device, model,
             // branch, the PR, the chat's issues).
-            if (ScreenshotFlow.anyRequested("sg_chat-results", "sg_session-details")) {
+            if (ScreenshotFlow.anyRequested("sg_chat-results", "sg_review-diff", "sg_session-details")) {
                 flow.waitFor(hasTestTag("issue-chat-chip"), SYNC_TIMEOUT)
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
@@ -882,6 +884,30 @@ class StyleguideScreenshotsTest {
                     flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
                     flow.settle(longer = true)
                     flow.screenshot("sg_chat-results")
+                }
+                // #EXP-2975: THE review page with its first file marked as
+                // viewed (a rerun finds it so).
+                if (ScreenshotFlow.isShotWanted("sg_review-diff")) {
+                    composeRule.onNode(resultsTab).performClick()
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
+                    composeRule.onNode(hasTestTag(ResultsTab.Tab.TestIds.CHANGES)).performClick()
+                    val review = hasTestTag("chat-results-review")
+                    flow.waitFor(review, NAV_TIMEOUT)
+                    flow.waitFor(hasTestTag("review-viewed-progress"), NETWORK_TIMEOUT)
+                    flow.settle(longer = true)
+                    composeRule.onNode(review).performScrollToIndex(1)
+                    if (composeRule.onAllNodes(hasTestTag("file-diff-viewed")).fetchSemanticsNodes().isEmpty()) {
+                        composeRule.onAllNodes(hasTestTag("file-diff-mark-viewed")).onFirst().performScrollTo().performClick()
+                        flow.settle(longer = true)
+                    }
+                    composeRule.onNode(review).performScrollToIndex(0)
+                    flow.waitFor(hasTestTag("file-diff-viewed"), NAV_TIMEOUT)
+                    flow.settle(longer = true)
+                    flow.screenshot("sg_review-diff")
+                    // The review → the Results tab.
+                    Espresso.pressBack()
+                    flow.waitForGone(review, NAV_TIMEOUT)
+                    flow.settle()
                 }
                 if (ScreenshotFlow.isShotWanted("sg_session-details")) {
                     val details = "${SessionScreen.TestIds.MENU}-${SessionScreen.MenuEntry.Details.wire}"
@@ -1094,14 +1120,22 @@ class StyleguideScreenshotsTest {
             // issue › PUSHES THE search list inside the same sheet, whose
             // `Implement N issues` button closes the menu with the picks as the
             // subject: two issue chips. Nothing is submitted.
-            // #EXP-2696: the demo device's tab (a Temporary session there; on a
-            // phone it may sit in `···`) carries the launch's full menu.
+            // #EXP-2696: the demo device's tab (a Temporary session there)
+            // carries the launch's full menu; #EXP-2974: past three targets
+            // it is a row of the device picker's sheet.
             val deviceTab = hasText(DEMO_DEVICE_NAME, substring = true)
-            if (!flow.exists(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS)))) {
-                composeRule.onNode(hasTestTag(NewComposer.TestIds.MORE)).performClick()
-                flow.waitFor(deviceTab, NETWORK_TIMEOUT)
+            if (flow.exists(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS)))) {
+                composeRule.onAllNodes(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS))).onFirst().performClick()
+            } else {
+                fun rows() = composeRule.onAllNodes(deviceTab, useUnmergedTree = true).fetchSemanticsNodes().size
+                val before = rows()
+                flow.waitFor(hasTestTag(NewComposer.TestIds.DEVICE_PLACE), NETWORK_TIMEOUT)
+                composeRule.onNode(hasTestTag(NewComposer.TestIds.DEVICE_PLACE)).performClick()
+                composeRule.waitUntil(NETWORK_TIMEOUT) { rows() > before }
+                flow.settle()
+                // The sheet is the last window: its row, not the page behind.
+                composeRule.onAllNodes(deviceTab, useUnmergedTree = true).onLast().performClick()
             }
-            composeRule.onAllNodes(deviceTab).onFirst().performClick()
             flow.waitFor(hasContentDescription(AgentComposerPrompt.submitTitle(AgentComposerPrompt.Subject.None)), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag(NewComposer.TestIds.PLUS)).performClick()
             flow.waitFor(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
@@ -1142,7 +1176,12 @@ class StyleguideScreenshotsTest {
         step("machine-settings") {
             openDevices()
             flow.waitFor(hasText(DEMO_DEVICE_NAME, substring = true), SYNC_TIMEOUT)
-            composeRule.onAllNodes(hasTestTag("device-actions")).onFirst().performClick()
+            // The demo MacBook's own `⋯` (the demo phone's card lists first).
+            composeRule.onAllNodes(
+                hasTestTag("device-actions") and hasAnyAncestor(
+                    hasTestTag("device-card") and hasAnyDescendant(hasText(DEMO_DEVICE_NAME, substring = true)),
+                ),
+            ).onFirst().performClick()
             flow.waitFor(hasTestTag("device-settings-button"), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag("device-settings-button")).performClick()
             flow.waitFor(hasTestTag("device-settings-sheet"), NAV_TIMEOUT)
@@ -1285,9 +1324,9 @@ class StyleguideScreenshotsTest {
 
             // --- sg_app-draft (VAPP-176, apps.json NEW APP): the Release
             // checklist row = a draft, its editor opens on the Chat tab: the
-            // Draft pill, `What should this app do?` with the starter pills and
-            // the composer open on `Describe your app…` (the keyboard put away
-            // so the starters show, as on iOS).
+            // Draft pill, THE START: `What should this app do?`, the composer on
+            // `Describe your app…`, the starter pills (the keyboard put away so
+            // the whole column shows, as on iOS).
             if (ScreenshotFlow.anyRequested("sg_app-draft", "sg_app-import")) {
                 openAppRun(DEMO_DRAFT_APP_SLUG)
                 openEditorFromRun()
@@ -1438,7 +1477,7 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasTestTag(AppRecords.CsvTestIds.TEXT), NAV_TIMEOUT)
                 composeRule.onNode(hasTestTag(AppRecords.CsvTestIds.TEXT)).performTextInput(APP_CSV_CAPTURE_TEXT)
                 Espresso.closeSoftKeyboard()
-                flow.waitFor(hasText("2 of 3 rows ready"), NAV_TIMEOUT)
+                flow.waitFor(hasText("Import 2 of 3"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_app-csv-import")
                 Espresso.pressBack()
@@ -1658,7 +1697,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID), SYNC_TIMEOUT)
             tapClearOfBar(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID))
             flow.waitFor(hasTestTag("getting-started-sheet"), NAV_TIMEOUT)
-            flow.waitFor(hasTestTag(GettingStartedCopy.rowTestId(GettingStartedStepKey.Board)), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(GettingStartedCopy.COMPLETED_TEST_ID), NAV_TIMEOUT)
             flow.settle()
             flow.screenshot("sg_getting-started")
             Espresso.pressBack()
@@ -1857,15 +1896,19 @@ class StyleguideScreenshotsTest {
         }
 
         // --- sg_settings-design-systems / sg_settings-design-system /
-        // sg_design-system-editor (#EXP-2329, design-system-pages.json): the
-        // Team page's Design systems row (THE LIST), the seeded Invoice's
+        // sg_design-system-editor (#EXP-2329, design-system-pages.json): THE
+        // LIST through the team's `…` menu (#EXP-3001), the seeded Invoice's
         // SPECIMEN PAGE (gated on its themed specimen), then Edit: THE EDITOR
         // on its Preview tab (the phone opens on Chat; the preview shows the
         // look). Nothing is saved.
         step("settings-design-systems") {
             if (ScreenshotFlow.anyRequested("sg_settings-design-systems", "sg_settings-design-system", "sg_design-system-editor")) {
-                openTeamRoot()
-                tapClearOfBar(teamSettingsRow(DesignSystemPages.Copy.TITLE))
+                openTeamPage()
+                composeRule.onAllNodes(hasTestTag(TeamsTestIds.TEAM_ROW) and hasText(TEAM_NAME)).onFirst().performScrollTo()
+                flow.settle()
+                composeRule.onNode(hasContentDescription("${SidebarTree.Copy.TEAM_ACTIONS}, $TEAM_NAME")).performClick()
+                flow.waitFor(hasTestTag("team-menu-design-systems"), NAV_TIMEOUT)
+                composeRule.onNode(hasTestTag("team-menu-design-systems")).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
@@ -1888,7 +1931,7 @@ class StyleguideScreenshotsTest {
                 Espresso.pressBack()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
                 Espresso.pressBack()
-                flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(TeamsTestIds.TEAM_ROW), NAV_TIMEOUT)
                 flow.settle()
             }
         }
@@ -2135,9 +2178,22 @@ class StyleguideScreenshotsTest {
         showNewComposer(NewComposerSpecimenKind.Account)
         flow.settle(longer = true)
         flow.screenshot("sg_new-composer-account")
+        // The open sheet's rows (Fable · Opus · Haiku) are painted by the eUI
+        // surface, not Compose Text nodes: settle like the Account pick.
+        showNewComposer(NewComposerSpecimenKind.Model)
+        flow.settle(longer = true)
+        flow.screenshot("sg_new-composer-model")
+        // #EXP-2974: Issue · the picked agent · Device, the agent menu open
+        // (its rows are the eUI surface's too).
+        showNewComposer(NewComposerSpecimenKind.Agents)
+        flow.settle(longer = true)
+        flow.screenshot("sg_new-composer-agents")
         show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
         flow.settle(longer = true)
         flow.screenshot("sg_session-composer")
+        show(com.exponential.app.ui.styleguide.ComposerAttachmentsSpecimenTestId) { com.exponential.app.ui.styleguide.ComposerAttachmentsSpecimenScreen() }
+        flow.settle(longer = true)
+        flow.screenshot("sg_composer-attachments")
 
         // --- sg_feedback-states: the six feedback kinds (EXP-1275). A
         // capture-only screen, every kind drawn by its real primitive and the
@@ -2250,6 +2306,9 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_team-avatar")
         show(DeviceAttentionSpecimenTestId) { DeviceAttentionSpecimenScreen() }
         flow.screenshot("sg_device-attention")
+        // #EXP-2873 (devices-list.json `signedOut`): web's `?dev=device-signed-out`.
+        show(DeviceSignedOutSpecimenTestId) { DeviceSignedOutSpecimenScreen() }
+        flow.screenshot("sg_device-signed-out")
         // #EXP-2231 (device-sandbox.json): web's `?dev=device-sandbox`.
         show(DeviceSandboxSpecimenTestId) { DeviceSandboxSpecimenScreen() }
         flow.screenshot("sg_device-sandbox")
@@ -2514,18 +2573,28 @@ class StyleguideScreenshotsTest {
 
     private fun step(name: String, retry: Boolean = true, body: () -> Unit) {
         val attempts = if (retry) 2 else 1
+        val errors = mutableListOf<String>()
         repeat(attempts) { attempt ->
             try {
                 body()
                 return
             } catch (error: Throwable) {
                 android.util.Log.w("EXP-1558", "step $name failed (attempt ${attempt + 1}/$attempts)", error)
-                if (attempt == attempts - 1) {
-                    failedSteps += "$name: ${error.message?.lineSequence()?.firstOrNull() ?: error::class.simpleName}"
-                }
+                errors += failureLine(error)
                 backToTabs()
             }
         }
+        // #EXP-3005: the FIRST attempt names the cause; the retry may only trip
+        // over what that one left open.
+        failedSteps += "$name: ${errors.distinct().joinToString(" · retry: ")}"
+    }
+
+    /** #EXP-3005: Compose names the node on its `Reason:` line and the stack the
+     *  walk's line; the message's first line alone says neither. */
+    private fun failureLine(error: Throwable): String {
+        val what = error.message?.lineSequence()?.map(String::trim)?.filter(String::isNotEmpty)?.take(2)?.joinToString(" ")
+        val line = error.stackTrace.firstOrNull { it.fileName == "StyleguideScreenshotsTest.kt" }?.lineNumber
+        return "${what ?: error::class.simpleName} (line $line)"
     }
 
     /**

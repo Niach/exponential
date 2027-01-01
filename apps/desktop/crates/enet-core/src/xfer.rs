@@ -157,6 +157,9 @@ pub fn safe_rel(path: &str) -> Result<PathBuf> {
         if part.is_empty() || part.contains('\\') || part.contains('\0') {
             return Err(NetError::Invalid(format!("unsafe path {path:?}")));
         }
+        if cfg!(windows) && (part.contains(':') || part.ends_with(['.', ' '])) {
+            return Err(NetError::Invalid(format!("Windows can't store a file named {path:?}")));
+        }
         let mut comps = Path::new(part).components();
         match (comps.next(), comps.next()) {
             (Some(Component::Normal(c)), None) if c == part => out.push(c),
@@ -767,6 +770,9 @@ mod tests {
         assert_eq!(safe_rel("").unwrap(), PathBuf::new());
         for bad in ["..", "a/../b", "/etc/passwd", "a//b", "./a", "a/.", "a\\..\\b", "a/\0", "a/"] {
             assert!(safe_rel(bad).is_err(), "{bad:?} must be refused");
+        }
+        for name in ["a:b", "a.", "x/.. ", "x /y"] {
+            assert_eq!(safe_rel(name).is_err(), cfg!(windows), "{name:?}");
         }
     }
 

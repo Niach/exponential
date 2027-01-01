@@ -1,7 +1,7 @@
 ; #EXP-2808: ARC for Windows, one small installer. For the signed-in person
 ; (no administrator, no questions): the tray app, the runner it starts and the
 ; runner's service, then it opens ARC.
-;   makensis -DVERSION=0.14.212 -DBIN=<dir with the three .exe> -DOUT=<file> arc.nsi
+;   makensis -DVERSION=0.14.212 -DBIN=<dir with the three .exe and vc-runtime.ps1's .dll> -DOUT=<file> arc.nsi
 ; The runner is the one install.ps1 installs, in the same place: whichever
 ; came first, there is one. Not signed (Danny, 2026-12-16): SmartScreen warns.
 Unicode true
@@ -52,12 +52,15 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; A running program can be renamed, not overwritten.
+; A running program can be renamed, not overwritten. Its new name begins with
+; the old one: the service knows its own processes by their file.
 !macro Place name
   ${If} ${FileExists} "$INSTDIR\${name}"
     GetTempFileName $1 "$INSTDIR"
     Delete "$1"
-    Rename "$INSTDIR\${name}" "$1.old-arc"
+    StrLen $4 "$INSTDIR\"
+    StrCpy $4 $1 "" $4
+    Rename "$INSTDIR\${name}" "$INSTDIR\${name}.old-$4"
   ${EndIf}
   File "${BIN}\${name}"
 !macroend
@@ -67,6 +70,22 @@ FunctionEnd
   nsExec::Exec 'taskkill /F /IM ARC.exe'
   Pop $0
   Sleep 1000
+!macroend
+
+; What the speech libraries need of Microsoft's: a new Windows doesn't have it.
+!macro EachRuntimeFile do
+  !insertmacro ${do} "msvcp140.dll"
+  !insertmacro ${do} "vcruntime140.dll"
+  !insertmacro ${do} "vcruntime140_1.dll"
+  !insertmacro ${do} "vcomp140.dll"
+!macroend
+!macro IfMissing name
+  ${IfNot} ${FileExists} "$INSTDIR\${name}"
+    StrCpy $2 "2"
+  ${EndIf}
+!macroend
+!macro Remove name
+  Delete "$INSTDIR\${name}"
 !macroend
 
 Section "Install"
@@ -94,6 +113,14 @@ Section "Install"
   ${If} $2 != "0"
     !insertmacro Place "exponential.exe"
     !insertmacro Place "exponential-service.exe"
+  ${EndIf}
+  ; With the runner, and beside a newer one that came without them. Always all
+  ; four: they are of one version. Beside a newer runner that has all four they
+  ; stay as they are, and beside one that ARC didn't bring they stay when ARC
+  ; goes: `exponential uninstall` takes them.
+  !insertmacro EachRuntimeFile IfMissing
+  ${If} $2 != "0"
+    !insertmacro EachRuntimeFile Place
   ${EndIf}
   !insertmacro Place "ARC.exe"
 
@@ -123,6 +150,7 @@ Section "Uninstall"
     Pop $0
     Delete "$INSTDIR\exponential.exe"
     Delete "$INSTDIR\exponential-service.exe"
+    !insertmacro EachRuntimeFile Remove
   ${EndIf}
   DeleteRegValue HKCU "${RUN}" "ARC"
   DeleteRegKey HKCU "${UNINSTALL}"

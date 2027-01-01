@@ -1,6 +1,7 @@
 package com.exponential.app.data.db
 
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.electric.orNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -50,7 +51,7 @@ fun <T> allAccountsQuery(
 /** The signed-in account whose database holds the team [teamId] (null = none). */
 suspend fun teamAccount(auth: AuthRepository, holder: DatabaseHolder, teamId: String): String? =
     auth.accounts.value.filter { it.token != null }.firstOrNull { account ->
-        runCatching { holder.database(forAccountId = account.id).teamDao().observeById(teamId).first() != null }.getOrDefault(false)
+        orNull { holder.database(forAccountId = account.id).teamDao().observeById(teamId).first() != null } ?: false
     }?.id
 
 /**
@@ -66,7 +67,7 @@ suspend fun accountHolding(
     val signedIn = auth.accounts.value.filter { it.token != null }
     val default = auth.defaultAccountId.value
     return signedIn.sortedBy { if (it.id == default) 0 else 1 }.firstOrNull { account ->
-        runCatching { exists(holder.database(forAccountId = account.id)) }.getOrDefault(false)
+        orNull { exists(holder.database(forAccountId = account.id)) } ?: false
     }?.id
 }
 

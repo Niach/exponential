@@ -11,12 +11,36 @@ use crate::rows::PullRequestCheckRow;
 /// `copy.checks`: the `…` menu entry's label.
 pub const CHECKS_LABEL: &str = "Checks";
 /// `copy.summary.*`: the entry's value per aggregate.
+/// #EXP-2973: exactly one failing check, by name.
+pub const SUMMARY_FAILED: &str = "{name} failed";
 pub const SUMMARY_FAILING: &str = "{count} failing";
 pub const SUMMARY_RUNNING: &str = "{count} running";
 pub const SUMMARY_PASSED: &str = "{count} passed";
+/// `copy.first` / `copy.firstBy` (#EXP-2994): its checks go first, and who
+/// chose it.
+pub const FIRST: &str = "First";
+pub const FIRST_BY: &str = "First · {name}";
 /// `testIds`.
 pub const TEST_ID_CHECKS_MENU: &str = "pr-checks-menu";
 pub const TEST_ID_CHECK_ROW: &str = "pr-check-row";
+pub const TEST_ID_CHECKS_FIRST: &str = "pr-checks-first";
+
+/// #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+/// who chose it (a name for the texts, a user id on the CI page's input).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ChecksFirst {
+    #[serde(default)]
+    pub by: Option<String>,
+}
+
+/// `First · Ann`, the name when known: the Checks submenu's leading line, the
+/// run page's chip, a waiting run's list meta.
+pub fn checks_first_text(by: Option<&str>) -> String {
+    match by {
+        Some(name) => FIRST_BY.replace("{name}", name),
+        None => FIRST.to_string(),
+    }
+}
 
 /// One check row's glyph (icons.json concepts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -187,11 +211,18 @@ pub struct ChecksSummary {
 pub fn checks_summary(rows: &[PullRequestCheckRow]) -> Option<ChecksSummary> {
     let fill = |template: &str, count: usize| template.replace("{count}", &count.to_string());
     match aggregate_state(rows) {
-        contract::PR_CHECKS_STATE_FAILURE => Some(ChecksSummary {
-            glyph: CheckGlyph::Failed,
-            tone: CheckTone::Red,
-            value: fill(SUMMARY_FAILING, rows.iter().filter(|row| row_failing(row)).count()),
-        }),
+        contract::PR_CHECKS_STATE_FAILURE => {
+            // #EXP-2973: the ONE failing check by name, several as a count.
+            let failing: Vec<_> = rows.iter().filter(|row| row_failing(row)).collect();
+            Some(ChecksSummary {
+                glyph: CheckGlyph::Failed,
+                tone: CheckTone::Red,
+                value: match failing.as_slice() {
+                    [one] => SUMMARY_FAILED.replace("{name}", &one.name),
+                    many => fill(SUMMARY_FAILING, many.len()),
+                },
+            })
+        }
         contract::PR_CHECKS_STATE_PENDING => Some(ChecksSummary {
             glyph: CheckGlyph::Running,
             tone: CheckTone::Muted,
@@ -246,6 +277,14 @@ pub fn fixture_checks(checks: &serde_json::Value) -> Vec<PullRequestCheckRow> {
 /// `copy.held.runner` / `copy.held.anyRunner`.
 pub const HELD_RUNNER: &str = "Waiting for {runner}'s runner ({why})";
 pub const HELD_ANY_RUNNER: &str = "Waiting for a paused runner ({why})";
+/// `copy.held.offline` (#EXP-2942): no runner is online or switched on.
+pub const HELD_OFFLINE: &str = "Waiting for a CI runner";
+/// The reason kind of [`HELD_OFFLINE`].
+pub const HELD_REASON_OFFLINE: &str = "offline";
+/// `copy.held.owner` (#EXP-2866): only a team owner's runner may take it.
+pub const HELD_OWNER: &str = "Waiting for an owner's computer";
+/// The reason kind of [`HELD_OWNER`].
+pub const HELD_REASON_OWNER: &str = "owner";
 
 /// `copy.held.why`: the reason kind's words (unknown = `other`).
 pub fn held_why(reason: &str) -> &'static str {
@@ -258,7 +297,7 @@ pub fn held_why(reason: &str) -> &'static str {
 }
 
 /// Why a queued job waits: the declining runner's label (none = unknown) and
-/// the reason kind (game | fullscreen | update | other).
+/// the reason kind (game | fullscreen | update | offline | owner | other).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CiHeld {
     pub runner: Option<String>,
@@ -267,6 +306,12 @@ pub struct CiHeld {
 
 /// `ciHeldText`: `Waiting for mint's runner (paused: game)`.
 pub fn ci_held_text(held: &CiHeld) -> String {
+    if held.reason == HELD_REASON_OFFLINE {
+        return HELD_OFFLINE.to_string();
+    }
+    if held.reason == HELD_REASON_OWNER {
+        return HELD_OWNER.to_string();
+    }
     let why = held_why(&held.reason);
     match held.runner.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
         Some(runner) => HELD_RUNNER.replace("{runner}", runner).replace("{why}", why),
@@ -307,7 +352,7 @@ pub fn pr_held(state: &str, pull_request_id: &str, merge_train_id: Option<&str>,
             .min_by_key(|job| job.position);
         if let Some(job) = held {
             let reason = job.held_reason.unwrap_or_default();
-            let reason = if matches!(reason, "game" | "fullscreen" | "update") { reason } else { "other" };
+            let reason = if matches!(reason, "game" | "fullscreen" | "update" | HELD_REASON_OFFLINE | HELD_REASON_OWNER) { reason } else { "other" };
             return Some(CiHeld { runner: job.held_by.map(str::to_string), reason: reason.to_string() });
         }
     }
@@ -337,13 +382,19 @@ mod tests {
     fn the_copy_and_test_ids_are_the_fixtures() {
         let fixture = fixture();
         assert_eq!(fixture["copy"]["checks"], CHECKS_LABEL);
+        assert_eq!(fixture["copy"]["summary"]["failed"], SUMMARY_FAILED);
         assert_eq!(fixture["copy"]["summary"]["failing"], SUMMARY_FAILING);
         assert_eq!(fixture["copy"]["summary"]["running"], SUMMARY_RUNNING);
         assert_eq!(fixture["copy"]["summary"]["passed"], SUMMARY_PASSED);
         assert_eq!(fixture["testIds"]["checksMenu"], TEST_ID_CHECKS_MENU);
         assert_eq!(fixture["testIds"]["checkRow"], TEST_ID_CHECK_ROW);
+        assert_eq!(fixture["testIds"]["first"], TEST_ID_CHECKS_FIRST);
+        assert_eq!(fixture["copy"]["first"], FIRST);
+        assert_eq!(fixture["copy"]["firstBy"], FIRST_BY);
         assert_eq!(fixture["copy"]["held"]["runner"], HELD_RUNNER);
         assert_eq!(fixture["copy"]["held"]["anyRunner"], HELD_ANY_RUNNER);
+        assert_eq!(fixture["copy"]["held"]["offline"], HELD_OFFLINE);
+        assert_eq!(fixture["copy"]["held"]["owner"], HELD_OWNER);
         for (reason, words) in fixture["copy"]["held"]["why"].as_object().unwrap() {
             assert_eq!(held_why(reason), words.as_str().unwrap(), "{reason}");
         }

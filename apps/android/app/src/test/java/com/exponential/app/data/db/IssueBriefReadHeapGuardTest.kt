@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,5 +74,23 @@ class IssueBriefReadHeapGuardTest {
         val briefBytes = retainedSize(brief)
         println("EXP-2793: $n issues, whole read retains ${wholeBytes / 1_000} kB, brief ${briefBytes / 1_000} kB")
         assertTrue("brief read retained $briefBytes B of $wholeBytes", briefBytes * 4 < wholeBytes)
+    }
+
+    /**
+     * #EXP-2909: a screen under a chat (the board list, My Issues, the issue
+     * page) holds the chat's own row instances, never a second copy.
+     */
+    @Test
+    fun aBoardAndMyIssuesHoldTheRowsOfTheBriefRead() = runBlocking<Unit> {
+        val n = 400
+        val dao = db.issueDao()
+        for (i in 0 until n) dao.upsert(issue(i))
+        val held = withTimeout(10_000) { dao.observeAllBrief().first { it.size == n } }
+        val byId = held.associateBy { it.id }
+        val board = withTimeout(10_000) { dao.observeByBoard("b-1").first() }
+        val mine = withTimeout(10_000) { dao.observeByAssignee("u-1").first() }
+        assertEquals((0 until n).filter { it % 4 == 1 }.map { "i-%05d".format(it) }, board.map { it.id })
+        assertEquals(held.map { it.id }, mine.map { it.id })
+        for (row in board + mine) assertSame(byId.getValue(row.id), row)
     }
 }

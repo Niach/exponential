@@ -5,7 +5,7 @@
   </copyright>
 
   <description summary="a namespace for an xdg_popup, as a layer surface has one">
-    #EXP-2041: Exponential Desktop's compositor keeps some of its shell's
+    #EXP-2041: arcOS's compositor keeps some of its shell's
     popups out of captures of the person's output (the taskbar's Agent
     spaces list shows the agent spaces' pictures). A layer surface names
     itself with its layer-shell namespace; an xdg_popup has no name. This

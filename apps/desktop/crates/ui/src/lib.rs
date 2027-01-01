@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+pub mod background;
 pub mod quit_reason;
 mod ci_runner_host;
 mod call_view;
@@ -30,6 +31,7 @@ mod action_error;
 mod annotator;
 mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
+mod device_merge;
 mod device_move;
 mod agent_login;
 mod agent_login_outcome;
@@ -41,6 +43,7 @@ mod assistant_fab;
 // THE ask dock (waiting question/plan cards in the composer's slot), ask-dock.json ×4.
 mod dock;
 mod app_badge;
+pub mod appearance;
 mod app_title_bar;
 mod attachment_markdown_preview;
 mod attachments_row;
@@ -62,7 +65,6 @@ mod chat_list;
 mod chat_tab_transcript;
 mod chat_window;
 mod chat_screen;
-mod dawn_mark;
 mod duty_cycle;
 mod tab_probe;
 pub mod coding_flow;
@@ -72,7 +74,7 @@ mod coding_selects;
 mod comment_attachments;
 mod comments;
 mod composer;
-pub mod computer_indicator;
+mod computer_indicator;
 mod composer_dialog;
 mod composer_drafts;
 // #EXP-2696: THE New composer's pieces (new-composer.json).
@@ -157,6 +159,7 @@ mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;
+mod device_signed_out;
 mod new_item_page;
 
 mod device_setup;
@@ -231,11 +234,13 @@ mod surface_card;
 mod results_tab;
 // #FEED-191: the Needs you page + its rail entry's rows.
 mod needs_you;
+mod issue_signals;
 // #FEED-191: the rail header's Inbox popover.
 mod inbox_popover;
 mod pr_diff;
 mod pr_graph;
 mod pr_merge;
+mod seen_head;
 // #EXP-1611: CI on the chat's PR (Checks submenu, failing-merge confirm).
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
@@ -278,8 +283,24 @@ pub mod ede_feeds;
 pub(crate) mod ede_chat;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_express;
+/// #EDE-361: THE New composer as eDE's shell draws it (the page `new`).
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_composer;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_work;
+/// #EDE-363: diffs in eDE's shell documents as genUI `Diff`s.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_diff;
+/// #EDE-363: an issue and a board as eDE's shell draws them.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_issue;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_board;
+/// #EDE-362: THE Chats list and Needs you as eDE's shell draws them.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_chats;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_needs_you;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_sessions;
@@ -289,8 +310,12 @@ pub(crate) mod ede_docs;
 /// #EDE-267: the voice tray over the session bus (eDE's status icon).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_voice;
+// #EXP-2939: what runs on this computer, for arcOS' device popup.
+pub mod ede_computer;
 #[cfg(target_os = "linux")]
 pub mod session_bus;
+/// #EXP-2939: the app's side of the computer's one tray.
+pub mod tray_host;
 mod session_extras;
 mod session_bar;
 mod session_data;
@@ -427,13 +452,14 @@ pub use navigation::{navigate, Screen};
 pub use oauth::handle_open_urls;
 pub use dev_ready::install_dev_ready_probe;
 pub use update::check_for_updates;
-pub use session::{
+pub use session::{follow_expired_sign_ins, 
     bootstrap as bootstrap_session, sign_out_active, upgrade_required_handler, AuthContext,
 };
 pub use session_holder::follow_accounts;
 pub use session_registry::install_end_observer as install_session_end_observer;
 pub use shell::Shell;
-pub use window_hooks::{relaunch_as, resident_device, set_open_shell_window_hook, set_resident_device, set_window_opened_hook, take_session_device, QUIT_MODE};
+pub use exponential_ui_host::icon_path as genui_icon_path;
+pub use window_hooks::{relaunch_as, resident_device, set_open_shell_window_hook, set_resident_device, set_tray_only, set_window_opened_hook, take_session_device, QUIT_MODE};
 
 use gpui::{App, AppContext as _};
 use gpui_component::dock::{panel_handle, register_panel};
@@ -446,8 +472,6 @@ pub fn init(cx: &mut App) {
     eui_gpui::view::init(cx);
     // #EXP-2700: Tab walks the window's tab stops with nothing focused.
     window_tab::init(cx);
-    // #LOGS-5: Home is the landing screen; its dawn mark rasters meanwhile.
-    chat_screen::warm_dawn(cx);
     // #LOGS-6: the fonts an issue page shapes load off the main thread.
     font_warm::warm(cx);
     // Session 58cb32df: every motion token honours the OS's Reduce Motion.

@@ -328,6 +328,95 @@ class ShapeClientTest {
         assertEquals(true, dao.map["rows"]?.isLive)
     }
 
+    /**
+     * ANDROID-49: a refetch downloads its whole snapshot first and swaps it
+     * in with ONE transaction at up-to-date: nothing is applied (no wipe) while
+     * its chunks arrive, each chunk follows the previous one's cursor, and the
+     * swap carries the wipe in front of every chunk's rows.
+     */
+    @Test
+    fun aRefetchStagesItsChunksAndSwapsThemInOnce() = runBlocking {
+        val dao = FakeOffsetDao()
+        dao.map["rows"] = ElectricOffsetEntity(shape = "rows", handle = "h0", offset = "-1", isLive = false, needsRefetch = true)
+        val batches = CopyOnWriteArrayList<List<ShapeMessage<Row>>>()
+        val requests = CopyOnWriteArrayList<io.ktor.http.Url>()
+        val batchesBeforeLast = java.util.concurrent.atomic.AtomicInteger(-1)
+        val transactions = java.util.concurrent.atomic.AtomicInteger(0)
+        val shapeClient = client(
+            dao = dao,
+            onMessages = { batches.add(it) },
+            inTransaction = { block -> transactions.incrementAndGet(); block() },
+            handler = { request ->
+                requests.add(request.url)
+                when (requests.size) {
+                    1 -> respond("[${insertRows(600)}]", HttpStatusCode.OK, shapeHeaders(handle = "h2", offset = "1_0"))
+                    2 -> respond("[${insertRows(3)}]", HttpStatusCode.OK, shapeHeaders(handle = "h2", offset = "2_0"))
+                    3 -> {
+                        batchesBeforeLast.set(batches.size)
+                        respond(insertAndUpToDateBody, HttpStatusCode.OK, shapeHeaders(handle = "h2", offset = "3_0"))
+                    }
+                    // The live poll after the swap: holds.
+                    else -> kotlinx.coroutines.awaitCancellation()
+                }
+            },
+        )
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) {
+            while (dao.map["rows"]?.needsRefetch != false) kotlinx.coroutines.delay(20)
+        }
+        job.cancel()
+        job.join()
+
+        assertEquals(0, batchesBeforeLast.get())
+        assertEquals("-1", requests[0].parameters["offset"])
+        assertEquals("h0", requests[0].parameters["handle"])
+        assertEquals("1_0", requests[1].parameters["offset"])
+        assertEquals("h2", requests[1].parameters["handle"])
+        assertEquals("2_0", requests[2].parameters["offset"])
+        assertFalse(requests[2].parameters.contains("live"))
+        assertEquals(1, transactions.get())
+        assertEquals(ShapeMessage.MustRefetch, batches.first().first())
+        assertEquals(604, batches.flatten().count { it is ShapeMessage.Insert })
+        assertTrue(batches.all { it.size <= APPLY_BATCH + 1 })
+        assertEquals("h2", dao.map["rows"]?.handle)
+        assertEquals("3_0", dao.map["rows"]?.offset)
+        assertEquals(true, dao.map["rows"]?.isLive)
+    }
+
+    /** ANDROID-49: a 409 while a refetch is staged drops its chunks and starts it over from -1. */
+    @Test
+    fun aConflictMidRefetchStartsTheStagingOver() = runBlocking {
+        val dao = FakeOffsetDao()
+        dao.map["rows"] = ElectricOffsetEntity(shape = "rows", handle = "h0", offset = "-1", isLive = false, needsRefetch = true)
+        val batches = CopyOnWriteArrayList<List<ShapeMessage<Row>>>()
+        val requests = CopyOnWriteArrayList<io.ktor.http.Url>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = { batches.add(it) },
+            handler = { request ->
+                requests.add(request.url)
+                when (requests.size) {
+                    1 -> respond("[${insertRows(5)}]", HttpStatusCode.OK, shapeHeaders(handle = "h2", offset = "1_0"))
+                    2 -> respond("[]", HttpStatusCode.Conflict, headersOf("electric-handle" to listOf("h3")))
+                    3 -> respond(insertAndUpToDateBody, HttpStatusCode.OK, shapeHeaders(handle = "h3", offset = "9_0"))
+                    else -> kotlinx.coroutines.awaitCancellation()
+                }
+            },
+        )
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) {
+            while (dao.map["rows"]?.needsRefetch != false) kotlinx.coroutines.delay(20)
+        }
+        job.cancel()
+        job.join()
+
+        assertEquals("-1", requests[2].parameters["offset"])
+        assertEquals("h3", requests[2].parameters["handle"])
+        // Only the restarted snapshot's row: the dropped chunk's 5 never landed.
+        assertEquals(1, batches.flatten().count { it is ShapeMessage.Insert })
+        assertEquals("9_0", dao.map["rows"]?.offset)
+    }
+
     @Test
     fun badRequestMarksAnAtomicRefetch() {
         // Electric's deterministic definition error (e.g. "shape definition and
@@ -1226,8 +1315,18 @@ class ShapeClientTest {
             val spooled = SpooledBody.of(big.byteInputStream(), "issues", dir)
             assertEquals(1, dir.listFiles()!!.size)
             assertEquals(big, spooled.open().readBytes().decodeToString())
+            assertFalse(spooled.endsUpToDate())
             spooled.close()
             assertEquals(0, dir.listFiles()!!.size)
+
+            // ANDROID-49: a staged refetch chunk is a file however small, and
+            // its tail tells whether it is the snapshot's last.
+            val staged = SpooledBody.of("[{\"headers\":{\"control\":\"up-to-date\"}}]".byteInputStream(), "rows", dir, toFile = true)
+            assertEquals(1, dir.listFiles()!!.size)
+            assertTrue(staged.endsUpToDate())
+            staged.close()
+            assertEquals(0, dir.listFiles()!!.size)
+            assertTrue(SpooledBody.of(insertAndUpToDateBody.byteInputStream(), "rows", dir).endsUpToDate())
 
             // A killed process's leftover goes; a file being written now stays.
             val old = java.io.File(dir, "shape-issues-1.json").apply { writeText("x"); setLastModified(1_000) }

@@ -1,9 +1,10 @@
 //! End-to-end tests: real nodes in one process over localhost UDP, relays
 //! disabled, peers introduced by ticket.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use enet_core::{CallEndReason, Clock, Event, Identity, NetConfig, NetError, Node, PathKind, Record, Ticket, IDLE_TIMEOUT};
+use enet_core::{CallEndReason, Clock, Event, Identity, NetConfig, NetError, Node, PathKind, Record, RelayChoice, Ticket, IDLE_TIMEOUT};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -87,6 +88,43 @@ async fn chat_round_trip_in_order() {
     b.shutdown().await.unwrap();
 }
 
+/// #ARC-128: several messages in one round trip, in the same order as the ones
+/// sent alone; what a lost peer didn't acknowledge isn't counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_of_chat_messages_arrives_in_order() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let arrived = AtomicUsize::new(0);
+    let run = |from: u8, to: u8| (from..to).map(|i| vec![i; 100]).collect::<Vec<_>>();
+    assert!(a.send_chat_run(b.endpoint_id(), &run(0, 40), &arrived).await.unwrap());
+    let link = a.chat_link_id(&b.endpoint_id());
+    a.send_chat(b.endpoint_id(), vec![40]).await.unwrap();
+    assert!(a.send_chat_run(b.endpoint_id(), &run(41, 60), &arrived).await.unwrap());
+    assert_eq!(arrived.load(Ordering::SeqCst), 59);
+    assert_eq!(a.chat_link_id(&b.endpoint_id()), link, "one link for both");
+    for want in 0..60 {
+        let got = next_matching(&mut eb, |e| match e {
+            Event::Chat { message, .. } => Some(message.body[0]),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, want);
+    }
+
+    // It lets us in no more: said at once, and nothing counts as arrived.
+    b.cut_off(&a.endpoint_id());
+    let arrived = AtomicUsize::new(0);
+    let mut went = a.send_chat_run(b.endpoint_id(), &run(0, 3), &arrived).await;
+    if matches!(went, Ok(false)) {
+        went = a.send_chat_run(b.endpoint_id(), &run(0, 3), &arrived).await;
+    }
+    assert!(matches!(went, Err(NetError::Refused(_))), "{went:?}");
+    assert_eq!(arrived.load(Ordering::SeqCst), 0);
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_peer_is_refused() {
     let (a, _ea) = node().await;
@@ -125,6 +163,31 @@ async fn revoking_a_peer_ends_its_live_link() {
     a.send_chat(b.endpoint_id(), b"back".to_vec()).await.expect("re-allowed");
     a.shutdown().await.unwrap();
     b.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_peer_is_neither_let_in_nor_dialed() {
+    let (a, _ea) = node().await;
+    let (b, _eb) = node().await;
+    pair(&a, &b);
+    // Links both ways, and sends of b's own under way all the time.
+    a.send_chat(b.endpoint_id(), b"hi".to_vec()).await.expect("allowed");
+    b.send_chat(a.endpoint_id(), b"hi".to_vec()).await.expect("allowed");
+    let (b, to) = (std::sync::Arc::new(b), a.endpoint_id());
+    let busy = tokio::spawn({
+        let b = b.clone();
+        async move { while b.send_chat(to, vec![1; 50_000]).await.is_ok() {} }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    b.cut_off(&to);
+    tokio::time::timeout(std::time::Duration::from_secs(5), busy).await.expect("a send under way ends").unwrap();
+    assert!(!b.is_connected(&to));
+    assert!(matches!(b.send_chat(to, b"again".to_vec()).await, Err(NetError::Refused(_))));
+    assert!(a.send_chat(b.endpoint_id(), b"again".to_vec()).await.is_err());
+    b.access().allow(to);
+    b.send_chat(to, b"back".to_vec()).await.expect("allowed again");
+    a.send_chat(b.endpoint_id(), b"back".to_vec()).await.expect("allowed again");
+    a.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -456,4 +519,50 @@ async fn alternating_directions_keep_both_links() {
     assert!(!matches!(extra, Ok(Some(Event::Chat { .. }))), "no duplicate");
     a.shutdown().await.unwrap();
     b.shutdown().await.unwrap();
+}
+
+/// Through the relay alone: the node has no address of its own to give away,
+/// and without a relay there is no such node.
+#[tokio::test]
+async fn a_relay_only_node_has_no_addresses() {
+    // Nobody listens there.
+    let relay = RelayChoice::Custom(vec!["https://127.0.0.1:1".into()]);
+    let config = NetConfig { relay, relay_only: true, ..NetConfig::default() };
+    let n = Node::start(config, Identity::generate()).await.expect("node starts");
+    assert!(n.online(Duration::from_millis(500)).await.is_err(), "it says so");
+    assert!(n.ticket().addrs.is_empty());
+    assert!(n.endpoint().bound_sockets().is_empty(), "no socket that could reach the local network");
+    n.shutdown().await.unwrap();
+    let config = NetConfig { relay_only: true, ..NetConfig::local_only() };
+    assert!(matches!(Node::start(config, Identity::generate()).await, Err(NetError::Invalid(_))));
+}
+
+/// The real thing: a normal node finds a relay-only one by its ticket, and
+/// both talk through the relay. Then the same with two normal ones.
+#[tokio::test]
+#[ignore = "needs the internet and Exponential's relay"]
+async fn a_relay_only_node_is_found_over_the_real_relay() {
+    for relay_only in [true, false] {
+        for _ in 0..5 {
+            let began = std::time::Instant::now();
+            let computer = Node::start(NetConfig { relay_only, allow_all: true, ..NetConfig::default() }, Identity::generate()).await.unwrap();
+            computer.online(WAIT).await.unwrap();
+            let shown = began.elapsed();
+            let phone = Node::start(NetConfig { allow_all: true, ..NetConfig::default() }, Identity::generate()).await.unwrap();
+            let ticket: Ticket = computer.ticket().to_string().parse().unwrap();
+            assert_eq!(ticket.addrs.is_empty(), relay_only);
+            phone.add_ticket(&ticket);
+            let began = std::time::Instant::now();
+            phone.send_chat(computer.endpoint_id(), b"offer".to_vec()).await.unwrap();
+            let there = began.elapsed();
+            computer.send_chat(phone.endpoint_id(), b"answer".to_vec()).await.unwrap();
+            println!("relay only {relay_only}: online after {shown:.2?}, first message {there:.2?}, both ways {:.2?}, {:?}", began.elapsed(), phone.path_kind(&computer.endpoint_id()));
+            if relay_only {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                assert_eq!(phone.path_kind(&computer.endpoint_id()), Some(PathKind::IrohRelay));
+            }
+            phone.shutdown().await.unwrap();
+            computer.shutdown().await.unwrap();
+        }
+    }
 }

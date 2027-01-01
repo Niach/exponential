@@ -23,6 +23,7 @@ fn on_exponential_desktop() -> bool {
 }
 
 pub fn open_shell_window(cx: &mut App) {
+    ui::set_tray_only(false, cx);
     let ordinal = WINDOW_ORDINAL.fetch_add(1, Ordering::SeqCst);
 
     // X11 taskbar-icon fallback (EXP-79): stamp _NET_WM_ICON on the window

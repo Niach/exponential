@@ -6,16 +6,31 @@
         <item name="android:windowBackground">@color/background</item>
     </style>
 
-    <!-- Cold-start splash (EXP-148). Without this the Android 12+ default
-         splash pulls the adaptive launcher icon, whose foreground layer leaks
-         its overpainted stroke tails outside the logo circle (they are only
-         hidden by the adaptive background layer under the launcher mask) —
-         the icon looked broken. installSplashScreen() in MainActivity swaps
-         to postSplashScreenTheme. Pre-API-31 devices get the plain
+    <!-- Cold-start splash (EXP-148): the launcher's mark on the app's ground.
+         installSplashScreen() in MainActivity swaps to
+         postSplashScreenTheme. Pre-API-31 devices get the plain
          background-color splash from the compat library. -->
     <style name="Theme.Exponential.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.Exponential</item>
+    </style>
+
+    <!-- #EXP-2976: the start screens a chosen Light or System names
+         (AppMode.choose, Android 12+; older ones show the dark one). -->
+    <style name="Theme.Exponential.Splash.Light">
+        <item name="windowSplashScreenBackground">@color/background_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon_light</item>
+    </style>
+    <style name="Theme.Exponential.Splash.System">
+        <item name="windowSplashScreenBackground">@color/background_system</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon_system</item>
+    </style>
+
+    <!-- #VAPP-358: a widget's typed value, THE alert over the home screen. -->
+    <style name="Theme.Exponential.Overlay" parent="Theme.Exponential">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

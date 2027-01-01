@@ -847,9 +847,11 @@ fn guide_menu(model: &ChatModel, link: ChatMenuTarget, on_details: OnPress, cx: 
             .team_id
             .as_deref()
             .is_some_and(|team_id| crate::settings::is_owner(cx, team_id));
+    let first = pull.and_then(|pull| crate::pr_checks::checks_first_of(pull, cx));
     let entries = pull
         .map(|pull| {
-            merge_menu_entries(pull.state.as_deref(), member, owner, checks.len(), Some(pr_merge_state(pull)))
+            let waiting = owner && crate::pr_checks::own_ci_waiting(&pull.id, cx);
+            merge_menu_entries(pull.state.as_deref(), member, owner, checks.len(), Some(pr_merge_state(pull)), first.is_some(), waiting)
         })
         .unwrap_or_default();
     // #EDE-129: Search in chat makes the menu (whatever else it lists).
@@ -881,7 +883,14 @@ fn guide_menu(model: &ChatModel, link: ChatMenuTarget, on_details: OnPress, cx: 
                 for entry in &entries {
                     let id = pull_request_id.clone();
                     menu = match entry {
-                        MergeMenuEntry::Checks => crate::pr_checks::checks_submenu(menu, &checks, window, cx),
+                        MergeMenuEntry::Checks => crate::pr_checks::checks_submenu(menu, &checks, first.as_ref(), window, cx),
+                        MergeMenuEntry::RunFirst | MergeMenuEntry::StopFirst => {
+                            let on = *entry == MergeMenuEntry::RunFirst;
+                            let label = if on { copy.run_first.clone() } else { copy.stop_first.clone() };
+                            menu.item(crate::controls::pointer_menu_item(Some(registry::UI_ARROW_UP), label, |_| None, move |_, cx| {
+                                crate::pr_merge::run_train_op(id.clone(), crate::pr_merge::TrainOp::First(on), cx)
+                            }))
+                        }
                         MergeMenuEntry::MergeNow => menu.item(crate::controls::pointer_menu_item(
                             Some(registry::PR_MERGED),
                             copy.merge_now.clone(),
@@ -2649,7 +2658,9 @@ pub(crate) fn with_needs_you_dot(mark: impl IntoElement, needs_you: bool, badge:
 
 /// The issue page's `Chats` chip: a small glass pill — the root's mark
 /// and the chat title; a click opens the chat.
-fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
+/// #EXP-2974 (issue-signal.json THE CHATS CHIP): while a decision waits in it,
+/// that decision's dot and word, opening there.
+fn issue_chat_chip(index: usize, root: &SessionRow, waiting: &[domain::needs_you::NeedsYouRow], cx: &App) -> AnyElement {
     use crate::surface::{glass_pill, PillMode, PillSize};
     let tree = crate::session_data::tree_of_root(&root.id, cx);
     let live = tree.iter().filter(|session| !session.is_ended());
@@ -2657,9 +2668,19 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
         live.fold((false, false), |(busy, needs), session| (busy || session.busy, needs || session.needs_input));
     let title = crate::session_data::session_title_of(&root.id, cx).unwrap_or_else(|| SESSION_CHAT.copy.untitled.clone());
     let root_id = root.id.clone();
+    let ask = domain::issue_signal::issue_chat_ask(
+        waiting.iter().map(|row| (row.message_id.as_str(), row.kind, row.root_id.as_str())),
+        &root.id,
+        &title,
+    );
+    let ask_row = ask.as_ref().and_then(|ask| waiting.iter().find(|row| row.message_id == ask.message_id)).cloned();
+    let title = ask.map_or(title, |ask| ask.label);
     glass_pill(("issue-chat-chip", index), PillSize::Sm, PillMode::Action, cx)
         .max_w(px(260.))
-        .child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX))
+        .map(|chip| match &ask_row {
+            Some(_) => chip.child(crate::surface::pill_dot(theme::tokens::YELLOW.to_hsla())),
+            None => chip.child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX)),
+        })
         .child(
             div()
                 .min_w_0()
@@ -2669,6 +2690,10 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
                 .child(SharedString::from(title)),
         )
         .on_click(move |_, window, cx| {
+            if let Some(row) = &ask_row {
+                crate::needs_you::open_row(row, window, cx);
+                return;
+            }
             crate::navigation::navigate(
                 window,
                 cx,
@@ -2682,11 +2707,13 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
 
 /// The issue page's `Chats` row: the muted label (the list's own name)
 /// and one chip per chat root linking the issue. `None` while none does.
-pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
+pub(crate) fn issue_chats_row(issue_id: &str, cx: &mut App) -> Option<AnyElement> {
     let roots = crate::session_data::roots_of_issue(issue_id, cx);
     if roots.is_empty() {
         return None;
     }
+    let waiting = crate::needs_you::rows_in_all_teams(cx);
+    let cx: &App = cx;
     Some(
         h_flex()
             .id("issue-chats-row")
@@ -2703,7 +2730,7 @@ pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
                 roots
                     .iter()
                     .enumerate()
-                    .map(|(index, root)| issue_chat_chip(index, root, cx)),
+                    .map(|(index, root)| issue_chat_chip(index, root, &waiting, cx)),
             )
             .into_any_element(),
     )
@@ -3492,6 +3519,10 @@ pub(crate) const CONVERSATION_OVERDRAW: gpui::Pixels = px(1024.);
 struct ResultsState {
     review: bool,
     diff: Option<(String, Entity<crate::pr_diff::PrDiffView>)>,
+    /// The changes an approval waits for when they are not this chat's own
+    /// pull request's (one beneath it in its stack): THE review pane over
+    /// whatever tab is up.
+    looked: Option<Entity<crate::pr_diff::PrDiffView>>,
     stack_hovered: Option<String>,
 }
 
@@ -3621,6 +3652,11 @@ pub(crate) struct SessionChatScreenView {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Moves with the pull request: its files are read again.
+fn pull_revision(pull: &PullRequestRow) -> String {
+    format!("{:?} {:?} {:?}", pull.base, pull.state, pull.checks_state)
+}
+
 impl SessionChatScreenView {
     /// #EXP-1837: render only the Chat tab's body (the Assistant widget).
     pub(crate) fn set_widget(&mut self, widget: bool) {
@@ -3736,7 +3772,8 @@ impl SessionChatScreenView {
         };
         this.refresh(cx);
         // A capture (and a debug launch) can open a chat on its Results tab.
-        if std::env::var("EXP_DEV_CHAT_CHILD").ok().as_deref() == Some("results") {
+        // `review` (#EXP-2975) goes on to THE review pane.
+        if matches!(std::env::var("EXP_DEV_CHAT_CHILD").as_deref(), Ok("results" | "review")) {
             this.tab = SessionScreenTab::Results;
         }
         // #EXP-2295: a capture can open a chat on its session details page.
@@ -3899,6 +3936,7 @@ impl SessionChatScreenView {
             view.update(cx, |detail, cx| detail.set_issue(issue_id, window, cx));
         }
         self.results.review = false;
+        self.results.looked = None;
         self.opened = Some(item);
         cx.notify();
     }
@@ -3937,11 +3975,12 @@ impl SessionChatScreenView {
     pub(crate) fn set_tab(&mut self, tab: SessionScreenTab, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.opened.is_some() || self.focus.is_some() {
             self.close_item(window, cx);
-        } else if self.tab == tab {
+        } else if self.tab == tab && self.results.looked.is_none() {
             return;
         }
         self.tab = tab;
         self.results.review = false;
+        self.results.looked = None;
         cx.notify();
     }
 
@@ -3954,6 +3993,7 @@ impl SessionChatScreenView {
         }
         self.flush_issue(cx);
         self.opened = None;
+        self.results.looked = None;
         if crate::screens::in_place_root(&session_id, cx).as_deref() == Some(self.root_id.as_str()) {
             window.defer(cx, move |window, cx| open_session_in_place(session_id, window, cx));
             cx.notify();
@@ -4130,12 +4170,14 @@ impl SessionChatScreenView {
         // (any viewer; a closed PR has none), its tap the Checks list.
         let merge_span = tracing::trace_span!("header.merge").entered();
         let member = chat_member(model, cx);
+        let on_look = self.on_look(cx);
         let merge = model.pull().cloned().and_then(|pull| {
             crate::work_header::merge_status_pill(
                 SharedString::from(domain::merge_train::MERGE_TRAIN.test_ids.status_pill.clone()),
                 &pull,
                 member,
                 crate::surface::PillSize::Md,
+                on_look,
                 cx,
             )
         });
@@ -4360,30 +4402,121 @@ impl SessionChatScreenView {
 
     // ── the Results tab ──────────────────────────────────────────────────
 
-    /// The pull request's diff view, built (and fetched) once per PR.
+    /// The pull request's diff view, built once per PR; it reads the files
+    /// again when the PR moves (`revision`).
     fn pull_diff(
         &mut self,
         pull_request_id: &str,
+        revision: String,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Entity<crate::pr_diff::PrDiffView> {
         if let Some((id, view)) = &self.results.diff {
             if id == pull_request_id {
-                return view.clone();
+                let view = view.clone();
+                view.update(cx, |view, cx| view.set_revision(revision, cx));
+                return view;
             }
         }
         let view = cx.new(|cx| crate::pr_diff::PrDiffView::new(window, cx));
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         let id = pull_request_id.to_string();
-        view.update(cx, |view, cx| view.set_pull_request(id.clone(), cx));
+        view.update(cx, |view, cx| view.set_pull_request(id.clone(), revision, cx));
         self.results.diff = Some((id, view.clone()));
-        self.results.review = false;
+        self.results.review = crate::pr_diff::dev_review();
+        if self.results.review {
+            view.update(cx, |view, cx| view.set_open(true, cx));
+        }
         view
     }
 
     fn open_review(&mut self, open: bool, cx: &mut gpui::Context<Self>) {
         self.results.review = open;
+        if let Some((_, view)) = &self.results.diff {
+            view.clone().update(cx, |view, cx| view.set_open(open, cx));
+        }
         cx.notify();
+    }
+
+    fn on_look(&self, cx: &mut gpui::Context<Self>) -> crate::pr_merge::OnLook {
+        let this = cx.entity().downgrade();
+        Rc::new(move |pull_request_id, window, cx| {
+            let _ = this.update(cx, |this, cx| this.look_at(pull_request_id, window, cx));
+        })
+    }
+
+    /// An approval waits for the changes of `pull_request_id`: THE review
+    /// pane opens on them: on Results, or over the tab that is up (Results is
+    /// disabled without results, and an agent's conversation has none).
+    fn look_at(&mut self, pull_request_id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let own = self.model.clone().and_then(|model| {
+            let results = self.screen_of(&model, cx).tabs.iter().any(|tab| tab.id == SessionScreenTab::Results && !tab.disabled);
+            model.pull().filter(|pull| results && pull.id == pull_request_id).map(pull_revision)
+        });
+        self.set_tab(if own.is_some() { SessionScreenTab::Results } else { self.tab }, window, cx);
+        if let Some(revision) = own {
+            self.pull_diff(pull_request_id, revision, window, cx);
+            self.open_review(true, cx);
+            return;
+        }
+        let view = cx.new(|cx| crate::pr_diff::PrDiffView::new(window, cx));
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        view.update(cx, |view, cx| {
+            view.set_open(true, cx);
+            view.set_pull_request(pull_request_id.to_string(), String::new(), cx);
+        });
+        self.results.looked = Some(view);
+        cx.notify();
+    }
+
+    /// THE review pane over [`ResultsState::looked`]; `None` = nothing is
+    /// looked at, or its changes could not be loaded (the toast said so).
+    fn render_looked(&mut self, tab: SessionScreenTab, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        let view = self.results.looked.clone()?;
+        if view.read(cx).has_failed() {
+            self.results.looked = None;
+            return None;
+        }
+        if view.read(cx).is_loading() {
+            let skeleton = crate::feedback::skeleton_rows("chat-changes-loading", 3, 36., cx);
+            return Some(v_flex().flex_1().min_h_0().w_full().px(px(HEADER_INSET)).pt_6().child(skeleton).into_any_element());
+        }
+        let this = cx.entity().downgrade();
+        let on_back: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.results.looked = None;
+                cx.notify();
+            });
+        });
+        Some(self.review_pane(&view, tab, on_back, window, cx))
+    }
+
+    /// `‹ Results` over the pull request's complete diff.
+    fn review_pane(
+        &self,
+        view: &Entity<crate::pr_diff::PrDiffView>,
+        // The tab it goes back to.
+        tab: SessionScreenTab,
+        on_back: Rc<dyn Fn(&mut Window, &mut App)>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        let files = view.read(cx).pane_files(cx);
+        let (additions, deletions) =
+            files.iter().fold((0u32, 0u32), |(a, d), file| (a + file.additions, d + file.deletions));
+        let (progress, tree) = {
+            let view = view.read(cx);
+            (view.progress(), view.shows_tree(window))
+        };
+        let totals = (!tree).then_some((files.len(), additions, deletions));
+        let back = crate::results_tab::review_header(tab.label(), totals, progress, on_back, cx);
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(crate::issue_detail::centered_column(div().w_full().child(back)))
+            .child(div().flex_1().min_h_0().w_full().child(view.clone()))
+            .into_any_element()
     }
 
     /// results-tab.json: the PR block (the Stack band + THE StackRail, ONE
@@ -4391,28 +4524,18 @@ impl SessionChatScreenView {
     /// opens THE lightbox over its result's pictures.
     fn render_results_child(&mut self, model: &ChatModel, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let pull = model.pull().cloned();
-        let diff_view = pull.as_ref().map(|pull| self.pull_diff(&pull.id, window, cx));
+        let diff_view = pull.as_ref().map(|pull| {
+            self.pull_diff(&pull.id, pull_revision(pull), window, cx)
+        });
         let files = diff_view.as_ref().map(|view| view.read(cx).pane_files(cx)).unwrap_or_default();
         let (additions, deletions) =
             files.iter().fold((0u32, 0u32), |(a, d), file| (a + file.additions, d + file.deletions));
         if let (true, Some(view)) = (self.results.review && !files.is_empty(), diff_view.as_ref()) {
             let this = cx.entity().downgrade();
-            let back = crate::results_tab::review_header(
-                files.len(),
-                additions,
-                deletions,
-                std::rc::Rc::new(move |_window, cx| {
-                    let _ = this.update(cx, |this, cx| this.open_review(false, cx));
-                }),
-                cx,
-            );
-            return v_flex()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(crate::issue_detail::centered_column(div().w_full().child(back)))
-                .child(div().flex_1().min_h_0().w_full().child(view.clone()))
-                .into_any_element();
+            let on_back: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
+                let _ = this.update(cx, |this, cx| this.open_review(false, cx));
+            });
+            return self.review_pane(view, SessionScreenTab::Results, on_back, window, cx);
         }
         let lead = pull.as_ref().map(|pull| {
             let this = cx.entity().downgrade();
@@ -4475,10 +4598,12 @@ impl SessionChatScreenView {
             }
         });
         // Merge through the hovered member = the stack's ONE confirm.
+        let on_look = self.on_look(cx);
         let on_merge: crate::session_results::OnPickStackRow = std::rc::Rc::new(move |pull_request_id, window, cx| {
             crate::pr_merge::ask_stack_merge_mode(
                 pull_request_id,
                 domain::pr_stack::StackConfirmMode::Through,
+                &on_look,
                 window,
                 cx,
             );
@@ -4829,7 +4954,7 @@ impl SessionChatScreenView {
             sessions: model.tree.iter().filter(|session| session.id != model.root.id).count() as u64,
             results: crate::results_tab::results_of_root(&self.root_id, cx).len() as u64,
         };
-        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts)
+        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts, false)
     }
 }
 
@@ -4998,8 +5123,11 @@ impl Render for SessionChatScreenView {
         };
         // #EXP-2295 (session-screen.json LAYOUT): no right sidebar: the
         // chat, a tab's body or the opened item's pushed page, whole.
+        let looked = if self.widget || screen.layout == SessionScreenLayout::Item { None } else { self.render_looked(screen.active, window, cx) };
         let (header, body) = match screen.layout {
             _ if self.widget => (header, chat),
+            // The changes an approval waits for, over the tab.
+            _ if looked.is_some() => (header, screen_page(looked.unwrap_or_else(|| div().into_any_element()))),
             SessionScreenLayout::Chat => (header, chat),
             SessionScreenLayout::Item => {
                 let pane = self.render_pane(&model, &screen, window, cx);

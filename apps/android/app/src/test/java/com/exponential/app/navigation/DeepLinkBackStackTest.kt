@@ -31,12 +31,17 @@ class DeepLinkBackStackTest {
     @Before
     fun setUp() {
         nav = TestNavHostController(RuntimeEnvironment.getApplication())
+        // Entries keep their account in their saved state (ScreenAccounts).
+        nav.setViewModelStore(androidx.lifecycle.ViewModelStore())
         nav.graph = nav.createGraph(startDestination = MainTabs.CHATS) {
             MainTabs.routes.forEach { screen(it) }
             screen(MainTabs.INBOX)
             screen(Routes.CHAT_PATTERN, "tab", "plan", "card")
             screen(Routes.SESSION_PATTERN)
             screen(ISSUE_ROUTE, "comment")
+            screen(Routes.DESIGN_SYSTEMS_PATTERN)
+            screen(Routes.DESIGN_SYSTEM_PATTERN)
+            screen(Routes.DESIGN_SYSTEM_EDITOR_PATTERN, "tab")
         }
     }
 
@@ -95,5 +100,34 @@ class DeepLinkBackStackTest {
         // An inbox row or a link inside a screen pushes over it (Back returns there).
         repeat(3) { nav.navigateDeepLink(Routes.chat("c$it")) }
         assertEquals(3, chatEntries().size)
+    }
+
+    /** #EXP-3001: the editor's Back is the system's page, wherever it opened from. */
+    @Test
+    fun aDesignSystemsEditorStandsOverItsPage() {
+        nav.selectTab(MainTabs.TEAMS)
+        nav.openDesignSystemEditor("y-1")
+        nav.openDesignSystemEditor("y-1")
+        val stack = listOf(null, MainTabs.CHATS, MainTabs.TEAMS, Routes.DESIGN_SYSTEM_PATTERN, Routes.DESIGN_SYSTEM_EDITOR_PATTERN)
+        assertEquals(stack, routes())
+        nav.popBackStack()
+        assertEquals("y-1", nav.currentBackStackEntry?.arguments?.getString("designSystemId"))
+        nav.openDesignSystemEditor("y-1", "details")
+        assertEquals(stack, routes())
+        assertEquals("details", nav.currentBackStackEntry?.arguments?.getString("tab"))
+    }
+
+    /** #EXP-3001: Delete lands on the team's list, the one below when it is there. */
+    @Test
+    fun aDeletedDesignSystemLandsOnTheList() {
+        nav.selectTab(MainTabs.TEAMS)
+        val list = listOf(null, MainTabs.CHATS, MainTabs.TEAMS, Routes.DESIGN_SYSTEMS_PATTERN)
+        nav.openDesignSystemEditor("y-1")
+        nav.leaveDeletedDesignSystem("t-1")
+        assertEquals(list, routes())
+        assertEquals("t-1", nav.currentBackStackEntry?.arguments?.getString("teamId"))
+        nav.navigate(Routes.designSystem("y-2"))
+        nav.leaveDeletedDesignSystem("t-1")
+        assertEquals(list, routes())
     }
 }

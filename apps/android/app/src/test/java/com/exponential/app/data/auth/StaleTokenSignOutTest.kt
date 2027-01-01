@@ -85,6 +85,33 @@ class StaleTokenSignOutTest {
         assertNull(accounts.accounts.value.first { it.id == id }.token)
     }
 
+    // #EXP-2873: the sign-in screen's reason.
+    @Test
+    fun `only the server ends a session, and a sign-in clears it`() {
+        val store = MemoryStore()
+        val (accounts, id) = signedIn(store, "t")
+        fun ended() = AccountStore(store).defaultAccount!!.sessionEnded
+        assertFalse(ended())
+        accounts.clearToken(id, expected = "t")
+        assertTrue(ended())
+        // Signing in again from the server's page keeps the reason.
+        accounts.upsertAndActivate("https://example.test")
+        assertTrue(ended())
+        accounts.resolveActiveAccount("t2", "a@example.test", null, "user-1", false, null, false)
+        assertTrue(AccountStore(store).accounts.value.none { it.sessionEnded })
+        accounts.clearToken(accounts.defaultAccountId.value!!)
+        assertFalse(ended())
+    }
+
+    @Test
+    fun `a sign-out by hand takes back a 401 that raced it`() {
+        val store = MemoryStore()
+        val (accounts, id) = signedIn(store, "t")
+        accounts.clearToken(id, expected = "t")
+        accounts.clearToken(id)
+        assertFalse(AccountStore(store).defaultAccount!!.sessionEnded)
+    }
+
     @Test
     fun `the accounts and the default id persist in one edit`() {
         val store = MemoryStore()

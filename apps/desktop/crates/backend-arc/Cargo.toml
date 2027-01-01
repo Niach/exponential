@@ -24,6 +24,8 @@ emcp = { path = "../emcp" }
 eui-micro = { path = "../eui-micro" }
 etalk = { path = "../etalk", default-features = false }
 etalk-codec = { path = "../etalk-codec" }
+# Which speech files are on disk; the library itself runs in the speech worker.
+etalk-crispasr = { path = "../etalk-crispasr" }
 genui-local = { path = "../genui-local" }
 domain = { path = "../domain" }
 # #ARC-63: Exponential on this computer (its key holder, its account).
@@ -38,10 +40,17 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 flume = "0.11"
 log = "0.4"
 getrandom = "0.4"
+dirs = { workspace = true }
 thiserror = "2"
 # The reset time of a used-up quota, in this machine's time zone (#ARC-40).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 qrcode = { version = "0.14", default-features = false }
+# #ARC-134: the pictures an ARC's screen names (src/pictures.rs).
+exp-http = { path = "../exp-http" }
+reqwest = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [dev-dependencies]
 backend-arc = { path = ".", features = ["test-vectors"] }
@@ -49,3 +58,12 @@ arc-proto = { path = "../arc-proto", features = ["test-vectors"] }
 # The reference painter: the show test renders its frames (#EXP-2764).
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 hex = "0.4.3"
+image = { workspace = true, features = ["png"] }
+
+# The slow path of tests/speech_order.rs.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = { workspace = true }
+
+# The runs with the real `exponential` (tests/rig) stop it as its launcher does.
+[target.'cfg(windows)'.dev-dependencies]
+runner-service = { path = "../runner-service" }

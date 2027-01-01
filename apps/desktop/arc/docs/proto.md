@@ -1,7 +1,7 @@
 # ARC wire v1
 
 The protocol between the ARC, the phone and an agent endpoint. It is frozen
-in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21, 23). Changing it needs a v2
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21–23). Changing it needs a v2
 or the lead's OK. The reference implementation is `crates/arc-proto`; the
 test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
 hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
@@ -47,7 +47,7 @@ characteristic needed an LESC-bonded, encrypted, MITM-protected link.)
 | 03 | command | (removed in v1) | |
 | 04 | uplink | notify | link frames ARC → phone |
 | 05 | downlink | write, write-no-rsp | link frames phone → ARC |
-| 06 | display | write-no-rsp | link frames of kind DISPLAY only |
+| 06 | display | write-no-rsp | link frames of kind DISPLAY, and SEALED ones with a SCREEN (amendments 31) |
 
 The phone requests an ATT MTU of 247. Each GATT value carries MTU − 3 bytes.
 
@@ -89,7 +89,7 @@ One GATT value is one fragment: `hdr u8 | seq u8 | body…`.
 | 0x03 | SEALED | a transport message whose plaintext is not audio |
 | 0x04 | CLOSE | `code u8`: `0x10` pairing (amendments 11: the ARC shows a pairing code and drops a connection that isn't pairing; back off 30 s, retry only once the advert has no tag) |
 | 0x05 | LOCAL | plaintext CBOR, phone ↔ ARC only ([LOCAL](#local-messages)) |
-| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only |
+| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only; only for an ARC or an endpoint without [amendments 31](#screens-in-the-session) |
 | 0x07 | SEALED_AUDIO | a transport message whose plaintext is AUDIO or AUDIO_END |
 
 How the phone writes the downlink: SEALED_AUDIO fragments go out as write
@@ -114,8 +114,46 @@ each push (pending | message | gap | too_large).
 initiates on connect and whenever the endpoint changes.
 
 - msg1 → `e`, empty payload (a non-empty one is ignored)
-- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
-- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional)}`
+- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5), 4: can (uint, optional)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional), 4: can (uint, optional)}`
+
+`can` = a bit field of what this side can; bit 0:
+[screens in the session](#screens-in-the-session); bit 1, in msg3 only:
+[pictures](#pictures), which implies bit 0; bit 2 (value 4, amendments 37), in
+msg3 only: the ARC shows [every question in full](#questions). Unknown bits are
+ignored, and a value that is no uint counts as 0.
+
+Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
+the ARC still waits for the answer to, `null` = for none. An ARC sends the key
+only if it repeats a `talk.cancel` that got no session, as the first message of
+the next one; and not in its first handshake after a restart, since it doesn't
+keep that cancel.
+
+- With the key, the handshake never stops the agent's work. Only these do: the
+  person cancels or asks something new, the ARC or its phone is removed, the
+  endpoint stops, or the agent's own time limit.
+  - A number: that turn goes on, or its answer goes out once more under its
+    number, before the first `state`; spoken only if it is at most 60 s old. Of
+    the rest, only what never went out is given, and only shown. A number the
+    endpoint doesn't know: `state idle`; if another turn of this ARC is at
+    work, `thinking` follows within seconds.
+  - `null`: a turn at work goes on, also a question not understood yet, and
+    the first `state` is `thinking`.
+  - The answer to a turn that goes on and that the ARC doesn't wait for is
+    shown, not spoken, and then the `state` is `idle`.
+- Without it (every older ARC, or a restart) a turn without an answer ends: it
+  may have been cancelled, and the cancel lost. One that went on while the
+  phone was away still does.
+- With `null` or without the key, an answer that never went out goes out once,
+  and nothing that was sent is sent again. (An endpoint from before this rule
+  takes `null` for no key.)
+- What the agent says after its answer is a normal `reply` under the same
+  number, shown and not spoken; it waits up to 10 minutes for an ARC that is
+  away.
+- An open question of the agent is asked again while its turn goes on.
+- A new `talk.start` throws away what is kept under its number.
+- The first `state` is `thinking` also while a spoken question is not
+  understood yet.
 
 Each side checks that the peer's Noise static key equals the X25519 form
 of the payload's ed25519 key. It then asks its trust policy about that
@@ -129,7 +167,9 @@ key:
 `noise::Responder::{respond, read_msg3}` take the trust callback. They
 return `Established { peer, handshake_hash, transport }`.
 
-Vector: `handshake.json`. It has both identities, fixed ephemerals
+Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, with
+`null` in it, and with a key nobody knows; `sealed_screens`: msg2 and msg3 with
+key 4). It has both identities, fixed ephemerals
 (`*_with_ephemeral`, feature `test-vectors`, tests only), the three
 messages, both payloads, the 64-byte handshake hash and the split keys
 `k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks
@@ -148,8 +188,27 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   the 63 below it. It rejects a counter it has already seen, or one more
   than 63 behind the newest (`replay`). The window only advances after a
   message authenticates, so a forgery can't burn a counter.
-- Counters start at 0 for each handshake. Every reconnect re-handshakes,
-  so a key is never reused across connections.
+- Counters start at 0 for each handshake.
+- Amendments 27 (#ARC-94): when the phone's connection goes, the computer keeps
+  the ARC's session for up to 24 hours, in memory only, for the same phone (by
+  its key). The keys, the counters and the replay window live and die together:
+  never copied, rebuilt or reset, and wiped when the session ends. Frames lost
+  meanwhile are a gap, which both sides accept. A new handshake replaces the
+  session at any time. Removing the phone or the ARC ends it at once; both are
+  checked again when the phone comes back and with every message of the ARC.
+  The phone's device list comes first then; without one (none within 2 s, or an
+  empty one) the kept session is dropped and the ARC makes a new handshake.
+  A question of which nothing arrives for 10 s and whose `talk.end` never came
+  is thrown away, never asked. Nor is one that lacks more than 500 ms in one
+  piece or 1 s in all: by `seq` from 0, and for its end by the `frames` of
+  `talk.end`, else of AUDIO_END. Without either, by the time from the last AUDIO
+  and from `talk.start` to `talk.end`; if more than 75 AUDIO came within the
+  last second, held back on the way, the time says nothing and the question
+  isn't asked either. The ARC gets an empty final `transcript`, a `reply` that
+  says to ask again, and `state idle`. Smaller holes are filled with silence.
+  Limit, as for a handshake: a removal another device made while the computer
+  was offline counts once a device that knows of it tells the computer; the
+  returning phone may not know it yet.
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence
@@ -168,14 +227,108 @@ treated as errors.
 | 0x10 | COMMAND | CBOR map, ARC → endpoint |
 | 0x11 | EVENT | CBOR map, endpoint → ARC |
 | 0x12 | PAIR | `proof[32]`, phone → ARC: the first transport message of a session started from a scanned QR ([Scan to connect](#scan-to-connect)) |
+| 0x13 | SCREEN | one DISPLAY message, endpoint → ARC, at most 4071 B ([amendments 31](#screens-in-the-session)) |
 
 AUDIO and AUDIO_END travel in SEALED_AUDIO link frames; everything else
 travels in SEALED frames (`Sealed::link_kind`).
 
+### Screens in the session
+
+Amendments 31 (#ARC-115). A DISPLAY message in plain can be read by the phone
+that relays it and by anyone near enough to hear the radio, and a stranger there
+could send one. So the screens go inside the session, as SCREEN:
+
+- The ARC says in msg3 that it takes them (`can` bit 0), the endpoint in msg2
+  that it sends them. Both are said in the handshake, encrypted and bound to the
+  keys, so nobody on the way can take them out; `display.refresh`, which is
+  plain, decides nothing.
+- An endpoint that said it sends **every** screen of a session with such an ARC
+  as SCREEN. To an ARC that didn't say it, it sends DISPLAY as before.
+- An ARC takes **no** DISPLAY in a session whose endpoint said it. From one that
+  didn't, it takes them as before.
+- What a message says and how screens are asked for stays the same: a lost part,
+  or one that doesn't decode, is answered with `display.refresh`.
+  `display.clear` and `display.refresh` stay LOCAL. An endpoint that learns that
+  something it sent never reached the phone sends a keyframe.
+- The ARC takes the SEALED frame on 06 and on 05. The phone writes it on 06,
+  without response, so a screen doesn't hold up speech; one that relays knows it
+  by the envelope's key 4 ([Over eNet](#over-enet)). An older phone writes it on
+  05 like any SEALED.
+
+### Pictures
+
+Amendments 34 (#ARC-134). Whoever lays out the ARC's screen also gets its
+pictures ready: loads, crops, scales and packs them. The ARC only fetches the
+finished file, checks it and paints it.
+
+- The ARC says in msg3 that it paints pictures: `can` bit 1. It implies bit 0,
+  because pictures only travel inside the session. Without it nothing below is
+  used, and a picture's description is on the screen as text.
+- The screen names a picture with the op `7 IMAGE [7, x, y, w, h, r, pic]`
+  ([micro-display.md](../../../../packages/exponential-ui/docs/micro-display.md)),
+  only inside a SCREEN. `w` and `h` are the picture's own size, 1 to 466 px each:
+  the ARC never scales. `r` = the corner radius, at most half of the shorter side
+  (a circle: `r` = `w`/2). `pic` = the first 4 bytes of the file's SHA-256, big
+  endian.
+- `pic` is only there to find transfer errors. So pictures always go when the
+  session ends or another agent is picked, on both sides. The list of pictures
+  that failed (`pic.bad`) ends with the session too.
+- The ARC has one request open at a time: COMMAND `pic.get {id, off, n}`, with
+  `id` = `pic`. The answer is up to `n` EVENTs `pic.part {id, size, off, d}`, one
+  after another from byte `off` on, or `pic.none {id}` when that picture isn't on
+  the ARC's current screen (any more) or `off` is at or past its end. Without an
+  answer the ARC asks again after 5 s, at most twice.
+- `n` = 1 to 8. The sender takes a larger one as 8, a missing one or 0 as 1. It
+  stops at the end of the file. A new request replaces what is left of the last.
+- Every `pic.part` has exactly 960 B, except the last one of the file.
+- `pic.*` counts only inside the session. A LOCAL message of that name is ignored.
+- The ARC takes a part only if it answers its open request (`id`, the next `off`,
+  and `size` as in the first part), is not empty and stays inside `size`, and
+  `size` is at most 48 KB. With all parts there it checks the hash, then the JPEG header.
+  Until then the picture's place keeps its plain area.
+- COMMAND `pic.bad {id}`: the picture didn't work there: a wrong hash or size, a
+  file it can't decode, no memory for it, or no answer after the two repeats. The
+  endpoint puts the description in its place and doesn't send this picture again in
+  this session. After a `pic.none` it does the same by itself if the ARC's current
+  screen has that picture; a late request for an earlier screen spoils nothing.
+- The file: a baseline JPEG, 8 bit, 3 components, YCbCr 4:2:0 or 4:4:4, exactly
+  `w` x `h`, without metadata, at most 48 KB (25 KB is the aim).
+- A screen has at most 4 pictures, together at most as many pixels as the round
+  screen has (466 x 466). The rest are descriptions.
+- A screen never waits for its pictures. It goes out at once with a plain area in
+  their place; once one is ready, the next diff brings its IMAGE op. If one isn't
+  ready within 10 s, the diff brings the description.
+- Speech goes first: a `pic.part` never holds up audio that is due. The parts of
+  one request don't leave in one burst: due audio goes out between them.
+- On `talk.start` the sender drops the parts that haven't gone out yet. The ARC
+  asks again later.
+
+Where a picture may come from:
+
+- **A file** only for the drawing tool of an agent that runs on this very
+  computer. Where a screen comes from travels with it; one from a
+  chat or the phone, and one that was stored and read back, names no files. Only a regular file (checked on the opened file), no network path, at
+  most 10 MB.
+- **`https`** for these screens as well: port 443, no user name in the
+  address, no cookies, no sign-in, no proxy, at most 3 redirects. Every address the
+  name resolves to must be a public one, and the connection goes to exactly the one
+  that was checked; each redirect is checked the same way. At most 10 MB, counted
+  while reading, and 10 s for everything.
+- **Nothing** for the screen of an app, or one of unknown origin: the computer loads
+  no picture for it, also after new data and when it was stored and read back. The ARC
+  gets the description (`alt`) in its place and the rest of the screen as usual, and a
+  picture is no reason to refuse such a screen.
+- PNG, JPEG and WebP, told by the content and not by the name. The dimensions are
+  checked before memory is taken for them, and the picture is always encoded anew.
+- "Missing", "not allowed" and "not a picture" are one and the same error, and a
+  log names at most the host.
+
 **COMMAND** `"t"`:
 
 - `talk.start {turn}`
-- `talk.end {turn}`
+- `talk.end {turn, frames?: uint}`: `frames` (amendments 28, #ARC-94) = how many
+  AUDIO the turn has, as in AUDIO_END, which can get lost or be left over from
+  the last turn: the number here always wins. Not a number: as if left out.
 - `talk.cancel {turn}`
 - `ask.answer {ask, option, turn?}`
 - `ping`
@@ -196,14 +349,23 @@ travels in SEALED frames (`Sealed::link_kind`).
     of the surface's input table, or the orange key on its primary element.
     `frame` is the last frame presented on the ARC; a tap without one is
     checked against the current table (amendments 17), and its ack names the
-    frame of the last one sent.
+    frame of the last one sent. Amendments 36: `n?: u32` = the ARC's own number
+    for the tap, see [Fast taps](#fast-taps).
   - `display.close {surface: u32}`: the person left the surface.
+- Amendments 34 (#ARC-134), [pictures](#pictures):
+  - `pic.get {id: u32, off: u32, n: uint}`: up to `n` parts of picture `id` from
+    byte `off` on. One request at a time.
+  - `pic.bad {id: u32}`: the picture didn't work on the ARC.
+- Amendments 35 (#ARC-67), [a computer's apps in the ARC's
+  list](#apps-in-the-arcs-list): `apps.open {id}`: the person picked this app.
 
 **EVENT** `"t"`:
 
 - `state {s: "idle"|"listening"|"thinking"|"speaking"}`
 - `reply {turn, text}`
-- `ask {ask, text, options[]}`
+- `ask {ask, text, options[]}`, see [Questions](#questions)
+- Amendments 37 (#ARC-135): `ask.done {ask}` and `asks.open {asks: [text]}`,
+  only to an ARC with `can` bit 2, see [Questions](#questions)
 - `notify {title?, text, priority}`
 - `pong`
 - `transcript {turn, text, final: bool}`: live speech-to-text of the user's
@@ -226,9 +388,16 @@ travels in SEALED frames (`Sealed::link_kind`).
     ("My voice 2", …); a fresh `voices` follows.
   - `voice.failed {wizard, reason}`: `takes` (fewer than three good takes) |
     `busy` | `unavailable` | `error`. The wizard is over.
+- Amendments 35 (#ARC-67): `apps.on {apps: [{id, name}]}`, [a computer's apps in
+  the ARC's list](#apps-in-the-arcs-list).
 - Amendments 15: `display.ack {surface, frame, el, ok: bool}`, sent at once
   with the tap's own fields. `ok: true` = accepted, its action started;
-  `ok: false` = dropped as stale.
+  `ok: false` = dropped as stale. Amendments 36: with the tap's `n` if it had
+  one.
+- Amendments 34 (#ARC-134), [pictures](#pictures):
+  - `pic.part {id: u32, size: u32, off: u32, d: bstr}`: 960 B of the picture from
+    byte `off` on, fewer only at its end; `size` = the whole file, at most 48 KB.
+  - `pic.none {id: u32}`: there is no such picture for the ARC's current screen.
 
 Field types:
 
@@ -242,6 +411,34 @@ Field types:
 | `s`, `title`, `text` | text |
 
 Every text field is at most 1000 B.
+
+#### Questions
+
+Amendments 37 (#ARC-135). Nobody should agree to words they didn't see, so a
+question is never shortened, whoever asks it.
+
+- To an ARC without `can` bit 2 an `ask` goes only if its page shows it whole:
+  two lines and 95 B of `text`, 1 to 3 `options` of 27 B, and only characters it
+  has (`arc_core::whole::whole`).
+- To an ARC with the bit: `text` at most 996 B, 1 to 8 `options` of at most
+  200 B, none of them blank, and only the characters of `arc_core::whole::whole_long`;
+  a line break only in `text`. The ARC shows all of it and scrolls. 996 and not
+  1000, because an older endpoint cuts there.
+- What an agent says about an option goes to an ARC with the bit as
+  `label: description`, within the option's 200 B. To another ARC such a question
+  isn't sent.
+- The endpoint turns tabs and non-breaking spaces into plain spaces before it
+  checks and sends.
+- A question outside the limits isn't sent. It is declined, never approved:
+  the person hears where to answer it, or the agent hears that nobody saw it and
+  asks again in fewer words. One that is sent again is checked again.
+- `ask.done {ask}`: a question that went out needs no answer any more (answered
+  elsewhere, withdrawn or declined). The ARC takes it away. An `ask.answer` that
+  crosses it does nothing.
+- `asks.open {asks}`: after every handshake, before any question is sent again:
+  the ids still open for this ARC, also when there are none. The ARC takes every
+  other one away. It also comes in a kept session when the phone is back, and
+  when a message didn't get to the phone, because an `ask.done` may be missing.
 
 CBOR rules:
 
@@ -283,7 +480,12 @@ After both HELLOs the phone sends `time`, `cert`, `revoked`, `trust`
 
 ARC → phone:
 
-- `battery {pct: uint, charging: bool}`
+- `battery {pct: uint, charging: bool}`: once per connection, then when `pct`
+  moved by 2 or `charging` changed, else every 5 minutes; not for a new session
+  on a standing connection. From amendments 33 the endpoint gets it too: the
+  phone keeps each ARC's last one and sends it again on every new connection to
+  the endpoint, as it does with `settings`. The endpoint only shows it (the ARC
+  doesn't sign it) and forgets it with the phone.
 - `status {endpoint: bstr 32 | null, sealed: bool, reason?: text}`:
   `reason` only when `sealed` is false because the endpoint was refused:
   `cert_layout` | `cert_user` | `cert_key` | `cert_sig` | `cert_caps` |
@@ -291,13 +493,17 @@ ARC → phone:
   `pair_proof` (the PAIR proof doesn't match), `pair_expired` (the QR's
   secret was used or expired) and `owned` (another user is pinned).
   Phones show it in the device row; unknown values as "refused".
-- `display.refresh {input?: uint, w?: uint, h?: uint, round?: bool}`: a DISPLAY part was missing, didn't
+- `display.refresh {input?: uint, w?: uint, h?: uint, round?: bool, icons?: uint}`: a DISPLAY part was missing, didn't
   decode, or its `asset_id` isn't the ARC's asset pack; from amendments 15 also
   once after every established session. The endpoint answers with a
   keyframe, or with `display.clear` when it has no surface (the phone as
   the endpoint always does: it paints none). `input` ≥ 1 (amendments 15) =
   the ARC takes input tables; without it none may be sent in this session.
   `w`, `h`, `round` (amendments 17): [the ARC's screen](#the-arcs-screen).
+  `icons` (amendments 22) = how many icons the ARC's pack has; without it 329,
+  the first pack's. The pack only grows at its end and every frame names the
+  first pack (`0x78fb9321`); for an icon the ARC doesn't have, the endpoint
+  sends its stand-in (eui-micro `STAND_INS`).
 
 Phone → ARC also: `display.clear {}`: the ARC drops its current surface and
 goes back to its own screens. The phone sends a DISPLAY keyframe after every
@@ -320,7 +526,39 @@ Amendments 12 (#ARC-21), the live settings sync:
 - Like every LOCAL message after amendments 11, these need an established
   session.
 
-`local::Local`. Vectors: `messages.json` `local`, and `local_lenient`: valid
+<a id="apps-on-the-arc"></a>
+Amendments 32 (#AOS-5), apps that run on the ARC without a computer. The
+phone brings each one as a file (genUI, the ARC's small part of it); the ARC
+keeps up to 8:
+
+- Phone → ARC `apps {}`: which ones do you have? ARC → phone `apps.list {apps:
+  [{id: text, v: uint, h: bstr 8}], free: uint, max: uint, on?: 1}`: `h` = the
+  first 8 bytes of the file's SHA-256, `free` = how many more apps fit, `max` =
+  the largest file in bytes (16384), `on` (amendments 35) = the ARC has a
+  computer's apps in [its own list](#apps-in-the-arcs-list). No answer after two tries of 5 s = the ARC
+  needs an update first. The phone sends only what is missing or older.
+- Phone → ARC `app.begin {m: bstr, sig: bstr 64}`: an order the user signed.
+  `m` = CBOR `{1: the ARC's ed25519_pk (bstr 32), 2: 1 install | 2 remove, 3:
+  id (text, 1–32 of a-z 0-9 -), 4: version (uint 32), 5: size, 6: SHA-256
+  (bstr 32)}`, a removal only 1–3. `sig` = the user key's ed25519 over
+  `"arc/app/v1" ‖ m`, over the bytes as sent. The key is the pinned user's;
+  `trust` never counts here.
+- ARC → phone `app.next {off: uint}`: send the file from `off`. Phone → ARC
+  `app.part {off: uint, b: bstr}`: 1–960 B, exactly from `off`; anything else is
+  answered with the current `off` and not kept. While somebody talks or an
+  update runs, the ARC holds `app.next` back; without an answer the phone sends
+  its last message again after 10 s.
+- ARC → phone `app.done {ok: bool, why?: text}`: `sig` (not signed by this
+  ARC's user, or for another ARC) | `old` (a higher version is there) | `size` |
+  `full` | `hash` | `bad` (not an app, one that can't be shown, or it couldn't
+  be stored). The version before stays until the new one is stored whole; a
+  removal of an app that isn't there is `ok`.
+- A new `app.begin`, another picked agent and the session's end drop an
+  unfinished one. "Start fresh" removes every app. The phone never forwards
+  these messages to or from an endpoint. The files are stored in plain and are
+  no place for anything private.
+
+`app::{install, remove, signed_bytes}`, `local::Local`. Vectors: `messages.json` `local`, and `local_lenient`: valid
 messages with values a decoder ignores (`fields` = what is left).
 
 ## Input on painted surfaces
@@ -341,6 +579,28 @@ endpoint with the session paints the surface and gets its taps.
   or the element's content or action, came from.
 - Endpoints answer `ping` with `pong`: the ARC takes a missing one (5 s), or a
   missing `display.ack` (3 s), as a lost endpoint and starts a new handshake.
+
+### Fast taps
+
+Amendments 36 (#ARC-67), for a button where every press counts by itself
+("+1"). Everywhere else it stays one tap at a time.
+
+- An element with the flag `REPEAT` (value 2, `micro-display.md`): the ARC
+  sends each press at once, with the surface, frame and element the person saw,
+  and doesn't wait for the last ack; at most 8 may be unanswered. The endpoint
+  sets the flag only for an app's button whose action stores one entry per
+  press and takes nothing unsaved from the screen; never for saving a form,
+  approving or answering, and never on what an agent draws.
+- `n` is any u32 the ARC hasn't used on this surface; the numbers may start
+  anywhere and have gaps.
+- The endpoint runs each (`surface`, `n`) once and remembers it as long as it
+  keeps the surface. The same one again gets the same ack and does nothing.
+- The ack goes out once the press is taken, not when it is saved.
+- After a dropped connection the ARC sends unanswered presses on `REPEAT`
+  elements once more, with the same `n`, after a fresh keyframe of the same
+  surface and at most 30 s later; only to an endpoint that has answered with an
+  `n` on this surface.
+- Older sides ignore `n` and the flag.
 
 ## The ARC's screen
 
@@ -388,10 +648,15 @@ Amendments 11 (#ARC-18). Vectors:
 
 When the phone is not the endpoint, it relays between the ARC and the
 runner. The envelope is CBOR
-`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes}`,
-where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
-eNet's `call` channel (datagrams); everything else goes on `chat`. The
-phone routes by link kind and never decrypts.
+`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes, 4: screen (true, optional)}`,
+where `bytes` is the reassembled link message body. SEALED_AUDIO goes from
+the phone to the runner on eNet's `call` channel (datagrams); everything else
+goes on `chat`, also the runner's SEALED_AUDIO (#ARC-128): neither the phone
+nor the ARC puts speech back in order. A phone takes it on both. The
+phone routes by link kind and never decrypts. `screen` (amendments 31) = the
+SEALED bytes are a [SCREEN](#screens-in-the-session): the phone writes them on
+the display characteristic. It means nothing with another kind, and any value but
+`true` is as if left out.
 
 Amendments 7 (#ARC-6): the endpoint also lays out what the ARC shows.
 Envelope kinds 5 LOCAL and 6 DISPLAY are plain (unsealed) and go on `chat`
@@ -403,6 +668,8 @@ too, and the phone enforces their direction:
 | 5 LOCAL `display.clear` | forwarded | dropped |
 | 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
 | 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
+| 5 LOCAL `battery` | dropped | forwarded, and the app gets it too (amendments 33: the computer shows how full the ARC is) |
+| 5 LOCAL `apps`, `apps.list`, `app.*` | dropped | dropped (amendments 32: only the phone puts apps on an ARC) |
 | any other LOCAL | dropped | dropped |
 
 `relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:
@@ -474,7 +741,9 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
 - Endpoint → phone, EVENT:
   - `listen.info {state}`: `ready` | `loading` (the models still download or
     load; another `listen.info` follows once that ends) | `unavailable` (no
-    speech recognition there). The first one comes at once;
+    speech recognition there, or it could not be downloaded or loaded; the
+    endpoint keeps trying and says so when that changes). The first one comes
+    at once;
   - `listen.ready {listen}`;
   - `listen.text {listen, text, final: bool}`: the words so far, ≤ 1000 B;
     `final: true` ends it, with an empty text when nothing was heard;
@@ -484,6 +753,9 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
   are answered with `listen.error unknown`, never with silence. A
   `listen.cancel` of one has nothing left to drop and stays unanswered. After
   its own `listen.cancel` the phone ignores what still comes for that id.
+- A turn with a piece missing, as [above](#transport) by `seq`, ends with
+  `listen.error error`. The phone numbers the packets itself, so what it did
+  not get from the ARC only the phone can tell.
 - A turn that gets no `listen.audio` for 10 s before its `listen.end` is
   dropped with `listen.error timeout`.
 - An endpoint hears one thing at a time: an ARC's own turn, a voice sample
@@ -501,16 +773,18 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
   a log, the live feed or the agent there. A phone that goes away
   loses its turn.
 
-### Who answers on a computer (amendments 21, #ARC-63)
+### Who answers on a computer (amendments 21, #ARC-63; 24, #ARC-44)
 
 The phone asks one of the user's computers who answers there and what is
 still missing, and can choose. The same `AV1` messages on eNet `chat`, the
 same device rule:
 
-- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who}`, `who` =
-  `exponential` | `claude` | `codex`.
+- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who, account?,
+  model?}`, `who` = `exponential` | `claude` | `codex`. `account` (the login's
+  id in the computer's account store) and `model` (one of that CLI's models)
+  count only with `claude` or `codex`; left out = as picked before.
 - Endpoint → phone, EVENT: `agent.info {who, voice, progress?, options:
-  [{who, state, code?}]}`, at once for both, and again when something
+  [{who, state, code?}], account?, model?, key, keeps?}`, at once for both, and again when something
   changes while that phone is connected (≤ 8 options):
   - `who`: who answers now, empty when nobody is chosen;
   - `voice`: `ready` | `loading` | `unavailable`; `progress`: the percent of
@@ -521,13 +795,135 @@ same device rule:
     ready, Claude's or Codex's sign-in is missing);
   - `code`: only with `approve`, what the person compares on both devices.
     The phone shows it only next to "Check that your computer shows the
-    same code".
+    same code";
+  - `account`, `model`: what is picked for `who`, missing when nothing is
+    (the login last used there, the CLI's own model). A run may be on another
+    login while the picked one is signed out or used up;
+  - `key`: the public half of the computer's local device key (ed25519, 32
+    bytes), always. The phone recognises the computer by it, also without an
+    Exponential account, and finds its row there: it is the `publicKey` (in
+    lowercase hex) the computer proves in `devices.register`;
+  - `keeps` (amendments 27): `true` = the computer keeps the ARC's session
+    while the phone is away. Missing means `false`. Information only: no side
+    secures anything differently because of it.
 - The choice is kept per computer and may come before the sign-ins; the last
-  one wins, from the phone or on the computer. An unknown `who` changes
-  nothing and gets the current `agent.info`.
-- No message carries an account's name, its address or a token.
+  one wins, from the phone or on the computer (`arcd agent use`). An unknown
+  `who`, `account` or `model` changes nothing at all and gets the current
+  `agent.info`.
+- An account's email may be sent only to the user's own paired phones over
+  this channel, never to the ARC, a log or a crash report, and the phone shows
+  it only where the person picks the account. `agent.*` needs none: it names a
+  login by its id. No message carries a token.
 - An endpoint before amendments 21 ignores `agent.*`; the phone tells by a
-  `voices.get` right behind `agent.get`, as for `listen.check`.
+  `voices.get` right behind `agent.get`, as for `listen.check`. One before
+  amendments 24 sends no `key` and ignores `account` and `model`: it switches
+  to `who` only, and its `agent.info` names neither.
+
+### The scan signs the computer in too (amendments 26, #ARC-44)
+
+Right after pairing, the phone that scanned the computer's code can also sign
+that computer in to Exponential. It is Exponential's normal device sign-in
+(RFC 8628): the computer asks its server for a code and polls, the phone
+approves the code with its own account. Only the code travels here. The same
+`AV1` messages on eNet `chat`:
+
+- Phone → endpoint, COMMAND: `agent.link {}`; `agent.link.cancel {}`.
+- Endpoint → phone, EVENT: `agent.link.info {state, server?, code?}`:
+  - `confirm`: approve `code` on `server` (its address, `https://…`); both
+    come only with this state. A second `agent.link` gets the same one again;
+  - `done`: the computer is signed in;
+  - `already`: somebody is signed in there; nothing changes, whoever asked.
+    Any current device of the user may hear it, as `agent.info` says it too;
+  - `local`: this phone may not (any more): the person signs in at the
+    computer;
+  - `failed`: this attempt is over (cancelled, declined, expired, too long,
+    no server). The computer stays signed out and usable, and the phone may
+    ask again within its 10 minutes.
+- A `state` the phone doesn't know counts as `failed`.
+- The phone asks again every few seconds until the first answer: the program
+  that paired and the endpoint have one address, and what still reaches the
+  first is lost.
+
+Who may, checked by the computer:
+
+- Only a phone whose scan was proven in the pairing (`Scanned`, see
+  device-registry). A pairing where people compared codes gets `local`.
+- For 10 minutes from that pairing, on a clock that no one can set and that
+  counts sleep. They belong to that phone's key and that pairing, and end
+  early after one success, as soon as anybody is signed in there (also when
+  they sign out again), when the phone is removed from the user's devices, or
+  when the endpoint restarts.
+- The pairing may run in another program than the endpoint, so it leaves the
+  scan in a file: only the user can read or write it, it is written in one
+  step, and it holds the phone's public key, the time since the computer
+  started and when that was. On Windows the user's profile folder protects
+  it. The endpoint deletes it when it starts, before it handles any message. A file that is broken, from the future, from before a reboot,
+  older than 10 minutes or of a phone that isn't in the pairing counts as
+  none; one that can't be deleted too.
+- One attempt at a time per ARC on the computer (each ARC has its own
+  endpoint), at most 2 minutes and never past the 10. It also ends when the
+  phone is removed, cancels, or stays away for 15 s. The next one starts at
+  the earliest 5 s later; asking meanwhile is fine and gets its `confirm`
+  then.
+- An account that signed in meanwhile stays; the computer never switches,
+  however many sign-ins run on it. When it can't tell whether somebody is
+  signed in, somebody is.
+
+What the computer signs in with: a session with a device's normal rights,
+under the computer's one device key (`key` in `agent.info`), and an API key
+the computer's agents use. It appears in the account's device list. The
+computer shows on its own screen which phone connected and which account it
+is, on every setup screen after the scan and later in its settings, with
+"Disconnect" beside the phone and "Sign out" beside the account. Only while it
+waits for the phone to confirm are they one press away, behind "Manage
+connected devices"; one phone is still named there. Pairing in a
+terminal prints both there, never in a log. **"Sign out" at the computer ends the access**: it revokes the
+keys and ends the session on the server. Without a server in reach it only
+forgets them, and says so. Removing the computer from the account's device
+list ends its sign-in too, with the keys that sign-in made and its installs;
+it comes back only after a new sign-in there. A sign-in it shares with
+another device that is still in use stays.
+
+**"Disconnect" at the computer ends the whole pairing**, also with several
+phones: its endpoint stops within about a second, with it the 10 minutes and
+an attempt that runs (an approval that comes too late is signed out again),
+and the computer deletes its identity, certificate and device list. It can't
+send one phone away alone, because every approving phone holds the user key
+and could certify itself again under another device key. It doesn't sign the
+computer out by itself: "Also sign out of Exponential" is a box of its own
+with the account below, never ticked already, also when that phone's scan had
+signed the account in. A phone's name is untrusted text there too: cleaned and
+shortened.
+
+What the phone must do, because **it can't prove where a code came from**: a
+dishonest computer can start a sign-in somewhere else and pass that code on,
+and the phone would sign that one in. The person's tap on "Connect" is the
+protection, so:
+
+- it asks only a computer it has just scanned with the app's own scanner. A
+  link opened from outside the app never leads straight to Connect: there,
+  codes are compared first;
+- before the tap, it says in plain words that the computer can then work in
+  the person's Exponential account, and names the account and the server. The
+  computer's name is untrusted text: cleaned and shortened;
+- it approves only when `server` is the server of the account it showed;
+  otherwise it sends `agent.link.cancel` and the person signs in at the
+  computer.
+
+Never in a message or a log: a token, the code the computer polls with, an
+email address. `code` goes to that one phone and into no log.
+
+The server takes 5 codes in 10 minutes from one internet address
+(`/api/auth/device`, HTTP 429): the phone shows that as "didn't work" and
+sends `agent.link.cancel`.
+
+Known limit: a computer signs in to the cloud, or to the server in its
+`EXP_INSTANCE`. The phone of someone with a server of their own sees another
+`server` and falls back to signing in at the computer.
+
+An endpoint before amendments 26 ignores `agent.link*`; the phone tells by a
+`voices.get` right behind `agent.link`, as for `listen.check`. A phone before
+amendments 26 never asks, and the computer offers its own sign-in as before.
 
 ### The user's apps on a computer (amendments 23, #ARC-67)
 
@@ -552,3 +948,48 @@ messages on eNet `chat`, the same device rule:
   data, an account's name or a token.
 - An endpoint before amendments 23 ignores `apps.*`; the phone tells by a
   `voices.get` right behind `apps.get`.
+
+<a id="apps-in-the-arcs-list"></a>
+### A computer's apps in the ARC's list (amendments 35, #ARC-67)
+
+The person chooses on the phone which of a computer's apps an ARC lists, and
+opens them on the ARC. The computer still runs them; the ARC gets names only.
+
+| `t` | way | fields |
+|---|---|---|
+| `apps.choose` | phone → endpoint, `AV1` COMMAND | `arc` (bstr 32), `ids: [text]`, in order; empty = none |
+| `apps.info` | endpoint → phone, `AV1` EVENT | new per app: `on: [bstr 32]`, the ARCs that list it |
+| `apps.on` | endpoint → ARC, sealed EVENT | `apps: [{id, name}]`, in the order to show |
+| `apps.open` | ARC → endpoint, sealed COMMAND | `id` |
+
+- **Limits:** ≤ 16 apps, `id` ≤ 64 B, `name` ≤ 60 B. The computer shortens
+  names; both sides check.
+- **The choice** is the computer's, stored under the ARC's ed25519 key. It takes
+  `apps.choose` under the same device rule as `apps.show`, and only for an ARC
+  of the user that isn't removed. An `id` it doesn't list is kept but not sent
+  to the ARC. The choice goes when the ARC is removed, and isn't carried over to
+  another Exponential account.
+- **The phone** sends `apps.choose` when the person changes something, and again
+  on a new connection only until an `apps.info` confirms it; then it follows
+  `on`. It keeps an unconfirmed choice only while the app runs, and a phone that
+  never chose sends nothing. So a phone that was away can't undo a newer choice.
+- **`on` is always there**, empty for none. Missing = the computer needs an
+  update. `apps.list` without `on: 1`, or no answer to `apps` = the ARC does.
+- **`apps.on`** goes out after every new session and when the list changes. It is
+  always the whole list; an empty one clears it. The ARC keeps it in memory only
+  (its flash isn't encrypted) and drops it when another agent is picked, on
+  "Start fresh" and on a restart. When only the connection drops, the names stay,
+  shown as "Computer offline".
+  After a break in the phone's connection the computer sends the list as soon as
+  the phone says something, into the session it kept (amendments 27); the rest of
+  what the ARC missed waits for the ARC's next message.
+- **`apps.open`** counts only inside the session and names no ARC: the endpoint
+  takes the one whose session it came through. It opens only an app chosen for
+  that ARC and listed for the account signed in now; otherwise it sends `apps.on`
+  again. The app's screen follows as for `apps.show`, at once with "loading"; no
+  screen for 10 s = the computer can't be reached. Back is `display.close`. After
+  another agent was picked, the ARC never sends an `id` of the old list.
+- Older sides ignore all of this: the list stays empty, `apps.show` works on.
+
+`Command::{AppsChoose, AppsOpen}`, `Event::{AppsOn, AppsInfo}`. Vectors:
+`messages.json` `commands` and `events`, `voice_wire.json`.

@@ -40,7 +40,7 @@ import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SheetPrimaryAction
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.TextEmphasis
 
 // VAPP-110 (fixtures/apps.json THE LIST, web `components/apps/apps-list.tsx`):
@@ -55,18 +55,18 @@ import com.exponential.app.ui.theme.TextEmphasis
 @Composable
 fun AppGlyph(icon: String?, color: String?, size: Dp = 16.dp, modifier: Modifier = Modifier) {
     val glyph = icon?.let { ExpIcons.byName(it) } ?: ExpIcons.navApps
-    val tint = color?.let { runCatching { parseColor(it) }.getOrNull() }
+    val tint = color?.let { runCatching { inkColor(it) }.getOrNull() }
         ?: MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     Icon(glyph, contentDescription = null, tint = tint, modifier = modifier.size(size))
 }
 
-/** The version pill = `Apps.listPill` (eApps V1, #VAPP-210: the PUBLISHED
- *  version `v{n}`, or the muted `Draft` while nothing is published). */
+/** The editor header's pill = `Apps.editorPill` (#EXP-2999: `Live v{n}`, or
+ *  the muted `Draft` while nothing is published). */
 @Composable
 fun AppVersionPill(app: AppListEntry) {
     val versioned = app.publishedVersion > 0
     GlassPill(
-        Apps.listPill(app.versions),
+        Apps.editorPill(app.versions),
         size = PillSize.Sm,
         contentColor = if (versioned) null else MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
     )

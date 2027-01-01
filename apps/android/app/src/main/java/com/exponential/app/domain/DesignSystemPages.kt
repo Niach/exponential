@@ -79,7 +79,7 @@ const val LIST = "design-systems-list"
     }
 
     /** The `New` pill's menu, in order (`newMenu`), and its icons (concepts). */
-    val NEW_MENU: List<String> = listOf("new", "css", "tailwind", "app", "package", "screenshot")
+    val NEW_MENU: List<String> = listOf("new", "separator", "css", "tailwind", "app", "package", "screenshot")
     val NEW_MENU_ICONS: Map<String, String> = linkedMapOf("new" to "ui-add", "css" to "ui-file", "tailwind" to "ui-file", "app" to "nav-apps", "package" to "ui-file", "screenshot" to "ui-photos")
 
     /** The `…` menu's icons (concepts). */

@@ -93,7 +93,7 @@ cat >"$pkg/README.md" <<MD
 # ExponentialEngine $version
 
 The Engine for Swift: the runtime that runs Apps (instances, lifecycle,
-records, the outbox, consent and the capability broker) over your app's
+records, the outbox and the device ports an app declares) over your app's
 providers (Keychain vault, windows, native capabilities) on iOS 15+ and
 macOS 12+. Painting stays in the app (genUI's \`ExponentialUI\`). Docs:
 **https://exponential.at/sdk/apps/**; the API:
@@ -115,7 +115,7 @@ let engine = try Engine(
     identity: .local(deviceId: deviceId),
     providers: EngineProviders(vault: keychain, window: navigator)
 )
-let app = try engine.load(fileJson: packageFile)
+let app = try engine.loadApp(fileJson: packageFile, appId: "com.example.notes")
 _ = try app.event(eventJson: #"{"type":"launch"}"#)
 \`\`\`
 

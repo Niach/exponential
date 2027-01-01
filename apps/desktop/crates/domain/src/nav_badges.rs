@@ -147,7 +147,7 @@ mod tests {
     use serde_json::Value;
 
     fn fixture() -> Value {
-        serde_json::from_str(NAV_BADGES_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("nav-badges.json")).unwrap()
     }
 
     fn expected(value: &Value) -> CountBadgeValue {

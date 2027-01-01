@@ -38,6 +38,7 @@ use crate::registry;
 use crate::device_commands::live_run_accounts;
 use crate::pickup_steps::{idle_report, live_session_ids, switch_kind, Reclaim};
 use crate::session_host::RunningSession;
+use crate::store_open::DaemonSync;
 
 /// EXP-481: 30s (down from 60) — online-ness now derives from
 /// `last_seen_at` freshness against the contract's 90s window, so one
@@ -64,8 +65,9 @@ const UPDATE_SUSPEND_SETTLE: Duration = Duration::from_secs(10);
 /// target GC (its own throttle walks each at most once an hour).
 const CARGO_TARGET_GC_BEAT: Duration = Duration::from_secs(5 * 60);
 const DOCTOR_RECHECK: Duration = Duration::from_secs(5 * 60);
-/// #EXP-1918: how often the unit started before any sign-in asks the user
-/// manager whether a session exists by now ([`crate::session_env`]).
+/// #EXP-1918: how often the unit asks the user manager for the person's
+/// session ([`crate::session_env`]), and looks for the desktop app
+/// ([`crate::computer`]).
 const SESSION_ENV_RECHECK: Duration = Duration::from_secs(30);
 /// EXP-414: a changed agent advertisement is only ACTED on once a second
 /// probe agrees ([`advert_transition`]) — this is the shortened recheck that
@@ -73,9 +75,11 @@ const SESSION_ENV_RECHECK: Duration = Duration::from_secs(30);
 /// in ~DOCTOR_RECHECK + this instead of two full periods.
 const ADVERT_CONFIRM_RECHECK: Duration = Duration::from_secs(30);
 /// EXP-746 (D9): the caps this daemon advertises ([`crate::caps`], the
-/// one list shared with the desktop app).
-fn device_caps(advertised: &coding::AgentAdvertisement) -> Vec<String> {
-    crate::caps::device_caps(advertised, crate::caps::Host::daemon())
+/// one list shared with the desktop app). `data_dir` = this backend's, where
+/// the desktop app says it is here (#EXP-2919).
+fn device_caps(advertised: &coding::AgentAdvertisement, data_dir: &Path) -> Vec<String> {
+    let desktop_app = crate::computer::has_desktop_app(data_dir);
+    crate::caps::device_caps(advertised, crate::caps::Host { desktop_app, ..crate::caps::Host::daemon() })
 }
 
 #[cfg(test)]
@@ -252,18 +256,71 @@ enum AccountFollow {
     Restart,
 }
 
-/// A new token while signed in is read at call time; another account's
-/// changes are not the daemon's, until its own is signed out: the next
-/// sign-in, whoever's, is then the one it runs as.
-fn account_follow(signed_out: &mut bool, own: &str, event: &api::AuthEvent) -> AccountFollow {
-    match event {
-        api::AuthEvent::SignedIn { .. } if *signed_out => AccountFollow::Restart,
-        api::AuthEvent::SignedIn { .. } => AccountFollow::Nothing,
-        api::AuthEvent::SignedOut { account_id } | api::AuthEvent::Unauthorized { account_id } if account_id == own && !*signed_out => {
-            *signed_out = true;
-            AccountFollow::SignedOut
+/// #EXP-2873: how long heartbeats are refused, none accepted between, before
+/// the sign-in counts as ended (the sync's own grace; it may not run).
+const REFUSED_GRACE: Duration = Duration::from_secs(60);
+
+/// How long after its end a sign-in that heartbeats still work with is tried
+/// anew: only the shapes were refused.
+const ENDED_RETRY: Duration = Duration::from_secs(10 * 60);
+
+/// Whether the daemon's own sign-in still stands.
+#[derive(Debug, Default)]
+struct AccountState {
+    signed_out: bool,
+    /// When the server ended it; `None` = signed out on this machine.
+    ended_at: Option<Instant>,
+    /// Since when heartbeats are answered 401.
+    refused_since: Option<Instant>,
+}
+
+impl AccountState {
+    /// #EXP-2873: a new token of its own is a new sign-in: the server may have
+    /// ended the one before, and the install with it. Another account's
+    /// changes are not the daemon's, until its own is signed out: the next
+    /// sign-in, whoever's, is then the one it runs as.
+    fn follow(&mut self, own: &str, event: &api::AuthEvent) -> AccountFollow {
+        match event {
+            api::AuthEvent::SignedIn { .. } if self.signed_out => AccountFollow::Restart,
+            api::AuthEvent::SignedIn { account_id } if account_id == own => AccountFollow::Restart,
+            api::AuthEvent::SignedIn { .. } => AccountFollow::Nothing,
+            api::AuthEvent::SignedOut { account_id } | api::AuthEvent::Unauthorized { account_id } if account_id == own => self.sign_out(),
+            _ => AccountFollow::Nothing,
         }
-        _ => AccountFollow::Nothing,
+    }
+
+    /// #EXP-2873: the server refuses the sign-in: the sync gave up on it (and
+    /// never starts again by itself), or the heartbeats did.
+    fn ended(&mut self, now: Instant) -> AccountFollow {
+        if !self.signed_out {
+            self.ended_at = Some(now);
+        }
+        self.sign_out()
+    }
+
+    fn sign_out(&mut self) -> AccountFollow {
+        if std::mem::replace(&mut self.signed_out, true) {
+            return AccountFollow::Nothing;
+        }
+        AccountFollow::SignedOut
+    }
+
+    /// A heartbeat was answered: `accepted`, or 401. One accepted after a
+    /// refused one while signed out = the sign-in works (again).
+    fn beat(&mut self, accepted: bool, now: Instant) -> AccountFollow {
+        if !accepted {
+            let since = *self.refused_since.get_or_insert(now);
+            if now.saturating_duration_since(since) >= REFUSED_GRACE {
+                return self.ended(now);
+            }
+            return AccountFollow::Nothing;
+        }
+        let refused = self.refused_since.take().is_some();
+        let retry = self.ended_at.is_some_and(|at| now.saturating_duration_since(at) >= ENDED_RETRY);
+        if self.signed_out && (refused || retry) {
+            return AccountFollow::Restart;
+        }
+        AccountFollow::Nothing
     }
 }
 
@@ -327,19 +384,14 @@ fn trim_allocator() {}
 /// How often the worker returns freed memory ([`trim_allocator`]).
 const TRIM_EVERY: Duration = Duration::from_secs(30);
 
-/// `exponential daemon` on a machine with no backend registry (and a
-/// member's space's host): the loop, until a signal. `label_flag` = its
-/// `--label`.
-pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
+/// A member's space's host (`exponential space daemon`, #EXP-2161): the
+/// loop on the space's one signed-in account, until a signal. A space has
+/// no backends of its own (the machine's host is outside it). `label_flag`
+/// = its `--label`.
+pub fn run_space(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     tune_allocator();
     let ctx = Arc::new(context::load()?);
-    let exit = run_host(ctx, label_flag, None)?;
-    if exit.restart {
-        // #EXP-2751: the machine's backends changed: the new process hosts
-        // them ([`crate::machine::host`]).
-        crate::self_update::exec_self();
-    }
-    Ok(exit.code)
+    Ok(run_host(ctx, label_flag, None)?.code)
 }
 
 /// #EXP-2751: the loop as the worker of one registered backend
@@ -389,8 +441,20 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let managed = worker.is_some_and(|worker| worker.mode == WorkerMode::Managed);
     let machine_chores = worker.is_none_or(crate::machine::runs_machine_chores);
     let binary = crate::self_update::BinaryStamp::now();
-    let mut layout = crate::machine::LayoutWatch::new(worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone()), worker);
+    // A space (no worker) has no layout to watch.
+    let mut layout = worker.map(|worker| crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), worker));
+    let machine_dir = worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone());
+    let mut working = worker.map(|worker| crate::background::Working::new(&worker.data_dir, &worker.entry.id));
+    // #EXP-2939: what this computer's tray shows of CI, and its switch.
+    let mut ci_switch = worker.map(|worker| crate::ci_switch::CiSwitch::new(&worker.data_dir, &worker.entry.id));
     let mut restart = false;
+    // #EXP-3019: this thread got this far; the steps of the start-up that can
+    // take long each say so.
+    let alive = || {
+        if let Some(worker) = worker {
+            worker.alive();
+        }
+    };
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
     let shutdown = runner_core::backend::Shutdown::new();
@@ -398,6 +462,16 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     ctx.backend.activate();
     // #EXP-1616: `git … exp://` works in every session this daemon starts.
     coding::ecode_helper::install_git_helper(&ctx.data_dir);
+    // #EXP-2898: Exponential Desktop knows this CLI by its release's signed
+    // checksums, kept here (a fetch once per version, off the loop).
+    if cfg!(target_os = "linux") {
+        let data_dir = ctx.data_dir.clone();
+        let _ = std::thread::Builder::new().name("cli-release-sums".into()).spawn(move || {
+            if let Err(err) = crate::self_update::keep_release_sums(&data_dir) {
+                log::warn!("the release's signed checksums were not kept: {err:#}");
+            }
+        });
+    }
     // #EXP-1618: the device's background pusher: every session branch and
     // its uncommitted work reach origin while the run goes on.
     coding::auto_push::ensure_started(&ctx.data_dir);
@@ -412,7 +486,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         .unwrap_or_else(api::users::hostname);
     log::info!(
         "daemon starting: {} as `{device_label}` ({device_id}) on {}",
-        ctx.account.email,
+        ctx.account.id,
         ctx.account.instance_url
     );
     // #EXP-2161: this IS a member's space: what belongs to the host (runners,
@@ -427,6 +501,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // sandbox's path (`<data>/sandbox/`) runs in a git-only space, startup's
     // own (a teammate's last session may have planted the clone).
     coding::git_space::install(&ctx.data_dir, &ctx.account.instance_url);
+    alive();
 
     // EXP-746: ONE registry decision for every end this process issues.
     // Installed before any session can launch (first caller wins,
@@ -439,7 +514,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut adoption = (!space).then(|| coding::session_teardown::start_spaces(
         &ctx.data_dir,
         &device_id,
-        coding::computer_switch::effective(coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use),
+        coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use,
     ));
 
     // EXP-1794: every claude login onto the one conversation store (whichever
@@ -480,6 +555,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if orphans > 0 {
         log::info!("reaped {orphans} orphaned agent process(es) from an earlier run");
     }
+    alive();
 
     let runtime = match steer::SteerRuntime::new() {
         Ok(runtime) => Some(runtime),
@@ -496,7 +572,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     }
     // #EDE-226: sign-ins and sign-outs of the other processes.
     let account_changes = ctx.auth.watch(Duration::from_secs(2));
-    let mut signed_out = false;
+    let mut account_state = AccountState::default();
+    let sync_refused = Arc::new(AtomicBool::new(false));
     let personal_key = context::ensure_personal_key(&ctx).ok();
     let sessions: Sessions = Arc::new(Mutex::new(Vec::new()));
     // EXP-484: the collected agent status (accounts + usage windows), filled
@@ -537,21 +614,26 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // EXP-1292: the pickup host — this daemon's own Electric
     // pipeline (a shape subset in `sync-cli.sqlite`, never the GUI's store),
     // ONE delta drain nudging the ONE serialized worker, plus the 30s
-    // self-tick below. Sync failing to open is not fatal for the device row
-    // (heartbeat, worktrees, history keep working), but nothing reaches this
-    // machine to run until it does.
+    // self-tick below. A store that can't be opened is not fatal for the
+    // device row (heartbeat, worktrees, history keep working), but nothing
+    // reaches this machine to run until it opens: it is tried again until it
+    // does, and the device says so meanwhile (#EXP-3019).
     // EXP-641: raised by every path the server can 426 (the sync pipeline's
     // upgrade hook, the heartbeat) — the loop below turns it into an
     // immediate, throttle-free self-update attempt.
     let gated = Arc::new(AtomicBool::new(false));
-    let sync_manager = start_daemon_sync(&ctx, &gated);
+    alive();
+    let daemon_sync = start_daemon_sync(&ctx, &gated, &sync_refused, &check_in);
+    if daemon_sync.closed() {
+        check_in.store(true, Ordering::SeqCst);
+    }
     let pickup = Arc::new(DaemonPickup {
         ctx: Arc::clone(&ctx),
         runtime: runtime.clone(),
         personal_key: personal_key.clone(),
         sessions: Arc::clone(&sessions),
         live: crate::launch::answer_tapped_registry(Arc::clone(&ctx.trpc)),
-        sync: sync_manager.clone(),
+        sync: Some(Arc::clone(&daemon_sync.manager)),
         device_id: device_id.clone(),
         in_flight: Arc::new(Mutex::new(HashMap::new())),
         backoff: Mutex::new(HashMap::new()),
@@ -562,17 +644,13 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // left behind are RE-CLAIMED once the shapes sync ([`DaemonHost::
     // reconcile_rows`]: a mid-turn row continues, a pending message
     // replays, the rest idles) — never ended. Pid-guarded: rows owned by a
-    // live sibling process are skipped. Without a sync pipeline nothing can
-    // re-claim them, so they only go idle (the pre-NEW-5 rule).
-    let reclaim = reconcile_stale_sessions(&ctx, sync_manager.is_some());
+    // live sibling process are skipped.
+    let reclaim = reconcile_stale_sessions(&ctx);
     lock_or_recover(&pickup.reclaiming).extend(reclaim);
     // S-4: the sweep reads the synced rows too (`open_branches`).
     let synced = Arc::new(SyncedShapes::default());
-    let daemon_worker = sync_manager.as_ref().map(|manager| {
-        let worker = spawn_daemon_worker(Arc::clone(&pickup), Arc::clone(&synced));
-        spawn_delta_drain(manager, Arc::clone(&synced), worker.clone());
-        worker
-    });
+    let daemon_worker = spawn_daemon_worker(Arc::clone(&pickup), Arc::clone(&synced));
+    spawn_delta_drain(&daemon_sync.manager, Arc::clone(&synced), daemon_worker.clone());
 
     // #EXP-2138 (held-gone.json): what this daemon holds of a deleted chat
     // goes; a kill that says so is heard off the control socket.
@@ -592,7 +670,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if !space {
         crate::session_env::adopt();
     }
+    alive();
     let (mut advertised, mut doctor) = probe_agents(&ctx);
+    alive();
     if !space {
         maybe_fetch_codex(&ctx, &doctor_soon);
     }
@@ -604,18 +684,17 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // would call an unchanged map "changed" on every single beat.
     let mut sent_accounts: Option<String> = None;
     let mut sent_usage: Option<String> = None;
-    // EXP-1196: the readiness block's items as last ACCEPTED by a beat
-    // (`device_doctor::items_key`, `checkedAt` excluded).
-    let mut sent_doctor: Option<String> = None;
     // #EXP-2248: the Models report as last ACCEPTED (`device_models::key`).
     let mut sent_models: Option<String> = None;
     // EXP-1099: warn-level failure logging + the optional-payload back-off
     // (a 4xx on a beat carrying accounts/usage → the next goes out bare).
+    // What the last heartbeat said of the sign-in (`None` = nothing).
+    let mut beat_accepted: Option<bool> = None;
     let mut heartbeat_health = coding::logging::HeartbeatHealth::new();
     // EXP-414: a failed register (network not up yet at boot) is retried on
     // the heartbeat cadence — otherwise the registry row goes stale (old
     // version/agents, a never-cleared update request) until the next restart.
-    let mut registration = Registration::new(!reexec);
+    let mut registration = Registration::new(!reexec, daemon_sync.open_flag());
     let mut registered_ok = register_device(
         &ctx,
         &device_id,
@@ -625,6 +704,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         &device_worker,
         &mut registration,
     );
+    alive();
     device_worker.send(DeviceWork::ReportWorktrees).ok();
     // EXP-1457: this install's eNet node, registered after the devices row
     // it names; the allowlist reads the synced `teams` rows.
@@ -643,6 +723,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     steer::enet::InstallKind::Daemon,
                 ),
                 net: steer::enet::EnetConfig::default(),
+                leftover_device: false,
             },
             TrpcInstalls::new(Arc::clone(&ctx.trpc)) as Arc<dyn steer::enet::InstallRegistry>,
             Arc::new(move || synced_team_ids(&teams)),
@@ -793,6 +874,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut last_heartbeat = Instant::now();
     let mut last_doctor = Instant::now();
     let mut last_session_env = Instant::now();
+    let mut had_desktop_app = crate::computer::has_desktop_app(&ctx.data_dir);
     // #EXP-1941: at launch there is none yet (the node starts after the register).
     let mut had_key_holder = false;
     // Auto-update (EXP-403): a due check (own cadence, or the web "Update"
@@ -855,7 +937,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         std::thread::sleep(Duration::from_secs(1));
         // #EXP-2751: the machine's backends changed in a way this process
         // does not host as it is: stop, and start again as they are.
-        if !space && layout.changed() {
+        if layout.as_mut().is_some_and(crate::machine::LayoutWatch::changed) {
             log::info!("the machine's backends changed: restarting the daemon");
             restart = true;
             shutdown.request();
@@ -965,12 +1047,22 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // FEED-36: keep each run's idle stretch (the update gate reads it).
         {
             let now = Instant::now();
+            let mut busy = 0;
             for live in lock_sessions(&sessions).iter_mut() {
                 live.idle_since = match (live.session.at_rest(), live.idle_since) {
                     (true, Some(since)) => Some(since),
                     (true, None) => Some(now),
                     (false, _) => None,
                 };
+                busy += usize::from(live.idle_since.is_none() && !live.session.is_done());
+            }
+            // #EXP-2931: a session on its way up works too.
+            if let Some(working) = &mut working {
+                working.set(busy.max(usize::from(pickup.starting())));
+            }
+            if let Some(ci_switch) = &mut ci_switch {
+                let ready = synced.ready(&["devices", "teams"]);
+                ci_switch.look(&ctx.trpc, &ctx.device_id(), ci_runner::running(), || ready.then(|| served_teams(&pickup, &ctx.device_id())).flatten());
             }
         }
         // #EXP-1514 (row 15): the adoption's second step, once the rows are
@@ -1164,6 +1256,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 let off = coding::sealing::holder_off_reason().map(coding::sealing::HolderOff::detail);
                 coding::device_doctor::record_key_holder(&ctx.data_dir, missing, off);
                 coding::device_doctor::add_key_holder(&mut device, !missing, off);
+                // #EXP-3019: no session starts here until the store opens.
+                coding::device_doctor::add_database(&mut device, !daemon_sync.closed());
                 // #EXP-1950: a NEW install waits for a trusted install's Approve.
                 coding::device_doctor::add_install_waiting(&mut device, coding::sealing::install_waiting().as_deref());
                 // #EXP-1858: the `speech` row while an agent runs here.
@@ -1177,7 +1271,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 device
             };
             let doctor_key = coding::device_doctor::items_key(&device_doctor);
-            let send_doctor = include_optional && sent_doctor.as_ref() != Some(&doctor_key);
+            let send_doctor = include_optional && registration.sent_doctor.as_ref() != Some(&doctor_key);
             let doctor_json = send_doctor
                 .then(|| serde_json::to_value(&device_doctor).ok())
                 .flatten();
@@ -1220,6 +1314,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             match runner_core::backend::Presence::beat(&*ctx.backend, &beat) {
                 Ok(result) => {
                     heartbeat_health.on_ok("devices.heartbeat", carried_optional);
+                    beat_accepted = Some(true);
                     // #EXP-1858: the member's voice language (a call's default).
                     if let (Some(voice), Some(settings)) = (&voice, backend_exponential::presence::beat_voice(&result)) {
                         voice.settings(settings);
@@ -1233,7 +1328,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         sent_usage = usage_text.clone();
                     }
                     if doctor_json.is_some() {
-                        sent_doctor = Some(doctor_key.clone());
+                        registration.sent_doctor = Some(doctor_key.clone());
                     }
                     if models_json.is_some() {
                         sent_models = Some(models_key.clone());
@@ -1288,6 +1383,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         }
                         pending_update = Some(PendingUpdate::new(UpdateTrigger::Requested));
                     }
+                    let model_jobs = backend_exponential::presence::beat_model_jobs(&result);
                     // EXP-481: the beat's work pull — commands + (on stamp
                     // mismatch) the authoritative launch defaults.
                     if !result.commands.is_empty() {
@@ -1307,7 +1403,10 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         // EXP-490: no payload = the stamps matched — a queued
                         // dirty push (offline save) must still retry at beat
                         // cadence, not just the slow doctor tick.
-                        device_worker.send(DeviceWork::ReconcileLocal { beat: true }).ok();
+                        device_worker.send(DeviceWork::ReconcileLocal).ok();
+                    }
+                    if let Some(row) = model_jobs {
+                        device_worker.send(DeviceWork::ModelJobs(row)).ok();
                     }
                 }
                 // #EXP-2161: the key is gone (the space ended, or a newer
@@ -1327,7 +1426,12 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         log::warn!("devices.heartbeat: HTTP 426 — the server no longer accepts this build");
                     }
                 }
-                Err(err) => heartbeat_health.on_err("devices.heartbeat", &api::ApiError::from(err), carried_optional),
+                Err(err) => {
+                    if matches!(err, runner_core::WorkError::Unauthorized) {
+                        beat_accepted = Some(false);
+                    }
+                    heartbeat_health.on_err("devices.heartbeat", &api::ApiError::from(err), carried_optional)
+                }
             }
             // EXP-484: collect for the NEXT beat, off this loop (a codex
             // app-server probe blocks for seconds, and this loop also owns
@@ -1338,10 +1442,30 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // #EDE-226: the shell, the app and `exponential login` / `logout` share
         // this account: a sign-out empties the token under the loop, a
         // sign-in after one starts the daemon anew (its install was revoked).
+        let mut follows: Vec<AccountFollow> = Vec::new();
         while let Ok(event) = account_changes.try_recv() {
-            match account_follow(&mut signed_out, &ctx.account.id, &event) {
+            follows.push(account_state.follow(&ctx.account.id, &event));
+        }
+        // #EXP-2873: the server ended the sign-in.
+        if sync_refused.swap(false, Ordering::SeqCst) {
+            follows.push(account_state.ended(Instant::now()));
+        }
+        if let Some(accepted) = beat_accepted.take() {
+            follows.push(account_state.beat(accepted, Instant::now()));
+        }
+        for follow in follows {
+            match follow {
                 AccountFollow::Nothing => {}
-                AccountFollow::SignedOut => log::warn!("{} was signed out on this machine; waiting for the next sign-in", ctx.account.email),
+                AccountFollow::SignedOut => {
+                    log::warn!("signed out on this machine; waiting for the next sign-in");
+                    // Nobody steers this machine for a signed-out account.
+                    if let Some(enet) = &enet {
+                        enet.cut_off();
+                    }
+                    if let Some(handle) = control.take() {
+                        handle.stop();
+                    }
+                }
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
                     ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
@@ -1358,20 +1482,18 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             device_worker.send(DeviceWork::ReportWorktrees).ok();
         }
 
-        if let Some(worker) = &daemon_worker {
-            if last_worker_tick.elapsed() >= DAEMON_TICK {
-                last_worker_tick = Instant::now();
-                worker.send(DaemonWork::Tick).ok();
+        if last_worker_tick.elapsed() >= DAEMON_TICK {
+            last_worker_tick = Instant::now();
+            daemon_worker.send(DaemonWork::Tick).ok();
+        }
+        let keys = coding::sealing::changed();
+        if keys != seen_keys {
+            seen_keys = keys;
+            // #EXP-2161: a start that waited for this key waits no longer.
+            if space {
+                lock_or_recover(&pickup.backoff).clear();
             }
-            let keys = coding::sealing::changed();
-            if keys != seen_keys {
-                seen_keys = keys;
-                // #EXP-2161: a start that waited for this key waits no longer.
-                if space {
-                    lock_or_recover(&pickup.backoff).clear();
-                }
-                worker.send(DaemonWork::Pickup).ok();
-            }
+            daemon_worker.send(DaemonWork::Pickup).ok();
         }
 
         // FEED-36: an `update_now` command (web "Update now") arms an
@@ -1382,8 +1504,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Now));
         }
         // #EXP-2751: another backend's worker of this machine installed a
-        // new build: this one restarts onto it like after its own install.
-        if managed && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) && binary.replaced() {
+        // new build (or the open app its update): this one restarts onto it
+        // like after its own install.
+        if (managed || crate::inside_app::version().is_some()) && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) && binary.replaced() {
             log::info!("another worker installed a new build: restarting onto it");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Scheduled));
         }
@@ -1503,10 +1626,12 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             }
             if gate == updater::restart::RestartGate::Now {
                 pending_update = None;
-                let installed = if managed {
+                // A download on a slow line outlasts the host's patience.
+                let _busy = worker.map(|worker| worker.busy(Duration::from_secs(60 * 60)));
+                let installed = if managed || crate::inside_app::version().is_some() {
                     // #EXP-2751: one install per machine, whichever worker
                     // gets there first.
-                    crate::self_update::check_and_install_shared(&layout.machine_dir(), &binary)
+                    crate::self_update::check_and_install_shared(&machine_dir, &binary)
                 } else {
                     crate::self_update::check_and_install()
                 };
@@ -1590,11 +1715,16 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // over ssh flips the machine runnable without a restart.
         // EXP-414: acted on only once TWO consecutive probes agree — a single
         // flaky auth probe was flapping the machine offline every 5 minutes.
-        // #EXP-1918: the session that started after this unit: the doctor
-        // re-probes with its screen at once.
+        // #EXP-1918: the session that started after this unit, #EXP-2919: or
+        // another one since: the doctor re-probes with its screen at once.
         if last_session_env.elapsed() >= SESSION_ENV_RECHECK {
             last_session_env = Instant::now();
             if !space && crate::session_env::adopt() {
+                doctor_soon.store(true, Ordering::SeqCst);
+            }
+            // #EXP-2919: the desktop app came or went: the caps say so.
+            let here = crate::computer::has_desktop_app(&ctx.data_dir);
+            if here != std::mem::replace(&mut had_desktop_app, here) {
                 doctor_soon.store(true, Ordering::SeqCst);
             }
         }
@@ -1628,7 +1758,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             last_doctor = Instant::now();
             // EXP-481: the slow cadence also picks up hand-edited
             // settings.json defaults and re-checks the inventory.
-            device_worker.send(DeviceWork::ReconcileLocal { beat: false }).ok();
+            device_worker.send(DeviceWork::ReconcileLocal).ok();
             device_worker.send(DeviceWork::ReportWorktrees).ok();
             let (agents, report) = probe_agents(&ctx);
             doctor = report;
@@ -1636,7 +1766,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 maybe_fetch_codex(&ctx, &doctor_soon);
             }
             // #EXP-1941: caps reach the server only inside a register.
-            if caps_changed(registration.caps.as_deref(), &device_caps(&advertised)) {
+            if caps_changed(registration.caps.as_deref(), &device_caps(&advertised, &ctx.data_dir)) {
                 log::info!("the device caps changed: registering again");
                 registered_ok = register_device(&ctx, &device_id, &device_label, &advertised, &doctor, &device_worker, &mut registration);
             }
@@ -1660,7 +1790,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         if let Some(handle) = control.take() {
                             handle.stop();
                         }
-                        control = runtime.as_ref().and_then(|runtime| {
+                        control = runtime.as_ref().filter(|_| !account_state.signed_out).and_then(|runtime| {
                             dial_control(
                                 runtime, &ctx, &device_id, &device_label, &advertised, &check_in, voice.as_ref(),
                             )
@@ -1704,9 +1834,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // EXP-530: stop the shape threads before the session teardown so the
     // pipeline isn't long-polling while children die (the store stays on
     // disk — it is a cache, and the next start resumes from its offsets).
-    if let Some(manager) = &sync_manager {
-        manager.stop_all();
-    }
+    daemon_sync.stop();
     held_gone.stop();
     let live: Vec<Arc<RunningSession>> = lock_sessions(&sessions)
         .iter()
@@ -1851,11 +1979,17 @@ struct Registration {
     removed: bool,
     /// #EXP-1941: the caps the last register that landed carried.
     caps: Option<Vec<String>>,
+    /// EXP-1196: the readiness block's items as last ACCEPTED by a beat
+    /// (`device_doctor::items_key`, `checkedAt` excluded). A register replaces
+    /// the server's copy with a shorter one, so the next beat sends it again.
+    sent_doctor: Option<String>,
+    /// #EXP-3019: whether the local database is open.
+    database_open: Arc<AtomicBool>,
 }
 
 impl Registration {
-    fn new(launch: bool) -> Self {
-        Self { launch_pending: launch, removed: false, caps: None }
+    fn new(launch: bool, database_open: Arc<AtomicBool>) -> Self {
+        Self { launch_pending: launch, removed: false, caps: None, sent_doctor: None, database_open }
     }
 
     fn mark_removed(&mut self) {
@@ -1886,12 +2020,17 @@ fn register_device(
     if registration.removed && !registration.launch_pending {
         return true;
     }
-    let caps = device_caps(advertised);
+    let caps = device_caps(advertised, &ctx.data_dir);
     // FEED-154: prove the machine key on every register; the server pins the
     // first proven key per machine id, and only its holder may share it.
     // #EXP-2161: a space is no machine of its own (never shared).
     let space = api::member_spaces::active();
-    let key = if space { None } else { api::device_identity::cli_device_key(&ctx.data_dir) };
+    // #AOS-1: the computer's one machine key (#EXP-2809).
+    let key = if space {
+        None
+    } else {
+        api::device_identity::machine_key(&ctx.data_dir, &runner_core::backends::machine_dir(&ctx.data_dir))
+    };
     let proof = key
         .as_ref()
         .map(|key| key.proof(&ctx.account.user_id, device_id, &coding::now_iso()));
@@ -1899,15 +2038,16 @@ fn register_device(
     // (the server applies them only while its column is NULL); the response
     // carries the authoritative copy either way, reconciled off-loop.
     let settings = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir));
-    let launch_defaults = serde_json::to_value(coding::seed_defaults_wire(&settings))
+    let launch_defaults = serde_json::to_value(coding::defaults_wire(&settings))
         .expect("defaults serialize cannot fail");
     let accounts =
         if space { crate::space::host_status().accounts } else { doctor.agent_accounts_with_profiles(&settings, &ctx.data_dir, &coding::now_iso()) };
     let agent_accounts = (!accounts.is_empty())
         .then(|| serde_json::to_value(&accounts).ok())
         .flatten();
-    let device_doctor =
-        serde_json::to_value(coding::device_doctor::current(&settings, &ctx.data_dir, doctor)).ok();
+    let mut device_doctor = coding::device_doctor::current(&settings, &ctx.data_dir, doctor);
+    coding::device_doctor::add_database(&mut device_doctor, registration.database_open.load(Ordering::SeqCst));
+    let device_doctor = serde_json::to_value(device_doctor).ok();
     // #EXP-2248: the Models report, always on register.
     let models = serde_json::to_value(etalk_engine::device_models::report(&ctx.data_dir)).ok();
     // #EXP-2750: Exponential's own blocks ride the advert by wire name.
@@ -1956,6 +2096,7 @@ fn register_device(
             registration.launch_pending = false;
             registration.removed = false;
             registration.caps = Some(caps.clone());
+            registration.sent_doctor = None;
             if proof.is_some() && !result.key_accepted {
                 log::warn!(
                     "another account holds this machine's key in Exponential — sharing it with a team is refused until an instance admin resets the key"
@@ -2081,12 +2222,11 @@ fn sweep_scratch_dirs(ctx: &Ctx, keep: Vec<String>) {
 /// always idles). Only a chat whose final `ended` report never resolved
 /// (its run record says so) gets that END again.
 ///
-/// NEW-5: with `reclaim` (the daemon syncs its shapes) the rest is returned
-/// instead of idled — [`DaemonHost::reconcile_rows`] re-claims them from
+/// NEW-5: the rest is returned instead of idled — [`DaemonHost::reconcile_rows`] re-claims them from
 /// their synced rows (a mid-turn one gets a continuation turn), and the
 /// heartbeat counts them live until it has. Their registry entries are
 /// dropped here: a re-claimed run records itself afresh under this pid.
-fn reconcile_stale_sessions(ctx: &Ctx, reclaim: bool) -> HashSet<String> {
+fn reconcile_stale_sessions(ctx: &Ctx) -> HashSet<String> {
     let stale = registry::stale_entries(&ctx.data_dir, &ctx.account.id);
     let mut reclaimed = HashSet::new();
     if stale.is_empty() {
@@ -2102,7 +2242,7 @@ fn reconcile_stale_sessions(ctx: &Ctx, reclaim: bool) -> HashSet<String> {
     let stale: Vec<registry::StaleEntry> = stale
         .into_iter()
         .filter(|entry| {
-            let take = reclaim && (entry.crashed || !owed_end(&entry.id));
+            let take = entry.crashed || !owed_end(&entry.id);
             if take {
                 log::info!("reclaim: session {} was left behind by an earlier process — re-claiming it", entry.id);
                 registry::remove(&data_dir, &entry.id);
@@ -2518,9 +2658,10 @@ enum DeviceWork {
     },
     /// No fresh server copy this cycle — still detect + push local edits
     /// (hand-edited settings.json, marker left dirty by an offline push).
-    /// `beat` = a heartbeat said the server's copy is the marker's (so no
-    /// server off is pending): #EXP-2805 (c) lets the switch read on after.
-    ReconcileLocal { beat: bool },
+    ReconcileLocal,
+    /// #AOS-4: the person's model per job as a beat brought it (`None` = no
+    /// row), after the launch defaults: the old values convert from those.
+    ModelJobs(Option<api::model_jobs::StoredModelJobs>),
     /// Pending commands pulled off a heartbeat. Redelivery until completed
     /// is the server's idempotency model — repeats are expected and safe.
     Commands(Vec<api::devices::PendingCommand>),
@@ -2556,11 +2697,8 @@ fn spawn_device_worker(
             match work {
                 DeviceWork::ServerDefaults { defaults, stamp } => {
                     reconcile_defaults(&ctx, &device_id, defaults.as_ref(), stamp.as_deref());
-                    // #EXP-2805 (c): the server's copy is applied (an off
-                    // dropped the record): the switch may read on from here.
-                    coding::computer_switch::note_reconciled();
                 }
-                DeviceWork::ReconcileLocal { beat } => {
+                DeviceWork::ReconcileLocal => {
                     let settings_path = coding::Settings::default_path(&ctx.data_dir);
                     let marker = coding::read_marker(&settings_path, &device_id);
                     // Without a fresh server observation, pretend the server
@@ -2574,9 +2712,9 @@ fn spawn_device_worker(
                         marker.synced_at.clone().as_deref(),
                         marker.synced_at.is_some(),
                     );
-                    if beat {
-                        coding::computer_switch::note_reconciled();
-                    }
+                }
+                DeviceWork::ModelJobs(row) => {
+                    crate::model_jobs::sync(&ctx.trpc, &ctx.data_dir, &ctx.account.id, row.as_ref());
                 }
                 DeviceWork::Commands(commands) => {
                     for command in commands {
@@ -2696,10 +2834,8 @@ fn watch_computer_switch(settings_path: &std::path::Path) {
     // this machine saves it too; the server's copy used to be the only
     // reconcile that set it). NEW-59: the computer hub reads it from here.
     coding::computer::set_work_display(settings.computer_use_display_id);
-    // #EXP-2805 (c): an off drops the held confirmation, whoever wrote it;
-    // the grants follow the switch as it works here.
-    coding::computer_switch::settle(settings.computer_use);
-    let moved = WATCH.lock().unwrap().observe(coding::computer_switch::effective(settings.computer_use));
+    coding::computer::set_switch(settings.computer_use);
+    let moved = WATCH.lock().unwrap().observe(settings.computer_use);
     match moved {
         Some(coding::ComputerSwitchMove::On) => coding::computer::prepare_in_background(),
         Some(coding::ComputerSwitchMove::Off) => {
@@ -3015,6 +3151,18 @@ fn synced_team_ids(pickup: &DaemonPickup) -> Vec<String> {
     ids
 }
 
+/// #EXP-2939: the teams whose CI this device runs, and every team its
+/// person is in; `None` = its row isn't synced yet.
+fn served_teams(pickup: &DaemonPickup, device_id: &str) -> Option<crate::ci_switch::Teams> {
+    Some(crate::ci_switch::Teams { served: runner_teams(&*pickup.store()?, device_id)?, member: synced_team_ids(pickup) })
+}
+
+/// `runner_team_ids` of the synced row of `device_id`; `None` = no such row.
+fn runner_teams(store: &sync::store::ShapeStore, device_id: &str) -> Option<Vec<String>> {
+    let rows = read_shape_rows::<domain::rows::DeviceRow>(store, "devices");
+    rows.into_iter().find(|row| row.device_id.as_deref() == Some(device_id)).map(|row| row.runner_team_ids)
+}
+
 /// S-4: the shapes the worktree sweep reads before it may run.
 const SWEEP_SHAPES: &[&str] = &["sessions", "pull_requests"];
 
@@ -3044,23 +3192,10 @@ const RECLAIM_GRACE: Duration = Duration::from_secs(5 * 60);
 /// answers and kills with it).
 const SWITCH_BUSY_RETRY: Duration = Duration::from_secs(2);
 
-/// Open the daemon's shape store and start its pipeline. `None` (logged, not
-/// fatal) leaves the pickup dormant while every other daemon
-/// duty — heartbeat, worktree commands, history serving — keeps running.
-fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>) -> Option<Arc<sync::SyncManager>> {
-    // NEVER `sync-v2.sqlite`: that file belongs to the desktop GUI, and two
-    // pipelines writing one store would fight over shape offsets.
-    let db_path = ctx
-        .data_dir
-        .join("accounts")
-        .join(&ctx.account.id)
-        .join("sync-cli.sqlite");
-    if let Some(parent) = db_path.parent() {
-        if let Err(err) = std::fs::create_dir_all(parent) {
-            log::warn!("daemon sync: store dir ({err}) — sessions disabled");
-            return None;
-        }
-    }
+/// Open the daemon's shape store and start its pipeline ([`DaemonSync`]):
+/// while the store can't be opened the pickup is dormant and every other
+/// daemon duty — heartbeat, worktree commands, history serving — keeps running.
+fn start_daemon_sync(ctx: &Arc<Ctx>, gated: &Arc<AtomicBool>, refused: &Arc<AtomicBool>, check_in: &Arc<AtomicBool>) -> DaemonSync {
     // EXP-641: the pipeline's 426 hook (the desktop routes it to the blocking
     // "Update required" view; the daemon has nobody to show that to, so it
     // self-updates instead — see the loop's gated trigger).
@@ -3070,32 +3205,36 @@ fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>) -> Option<Arc<sync::Syn
             gated.store(true, Ordering::SeqCst);
         })
     };
-    let manager = Arc::new(sync::SyncManager::new().on_upgrade_required(on_upgrade_required));
-    let config = sync::AccountSyncConfig {
-        account_id: ctx.account.id.clone(),
-        base_url: ctx.account.instance_url.clone(),
-        db_path,
-        // Call-time token access (§5.7) — never captured once, so a refresh
-        // mid-run is picked up by the next poll.
-        token: ctx.auth.token_provider_fn(&ctx.account.id),
-        shapes: Some(daemon_shapes()),
+    // The stored token stays: a newer one of another process may be in it.
+    let on_unauthorized: sync::UnauthorizedFn = {
+        let refused = Arc::clone(refused);
+        Arc::new(move |_| refused.store(true, Ordering::SeqCst))
     };
-    match manager.start_account(config) {
-        Ok(_) => {
-            // EXP-533: a suspended (or hibernated) host leaves every shape
-            // thread parked in a read on a connection that died with it —
-            // the daemon has the same bug the GUI had, and the same fix.
-            sync::spawn_wake_watchdog(&manager);
-            // #EXP-2365: on a cloud guest the resume ping (vsock → the
-            // guest agent → SIGUSR1) wakes it at once.
-            crate::cloud_guest::install_resume_signal();
-            Some(manager)
+    let manager = Arc::new(sync::SyncManager::new().on_upgrade_required(on_upgrade_required).on_unauthorized(on_unauthorized));
+    // EXP-533: a suspended (or hibernated) host leaves every shape
+    // thread parked in a read on a connection that died with it —
+    // the daemon has the same bug the GUI had, and the same fix.
+    sync::spawn_wake_watchdog(&manager);
+    // #EXP-2365: on a cloud guest the resume ping (vsock → the
+    // guest agent → SIGUSR1) wakes it at once.
+    crate::cloud_guest::install_resume_signal();
+    let config = {
+        let ctx = Arc::clone(ctx);
+        move || sync::AccountSyncConfig {
+            account_id: ctx.account.id.clone(),
+            base_url: ctx.account.instance_url.clone(),
+            // NEVER `sync-v2.sqlite`: that file belongs to the desktop GUI, and
+            // two pipelines writing one store would fight over shape offsets.
+            db_path: ctx.data_dir.join("accounts").join(&ctx.account.id).join("sync-cli.sqlite"),
+            // Call-time token access (§5.7) — never captured once, so a refresh
+            // mid-run is picked up by the next poll.
+            token: ctx.auth.token_provider_fn(&ctx.account.id),
+            shapes: Some(daemon_shapes()),
         }
-        Err(err) => {
-            log::warn!("daemon sync: store failed to open ({err}) — sessions disabled");
-            None
-        }
-    }
+    };
+    // Its readiness goes out with a beat of its own.
+    let check_in = Arc::clone(check_in);
+    DaemonSync::start(manager, config, move || check_in.store(true, Ordering::SeqCst))
 }
 
 /// Why the worker woke up. Every variant runs the same full pass.
@@ -3497,13 +3636,15 @@ impl DaemonHost {
             self.reconcile_rows(rows, messages);
         }
         let excluded = self.pickup.excluded();
+        let forwarded = live.forwarded_issues(&self.pickup.device_id, rows, messages);
+        coding::forwarded_issues::ask(live, &self.pickup.ctx.work(), &self.pickup.device_id, forwarded.asks);
         let views = live.live_views();
         let revive_held = live.revive_held();
         let wall_due = live.wall_due(&self.pickup.ctx.data_dir);
         let mut actions = coding::pickup::plan(coding::pickup::PickupInput {
             device_id: &self.pickup.device_id,
             sessions: rows,
-            messages,
+            messages: &forwarded.messages,
             live: &views,
             in_flight: &excluded,
             revive_held: &revive_held,
@@ -3835,6 +3976,24 @@ mod memory_probe {
 mod tests {
     use super::*;
 
+    /// #EXP-2939: the synced row carries the teams as Postgres' array text.
+    #[test]
+    fn the_ci_switch_reads_the_teams_of_the_synced_device_row() {
+        use sync::protocol::{RowKey, ShapeMessage};
+        let dir = std::env::temp_dir().join(format!("exp-runner-teams-{}", std::process::id()));
+        let store = sync::store::ShapeStore::open(&dir.join("sync-cli.sqlite")).unwrap();
+        let rows = [("row-1", "dev-1", "{t1,t2}"), ("row-2", "dev-2", "{}")].map(|(id, device, teams)| ShapeMessage::Insert {
+            key: RowKey::Single(id.to_string()),
+            value: serde_json::json!({"id": id, "device_id": device, "runner_team_ids": teams}).as_object().unwrap().clone(),
+        });
+        store.apply_batch(sync::shapes::shape_by_name("devices").unwrap(), &rows, None).unwrap();
+        assert_eq!(runner_teams(&store, "dev-1"), Some(vec!["t1".to_string(), "t2".to_string()]));
+        assert_eq!(runner_teams(&store, "dev-2"), Some(vec![]));
+        assert_eq!(runner_teams(&store, "dev-3"), None, "not synced yet");
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Pidfile and viewer socket key on the data dir: two dirs never see
     /// each other's daemon.
     #[test]
@@ -4114,17 +4273,58 @@ mod tests {
         }
     }
 
-    /// #EDE-226: a sign-out is waited out, the next sign-in restarts; a
-    /// rotated token or another account's sign-out is neither.
+    /// #EDE-226: a sign-out is waited out, the next sign-in restarts;
+    /// another account's changes do neither.
     #[test]
     fn a_sign_in_after_a_sign_out_restarts_the_daemon() {
         use api::AuthEvent::{SignedIn, SignedOut};
         let id = |id: &str| id.to_string();
-        let mut out = false;
-        assert_eq!(account_follow(&mut out, "a", &SignedIn { account_id: id("a") }), AccountFollow::Nothing, "a new token");
-        assert_eq!(account_follow(&mut out, "a", &SignedOut { account_id: id("b") }), AccountFollow::Nothing);
-        assert_eq!(account_follow(&mut out, "a", &SignedOut { account_id: id("a") }), AccountFollow::SignedOut);
-        assert_eq!(account_follow(&mut out, "a", &SignedIn { account_id: id("a") }), AccountFollow::Restart);
+        let mut state = AccountState::default();
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("b") }), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("a") }), AccountFollow::Restart, "a new token");
+        assert_eq!(state.follow("a", &SignedOut { account_id: id("b") }), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &SignedOut { account_id: id("a") }), AccountFollow::SignedOut);
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("a") }), AccountFollow::Restart);
+    }
+
+    /// #EXP-2873: the server ended the sign-in; nothing on this machine did.
+    #[test]
+    fn a_sign_in_after_the_server_ended_one_restarts_the_daemon() {
+        use api::AuthEvent::SignedIn;
+        let signed_in = SignedIn { account_id: "a".to_string() };
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        // The sync gave up, said once; the next sign-in restarts.
+        let mut state = AccountState::default();
+        assert_eq!(state.beat(false, at(0)), AccountFollow::Nothing);
+        assert_eq!(state.ended(at(1)), AccountFollow::SignedOut);
+        assert_eq!(state.ended(at(2)), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &signed_in), AccountFollow::Restart);
+        // No sync: refused heartbeats end it after the grace, said once.
+        let mut state = AccountState::default();
+        assert_eq!(state.beat(false, at(0)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(60)), AccountFollow::SignedOut);
+        assert_eq!(state.beat(false, at(90)), AccountFollow::Nothing);
+        // One accepted between starts the grace anew.
+        let mut state = AccountState::default();
+        state.beat(false, at(0));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(60)), AccountFollow::Nothing);
+        // The server refused for a while and takes the same sign-in again.
+        let mut state = AccountState::default();
+        state.beat(false, at(0));
+        state.ended(at(1));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Restart);
+        // Only the shapes are refused: tried anew after a while, not at once.
+        let mut state = AccountState::default();
+        state.ended(at(0));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(true, at(600)), AccountFollow::Restart);
+        // Signed out on this machine: only a sign-in brings it back.
+        let mut state = AccountState::default();
+        state.follow("a", &api::AuthEvent::SignedOut { account_id: "a".to_string() });
+        assert_eq!(state.beat(true, at(900)), AccountFollow::Nothing);
     }
 
     /// EXP-862 review nit: the accounts a live run is on come off ONE

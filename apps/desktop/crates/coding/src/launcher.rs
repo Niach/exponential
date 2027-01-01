@@ -42,6 +42,7 @@ use crate::argv::{
 };
 use crate::context_layout::{self, CarriedBase, ContextLayers};
 use crate::doctor::{run_doctor, ToolCheck};
+use crate::follow_repository::{FollowRequest, Followed};
 use crate::git_credentials;
 use crate::git_worktree::{
     branch_name, carried_branch, clone_path, create_worktree_noted, ensure_clone, fetch_base, CreatedWorktree,
@@ -67,7 +68,7 @@ pub const STEER_IMAGES_DIR: &str = ".exp-steer-images";
 /// secret-carrying `.exp-mcp.json` has its own HARD, verified guard at the
 /// write site ([`wire_agent_mcp`] via [`crate::git_worktree::ensure_ignored`],
 /// EXP-474).
-const LOCAL_EXCLUDES: &[&str] = &[
+pub(crate) const LOCAL_EXCLUDES: &[&str] = &[
     crate::mcp_json::MCP_JSON_FILE,
     crate::worktree_agents::AGENTS_FILE,
     STEER_IMAGES_DIR,
@@ -199,14 +200,15 @@ fn profile_signed_out(
     if check.and_then(|check| check.signed_in_profile.as_deref()) == Some(profile) {
         return false;
     }
-    let Some(dir) = crate::agent_profiles::profile_dir(&deps.data_dir, agent, profile) else {
+    if crate::agent_profiles::profile_dir(&deps.data_dir, agent, profile).is_none() {
         return false;
-    };
+    }
+    let root = crate::agent_profiles::config_root(&deps.data_dir, agent, profile);
     crate::doctor::probe_profile_signed_in(
         agent,
         &deps.settings.resolved_path_for(agent),
         &terminal::pty::login_path(),
-        &dir,
+        root.as_deref(),
     ) == Some(false)
 }
 
@@ -314,30 +316,6 @@ pub fn is_child_session(row: &WorkItem) -> bool {
 fn unattended(row: &WorkItem, brief: &SessionBrief) -> bool {
     brief.unattended || is_child_session(row)
 }
-
-/// #EXP-2804 (review 5): who started the session's run, from the row's
-/// own facts (never its title or brief, which whoever queued it wrote): the
-/// per-run prompt for the person's screen says it.
-/// The person's own class only for a row this device's signed-in member
-/// (`user_id`) started: another member's session (a shared one) says so.
-pub fn run_origin(row: &WorkItem, unattended: bool, user_id: &str) -> &'static str {
-    if row.app_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by an app"
-    } else if row.agent_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by a team agent"
-    } else if is_child_session(row) {
-        "queued by another agent session"
-    } else if unattended {
-        "run for another agent session"
-    } else if !crate::pickup::is_own_member(user_id, row.user_id.as_deref()) {
-        "started by another member of your team"
-    } else {
-        OWN_RUN_ORIGIN
-    }
-}
-
-/// #EXP-2804: [`run_origin`] of a run the person's own account started.
-pub const OWN_RUN_ORIGIN: &str = "from your account: this computer, the web, a phone or a program with your key";
 
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
@@ -583,6 +561,14 @@ pub trait WorktreeProvider: Send + Sync {
         true
     }
 
+    /// #EXP-2863: the resumed chat's own worktree, working against the
+    /// repository its row names now instead of the recorded one
+    /// ([`crate::follow_repository`]). `Err` = nothing changed and the
+    /// resume goes on as recorded. The default follows nothing.
+    fn follow(&self, _req: &FollowRequest) -> Result<Followed, GitError> {
+        Err(GitError { op: "follow the board's repository".to_string(), detail: "not supported here".to_string() })
+    }
+
     /// FEED-170: the first of `candidates` (most wanted first, never empty)
     /// a child can cut from. The default trusts the first.
     fn pick_base(
@@ -764,6 +750,8 @@ impl WorktreeProvider for GitWorktrees {
         if !seeded {
             let _ = fetch_base(&clone, default_branch, url);
         }
+        // No background save of the worktree until its saved work is back.
+        let preparing = crate::auto_push::preparing(&clone, branch);
         let worktree =
             create_worktree_noted(&clone, branch, &format!("origin/{default_branch}"), url, parked)?;
         // Best-effort exclude coverage for the launcher's local-only files
@@ -783,6 +771,7 @@ impl WorktreeProvider for GitWorktrees {
             crate::auto_push::WipRestore::None => {}
             restored => log::info!("auto-push: {branch} prepared in {}: {restored:?}", worktree.path.display()),
         }
+        preparing.done();
         Ok(worktree)
     }
 
@@ -801,6 +790,10 @@ impl WorktreeProvider for GitWorktrees {
             Ok(clone) => crate::git_worktree::continue_branch(&clone, branch, url, wait, CONTINUE_POLL),
             Err(_) => false,
         }
+    }
+
+    fn follow(&self, req: &FollowRequest) -> Result<Followed, GitError> {
+        crate::follow_repository::follow(req)
     }
 
     fn pick_base(
@@ -983,12 +976,13 @@ impl std::fmt::Debug for McpSecrets {
 /// always explain). None of these panic and none are transport errors.
 #[derive(Clone, Debug)]
 pub enum DisabledReason {
-    /// The GitHub App is not installed on the repo (server 412) — install is
+    /// The GitHub App is not installed on the repo (a server 412 that says so) — install is
     /// web-only (§7.9); link out.
     GithubAppMissing { full_name: String, message: String },
     /// The agent CLI or `git` failed the doctor (§7.7) — names which tool.
     DoctorFailed(ToolCheck),
-    /// The server refused to mint the installation token (401/403).
+    /// The server refused to mint the repository's token (401/403, or a 412
+    /// that is not about the GitHub App: an archived repository, …).
     TokenDenied { message: String },
     /// EXP-773: the picked agent cannot run on the ACP engine — the doctor's
     /// `acp` check said no (a too-old CLI) or this HOST
@@ -1645,7 +1639,7 @@ pub fn long_lived_env(data_dir: &Path, agent: CodingAgent, account: Option<&str>
     if agent != CodingAgent::Claude {
         return None;
     }
-    let dir = crate::agent_profiles::account_dir(data_dir, Some(agent), account)?;
+    let dir = crate::agent_profiles::config_root(data_dir, agent, account?)?;
     crate::claude_token::env(&dir)
 }
 
@@ -1675,14 +1669,17 @@ pub fn apply_subagent_model_env(
     }
 }
 
-/// Fable is always 5.2: every claude spawn pins the CLI's own `fable` alias
-/// (a `/model fable` typed as a prompt, the CLI's picker) to
-/// [`crate::agent::CLAUDE_FABLE_MODEL`]. Nothing for any other agent.
+/// Fable is always 5.2 and Opus always 5.6: every claude spawn pins the
+/// CLI's own `fable` and `opus` aliases (a `/model opus` typed as a prompt,
+/// the CLI's picker) to [`crate::agent::CLAUDE_FABLE_MODEL`] and
+/// [`crate::agent::CLAUDE_OPUS_MODEL`]. Nothing for any other agent.
 pub fn apply_fable_model_env(spawn: SpawnSpec, agent: CodingAgent) -> SpawnSpec {
     if agent != CodingAgent::Claude {
         return spawn;
     }
-    spawn.env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+    spawn
+        .env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+        .env(crate::agent::CLAUDE_OPUS_MODEL_ENV, crate::agent::CLAUDE_OPUS_MODEL)
 }
 
 /// FEED-25: bound every claude MCP call (both arms — the agent shell and the
@@ -1817,14 +1814,11 @@ fn attach_computer_use(
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
-    origin: &str,
     had_space: bool,
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
-    epilot::set_run_origin(session_id, origin, origin == OWN_RUN_ORIGIN);
     let inputs = Inputs {
-        // #EXP-2805 (c): the switch as it works here (held on macOS).
-        switch: crate::computer_switch::effective(deps.settings.computer_use),
+        switch: deps.settings.computer_use,
         computer_use: options.computer_use_on(true),
         session: options.computer_place,
         pick: Pick::of(deps.settings.computer_use_display_id.as_deref()),
@@ -1879,9 +1873,7 @@ fn attach_computer_use(
 /// no tool card lands in a team-visible conversation.
 ///
 /// #EXP-2818: or a CALL's own session of that conversation (`call`; the
-/// server says `screen_memory` for it only then, an older server never):
-/// it reads only while this desk's own microphone holds the call
-/// ([`epilot_screen::grant_of`]).
+/// server says `screen_memory` for it only then, an older server never).
 fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
     (req.brief.voice_policy || req.brief.call) && req.brief.screen_memory && !req.session.shared
 }
@@ -1892,11 +1884,11 @@ fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
 /// the CLI daemon), so such a run launches without. Wired AFTER code mode so
 /// a script never reaches the screenshots. The engine revokes the grant when
 /// the run ends.
-fn attach_screen_memory(allowed: bool, call: bool, team_mcp: &mut ResolvedMcp, session_id: &str) -> bool {
+fn attach_screen_memory(allowed: bool, team_mcp: &mut ResolvedMcp, session_id: &str) -> bool {
     if !allowed {
         return false;
     }
-    match epilot_screen::grant_of(session_id, call) {
+    match epilot_screen::grant(session_id) {
         Ok(grant) => {
             crate::mcp_servers::attach_screen(team_mcp, &grant);
             true
@@ -1923,30 +1915,19 @@ fn attach_providers(deps: &CodingDeps, row: &WorkItem, agent: CodingAgent, team_
 /// scripts may call. Returns whether the run got it. BEST-EFFORT like
 /// computer use: a host that cannot bind a loopback port launches without,
 /// with a warning in the log and no section in the prompt.
-///
-/// #EXP-2805: an unsandboxed run's (`sandboxed` false) scripts may reach the
-/// screen (`tools.computer.*`), so its grant is a LOCAL endpoint wherever
-/// there is one ([`codemode::grant_local`]): no code-mode token in the
-/// agent's env. A sandboxed run never has computer use and keeps loopback
-/// HTTP, which its sandbox reaches.
 fn attach_code_mode(
     team_mcp: &mut ResolvedMcp,
     agent_mcp: &AgentMcp,
     personal_key: &str,
     session_id: &str,
     label: &str,
-    sandboxed: bool,
 ) -> bool {
     let Some((upstreams, direct_only)) =
         crate::mcp_servers::codemode_upstreams(agent_mcp, personal_key, session_id, team_mcp)
     else {
         return false;
     };
-    let granted = match !sandboxed && emcp::local::supported() {
-        true => codemode::grant_local(session_id, label, upstreams, direct_only),
-        false => codemode::grant(session_id, label, upstreams, direct_only),
-    };
-    match granted {
+    match codemode::grant(session_id, label, upstreams, direct_only) {
         Ok(grant) => {
             crate::mcp_servers::attach_codemode(team_mcp, &grant);
             true
@@ -1958,9 +1939,9 @@ fn attach_code_mode(
     }
 }
 
-/// #EXP-2524 (genui-model.json THE DEVICE): wire `generate_ui` while the
-/// device's genUI model is not Off (Off = no server and no prompt line),
-/// its calls on the claude login the doctor found ([`crate::genui_tool::attach`]).
+/// #EXP-2524, #AOS-4: wire `generate_ui` while the Interface job is not Off
+/// (Off = no server and no prompt line), its calls on the claude logins the
+/// doctor found ([`crate::genui_tool::attach`]).
 /// Wired AFTER computer use and BEFORE code mode, so code mode's scripts
 /// reach it like the `computer` entry; it reads nothing of the person's, so
 /// unlike screen memory it may. BEST-EFFORT: a failed bind launches
@@ -1973,8 +1954,8 @@ fn attach_genui(
     session_id: &str,
     label: &str,
 ) -> bool {
-    let login = crate::genui_tool::resolve_login(report, &deps.settings, &deps.data_dir);
-    crate::genui_tool::attach(&deps.settings.genui_settings(), login, &deps.data_dir, team_mcp, session_id, label)
+    let logins = crate::genui_tool::logins(report, &deps.settings, &deps.data_dir);
+    crate::genui_tool::attach(logins, &deps.data_dir, team_mcp, session_id, label)
 }
 
 /// EXP-1196/EXP-1236: what this launch carries beyond the playbook, for
@@ -1992,7 +1973,7 @@ fn run_extras(
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
-    let model = || deps.settings.computer_use_model.clone();
+    let model = || crate::model_jobs::computer_use(&deps.data_dir);
     crate::skill::Extras {
         computer_use: match computer_use {
             Placed::Person => Some(ComputerUse::Screen(model())),
@@ -2025,9 +2006,12 @@ fn apply_mcp_server_env(spawn: SpawnSpec, resolved: &ResolvedMcp) -> SpawnSpec {
 /// The shared 412/401/403 mapping for `repositories.installationToken`.
 fn token_error_reason(err: ApiError, full_name: &str) -> Result<DisabledReason, CodingError> {
     match err {
-        ApiError::Http { status: 412, message } => {
+        // The server answers 412 for every repository it has no credentials
+        // for right now; only its GitHub App answers are about the App.
+        ApiError::Http { status: 412, message } if message.contains("GitHub App") => {
             Ok(DisabledReason::GithubAppMissing { full_name: full_name.to_string(), message })
         }
+        ApiError::Http { status: 412, message } => Ok(DisabledReason::TokenDenied { message }),
         ApiError::Http { status: status @ (401 | 403), message } => {
             Ok(DisabledReason::TokenDenied {
                 message: format!("{message} (HTTP {status})"),
@@ -2624,13 +2608,13 @@ fn prepare_session(
     // the clipboard in the sandbox.
     let computer_use = match &sandbox {
         Some(_) => crate::computer_place::Placed::None(None),
-        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
-    let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
+    let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
@@ -2648,7 +2632,7 @@ fn prepare_session(
     let profile_dir = match &sandbox {
         // #EXP-2231: the sandbox's HOME holds its login, trust and transcripts.
         Some(sandbox) => Some(crate::session_sandbox::config_dir(&sandbox.home, agent).0),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
     };
     if agent == CodingAgent::Codex {
         let trust_root = workspace
@@ -3095,7 +3079,7 @@ fn prepare_resume(
     let sandbox_profile = sandbox.as_ref().map(|sandbox| crate::session_sandbox::config_dir(&sandbox.home, agent).0);
     let profile_dir = match &sandbox_profile {
         Some(dir) => Some(dir.clone()),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
     };
     let repos_root = match &sandbox {
         Some(sandbox) => sandbox.dirs.repos_root(),
@@ -3113,7 +3097,8 @@ fn prepare_resume(
                 ),
             }));
         }
-        if let (Some(target), None) = (&resume_account, &profile_dir) {
+        let known = profile_dir.is_some() || crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), resume_account.as_deref()).is_some();
+        if let (Some(target), false) = (&resume_account, known) {
             return Ok(Prepared::Disabled(DisabledReason::AccountSwitchRefused {
                 message: format!("That account ({target}) is not set up on this machine."),
             }));
@@ -3166,52 +3151,146 @@ fn prepare_resume(
     let mut workspace_note: Option<String> = None;
     // The base the reclaimed note compares against (`origin/<base>..HEAD`).
     let mut default_branch = record.base_branch.clone().unwrap_or_default();
+    // #EXP-2863: the repository the worktree follows its board to.
+    let mut followed: Option<String> = None;
     if let (Some(clone), Some(repository_id)) = (&record.clone, &record.repository_id) {
-        let minted = match crate::token_cache::token_cache().get_or_mint_with_margin(
-            &deps.trpc,
-            repository_id,
-            None,
-            crate::token_refresh::REFRESH_LEAD,
-        ) {
-            Ok(minted) => minted,
-            Err(err) => {
-                return map_token_error(err, record.repo.as_deref().unwrap_or("repository"))
+        let mint = |repository_id: &str| {
+            crate::token_cache::token_cache().get_or_mint_with_margin(
+                &deps.trpc,
+                repository_id,
+                None,
+                crate::token_refresh::REFRESH_LEAD,
+            )
+        };
+        // #EXP-2863: the repositories the worktree may follow its board to,
+        // instead of the recorded one: the row's, then the one it follows
+        // already. A sandbox's git signs in with its checkout's own token, so
+        // its sessions stay.
+        let row_repository = row.repository_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+        let moved_back = row_repository == Some(repository_id.as_str());
+        let follows = record
+            .followed_repository()
+            .or_else(|| row_repository.filter(|_| crate::follow_repository::followed_address(&cwd).is_some()))
+            .filter(|_| !moved_back);
+        let mut targets: Vec<(&str, Result<crate::token_cache::MintedToken, ApiError>)> = Vec::new();
+        if record.branch.is_some() && sandbox.is_none() && !moved_back {
+            for id in [row_repository, follows].into_iter().flatten() {
+                if !targets.iter().any(|(known, _)| *known == id) {
+                    targets.push((id, mint(id)));
+                }
             }
+        }
+        let recorded_repo = record.repo.as_deref().unwrap_or("repository");
+        let recorded = match mint(repository_id) {
+            // Not needed while the chat can follow its board.
+            Err(err) if !targets.iter().any(|(_, minted)| minted.is_ok()) => return map_token_error(err, recorded_repo),
+            minted => minted,
         };
         // §7.2 — the personal key, raced against the git work like a fresh
         // launch's.
         key_handle = Some(spawn_session_key(deps, row, &key_scope));
-        let url = minted.url.clone();
-        if default_branch.is_empty() {
-            default_branch = minted.default_branch.clone();
-        }
         // EXP-1542 (review): a session that moved BACK here (its old run's
         // worktree still stands) waits for the other device's hand-off too,
         // outside the launch gate.
         let moved = moved_here(&req.brief, deps.device_id.as_deref())
             .map(|moved| await_hand_off(&*deps.work, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
         launch_hold = Some(crate::launch_gate::hold(clone));
-        // A reclaimed worktree is cut from the CURRENT base: the parent's
-        // branch while the brief still names one, else the repo default (a
-        // recorded parent branch may be long merged and gone).
-        if workspace_reclaimed {
-            let current = req
-                .brief
-                .parent_branch
-                .as_deref()
-                .map(str::trim)
-                .filter(|parent| !parent.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| minted.default_branch.clone());
-            crate::git_worktree::validate_branch_arg(&current, "resume base")?;
-            if current != default_branch {
-                log::info!(
-                    "resume {}: re-cutting the reclaimed worktree from {current} (recorded base {default_branch})",
+        // What the worktree is cut from, `repo_default` being the default
+        // branch of the repository it works against.
+        let resume_base = |repo_default: &str| -> Result<String, CodingError> {
+            let recorded = record.base_branch.clone().filter(|base| !base.is_empty());
+            let mut base = recorded.unwrap_or_else(|| repo_default.to_string());
+            // A reclaimed worktree is cut from the CURRENT base: the parent's
+            // branch while the brief still names one, else the repo default (a
+            // recorded parent branch may be long merged and gone).
+            if workspace_reclaimed {
+                let current = req
+                    .brief
+                    .parent_branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|parent| !parent.is_empty())
+                    .unwrap_or(repo_default);
+                crate::git_worktree::validate_branch_arg(current, "resume base")?;
+                if current != base {
+                    log::info!(
+                        "resume {}: re-cutting the reclaimed worktree from {current} (recorded base {base})",
+                        record.session_id,
+                    );
+                    base = current.to_string();
+                }
+            }
+            Ok(base)
+        };
+        let mut continued: Option<Followed> = None;
+        for (id, minted) in targets {
+            let Some(branch) = &record.branch else { break };
+            // A chat that follows already never goes back by an error: its
+            // work is there.
+            let already = follows == Some(id);
+            let minted = match minted {
+                Ok(minted) if minted.url.bare().starts_with("exp://") => minted,
+                Ok(_) => {
+                    log::info!("resume {}: its board's repository is elsewhere, not followed", record.session_id);
+                    continue;
+                }
+                Err(err) if already => return map_token_error(err, recorded_repo),
+                Err(err) => {
+                    log::warn!("resume {}: no credentials for its board's repository, going on as before: {err}", record.session_id);
+                    continue;
+                }
+            };
+            crate::git_worktree::validate_branch_arg(branch, "resume run")?;
+            let base = resume_base(&minted.default_branch)?;
+            let address = minted.url.bare();
+            match deps.worktrees.follow(&FollowRequest {
+                clone,
+                worktree: &cwd,
+                recorded_repo: record.repo.as_deref(),
+                branch,
+                base: &base,
+                default_branch: &minted.default_branch,
+                address: &address,
+                url: &minted.url,
+                previous: recorded.as_ref().ok().map(|old| (&old.url, old.expires_at.as_deref())),
+                again: record.followed_repository() == Some(id),
+                catch_up: moved.is_some(),
+            }) {
+                Ok(done) => {
+                    log::info!("resume {}: its worktree works against {address}, like its board", record.session_id);
+                    followed = Some(id.to_string());
+                    default_branch = base;
+                    continued = Some(done);
+                    break;
+                }
+                Err(err) if already => return Err(err.into()),
+                Err(err) => log::warn!(
+                    "resume {}: its worktree cannot follow its board to {address}, going on as before: {err}",
                     record.session_id,
-                );
-                default_branch = current;
+                ),
             }
         }
+        // Not followed (`Err`: the recorded repository's credentials): as
+        // recorded, also once a board moved back.
+        let mut asides = Vec::new();
+        let workspace = match continued {
+            Some(done) => Ok(done),
+            None => {
+                match recorded {
+                    Ok(minted) => {
+                        default_branch = resume_base(&minted.default_branch)?;
+                        let followed_before =
+                            record.followed_repository().is_some() || crate::follow_repository::followed_address(&cwd).is_some();
+                        if let (true, true, Some(branch)) = (moved_back, followed_before, &record.branch) {
+                            crate::git_worktree::validate_branch_arg(branch, "resume run")?;
+                            asides = crate::follow_repository::undo(clone, &cwd, branch, &default_branch)?;
+                        }
+                        Err(minted)
+                    }
+                    Err(err) => return map_token_error(err, recorded_repo),
+                }
+            }
+        };
         match &record.branch {
             Some(branch) => {
                 crate::git_worktree::validate_branch_arg(branch, "resume run")?;
@@ -3222,29 +3301,52 @@ fn prepare_resume(
                 // EXP-1536 A: an earlier run's folder the device may not
                 // touch (a broken gitlink, unverified files) moves the run to
                 // a sibling path; its question opens the first turn.
-                let created = deps.worktrees.prepare_noted(
-                    &repos_root,
-                    url.full_name(),
-                    &default_branch,
-                    branch,
-                    &url,
-                    minted.expires_at.as_deref(),
-                    Parked::Keep,
-                )?;
+                if workspace.is_err() && asides.is_empty() {
+                    asides.extend(crate::auto_push::left_aside(clone, branch));
+                }
+                let put_back = |worktree: &Path| {
+                    for aside in &asides {
+                        match crate::auto_push::restore_aside(worktree, aside) {
+                            Ok(crate::auto_push::WipRestore::None) => {}
+                            Ok(restored) => log::info!("resume {}: work that was set aside: {restored:?}", record.session_id),
+                            Err(err) => log::warn!("resume {}: work is still set aside: {err}", record.session_id),
+                        }
+                    }
+                };
+                // Newer than anything `origin` saved: first, where it can be.
+                if !workspace_reclaimed {
+                    put_back(&cwd);
+                }
+                let created = match &workspace {
+                    Ok(done) => done.created.clone(),
+                    Err(minted) => deps.worktrees.prepare_noted(
+                        &repos_root,
+                        minted.url.full_name(),
+                        &default_branch,
+                        branch,
+                        &minted.url,
+                        minted.expires_at.as_deref(),
+                        Parked::Keep,
+                    )?,
+                };
                 workspace_note = created.note;
                 let worktree = created.path;
+                put_back(&worktree);
                 // EXP-1542: the standing worktree catches up with what the
                 // other device handed off (a fast-forward of a clean tree,
                 // never a reset); else the first turn says it may be behind.
                 if let Some(moved) = &moved {
-                    let fetched = deps.worktrees.continue_branch(
-                        &repos_root,
-                        url.full_name(),
-                        &url,
-                        minted.expires_at.as_deref(),
-                        branch,
-                        std::time::Duration::ZERO,
-                    );
+                    let fetched = match &workspace {
+                        Ok(done) => done.fetched,
+                        Err(minted) => deps.worktrees.continue_branch(
+                            &repos_root,
+                            minted.url.full_name(),
+                            &minted.url,
+                            minted.expires_at.as_deref(),
+                            branch,
+                            std::time::Duration::ZERO,
+                        ),
+                    };
                     let caught_up = fetched && crate::git_worktree::fast_forward_worktree(&worktree, branch);
                     let note = match &moved.handed_off {
                         None if hand_off_fresh(moved, chrono::Utc::now().timestamp_millis()) => {
@@ -3290,7 +3392,11 @@ fn prepare_resume(
             }
             // A branch-less repo-backed record still needs its ambient auth
             // reinstalled.
-            None => git_credentials::ensure(clone, &url, minted.expires_at.as_deref())?,
+            None => {
+                if let Err(minted) = &workspace {
+                    git_credentials::ensure(clone, &minted.url, minted.expires_at.as_deref())?;
+                }
+            }
         }
     }
 
@@ -3311,7 +3417,7 @@ fn prepare_resume(
     let acp_native = record.agent_native_session_id.clone();
     let source_profile_dir = match &sandbox_profile {
         Some(dir) => Some(dir.clone()),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), recorded_account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), recorded_account.as_deref()),
     };
     // EXP-1280: a fresh-context approval reopens nothing — the transcript
     // stays where it is, the new conversation starts from the brief and the
@@ -3498,15 +3604,15 @@ fn prepare_resume(
     let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
-        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space)
+        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
     };
     // #EXP-2524: before code mode (its scripts may call it); an aside gets
     // no MCP servers at all.
     let genui = !aside && attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode =
-        !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
+        !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if !aside && sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
@@ -3589,6 +3695,7 @@ fn prepare_resume(
     // not the recorded one — the next resume must re-enter the login that
     // now holds the transcript.
     resumed_record.set_account(options.account.as_deref());
+    resumed_record.set_followed_repository(followed.as_deref());
     // EXP-849: the row's account this resume honors — a later person's
     // switch is a row that moves past it.
     resumed_record.set_honored_row_account(row.account.as_deref());
@@ -3661,7 +3768,9 @@ fn prepare_resume(
         issue_identifier: label.clone(),
         worktree: cwd.clone(),
         clone: record.clone.clone().unwrap_or_else(|| cwd.clone()),
-        repository_id: record.repository_id.clone(),
+        // The refreshers put this repository's address and token into the
+        // SHARED checkout: neither is a followed worktree's.
+        repository_id: record.repository_id.clone().filter(|_| followed.is_none()),
         branch: record.branch.clone().unwrap_or_default(),
         base_branch: run_cleanup.as_ref().map(|cleanup| cleanup.base_branch.clone()),
         base_ref: (!default_branch.is_empty()).then(|| format!("origin/{default_branch}")),
@@ -4156,7 +4265,7 @@ pub fn prepare_agent_shell(
     // the clone anyway).
     // EXP-792: a shell on a profile trusts + runs inside that profile's dir.
     let profile_dir =
-        crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref());
+        crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref());
     if agent == CodingAgent::Codex {
         crate::codex_trust::ensure_trusted(&clone, profile_dir.as_deref());
     }

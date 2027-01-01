@@ -46,7 +46,7 @@ use crate::coding_flow::{CodingHub, LocalSessions};
 use crate::queries;
 
 /// EXP-481: 30s so one missed beat can't flap the 90s online window.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
+pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 /// The nudge-poll granularity inside the beat loop.
 const TICK: Duration = Duration::from_secs(1);
 /// #FEED-210: a presence beat goes out once no heartbeat (the regular one or
@@ -581,6 +581,7 @@ fn watch_devices_shape(
 #[derive(Clone)]
 struct BeatSnapshot {
     trpc: Arc<api::TrpcClient>,
+    account_id: String,
     device_id: String,
     /// The app data dir — EXP-637's `runs.json` lives here.
     data_dir: PathBuf,
@@ -727,6 +728,7 @@ fn snapshot_for(account: &api::Account, cx: &mut App) -> Result<BeatSnapshot, Sn
     };
     Ok(BeatSnapshot {
         trpc,
+        account_id: account.id.clone(),
         device_id,
         data_dir,
         repos_root: settings.repos_root_path(),
@@ -996,12 +998,10 @@ fn beat(
                 // still act (EXP-490 — the retry the module doc promises).
                 defaults_changed = runner::launch_defaults::reconcile_local(&defaults_at(snapshot));
             }
-            // #EXP-2805 (c): this beat's server off (if any) is in the file
-            // now: drop the record before any grant reads the switch; from
-            // here on the switch may read on.
-            if file_current {
-                coding::computer_switch::settle(coding::Settings::load(&snapshot.settings_path).computer_use);
-                coding::computer_switch::note_reconciled();
+            // #AOS-4: after the launch defaults: the old values convert from
+            // those.
+            if let Some(row) = result.model_jobs.as_ref().filter(|_| file_current) {
+                runner::model_jobs::sync(&snapshot.trpc, &snapshot.data_dir, &snapshot.account_id, row.as_ref());
             }
             if !result.commands.is_empty() {
                 // One batch at a time — a long prune must not pile up.
@@ -1439,7 +1439,7 @@ pub(crate) fn publish_models_live(cx: &App) {
     let settings = etalk_gpui::speak_replies::settings(cx);
     let device_id = cx
         .try_global::<crate::session::AuthContext>()
-        .map(|auth| steer::persistent_device_id(&auth.data_dir));
+        .map(|auth| crate::ede_component::device_id(&auth.data_dir));
     let voice = device_id
         .as_deref()
         .is_some_and(|id| etalk_gpui::speak_replies::voice_here(&settings, id).active());

@@ -132,7 +132,7 @@ private fun PrChecksSpecimens() {
     }
     val now = com.exponential.app.domain.WireTimestamps.parseEpochMs(com.exponential.app.domain.PrChecks.SPECIMEN_NOW) ?: 0L
     val entry = com.exponential.app.ui.chat.prChecksMenuItem(com.exponential.app.domain.PrChecks.SPECIMEN, now) {} ?: return
-    // The `…` menu's Checks entry (`Checks · 1 failing`), then its pushed page.
+    // The `…` menu's Checks entry (`Checks · gate failed`), then its pushed page.
     com.exponential.app.ui.components.GlassMenuSurface(modifier = Modifier.width(280.dp)) {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             com.exponential.app.ui.chat.ChatMenuPanel(
@@ -248,7 +248,7 @@ private val DemoWorkflow = WorkflowState(
     agents = listOf(
         WorkflowAgent(1, "review:correctness", phaseIndex = 1, model = "opus", state = "done", durationMs = 41_000, toolCalls = 9),
         WorkflowAgent(2, "review:performance", phaseIndex = 1, model = "opus", state = "done", durationMs = 52_000, toolCalls = 12),
-        WorkflowAgent(3, "verify:benchmarks", phaseIndex = 2, model = "sonnet", state = "done", durationMs = 64_000, toolCalls = 7),
+        WorkflowAgent(3, "verify:benchmarks", phaseIndex = 2, model = "haiku", state = "done", durationMs = 64_000, toolCalls = 7),
     ),
     summary = "No blocking findings; the A54 p90 sits 12 ms over target",
 )

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{BackupConfig, BackupTarget, HostConfig};
+use crate::config::{BackupConfig, BackupTarget, Encryption, HostConfig};
 use crate::fc_api::Fc;
 use crate::config::rel;
 use crate::platform::Cmd;
@@ -190,7 +190,10 @@ impl Host {
         let stage = stage_dir(&self.cfg, id);
         let copy = stage.join(FILE);
         {
-            let rec = cell.lock().unwrap();
+            let mut rec = cell.lock().unwrap();
+            if rec.state == VmState::Suspended {
+                self.settle_disk(&mut rec)?;
+            }
             let overlay = self.cfg.layout(id).overlay_file();
             let _ = std::fs::remove_dir_all(&stage);
             std::fs::create_dir_all(&stage)?;
@@ -203,10 +206,25 @@ impl Host {
                 VmState::Running => {
                     let sock = self.cfg.layout(id).host(rel::API_SOCK);
                     let fc = Fc { platform: &*self.p, sock: &sock };
-                    // Paused, the guest writes nothing: a crash-consistent copy.
-                    fc.pause()?;
-                    let copied = self.p.exec(&Cmd::new("cp", &["--reflink=always", &src, &dst]));
-                    fc.resume()?;
+                    // Paused, the guest writes nothing; what it wrote goes
+                    // through the mapping into the file first: a
+                    // crash-consistent copy.
+                    let sync = || -> Result<()> {
+                        if self.cfg.encryption == Encryption::Luks {
+                            self.p.exec(&Cmd::new("sync", &[&storage::overlay_device(self.cfg.encryption, id, &overlay)]))?;
+                        }
+                        self.p.exec(&Cmd::new("sync", &[&src]))?;
+                        Ok(())
+                    };
+                    // Most of it before the pause, which stays short.
+                    sync()?;
+                    rec.paused = true;
+                    self.save(&rec)?;
+                    let copied = fc.pause().and_then(|()| {
+                        sync()?;
+                        self.p.exec(&Cmd::new("cp", &["--reflink=always", &src, &dst]))
+                    });
+                    self.run_on(&mut rec)?;
                     if let Err(e) = copied {
                         let _ = std::fs::remove_dir_all(&stage);
                         bail!("deferred: no reflink copy of a running overlay ({e:#}); it backs up after its next suspend");
@@ -400,9 +418,14 @@ mod host_tests {
         p.clear();
         h.backup("vm1", key()).unwrap();
         let log = p.log();
-        assert_eq!(log[0], r#"PATCH /vm {"state":"Paused"}"#);
-        assert!(log[1].starts_with("cp --reflink=always "));
-        assert_eq!(log[2], r#"PATCH /vm {"state":"Resumed"}"#);
+        // What the guest wrote is in the file before the copy.
+        for at in [0, 3] {
+            assert_eq!(log[at], "sync /dev/mapper/exp-vm1");
+            assert!(log[at + 1].starts_with("sync ") && log[at + 1].ends_with("/overlay.img"), "{log:#?}");
+        }
+        assert_eq!(log[2], r#"PATCH /vm {"state":"Paused"}"#);
+        assert!(log[5].starts_with("cp --reflink=always "));
+        assert_eq!(log[6], r#"PATCH /vm {"state":"Resumed"}"#);
         // No reflink (ext4): resumed, nothing uploaded, deferred.
         p.clear();
         p.fail_exec("cp --reflink=always", "Operation not supported");

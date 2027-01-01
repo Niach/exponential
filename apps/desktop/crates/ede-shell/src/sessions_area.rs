@@ -7,7 +7,9 @@
 //! left click opens the panel (a popup anchored at the area), a right click
 //! the applet menu (All chats, Needs you). The panel's presses go to the
 //! holder over the session bus: `stop {root}`, `answer {messageId,
-//! decision|answer}` and `page {key}` (Open).
+//! decision|answer}`; #EDE-362: All chats, Needs you and Open are the
+//! shell's own windows (`pages`, the chat window), `page {key}` only
+//! on a Local desktop (its own store, the app's pages).
 
 use api::bus::Request;
 use serde_json::{json, Value};

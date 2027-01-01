@@ -5,6 +5,6 @@
 //! install, keys, device and coding sessions in the app's own data
 //! directory. Everything it does is [`app::run`] in [`app::Mode::Component`].
 
-fn main() {
-    app::run(app::Mode::Component);
+fn main() -> std::process::ExitCode {
+    app::run(app::Mode::Component)
 }

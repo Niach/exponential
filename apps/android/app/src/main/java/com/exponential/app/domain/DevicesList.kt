@@ -93,8 +93,38 @@ object DevicesList {
      *  page's Danger zone (band, the row's muted sentence, its button). */
     object DangerZone {
         const val BAND = "Danger zone"
-        const val TEXT = "Remove this device until Exponential starts on it again."
+        const val TEXT = "Remove this device until someone signs in on it again."
         const val BUTTON = "Remove device"
+    }
+
+    /** #EXP-2873 `devices-list.json` `signedOut.copy`. */
+    object SignedOut {
+        const val OWN = "Sign in again"
+        const val TEAM = "Signed out"
+        /** The sign-in screen, once the server ended this app's session. */
+        const val SESSION = "Your session expired. Please sign in again."
+        const val ALERT_TITLE = "This device was signed out"
+        const val ALERT_SERVER = "Run this on the device to sign in again:"
+        const val ALERT_APP = "Open Exponential on the device and sign in again."
+        const val ALERT_CLOUD = "Reset signs it in again, but everything on its disk is lost."
+        const val ALERT_COMMAND = "exponential login --instance {origin}"
+    }
+
+    /** #EXP-2873: the status line of a signed-out device (null = the usual line). */
+    fun signedOutLine(signedOut: Boolean, mine: Boolean): String? = when {
+        !signedOut -> null
+        mine -> SignedOut.OWN
+        else -> SignedOut.TEAM
+    }
+
+    /** [command] = to run on the device, with a copy button. */
+    data class SignedOutAlert(val title: String, val body: String, val command: String?)
+
+    /** #EXP-2873: the own device's alert, by its [kind] (`cloud` = a cloud device). */
+    fun signedOutAlert(kind: String, origin: String): SignedOutAlert = when (kind) {
+        "server" -> SignedOutAlert(SignedOut.ALERT_TITLE, SignedOut.ALERT_SERVER, SignedOut.ALERT_COMMAND.replace("{origin}", origin))
+        "cloud" -> SignedOutAlert(SignedOut.ALERT_TITLE, SignedOut.ALERT_CLOUD, null)
+        else -> SignedOutAlert(SignedOut.ALERT_TITLE, SignedOut.ALERT_APP, null)
     }
 
     /** #EXP-2582 `devices-list.json` `saturated`: THE card badge of a

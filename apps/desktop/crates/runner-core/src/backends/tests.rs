@@ -30,6 +30,7 @@ fn entry(id: &str) -> Entry {
         agents: AgentPolicy::default(),
         added_at: None,
         root: false,
+        adopted: false,
     }
 }
 
@@ -166,4 +167,44 @@ fn a_worker_stops_on_request_and_scopes_its_backend() {
     assert!(root.scope().primary);
     let sole = Worker::new(Entry { root: true, ..entry("home") }, WorkerMode::Sole, PathBuf::from("/data"), None);
     assert_eq!(sole.pidfile(), PathBuf::from("/data/cli-daemon.pid"));
+}
+
+/// An implicit kind for [`an_implicit_kinds_id_is_reserved`].
+struct Always;
+
+impl Kind for Always {
+    fn name(&self) -> &'static str {
+        "local"
+    }
+    fn usage(&self) -> &'static str {
+        ""
+    }
+    fn configure(&self, _: &Path, _: &[String]) -> Result<serde_json::Value, String> {
+        Err(String::new())
+    }
+    fn suggest_id(&self, _: &serde_json::Value) -> String {
+        "local".to_string()
+    }
+    fn implicit(&self) -> bool {
+        true
+    }
+    fn describe(&self, _: &Entry) -> String {
+        String::new()
+    }
+    fn run(&self, _: Worker) -> Result<u8, String> {
+        Ok(EXIT_OK)
+    }
+}
+
+/// #AOS-1: an entry of another kind under an implicit kind's id never
+/// hides that kind.
+#[test]
+fn an_implicit_kinds_id_is_reserved() {
+    let kinds = Kinds::new(vec![Arc::new(Always)]);
+    let mut registry = Registry::default();
+    registry.add(entry("local")).unwrap();
+    registry.add(entry("home")).unwrap();
+    let hosted = kinds.hosted(&registry);
+    assert_eq!(hosted.ids(), vec!["home", "local"]);
+    assert_eq!(hosted.get("local").map(|e| e.kind.as_str()), Some("local"));
 }

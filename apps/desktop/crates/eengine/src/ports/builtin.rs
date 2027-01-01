@@ -228,7 +228,7 @@ impl Port for NetPort {
     }
     fn admits(&self, scope: &Value, _op: &str, args: &Value) -> Result<(), PortError> {
         let url = args.get("url").and_then(Value::as_str);
-        let origin = crate::broker::url_origin(url).filter(|o| o.starts_with("https://"));
+        let origin = url_origin(url).filter(|o| o.starts_with("https://"));
         match origin {
             Some(o) if origins(scope).iter().any(|p| origin_matches(p, &o)) => Ok(()),
             _ => Err(PortError::denied("originNotDeclared")),
@@ -263,6 +263,15 @@ impl Port for NetPort {
         };
         let response = self.transport.request(method, url, &headers, body.as_deref())?;
         http_result(&response)
+    }
+}
+
+/// The `https://host[:port]` origin of a URL (WHATWG), or `None`.
+fn url_origin(url: Option<&str>) -> Option<String> {
+    let parsed = url::Url::parse(url?).ok()?;
+    match parsed.origin() {
+        origin @ url::Origin::Tuple(..) => Some(origin.ascii_serialization()),
+        url::Origin::Opaque(_) => None,
     }
 }
 

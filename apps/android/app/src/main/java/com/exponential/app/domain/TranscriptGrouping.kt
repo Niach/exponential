@@ -256,6 +256,13 @@ object TranscriptGrouping {
 
     private fun marker(key: String): FeedInput = FeedInput.Marker(key, Copy.MARKERS.getValue(key))
 
+    /** Fixture `spoken.lead`: where the ARC skill starts in the agent's input. */
+    const val SPOKEN_LEAD = "\n\n[arc] The user spoke this on their ARC."
+
+    /** #EXP-3020 (`spokenInputCases`): a message spoken on an ARC without the
+     *  skill the device adds for the agent; any other text as it is. */
+    fun spokenWords(text: String): String = text.substringBefore(SPOKEN_LEAD)
+
     /** A feed input: the device's tagged system line = a marker, another
      *  session's input = a relay, a member's line in a group chat = a member
      *  (#EXP-1990), else null (a person's prompt). */

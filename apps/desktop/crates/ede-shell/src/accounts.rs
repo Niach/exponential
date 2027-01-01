@@ -90,7 +90,7 @@ impl Workspaces {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"))
-            .join("exponential-desktop");
+            .join("arcos");
         if !demo {
             forget_switcher_pick(config_dir);
         }
@@ -285,6 +285,15 @@ impl Workspaces {
                 }
             }
         });
+    }
+
+    /// #VAPP-357: `notifications.runAction` on the account's instance:
+    /// BLOCKING, the returned call runs off the main loop (None = no such
+    /// account here).
+    pub fn run_action(&self, account_id: &str, id: String, action: u32) -> Option<impl FnOnce() -> Result<(), String> + Send + 'static> {
+        let account = (!self.demo).then(|| self.account(account_id)).flatten()?;
+        let trpc = self.trpc(&account);
+        Some(move || api::notifications::notifications_run_action(&trpc, &id, action).map(|_| ()).map_err(|e| e.to_string()))
     }
 
     /// #EDE-65: what the start menu's issue search reads: every signed-in

@@ -22,12 +22,12 @@ FRAMEWORKS_DIR="${1:?usage: bundle-macos.sh <Frameworks-dir> <executable> [cache
 BIN="${2:?usage: bundle-macos.sh <Frameworks-dir> <executable> [cache-dir]}"
 CRISPASR_CACHE="${3:-${CARGO_TARGET_DIR:-$(pwd)/target}/crispasr-cache}"
 
-CRISPASR_URL="https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.45/libcrispasr-macos-arm64.tar.gz"
-CRISPASR_SHA256="fe39ad4cd5cd96afcba2bf0dc4614897a70a2bc028cd83d99cd748124db5002f"
+CRISPASR_URL="https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.55/libcrispasr-macos-arm64.tar.gz"
+CRISPASR_SHA256="a88635ca0de52dfcef792170df7160d96936d73601d42547716b1982742b4a85"
 CRISPASR_TOP="libcrispasr-macos-arm64/lib"
-CRISPASR_DYLIBS="libcrispasr.0.8.45.dylib:libcrispasr.1.dylib libggml.0.26.0.dylib:libggml.0.dylib libggml-base.0.26.0.dylib:libggml-base.0.dylib libggml-blas.0.26.0.dylib:libggml-blas.0.dylib libggml-cpu.0.26.0.dylib:libggml-cpu.0.dylib libggml-metal.0.26.0.dylib:libggml-metal.0.dylib"
+CRISPASR_DYLIBS="libcrispasr.0.8.55.dylib:libcrispasr.1.dylib libggml.0.26.0.dylib:libggml.0.dylib libggml-base.0.26.0.dylib:libggml-base.0.dylib libggml-blas.0.26.0.dylib:libggml-blas.0.dylib libggml-cpu.0.26.0.dylib:libggml-cpu.0.dylib libggml-metal.0.26.0.dylib:libggml-metal.0.dylib"
 if lipo -archs "$BIN" 2>/dev/null | grep -qw arm64; then
-  CRISPASR_ARCHIVE="${CRISPASR_CACHE}/libcrispasr-macos-arm64-v0.8.45.tar.gz"
+  CRISPASR_ARCHIVE="${CRISPASR_CACHE}/libcrispasr-macos-arm64-v0.8.55.tar.gz"
   mkdir -p "$CRISPASR_CACHE"
   if [ ! -f "$CRISPASR_ARCHIVE" ] || [ "$(shasum -a 256 "$CRISPASR_ARCHIVE" | cut -d' ' -f1)" != "$CRISPASR_SHA256" ]; then
     rm -f "$CRISPASR_ARCHIVE"

@@ -231,6 +231,8 @@ impl SidebarNewKind {
 pub enum SidebarMenuId {
     New,
     NewFolder,
+    /// #EXP-3001: the team's design systems list.
+    DesignSystems,
     Settings,
 }
 
@@ -239,6 +241,7 @@ impl SidebarMenuId {
         match self {
             SidebarMenuId::New => "new",
             SidebarMenuId::NewFolder => "new-folder",
+            SidebarMenuId::DesignSystems => "design-systems",
             SidebarMenuId::Settings => "settings",
         }
     }
@@ -252,12 +255,13 @@ pub struct SidebarMenuItem {
 }
 
 /// A team row's `…` / right-click menu: New › THE New list (#EXP-2124,
-/// `sidebar_menus::sidebar_new_kinds`), New folder, Settings.
+/// `sidebar_menus::sidebar_new_kinds`), New folder, Design systems, Settings.
 pub fn sidebar_team_menu(owner: bool) -> Vec<SidebarMenuItem> {
     let kinds = crate::sidebar_menus::sidebar_new_kinds(owner).into_iter().filter_map(SidebarNewKind::parse).collect();
     vec![
         SidebarMenuItem { id: SidebarMenuId::New, children: kinds },
         SidebarMenuItem { id: SidebarMenuId::NewFolder, children: Vec::new() },
+        SidebarMenuItem { id: SidebarMenuId::DesignSystems, children: Vec::new() },
         SidebarMenuItem { id: SidebarMenuId::Settings, children: Vec::new() },
     ]
 }

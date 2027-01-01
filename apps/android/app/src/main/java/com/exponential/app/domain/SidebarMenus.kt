@@ -18,6 +18,7 @@ object SidebarMenus {
         "new-chat" to "New chat",
         "new" to "New",
         "new-folder" to "New folder",
+        "design-systems" to "Design systems",
         "new-issue" to "New issue",
         "new-repo-chat" to "New chat in this repository",
         "pull-requests" to "Pull requests",
@@ -53,6 +54,7 @@ object SidebarMenus {
         "new-chat" to "action-chat",
         "new" to "ui-add",
         "new-folder" to "ui-folder",
+        "design-systems" to "settings-design-systems",
         "new-issue" to "nav-create-issue",
         "new-repo-chat" to "action-chat",
         "pull-requests" to "pr-open",
@@ -126,7 +128,7 @@ object SidebarMenus {
             "kind" to listOf(Entry("new-team"), Entry("join-team")),
         ),
         "team" to kind(
-            "kind" to listOf(Entry("new"), Entry("new-folder")),
+            "kind" to listOf(Entry("new"), Entry("new-folder"), Entry("design-systems")),
             "settings" to listOf(Entry("settings")),
         ),
         "folder" to kind(
@@ -146,7 +148,7 @@ object SidebarMenus {
             "settings" to listOf(Entry("settings")),
         ),
         "design-system" to kind(
-            "open" to listOf(Entry("open")),
+            "open" to listOf(Entry("open"), Entry("open-new-tab")),
             "kind" to listOf(Entry("edit")),
             "arrange" to listOf(Entry("copy-link"), Entry("move")),
         ),

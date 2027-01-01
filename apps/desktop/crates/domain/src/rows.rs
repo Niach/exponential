@@ -340,6 +340,10 @@ impl MessageRow {
 }
 
 impl PullRequestRow {
+    pub fn is_draft(&self) -> bool {
+        self.state.as_deref() == Some(crate::contract::PR_STATE_DRAFT)
+    }
+
     pub fn is_open(&self) -> bool {
         self.state.as_deref() == Some(crate::contract::PR_STATE_OPEN)
     }
@@ -551,6 +555,17 @@ impl DeviceRow {
         Self::string_list(&self.caps)
     }
 
+    /// #EXP-2919 (`packages/domain-contract/src/desktop-app.ts`): the desktop
+    /// app runs on this device: it can be the voice device. A row without a
+    /// kind is a desktop.
+    pub fn has_desktop_app(&self) -> bool {
+        match self.kind.as_deref() {
+            None | Some("desktop") => true,
+            Some("server") => self.has_cap("desktop-app"),
+            _ => false,
+        }
+    }
+
     pub fn is_server(&self) -> bool {
         self.kind.as_deref() == Some("server")
     }
@@ -558,6 +573,11 @@ impl DeviceRow {
     /// #EXP-2746: a phone running sessions with its on-device model.
     pub fn is_phone(&self) -> bool {
         self.kind.as_deref() == Some("phone")
+    }
+
+    /// #EXP-2873 (devices-list.json `signedOut`): its sign-in was ended.
+    pub fn is_signed_out(&self) -> bool {
+        self.signed_out == Some(true)
     }
 
     /// FEED-33: shared with at least one team.
@@ -578,14 +598,6 @@ impl DeviceRow {
     /// #EXP-2161: a member space's row (never a device of any list).
     pub fn is_space(&self) -> bool {
         !crate::member_space::is_listed(self)
-    }
-
-    /// #EXP-1440: one of the caller's OWN machines may run a team's sessions
-    /// when it is personal (shared with no team) or shared with that team; a
-    /// machine shared only with other teams is theirs (web
-    /// `session-device-move.ts` `deviceUsableInTeam`).
-    pub fn is_usable_in_team(&self, team_id: &str) -> bool {
-        !self.is_shared() || self.is_shared_with(team_id)
     }
 
     /// EXP-484: this machine's account row for `agent` (`claude`/`codex`/
@@ -680,20 +692,6 @@ mod tests {
         assert!(!narrow.is_server());
         assert!(narrow.agent_ids().is_empty());
         assert!(!narrow.is_shared());
-    }
-
-    /// #EXP-1440: personal -> usable, shared with the team -> usable, shared
-    /// only with another team -> not usable.
-    #[test]
-    fn device_row_is_usable_in_team_unless_another_team_owns_it() {
-        let row = |shares: &[&str]| DeviceRow {
-            shared_team_ids: shares.iter().map(|id| id.to_string()).collect(),
-            ..serde_json::from_value(json!({ "id": "d-1" })).unwrap()
-        };
-        assert!(row(&[]).is_usable_in_team("team-1"));
-        assert!(row(&["team-1"]).is_usable_in_team("team-1"));
-        assert!(row(&["team-2", "team-1"]).is_usable_in_team("team-1"));
-        assert!(!row(&["team-2"]).is_usable_in_team("team-1"));
     }
 
     /// EXP-878: a draft row hydrates from the wire with every optional

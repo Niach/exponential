@@ -716,6 +716,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_agent_with_check_in(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_checks_first_text(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_copy(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_repo_name(
@@ -1006,6 +1008,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_agent_with_check_in(`triggers`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`tz`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_checks_first_text(`by`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_repo_name(`repos`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1034,9 +1038,9 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_test_id(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_actions(`run`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_actions(`run`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_chips(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_chips(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1064,7 +1068,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_log_view(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`first`: RustBuffer.ByValue,`mayFirst`: Byte,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_status(`state`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`conclusion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -3905,6 +3909,43 @@ public object FfiConverterTypeDcCheckInEdit: FfiConverterRustBuffer<DcCheckInEdi
 
 
 
+/**
+ * #EXP-2994 (pr-checks.json FIRST): a pull request's checks go first; `by` =
+ * a user id on the CI page's input, a name on the run page.
+ */
+data class DcChecksFirst (
+    var `by`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChecksFirst: FfiConverterRustBuffer<DcChecksFirst> {
+    override fun read(buf: ByteBuffer): DcChecksFirst {
+        return DcChecksFirst(
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChecksFirst) = (
+            FfiConverterOptionalString.allocationSize(value.`by`)
+    )
+
+    override fun write(value: DcChecksFirst, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`by`, buf)
+    }
+}
+
+
+
 data class DcChildStream (
     var `phase`: DcChildStreamPhase
     , 
@@ -3952,6 +3993,17 @@ data class DcCiFailureSummary (
     var `title`: kotlin.String
     , 
     var `message`: kotlin.String
+    , 
+    /**
+     * #EXP-2997: only with a recognised diagnostic (`line` is some).
+     */
+    var `file`: kotlin.String?
+    , 
+    var `test`: kotlin.String?
+    , 
+    var `line`: kotlin.Long?
+    , 
+    var `exitCode`: kotlin.String?
     
 ){
     
@@ -3970,17 +4022,29 @@ public object FfiConverterTypeDcCiFailureSummary: FfiConverterRustBuffer<DcCiFai
         return DcCiFailureSummary(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: DcCiFailureSummary) = (
             FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterString.allocationSize(value.`message`)
+            FfiConverterString.allocationSize(value.`message`) +
+            FfiConverterOptionalString.allocationSize(value.`file`) +
+            FfiConverterOptionalString.allocationSize(value.`test`) +
+            FfiConverterOptionalLong.allocationSize(value.`line`) +
+            FfiConverterOptionalString.allocationSize(value.`exitCode`)
     )
 
     override fun write(value: DcCiFailureSummary, buf: ByteBuffer) {
             FfiConverterString.write(value.`title`, buf)
             FfiConverterString.write(value.`message`, buf)
+            FfiConverterOptionalString.write(value.`file`, buf)
+            FfiConverterOptionalString.write(value.`test`, buf)
+            FfiConverterOptionalLong.write(value.`line`, buf)
+            FfiConverterOptionalString.write(value.`exitCode`, buf)
     }
 }
 
@@ -4622,6 +4686,11 @@ data class DcCiPagePr (
     var `mergePosition`: kotlin.Long?
     , 
     var `mergeTrainId`: kotlin.String?
+    , 
+    /**
+     * #EXP-2994: its checks go first; `by` = the user who chose it.
+     */
+    var `first`: DcChecksFirst? = null 
     
 ){
     
@@ -4652,6 +4721,7 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeDcChecksFirst.read(buf),
         )
     }
 
@@ -4669,7 +4739,8 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterBoolean.allocationSize(value.`mergeNow`) +
             FfiConverterLong.allocationSize(value.`mergeAttempts`) +
             FfiConverterOptionalLong.allocationSize(value.`mergePosition`) +
-            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`)
+            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`) +
+            FfiConverterOptionalTypeDcChecksFirst.allocationSize(value.`first`)
     )
 
     override fun write(value: DcCiPagePr, buf: ByteBuffer) {
@@ -4687,6 +4758,7 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.write(value.`mergeAttempts`, buf)
             FfiConverterOptionalLong.write(value.`mergePosition`, buf)
             FfiConverterOptionalString.write(value.`mergeTrainId`, buf)
+            FfiConverterOptionalTypeDcChecksFirst.write(value.`first`, buf)
     }
 }
 
@@ -5538,6 +5610,11 @@ data class DcCiRunLimits (
      * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
      */
     var `jobFilterAbove`: kotlin.Long
+    , 
+    /**
+     * #EXP-2997: the most lines a diagnostic's message takes.
+     */
+    var `failureLines`: kotlin.Long
     
 ){
     
@@ -5558,6 +5635,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -5565,7 +5643,8 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.allocationSize(value.`liveTailMs`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesWide`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesPhone`) +
-            FfiConverterLong.allocationSize(value.`jobFilterAbove`)
+            FfiConverterLong.allocationSize(value.`jobFilterAbove`) +
+            FfiConverterLong.allocationSize(value.`failureLines`)
     )
 
     override fun write(value: DcCiRunLimits, buf: ByteBuffer) {
@@ -5573,6 +5652,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.write(value.`logMaxLinesWide`, buf)
             FfiConverterLong.write(value.`logMaxLinesPhone`, buf)
             FfiConverterLong.write(value.`jobFilterAbove`, buf)
+            FfiConverterLong.write(value.`failureLines`, buf)
     }
 }
 
@@ -5831,7 +5911,9 @@ public object FfiConverterTypeDcCiRunOutcome: FfiConverterRustBuffer<DcCiRunOutc
  * #EXP-2453: everything ONE draw of the run page reads, from one crossing
  * of the run and its jobs (the page asked ten functions before, each taking
  * the jobs across again). `selected` = the job the page shows (`None` = the
- * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ * default job); `selected_steps` = its steps, `log` = its log as read so far;
+ * `first` / `may_first` (#EXP-2994) = its pull request goes first (`by` = a
+ * name) / the viewer may change that.
  */
 data class DcCiRunPage (
     /**
@@ -6121,7 +6203,7 @@ data class DcCiRunsRow (
     var `phoneDetail`: kotlin.String
     , 
     /**
-     * The duration, else copy.runs.queued.
+     * The duration, else its status label.
      */
     var `meta`: kotlin.String
     
@@ -11200,7 +11282,8 @@ sealed class DcPromptRequest {
     }
     
     data class RemoveDevice(
-        val `name`: kotlin.String) : DcPromptRequest()
+        val `name`: kotlin.String, 
+        val `devices`: kotlin.String?) : DcPromptRequest()
         
     {
         
@@ -11210,6 +11293,15 @@ sealed class DcPromptRequest {
     
     data class RemoveDeviceShare(
         val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class UnshareDevice(
+        val `team`: kotlin.String) : DcPromptRequest()
         
     {
         
@@ -11409,54 +11501,58 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
                 )
             13 -> DcPromptRequest.RemoveDevice(
                 FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
                 )
             14 -> DcPromptRequest.RemoveDeviceShare(
                 FfiConverterString.read(buf),
                 )
-            15 -> DcPromptRequest.DeleteTeam(
+            15 -> DcPromptRequest.UnshareDevice(
                 FfiConverterString.read(buf),
                 )
-            16 -> DcPromptRequest.TrashBoard(
+            16 -> DcPromptRequest.DeleteTeam(
                 FfiConverterString.read(buf),
                 )
-            17 -> DcPromptRequest.DeleteLabel(
+            17 -> DcPromptRequest.TrashBoard(
                 FfiConverterString.read(buf),
                 )
-            18 -> DcPromptRequest.RemoveMember(
+            18 -> DcPromptRequest.DeleteLabel(
                 FfiConverterString.read(buf),
                 )
-            19 -> DcPromptRequest.LeaveTeam(
+            19 -> DcPromptRequest.RemoveMember(
                 FfiConverterString.read(buf),
                 )
-            20 -> DcPromptRequest.MakeOwner(
+            20 -> DcPromptRequest.LeaveTeam(
                 FfiConverterString.read(buf),
                 )
-            21 -> DcPromptRequest.MakeMember(
+            21 -> DcPromptRequest.MakeOwner(
                 FfiConverterString.read(buf),
                 )
-            22 -> DcPromptRequest.RemoveRepository(
+            22 -> DcPromptRequest.MakeMember(
                 FfiConverterString.read(buf),
                 )
-            23 -> DcPromptRequest.UnlinkSignInMethod(
+            23 -> DcPromptRequest.RemoveRepository(
                 FfiConverterString.read(buf),
                 )
-            24 -> DcPromptRequest.RemovePassword
-            25 -> DcPromptRequest.RemovePasskey(
+            24 -> DcPromptRequest.UnlinkSignInMethod(
+                FfiConverterString.read(buf),
+                )
+            25 -> DcPromptRequest.RemovePassword
+            26 -> DcPromptRequest.RemovePasskey(
                 FfiConverterOptionalString.read(buf),
                 )
-            26 -> DcPromptRequest.DeleteAccount(
+            27 -> DcPromptRequest.DeleteAccount(
                 FfiConverterOptionalString.read(buf),
                 )
-            27 -> DcPromptRequest.RemoveServer(
+            28 -> DcPromptRequest.RemoveServer(
                 FfiConverterString.read(buf),
                 )
-            28 -> DcPromptRequest.RotateWebhookSecret(
+            29 -> DcPromptRequest.RotateWebhookSecret(
                 FfiConverterString.read(buf),
                 )
-            29 -> DcPromptRequest.RevokeMcpClient(
+            30 -> DcPromptRequest.RevokeMcpClient(
                 FfiConverterString.read(buf),
                 )
-            30 -> DcPromptRequest.ExponentialUiConsent(
+            31 -> DcPromptRequest.ExponentialUiConsent(
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
@@ -11555,6 +11651,7 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`name`)
+                + FfiConverterOptionalString.allocationSize(value.`devices`)
             )
         }
         is DcPromptRequest.RemoveDeviceShare -> {
@@ -11562,6 +11659,13 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.UnshareDevice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`team`)
             )
         }
         is DcPromptRequest.DeleteTeam -> {
@@ -11744,6 +11848,7 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
             is DcPromptRequest.RemoveDevice -> {
                 buf.putInt(13)
                 FfiConverterString.write(value.`name`, buf)
+                FfiConverterOptionalString.write(value.`devices`, buf)
                 Unit
             }
             is DcPromptRequest.RemoveDeviceShare -> {
@@ -11751,82 +11856,87 @@ public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptR
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.DeleteTeam -> {
+            is DcPromptRequest.UnshareDevice -> {
                 buf.putInt(15)
-                FfiConverterString.write(value.`name`, buf)
+                FfiConverterString.write(value.`team`, buf)
                 Unit
             }
-            is DcPromptRequest.TrashBoard -> {
+            is DcPromptRequest.DeleteTeam -> {
                 buf.putInt(16)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.DeleteLabel -> {
+            is DcPromptRequest.TrashBoard -> {
                 buf.putInt(17)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.RemoveMember -> {
+            is DcPromptRequest.DeleteLabel -> {
                 buf.putInt(18)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.LeaveTeam -> {
+            is DcPromptRequest.RemoveMember -> {
                 buf.putInt(19)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.MakeOwner -> {
+            is DcPromptRequest.LeaveTeam -> {
                 buf.putInt(20)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.MakeMember -> {
+            is DcPromptRequest.MakeOwner -> {
                 buf.putInt(21)
                 FfiConverterString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.RemoveRepository -> {
+            is DcPromptRequest.MakeMember -> {
                 buf.putInt(22)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveRepository -> {
+                buf.putInt(23)
                 FfiConverterString.write(value.`fullName`, buf)
                 Unit
             }
             is DcPromptRequest.UnlinkSignInMethod -> {
-                buf.putInt(23)
+                buf.putInt(24)
                 FfiConverterString.write(value.`provider`, buf)
                 Unit
             }
             is DcPromptRequest.RemovePassword -> {
-                buf.putInt(24)
+                buf.putInt(25)
                 Unit
             }
             is DcPromptRequest.RemovePasskey -> {
-                buf.putInt(25)
+                buf.putInt(26)
                 FfiConverterOptionalString.write(value.`name`, buf)
                 Unit
             }
             is DcPromptRequest.DeleteAccount -> {
-                buf.putInt(26)
+                buf.putInt(27)
                 FfiConverterOptionalString.write(value.`server`, buf)
                 Unit
             }
             is DcPromptRequest.RemoveServer -> {
-                buf.putInt(27)
+                buf.putInt(28)
                 FfiConverterString.write(value.`server`, buf)
                 Unit
             }
             is DcPromptRequest.RotateWebhookSecret -> {
-                buf.putInt(28)
+                buf.putInt(29)
                 FfiConverterString.write(value.`hook`, buf)
                 Unit
             }
             is DcPromptRequest.RevokeMcpClient -> {
-                buf.putInt(29)
+                buf.putInt(30)
                 FfiConverterString.write(value.`client`, buf)
                 Unit
             }
             is DcPromptRequest.ExponentialUiConsent -> {
-                buf.putInt(30)
+                buf.putInt(31)
                 FfiConverterString.write(value.`tool`, buf)
                 FfiConverterBoolean.write(value.`destructive`, buf)
                 Unit
@@ -12379,6 +12489,38 @@ public object FfiConverterOptionalTypeDcChatSessionsPatch: FfiConverterRustBuffe
         } else {
             buf.put(1)
             FfiConverterTypeDcChatSessionsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChecksFirst: FfiConverterRustBuffer<DcChecksFirst?> {
+    override fun read(buf: ByteBuffer): DcChecksFirst? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChecksFirst.read(buf)
+    }
+
+    override fun allocationSize(value: DcChecksFirst?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChecksFirst.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChecksFirst?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChecksFirst.write(value, buf)
         }
     }
 }
@@ -15382,6 +15524,21 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
+         * `First · Ann`, the name when known.
+         */
+    @Throws(DcException::class) fun `checksFirstText`(`by`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_checks_first_text(
+    
+        
+        FfiConverterOptionalString.lower(`by`),_status)
+}
+    )
+    }
+    
+
+        /**
          * ci-page.json `copy.<path>` (dotted), `""` when absent.
          */
     @Throws(DcException::class) fun `ciPageCopy`(`path`: kotlin.String): kotlin.String {
@@ -15606,24 +15763,26 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `actions`: the primary button, the ⋯ menu.
+         * `actions`: the primary button, the ⋯ menu; `first` (#EXP-2994) = whether
+         * its pull request goes first, for a team owner.
          */
-    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun): DcCiRunActions {
+    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun, `first`: kotlin.Boolean?): DcCiRunActions {
             return FfiConverterTypeDcCiRunActions.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_actions(
     
         
-        FfiConverterTypeDcCiRun.lower(`run`),_status)
+        FfiConverterTypeDcCiRun.lower(`run`),
+        FfiConverterOptionalBoolean.lower(`first`),_status)
 }
     )
     }
     
 
         /**
-         * `chips`: status · ref → base · sha · #PR · author · duration · runners.
+         * `chips`: status · First · ref → base · sha · #PR · author · duration · runners.
          */
-    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long): List<DcCiRunChip> {
+    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `first`: DcChecksFirst?, `nowMs`: kotlin.Long): List<DcCiRunChip> {
             return FfiConverterSequenceTypeDcCiRunChip.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_chips(
@@ -15633,6 +15792,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
         FfiConverterOptionalTypeDcCiPullRequest.lower(`pullRequest`),
         FfiConverterOptionalString.lower(`author`),
+        FfiConverterOptionalTypeDcChecksFirst.lower(`first`),
         FfiConverterLong.lower(`nowMs`),_status)
 }
     )
@@ -15671,7 +15831,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `failureSummary`: `Failed in {job}` and the log's first error line.
+         * `failureSummary`: the failed step's diagnostic, else its first error line.
          */
     @Throws(DcException::class) fun `ciRunFailureSummary`(`check`: kotlin.String?, `log`: kotlin.String?): DcCiFailureSummary? {
             return FfiConverterOptionalTypeDcCiFailureSummary.lift(
@@ -15847,7 +16007,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         /**
          * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
          */
-    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage {
+    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `first`: DcChecksFirst?, `mayFirst`: kotlin.Boolean, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage {
             return FfiConverterTypeDcCiRunPage.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_page(
@@ -15857,6 +16017,8 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
         FfiConverterOptionalTypeDcCiPullRequest.lower(`pullRequest`),
         FfiConverterOptionalString.lower(`author`),
+        FfiConverterOptionalTypeDcChecksFirst.lower(`first`),
+        FfiConverterBoolean.lower(`mayFirst`),
         FfiConverterLong.lower(`nowMs`),
         FfiConverterOptionalString.lower(`selected`),
         FfiConverterSequenceTypeDcCiStep.lower(`selectedSteps`),

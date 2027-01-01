@@ -1,6 +1,6 @@
 //! #EDE-226: the eDE login's ONE Exponential account. The shell signs in
 //! (Connect) and out (Settings → Account); the holder, the app started by
-//! `exponential-device.service`, keeps the install and its keys
+//! `arcos-device.service`, keeps the install and its keys
 //! (`api::holder`: what they say to each other).
 //!
 //! - Sign out goes to the holder: it ends the account's runs, revokes the
@@ -32,28 +32,34 @@ const HOLDER_TAKES: Duration = Duration::from_secs(6);
 
 /// Waits for the holder to sign `account` out, else does it here: revokes
 /// the install(s) of this machine, the session, then everything of the
-/// account's. BLOCKING. `true` = done here.
-pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked: bool) -> bool {
+/// account's. BLOCKING. `None` = the holder did it; else done here, and
+/// what stayed on the server.
+pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked: bool) -> Option<Option<api::users::Left>> {
     let deadline = std::time::Instant::now() + HOLDER_TAKES;
     while asked && std::time::Instant::now() < deadline {
         if auth.token(&account.id).is_none() {
-            return false;
+            return None;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let Some(token) = auth.token(&account.id) else { return false };
-    tracing::info!(account = %account.email, asked, "no holder took the sign-out: signed out here");
+    let token = auth.token(&account.id)?;
+    tracing::info!(account = %account.id, asked, "no holder took the sign-out: signed out here");
     let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
     let home = data_dir.join("accounts").join(&account.id);
     for identity in ["enet-identity", "cli-enet-identity"] {
         api::installs::revoke_stored(&trpc, &home.join(identity));
     }
-    if let Err(e) = api::AuthClient::new().sign_out(&account.instance_url, &token) {
+    let keys = api::users::revoke_computer_keys(&trpc, data_dir, &account.id);
+    if let Err(e) = &keys {
+        tracing::warn!("revoking this computer's keys failed (continuing here): {e}");
+    }
+    let session = api::AuthClient::new().sign_out(&account.instance_url, &token);
+    if let Err(e) = &session {
         tracing::warn!("the server-side sign-out failed (continuing here): {e}");
     }
     auth.sign_out(&account.id);
     auth.forget_account(&account.id, data_dir);
-    true
+    Some(api::users::left(&keys, &session))
 }
 
 /// The shell's own sync store of a signed-out account goes once its entry
@@ -186,7 +192,7 @@ mod tests {
         let own = api::account_db_path(&shell_data, &account.id);
         std::fs::create_dir_all(own.parent().unwrap()).unwrap();
         std::fs::write(&own, "db").unwrap();
-        assert!(sign_out(&auth, &data, &account, false));
+        assert_eq!(sign_out(&auth, &data, &account, false), Some(Some(api::users::SERVER_MISSED)), "no server there");
         assert!(auth.accounts().is_empty() && auth.signed_in_accounts().is_empty());
         assert!(!home.exists());
         wipe_when_forgotten(auth.clone(), shell_data, account.id.clone());
@@ -212,7 +218,7 @@ mod tests {
                 holder.sign_out(&id);
             }
         });
-        assert!(!sign_out(&shell, dir.path(), &account, true));
+        assert_eq!(sign_out(&shell, dir.path(), &account, true), None);
         assert!(dir.path().join("accounts").join(&account.id).exists(), "the holder's to remove");
     }
 

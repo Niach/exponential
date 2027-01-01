@@ -74,7 +74,7 @@ fn read_json(path: &Path) -> Result<Value, ()> {
     serde_json::from_str(&text).map_err(|_| ())
 }
 
-/// A bundle that reads: its config and its package file (signed or bare).
+/// A bundle that reads: its config and its app.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bundle {
     pub dir: PathBuf,

@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.R
 import com.exponential.app.data.api.AuthWebUrls
 import com.exponential.app.domain.EmailCodeSignUpCopy
-import com.exponential.app.data.api.OFFLINE_MESSAGE
+import com.exponential.app.data.api.isTransportMessage
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.FieldError
 import com.exponential.app.ui.components.GlassOAuthButton
@@ -301,7 +301,7 @@ fun LoginScreen(
                             }
                         } else if (state.emailStep == LoginEmailStep.CodeSent) {
                             Text(
-                                "We sent a 6-digit code to ${state.codeEmail}.",
+                                com.exponential.app.domain.StepUp.SignIn.sent(state.codeEmail.orEmpty()),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -534,4 +534,4 @@ internal fun Context.findActivity(): Activity? {
 
 /** [com.exponential.app.data.api.AuthApi]'s answer when a call never reached the server. */
 private fun isTransportFailure(message: String): Boolean =
-    message == OFFLINE_MESSAGE || message == "Network error"
+    isTransportMessage(message) || message == "Network error"

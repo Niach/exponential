@@ -764,7 +764,6 @@ fn the_entry_outlives_the_question() {
     let mut resolved = ResolvedMcp::default();
     crate::mcp_servers::attach_providers(&mut resolved, &Grant { url: "http://127.0.0.1:1/mcp".into(), token: "secret-token".into() });
     assert_eq!(resolved.env, [(TOKEN_ENV.to_string(), "secret-token".to_string())]);
-    assert!(resolved.in_process.is_empty(), "code mode does not get it");
     let timeout = |servers: &[_]| eagent::mcp::codex_server_entries(servers)[0].1.tool_timeout_sec;
     assert_eq!(timeout(&resolved.servers), Some(CALL_BUDGET.as_secs()));
     assert!(CALL_BUDGET.as_millis() as u64 <= crate::argv::CLAUDE_MCP_TOOL_TIMEOUT_MS);
@@ -804,7 +803,7 @@ fn nothing_else_reaches_a_provider() {
     rust_files(&crates.join("epilot-wrap"), &mut files);
     let here = Path::new("provider_mount");
     for file in files {
-        // The host's spawn hook (`disclaim_agent_spawns`) reaches no op.
+        // The host's spawn hook (`run_env::install`) reaches no op.
         let text = std::fs::read_to_string(&file).unwrap().replace("eengine_provider::spawn_policy::install(", "");
         let mount = file.components().any(|c| c.as_os_str() == here.as_os_str());
         if !mount {
@@ -1027,7 +1026,7 @@ fn the_switch_grants_reads_of_listed_directories_and_nothing_else() {
         assert_eq!(config::bindings(&entry(&link, "root"), &provider, &data.0), BTreeMap::from([("root".to_string(), real.clone())]));
         std::fs::remove_file(&link).unwrap();
     }
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
+    let home = dirs::home_dir().unwrap();
     let missing = data.0.join("nope");
     for dir in [Path::new("/"), home.as_path(), data.0.as_path(), data.0.parent().unwrap(), missing.as_path()] {
         assert!(config::bindings(&entry(dir, "root"), &provider, &data.0).is_empty(), "{}", dir.display());

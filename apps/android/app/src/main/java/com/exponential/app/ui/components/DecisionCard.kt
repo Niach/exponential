@@ -108,7 +108,12 @@ import kotlinx.coroutines.launch
 
 /** One waiting ask of the band: a `Plan` or `Question` row (+ the asking
  *  child's name in a chat; null = the viewed session or the root). */
-data class DecisionAsk(val row: SessionTree.SessionChatRow, val sessionName: String? = null) {
+data class DecisionAsk(
+    val row: SessionTree.SessionChatRow,
+    val sessionName: String? = null,
+    /** #EXP-2974: when its message was made (epoch ms); null = unknown, an arrival. */
+    val createdAt: Long? = null,
+) {
     val id: String get() = row.id
 }
 
@@ -196,6 +201,14 @@ class DecisionDraft {
     var target: String? = null
 
     fun text(field: String): String = fields[field]?.text.orEmpty()
+
+    /** The answer field with the focus (null = none). */
+    var focused: String? by mutableStateOf(null)
+
+    /** #EXP-2974: this card is being filled in. */
+    val editing: Boolean
+        get() = focused != null || attachments.isNotEmpty() || picks.values.any { it.isNotEmpty() } ||
+            fields.values.any { it.text.isNotBlank() }
 
     /** Review's notes = the decision's feedback. */
     val notes: String get() = text(DecisionCard.NOTES_FIELD)
@@ -992,7 +1005,10 @@ internal class DecisionDecider(
     internal var onDecided: () -> Unit = {}
     var state by mutableStateOf<AnswerState?>(null)
 
-    val locked: Boolean get() = state.locksCard()
+    /** #EXP-2937: an answer of this card waits on this phone, or was just sent. */
+    internal var kept by mutableStateOf(false)
+
+    val locked: Boolean get() = state.locksCard() || kept
     val live: Boolean get() = !model.answered && !locked
 
     private val settle: (Boolean) -> Unit = { ok ->
@@ -1126,6 +1142,7 @@ internal fun rememberDecisionDecider(
     decider.actions = actions
     decider.surfaceHandle = surfaceHandle
     decider.toaster = toaster
+    decider.kept = model.row.id in com.exponential.app.data.outbox.LocalAnsweringCards.current
     decider.onDecided = onDecided
     return decider
 }
@@ -1223,20 +1240,89 @@ internal fun DecisionFooterRow(
     }
 }
 
-/** The band's view state: the front ask and the folded ones (host view
- *  state, never synced); a newly arriving ask comes in front, unfolded. */
-@Stable
-class DecisionBandState {
-    var front by mutableStateOf<String?>(null)
-    val folded = mutableStateListOf<String>()
-    internal val seen = HashSet<String>()
+/** #EXP-2974 (chats.json FOLLOW): whether the transcript over this band follows
+ *  its tail; false = the reader is further up. */
+val LocalTranscriptFollowing = androidx.compose.runtime.compositionLocalOf { true }
 
-    /** A target (Needs you, a push, the inbox): THAT card in front, unfolded. */
+/** The band's view state (host view state, never synced): the front ask, the
+ *  folded ones and, #EXP-2974, the asks that arrived while the reader was
+ *  further up ([collected]: THE collected row). */
+@Stable
+class DecisionBandState(private val openedAt: Long = System.currentTimeMillis()) {
+    var front by mutableStateOf<String?>(null)
+        private set
+    var collected by mutableStateOf<List<String>>(emptyList())
+        private set
+    val folded = mutableStateListOf<String>()
+    private var previous: List<String> = emptyList()
+    private var asks: List<DecisionCard.ArrivingAsk> = emptyList()
+    private var following = true
+
+    private fun arrive(open: String? = null, review: Boolean = false): DecisionCard.Arrivals {
+        val shown = front ?: asks.lastOrNull { it.id !in collected }?.id
+        return DecisionCard.decisionArrivals(
+            asks = asks,
+            openedAt = openedAt,
+            previous = previous,
+            collected = collected,
+            front = front,
+            following = following,
+            editing = shown != null && following && collected.isNotEmpty() && DecisionDrafts.of(shown).editing,
+            open = open,
+            review = review,
+        )
+    }
+
+    private fun take(next: DecisionCard.Arrivals) {
+        front = next.front
+        collected = next.collected
+    }
+
+    /** What the band draws for [asks] now; [commit] it once drawn. */
+    internal fun settle(asks: List<DecisionAsk>, following: Boolean): DecisionCard.Arrivals {
+        this.asks = asks.map { DecisionCard.ArrivingAsk(it.id, it.createdAt ?: openedAt) }
+        this.following = following
+        return arrive()
+    }
+
+    internal fun commit(settled: DecisionCard.Arrivals) {
+        take(settled)
+        previous = asks.map { it.id }
+    }
+
+    /** A target (Needs you, a push, the inbox) or a press: THAT card in front, unfolded. */
     fun bringToFront(id: String) {
-        front = id
+        val next = arrive(open = id)
+        take(if (next.front == id) next else next.copy(front = id))
         folded.remove(id)
     }
+
+    /** The collected row was pressed: its newest ask in front, the row gone. */
+    fun review() {
+        take(arrive(review = true))
+        front?.let(folded::remove)
+    }
+
+    companion object {
+        /** The band outlives a rotation like the reader's place does. */
+        val Saver = androidx.compose.runtime.saveable.listSaver<DecisionBandState, Any?>(
+            save = { listOf(it.openedAt, it.front, ArrayList(it.collected), ArrayList(it.folded), ArrayList(it.previous)) },
+            restore = { saved ->
+                @Suppress("UNCHECKED_CAST")
+                DecisionBandState(saved[0] as Long).apply {
+                    front = saved[1] as String?
+                    collected = saved[2] as List<String>
+                    folded += saved[3] as List<String>
+                    previous = saved[4] as List<String>
+                }
+            },
+        )
+    }
 }
+
+@Composable
+fun rememberDecisionBandState(): DecisionBandState =
+    rememberSaveable(saver = DecisionBandState.Saver) { DecisionBandState() }
 
 /**
  * THE Dock band with its decision card ×Android (dock.json #EXP-2293): the
@@ -1251,26 +1337,22 @@ fun DecisionDock(
     sources: List<Dock.Source>,
     actions: DecisionActions,
     modifier: Modifier = Modifier,
-    state: DecisionBandState = remember { DecisionBandState() },
+    state: DecisionBandState = rememberDecisionBandState(),
     action: (@Composable (Dock.Row) -> Unit)? = null,
     initialExpanded: Boolean = false,
     initialOpenId: String? = null,
     sheet: @Composable ColumnScope.(row: Dock.Row, scope: DockSheetScope, close: () -> Unit) -> Unit,
 ) {
-    val ids = asks.map { it.id }
-    LaunchedEffect(ids) {
-        val fresh = ids.filter { it !in state.seen }
-        if (fresh.isNotEmpty() && state.seen.isNotEmpty()) {
-            state.front = null
-            state.folded.removeAll(fresh)
-        }
-        state.seen += ids
-    }
-    val front = asks.firstOrNull { it.id == state.front } ?: asks.lastOrNull()
+    // #EXP-2974 (decision-card.json ARRIVALS WHILE READING): settled while
+    // composing, so an ask that arrives while reading never paints open first.
+    val settled = state.settle(asks, LocalTranscriptFollowing.current)
+    androidx.compose.runtime.SideEffect { state.commit(settled) }
+    val front = asks.firstOrNull { it.id == settled.front } ?: asks.lastOrNull { it.id !in settled.collected }
     val open = front?.takeIf { it.id !in state.folded }
     // The other asks fold into the pile (the front one, folded, last).
-    val pileAsks = asks.filter { it !== open && it !== front } + listOfNotNull(front?.takeIf { it !== open })
-    val rows = Dock.dockRows(sources) + pileAsks.map(::foldedRow)
+    val pileAsks = asks.filter { it !== open && it !== front && it.id !in settled.collected } + listOfNotNull(front?.takeIf { it !== open })
+    val rows = Dock.dockRows(sources) + pileAsks.map(::foldedRow) +
+        listOfNotNull(collectedDockRow(asks.filter { it.id in settled.collected }))
     val askIds = asks.map { it.id }.toSet()
     var openId by remember { mutableStateOf(initialOpenId) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dock.STACK.gap.dp)) {
@@ -1278,7 +1360,8 @@ fun DecisionDock(
             rows = rows,
             openId = openId,
             onOpenChange = { id -> if (id != null && id in askIds) state.bringToFront(id) else openId = id },
-            action = action,
+            action = { row -> if (row.id == COLLECTED_ROW_ID) CollectedReviewButton(state::review) else action?.invoke(row) },
+            onPress = { row -> (row.id == COLLECTED_ROW_ID).also { if (it) state.review() } },
             initialExpanded = initialExpanded,
             sheet = sheet,
         )
@@ -1316,16 +1399,49 @@ fun foldedRow(ask: DecisionAsk): Dock.Row {
     )
 }
 
+/** #EXP-2974: THE collected row's id in the pile. */
+const val COLLECTED_ROW_ID = "banner:collected"
+
+/** #EXP-2974: the asks that arrived while reading as ONE DockCard (null = none). */
+fun collectedDockRow(asks: List<DecisionAsk>): Dock.Row? {
+    val words = DecisionCard.collectedRow(asks.map { ask -> DecisionModel(ask.row).let { it.kind to it.title } }) ?: return null
+    return Dock.Row(
+        id = COLLECTED_ROW_ID,
+        kind = Dock.Kind.Banner,
+        tint = Dock.Tint.Warning,
+        icon = words.icon,
+        label = words.label,
+        caption = null,
+        meta = null,
+        title = words.title,
+        expandable = false,
+        action = DecisionCard.Copy.REVIEW,
+    )
+}
+
+/** The collected row's action. */
+@Composable
+fun CollectedReviewButton(onReview: () -> Unit) {
+    GlassPill(
+        DecisionCard.Copy.REVIEW,
+        onClick = onReview,
+        size = PillSize.Sm,
+        mode = PillMode.Action,
+        modifier = Modifier.testTag(DecisionCard.TestIds.COLLECTED),
+    )
+}
+
 /** The waiting asks of [rows] (plans without a decision, unanswered
  *  questions, no elicitation), Conversation order. */
 fun waitingDecisionAsks(
     rows: List<SessionTree.SessionChatRow>,
     sessionName: (String) -> String? = { null },
+    createdAt: (String) -> Long? = { null },
 ): List<DecisionAsk> = rows.mapNotNull { row ->
     when {
-        row is SessionTree.SessionChatRow.Plan && row.decision == null -> DecisionAsk(row, sessionName(row.sessionId))
+        row is SessionTree.SessionChatRow.Plan && row.decision == null -> DecisionAsk(row, sessionName(row.sessionId), createdAt(row.id))
         row is SessionTree.SessionChatRow.Question && !row.answered && row.dismissed != true && row.elicitation == null ->
-            DecisionAsk(row, sessionName(row.sessionId))
+            DecisionAsk(row, sessionName(row.sessionId), createdAt(row.id))
         else -> null
     }
 }

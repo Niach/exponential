@@ -661,9 +661,6 @@ internal interface UniffiCallbackInterfaceBlobStoreMethod1 : com.sun.jna.Callbac
 internal interface UniffiCallbackInterfaceBlobStoreMethod2 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`app`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceCallAuditMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`row`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
 internal interface UniffiCallbackInterfaceCapabilityMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -672,9 +669,6 @@ internal interface UniffiCallbackInterfaceCapabilityMethod1 : com.sun.jna.Callba
 }
 internal interface UniffiCallbackInterfaceCapabilityMethod2 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`tool`: RustBuffer.ByValue,`argumentsJson`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceConsentUiMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`app`: RustBuffer.ByValue,`sheet`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceEngineClockMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -755,25 +749,6 @@ internal open class UniffiVTableCallbackInterfaceBlobStore(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "record")
-internal open class UniffiVTableCallbackInterfaceCallAudit(
-    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `record`: UniffiCallbackInterfaceCallAuditMethod0? = null,
-) : Structure() {
-    class UniffiByValue(
-        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `record`: UniffiCallbackInterfaceCallAuditMethod0? = null,
-    ): UniffiVTableCallbackInterfaceCallAudit(`uniffiFree`,`uniffiClone`,`record`,), Structure.ByValue
-
-   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceCallAudit) {
-        `uniffiFree` = other.`uniffiFree`
-        `uniffiClone` = other.`uniffiClone`
-        `record` = other.`record`
-    }
-
-}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "name", "toolsJson", "call")
 internal open class UniffiVTableCallbackInterfaceCapability(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -796,25 +771,6 @@ internal open class UniffiVTableCallbackInterfaceCapability(
         `name` = other.`name`
         `toolsJson` = other.`toolsJson`
         `call` = other.`call`
-    }
-
-}
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "ask")
-internal open class UniffiVTableCallbackInterfaceConsentUi(
-    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `ask`: UniffiCallbackInterfaceConsentUiMethod0? = null,
-) : Structure() {
-    class UniffiByValue(
-        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `ask`: UniffiCallbackInterfaceConsentUiMethod0? = null,
-    ): UniffiVTableCallbackInterfaceConsentUi(`uniffiFree`,`uniffiClone`,`ask`,), Structure.ByValue
-
-   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceConsentUi) {
-        `uniffiFree` = other.`uniffiFree`
-        `uniffiClone` = other.`uniffiClone`
-        `ask` = other.`ask`
     }
 
 }
@@ -1034,6 +990,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_runner_package(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_func_runner_say(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_func_runner_toast(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_validate_host_config(
@@ -1080,7 +1038,7 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_run(
     ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_answer_consent(
+    external fun uniffi_eengine_ffi_checksum_method_appinstance_action(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_app_id(
     ): Int
@@ -1088,11 +1046,9 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_event(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_method_appinstance_finish_action(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_flush(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_grants_json(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_manifest_json(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_outbox_json(
     ): Int
@@ -1100,15 +1056,9 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_pending(
     ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_permissions_sheet_json(
-    ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_queues(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_records_value(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_set_grant(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_method_appinstance_signer(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_state_json(
     ): Int
@@ -1118,17 +1068,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_blobstore_delete(
     ): Int
-    external fun uniffi_eengine_ffi_checksum_method_callaudit_record(
-    ): Int
     external fun uniffi_eengine_ffi_checksum_method_capability_name(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_capability_tools_json(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_capability_call(
     ): Int
-    external fun uniffi_eengine_ffi_checksum_method_consentui_ask(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_method_engine_load(
+    external fun uniffi_eengine_ffi_checksum_method_engine_load_app(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_engineclock_now(
     ): Int
@@ -1203,9 +1149,7 @@ internal object UniffiLib {
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "eengine_ffi"))
         uniffiCallbackInterfaceBlobStore.register(this)
-        uniffiCallbackInterfaceCallAudit.register(this)
         uniffiCallbackInterfaceCapability.register(this)
-        uniffiCallbackInterfaceConsentUi.register(this)
         uniffiCallbackInterfaceEngineClock.register(this)
         uniffiCallbackInterfaceExpressPorts.register(this)
         uniffiCallbackInterfaceOutboxLog.register(this)
@@ -1222,7 +1166,7 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_eengine_ffi_fn_free_appinstance(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_eengine_ffi_fn_method_appinstance_answer_consent(`ptr`: Long,`name`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`verdictJson`: RustBuffer.ByValue,`answer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_eengine_ffi_fn_method_appinstance_action(`ptr`: Long,`action`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`today`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_app_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1230,27 +1174,19 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_event(`ptr`: Long,`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_method_appinstance_finish_action(`ptr`: Long,`afterJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_flush(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_eengine_ffi_fn_method_appinstance_grants_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_method_appinstance_manifest_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_outbox_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_package_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    external fun uniffi_eengine_ffi_fn_method_appinstance_permissions_sheet_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_queues(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_eengine_ffi_fn_method_appinstance_records_value(`ptr`: Long,`source`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_method_appinstance_set_grant(`ptr`: Long,`scope`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_eengine_ffi_fn_method_appinstance_signer(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_state_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1266,14 +1202,6 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_blobstore_delete(`ptr`: Long,`app`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_eengine_ffi_fn_clone_callaudit(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Long
-    external fun uniffi_eengine_ffi_fn_free_callaudit(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_eengine_ffi_fn_init_callback_vtable_callaudit(`vtable`: UniffiVTableCallbackInterfaceCallAudit,
-    ): Unit
-    external fun uniffi_eengine_ffi_fn_method_callaudit_record(`ptr`: Long,`row`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
     external fun uniffi_eengine_ffi_fn_clone_capability(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_eengine_ffi_fn_free_capability(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1286,21 +1214,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_capability_call(`ptr`: Long,`tool`: RustBuffer.ByValue,`argumentsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_clone_consentui(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Long
-    external fun uniffi_eengine_ffi_fn_free_consentui(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_eengine_ffi_fn_init_callback_vtable_consentui(`vtable`: UniffiVTableCallbackInterfaceConsentUi,
-    ): Unit
-    external fun uniffi_eengine_ffi_fn_method_consentui_ask(`ptr`: Long,`app`: RustBuffer.ByValue,`sheet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_clone_engine(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_eengine_ffi_fn_free_engine(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_eengine_ffi_fn_constructor_engine_new(`host`: RustBuffer.ByValue,`identity`: RustBuffer.ByValue,`providers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_eengine_ffi_fn_method_engine_load(`ptr`: Long,`fileJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_eengine_ffi_fn_method_engine_load_app(`ptr`: Long,`fileJson`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_eengine_ffi_fn_clone_engineclock(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -1421,6 +1341,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_runner_failure(`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_runner_package(`packageJson`: RustBuffer.ByValue,`formFactor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_runner_say(`message`: RustBuffer.ByValue,`tone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_runner_toast(`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2019,16 +1941,20 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface AppInstanceInterface {
     
     /**
-     * The person answered the sheet of an `ask` for this call (the answer is the gesture).
+     * A press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
      */
-    fun `answerConsent`(`name`: kotlin.String, `argsJson`: kotlin.String, `verdictJson`: kotlin.String, `answer`: ConsentAnswer): CallResult
+    fun `action`(`action`: kotlin.String, `argsJson`: kotlin.String, `today`: kotlin.String?): LandedAction
     
     fun `appId`(): kotlin.String
     
     /**
      * A host function call from the app's UI: `records_upsert` /
-     * `records_delete` / `records_batch`, `app_navigate`, or a capability
-     * (`<capability>.<tool>`, through the broker). `newIds` = the client
+     * `records_delete` / `records_batch`, `app_navigate`, or a device the
+     * app declares (`photos_pick`). `newIds` = the client
      * ids of the creates, in order.
      */
     fun `call`(`name`: kotlin.String, `argsJson`: kotlin.String, `newIds`: List<kotlin.String>): CallResult
@@ -2043,19 +1969,15 @@ public interface AppInstanceInterface {
     fun `event`(`eventJson`: kotlin.String): kotlin.String
     
     /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    fun `finishAction`(`afterJson`: kotlin.String): ActionEnd
+    
+    /**
      * Flush the outbox now (FIFO; a transport failure stops it).
      */
     fun `flush`()
-    
-    /**
-     * Scope id → `granted` | `denied` (absent = undecided).
-     */
-    fun `grantsJson`(): kotlin.String
-    
-    /**
-     * The package's capability manifest, the ceiling: `[{id, why, origins?}]`.
-     */
-    fun `manifestJson`(): kotlin.String
     
     /**
      * The outbox entries still pending or acked (JSON array; empty without a sync provider).
@@ -2073,11 +1995,6 @@ public interface AppInstanceInterface {
     fun `pending`(): kotlin.UInt
     
     /**
-     * The Permissions sheet: a genUI surface's components (JSON array).
-     */
-    fun `permissionsSheetJson`(): kotlin.String
-    
-    /**
      * Writes queue (a sync provider) or go straight to the store.
      */
     fun `queues`(): kotlin.Boolean
@@ -2087,17 +2004,6 @@ public interface AppInstanceInterface {
      * store's rows); None = not a records source.
      */
     fun `recordsValue`(`source`: kotlin.String): kotlin.String?
-    
-    /**
-     * The Permissions sheet's Switch (the host's consent UI, after the
-     * person's gesture); `value` None = revoke.
-     */
-    fun `setGrant`(`scope`: kotlin.String, `value`: GrantValue?)
-    
-    /**
-     * The verified signer's key; None = unsigned.
-     */
-    fun `signer`(): kotlin.String?
     
     /**
      * `{phase, screen, params}`.
@@ -2213,19 +2119,22 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
 
     
     /**
-     * The person answered the sheet of an `ask` for this call (the answer is the gesture).
+     * A press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
      */
-    @Throws(EngineException::class)override fun `answerConsent`(`name`: kotlin.String, `argsJson`: kotlin.String, `verdictJson`: kotlin.String, `answer`: ConsentAnswer): CallResult {
-            return FfiConverterTypeCallResult.lift(
+    @Throws(EngineException::class)override fun `action`(`action`: kotlin.String, `argsJson`: kotlin.String, `today`: kotlin.String?): LandedAction {
+            return FfiConverterTypeLandedAction.lift(
     callWithHandle {
     uniffiRustCallWithError(EngineException) { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_answer_consent(
+    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_action(
         it,
         
-        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`action`),
         FfiConverterString.lower(`argsJson`),
-        FfiConverterString.lower(`verdictJson`),
-        FfiConverterTypeConsentAnswer.lower(`answer`),_status)
+        FfiConverterOptionalString.lower(`today`),_status)
 }
     }
     )
@@ -2248,8 +2157,8 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
     
     /**
      * A host function call from the app's UI: `records_upsert` /
-     * `records_delete` / `records_batch`, `app_navigate`, or a capability
-     * (`<capability>.<tool>`, through the broker). `newIds` = the client
+     * `records_delete` / `records_batch`, `app_navigate`, or a device the
+     * app declares (`photos_pick`). `newIds` = the client
      * ids of the creates, in order.
      */
     @Throws(EngineException::class)override fun `call`(`name`: kotlin.String, `argsJson`: kotlin.String, `newIds`: List<kotlin.String>): CallResult {
@@ -2292,6 +2201,25 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
 
     
     /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    @Throws(EngineException::class)override fun `finishAction`(`afterJson`: kotlin.String): ActionEnd {
+            return FfiConverterTypeActionEnd.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_finish_action(
+        it,
+        
+        FfiConverterString.lower(`afterJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Flush the outbox now (FIFO; a transport failure stops it).
      */override fun `flush`()
         = 
@@ -2303,38 +2231,6 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
 }
     }
     
-    
-
-    
-    /**
-     * Scope id → `granted` | `denied` (absent = undecided).
-     */override fun `grantsJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_grants_json(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * The package's capability manifest, the ceiling: `[{id, why, origins?}]`.
-     */override fun `manifestJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_manifest_json(
-        it,
-        _status)
-}
-    }
-    )
-    }
     
 
     
@@ -2387,22 +2283,6 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
 
     
     /**
-     * The Permissions sheet: a genUI surface's components (JSON array).
-     */override fun `permissionsSheetJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_permissions_sheet_json(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
      * Writes queue (a sync provider) or go straight to the store.
      */override fun `queues`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -2429,41 +2309,6 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
         it,
         
         FfiConverterString.lower(`source`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * The Permissions sheet's Switch (the host's consent UI, after the
-     * person's gesture); `value` None = revoke.
-     */
-    @Throws(EngineException::class)override fun `setGrant`(`scope`: kotlin.String, `value`: GrantValue?)
-        = 
-    callWithHandle {
-    uniffiRustCallWithError(EngineException) { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_set_grant(
-        it,
-        
-        FfiConverterString.lower(`scope`),
-        FfiConverterOptionalTypeGrantValue.lower(`value`),_status)
-}
-    }
-    
-    
-
-    
-    /**
-     * The verified signer's key; None = unsigned.
-     */override fun `signer`(): kotlin.String? {
-            return FfiConverterOptionalString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_signer(
-        it,
-        _status)
 }
     }
     )
@@ -3030,324 +2875,7 @@ public object FfiConverterTypeBlobStore: FfiConverter<BlobStore, Long> {
 
 
 /**
- * Where the broker's audit rows go.
- */
-public interface CallAudit {
-    
-    fun `record`(`row`: CallAuditRow)
-    
-    companion object
-}
-
-/**
- * Where the broker's audit rows go.
- */
-open class CallAuditImpl: Disposable, AutoCloseable, CallAudit
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_eengine_ffi_fn_free_callaudit(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_eengine_ffi_fn_clone_callaudit(handle, status)
-        }
-    }
-
-    override fun `record`(`row`: CallAuditRow)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_callaudit_record(
-        it,
-        
-        FfiConverterTypeCallAuditRow.lower(`row`),_status)
-}
-    }
-    
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-
-// Put the implementation in an object so we don't pollute the top-level namespace
-internal object uniffiCallbackInterfaceCallAudit {
-    internal object `record`: UniffiCallbackInterfaceCallAuditMethod0 {
-        override fun callback(`uniffiHandle`: Long,`row`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeCallAudit.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`record`(
-                    FfiConverterTypeCallAuditRow.lift(`row`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-
-    internal object uniffiFree: UniffiCallbackInterfaceFree {
-        override fun callback(handle: Long) {
-            FfiConverterTypeCallAudit.handleMap.remove(handle)
-        }
-    }
-
-    internal object uniffiClone: UniffiCallbackInterfaceClone {
-        override fun callback(handle: Long): Long {
-            return FfiConverterTypeCallAudit.handleMap.clone(handle)
-        }
-    }
-
-    internal var vtable = UniffiVTableCallbackInterfaceCallAudit.UniffiByValue(
-        uniffiFree,
-        uniffiClone,
-        `record`,
-    )
-
-    // Registers the foreign callback with the Rust side.
-    // This method is generated for each callback interface.
-    internal fun register(lib: UniffiLib) {
-        lib.uniffi_eengine_ffi_fn_init_callback_vtable_callaudit(vtable)
-    }
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeCallAudit: FfiConverter<CallAudit, Long> {
-    internal val handleMap = UniffiHandleMap<CallAudit>()
-
-    override fun lower(value: CallAudit): Long {
-        if (value is CallAuditImpl) {
-             // Rust-implemented object.  Clone the handle and return it
-            return value.uniffiCloneHandle()
-         } else {
-            // Kotlin object, generate a new vtable handle and return that.
-            return handleMap.insert(value)
-         }
-    }
-
-    override fun lift(value: Long): CallAudit {
-        if ((value and 1.toLong()) == 0.toLong()) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return CallAuditImpl(UniffiWithHandle, value)
-        } else {
-            // Kotlin-generated handle, get the object from the handle map
-            return handleMap.remove(value)
-        }
-    }
-
-    override fun read(buf: ByteBuffer): CallAudit {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: CallAudit) = 8UL
-
-    override fun write(value: CallAudit, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * A native tool provider mounted under its catalog name (`photos`):
+ * A native tool provider mounted under its name (`photos`):
  * MCP tool objects in, MCP call results out.
  */
 public interface Capability {
@@ -3368,7 +2896,7 @@ public interface Capability {
 }
 
 /**
- * A native tool provider mounted under its catalog name (`photos`):
+ * A native tool provider mounted under its name (`photos`):
  * MCP tool objects in, MCP call results out.
  */
 open class CapabilityImpl: Disposable, AutoCloseable, Capability
@@ -3741,337 +3269,15 @@ public object FfiConverterTypeCapability: FfiConverter<Capability, Long> {
 
 
 /**
- * A host that answers the sheet inline (it blocks for the answer). Without
- * one, `call` answers `CallResult.ask` and the host answers later.
- */
-public interface ConsentUi {
-    
-    fun `ask`(`app`: kotlin.String, `sheet`: ConsentSheet): ConsentAnswer
-    
-    companion object
-}
-
-/**
- * A host that answers the sheet inline (it blocks for the answer). Without
- * one, `call` answers `CallResult.ask` and the host answers later.
- */
-open class ConsentUiImpl: Disposable, AutoCloseable, ConsentUi
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_eengine_ffi_fn_free_consentui(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_eengine_ffi_fn_clone_consentui(handle, status)
-        }
-    }
-
-    override fun `ask`(`app`: kotlin.String, `sheet`: ConsentSheet): ConsentAnswer {
-            return FfiConverterTypeConsentAnswer.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_consentui_ask(
-        it,
-        
-        FfiConverterString.lower(`app`),
-        FfiConverterTypeConsentSheet.lower(`sheet`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-
-// Put the implementation in an object so we don't pollute the top-level namespace
-internal object uniffiCallbackInterfaceConsentUi {
-    internal object `ask`: UniffiCallbackInterfaceConsentUiMethod0 {
-        override fun callback(`uniffiHandle`: Long,`app`: RustBuffer.ByValue,`sheet`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeConsentUi.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`ask`(
-                    FfiConverterString.lift(`app`),
-                    FfiConverterTypeConsentSheet.lift(`sheet`),
-                )
-            }
-            val writeReturn = { value: ConsentAnswer -> uniffiOutReturn.setValue(FfiConverterTypeConsentAnswer.lower(value)) }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-
-    internal object uniffiFree: UniffiCallbackInterfaceFree {
-        override fun callback(handle: Long) {
-            FfiConverterTypeConsentUi.handleMap.remove(handle)
-        }
-    }
-
-    internal object uniffiClone: UniffiCallbackInterfaceClone {
-        override fun callback(handle: Long): Long {
-            return FfiConverterTypeConsentUi.handleMap.clone(handle)
-        }
-    }
-
-    internal var vtable = UniffiVTableCallbackInterfaceConsentUi.UniffiByValue(
-        uniffiFree,
-        uniffiClone,
-        `ask`,
-    )
-
-    // Registers the foreign callback with the Rust side.
-    // This method is generated for each callback interface.
-    internal fun register(lib: UniffiLib) {
-        lib.uniffi_eengine_ffi_fn_init_callback_vtable_consentui(vtable)
-    }
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeConsentUi: FfiConverter<ConsentUi, Long> {
-    internal val handleMap = UniffiHandleMap<ConsentUi>()
-
-    override fun lower(value: ConsentUi): Long {
-        if (value is ConsentUiImpl) {
-             // Rust-implemented object.  Clone the handle and return it
-            return value.uniffiCloneHandle()
-         } else {
-            // Kotlin object, generate a new vtable handle and return that.
-            return handleMap.insert(value)
-         }
-    }
-
-    override fun lift(value: Long): ConsentUi {
-        if ((value and 1.toLong()) == 0.toLong()) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return ConsentUiImpl(UniffiWithHandle, value)
-        } else {
-            // Kotlin-generated handle, get the object from the handle map
-            return handleMap.remove(value)
-        }
-    }
-
-    override fun read(buf: ByteBuffer): ConsentUi {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: ConsentUi) = 8UL
-
-    override fun write(value: ConsentUi, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
  * One per host process: the host config every instance runs over.
  */
 public interface EngineInterface {
     
     /**
-     * Load a package file (`{package, signature?}`) or a bare package:
-     * verify its signature, validate it, reconcile its grants.
+     * Load an app: a format 7 envelope runs under `app_id` (an exported
+     * app's own) with the host's capabilities as its device ports.
      */
-    fun `load`(`fileJson`: kotlin.String): AppInstance
+    fun `loadApp`(`fileJson`: kotlin.String, `appId`: kotlin.String): AppInstance
     
     companion object
 }
@@ -4193,17 +3399,18 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
 
     
     /**
-     * Load a package file (`{package, signature?}`) or a bare package:
-     * verify its signature, validate it, reconcile its grants.
+     * Load an app: a format 7 envelope runs under `app_id` (an exported
+     * app's own) with the host's capabilities as its device ports.
      */
-    @Throws(EngineException::class)override fun `load`(`fileJson`: kotlin.String): AppInstance {
+    @Throws(EngineException::class)override fun `loadApp`(`fileJson`: kotlin.String, `appId`: kotlin.String): AppInstance {
             return FfiConverterTypeAppInstance.lift(
     callWithHandle {
     uniffiRustCallWithError(EngineException) { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_method_engine_load(
+    UniffiLib.uniffi_eengine_ffi_fn_method_engine_load_app(
         it,
         
-        FfiConverterString.lower(`fileJson`),_status)
+        FfiConverterString.lower(`fileJson`),
+        FfiConverterString.lower(`appId`),_status)
 }
     }
     )
@@ -7303,7 +6510,7 @@ public object FfiConverterTypeSyncedRecordStore: FfiConverter<SyncedRecordStore,
 
 
 /**
- * Where secrets, grants and the last screen live (Keychain, Keystore).
+ * Where secrets and the last screen live (Keychain, Keystore).
  */
 public interface Vault {
     
@@ -7317,7 +6524,7 @@ public interface Vault {
 }
 
 /**
- * Where secrets, grants and the last screen live (Keychain, Keystore).
+ * Where secrets and the last screen live (Keychain, Keystore).
  */
 open class VaultImpl: Disposable, AutoCloseable, Vault
 {
@@ -7926,20 +7133,13 @@ public object FfiConverterTypeWindowHost: FfiConverter<WindowHost, Long> {
 
 
 /**
- * One broker audit row (audit.json's shape).
+ * What is left to show of an action: its toasts (each surface `toast`'s
+ * components) and the screen it opens. Nothing after a dialog the person closed.
  */
-data class CallAuditRow (
-    var `appId`: kotlin.String
+data class ActionEnd (
+    var `toasts`: List<kotlin.String>
     , 
-    var `clientId`: kotlin.String
-    , 
-    var `tool`: kotlin.String
-    , 
-    var `status`: kotlin.String
-    , 
-    var `error`: kotlin.String?
-    , 
-    var `argsHash`: kotlin.String
+    var `navigate`: ActionScreen?
     
 ){
     
@@ -7953,54 +7153,34 @@ data class CallAuditRow (
 /**
  * @suppress
  */
-public object FfiConverterTypeCallAuditRow: FfiConverterRustBuffer<CallAuditRow> {
-    override fun read(buf: ByteBuffer): CallAuditRow {
-        return CallAuditRow(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterString.read(buf),
+public object FfiConverterTypeActionEnd: FfiConverterRustBuffer<ActionEnd> {
+    override fun read(buf: ByteBuffer): ActionEnd {
+        return ActionEnd(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalTypeActionScreen.read(buf),
         )
     }
 
-    override fun allocationSize(value: CallAuditRow) = (
-            FfiConverterString.allocationSize(value.`appId`) +
-            FfiConverterString.allocationSize(value.`clientId`) +
-            FfiConverterString.allocationSize(value.`tool`) +
-            FfiConverterString.allocationSize(value.`status`) +
-            FfiConverterOptionalString.allocationSize(value.`error`) +
-            FfiConverterString.allocationSize(value.`argsHash`)
+    override fun allocationSize(value: ActionEnd) = (
+            FfiConverterSequenceString.allocationSize(value.`toasts`) +
+            FfiConverterOptionalTypeActionScreen.allocationSize(value.`navigate`)
     )
 
-    override fun write(value: CallAuditRow, buf: ByteBuffer) {
-            FfiConverterString.write(value.`appId`, buf)
-            FfiConverterString.write(value.`clientId`, buf)
-            FfiConverterString.write(value.`tool`, buf)
-            FfiConverterString.write(value.`status`, buf)
-            FfiConverterOptionalString.write(value.`error`, buf)
-            FfiConverterString.write(value.`argsHash`, buf)
+    override fun write(value: ActionEnd, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`toasts`, buf)
+            FfiConverterOptionalTypeActionScreen.write(value.`navigate`, buf)
     }
 }
 
 
 
 /**
- * The ask sheet (consent.json `consentSheet`): a genUI surface.
+ * A screen to open.
  */
-data class ConsentSheet (
-    var `scope`: kotlin.String
+data class ActionScreen (
+    var `screen`: kotlin.String
     , 
-    /**
-     * The surface's components (JSON array).
-     */
-    var `componentsJson`: kotlin.String
-    , 
-    /**
-     * Its data model (JSON object).
-     */
-    var `dataJson`: kotlin.String
+    var `paramsJson`: kotlin.String
     
 ){
     
@@ -8014,25 +7194,22 @@ data class ConsentSheet (
 /**
  * @suppress
  */
-public object FfiConverterTypeConsentSheet: FfiConverterRustBuffer<ConsentSheet> {
-    override fun read(buf: ByteBuffer): ConsentSheet {
-        return ConsentSheet(
-            FfiConverterString.read(buf),
+public object FfiConverterTypeActionScreen: FfiConverterRustBuffer<ActionScreen> {
+    override fun read(buf: ByteBuffer): ActionScreen {
+        return ActionScreen(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
         )
     }
 
-    override fun allocationSize(value: ConsentSheet) = (
-            FfiConverterString.allocationSize(value.`scope`) +
-            FfiConverterString.allocationSize(value.`componentsJson`) +
-            FfiConverterString.allocationSize(value.`dataJson`)
+    override fun allocationSize(value: ActionScreen) = (
+            FfiConverterString.allocationSize(value.`screen`) +
+            FfiConverterString.allocationSize(value.`paramsJson`)
     )
 
-    override fun write(value: ConsentSheet, buf: ByteBuffer) {
-            FfiConverterString.write(value.`scope`, buf)
-            FfiConverterString.write(value.`componentsJson`, buf)
-            FfiConverterString.write(value.`dataJson`, buf)
+    override fun write(value: ActionScreen, buf: ByteBuffer) {
+            FfiConverterString.write(value.`screen`, buf)
+            FfiConverterString.write(value.`paramsJson`, buf)
     }
 }
 
@@ -8142,13 +7319,6 @@ data class EngineProviders (
     var `capabilities`: List<Capability> = listOf() 
     , 
     /**
-     * Some = the sheet is answered inline; None = `CallResult.ask`.
-     */
-    var `consent`: ConsentUi? = null 
-    , 
-    var `audit`: CallAudit? = null 
-    , 
-    /**
      * None = the system clock.
      */
     var `clock`: EngineClock? = null 
@@ -8169,8 +7339,6 @@ data class EngineProviders (
         this.`blobs`,
         this.`sync`,
         this.`capabilities`,
-        this.`consent`,
-        this.`audit`,
         this.`clock`
     )
     }
@@ -8190,8 +7358,6 @@ public object FfiConverterTypeEngineProviders: FfiConverterRustBuffer<EngineProv
             FfiConverterOptionalTypeBlobStore.read(buf),
             FfiConverterOptionalTypeSyncTransport.read(buf),
             FfiConverterSequenceTypeCapability.read(buf),
-            FfiConverterOptionalTypeConsentUi.read(buf),
-            FfiConverterOptionalTypeCallAudit.read(buf),
             FfiConverterOptionalTypeEngineClock.read(buf),
         )
     }
@@ -8203,8 +7369,6 @@ public object FfiConverterTypeEngineProviders: FfiConverterRustBuffer<EngineProv
             FfiConverterOptionalTypeBlobStore.allocationSize(value.`blobs`) +
             FfiConverterOptionalTypeSyncTransport.allocationSize(value.`sync`) +
             FfiConverterSequenceTypeCapability.allocationSize(value.`capabilities`) +
-            FfiConverterOptionalTypeConsentUi.allocationSize(value.`consent`) +
-            FfiConverterOptionalTypeCallAudit.allocationSize(value.`audit`) +
             FfiConverterOptionalTypeEngineClock.allocationSize(value.`clock`)
     )
 
@@ -8215,9 +7379,90 @@ public object FfiConverterTypeEngineProviders: FfiConverterRustBuffer<EngineProv
             FfiConverterOptionalTypeBlobStore.write(value.`blobs`, buf)
             FfiConverterOptionalTypeSyncTransport.write(value.`sync`, buf)
             FfiConverterSequenceTypeCapability.write(value.`capabilities`, buf)
-            FfiConverterOptionalTypeConsentUi.write(value.`consent`, buf)
-            FfiConverterOptionalTypeCallAudit.write(value.`audit`, buf)
             FfiConverterOptionalTypeEngineClock.write(value.`clock`, buf)
+    }
+}
+
+
+
+/**
+ * A pressed action whose records are written: the sets
+ * are next, then `AppInstance.finishAction` with `after_json`.
+ */
+data class LandedAction (
+    var `sets`: List<SurfaceSet>
+    , 
+    var `afterJson`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLandedAction: FfiConverterRustBuffer<LandedAction> {
+    override fun read(buf: ByteBuffer): LandedAction {
+        return LandedAction(
+            FfiConverterSequenceTypeSurfaceSet.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LandedAction) = (
+            FfiConverterSequenceTypeSurfaceSet.allocationSize(value.`sets`) +
+            FfiConverterString.allocationSize(value.`afterJson`)
+    )
+
+    override fun write(value: LandedAction, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSurfaceSet.write(value.`sets`, buf)
+            FfiConverterString.write(value.`afterJson`, buf)
+    }
+}
+
+
+
+/**
+ * A surface's data at `path` (`ui.setSurface`).
+ */
+data class SurfaceSet (
+    var `path`: kotlin.String
+    , 
+    var `valueJson`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSurfaceSet: FfiConverterRustBuffer<SurfaceSet> {
+    override fun read(buf: ByteBuffer): SurfaceSet {
+        return SurfaceSet(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SurfaceSet) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`valueJson`)
+    )
+
+    override fun write(value: SurfaceSet, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`valueJson`, buf)
     }
 }
 
@@ -8233,20 +7478,6 @@ sealed class CallResult {
      */
     data class Value(
         val `json`: kotlin.String) : CallResult()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * The person decides first: paint `sheet`, then `answerConsent` with
-     * the same call and `verdictJson`.
-     */
-    data class Ask(
-        val `verdictJson`: kotlin.String, 
-        val `sheet`: at.exponential.engine.ffi.ConsentSheet) : CallResult()
         
     {
         
@@ -8286,11 +7517,7 @@ public object FfiConverterTypeCallResult : FfiConverterRustBuffer<CallResult>{
             1 -> CallResult.Value(
                 FfiConverterString.read(buf),
                 )
-            2 -> CallResult.Ask(
-                FfiConverterString.read(buf),
-                FfiConverterTypeConsentSheet.read(buf),
-                )
-            3 -> CallResult.Refused(
+            2 -> CallResult.Refused(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
@@ -8304,14 +7531,6 @@ public object FfiConverterTypeCallResult : FfiConverterRustBuffer<CallResult>{
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`json`)
-            )
-        }
-        is CallResult.Ask -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`verdictJson`)
-                + FfiConverterTypeConsentSheet.allocationSize(value.`sheet`)
             )
         }
         is CallResult.Refused -> {
@@ -8331,58 +7550,13 @@ public object FfiConverterTypeCallResult : FfiConverterRustBuffer<CallResult>{
                 FfiConverterString.write(value.`json`, buf)
                 Unit
             }
-            is CallResult.Ask -> {
-                buf.putInt(2)
-                FfiConverterString.write(value.`verdictJson`, buf)
-                FfiConverterTypeConsentSheet.write(value.`sheet`, buf)
-                Unit
-            }
             is CallResult.Refused -> {
-                buf.putInt(3)
+                buf.putInt(2)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`message`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-/**
- * The person's answer to the consent sheet.
- */
-
-enum class ConsentAnswer {
-    
-    ALLOW,
-    ONCE,
-    DENY,
-    DISMISS;
-
-    
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeConsentAnswer: FfiConverterRustBuffer<ConsentAnswer> {
-    override fun read(buf: ByteBuffer) = try {
-        ConsentAnswer.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: ConsentAnswer) = 4UL
-
-    override fun write(value: ConsentAnswer, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -8634,43 +7808,6 @@ public object FfiConverterTypeEngineIdentity : FfiConverterRustBuffer<EngineIden
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-/**
- * A stored grant.
- */
-
-enum class GrantValue {
-    
-    GRANTED,
-    DENIED;
-
-    
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeGrantValue: FfiConverterRustBuffer<GrantValue> {
-    override fun read(buf: ByteBuffer) = try {
-        GrantValue.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: GrantValue) = 4UL
-
-    override fun write(value: GrantValue, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -9103,70 +8240,6 @@ public object FfiConverterOptionalTypeBlobStore: FfiConverterRustBuffer<BlobStor
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeCallAudit: FfiConverterRustBuffer<CallAudit?> {
-    override fun read(buf: ByteBuffer): CallAudit? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeCallAudit.read(buf)
-    }
-
-    override fun allocationSize(value: CallAudit?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeCallAudit.allocationSize(value)
-        }
-    }
-
-    override fun write(value: CallAudit?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeCallAudit.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalTypeConsentUi: FfiConverterRustBuffer<ConsentUi?> {
-    override fun read(buf: ByteBuffer): ConsentUi? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeConsentUi.read(buf)
-    }
-
-    override fun allocationSize(value: ConsentUi?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeConsentUi.allocationSize(value)
-        }
-    }
-
-    override fun write(value: ConsentUi?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeConsentUi.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterOptionalTypeEngineClock: FfiConverterRustBuffer<EngineClock?> {
     override fun read(buf: ByteBuffer): EngineClock? {
         if (buf.get().toInt() == 0) {
@@ -9295,28 +8368,28 @@ public object FfiConverterOptionalTypeSyncedListener: FfiConverterRustBuffer<Syn
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeGrantValue: FfiConverterRustBuffer<GrantValue?> {
-    override fun read(buf: ByteBuffer): GrantValue? {
+public object FfiConverterOptionalTypeActionScreen: FfiConverterRustBuffer<ActionScreen?> {
+    override fun read(buf: ByteBuffer): ActionScreen? {
         if (buf.get().toInt() == 0) {
             return null
         }
-        return FfiConverterTypeGrantValue.read(buf)
+        return FfiConverterTypeActionScreen.read(buf)
     }
 
-    override fun allocationSize(value: GrantValue?): ULong {
+    override fun allocationSize(value: ActionScreen?): ULong {
         if (value == null) {
             return 1UL
         } else {
-            return 1UL + FfiConverterTypeGrantValue.allocationSize(value)
+            return 1UL + FfiConverterTypeActionScreen.allocationSize(value)
         }
     }
 
-    override fun write(value: GrantValue?, buf: ByteBuffer) {
+    override fun write(value: ActionScreen?, buf: ByteBuffer) {
         if (value == null) {
             buf.put(0)
         } else {
             buf.put(1)
-            FfiConverterTypeGrantValue.write(value, buf)
+            FfiConverterTypeActionScreen.write(value, buf)
         }
     }
 }
@@ -9373,6 +8446,34 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeCapability.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSurfaceSet: FfiConverterRustBuffer<List<SurfaceSet>> {
+    override fun read(buf: ByteBuffer): List<SurfaceSet> {
+        val len = buf.getInt()
+        return List<SurfaceSet>(len) {
+            FfiConverterTypeSurfaceSet.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SurfaceSet>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSurfaceSet.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SurfaceSet>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSurfaceSet.write(it, buf)
         }
     }
 }
@@ -9445,6 +8546,21 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
         
         FfiConverterString.lower(`packageJson`),
         FfiConverterTypeRunnerFormFactor.lower(`formFactor`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The app's own toast's components (`ui.toast`), its words as they are.
+         */ fun `runnerSay`(`message`: kotlin.String, `tone`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_runner_say(
+    
+        
+        FfiConverterString.lower(`message`),
+        FfiConverterString.lower(`tone`),_status)
 }
     )
     }

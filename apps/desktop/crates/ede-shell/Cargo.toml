@@ -1,7 +1,7 @@
 [package]
 autobins = false
 name = "ede-shell"
-description = "Exponential Desktop's shell: genUI documents on disk drawn in wlr-layer-shell surfaces (gpui + eui-gpui), its own process next to ede-compositor"
+description = "arcOS's shell: genUI documents on disk drawn in wlr-layer-shell surfaces (gpui + eui-gpui), its own process next to ede-compositor"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -9,9 +9,11 @@ publish = false
 
 [dependencies]
 eui-core = { path = "../eui-core" }
+# The Exponential app's component catalogue and its painters, the IDE's own set: team apps are built on it.
+app-painters = { path = "../app-painters" }
 # #EXP-2555: the shell's UI thread above same-weight work (rtkit).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
-eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
+eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }
 ede-protocol = { path = "../ede-protocol" }
 # #EDE-315, #EDE-314: the clipboard manager's and the taskbar widgets' pure cores.
 ede-clipboard = { path = "../ede-clipboard" }
@@ -28,17 +30,19 @@ uicore-model = { path = "../uicore-model" }
 uicore-data = { path = "../uicore-data" }
 uicore-gpui = { path = "../uicore-gpui" }
 # #VAPP-273: apps on the Engine: the runtime, the desktop runner's core and
-# painter (one host per app, the same surfaces as an exported app) and the
-# desktop's native capabilities (files, notifications, photos, print).
+# painter (one host per app, the same surfaces as an exported app).
 eengine = { path = "../eengine", features = ["sqlite"] }
 eengine-runner = { path = "../eengine-runner", default-features = false }
-eengine-desktop = { path = "../eengine-desktop" }
 # #VAPP-273: the host-only `shell_edit` tool on the local runs' hub (a ToolProvider).
 emcp = { path = "../emcp" }
 # #EDE-56: Local desktops (elocal), the accounts (api) and their teams (sync, no gpui).
 api = { path = "../api" }
+# #AOS-4: whether this computer has a local model to show (Local AI).
+genui-local = { path = "../genui-local" }
 # #VAPP-273: a connected team's rows (apps, app_records, team_members) as the IDE types them.
 domain = { path = "../domain" }
+# #AOS-3: which agents have a login here (the Ask widget's name).
+eagent = { path = "../eagent" }
 elocal = { path = "../elocal" }
 sync = { path = "../sync", default-features = false }
 # #EDE-65 lane I: a team chat's text sealed to its tree's public key (the IDE's envelope).
@@ -51,7 +55,7 @@ uicore-docs = { path = "../uicore-docs" }
 # The services data source (#EDE-13): /services/<domain> in every document.
 ede-services = { path = "../../../ede/crates/ede-services" }
 gpui.workspace = true
-# Wayland only (#EDE-51): the shell is a layer-shell client of exponential-compositor; the
+# Wayland only (#EDE-51): the shell is a layer-shell client of arcos-compositor; the
 # IDE's workspace line adds `x11`, which this crate never needs (`-p ede-shell` resolves
 # its own features; a `--workspace` build unifies them, which is fine).
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit", "wayland", "runtime_shaders"] }
@@ -70,6 +74,8 @@ tracing = "0.1"
 # #ERR-29: both binaries report like the compositor (panics, errors and
 # native crashes through the signed-in server); it owns the subscriber.
 ede-observability = { path = "../../../ede/crates/ede-observability" }
+# #AOS-62: `arcos` is the person's directory before anything here opens it.
+ede-dirs = { path = "../../../ede/crates/ede-dirs" }
 # The IDE's fonts and Lucide icons (apps/desktop/assets), embedded like crates/app/src/assets.rs does.
 rust-embed = "8"
 # localtime_r for the clock.
@@ -83,6 +89,8 @@ png = "0.17"
 # #EDE-242: an X11 window's _NET_WM_PID and _NET_WM_ICON from Xwayland (pure Rust, already in the tree).
 x11rb = "0.13"
 base64 = "0.22"
+# #AOS-26: a file's thumbnail is kept under its URI's MD5 (the freedesktop thumbnail cache).
+md-5 = "0.10"
 # #EDE-247: the tray's icons rasterized at the panel's device size (SVG by
 # gpui's own renderer, pixmaps and PNGs resampled once); both already in the tree.
 resvg = { version = "0.45", default-features = false }
@@ -101,6 +109,8 @@ toml = "0.8"
 ede-theme = { path = "../../../ede/crates/ede-theme" }
 
 [dev-dependencies]
+# #AOS-5: a saved screen runs.
+app-host = { path = "../app-host" }
 tempfile = "3"
 # The polkit agent against a fake polkitd on a socket pair (#EDE-87).
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
@@ -109,11 +119,11 @@ data-encoding = "2"
 # #EDE-141: the Engine's boot and shutdown in a headless gpui app (the leak's counter test).
 gpui = { workspace = true, features = ["test-support"] }
 
-# The installed names (Exponential Desktop); the crate keeps its ede- name.
+# The installed names (arcOS); the crate keeps its ede- name.
 [[bin]]
-name = "exponential-shell"
+name = "arcos-shell"
 path = "src/main.rs"
 
 [[bin]]
-name = "exponential-sealed"
+name = "arcos-sealed"
 path = "src/bin/ede-sealed/main.rs"

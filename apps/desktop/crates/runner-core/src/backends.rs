@@ -77,7 +77,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +88,11 @@ pub const REGISTRY_FILE: &str = "backends.json";
 pub const BACKENDS_DIR: &str = "backends";
 /// A worker's own pidfile, in its [`backend_dir`].
 pub const WORKER_PIDFILE: &str = "worker.pid";
+/// #EXP-3019: a managed worker's sign of life, in its backend's dir: a file
+/// whose mtime its MAIN thread renews ([`Worker::alive`]). The host makes it.
+pub const WORKER_ALIVE: &str = "worker.alive";
+/// How often a sign is written at most.
+const ALIVE_EVERY: Duration = Duration::from_secs(5);
 /// The separator of a scoped session key (`<backend>:<id>`).
 pub const SCOPE_SEPARATOR: char = ':';
 /// [`SCOPE_SEPARATOR`] in a file name.
@@ -231,6 +237,10 @@ pub struct Entry {
     /// stay bare. At most one entry; never moves to another.
     #[serde(default, skip_serializing_if = "is_false")]
     pub root: bool,
+    /// #AOS-1: the root the host adopted from the machine's sign-in (not
+    /// added by hand): only it follows the sign-in ([`Kind::follow`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adopted: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -484,13 +494,28 @@ pub struct Worker {
     pub dir: PathBuf,
     /// The device label the host was started with (`--label`).
     pub label: Option<String>,
+    /// The kinds the host runs (what its layout is read under).
+    pub kinds: Kinds,
     stop: Arc<AtomicBool>,
+    signed: Arc<Mutex<Option<Instant>>>,
+}
+
+/// Signs for a worker while it lasts ([`Worker::busy`]).
+#[derive(Debug)]
+pub struct Busy {
+    _over: std::sync::mpsc::Sender<()>,
 }
 
 impl Worker {
     pub fn new(entry: Entry, mode: WorkerMode, data_dir: PathBuf, label: Option<String>) -> Self {
         let dir = Registry::data_dir_of(&entry, &data_dir);
-        Self { entry, mode, data_dir, dir, label, stop: Arc::new(AtomicBool::new(false)) }
+        Self { entry, mode, data_dir, dir, label, kinds: Kinds::default(), stop: Arc::new(AtomicBool::new(false)), signed: Arc::default() }
+    }
+
+    /// The kinds its host runs.
+    pub fn with_kinds(mut self, kinds: Kinds) -> Self {
+        self.kinds = kinds;
+        self
     }
 
     /// The host asks the worker to stop (its loop returns [`EXIT_OK`]).
@@ -498,8 +523,41 @@ impl Worker {
         self.stop.store(true, Ordering::SeqCst);
     }
 
+    /// Asked by the worker's loop every round, which is also its sign of
+    /// life ([`Self::alive`]).
     pub fn stop_requested(&self) -> bool {
+        self.alive();
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// #EXP-3019: the worker's main thread got this far. A managed worker
+    /// without a sign for ten minutes is taken as hung and started again
+    /// by its host, so a start-up signs between its steps. Cheap.
+    pub fn alive(&self) {
+        if self.mode != WorkerMode::Managed {
+            return;
+        }
+        let mut signed = self.signed.lock().unwrap_or_else(|e| e.into_inner());
+        if signed.is_none_or(|at| at.elapsed() >= ALIVE_EVERY) && sign(&self.alive_file()) {
+            *signed = Some(Instant::now());
+        }
+    }
+
+    /// Signs on a thread while one known long step runs (a download), at
+    /// most for `longest`: until the returned guard goes.
+    pub fn busy(&self, longest: Duration) -> Busy {
+        let (over, ended) = std::sync::mpsc::channel();
+        let (worker, until) = (self.clone(), Instant::now() + longest);
+        let _ = std::thread::Builder::new().name("exp-worker-busy".to_string()).spawn(move || {
+            while Instant::now() < until && ended.recv_timeout(ALIVE_EVERY) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                worker.alive();
+            }
+        });
+        Busy { _over: over }
+    }
+
+    fn alive_file(&self) -> PathBuf {
+        backend_dir(&self.data_dir, &self.entry.id).join(WORKER_ALIVE)
     }
 
     /// Where this worker's pid is kept: the machine pidfile when it owns the
@@ -524,6 +582,13 @@ impl Worker {
             machine_dir: self.data_dir.clone(),
         }
     }
+}
+
+/// Renews (or makes) the sign of life at `path`. Only its time changes, so a
+/// full disk is no silence.
+pub fn sign(path: &Path) -> bool {
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
+    file.and_then(|file| file.set_modified(SystemTime::now())).is_ok()
 }
 
 /// A backend kind: how its backends are added, described, run and removed.
@@ -567,6 +632,27 @@ pub trait Kind: Send + Sync {
     fn may_be_root(&self) -> bool {
         false
     }
+    /// #AOS-1: a kind EVERY machine runs, with no registry entry (the
+    /// `local` kind: the computer's own agents, no login). The host adds its
+    /// entry ([`implicit_entry`]) to whatever the registry lists.
+    fn implicit(&self) -> bool {
+        false
+    }
+    /// #AOS-1: a machine with NO registry file (an install from before
+    /// #EXP-2751, or one nothing was added to yet) that already holds this
+    /// kind's backend outside the registry (an Exponential account signed in
+    /// on the machine): the root entry to register for it, which the host
+    /// then saves. Cheap (local files only). The default adopts nothing.
+    fn adopt(&self, _data_dir: &Path) -> Option<Entry> {
+        None
+    }
+    /// #AOS-1: the root `entry` this kind adopted, kept in step with what
+    /// the machine is signed in to: its new entry (same id and policy) when
+    /// that changed (its account signed out, another signed in), else
+    /// `None`. Cheap (local files only). The default never moves.
+    fn follow(&self, _entry: &Entry, _data_dir: &Path) -> Option<Entry> {
+        None
+    }
     /// Whether this kind's worker keeps the machine's runner up to date (it
     /// waits for its own turns to end first). With no such backend the host
     /// checks for updates itself.
@@ -591,9 +677,29 @@ pub trait Kind: Send + Sync {
     fn removed(&self, _entry: &Entry, _data_dir: &Path) {}
 }
 
+/// The entry of an [`Kind::implicit`] kind: its name as its id, never the
+/// root (its data in its own [`backend_dir`]).
+pub fn implicit_entry(kind: &dyn Kind) -> Entry {
+    Entry {
+        id: kind.name().to_string(),
+        kind: kind.name().to_string(),
+        config: serde_json::Value::Object(Default::default()),
+        agents: AgentPolicy::default(),
+        added_at: None,
+        root: false,
+        adopted: false,
+    }
+}
+
 /// The kinds a binary links, by name.
 #[derive(Clone, Default)]
 pub struct Kinds(Vec<Arc<dyn Kind>>);
+
+impl std::fmt::Debug for Kinds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.names()).finish()
+    }
+}
 
 impl Kinds {
     pub fn new(kinds: Vec<Arc<dyn Kind>>) -> Self {
@@ -610,6 +716,27 @@ impl Kinds {
 
     pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn Kind>> {
         self.0.iter()
+    }
+
+    /// What a machine hosts: `registry`'s backends plus the implicit kinds'
+    /// entries ([`Kind::implicit`]) the registry does not name.
+    pub fn hosted(&self, registry: &Registry) -> Registry {
+        let mut hosted = registry.clone();
+        for kind in self.iter().filter(|kind| kind.implicit()) {
+            // #AOS-1: an implicit kind's id is reserved: an entry of another
+            // kind under it (a hand-edited file) is refused, never hiding it.
+            hosted.backends.retain(|entry| {
+                let clash = entry.id == kind.name() && entry.kind != kind.name();
+                if clash {
+                    log_warn(&format!("backend `{}`: the id is reserved for the {} kind; skipped", entry.id, kind.name()));
+                }
+                !clash
+            });
+            if hosted.get(kind.name()).is_none() {
+                hosted.backends.push(implicit_entry(kind.as_ref()));
+            }
+        }
+        hosted
     }
 }
 

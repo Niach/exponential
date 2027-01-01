@@ -100,7 +100,7 @@ import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.toPickerDevice
 import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.inkColor
 import com.exponential.app.ui.theme.DesignTokens
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -127,7 +127,7 @@ internal fun AgentGlyph(icon: String, color: String, modifier: Modifier = Modifi
     Icon(
         ExpIcons.byName(icon) ?: ExpIcons.byName(SessionTree.ListCopy.AGENT_DEFAULT_ICON) ?: ExpIcons.settingsAgents,
         contentDescription = null,
-        tint = remember(color) { parseColor(color) },
+        tint = inkColor(color),
         modifier = modifier.size(16.dp),
     )
 }
@@ -145,6 +145,7 @@ fun AgentsSettingsList(
     viewModel: AgentSettingsViewModel = hiltViewModel(),
 ) {
     val agents by viewModel.agents.collectAsStateWithLifecycle()
+    val starts by viewModel.starts.collectAsStateWithLifecycle()
     val isOwner by viewModel.isTeamOwner.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     val lead by viewModel.lead.collectAsStateWithLifecycle()
@@ -166,6 +167,7 @@ fun AgentsSettingsList(
             // #EXP-1987 (settings-nav.json): the Agents group lists the team's
             // agents only; the Assistant is Settings › Assistant (Personal).
             agents = agents?.filter { !it.assistant },
+            starts = starts,
             canCreate = isOwner,
             onOpenAgent = onOpenAgent,
             onNewAgent = onNewAgent,
@@ -307,18 +309,54 @@ internal fun AgentEventsBand(events: List<AgentEventRow>?, modifier: Modifier = 
     }
 }
 
+/** #EXP-2997 (agent-settings.json `listRow`): what starts the agent (and how
+ *  many more triggers are enabled), then the device it runs on. */
+@Composable
+private fun AgentStartLines(start: AgentSettingsViewModel.AgentStart) {
+    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            start.triggers.text,
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).testTag(AgentSettings.ListRow.TEST_ID_TRIGGER),
+        )
+        if (start.triggers.more > 0) {
+            com.exponential.app.ui.components.DeviceTag(
+                AgentSettings.ListRow.more(start.triggers.more),
+                modifier = Modifier.testTag(AgentSettings.ListRow.TEST_ID_MORE),
+            )
+        }
+    }
+    start.device?.let { device ->
+        Text(
+            device,
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag(AgentSettings.ListRow.TEST_ID_DEVICE),
+        )
+    }
+}
+
 /**
  * The stateless list. NEW-40: the Prompts band's pattern ×4 (web
  * `AgentsListBand`, iOS `TeamAgentsSection`): the `New agent` pill rides the
  * band header (owner-only), gapless rows, the list-size empty state.
  */
-/** #EXP-1788: an agent row's height (10 dp padding ×2 + bodyLarge 24). */
-private val AGENT_ROW_HEIGHT = 44.dp
+/** #EXP-1788: an agent row's height (10 dp padding ×2 + bodyLarge 24 + what
+ *  starts it and its device, bodySmall 16 each, #EXP-2997). */
+private val AGENT_ROW_HEIGHT = 76.dp
 
 @Composable
 internal fun AgentsSettingsListContent(
     /** null = not read yet (#EXP-1788: skeleton rows in the rows' geometry). */
     agents: List<SessionTree.AgentRow>?,
+    /** #EXP-2997: what starts each agent and its device, by id. */
+    starts: Map<String, AgentSettingsViewModel.AgentStart>,
     canCreate: Boolean,
     onOpenAgent: (agentId: String) -> Unit,
     onNewAgent: () -> Unit,
@@ -365,12 +403,10 @@ internal fun AgentsSettingsListContent(
                 } else {
                     AgentGlyph(row.icon, row.color)
                 }
-                Text(
-                    row.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    starts[row.agentId]?.let { AgentStartLines(it) }
+                }
             }
         }
     }
@@ -390,7 +426,8 @@ fun AgentsSettingsScreen(
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = AgentSettings.Copy.TITLE,
+                title = com.exponential.app.ui.components.settingsPageTitle(AgentSettings.Copy.TITLE),
+                leading = com.exponential.app.ui.components.settingsPageScopeIcon(AgentSettings.Copy.TITLE),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )
@@ -567,7 +604,7 @@ fun AgentSettingsBody(
             // #EXP-2746: a phone runs only the launch composer's `local`
             // agent, never an agent definition (a bound one stays).
             com.exponential.app.domain.LocalLaunch.withoutPhones(deviceList, deviceId)
-                .map { AgentSettings.RunsOnDevice(it.deviceId, it.kind) },
+                .map { AgentSettings.RunsOnDevice(it.deviceId, com.exponential.app.domain.DesktopApp.pickerKind(it.kind, it.caps)) },
             // #EXP-2466: a cloud device a send wakes is not Offline (`pickable`).
             { byId[it]?.pickable == true },
             deviceId,
@@ -887,7 +924,7 @@ internal fun AgentSettingsContent(
                     // The Assistant wears the brand mark, never an icon pick.
                     com.exponential.app.ui.components.ExponentialMark(size = 36.dp, tint = MaterialTheme.colorScheme.onSurface)
                 } else if (editable) {
-                    IconPicker(selected = icon, onSelect = onIconChange, accentColor = parseColor(color))
+                    IconPicker(selected = icon, onSelect = onIconChange, accentColor = inkColor(color))
                     ColorPicker(selected = color, onSelect = onColorChange)
                 } else {
                     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { AgentGlyph(icon, color) }

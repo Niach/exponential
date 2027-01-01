@@ -23,6 +23,12 @@ object GettingStartedCopy {
     /** The expanded next row's trailing label. */
     const val NEXT_LABEL = "Next"
 
+    /** #EXP-2973: the band over the open steps that are not part of the path. */
+    const val OPTIONAL_LABEL = "Optional setup"
+
+    /** #EXP-2973: the fold over the done steps. */
+    const val COMPLETED = "{n} completed"
+
     /** The block's widest (the dialog's width); the phone sheet is full width. */
     const val MAX_WIDTH = 560
     const val ROW_HEIGHT = 44
@@ -34,17 +40,23 @@ object GettingStartedCopy {
     const val BLOCK_TEST_ID = "getting-started"
     const val ROW_TEST_ID = "getting-started-row-{key}"
     const val CTA_TEST_ID = "getting-started-cta"
+    const val WORK_TEST_ID = "getting-started-work"
+    const val OPTIONAL_TEST_ID = "getting-started-optional"
+    const val COMPLETED_TEST_ID = "getting-started-completed"
     const val DOCS_TEST_ID = "getting-started-docs"
     const val ENTRY_TEST_ID = "getting-started-entry"
 
     fun progress(done: Int, total: Int): String =
         PROGRESS.replace("{done}", done.toString()).replace("{total}", total.toString())
 
+    fun completed(n: Int): String = COMPLETED.replace("{n}", n.toString())
+
     fun rowTestId(key: GettingStartedStepKey): String = ROW_TEST_ID.replace("{key}", key.wire)
 
     /** The expanded row's one sentence (`steps[].why`). */
     fun why(key: GettingStartedStepKey): String = when (key) {
         GettingStartedStepKey.Board -> "A board holds the issues your agents work on."
+        GettingStartedStepKey.Issue -> "Describe what you want done. An agent or a teammate picks it up."
         GettingStartedStepKey.Repository -> "Sessions branch, push and open pull requests on it."
         GettingStartedStepKey.Github -> "Link repositories that stay on GitHub, or mirror to it."
         GettingStartedStepKey.Device -> "Sessions run on your computer. The desktop app registers it."
@@ -60,6 +72,7 @@ object GettingStartedCopy {
     /** The expanded row's button label (`steps[].cta`). */
     fun cta(key: GettingStartedStepKey): String = when (key) {
         GettingStartedStepKey.Board -> "Create a board"
+        GettingStartedStepKey.Issue -> "New issue"
         GettingStartedStepKey.Repository -> "Create a repository"
         GettingStartedStepKey.Github -> "Connect GitHub"
         GettingStartedStepKey.Device -> "Add a device"

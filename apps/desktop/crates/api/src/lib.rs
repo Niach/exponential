@@ -83,6 +83,7 @@ pub mod mcp_clients;
 pub mod member_spaces;
 pub mod mcp_servers;
 pub mod mcp_tools;
+pub mod model_jobs;
 pub mod notifications;
 pub mod onboarding;
 pub mod opener;
@@ -91,8 +92,8 @@ pub mod prompts;
 pub mod pull_requests;
 pub mod relations;
 pub mod boards;
-/// #EDE-227: the session bus between eDE's shell and the login's holder.
-#[cfg(unix)]
+/// #EDE-227: the session bus between eDE's shell and the login's holder;
+/// #EXP-2939: the computer's tray and the app on every system.
 pub mod bus;
 pub mod ci;
 pub mod cloud;
@@ -121,6 +122,7 @@ pub mod voice;
 pub mod teams;
 pub mod widgets;
 
+pub mod app_deep_link;
 mod encode;
 
 pub use accounts::{Account, AuthEvent, AuthStore};

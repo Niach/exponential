@@ -779,7 +779,11 @@ impl Render for Annotator {
         let layout = &ANNOTATION.layout;
         let t = &layout.toolbar;
         let theme = cx.theme();
-        let (muted, border) = (theme.muted_foreground, theme.border);
+        // #EXP-2976: the stage stays black in both looks (the picture's own
+        // ground): what stands right on it writes in the dark look's inks.
+        let on_stage = |token: theme::Token| token.at(theme::Mode::Dark).to_hsla();
+        let (muted, border) = (on_stage(theme::tokens::MUTED_FOREGROUND), theme.border);
+        let stage_ink = on_stage(theme::tokens::FOREGROUND);
         let (slot, natural) = self.natural(cx);
         let stage = self.stage.get();
         let wide = f32::from(window.viewport_size().width) - 32. >= layout.notes_min_width;
@@ -805,13 +809,16 @@ impl Render for Annotator {
                 Button::new("annotate-cancel")
                     .ghost()
                     .small()
-                    .label(copy.cancel.clone())
+                    .child(div().text_color(stage_ink).child(SharedString::from(copy.cancel.clone())))
+                    .accessibility_label(copy.cancel.clone())
                     .debug_selector(|| ANNOTATION.test_ids.cancel.clone())
                     .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
             )
             .child(
                 Button::new("annotate-done")
                     .primary()
+                    // A black button on the black stage: its outline shows it.
+                    .when(theme::is_light(), |button| button.border_1().border_color(stage_ink.opacity(0.35)))
                     .small()
                     .label(copy.add_to_answer.clone())
                     .disabled(!can_done)
@@ -897,6 +904,8 @@ impl Render for Annotator {
                 .size(px(t.swatch))
                 .rounded_full()
                 .bg(hex(&swatch.hex))
+                // The white one needs an edge on the light toolbar.
+                .when(theme::is_light(), |dot| dot.border_1().border_color(theme::tokens::glass::STROKE_STRONG.to_hsla()))
                 .when(active, |dot| dot.border(px(ring)).border_color(cx.theme().background));
             let outer = div()
                 .size(px(t.swatch + 4. * ring))
@@ -991,7 +1000,7 @@ impl Render for Annotator {
                 .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted).child(SharedString::from(copy.notes.clone())));
             for (n, color) in &notes {
                 let row = note_row(self, *n, color, window, cx);
-                list = list.child(div().w_full().rounded(px(8.)).bg(cx.theme().muted.opacity(0.6)).px_2p5().py_2().child(row));
+                list = list.child(div().w_full().rounded(px(8.)).bg(if theme::is_light() { cx.theme().popover } else { cx.theme().muted.opacity(0.6) }).px_2p5().py_2().child(row));
             }
             Some(list)
         } else {
@@ -1063,7 +1072,7 @@ impl Render for Annotator {
             .track_focus(&self.focus_handle)
             .size_full()
             .bg(gpui::black().opacity(0.95))
-            .text_color(cx.theme().foreground)
+            .text_color(stage_ink)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let keystroke = &event.keystroke;
                 let modifier = keystroke.modifiers.platform || keystroke.modifiers.control;

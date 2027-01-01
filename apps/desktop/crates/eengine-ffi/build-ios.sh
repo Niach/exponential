@@ -17,7 +17,7 @@ DESKTOP="$(cd "$HERE/../.." && pwd)"
 cd "$DESKTOP"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 export CARGO_TARGET_DIR="$TARGET"
-# EENGINE_FFI_FEATURES="sqlite,hub" (or "" for none) replaces the default
+# EENGINE_FFI_FEATURES="" (none) replaces the default
 # features (`sqlite`); the shipped products keep the defaults.
 FEATURES=()
 if [ -n "${EENGINE_FFI_FEATURES+x}" ]; then FEATURES=(--no-default-features --features "$EENGINE_FFI_FEATURES"); fi

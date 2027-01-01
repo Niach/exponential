@@ -40,6 +40,8 @@ pub enum Do {
     /// Store `hours` for today with `write_id`, the same one for every try
     /// of the same edit (the server lands it once).
     Save { hours: f64, write_id: String },
+    /// Run the app's `action` ([`crate::slot`]).
+    Run { action: String, args: Value },
     /// The person left the app.
     Close,
 }

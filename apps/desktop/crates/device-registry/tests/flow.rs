@@ -204,3 +204,40 @@ async fn pair_approve_handshake_revoke() {
     phone.shutdown().await.unwrap();
     runner.shutdown().await.unwrap();
 }
+
+/// Removed and paired again: the newer certificate counts for eNet's access
+/// list too, also after the next change of the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_paired_again_is_let_in_again() {
+    let approver = Approver::new(Seed::from_bytes([0x5b; 32]).user_key());
+    let (node, _events) = node([0x11; 32]).await;
+    let device = Identity::from_bytes([0x12; 32]).endpoint_id();
+    let request = |device: [u8; 32]| CertRequest { device, kind: DeviceKind::Runner, caps: Caps::RUNNER, name: "Mac".into() };
+    let at = now_secs();
+    let rn = RegistryNode::join(node.clone(), Registry::new(approver.user()), vec![]).await.unwrap();
+    let allowed = || node.access().allowed_peers().contains(&device);
+    rn.publish_cert(approver.certify(&request(*device.as_bytes()), at, None).unwrap()).await.unwrap();
+    assert!(allowed());
+    rn.publish_revocation(approver.revoke(device.as_bytes(), at)).await.unwrap();
+    assert!(!allowed());
+    rn.publish_cert(approver.certify(&request(*device.as_bytes()), at + 1, None).unwrap()).await.unwrap();
+    assert!(allowed());
+    let other = *Identity::from_bytes([0x13; 32]).endpoint_id().as_bytes();
+    rn.publish_cert(approver.certify(&request(other), at, None).unwrap()).await.unwrap();
+    assert!(allowed());
+}
+
+/// The user's order to an ARC to keep an app (amendments 32): the ARC checks
+/// it with the user key it pins, over the bytes it gets.
+#[test]
+fn an_app_for_the_arc_is_signed_by_the_user() {
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let approver = Approver::new(Seed::from_bytes([0x5a; 32]).user_key());
+    let user = VerifyingKey::from_bytes(&approver.user().0).unwrap();
+    let (m, sig) = approver.sign_app(&[3; 32], "focus", 1, b"{}").unwrap();
+    assert_eq!(m, arc_proto::app::install(&[3; 32], "focus", 1, b"{}").unwrap());
+    let sig = Signature::from_bytes(&sig);
+    user.verify_strict(&[b"arc/app/v1", &m[..]].concat(), &sig).unwrap();
+    assert!(user.verify_strict(&m, &sig).is_err());
+    assert!(approver.sign_app(&[3; 32], "Focus", 1, b"{}").is_err());
+}

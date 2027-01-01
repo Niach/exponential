@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -163,7 +165,7 @@ import dev.chrisbanes.haze.rememberHazeState
 // Data = the app's records (VAPP-178, `AppDataTab`); Events = the app
 // agent's triggers, Webhooks and Recent runs (#EXP-1850, `AppEventsTab`); Versions = the version
 // list (a row's Preview lands on the Preview tab with the viewing banner:
-// Publish, Restore = a new head, Current). Leaving the editor ENDS the live editor session; the next send
+// Publish v{n}, Restore v{n} as draft = a new head, Exit preview). Leaving the editor ENDS the live editor session; the next send
 // continues it. VAPP-176: a DRAFT (no version yet) opens on Chat with the
 // starters and the composer focused; leaving an empty draft discards it. The
 // route keys the app by ID, so a draft's slug following its new name changes
@@ -262,6 +264,7 @@ fun AppEditorScreen(
                 requested = requestedTab,
                 open = openKind,
                 counts = SessionScreen.Counts(sessions = items.sessions.size, results = resultsCount),
+                blank = entry != null && rootId == null && Apps.isDraft(entry.headVersion),
             )
             // #FEED-257 (session-screen.json): THE tree's word; needs input
             // only while something waits.
@@ -389,8 +392,11 @@ fun AppEditorScreen(
                         // a phone); no gear.
                         more = if (entry != null) {
                             {
+                                // #EXP-2999: the words and the press read the same head.
+                                val publishLabel = if (canWrite) Apps.publishDraftLabel(entry.versions) else null
                                 AppEditorMenu(
                                     title = entry.name,
+                                    publishLabel = publishLabel,
                                     entries = SessionScreen.menu(
                                         SessionScreen.Kind.App,
                                         phone = true,
@@ -398,7 +404,7 @@ fun AppEditorScreen(
                                         // editor session: once it exists.
                                         member = chat != null,
                                         settings = true,
-                                        publish = canWrite && Apps.canPublish(entry.versions),
+                                        publish = publishLabel != null,
                                         export = entry.headVersion > 0,
                                         delete = canManage,
                                     ),
@@ -466,16 +472,17 @@ fun AppEditorScreen(
                                 else -> viewing?.packageJson
                             },
                             viewing = viewing?.number,
+                            shown = shown,
                             // A grant is about the version it was made on (`grantVersion`):
                             // any other previews asking for everything.
                             grants = shown == Apps.grantVersion(entry.versions),
                             canPublish = canWrite && viewing?.number != entry.publishedVersion,
                             canRestore = canWrite && viewing?.number != entry.headVersion,
                             publishing = publishing,
-                            onPublish = { viewing?.number?.let(requestPublish) },
+                            onPublish = requestPublish,
                             restoring = restoring,
-                            onRestore = viewModel::restore,
-                            onHead = viewModel::clearViewing,
+                            onRestore = viewModel::restoreVersion,
+                            onExit = viewModel::clearViewing,
                             onOpenTeamSettings = onOpenTeamSettings,
                             appId = viewModel.appId,
                             teamId = entry.teamId,
@@ -539,7 +546,7 @@ fun AppEditorScreen(
             trailing = listOf(
                 GlassAlertAction("Cancel", onClick = { rollbackTarget = null }),
                 GlassAlertAction(
-                    Apps.Copy.PUBLISH,
+                    Apps.publishLabel(number),
                     primary = true,
                     testTag = "app-rollback-confirm",
                     onClick = {
@@ -632,6 +639,8 @@ private fun rememberAppEditorTree(chat: ChatViewModel?): AppEditorTree {
 @Composable
 private fun AppEditorMenu(
     title: String,
+    /** #EXP-2999: Publish, naming the draft (null = no such row). */
+    publishLabel: String?,
     entries: List<SessionScreen.MenuEntry>,
     onPick: (SessionScreen.MenuEntry) -> Unit,
 ) {
@@ -656,7 +665,7 @@ private fun AppEditorMenu(
             }.map { item ->
                 // The capture walks' tags for the app's own entries.
                 when (item.testTag) {
-                    "${SessionScreen.TestIds.MENU}-publish" -> item.copy(testTag = Apps.TestIds.PUBLISH)
+                    "${SessionScreen.TestIds.MENU}-publish" -> item.copy(label = publishLabel ?: item.label, testTag = Apps.TestIds.PUBLISH)
                     "${SessionScreen.TestIds.MENU}-export" -> item.copy(testTag = "app-editor-export")
                     "${SessionScreen.TestIds.MENU}-delete" -> item.copy(testTag = "app-editor-delete")
                     else -> item
@@ -666,21 +675,25 @@ private fun AppEditorMenu(
     }
 }
 
-/** THE preview frame: the viewing banner (Publish / Restore / Current), then
+/** THE preview frame: the viewing banner (which version, the way
+ *  back, then Publish and Restore naming it), then
  *  the package's first template through the app host, or the empty state. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppPreviewPane(
     appIcon: ImageVector,
     envelopeJson: String?,
     viewing: Int?,
+    /** The version on screen (0 = none). */
+    shown: Int,
     grants: Boolean,
     canPublish: Boolean,
     canRestore: Boolean,
     publishing: Int?,
-    onPublish: () -> Unit,
+    onPublish: (Int) -> Unit,
     restoring: Boolean,
-    onRestore: () -> Unit,
-    onHead: () -> Unit,
+    onRestore: (Int) -> Unit,
+    onExit: () -> Unit,
     onOpenTeamSettings: (teamId: String, section: String) -> Unit,
     appId: String,
     teamId: String?,
@@ -697,24 +710,49 @@ private fun AppPreviewPane(
     ) {
         if (viewing != null) {
             val shape = RoundedCornerShape(GlassTokens.RowRadius)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // #EXP-2999: which version, the way back, then what can be done with it.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag(Apps.TestIds.VIEWING),
             ) {
-                Text(Apps.viewing(viewing), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                if (canPublish) {
-                    // #EXP-2429: not primary; the screen's one primary is the header's Publish (×4).
-                    GlassPill(Apps.Copy.PUBLISH, size = PillSize.Sm, onClick = onPublish, enabled = publishing == null, modifier = Modifier.testTag("app-viewing-publish"))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        ExpIcons.uiHistory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        Apps.viewing(viewing),
+                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostLabel(Apps.Copy.EXIT_PREVIEW, Apps.TestIds.EXIT_PREVIEW, onExit)
                 }
-                if (canRestore) {
-                    GlassPill(Apps.Copy.RESTORE, size = PillSize.Sm, onClick = onRestore, enabled = !restoring, modifier = Modifier.testTag("app-restore"))
+                if (canPublish || canRestore) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (canPublish) {
+                            // #EXP-2429: not primary; the screen's one primary is the header's Publish (×4).
+                            GlassPill(Apps.publishLabel(viewing), size = PillSize.Sm, onClick = { onPublish(viewing) }, enabled = publishing == null, modifier = Modifier.testTag("app-viewing-publish"))
+                        }
+                        if (canRestore) {
+                            GlassPill(Apps.restoreLabel(viewing), size = PillSize.Sm, onClick = { onRestore(viewing) }, enabled = !restoring, modifier = Modifier.testTag("app-restore"))
+                        }
+                    }
                 }
-                GlassPill(Apps.Copy.HEAD, size = PillSize.Sm, onClick = onHead)
             }
         }
         val shape = RoundedCornerShape(Apps.Preview.RADIUS.dp)
@@ -732,7 +770,7 @@ private fun AppPreviewPane(
                 // A new package = a new host (the key): every synced upsert
                 // repaints; the screen request outlives it (VAPP-218).
                 androidx.compose.runtime.key(pkg, viewing, migrateFrom) {
-                    AppPackageSurface(pkg, appIcon, onOpenTeamSettings, appId, teamId, me, grants = grants, readOnly = readOnly, migrateFrom = migrateFrom, screen = screen, onScreen = onScreen)
+                    AppPackageSurface(pkg, appIcon, onOpenTeamSettings, appId, teamId, me, grants = grants, readOnly = readOnly, migrateFrom = migrateFrom, screen = screen, onScreen = onScreen, needsUpdate = Apps.needsUpdateLabel(shown))
                 }
             } else {
                 EmptyState(
@@ -762,6 +800,9 @@ internal fun AppPackageSurface(
     migrateFrom: String? = null,
     screen: AppEditorViewModel.ScreenRequest,
     onScreen: (screen: String, params: Map<String, String>) -> Unit,
+    onNavigate: AppScreenNavigate? = null,
+    /** #EXP-2999: the editor names the version it could not paint. */
+    needsUpdate: String = Apps.Copy.NEEDS_UPDATE,
 ) {
     val projection = remember(envelopeJson) { AppExpress.project(envelopeJson) }
     val projected = projection.getOrNull()
@@ -769,24 +810,28 @@ internal fun AppPackageSurface(
         LaunchedEffect(envelopeJson) {
             Log.w("AppHost", "app $appId: the format 7 envelope was refused: ${projection.exceptionOrNull()?.message}")
         }
-        AppNeedsUpdate(appIcon)
+        AppNeedsUpdate(appIcon, needsUpdate)
         return
     }
-    AppPackageView(projected.viewJson, appIcon, onOpenTeamSettings, appId, teamId, me, grants, readOnly, migrateFrom, screen, onScreen, express = projected)
+    AppPackageView(projected.viewJson, appIcon, onOpenTeamSettings, appId, teamId, me, grants, readOnly, migrateFrom, screen, onScreen, onNavigate, express = projected, needsUpdate = needsUpdate)
 }
 
 /** The page-size `copy.needsUpdate` (#VAPP-251). */
 @Composable
-private fun AppNeedsUpdate(appIcon: ImageVector) {
+private fun AppNeedsUpdate(appIcon: ImageVector, title: String) {
     Box(Modifier.fillMaxSize()) {
         EmptyState(
-            title = Apps.Copy.NEEDS_UPDATE,
+            title = title,
             icon = appIcon,
             size = EmptyStateSize.Page,
             modifier = Modifier.align(Alignment.Center),
         )
     }
 }
+
+/** `app_navigate` in the run view: the screen on show and the asked one,
+ *  each its template and params as resolved. */
+internal typealias AppScreenNavigate = (shown: Pair<String, Map<String, String>>, target: Pair<String, Map<String, String>>) -> Unit
 
 /** One package on the app host (`applyTemplate`): its default template
  *  (`Apps.previewTemplate`), or with `screens` (VAPP-218) the resolved
@@ -795,7 +840,7 @@ private fun AppNeedsUpdate(appIcon: ImageVector) {
  *  refuses (applied, no surface) = the page-size `copy.needsUpdate` alone;
  *  the validator's issues go to the log. */
 @Composable
-private fun AppPackageView(
+internal fun AppPackageView(
     packageJson: String,
     appIcon: ImageVector,
     onOpenTeamSettings: (teamId: String, section: String) -> Unit,
@@ -807,7 +852,9 @@ private fun AppPackageView(
     migrateFrom: String? = null,
     screen: AppEditorViewModel.ScreenRequest,
     onScreen: (screen: String, params: Map<String, String>) -> Unit,
+    onNavigate: AppScreenNavigate? = null,
     express: AppExpress.Projected? = null,
+    needsUpdate: String = Apps.Copy.NEEDS_UPDATE,
 ) {
     val parsed = remember(packageJson) { runCatching { JsonValue.parse(packageJson) }.getOrNull() }
     val packageId = parsed?.get("id")?.string
@@ -820,9 +867,15 @@ private fun AppPackageView(
     // #VAPP-230: the upstream reads' answers (the "Connect <server>" banners).
     val upstreams = remember { AppUpstreamAnswers() }
     val latestScreen by rememberUpdatedState(onScreen)
+    // #FEED-421: the run view opens an `app_navigate` over the shown screen.
+    val latestNavigate by rememberUpdatedState { target: NavigateTarget ->
+        val next = parsed?.let { Screens.resolve(it, target.screen, target.params) }
+        if (onNavigate == null || resolved == null || next == null) onScreen(target.screen, target.params)
+        else onNavigate(resolved.screen to resolved.params, next.screen to next.params)
+    }
     val navigateToScreen: (NavigateTarget) -> Boolean = remember {
         { target ->
-            latestScreen(target.screen, target.params)
+            latestNavigate(target)
             true
         }
     }
@@ -837,7 +890,6 @@ private fun AppPackageView(
         readOnly = readOnly,
         upstreams = upstreams,
         migrateFrom = migrateFrom,
-        // VAPP-218: `app_navigate` replaces the request (screen + params).
         navigate = if (screens.isEmpty()) null else navigateToScreen,
         express = express,
     )
@@ -864,7 +916,7 @@ private fun AppPackageView(
             val issues = runCatching { host.installPackage(packageJson) }.getOrNull()
             Log.w("AppHost", "app $appId: the package paints nothing: $issues")
         }
-        AppNeedsUpdate(appIcon)
+        AppNeedsUpdate(appIcon, needsUpdate)
         return
     }
     val banner: @Composable () -> Unit = {
@@ -1002,21 +1054,11 @@ private fun AppVersionsList(
                         if (kind == Apps.VersionRowKind.HEAD) {
                             GlassPill(Apps.Copy.HEAD, size = PillSize.Sm)
                         } else {
-                            Text(
-                                Apps.Copy.PREVIEW,
-                                // The phones' ghost button: the 12 sp medium label, full foreground.
-                                style = GlassPillDefaults.textStyle(PillSize.Sm),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(GlassTokens.RowRadius))
-                                    .clickable { onPreview(number) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .testTag(Apps.TestIds.VERSION_PREVIEW),
-                            )
+                            GhostLabel(Apps.Copy.PREVIEW, Apps.TestIds.VERSION_PREVIEW) { onPreview(number) }
                         }
                         if (canWrite) {
                             GlassPill(
-                                Apps.Copy.PUBLISH,
+                                Apps.publishLabel(number),
                                 size = PillSize.Sm,
                                 onClick = { onPublish(number) },
                                 enabled = publishing == null,
@@ -1028,6 +1070,21 @@ private fun AppVersionsList(
             }
         }
     }
+}
+
+/** The phones' ghost button: the 12 sp medium label, full foreground. */
+@Composable
+private fun GhostLabel(label: String, testTag: String, onClick: () -> Unit) {
+    Text(
+        label,
+        style = GlassPillDefaults.textStyle(PillSize.Sm),
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .clip(RoundedCornerShape(GlassTokens.RowRadius))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag(testTag),
+    )
 }
 
 /** The chat pane: the editor session's own session view (once it exists),
@@ -1060,8 +1117,8 @@ private fun AppChatPane(
     val editorDevice by viewModel.editorDevice.collectAsStateWithLifecycle()
     val runner by viewModel.editorRunner.collectAsStateWithLifecycle()
     var plusOpen by remember { mutableStateOf(false) }
-    // VAPP-176: a DRAFT (no version yet) with an empty chat = the starters +
-    // the composer open and focused on `draftPlaceholder`.
+    // VAPP-176: a DRAFT (no version yet) with an empty chat = THE START, its
+    // composer focused on `draftPlaceholder`.
     val draft = Apps.isDraft(app.headVersion)
     // VAPP-234: the draft's "Start from a template" = the import sheet.
     var importing by rememberSaveable { mutableStateOf(false) }
@@ -1090,12 +1147,29 @@ private fun AppChatPane(
             if (stored != text) text = stored
         }
     }
-    var expanded by rememberSaveable { mutableStateOf(draft) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val bottomInset = padding.calculateBottomPadding()
     val placeholder = when {
         deviceId == null -> Apps.Copy.NO_DEVICE
         draft -> Apps.Copy.DRAFT_PLACEHOLDER
         else -> Apps.Copy.COMPOSER_PLACEHOLDER
+    }
+    val composer: @Composable (modifier: Modifier, fieldModifier: Modifier, autoFocus: Boolean) -> Unit = { modifier, fieldModifier, autoFocus ->
+        AppFirstComposer(
+            text = text,
+            onText = {
+                text = it
+                viewModel.setComposerText(it)
+            },
+            placeholder = placeholder,
+            enabled = deviceId != null,
+            sending = sending,
+            autoFocus = autoFocus,
+            onPlus = { plusOpen = true },
+            onSend = { viewModel.send(text) {} },
+            modifier = modifier,
+            fieldModifier = fieldModifier,
+        )
     }
     Box(
         modifier = Modifier
@@ -1105,16 +1179,21 @@ private fun AppChatPane(
             .testTag(Apps.TestIds.CHAT),
     ) {
         if (draft) {
+            // #EXP-2999 (apps.json THE START): the question, the composer and
+            // the starters in ONE column, centred while it fits and scrolling
+            // above the keyboard.
             BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                 ) {
-                    AppStarters(
+                    AppStart(
                         enabled = deviceId != null && !sending,
                         onStart = { starter -> viewModel.send(starter) {} },
                         onFromTemplate = { importing = true },
-                    )
+                    ) {
+                        composer(Modifier, Modifier, true)
+                    }
                 }
             }
         } else {
@@ -1125,7 +1204,7 @@ private fun AppChatPane(
                 modifier = Modifier.padding(padding).padding(horizontal = 24.dp).align(Alignment.Center),
             )
         }
-        FloatingBarEdge(
+        if (!draft) FloatingBarEdge(
             bottomInset = bottomInset,
             visible = !expanded,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottomInset),
@@ -1138,69 +1217,12 @@ private fun AppChatPane(
                 capsuleTestTag = "app-composer-capsule",
                 modifier = Modifier.testTag(Apps.TestIds.COMPOSER),
             ) {
-                val focus = remember { FocusRequester() }
-                var focused by remember { mutableStateOf(false) }
                 // One tap on the capsule opens AND focuses (a kept draft that
                 // reopens the card by itself takes no keyboard).
-                if ((draft || text.isBlank()) && deviceId != null) {
-                    LaunchedEffect(Unit) {
-                        // requestFocus on an unplaced node no-ops: retry until it lands.
-                        var attempts = 0
-                        while (attempts < 10 && !focused) {
-                            runCatching { focus.requestFocus() }
-                            withFrameNanos { }
-                            attempts++
-                        }
-                    }
-                }
-                Column {
-                    GlassComposer(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        // #NEW-137 / #EXP-1762: the app editor's composer IS the
-                        // session composer (apps.json): the flat one-line card.
-                        flat = true,
-                        tools = {
-                            ComposerToolButton(
-                                ExpIcons.uiAdd,
-                                contentDescription = ComposerMenu.PLUS_LABEL,
-                                onClick = { plusOpen = true },
-                                enabled = deviceId != null,
-                                modifier = Modifier.testTag(ComposerMenu.PLUS_TEST_ID),
-                            )
-                        },
-                        submit = {
-                            ComposerSubmitButton(
-                                ExpIcons.uiSubmit,
-                                contentDescription = ChatUiCopy.SEND,
-                                onClick = { viewModel.send(text) {} },
-                                enabled = text.isNotBlank() && deviceId != null,
-                                sending = sending,
-                                modifier = Modifier.testTag("app-composer-submit"),
-                            )
-                        },
-                    ) {
-                        GlassTextField(
-                            value = text,
-                            onValueChange = {
-                                text = it
-                                viewModel.setComposerText(it)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("app-composer-field")
-                                .focusRequester(focus)
-                                .onFocusChanged { focused = it.isFocused }
-                                .then(fieldModifier),
-                            placeholder = placeholder,
-                            enabled = deviceId != null,
-                            maxLines = 8,
-                            bordered = false,
-                        )
-                    }
-                    // Owner 2026-12-15 (composer-context-row.json): a running
-                    // chat draws no row under its box; device and login are
-                    // the + menu's Device › / Account ›.
-                }
+                // Owner 2026-12-15 (composer-context-row.json): a running
+                // chat draws no row under its box; device and login are
+                // the + menu's Device › / Account ›.
+                composer(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fieldModifier, text.isBlank())
             }
         }
     }
@@ -1277,39 +1299,117 @@ private fun AppEditorViewModel.EditorDevice.composerDevice(onPick: (String) -> U
     onPick = onPick,
 )
 
-/** VAPP-176: a draft's empty chat = the page-size EmptyState
- *  `starterTitle` whose actions are one pill per starter; a tap SENDS that
- *  text as the first message (disabled like the composer without a device). */
+/** The composer of an editor without a session (THE START's and the floating
+ *  one): text, the "+", Send. [autoFocus] opens it with the caret in it. */
+@Composable
+private fun AppFirstComposer(
+    text: String,
+    onText: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean,
+    sending: Boolean,
+    autoFocus: Boolean,
+    onPlus: () -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    if (autoFocus && enabled) {
+        LaunchedEffect(Unit) {
+            // requestFocus on an unplaced node no-ops: retry until it lands.
+            var attempts = 0
+            while (attempts < 10 && !focused) {
+                runCatching { focus.requestFocus() }
+                withFrameNanos { }
+                attempts++
+            }
+        }
+    }
+    GlassComposer(
+        modifier = modifier,
+        // #NEW-137 / #EXP-1762: the app editor's composer IS the
+        // session composer (apps.json): the flat one-line card.
+        flat = true,
+        tools = {
+            ComposerToolButton(
+                ExpIcons.uiAdd,
+                contentDescription = ComposerMenu.PLUS_LABEL,
+                onClick = onPlus,
+                enabled = enabled,
+                modifier = Modifier.testTag(ComposerMenu.PLUS_TEST_ID),
+            )
+        },
+        submit = {
+            ComposerSubmitButton(
+                ExpIcons.uiSubmit,
+                contentDescription = ChatUiCopy.SEND,
+                onClick = onSend,
+                enabled = text.isNotBlank() && enabled,
+                sending = sending,
+                modifier = Modifier.testTag("app-composer-submit"),
+            )
+        },
+    ) {
+        GlassTextField(
+            value = text,
+            onValueChange = onText,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("app-composer-field")
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused }
+                .then(fieldModifier),
+            placeholder = placeholder,
+            enabled = enabled,
+            maxLines = 8,
+            bordered = false,
+        )
+    }
+}
+
+/** #EXP-2999 (apps.json THE START): a blank app before its first message:
+ *  `starterTitle`, [composer], one pill per starter (a tap SENDS that text,
+ *  disabled like the composer without a device), then the template pill. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppStarters(enabled: Boolean, onStart: (String) -> Unit, onFromTemplate: () -> Unit) {
-    EmptyState(
-        title = Apps.Copy.STARTER_TITLE,
-        icon = ExpIcons.navApps,
-        size = EmptyStateSize.Page,
-        action = {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                Apps.Copy.STARTERS.forEach { starter ->
-                    GlassPill(
-                        starter,
-                        onClick = { onStart(starter) },
-                        enabled = enabled,
-                        modifier = Modifier.testTag(Apps.TestIds.STARTER),
-                    )
-                }
-                // VAPP-234: never disabled (an import needs no device).
+private fun AppStart(enabled: Boolean, onStart: (String) -> Unit, onFromTemplate: () -> Unit, composer: @Composable () -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .widthIn(max = Apps.Start.MAX_WIDTH.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 24.dp)
+            .testTag(Apps.TestIds.START),
+    ) {
+        Text(
+            Apps.Copy.STARTER_TITLE,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Box(Modifier.fillMaxWidth().testTag(Apps.TestIds.COMPOSER)) { composer() }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Apps.Copy.STARTERS.forEach { starter ->
                 GlassPill(
-                    AppTemplates.Copy.FROM_TEMPLATE,
-                    onClick = onFromTemplate,
-                    modifier = Modifier.testTag(AppTemplates.TestIds.FROM_TEMPLATE),
+                    starter,
+                    onClick = { onStart(starter) },
+                    enabled = enabled,
+                    modifier = Modifier.testTag(Apps.TestIds.STARTER),
                 )
             }
-        },
-    )
+        }
+        // VAPP-234: never disabled (an import needs no device).
+        GlassPill(
+            AppTemplates.Copy.FROM_TEMPLATE,
+            onClick = onFromTemplate,
+            modifier = Modifier.testTag(AppTemplates.TestIds.FROM_TEMPLATE),
+        )
+    }
 }
 
 /**

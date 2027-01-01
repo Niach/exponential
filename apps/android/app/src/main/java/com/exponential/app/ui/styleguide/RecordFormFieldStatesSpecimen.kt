@@ -1,5 +1,7 @@
 package com.exponential.app.ui.styleguide
 
+import com.exponential.app.ui.theme.AppSurface
+import com.exponential.app.ui.theme.AppSurfaceMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +15,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.host.NoHost
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceModel
@@ -50,7 +51,7 @@ private fun failing(severity: String, message: String) = JsonValue.Obj(
 @Composable
 fun RecordFormFieldStatesSpecimenScreen() {
     val model = remember {
-        SurfaceModel("sg-field-states", SurfaceOptions(), NoHost) { error("set by ExponentialSurface") }.also { m ->
+        SurfaceModel("sg-field-states", SurfaceOptions(mode = AppSurfaceMode), NoHost) { error("set by ExponentialSurface") }.also { m ->
             m.setNested(fieldStates())
             m.setData("/error", failing("error", "Not an email"))
             m.setData("/warning", failing("warning", "Weak: add a few more characters"))
@@ -69,6 +70,6 @@ fun RecordFormFieldStatesSpecimenScreen() {
             .padding(16.dp)
             .testTag(RecordFormFieldStatesSpecimenTestId),
     ) {
-        ExponentialSurface(model)
+        AppSurface(model)
     }
 }

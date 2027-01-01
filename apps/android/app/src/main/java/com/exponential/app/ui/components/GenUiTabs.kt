@@ -1,13 +1,19 @@
 package com.exponential.app.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,6 +84,19 @@ internal fun genUiTabsNode(
     putJsonObject("on") { putJsonObject("change") { putJsonObject("event") { put("name", TAB_CHANGE) } } }
 }
 
+/** #EXP-3011: genUI's tabs have a fixed height, so their labels grow with
+ *  the text size only as far as a line still fits in it (iOS
+ *  `tabTextSize`). [narrow]: tabs sharing a phone's width in three or more
+ *  keep their size, a larger label would be cut short. */
+internal fun tabFontScale(fontScale: Float, narrow: Boolean = false): Float = fontScale.coerceAtMost(if (narrow) 1f else 1.3f)
+
+/** The density a tab's label is drawn and measured in. */
+@Composable
+internal fun tabDensity(narrow: Boolean = false): Density {
+    val outer = LocalDensity.current
+    return remember(outer.density, outer.fontScale, narrow) { Density(outer.density, tabFontScale(outer.fontScale, narrow)) }
+}
+
 /** What the surface shows vs. what the app picked (the core keeps a pressed
  *  tab as its own state, so an outside change needs a fresh surface). */
 private class TabsSync(var shown: String, var generation: Int)
@@ -97,6 +116,8 @@ fun GenUiTabsBar(
     variant: String = GenUiTabsVariant.PILL,
     fill: Boolean = false,
     surfaceId: String = "app-tabs",
+    /** #EXP-2974: each painted tab's frame (dp, tab order) by its label. */
+    onPainted: ((List<Pair<String, androidx.compose.ui.geometry.Rect>>) -> Unit)? = null,
 ) {
     if (tabs.isEmpty()) return
     val sync = remember { TabsSync(selected, 0) }
@@ -109,21 +130,40 @@ fun GenUiTabsBar(
     val tree = remember(tabs, selected, variant, fill) { genUiTabsNode("tabs", tabs, selected, variant, fill) }
     val latestTabs = rememberUpdatedState(tabs)
     val pick = rememberUpdatedState(onSelect)
-    CiSurface(
-        surfaceId = "$surfaceId-${sync.generation}-$refused",
-        tree = tree,
-        modifier = modifier,
-        onAction = { name, _, payload ->
-            if (name != TAB_CHANGE) return@CiSurface
-            val value = (payload?.get("value") as? JsonPrimitive)?.content ?: return@CiSurface
-            if (latestTabs.value.firstOrNull { it.value == value }?.disabled == true) {
-                refused++
-                return@CiSurface
-            }
-            sync.shown = value
-            pick.value(value)
-        },
-    )
+    val surface = "$surfaceId-${sync.generation}-$refused"
+    val handle = remember { CiSurfaceHandle() }
+    if (onPainted != null) {
+        val painted = rememberUpdatedState(onPainted)
+        LaunchedEffect(surface, tabs) {
+            val model = handle.model ?: return@LaunchedEffect
+            // Read by the painted label, never by the host's list: a new tab
+            // list reaches the surface after its host.
+            snapshotFlow {
+                generateSequence(0) { it + 1 }.map { model.indexOf("tabs.tab.$it") }.takeWhile { it != null }.mapNotNull { index ->
+                    val label = model.node(index!!)?.props?.get("text")?.string ?: return@mapNotNull null
+                    (label to model.frame(index)).takeIf { it.second.width > 0f }
+                }.toList()
+            }.collect { frames -> if (frames.isNotEmpty()) painted.value(frames) }
+        }
+    }
+    CompositionLocalProvider(LocalDensity provides tabDensity(narrow = fill && tabs.size > 2)) {
+        CiSurface(
+            surfaceId = surface,
+            tree = tree,
+            handle = handle,
+            modifier = modifier,
+            onAction = { name, _, payload ->
+                if (name != TAB_CHANGE) return@CiSurface
+                val value = (payload?.get("value") as? JsonPrimitive)?.content ?: return@CiSurface
+                if (latestTabs.value.firstOrNull { it.value == value }?.disabled == true) {
+                    refused++
+                    return@CiSurface
+                }
+                sync.shown = value
+                pick.value(value)
+            },
+        )
+    }
 }
 
 /** [GenUiTabsBar] over typed options ([key] = each option's wire value). */

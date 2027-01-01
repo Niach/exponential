@@ -42,7 +42,8 @@ node.send_chat(peer_id, b"hi".to_vec()).await?;   // acked by the peer
   `Event::PeerRefused`, and the dialer gets `NetError::Refused`. `revoke` and
   `set_open(false)` also close the connections already let in whose peer is no
   longer allowed (same code 403), so a cached link cannot outlive its access.
-  Outgoing connections are not gated.
+  Outgoing connections are not gated, except after `Node::cut_off(peer)`: it
+  ends both directions, and nothing dials the peer until `allow`.
 
 ## Channels
 
@@ -66,7 +67,7 @@ default; `--features fs-store` + `NetConfig::blob_dir` persists (native only).
 
 **records** (our own, NOT iroh-docs): `join_space(space, bootstrap)`,
 `put_record(space, key, value)`, `get_record`, `records(space)`,
-`apply_records(snapshot)`, `sync_space(space, peer)`, `leave_space`. A record =
+`apply_records(snapshot)`, `sync_space(space, peer)` → `Synced {received, applied}`, `leave_space`. A record =
 `{space[32], key (UTF-8 ≤ 1 KiB), value (≤ 48 KiB), author, clock, signature}`,
 signed by the author's node key and verified by every receiver (a bad
 signature is never applied). Per key the last writer wins: the larger
@@ -117,6 +118,16 @@ A fresh ephemeral key per message makes the derived nonce single-use.
 `PushKeypair::generate()` or `PushKeypair::derive(&identity)` (HKDF-SHA256,
 info `exp/enet/push-x25519/1`, the 32 bytes used as the X25519 scalar,
 clamped); give the extension only `secret()`.
+
+## Sealed files
+
+`sealed_file` seals a file of up to 50 MB in blocks of 64 KiB under a key of
+its own (format: the module docs, vectors in
+`packages/domain-contract/fixtures/sealed-file.json`). `seal_file(source,
+target)` and `open_file(entry, source, target)` go from path to path with a
+few blocks in memory; `FileSealer` / `FileOpener` take chunks. An opened file
+exists only after its last block verified. `sealed_message` seals the messages
+and cards that carry the files' keys to a tree key.
 
 ## Security model
 

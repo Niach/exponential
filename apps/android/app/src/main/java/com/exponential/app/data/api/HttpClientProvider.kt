@@ -16,7 +16,9 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
@@ -30,6 +32,18 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * An upload's budget ([totalMs], sending and waiting for the answer). The
+ * server answers once the file store has the file, and that store can stay
+ * silent for longer than the client-wide 30 s socket timeout (#PERF-33: 54 s
+ * seen), so the silence gets the same budget. A dead connection still fails
+ * early: the HTTP/2 pings notice it.
+ */
+internal fun HttpRequestBuilder.uploadTimeout(totalMs: Long) = timeout {
+    requestTimeoutMillis = totalMs
+    socketTimeoutMillis = totalMs
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

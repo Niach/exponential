@@ -1,7 +1,7 @@
 //! #VAPP-263: the facade from Rust, with providers implemented the way Swift
 //! and Kotlin implement them (strings in, strings out): an app's lifecycle,
-//! writes through a host store and the default stores, the broker's consent
-//! round trip, the outbox, and the host config contract (providers.json).
+//! writes through a host store and the default stores, its actions
+//! over its devices, the outbox, and the host config contract (providers.json).
 
 use std::sync::{Arc, Mutex};
 
@@ -56,7 +56,7 @@ impl Capability for Photos {
         "[]".into()
     }
 
-    /// A native result per capabilities.json's `nativeOutputSchema` (the bridge hands it the native arguments).
+    /// A native result per device-ports.json's `nativeOutputSchema` (the bridge hands it the native arguments).
     fn call(&self, tool: String, arguments_json: String) -> Result<String, EngineError> {
         assert_eq!((tool.as_str(), arguments_json.as_str()), ("pick", r#"{"limit":1}"#));
         Ok(json!({"structuredContent": {"photos": []}}).to_string())
@@ -116,15 +116,6 @@ impl EngineClock for Pinned {
     }
 }
 
-#[derive(Default)]
-struct Rows(Mutex<Vec<CallAuditRow>>);
-
-impl CallAudit for Rows {
-    fn record(&self, row: CallAuditRow) {
-        self.0.lock().unwrap().push(row);
-    }
-}
-
 struct Online(Mutex<Vec<String>>);
 
 impl SyncTransport for Online {
@@ -136,23 +127,23 @@ impl SyncTransport for Online {
 
 fn package() -> String {
     json!({
-        "formatVersion": 6,
-        "id": "acme.album",
-        "name": "Album",
-        "version": "1.0.0",
-        "catalogId": "https://ui.exponential.at/catalogs/core/v1",
-        "functions": ["records_*", "app_navigate", "photos_pick"],
-        "sources": ["records:*"],
-        "records": {"note": {"title": "Note", "schema": {"type": "object", "properties": {"text": {"type": "string"}}}, "policy": {"update": "author", "delete": "owners"}}},
-        "capabilities": [{"id": "photos.read", "why": "Pick the photos for an album."}],
-        "screens": [{"template": "albums", "title": "Albums"}, {"template": "page", "title": "Page", "nav": false}],
-        "templates": {
-            "albums": {"components": [{"id": "root", "component": "Text", "text": "Albums"}]},
-            "page": {"components": [{"id": "root", "component": "Text", "text": "Page"}]}
+        "format": "exponential-app", "version": 7, "kind": "app", "id": "acme-album", "packageVersion": "1.0.0", "engine": 1, "name": "Album",
+        "body": {
+            "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+            "sources": ["records:*"],
+            "records": {"Note": {"title": "Note", "fields": {"text": {"type": "Text?"}}, "policy": {"update": "author", "delete": "owners"}}},
+            "ports": {"photos": {"kind": "device.photos", "ops": ["pick"], "why": "Pick the photos for an album."}},
+            "screens": [{"template": "albums", "title": "Albums"}, {"template": "page", "title": "Page", "nav": false}],
+            "templates": {
+                "albums": {"components": [{"id": "root", "component": "Text", "text": "Albums"}]},
+                "page": {"components": [{"id": "root", "component": "Text", "text": "Page"}]}
+            }
         }
     })
     .to_string()
 }
+
+const ID: &str = "at.acme.album";
 
 fn host(data_dir: Option<String>) -> EngineHost {
     EngineHost { kind: "exported".into(), platform: "ios".into(), form_factor: "phone".into(), locale: "en".into(), zone: None, network: NetworkPolicy::Off, data_dir }
@@ -166,8 +157,6 @@ fn providers(vault: Arc<Keychain>, nav: Arc<Nav>) -> EngineProviders {
         blobs: None,
         sync: None,
         capabilities: vec![Arc::new(Photos)],
-        consent: None,
-        audit: None,
         clock: Some(Arc::new(Pinned)),
     }
 }
@@ -190,9 +179,8 @@ fn an_app_runs_over_a_host_store() {
     let mut p = providers(Arc::new(Keychain::default()), nav.clone());
     p.storage = Some(store.clone());
     let engine = Engine::new(host(None), local(), p).unwrap();
-    let app = engine.load(package()).unwrap();
-    assert_eq!(app.app_id(), "acme.album");
-    assert_eq!(app.signer(), None);
+    let app = engine.load_app(package(), ID.into()).unwrap();
+    assert_eq!(app.app_id(), ID);
     assert!(!app.queues());
 
     let effects: Value = serde_json::from_str(&app.event(r#"{"type":"launch"}"#.into()).unwrap()).unwrap();
@@ -200,66 +188,18 @@ fn an_app_runs_over_a_host_store() {
     assert_eq!(nav.last(), "albums");
     assert_eq!(nav.0.lock().unwrap()[0].2, Presentation::Replace);
 
-    assert_eq!(value(app.call("records_upsert".into(), json!({"kind": "note", "data": {"text": "hi"}}).to_string(), vec!["n1".into()]).unwrap()), json!({"id": "n1"}));
+    assert_eq!(value(app.call("records_upsert".into(), json!({"kind": "Note", "data": {"text": "hi"}}).to_string(), vec!["n1".into()]).unwrap()), json!({"id": "n1"}));
     assert_eq!(store.rows.lock().unwrap()[0]["authorId"], json!("d-1"), "local identity = me");
-    let count: Value = serde_json::from_str(&app.records_value("records:note".into()).unwrap()).unwrap();
+    let count: Value = serde_json::from_str(&app.records_value("records:Note".into()).unwrap()).unwrap();
     assert_eq!(count["count"], json!(1));
     assert_eq!(app.records_value("screen:albums".into()), None, "not a records source");
 
     assert_eq!(value(app.call("app_navigate".into(), json!({"screen": "page"}).to_string(), vec![]).unwrap()), Value::Null);
     assert_eq!(nav.last(), "page");
+    assert_eq!(value(app.call("photos_pick".into(), "{}".into(), vec![]).unwrap()), json!({"photos": []}), "a declared device runs, nobody asks");
+    assert!(matches!(app.call("camera_capture".into(), "{}".into(), vec![]).unwrap(), CallResult::Refused { .. }));
     assert!(matches!(app.event("{\"type\":\"nope\"}".into()), Err(EngineError::Invalid { .. })));
     assert!(matches!(app.call("records_upsert".into(), "{".into(), vec![]), Err(EngineError::Invalid { .. })));
-}
-
-#[test]
-fn the_consent_round_trip_crosses_the_facade() {
-    let vault = Arc::new(Keychain::default());
-    let audit = Arc::new(Rows::default());
-    let mut p = providers(vault.clone(), Arc::new(Nav::default()));
-    p.audit = Some(audit.clone());
-    let app = Engine::new(host(None), local(), p).unwrap().load(package()).unwrap();
-    app.event(r#"{"type":"launch"}"#.into()).unwrap();
-    let (verdict, sheet) = match app.call("photos_pick".into(), "{}".into(), vec![]).unwrap() {
-        CallResult::Ask { verdict_json, sheet } => (verdict_json, sheet),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(sheet.scope, "photos.read");
-    let components: Value = serde_json::from_str(&sheet.components_json).unwrap();
-    assert_eq!(components[0]["title"], json!("Allow Album to access your photos?"));
-    let picked = value(app.answer_consent("photos_pick".into(), "{}".into(), verdict, ConsentAnswer::Allow).unwrap());
-    assert_eq!(picked, json!({"photos": []}), "VAPP-271: app UI reads the structuredContent");
-    assert_eq!(app.grants_json(), r#"{"photos.read":"granted"}"#);
-    assert!(vault.read("eengine/grants/acme.album".into()).unwrap().contains("granted"));
-    assert_eq!(audit.0.lock().unwrap().last().unwrap().tool, "photos__pick");
-
-    app.set_grant("photos.read".into(), Some(GrantValue::Denied)).unwrap();
-    let sheet: Value = serde_json::from_str(&app.permissions_sheet_json()).unwrap();
-    assert_eq!(sheet[1]["checked"], json!(false));
-    match app.call("camera_capture".into(), "{}".into(), vec![]).unwrap() {
-        CallResult::Refused { message, .. } => assert_eq!(message, "notDeclared"),
-        other => panic!("{other:?}"),
-    }
-    assert!(matches!(app.set_grant("camera_capture".into(), Some(GrantValue::Granted)), Err(EngineError::Failure { .. })));
-}
-
-struct AlwaysAllow;
-
-impl ConsentUi for AlwaysAllow {
-    fn ask(&self, app: String, sheet: ConsentSheet) -> ConsentAnswer {
-        assert_eq!((app.as_str(), sheet.scope.as_str()), ("Album", "photos.read"));
-        ConsentAnswer::Once
-    }
-}
-
-#[test]
-fn an_inline_consent_ui_answers_the_sheet() {
-    let mut p = providers(Arc::new(Keychain::default()), Arc::new(Nav::default()));
-    p.consent = Some(Arc::new(AlwaysAllow));
-    let app = Engine::new(host(None), local(), p).unwrap().load(package()).unwrap();
-    app.event(r#"{"type":"launch"}"#.into()).unwrap();
-    assert_eq!(value(app.call("photos_pick".into(), "{}".into(), vec![]).unwrap()), json!({"photos": []}), "VAPP-271: app UI reads the structuredContent");
-    assert_eq!(app.grants_json(), "{}", "once stores nothing");
 }
 
 #[test]
@@ -267,34 +207,36 @@ fn a_synced_host_queues_writes() {
     let sync = Arc::new(Online(Mutex::new(Vec::new())));
     let mut p = providers(Arc::new(Keychain::default()), Arc::new(Nav::default()));
     p.sync = Some(sync.clone());
-    let app = Engine::new(host(None), EngineIdentity::Member { user_id: "u1".into(), role: Some("member".into()), access: None }, p).unwrap().load(package()).unwrap();
+    let app = Engine::new(host(None), EngineIdentity::Member { user_id: "u1".into(), role: Some("member".into()), access: None }, p).unwrap().load_app(package(), ID.into()).unwrap();
     assert!(app.queues());
     app.event(r#"{"type":"launch"}"#.into()).unwrap();
-    app.call("records_upsert".into(), json!({"kind": "note", "data": {"text": "hi"}}).to_string(), vec!["n1".into()]).unwrap();
+    app.call("records_upsert".into(), json!({"kind": "Note", "data": {"text": "hi"}}).to_string(), vec!["n1".into()]).unwrap();
     assert_eq!(*sync.0.lock().unwrap(), vec!["upsert".to_string()]);
     assert_eq!(app.pending(), 0, "acked");
-    let count: Value = serde_json::from_str(&app.records_value("records:note".into()).unwrap()).unwrap();
+    let count: Value = serde_json::from_str(&app.records_value("records:Note".into()).unwrap()).unwrap();
     assert_eq!(count["count"], json!(1), "acked entries overlay until the store reflects them");
 }
 
 #[test]
 fn packages_that_do_not_load_say_why() {
     let engine = Engine::new(host(None), local(), providers(Arc::new(Keychain::default()), Arc::new(Nav::default()))).unwrap();
+    let load = |file: String| engine.clone().load_app(file, ID.into());
     let mut pkg: Value = serde_json::from_str(&package()).unwrap();
-    pkg["formatVersion"] = json!(4);
-    match engine.clone().load(pkg.to_string()) {
+    pkg["body"]["templates"]["page"]["components"][0]["component"] = json!("Nope");
+    match load(pkg.to_string()) {
         Err(EngineError::Load { kind, issues_json }) => {
             assert_eq!(kind, "invalid");
-            assert_eq!(serde_json::from_str::<Value>(&issues_json).unwrap()[0]["path"], json!("/formatVersion"));
+            assert!(serde_json::from_str::<Value>(&issues_json).unwrap()[0]["path"].as_str().unwrap().starts_with("/templates/page"), "{issues_json}");
         }
         Err(other) => panic!("{other:?}"),
-        Ok(_) => panic!("loaded a format 4 package"),
+        Ok(_) => panic!("loaded a component genUI does not know"),
     }
-    assert!(matches!(engine.load("not json".into()), Err(EngineError::Invalid { .. })));
+    assert!(matches!(load(json!({"formatVersion": 6, "id": "acme.album"}).to_string()), Err(EngineError::Load { kind, .. }) if kind == "invalid"), "an older format");
+    assert!(matches!(load("not json".into()), Err(EngineError::Invalid { .. })));
 }
 
 #[test]
-fn capabilities_must_be_catalog_names_once() {
+fn a_capability_is_mounted_once() {
     let mut p = providers(Arc::new(Keychain::default()), Arc::new(Nav::default()));
     p.capabilities = vec![Arc::new(Photos), Arc::new(Photos)];
     assert!(matches!(Engine::new(host(None), local(), p), Err(EngineError::Invalid { .. })));
@@ -307,12 +249,12 @@ fn the_default_store_is_sqlite_under_the_data_dir() {
     let _ = std::fs::remove_dir_all(&dir);
     let dir_text = dir.to_string_lossy().to_string();
     for round in 0..2 {
-        let app = Engine::new(host(Some(dir_text.clone())), local(), providers(Arc::new(Keychain::default()), Arc::new(Nav::default()))).unwrap().load(package()).unwrap();
+        let app = Engine::new(host(Some(dir_text.clone())), local(), providers(Arc::new(Keychain::default()), Arc::new(Nav::default()))).unwrap().load_app(package(), ID.into()).unwrap();
         app.event(r#"{"type":"launch"}"#.into()).unwrap();
         if round == 0 {
-            app.call("records_upsert".into(), json!({"kind": "note", "data": {"text": "kept"}}).to_string(), vec!["n1".into()]).unwrap();
+            app.call("records_upsert".into(), json!({"kind": "Note", "data": {"text": "kept"}}).to_string(), vec!["n1".into()]).unwrap();
         }
-        let count: Value = serde_json::from_str(&app.records_value("records:note".into()).unwrap()).unwrap();
+        let count: Value = serde_json::from_str(&app.records_value("records:Note".into()).unwrap()).unwrap();
         assert_eq!(count["count"], json!(1), "round {round}: the record survives a new Engine");
     }
     assert!(dir.join("records.sqlite").exists());
@@ -350,21 +292,6 @@ fn the_runner_contract_crosses_the_facade() {
     assert!(runner_failure("nope".into()).is_err());
     let toast = &fixture["toastCases"][0];
     assert_eq!(serde_json::from_str::<Value>(&runner_toast(toast["message"].as_str().unwrap().into())).unwrap(), toast["expected"]);
-}
-
-#[cfg(feature = "hub")]
-#[test]
-fn an_agent_reaches_the_capabilities_through_the_hub() {
-    let app = Engine::new(host(None), local(), providers(Arc::new(Keychain::default()), Arc::new(Nav::default()))).unwrap().load(package()).unwrap();
-    let access = app.agent_access("run-1".into()).unwrap();
-    assert!(access.url.starts_with("http://127.0.0.1:"), "{}", access.url);
-    assert!(!access.token.is_empty());
-    assert_eq!(access.tools, vec!["photos__get".to_string(), "photos__list".to_string(), "photos__pick".to_string()], "the catalog's tools of photos.read");
-    let again = app.agent_access("run-1".into()).unwrap();
-    assert_eq!(again.url, access.url, "one hub per Engine");
-    assert_ne!(again.token, access.token, "a new token replaces the last");
-    app.revoke_agent("run-1".into());
-    assert!(app.agent_access("not a session id!".into()).is_err());
 }
 
 // --- The synced store (VAPP-272) ------------------------------------------
@@ -432,4 +359,97 @@ fn one_unreadable_row_does_not_stop_the_queue() {
     log.0.lock().unwrap().push(r#"{"writeId":"w1","appId":"a","call":"delete","writes":[{"op":"delete","id":"r1"}],"at":"2026-11-07T09:00:00.000Z","state":"pending"}"#.to_string());
     let store = synced(log, r#"{"ok":true}"#);
     assert_eq!(store.pending_label("a".into()).as_deref(), Some("1 change waiting to sync"));
+}
+
+// --- An app's actions over its devices --------------------------------------
+
+/// A native that answers every tool with `answer`'s `structuredContent`.
+struct Native(&'static str, Arc<Mutex<(Value, u32)>>);
+
+impl Capability for Native {
+    fn name(&self) -> String {
+        self.0.into()
+    }
+
+    fn tools_json(&self) -> String {
+        "[]".into()
+    }
+
+    fn call(&self, _tool: String, _arguments_json: String) -> Result<String, EngineError> {
+        let mut native = self.1.lock().unwrap();
+        native.1 += 1;
+        Ok(json!({"structuredContent": native.0}).to_string())
+    }
+}
+
+/// One press as a phone's host runs it: its records, its sets, the rest.
+fn press(app: &AppInstance, action: &str, args: Value) -> Result<(Vec<SurfaceSet>, ActionEnd), EngineError> {
+    let landed = app.action(action.into(), args.to_string(), Some("2026-12-28".into()))?;
+    Ok((landed.sets, app.finish_action(landed.after_json)?))
+}
+
+fn rows(app: &AppInstance, kind: &str) -> Vec<Value> {
+    let value: Value = serde_json::from_str(&app.records_value(format!("records:{kind}")).unwrap()).unwrap();
+    value["rows"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_format_7_app_runs_under_the_bundles_id_with_its_devices() {
+    let id = "at.exponential.samples.photobook";
+    let device_ports: Value = serde_json::from_str(include_str!("../../../../../packages/eengine/fixtures/device-ports.json")).unwrap();
+    let jpg = device_ports["pdfCases"].as_array().unwrap().iter().find_map(|c| c["blobs"]["jpg1"].as_str()).unwrap().to_string();
+    let mut file: Value = serde_json::from_str(include_str!("../../../../../samples/apps/v7/photobook/package.json")).unwrap();
+    for signed in ["hash", "signature"] {
+        file.as_object_mut().unwrap().remove(signed);
+    }
+    let port = |port: &str, call: &str, args: Value| json!({"op": "port", "port": port, "call": call, "args": args});
+    file["body"]["ports"]["ui"]["ops"] = json!(["setSurface", "toast", "navigate"]);
+    file["body"]["actions"]["finish"] = json!({"params": [], "uses": ["files", "ui"], "steps": [
+        {"op": "insert", "kind": "Album", "fields": {"title": "\"Autumn\""}},
+        port("files", "save", json!({"name": "\"page.txt\"", "text": "\"one page\""})),
+        port("ui", "toast", json!({"message": "\"Saved\"", "tone": "\"success\""})),
+        port("ui", "navigate", json!({"screen": "\"albums\""})),
+    ]});
+
+    let photo = json!({"id": "p1", "name": "lake.jpg", "mimeType": "image/jpeg", "takenAt": null, "data": jpg});
+    let photos = Arc::new(Mutex::new((json!({"photos": [photo]}), 0)));
+    let files = Arc::new(Mutex::new((json!({"saved": true}), 0)));
+    let mut providers = providers(Arc::new(Keychain::default()), Arc::new(Nav::default()));
+    providers.capabilities = vec![Arc::new(Native("photos", photos.clone())), Arc::new(Native("files", files.clone())), Arc::new(Native("print", files.clone()))];
+    let engine = Engine::new(host(None), EngineIdentity::Local { device_id: "3f2c9a1e-8b7d-4c1e-9f00-1a2b3c4d5e6f".into() }, providers).unwrap();
+    let app = engine.clone().load_app(file.to_string(), id.into()).unwrap();
+    assert_eq!(app.app_id(), id);
+    let view: Value = serde_json::from_str(&app.package_json()).unwrap();
+    assert!(view["functions"].as_array().unwrap().contains(&json!("files_save")) && view["express"]["actions"].as_array().unwrap().contains(&json!("addPage")));
+
+    let (sets, _) = press(&app, "newAlbum", json!({"title": "Summer"})).unwrap();
+    assert_eq!(sets, vec![SurfaceSet { path: "/draft".into(), value_json: "\"\"".into() }]);
+    let album = rows(&app, "Album")[0]["id"].clone();
+    press(&app, "addPage", json!({"album": album, "caption": "At the lake"})).unwrap();
+    assert_eq!(rows(&app, "Page")[0]["photos"].as_array().unwrap().len(), 1);
+    // The closed picker: nothing lands, nothing is said.
+    photos.lock().unwrap().0 = json!({"photos": []});
+    assert_eq!(press(&app, "addPage", json!({"album": album})).unwrap(), (vec![], ActionEnd::default()));
+    assert_eq!((rows(&app, "Page").len(), photos.lock().unwrap().1), (1, 2));
+
+    let (sets, _) = press(&app, "exportPdf", json!({"title": "Summer", "blocks": [{"heading": "Summer"}, {"pageBreak": true}]})).unwrap();
+    let pdf: Value = serde_json::from_str(&sets[0].value_json).unwrap();
+    // A screen's own call of a declared op.
+    let saved = app.call("files_save".into(), json!({"fileId": pdf["fileId"], "name": pdf["name"]}).to_string(), vec![]).unwrap();
+    assert_eq!(saved, CallResult::Value { json: "{\"saved\":true}".into() });
+
+    let (_, end) = press(&app, "finish", json!({})).unwrap();
+    assert_eq!(end.toasts, vec![runner_say("Saved".into(), "success".into())]);
+    assert_eq!(end.navigate, Some(ActionScreen { screen: "albums".into(), params_json: "{}".into() }));
+    files.lock().unwrap().0 = json!({"saved": false});
+    assert_eq!(press(&app, "finish", json!({})).unwrap().1, ActionEnd::default());
+    assert_eq!(rows(&app, "Album").len(), 3, "a closed dialog keeps what was committed");
+
+    let refused = |r: Result<_, EngineError>| match r {
+        Err(EngineError::Failure { reason, .. }) => reason,
+        _ => panic!("refused"),
+    };
+    assert_eq!(refused(press(&app, "newAlbum", json!({"title": " "}))), "Name the album first");
+    let forged = { let mut f = file.clone(); f["hash"] = json!(format!("blake3:{}", "0".repeat(64))); f };
+    assert!(matches!(engine.load_app(forged.to_string(), id.into()), Err(EngineError::Load { kind, .. }) if kind == "signature"));
 }

@@ -67,10 +67,14 @@ pub fn auth_from_env(url: &str) -> Result<Auth, String> {
     Err("no credential for exp:// remotes: sign in with `exponential login`, or set EXP_GIT_SERVER and EXP_GIT_TOKEN".into())
 }
 
-/// The helper's entry: argv `<remote> <url>`, stdin/stdout git's pipes.
+/// The helper's entry: argv `<remote> <url>` (after [`HELPER_ARG`] when
+/// Windows' script starts it), stdin/stdout git's pipes.
 pub fn main_with(resolve: impl Fn(&str) -> Result<Auth, String>) -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-    let Some(url) = args.get(2).or(args.get(1)).cloned() else {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == HELPER_ARG) {
+        args.remove(0);
+    }
+    let Some(url) = args.get(1).or(args.first()).cloned() else {
         eprintln!("usage: git-remote-exp <remote> <url>");
         return ExitCode::from(2);
     };
@@ -189,35 +193,83 @@ pub fn run(git_dir: &Path, auth: &Auth, input: impl BufRead, mut output: impl Wr
     Ok(())
 }
 
-/// Installs `git-remote-exp` as a link to `exe` in `dir` (so git finds it on
-/// `PATH`); best effort, idempotent. The CLI and the desktop app call it at
-/// start with their own executable.
+/// The first argument that says "run as the helper" where argv[0] cannot:
+/// Windows, whose helper is a script that starts the program by its path.
+pub const HELPER_ARG: &str = "__git-remote-exp";
+
+/// Installs `git-remote-exp` for `exe` in `dir` (so git finds it on `PATH`);
+/// best effort, idempotent. The CLI and the desktop app call it at start
+/// with their own executable. Unix: a link to `exe`. Windows (#EXP-2932):
+/// a link needs a privilege there and a copy would go stale with the next
+/// update, so it is a small script ([`helper_script`]) naming `exe`.
 pub fn install_link(exe: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let link = dir.join(if cfg!(windows) { "git-remote-exp.exe" } else { "git-remote-exp" });
-    if std::fs::read_link(&link).ok().as_deref() == Some(exe) {
-        return Ok(link);
-    }
-    let _ = std::fs::remove_file(&link);
+    let link = dir.join("git-remote-exp");
     #[cfg(unix)]
-    std::os::unix::fs::symlink(exe, &link)?;
+    {
+        if std::fs::read_link(&link).ok().as_deref() == Some(exe) {
+            return Ok(link);
+        }
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(exe, &link)?;
+    }
     #[cfg(not(unix))]
-    std::fs::copy(exe, &link).map(|_| ())?;
+    {
+        let script = helper_script(exe).ok_or_else(|| std::io::Error::other("the program's path is not Unicode"))?;
+        if std::fs::read(&link).is_ok_and(|now| now == script.as_bytes()) {
+            return Ok(link);
+        }
+        // Renamed into place: a git that starts it now reads a whole script.
+        let new = dir.join(format!("git-remote-exp.{}.new", std::process::id()));
+        std::fs::write(&new, script)?;
+        std::fs::rename(&new, &link).inspect_err(|_| {
+            let _ = std::fs::remove_file(&new);
+        })?;
+    }
     Ok(link)
 }
 
+/// The Windows helper: git runs an extensionless `#!` file found on `PATH`
+/// with the `sh` it ships. It names the program, which an update replaces at
+/// the same path, so it is never older than the program.
+#[cfg(any(not(unix), test))]
+fn helper_script(exe: &Path) -> Option<String> {
+    let exe = exe.to_str()?;
+    let exe = match exe.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => exe.strip_prefix(r"\\?\").unwrap_or(exe).to_string(),
+    };
+    let quoted = exe.replace('\\', "/").replace('\'', r"'\''");
+    // MSYS rewrites arguments that look like Unix paths: git's stay as they are.
+    Some(format!("#!/bin/sh\nexport MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'\nexec '{quoted}' {HELPER_ARG} \"$@\"\n"))
+}
+
 /// Whether this process was started AS the helper (argv[0] is
-/// `git-remote-exp`): the CLI and the desktop app check this first.
+/// `git-remote-exp`, or [`HELPER_ARG`] comes first): the CLI and the desktop
+/// app check this first.
 pub fn invoked_as_helper() -> bool {
-    std::env::args_os()
+    let mut args = std::env::args_os();
+    let named = args
         .next()
         .and_then(|arg0| Path::new(&arg0).file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .is_some_and(|stem| stem == "git-remote-exp")
+        .is_some_and(|stem| stem == "git-remote-exp");
+    named || args.next().is_some_and(|arg| arg == HELPER_ARG)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_windows_script_names_the_program() {
+        let script = |exe: &str| helper_script(Path::new(exe)).unwrap();
+        let last = |exe: &str| script(exe).lines().last().unwrap().to_string();
+        assert!(script(r"C:\x.exe").starts_with("#!/bin/sh\n"));
+        assert_eq!(last(r"C:\Program Files\Exponential.exe"), r#"exec 'C:/Program Files/Exponential.exe' __git-remote-exp "$@""#);
+        assert_eq!(last(r"C:\Users\O'Hara $x\e.exe"), r#"exec 'C:/Users/O'\''Hara $x/e.exe' __git-remote-exp "$@""#);
+        assert_eq!(last(r"\\?\C:\e.exe"), r#"exec 'C:/e.exe' __git-remote-exp "$@""#);
+        assert_eq!(last(r"\\?\UNC\nas\apps\e.exe"), r#"exec '//nas/apps/e.exe' __git-remote-exp "$@""#);
+    }
 
     #[test]
     fn a_worktree_uses_its_repositorys_token() {

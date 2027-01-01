@@ -17,9 +17,10 @@ use etalk::device_models::{abbreviate_home, failure_sentence, DeviceModels, Hard
 use etalk_crispasr::artifact::{self, Artifact};
 use etalk_crispasr::{models, platform, Build};
 
-/// What the speech needs of a GPU (the F16 voice's [`crate::MIN_GPU_BYTES`]
-/// as the fixture writes it; the transcriber's own measured peak).
-const TTS_VRAM_MB: u64 = 4096;
+/// What the speech needs of a GPU, in the unit the fixture writes as GB: the
+/// voice's 4.7 GB ([`crate::MIN_CARD_BYTES`]; a Mac's 4.0), so that every
+/// place names the same number, and the transcriber's own measured peak.
+const TTS_VRAM_MB: u64 = if cfg!(target_os = "macos") { 4096 } else { 4813 };
 const STT_VRAM_MB: u64 = 1638;
 
 /// The file the worker writes the GPU it found into (the hardware line).
@@ -84,7 +85,7 @@ fn ram_mb() -> Option<u64> {
 }
 
 /// Free bytes on the volume holding `path` (its nearest existing ancestor).
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     let mut probe = path;
     while !probe.exists() {
         probe = probe.parent()?;
@@ -105,7 +106,20 @@ fn free_bytes_at(path: &Path) -> Option<u64> {
     Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn free_bytes_at(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut available: u64 = 0;
+    // SAFETY: a NUL-terminated UTF-16 path, a valid u64, and two optional
+    // out-parameters left out.
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut())
+    };
+    (ok != 0).then_some(available)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn free_bytes_at(_path: &Path) -> Option<u64> {
     None
 }
@@ -186,7 +200,7 @@ fn whole_percent(received: u64, total: u64) -> u64 {
 }
 
 fn runtime_quant(build: Build) -> &'static str {
-    match (build, platform::GPU_BACKEND) {
+    match (build, platform::gpu_backend()) {
         (Build::Cpu, _) => "CPU",
         (_, "cuda") => "CUDA",
         (_, "vulkan") => "Vulkan",
@@ -196,7 +210,7 @@ fn runtime_quant(build: Build) -> &'static str {
 }
 
 fn runtime_version() -> Option<String> {
-    platform::RUNTIME_DIR.strip_prefix("crispasr-").map(str::to_string)
+    Some(platform::VERSION.to_string())
 }
 
 /// The runtime shipped inside the app bundle (macOS): its libraries' size.
@@ -442,7 +456,7 @@ mod tests {
         assert_eq!(state(&report, "voice.stt").needs, Some(Needs { vram_mb: Some(1638), ram_mb: None }));
         assert_eq!(state(&report, "voice.stt").active, Some(false));
         assert_eq!(state(&report, "runtime.speech").active, None);
-        assert_eq!(state(&report, "runtime.speech").version.as_deref(), Some("0.8.45"));
+        assert_eq!(state(&report, "runtime.speech").version.as_deref(), Some("0.8.55"));
         assert!(report.dir.ends_with("talk"));
         assert_eq!(report.hardware, Some(Hardware { gpu: None, vram_mb: None, ram_mb: Some(65536) }));
         let _ = std::fs::remove_dir_all(&data);

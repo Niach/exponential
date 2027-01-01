@@ -124,6 +124,7 @@ fn start(
         label: Some(format!("{user}'s box")),
         identity_path: enet::identity_path(dir, &format!("account-{user}"), kind),
         net: NetConfig::local_only(),
+        leftover_device: false,
     };
     let team = team.to_string();
     InstallNode::start(
@@ -323,6 +324,42 @@ fn registration_replays_the_install_register_fixture() {
 /// An install that registers AFTER a teammate's last list pass is refused
 /// once, and the refusal makes the teammate re-read the list: the retry gets
 /// in without waiting out the ten-minute refresh.
+/// #EXP-2873: the sign-in ended: open connections close, and neither the next
+/// pass nor a new connection brings a peer back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_install_lets_nobody_in() {
+    let dir = temp_dir("cut-off");
+    let registry = Arc::new(FakeRegistry {
+        teams: BTreeMap::from([("team-1".to_string(), vec!["alice".to_string(), "bob".to_string()])]),
+        ..Default::default()
+    });
+    let desktop = start(&registry, &dir, "alice", "team-1", InstallKind::Desktop);
+    let daemon = start(&registry, &dir, "bob", "team-1", InstallKind::Daemon);
+    up(&desktop, 1).await;
+    up(&daemon, 1).await;
+    desktop.refresh();
+    daemon.refresh();
+    up(&desktop, 2).await;
+    up(&daemon, 2).await;
+    let a = desktop.node().expect("desktop node");
+    let b = daemon.node().expect("daemon node");
+    a.add_ticket(&b.ticket());
+    b.add_ticket(&a.ticket());
+    a.send_chat(b.endpoint_id(), enet::PING_BODY.to_vec()).await.expect("desktop → daemon acked");
+
+    daemon.cut_off();
+    assert!(b.access().allowed_peers().is_empty());
+    assert!(a.send_chat(b.endpoint_id(), enet::PING_BODY.to_vec()).await.is_err(), "the open connection is gone");
+    daemon.refresh();
+    up(&daemon, 3).await;
+    assert!(b.access().allowed_peers().is_empty(), "a pass brings nobody back");
+    assert!(a.send_chat(b.endpoint_id(), enet::PING_BODY.to_vec()).await.is_err());
+
+    desktop.stop();
+    daemon.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_teammate_gets_in_after_one_refusal() {
     let dir = temp_dir("late");

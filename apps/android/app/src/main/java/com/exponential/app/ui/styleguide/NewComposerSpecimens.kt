@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,6 +64,12 @@ enum class NewComposerSpecimenKind(val testId: String) {
     /** #EXP-2782: a device tab's Account pick open = THE AccountPicker,
      *  each login with its usage (5h when reported, week, model). */
     Account("new-composer-specimen-account"),
+    /** Opus 5.6 (2026-12-21): the Assistant tab's Model pick open, every
+     *  contract model (Fable, Opus = the default, Haiku), no Default row. */
+    Model("new-composer-specimen-model"),
+    /** #EXP-2974: the grouped row (Issue · the picked agent · Device), the
+     *  agent picker's menu open, the recipient ticked. */
+    Agents("new-composer-specimen-agents"),
 }
 
 private const val ME = "u1"
@@ -142,17 +149,17 @@ private fun specimenIssue(id: String, ident: String, title: String, status: Stri
 fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val picked = when (kind) {
         NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
-        NewComposerSpecimenKind.Agent -> "agent:a3"
+        NewComposerSpecimenKind.Agent, NewComposerSpecimenKind.Agents -> "agent:a3"
         // #EXP-2782: the team filter lives on device (and issue) tabs only.
         NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
         NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "device:d1"
         else -> null
     }
-    val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
-    val selected = (tabs.visible + tabs.overflow).first { it.value == tabs.selected }
+    val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked)
+    val selected = tabs.selectedTab
     val text = when (kind) {
         NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
-        NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
+        NewComposerSpecimenKind.Agent, NewComposerSpecimenKind.Agents -> "Cut the 0.14 release notes from what merged this week."
         NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
         NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "Profile the cold start and trim the splash work."
         NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
@@ -174,6 +181,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                 tabIcons = tabIcons,
                 tabIconColors = tabIconColors,
                 onPickTab = {},
+                openMenu = NewComposer.TabKind.Agent.takeIf { kind == NewComposerSpecimenKind.Agents },
                 onBack = {},
                 more = { close -> NewComposerMoreRow(NewComposer.Copy.DISCARD, onClick = close, destructive = true) },
                 moreOpen = false,
@@ -218,7 +226,24 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     NewComposer.TabKind.Agent -> {
                         NewComposerField("device", readOnlyField("device", "Device", DEVICE, NewComposerGlyphs.DEVICE))
                         NewComposerField("account", readOnlyField("account", "Account", ACCOUNT))
-                        if (row.fields.last().mode == NewComposer.FieldMode.Read) {
+                        if (kind == NewComposerSpecimenKind.Model) {
+                            // THE model field's genUI Select (NewComposerField's), held open.
+                            val codingModels = com.exponential.app.domain.DomainContract.codingModelValues
+                            GenUiSelect(
+                                surfaceId = "new-composer-model",
+                                props = fieldSelectProps(
+                                    "model",
+                                    com.exponential.app.ui.agent.MODEL_LABEL,
+                                    com.exponential.app.domain.DomainContract.deviceAgentDefaultsModel,
+                                    codingModels.map { FieldOption(modelLabel(it), it) },
+                                ),
+                                onChange = {},
+                                modifier = Modifier.widthIn(max = 220.dp).testTag("${NewComposer.TestIds.BOTTOM_ROW}-model"),
+                                open = true,
+                                description = com.exponential.app.ui.agent.MODEL_LABEL,
+                                node = "model",
+                            )
+                        } else if (row.fields.last().mode == NewComposer.FieldMode.Read) {
                             NewComposerField("model", readOnlyField("model", "Model", modelLabel(models.first()), NewComposerGlyphs.MODEL))
                         } else {
                             NewComposerField("model", modelEffortProps("claude", models, models.first(), "high"))

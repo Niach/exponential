@@ -755,7 +755,7 @@ fn a_brief_fetched_before_the_key_holder_is_up_waits_for_it() {
         std::thread::sleep(std::time::Duration::from_millis(200));
         sealing::install(fake);
     });
-    let brief = fetch_brief(&trpc, "sb");
+    let brief = fetch_brief(&trpc, "sb", DEV);
     holder.join().unwrap();
     sealing::uninstall();
     sealing::expect_service(false);
@@ -835,6 +835,62 @@ fn forwarded_issues_reach_the_agent() {
     assert_eq!(bodies(messages), expected);
     let [PickupAction::Deliver { messages, .. }] = live.as_slice() else { panic!("{live:?}") };
     assert_eq!(bodies(messages), expected);
+}
+
+/// session-brief.json FORWARDED ISSUES: a message whose issues are still
+/// being fetched holds everything that came after it in its session (a
+/// message, a card answered later), on a delivery, a wake and a switch
+/// alike; what came before it, a card answered before it and other sessions
+/// go on.
+#[test]
+fn a_message_waiting_for_its_issues_holds_what_follows() {
+    let row = session("s1", "idle", DEV, "2026-10-01T00:00:00Z");
+    let other = session("s2", "idle", DEV, "2026-10-01T00:00:01Z");
+    let answered = |id: &str, at: &str| WorkMessage {
+        card: Some(serde_json::json!({ "kind": "question", "question": "Which?", "options": ["a", "b"], "answer": "a" })),
+        answered_at: Some(at.to_string()),
+        author_session_id: Some("s1".to_string()),
+        ..card(id, "s1", true)
+    };
+    let before = message("m1", "s1", "2026-10-02T00:00:01Z");
+    let early_answer = answered("c1", "2026-10-02T00:00:01Z");
+    let held = WorkMessage { awaits_issues: true, ..message("m2", "s1", "2026-10-02T00:00:02Z") };
+    let after = message("m3", "s1", "2026-10-02T00:00:03Z");
+    let late_answer = answered("c2", "2026-10-02T00:00:04Z");
+    let elsewhere = message("m4", "s2", "2026-10-02T00:00:05Z");
+    let all = vec![after.clone(), held.clone(), late_answer.clone(), before.clone(), early_answer, elsewhere];
+    let ids = |messages: &[WorkMessage]| messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+
+    // A wake.
+    let woke = Pass::new(vec![row.clone(), other.clone()], all.clone()).run();
+    let [PickupAction::Resume { messages: first, .. }, PickupAction::Resume { messages: second, .. }] = woke.as_slice() else {
+        panic!("{woke:?}")
+    };
+    assert_eq!((ids(first), ids(second)), (vec!["m1".to_string(), "c1".to_string()], vec!["m4".to_string()]));
+    // A live engine.
+    let live = Pass::new(vec![row.clone()], all.clone()).live("s1", LiveView::default()).run();
+    let [PickupAction::Deliver { messages, .. }, PickupAction::DeliverAnswer { message_id, .. }] = live.as_slice() else {
+        panic!("{live:?}")
+    };
+    assert_eq!((ids(messages), message_id.as_str()), (vec!["m1".to_string()], "c1"));
+    // A switch carries what came before, and never starts for the held one.
+    let options = Some(LaunchedOptions::of(&row, Some(Vec::new())));
+    let moved = WorkItem { effort: Some("high".to_string()), ..row.clone() };
+    let view = || LiveView { options: options.clone(), ..LiveView::default() };
+    let switch = Pass::new(vec![moved.clone()], vec![before, held.clone(), after.clone()]).live("s1", view()).run();
+    let [PickupAction::Switch { messages, .. }] = switch.as_slice() else { panic!("{switch:?}") };
+    assert_eq!(ids(messages), ["m1"]);
+    assert!(Pass::new(vec![moved], vec![held.clone(), after.clone()]).live("s1", view()).run().is_empty());
+    // Nothing before it: nothing starts, a revive or a continuation neither.
+    assert!(Pass::new(vec![row], vec![held.clone(), after.clone()]).run().is_empty());
+    let root = agent("s1", SESSION_STATUS_IDLE);
+    assert!(Pass::new(vec![root.clone()], vec![held.clone(), after.clone()]).run().is_empty());
+    // Its issues are here: everything goes, in order, the issues with it.
+    let ready = WorkMessage { awaits_issues: false, issue_brief: Some("## Issues\n\n- EXP-1 A".to_string()), ..held };
+    let actions = Pass::new(vec![root], vec![after, ready]).run();
+    let [PickupAction::Resume { messages, .. }] = actions.as_slice() else { panic!("{actions:?}") };
+    assert_eq!(ids(messages), ["m2", "m3"]);
+    assert_eq!(messages[0].body.as_deref(), Some("body of m2\n\n## Issues\n\n- EXP-1 A"));
 }
 
 /// #ARC-66: a message spoken on an ARC (`via: arc`) reaches the agent with
@@ -2589,6 +2645,34 @@ fn a_refused_claim_skips_the_row_and_frees_the_lock() {
     ));
     assert_eq!(procedures(&requests), vec!["sessions.claim"]);
     assert!(host.spawned.lock().unwrap().is_empty());
+    assert!(ClaimLock::try_acquire(&dir.0, "sess-1").unwrap().is_some());
+}
+
+/// A session moved to another device between the claim and the brief is the
+/// new device's: no reply, no report, no run, and the lock is free again.
+#[test]
+fn a_session_that_moves_away_before_its_brief_is_skipped_silently() {
+    let dir = temp_dir("pickup-brief-moved");
+    let (base, requests) = canned_server_recording(vec![
+        (200, CLAIM_OK.to_string()),
+        (
+            409,
+            r#"{"error":{"message":"This session runs on another device","code":-32009,"data":{"code":"CONFLICT","httpStatus":409}}}"#
+                .to_string(),
+        ),
+        // Read only by a start that says it failed.
+        (200, REPLY_OK.to_string()),
+        (200, REPORT_OK.to_string()),
+    ]);
+    let host = host(&base, &dir.0, |_| {});
+    let row = session("sess-1", "queued", DEV, "t");
+    assert!(matches!(
+        launch_queued(&row, &host.deps).unwrap(),
+        LaunchQueued::Skipped { reason: "another device" }
+    ));
+    assert_eq!(procedures(&requests), vec!["sessions.claim", "sessions.brief"]);
+    assert!(host.spawned.lock().unwrap().is_empty());
+    assert!(!host.deps.live.is_unsettled("sess-1"), "no second attempt");
     assert!(ClaimLock::try_acquire(&dir.0, "sess-1").unwrap().is_some());
 }
 
@@ -4904,11 +4988,11 @@ fn the_model_follows_the_row_and_the_agent() {
     };
     assert!(pass(&launched).is_empty());
 
-    // A person picks sonnet: switched live, no restart, no request.
-    let picked = WorkItem { model: Some("sonnet".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
+    // A person picks fable: switched live, no restart, no request.
+    let picked = WorkItem { model: Some("fable".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
     assert!(matches!(pass(&picked).as_slice(), [PickupAction::Switch { account, .. }] if account.is_empty()));
     assert_eq!(switch_session(&picked, "", None, &[], &host.deps), Ok(Switched::AlreadyOn));
-    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["sonnet".to_string()]);
+    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["fable".to_string()]);
     assert!(host.spawned.lock().unwrap().is_empty());
     assert!(procedures(&requests).is_empty());
     assert!(pass(&picked).is_empty());
@@ -4948,10 +5032,10 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     let target = crate::agent_profiles::create(&dir.0, CodingAgent::Claude).unwrap();
     let mut on_a = record(&dir.0, "sess-1");
     on_a.set_account(Some(crate::test_support::TEST_PROFILE));
-    on_a.model = "sonnet".to_string();
+    on_a.model = "fable".to_string();
     crate::run_registry::record(&dir.0, on_a);
     let launched = WorkItem {
-        model: Some("sonnet".to_string()),
+        model: Some("fable".to_string()),
         updated_at: Some("u1".to_string()),
         ..on_account(session("sess-1", "idle", DEV, "t"), crate::test_support::TEST_PROFILE)
     };
@@ -4976,7 +5060,7 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     assert_eq!(crate::run_registry::get(&dir.0, "sess-1").expect("record").model, "opus");
     let first = requests.lock().unwrap()[0].clone();
     assert!(first.ends_with(r#"{"sessionId":"sess-1","model":"opus"}"#), "{first}");
-    // The stale row (still sonnet) never switches the new run back.
+    // The stale row (still fable) never switches the new run back.
     let options = host.deps.live.options("sess-1").expect("options");
     assert_eq!(options.model.as_deref(), Some("opus"));
     assert_eq!(options_delta(&switched, &options).model, None);
@@ -4997,7 +5081,7 @@ fn a_cleared_model_wall_hands_the_queued_messages() {
         ..session("sess-1", SESSION_STATUS_IDLE, DEV, "2026-10-01T00:00:00Z")
     };
     let cleared = WorkItem {
-        model: Some("sonnet".to_string()),
+        model: Some("fable".to_string()),
         updated_at: Some("u2".to_string()),
         blocked: Some(serde_json::Value::Null),
         ..walled.clone()
@@ -5053,7 +5137,7 @@ fn a_cleared_model_wall_hands_the_queued_messages() {
         panic!("expected a Switch");
     };
     assert_eq!(switch_session(&cleared, "", None, &messages, &host.deps), Ok(Switched::AlreadyOn));
-    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["sonnet".to_string()]);
+    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["fable".to_string()]);
     assert_eq!(host.engine.delivered_ids(), vec!["m1", "m2"]);
     assert!(host.spawned.lock().unwrap().is_empty());
     // Handed: the next pass plans nothing more for them.

@@ -1,0 +1,19 @@
+---
+title: Try a screen
+description: Check a screen and see it on your computer before an agent sends it.
+---
+
+For developers. You need a checkout of [Exponential](https://github.com/Niach/exponential) and Rust.
+
+Save your screen as `screen.json` and run, in Exponential's `apps/desktop`:
+
+```sh
+cargo run -p arc-display --example preview -- screen.json --png screen.png
+```
+
+This lays the screen out exactly as your computer does for your ARC:
+
+- It refuses what your ARC wouldn't show, with the same words your agent gets: a part that doesn't fit the circle, an icon that doesn't exist.
+- `screen.png` is a picture of the round screen.
+
+Taps need your ARC: they go to the agent that sent the screen.

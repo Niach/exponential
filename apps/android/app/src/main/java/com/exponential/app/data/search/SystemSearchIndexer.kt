@@ -11,6 +11,7 @@ import androidx.appsearch.app.SearchSpec
 import androidx.appsearch.app.SetSchemaRequest
 import androidx.appsearch.platformstorage.PlatformStorage
 import androidx.concurrent.futures.await
+import com.exponential.app.AppFront
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.push.PushDeepLinks
@@ -63,6 +64,8 @@ class SystemSearchIndexer @Inject constructor(
     fun start() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         scope.launch {
+            // #ERR-59: a hidden start rewrote the whole index of unchanged rows.
+            AppFront.awaitShown()
             auth.accounts
                 .map { accounts -> accounts.filter { it.token != null }.associate { it.id to it.userId } }
                 .distinctUntilChanged()

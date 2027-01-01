@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,8 @@ import at.exponential.ui.measure.middleTruncateWidth
 import com.exponential.app.data.api.PullFile
 import com.exponential.app.domain.Diff
 import com.exponential.app.domain.DomainContract
+import com.exponential.app.ui.components.GlassPill
+import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
@@ -266,13 +269,22 @@ fun DiffFileCard(
     compact: Boolean = false,
     flush: Boolean = false,
     state: DiffCardState = DiffCardState.Ready,
+    /** #EXP-2975 (fixtures/diff/viewed.json): the reader marked this patch as
+     *  viewed: the check leads the header and `Viewed` takes the counts'
+     *  place; a tap on it takes the mark back. */
+    viewed: Boolean = false,
+    onMarkUnread: () -> Unit = {},
+    /** The open unread card's last row ([DiffViewedFooter]). */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val ready = state == DiffCardState.Ready
     val failed = state == DiffCardState.Failed
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
     Column(modifier = modifier.fillMaxWidth().then(if (flush) Modifier else Modifier.glassRow())) {
         val header: @Composable RowScope.() -> Unit = {
-            if (flush) {
+            if (viewed) {
+                DiffViewedMark()
+            } else if (flush) {
                 // Web's flush row: a 12px-wide letter in the path's 12 type.
                 DiffStatusLetter(file.status, danger = failed, fontSize = PathFontSize, modifier = Modifier.width(12.dp))
             } else {
@@ -286,7 +298,17 @@ fun DiffFileCard(
             when (state) {
                 // A patch landed: the counts, and a chevron that turns.
                 DiffCardState.Ready -> {
-                    if (flush) {
+                    if (viewed) {
+                        Text(
+                            DomainContract.diffUiViewed,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                            modifier = Modifier
+                                .clickable(onClickLabel = DomainContract.diffUiMarkUnread, onClick = onMarkUnread)
+                                .testTag("file-diff-viewed")
+                                .padding(horizontal = 6.dp),
+                        )
+                    } else if (flush) {
                         DiffCounts(file.additions, file.deletions, fontSize = PathFontSize, gap = 6.dp)
                     } else {
                         DiffCounts(file.additions, file.deletions)
@@ -373,6 +395,48 @@ fun DiffFileCard(
                     modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp),
                 )
             }
+            footer?.invoke()
         }
+    }
+}
+
+/** #EXP-2975: the check a viewed file wears in place of its status letter. */
+@Composable
+internal fun DiffViewedMark() {
+    Icon(
+        ExpIcons.uiSuccess,
+        contentDescription = DomainContract.diffUiViewed,
+        modifier = Modifier.size(12.dp),
+        tint = DesignTokens.Diff.AddFg,
+    )
+}
+
+/** #EXP-2975: an open unread card's last row: `2 of 3` and the button that
+ *  marks it and [moves] on to the next unread file. */
+@Composable
+internal fun DiffViewedFooter(position: String, label: String, moves: Boolean, onClick: () -> Unit) {
+    HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            position,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+        )
+        GlassPill(
+            label = label,
+            onClick = onClick,
+            size = PillSize.Sm,
+            icon = ExpIcons.uiCheck,
+            trailing = if (moves) {
+                { Icon(ExpIcons.uiArrowDown, contentDescription = null, modifier = Modifier.size(14.dp)) }
+            } else {
+                null
+            },
+            modifier = Modifier.testTag("file-diff-mark-viewed"),
+        )
     }
 }

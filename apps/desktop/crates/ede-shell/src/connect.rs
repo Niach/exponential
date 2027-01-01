@@ -2,7 +2,7 @@
 //! browser flow (PKCE: `mobile-oauth-start` → the browser → the
 //! `exponential://oauth-return?code=…` callback) when THIS shell is the
 //! registered handler of the scheme (it registers itself only when nobody
-//! else, the IDE above all, claims it: `exponential-shell connect <url>` is
+//! else, the IDE above all, claims it: `arcos-shell connect <url>` is
 //! the handler's command, forwarding the URL over a socket to the running
 //! shell), else the device-code flow (RFC 8628: a code and a page; the
 //! shell polls). Either way the account lands in the shared `accounts.json`
@@ -237,14 +237,14 @@ fn socket_path() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(|dir| PathBuf::from(dir).join(SOCKET_NAME))
 }
 
-/// `exponential-shell connect <url>`: hands the URL to the running shell.
+/// `arcos-shell connect <url>`: hands the URL to the running shell.
 pub fn forward_url(url: &str) -> bool {
     let Some(path) = socket_path() else { return false };
     let Ok(sock) = UnixDatagram::unbound() else { return false };
     match sock.send_to(url.as_bytes(), &path) {
         Ok(_) => true,
         Err(e) => {
-            eprintln!("exponential-shell: no running shell to hand {url} to: {e}");
+            eprintln!("arcos-shell: no running shell to hand {url} to: {e}");
             false
         }
     }
@@ -294,19 +294,6 @@ pub fn listen_open(tx: mpsc::Sender<()>) {
             }
         })
         .expect("the connect thread");
-}
-
-/// #EDE-226: Connect shows at the first login with no account, once (the
-/// file says it did; signing in or an account that is there settles it too).
-pub fn first_login(config_dir: &std::path::Path, signed_in: bool) -> bool {
-    let shown = config_dir.join("connect-shown");
-    if shown.exists() {
-        return false;
-    }
-    if let Err(e) = std::fs::create_dir_all(config_dir).and_then(|()| std::fs::write(&shown, "")) {
-        tracing::warn!(path = %shown.display(), "{e}");
-    }
-    !signed_in
 }
 
 fn applications_dirs() -> Vec<PathBuf> {
@@ -362,7 +349,7 @@ pub fn ensure_handler() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let dir = applications_dirs().into_iter().next().unwrap_or_default();
     let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=Exponential Desktop\nComment=Connect Exponential (the sign-in's return)\nExec={} connect %u\nNoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/{OAUTH_CALLBACK_SCHEME};\n",
+        "[Desktop Entry]\nType=Application\nName=arcOS\nComment=Connect Exponential (the sign-in's return)\nExec={} connect %u\nNoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/{OAUTH_CALLBACK_SCHEME};\n",
         exe.display()
     );
     let path = dir.join(HANDLER_DESKTOP);
@@ -482,17 +469,6 @@ mod tests {
         for link in ["exponential://new-issue", "exponential://issue/EXP-12", "exponential://github-connected?error=x", "exponential://invite/tok"] {
             assert!(!connect.callback(link), "{link}");
         }
-    }
-
-    #[test]
-    fn connect_shows_at_the_first_login_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("exponential-desktop");
-        assert!(first_login(&config, false));
-        assert!(!first_login(&config, false), "once");
-        let other = dir.path().join("other");
-        assert!(!first_login(&other, true), "an existing install gets no prompt");
-        assert!(!first_login(&other, false), "nor after a sign-out");
     }
 
     /// The handler is this desktop's alone; an earlier build's line for every desktop goes.

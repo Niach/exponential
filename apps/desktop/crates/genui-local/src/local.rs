@@ -1,16 +1,17 @@
 //! #EXP-2302: what the hosts (the IDE and the CLI daemon) call: the
 //! `devices.models` items of the local genUI models + their runtime, the
-//! availability `effectiveGenuiModel` reads, the owner's model commands,
-//! and ONE local completion in the training prompt format.
+//! owner's model commands,
+//! and the request of ONE local completion in the training prompt format
+//! ([`crate::weights::complete`] runs it).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use etalk::device_models::{ModelItem, Needs};
 use serde_json::Value;
 
-use crate::{runtime, server, store};
+use crate::{base, runtime, server, store};
 
 /// The training rows' system prompt (r6 to r8; stage A flavour: theme
 /// first, then root), word for word.
@@ -223,16 +224,28 @@ fn item_of(manifest: &store::Manifest, state: &str) -> ModelItem {
         bytes: manifest.bytes,
         state: state.into(),
         needs: Some(Needs { vram_mb: None, ram_mb: Some(manifest.ram_mb()) }),
-        sha256: Some(manifest.sha256.clone()),
+        // A base comes from its pin, never from another device.
+        sha256: base::find(&manifest.id).is_none().then(|| manifest.sha256.clone()),
         ..Default::default()
     }
+}
+
+/// The installed models a person sees ([`base::offered`]).
+fn listed(data_dir: &Path) -> Vec<store::Manifest> {
+    store::list(data_dir).into_iter().filter(|model| base::offered(data_dir, &model.id)).collect()
+}
+
+/// Whether this computer has a local model to show, here or to download:
+/// arcOS lists its Local AI page only then.
+pub fn offered(data_dir: &Path) -> bool {
+    !listed(data_dir).is_empty() || (runtime::supported() && base::BASES.iter().any(|base| base::offered(data_dir, base.id)))
 }
 
 /// The `ui` items + `runtime.genui` of this machine's report. Also keeps
 /// the runtime in step: downloaded once a model is installed, dropped when
 /// none is left.
 pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
-    let installed = store::list(data_dir);
+    let installed = listed(data_dir);
     let active = active();
     let mut items: Vec<ModelItem> = installed
         .iter()
@@ -249,6 +262,22 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     }
     if !runtime::supported() {
         return items;
+    }
+    // #AOS-4: the base models a person can download, after what is here.
+    for base in base::BASES {
+        if !base::offered(data_dir, base.id) || items.iter().any(|item| item.id == base.id) {
+            continue;
+        }
+        let manifest = base.manifest();
+        items.push(match base.state(data_dir) {
+            base::State::Absent => item_of(&manifest, "absent"),
+            // Whole percent steps, as the pulls'.
+            base::State::Downloading(received) => {
+                let total = manifest.bytes.max(1);
+                ModelItem { received: Some(received * 100 / total * total / 100), ..item_of(&manifest, "downloading") }
+            }
+            base::State::Failed(error) => ModelItem { error: Some(error), ..item_of(&manifest, "failed") },
+        });
     }
     if installed.is_empty() {
         if runtime::dir(data_dir).exists() && !matches!(runtime_live(), RuntimeLive::Downloading { .. }) {
@@ -288,13 +317,6 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     items
 }
 
-/// genui-model.json availability: (the installed `ui` ids, localRuntime,
-/// ramMb).
-pub fn availability(data_dir: &Path) -> (Vec<String>, bool, Option<u64>) {
-    let installed = store::list(data_dir).into_iter().map(|m| m.id).collect();
-    (installed, runtime::is_ready(data_dir), ram_mb())
-}
-
 /// The owner's command on a `ui` model or the UI runtime (device-models
 /// commands): `Ok(sentence)` done, `Err(sentence)` refused or failed.
 pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, String> {
@@ -319,7 +341,14 @@ pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, Stri
         }
         "retry" => {
             PULLS.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p.manifest.id != model_id);
+            if let Some(base) = base::find(model_id) {
+                return base.start(data_dir).map(|()| format!("{} downloads again.", base.name));
+            }
             Err("Download it again from your other device in Models.".into())
+        }
+        "download" if base::find(model_id).is_some() => {
+            let base = base::find(model_id).expect("checked");
+            base.start(data_dir).map(|()| format!("{} is downloading.", base.name))
         }
         "download" => Err("Download it from your other device in Models.".into()),
         // Make active = the device's genUI model setting, saved by the client.
@@ -331,21 +360,6 @@ pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, Stri
 /// Whether `model_id` is one of this module's (a `ui` model or the runtime).
 pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
-}
-
-/// ONE completion of the local model `id`: a draft (the screen grammar) or
-/// the critique pass (#EXP-2717: the critique grammar, the first try's
-/// temperature): the raw answer. The grammar is always on.
-pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
-    if store::installed(data_dir, id).is_none() {
-        return Err(format!("{id} is not downloaded"));
-    }
-    if !runtime::is_ready(data_dir) {
-        return Err("no local runtime on this device yet".into());
-    }
-    let model: PathBuf = store::model_file(data_dir, id)?;
-    let request = completion(arguments, pass, timeout)?;
-    server::global(data_dir, warm).complete(&model, &request)
 }
 
 /// The request of one pass (prompt, grammar, sampling).
@@ -449,6 +463,39 @@ mod tests {
         }
         set_genui_model(None);
         set_runtime_live(RuntimeLive::Idle);
+    }
+
+    /// #AOS-4: a base model is there only with our adapter for it.
+    #[test]
+    fn a_base_is_listed_only_with_its_adapter() {
+        let data = std::env::temp_dir().join(format!("genui-local-offered-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data).unwrap();
+        let ui = |data: &Path| report_items(data).into_iter().filter(|item| item.kind == "ui").map(|item| (item.id, item.state, item.sha256)).collect::<Vec<_>>();
+        let model = data.join("in.gguf");
+        std::fs::write(&model, b"GGUFweights").unwrap();
+        let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
+        store::import(&data, &model, &spec, |_| {}).unwrap();
+        assert_eq!((ui(&data), offered(&data)), (vec![], false), "the base alone is not shown");
+        let ask = || crate::weights::complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
+        assert!(ask().unwrap_err().contains("no adapter"), "never drawn with the base alone");
+        store::remove(&data, "qwen3.5-4b").unwrap();
+        assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());
+
+        let adapter = data.join("adapter.gguf");
+        std::fs::write(&adapter, [b"GGUF\x03\0\0\0general.type\x08\0\0\0\x07\0\0\0\0\0\0\0adapter".as_slice(), b"ours"].concat()).unwrap();
+        store::import_adapter(&data, &adapter, "qwen3.5-4b").unwrap();
+        let waits = if runtime::supported() { vec![("qwen3.5-4b".to_string(), "absent".to_string(), None)] } else { vec![] };
+        assert_eq!((ui(&data), offered(&data)), (waits.clone(), runtime::supported()), "the adapter came first: its Download");
+        // Never a network fetch in a unit test.
+        set_runtime_live(RuntimeLive::Failed("Offline.".into()));
+        store::import(&data, &model, &spec, |_| {}).unwrap();
+        assert_eq!(ui(&data), [("qwen3.5-4b".to_string(), "installed".to_string(), None)], "no other device pulls it from here");
+        assert_eq!(crate::weights::list(&data), [("qwen3.5-4b".to_string(), true)]);
+        assert!(ask().unwrap_err().contains("no local runtime"), "with the adapter only the runtime is missing here");
+        store::remove(&data, "qwen3.5-4b").unwrap();
+        assert_eq!(ui(&data), waits, "the adapter stays, the Download is back");
+        set_runtime_live(RuntimeLive::Idle);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

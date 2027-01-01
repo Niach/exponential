@@ -1,22 +1,12 @@
 //! #EXP-2582 THE LANES SECTION (devices-list.json `lanes`): a device's job
 //! queue in its settings page, from its doctor's `lanes` (device-doctor.json),
 //! drawn as catalog components (Section of Rows, a Badge trailing) through
-//! the shared genUI renderer. The rows are `domain::devices_list::lane_rows`
+//! the shared genUI renderer (#EDE-359: inside the device page's one
+//! document). The rows are `domain::devices_list::lane_rows`
 //! (the fixture replay); this file only builds the document.
 
-use std::rc::Rc;
-use std::time::Duration;
-
 use domain::devices_list::{lane_rows, LaneEntry, LANES_TITLE};
-use eui_gpui::host::ActionEvent;
-use eui_gpui::view::SurfaceView;
-use gpui::{div, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
 use serde_json::{json, Value};
-
-use crate::ci_run::{mount, show};
-
-/// How often the elapsed times move while the section shows.
-const TICK: Duration = Duration::from_secs(10);
 
 /// The document for `lanes` at `now_ms`; `None` = no section (no queue).
 pub(crate) fn lanes_tree(lanes: Option<&[LaneEntry]>, now_ms: i64) -> Option<Value> {
@@ -44,63 +34,6 @@ pub(crate) fn lanes_tree(lanes: Option<&[LaneEntry]>, now_ms: i64) -> Option<Val
         "props": {"title": LANES_TITLE, "count": count},
         "children": children,
     }))
-}
-
-pub(crate) struct LanesSection {
-    lanes: Option<Vec<LaneEntry>>,
-    view: Entity<SurfaceView>,
-    last: Value,
-    ticking: bool,
-}
-
-impl LanesSection {
-    pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(|_, _| {});
-        let view = mount(surface_id, on_action, window, cx);
-        Self { lanes: None, view, last: Value::Null, ticking: false }
-    }
-
-    /// The device's doctor (a synced `devices.doctor` value, or the local
-    /// report as JSON); every render of the host.
-    pub(crate) fn set_doctor(&mut self, doctor: Option<&Value>, cx: &mut Context<Self>) {
-        let lanes = domain::devices_list::lane_entries(doctor);
-        if lanes != self.lanes {
-            self.lanes = lanes;
-            cx.notify();
-        }
-        if self.lanes.is_some() && !self.ticking {
-            self.ticking = true;
-            cx.spawn(async move |this: WeakEntity<Self>, cx| loop {
-                cx.background_executor().timer(TICK).await;
-                let Ok(showing) = this.update(cx, |this, cx| {
-                    cx.notify();
-                    this.lanes.is_some()
-                }) else {
-                    return;
-                };
-                if !showing {
-                    let _ = this.update(cx, |this, _| this.ticking = false);
-                    return;
-                }
-            })
-            .detach();
-        }
-    }
-
-    pub(crate) fn shows(&self) -> bool {
-        self.lanes.is_some()
-    }
-}
-
-impl Render for LanesSection {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        let Some(tree) = lanes_tree(self.lanes.as_deref(), now_ms) else {
-            return div();
-        };
-        show(&self.view, &mut self.last, tree, cx);
-        div().w_full().min_w_0().child(self.view.clone())
-    }
 }
 
 #[cfg(test)]

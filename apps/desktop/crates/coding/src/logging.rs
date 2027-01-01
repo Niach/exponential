@@ -157,17 +157,32 @@ pub fn rotated_path(path: &Path, index: usize) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// A new log is the user's alone.
+fn private() -> OpenOptions {
+    #[allow(unused_mut)]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Makes a log that another program (the service manager) writes, if it
+/// isn't there yet: the user's alone, as ours are.
+pub fn make(path: &Path) {
+    let _ = open_append(path);
+}
+
 fn open_append(path: &Path) -> Option<OpenFile> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok()?;
     }
-    let file = OpenOptions::new().create(true).append(true).open(path).ok()?;
+    let file = private().create(true).append(true).open(path).ok()?;
     let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     Some(OpenFile { file, len })
 }
 
 fn truncate(path: &Path) -> Option<OpenFile> {
-    let file = File::create(path).ok()?;
+    let file = private().create(true).write(true).truncate(true).open(path).ok()?;
     Some(OpenFile { file, len: 0 })
 }
 
@@ -314,6 +329,10 @@ const WORKSPACE_TARGETS: &[&str] = &[
     "etalk_gpui",
     // #ARC-63: an ARC's turns (ids and times, never words).
     "backend_arc",
+    // #FEED-417: the daemon's host loop and its CI runners (served, held,
+    // registered, claimed job), crates of their own since #EXP-2749.
+    "runner",
+    "ci_runner",
 ];
 
 fn is_workspace_target(target: &str) -> bool {
@@ -625,6 +644,19 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_new_log_is_the_users_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("exp-log-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mode = |name: &str| std::fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o777;
+        make(&dir.join("service.log"));
+        assert!(truncate(&dir.join("other.log")).is_some());
+        assert_eq!((mode("service.log"), mode("other.log")), (0o600, 0o600));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rotates_past_the_cap_and_keeps_three() {
         let dir = temp_dir("rotate");
@@ -792,6 +824,9 @@ mod tests {
         let meta = |level, target| log::Metadata::builder().level(level).target(target).build();
         assert!(logger.enabled(&meta(log::Level::Debug, "ui::device_sync")));
         assert!(logger.enabled(&meta(log::Level::Info, "exponential::commands::daemon")));
+        // #FEED-417: a CI runner that is held, or takes a job, says so.
+        assert!(logger.enabled(&meta(log::Level::Info, "runner::actions_runner")));
+        assert!(logger.enabled(&meta(log::Level::Info, "ci_runner::ecode_jobs")));
         assert!(!logger.enabled(&meta(log::Level::Info, "reqwest::connect")));
         assert!(logger.enabled(&meta(log::Level::Warn, "reqwest::connect")));
         assert!(!logger.enabled(&meta(log::Level::Trace, "coding")));

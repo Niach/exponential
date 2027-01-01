@@ -1,5 +1,6 @@
 package com.exponential.app.domain
 
+import at.exponential.domain.ffi.DcFast.checksFirstText
 import com.exponential.app.data.db.PullRequestCheckEntity
 
 /**
@@ -14,6 +15,8 @@ object PrChecks {
     /** pr-checks.json `copy`. */
     object Copy {
         const val CHECKS = "Checks"
+        /** #EXP-2973: exactly one failing check, by name. */
+        const val SUMMARY_FAILED = "{name} failed"
         const val SUMMARY_FAILING = "{count} failing"
         const val SUMMARY_RUNNING = "{count} running"
         const val SUMMARY_PASSED = "{count} passed"
@@ -22,6 +25,15 @@ object PrChecks {
     /** pr-checks.json `testIds`. */
     const val TEST_ID_CHECKS_MENU = "pr-checks-menu"
     const val TEST_ID_CHECK_ROW = "pr-check-row"
+    const val TEST_ID_CHECKS_FIRST = "pr-checks-first"
+
+    /** #EXP-2994 (pr-checks.json FIRST): the PR's checks go first; [by] = the
+     *  name (on the CI page's rows the user id) of who chose it. */
+    data class First(val by: String?)
+
+    /** `First · Ann`, the name when known: the Checks submenu's leading line,
+     *  the run page's chip, a waiting run's list meta. */
+    fun firstText(by: String?): String = checksFirstText(by)
 
     /** One synced check row, projected ([status] contract prCheckStatus,
      *  [conclusion] contract prCheckConclusion or null while running). */
@@ -140,7 +152,15 @@ object PrChecks {
         fun fill(template: String, count: Int) = template.replace("{count}", count.toString())
         return when (aggregate(checks)) {
             DomainContract.prChecksStateFailure ->
-                Summary(Glyph.Failed, Tone.Red, fill(Copy.SUMMARY_FAILING, checks.count(::isFailing)))
+                // #EXP-2973: the ONE failing check by name, several as a count.
+                checks.filter(::isFailing).let { failing ->
+                    Summary(
+                        Glyph.Failed,
+                        Tone.Red,
+                        failing.singleOrNull()?.let { Copy.SUMMARY_FAILED.replace("{name}", it.name) }
+                            ?: fill(Copy.SUMMARY_FAILING, failing.size),
+                    )
+                }
             DomainContract.prChecksStatePending -> Summary(
                 Glyph.Running,
                 Tone.Muted,
@@ -171,6 +191,10 @@ object PrChecks {
     object HeldCopy {
         const val RUNNER = "Waiting for {runner}'s runner ({why})"
         const val ANY_RUNNER = "Waiting for a paused runner ({why})"
+        /** #EXP-2942: no runner is online or switched on (reason `offline`). */
+        const val OFFLINE = "Waiting for a CI runner"
+        /** #EXP-2866: only a team owner's runner may take it (reason `owner`). */
+        const val OWNER = "Waiting for an owner's computer"
         val WHY: Map<String, String> = mapOf(
             "game" to "paused: game",
             "fullscreen" to "paused: full screen",
@@ -181,6 +205,8 @@ object PrChecks {
 
     /** `Waiting for mint's runner (paused: game)`. */
     fun heldText(held: Held): String {
+        if (held.reason == "offline") return HeldCopy.OFFLINE
+        if (held.reason == "owner") return HeldCopy.OWNER
         val why = HeldCopy.WHY[held.reason] ?: HeldCopy.WHY.getValue("other")
         val runner = held.runner?.trim().orEmpty()
         val template = if (runner.isEmpty()) HeldCopy.ANY_RUNNER else HeldCopy.RUNNER.replace("{runner}", runner)
@@ -207,7 +233,7 @@ object PrChecks {
                 .filter { it.runId == run.id && it.status == "queued" && !it.heldReason.isNullOrEmpty() }
                 .minByOrNull { it.position } ?: continue
             val reason = held.heldReason!!
-            return Held(held.heldBy, if (reason in setOf("game", "fullscreen", "update")) reason else "other")
+            return Held(held.heldBy, if (reason in setOf("game", "fullscreen", "update", "offline", "owner")) reason else "other")
         }
         return null
     }

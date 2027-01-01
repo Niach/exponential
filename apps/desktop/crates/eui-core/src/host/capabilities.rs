@@ -1,8 +1,8 @@
 //! VAPP-260 (format version 5): a package's CAPABILITY MANIFEST, the mirror
 //! of `packages/exponential-ui/src/host/capabilities.ts`;
 //! `fixtures/host-router.json` (`acme.capabilities`, `acme.badcapabilities`)
-//! locks both. The catalog's tools and consent are the Engine's
-//! (`packages/eengine/fixtures/capabilities.json`).
+//! locks both. The converter reads it (`host::convert`): a format 7 app
+//! declares ports instead.
 
 use serde_json::{Map, Value};
 

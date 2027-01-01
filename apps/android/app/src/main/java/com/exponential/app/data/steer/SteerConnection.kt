@@ -18,7 +18,7 @@ import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.HISTORY_PAGE_LIMIT
 import com.exponential.app.domain.HistoryState
 import com.exponential.app.domain.INLINE_IMAGE_CONTENT_TYPES
-import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.domain.PendingAttachment
 import com.exponential.app.domain.TURN_STATE_STARTED
 import com.exponential.app.domain.TailEvent
@@ -353,7 +353,7 @@ class SteerConnection internal constructor(
     private var stagingKind = SteerReplayKind.Republish
 
     /** Images and files picked for the next steer message (EXP-511, wave D),
-     *  capped at [MAX_STEER_IMAGES] images + 4 files; uploaded to the session
+     *  capped at [MAX_STEER_ATTACHMENTS] together (#EXP-2900); uploaded to the session
      *  on send. */
     private val _pendingImages = MutableStateFlow<List<PendingAttachment>>(emptyList())
     val pendingImages: StateFlow<List<PendingAttachment>> = _pendingImages

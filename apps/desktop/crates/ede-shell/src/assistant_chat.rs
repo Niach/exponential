@@ -22,8 +22,9 @@ use uicore_model::chat::{ChatGroup, ChatInput, ChatRowInput};
 /// The document (`apps/ede/ui/chat.express`).
 pub const DOCUMENT: &str = "chat";
 
-/// The window's app id: the taskbar's Assistant button names its window.
-pub const APP_ID: &str = "at.exponential.assistant";
+/// The window's app id (#EDE-363: every shell-drawn Exponential window's,
+/// one taskbar button; the window is found by its title).
+pub const APP_ID: &str = crate::pages::APP_ID;
 
 /// The member's Assistant conversation (the holder resolves it).
 pub const ASSISTANT_PAGE: &str = "assistant";
@@ -383,7 +384,7 @@ fn demo_work() -> Value {
             {"id": "rows", "component": "Trace", "props": {"size": "sm"}, "children": [
                 {"id": "row_0", "component": "TraceItem", "props": {"title": "Find the red test", "icon": "trace-task-done", "description": "1 lane · 18s", "status": "done", "size": "sm"}},
                 {"id": "row_1", "component": "TraceItem", "props": {"title": "Wait for the gate", "icon": "trace-task-running", "status": "running", "size": "sm", "collapsible": true, "open": true}, "children": [
-                    lane("row_1_lane_0", "gate", "sonnet · 24s", "running"),
+                    lane("row_1_lane_0", "gate", "haiku · 24s", "running"),
                 ]},
             ]},
         ]})),

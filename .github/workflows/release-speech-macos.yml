@@ -1,0 +1,77 @@
+# The Mac speech library (CrispASR's Metal runtime), signed by us: a CLI outside
+# an app bundle downloads it with a checksum fixed in the program
+# (etalk-crispasr/src/platform.rs). Signing changes the bytes every time, so it
+# is published once per runtime version, BEFORE the program that names it:
+# create the tag on master's commit (only an admin may), then run this on master.
+#   gh api repos/Niach/exponential/git/refs -f ref=refs/tags/speech-runtime-macos-v0.8.55 -f sha=<master's sha>
+# Never replace a published file: a released program would refuse it. A new
+# signature = a new tag (`speech-runtime-macos-v0.8.55-2`).
+name: release-speech-macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing tag to publish on (speech-runtime-macos-v…)
+        type: string
+        required: true
+
+jobs:
+  publish:
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: ${{ github.ref == 'refs/heads/master' && 'release' || '' }}
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: From master, on a tag that has no release yet
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::runs on master only"; exit 1; }
+          version="$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' apps/desktop/crates/etalk-crispasr/src/platform.rs)"
+          [[ "$TAG" =~ ^speech-runtime-macos-v${version//./\\.}(-[0-9]+)?$ ]] || { echo "::error::the tag is speech-runtime-macos-v$version or speech-runtime-macos-v$version-<n>"; exit 1; }
+          echo "ARCHIVE=crispasr-$version-macos-arm64.tar.gz" >> "$GITHUB_ENV"
+          at="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$TAG" --jq .sha)" || at=none
+          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::create the tag $TAG on $GITHUB_SHA first (see the top of this file)"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG is published already, and its file must not change"; exit 1; fi
+      - name: Sign, load, notarize
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/speech.keychain-db"; pw="$(uuidgen)"
+          trap 'security delete-keychain "$keychain" || true; rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"' EXIT
+          security create-keychain -p "$pw" "$keychain"
+          security unlock-keychain -p "$pw" "$keychain"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
+          [ -n "$identity" ] || { echo "::error::no Developer ID Application identity"; exit 1; }
+          apps/desktop/crates/etalk-crispasr/scripts/sign-macos-runtime.sh "$identity" "$ARCHIVE"
+          mkdir "$RUNNER_TEMP/notary" && tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/notary"
+          ditto -c -k "$RUNNER_TEMP/notary" "$RUNNER_TEMP/notary.zip"
+          echo "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          for attempt in 1 2 3; do
+            xcrun notarytool submit "$RUNNER_TEMP/notary.zip" --key "$RUNNER_TEMP/notary.p8" \
+              --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait | tee "$RUNNER_TEMP/notary.log" || true
+            grep -q 'status: Accepted' "$RUNNER_TEMP/notary.log" && break
+            [ "$attempt" = 3 ] && { echo "::error::Apple did not accept the libraries"; exit 1; }
+            sleep 30
+          done
+          shasum -a 256 "$ARCHIVE" | tee SHA256SUMS.txt
+          stat -f '%z bytes' "$ARCHIVE"
+      - name: Publish
+        run: |
+          gh release create "$TAG" "$ARCHIVE" SHA256SUMS.txt --verify-tag --latest=false --prerelease \
+            --title "Speech library for Macs ${TAG#speech-runtime-macos-v}" \
+            --notes "The speech library Exponential programs download on Apple Silicon Macs. Not an app: there is nothing to install here."

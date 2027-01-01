@@ -11,16 +11,14 @@ import kotlin.math.roundToLong
 // `ui/components/Feedback.kt` and only draws what this says. Web reference:
 // `packages/domain-contract/src/feedback-mark.ts`.
 
-/** A visible part of one stripe's cut, in the cubic's parameter t (0..1). */
+/** A visible part of one blade, in its edges' shared parameter t (0..1). */
 data class MarkSpan(val from: Double, val to: Double)
 
-/** One of the logo's three cut stripes: a cubic in its 100×100 grid. */
-data class MarkStripe(
-    /** p0, p1, p2, p3 as (x, y) pairs. */
-    val cubic: List<Pair<Double, Double>>,
-    /** The loop phase window the cut draws in over. */
+/** When one blade of [LogoMark.BLADES] sweeps, in the loop's phase (0..1). */
+data class MarkTiming(
+    /** The window it draws in over. */
     val draw: Pair<Double, Double>,
-    /** The loop phase window the cut erases over. */
+    /** The window it erases over. */
     val erase: Pair<Double, Double>,
 )
 
@@ -65,33 +63,17 @@ object FeedbackStates {
     /** (4) THE MARK. */
     const val MARK_LOOP_MS = 1200
     const val MARK_SAMPLES = 24
-    const val MARK_STRIPE_WIDTH = 6.0
+
+    /** The whole logo under the sweeping blades. */
+    const val MARK_TRACK_OPACITY = 0.2
     const val MARK_SIZE_INLINE = 16
     const val MARK_SIZE_STATUS = 16
     const val MARK_SIZE_STYLEGUIDE = 40
 
-    /**
-     * The logo's three stripes, lower-left first. ONE copy of the geometry on
-     * Android: the Compose mark ([com.exponential.app.ui.components.ExponentialMark]
-     * and the animated FeedbackMark) paints from these; only the splash
-     * drawable (an OS resource) keeps its own copy.
-     */
-    val STRIPES: List<MarkStripe> = listOf(
-        MarkStripe(
-            cubic = listOf(-5.87 to 62.01, 39.09 to 65.44, 48.72 to 28.71, 49.03 to -6.21),
-            draw = 0.0 to 0.3,
-            erase = 0.55 to 0.8,
-        ),
-        MarkStripe(
-            cubic = listOf(-5.07 to 86.0, 53.78 to 84.42, 71.13 to 37.29, 73.0 to -5.09),
-            draw = 0.12 to 0.42,
-            erase = 0.65 to 0.9,
-        ),
-        MarkStripe(
-            cubic = listOf(-4.27 to 109.99, 68.46 to 103.4, 93.55 to 45.86, 96.98 to -3.98),
-            draw = 0.24 to 0.54,
-            erase = 0.75 to 1.0,
-        ),
+    /** Per blade of [LogoMark.BLADES], the small one first. */
+    val MARK_TIMINGS: List<MarkTiming> = listOf(
+        MarkTiming(draw = 0.0 to 0.3, erase = 0.55 to 0.8),
+        MarkTiming(draw = 0.15 to 0.5, erase = 0.7 to 1.0),
     )
 
     /** (5) BLOCKING: switching team or account, signing out. */
@@ -146,32 +128,32 @@ object FeedbackStates {
     private fun round4(value: Double): Double = (value * 10_000).roundToLong() / 10_000.0
 
     /**
-     * The visible span of stripe [index] (0 = lower-left) at loop [phase]
-     * (0..1, wrapping): the cut DRAWS IN from t=0 during its draw window, stays
+     * The visible span of blade [index] (0 = the small one) at loop [phase]
+     * (0..1, wrapping): it DRAWS IN from t=0 during its draw window, stays
      * whole, then ERASES from t=0 during its erase window, and is absent
-     * outside them, so the loop starts and ends on the plain disc. Rounded to 4
-     * decimals (TS `markStripeSpan`).
+     * outside them, so the loop starts and ends on the faint track. Rounded to 4
+     * decimals (TS `markBladeSpan`).
      */
-    fun markStripeSpan(index: Int, phase: Double): MarkSpan? {
-        val stripe = STRIPES.getOrNull(index) ?: return null
+    fun markBladeSpan(index: Int, phase: Double): MarkSpan? {
+        val timing = MARK_TIMINGS.getOrNull(index) ?: return null
         val p = phase - floor(phase)
-        val (drawFrom, drawTo) = stripe.draw
-        val (eraseFrom, eraseTo) = stripe.erase
+        val (drawFrom, drawTo) = timing.draw
+        val (eraseFrom, eraseTo) = timing.erase
         if (p < drawFrom || p >= eraseTo) return null
         if (p < drawTo) return MarkSpan(0.0, round4(easeInOutCubic((p - drawFrom) / (drawTo - drawFrom))))
         if (p < eraseFrom) return MarkSpan(0.0, 1.0)
         return MarkSpan(round4(easeInOutCubic((p - eraseFrom) / (eraseTo - eraseFrom))), 1.0)
     }
 
-    /** The static logo: every stripe whole (reduce motion, the plain mark). */
-    val STATIC_SPANS: List<MarkSpan?> = STRIPES.map { MarkSpan(0.0, 1.0) }
+    /** The static logo: every blade whole (reduce motion, the plain mark). */
+    val STATIC_SPANS: List<MarkSpan?> = MARK_TIMINGS.map { MarkSpan(0.0, 1.0) }
 
-    /** All three spans at [phase]. */
-    fun markSpans(phase: Double): List<MarkSpan?> = STRIPES.indices.map { markStripeSpan(it, phase) }
+    /** Both spans at [phase]. */
+    fun markSpans(phase: Double): List<MarkSpan?> = MARK_TIMINGS.indices.map { markBladeSpan(it, phase) }
 
-    /** A point on stripe [index]'s cubic at parameter [t], in the 100×100 grid. */
-    fun markStripePoint(index: Int, t: Double): Pair<Double, Double> {
-        val (p0, p1, p2, p3) = STRIPES[index].cubic
+    /** A point on one edge ([LogoMark.Blade] `inner` or `outer`) at [t], in the 100×100 grid. */
+    fun markEdgePoint(edge: List<Pair<Double, Double>>, t: Double): Pair<Double, Double> {
+        val (p0, p1, p2, p3) = edge
         val u = 1 - t
         val a = u * u * u
         val b = 3 * u * u * t
@@ -181,5 +163,12 @@ object FeedbackStates {
             a * p0.first + b * p1.first + c * p2.first + d * p3.first,
             a * p0.second + b * p1.second + c * p2.second + d * p3.second,
         )
+    }
+
+    /** Blade [index]'s outline over [span]: out along its inner edge, back along the outer one. */
+    fun markBladeOutline(index: Int, span: MarkSpan): List<Pair<Double, Double>> {
+        val blade = LogoMark.BLADES[index]
+        val steps = (0..MARK_SAMPLES).map { span.from + (span.to - span.from) * it / MARK_SAMPLES }
+        return steps.map { markEdgePoint(blade.inner, it) } + steps.reversed().map { markEdgePoint(blade.outer, it) }
     }
 }
