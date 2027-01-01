@@ -15,6 +15,10 @@ master push — self-hosters pin semver (`selfhost/docker-compose.yaml` +
 `INSTALL.md`). Both ghcr packages must stay **public** so anonymous
 `docker pull` works.
 
+`point-latest.yml` (by hand) moves `latest` of both images to the builds of
+one commit without building anything; by default it only checks. It is the only
+way `latest` moves while the pause in those two workflows is on.
+
 The cloud at https://app.exponential.at runs a Coolify dockerimage app that
 pulls the web image; the steer relays (steer.exponential.at /
 steer-next.exponential.at) pull the relay image the same way. Coolify's

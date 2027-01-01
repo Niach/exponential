@@ -1,0 +1,62 @@
+name: Point latest at a build
+
+# Moves `latest` of the web and the steer relay image to builds that are
+# already published, without building anything. Started by hand only. While the
+# pause in build-web.yml and build-steer-relay.yml is on, this is the only way
+# `latest` moves.
+#
+# `check_only` (the default) only shows what would happen. To go back, run it
+# again with the previous commit; the run's summary names it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA both images were built from
+        required: true
+        type: string
+      check_only:
+        description: Only check, change nothing
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: point-latest
+  cancel-in-progress: false
+
+jobs:
+  point:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    env:
+      COMMIT: ${{ inputs.commit }}
+      CHECK_ONLY: ${{ inputs.check_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The commit must be on master
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full 40-character SHA"; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" HEAD || { echo "::error::$COMMIT is not on master"; exit 1; }
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Point latest
+        run: bash scripts/ci/point-latest.sh
