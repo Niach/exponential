@@ -111,7 +111,7 @@
       "category": "preferences",
       "icon": "boxes",
       "keywords": "extension, addon",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "general",
@@ -641,8 +641,8 @@
               "id": "extensions",
               "name": "Extensions",
               "icon": "boxes",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1451,8 +1451,8 @@
               "id": "extensions",
               "name": "Extensions",
               "icon": "boxes",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },

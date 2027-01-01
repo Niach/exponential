@@ -713,7 +713,6 @@ sc_dialog_ok = Button(label=$/shortcuts/editor/confirm, variant="default", disab
 mod_keyboard = Stack(direction="vertical", gap="xl", children=[keyboard_repeat, keyboard_layouts, shortcuts, sc_dialog], visible=eq(a=$/settings/module, b="keyboard"))
 # Extensions (#AOS-5): our app store. The shell feeds /extensions {loading, error, empty, groups: [{id, title,
 # rows}], remove} (extensions_page.rs) and takes ede_settings {page: extensions, key: open|install|remove|keep|confirm, value: id}.
-# The catalogue lists it as later until the store is online, so nothing leads here yet.
 ext_offline = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card"}, children=[ext_offline_i, ext_offline_t, ext_offline_c], visible=not(value=eq(a=$/extensions/error, b="")))
 ext_offline_i = Icon(name="ui-offline", size="sm")
 ext_offline_t = Text(text=$/extensions/error, style={flexGrow: 1, minWidth: 0})
@@ -998,7 +997,7 @@ mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "ce
 later_icon = Icon(name="hourglass", size="xl", tone="neutral")
 later_title = Text(text=$/settings/title, variant="title")
 later_text = Text(text="Not on this desktop yet", variant="muted")
-later_history = Button(label="Version history", icon="history", variant="outline", visible=or(values=[eq(a=$/settings/module, b="applets"), eq(a=$/settings/module, b="desklets"), eq(a=$/settings/module, b="extensions")]), on={press: ede_launch(app="at.exponential.history")})
+later_history = Button(label="Version history", icon="history", variant="outline", visible=or(values=[eq(a=$/settings/module, b="applets"), eq(a=$/settings/module, b="desklets")]), on={press: ede_launch(app="at.exponential.history")})
 mod_missing = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[missing_icon, missing_title, missing_text, missing_command], visible=and(values=[eq(a=$/settings/kind, b="missing"), not(value=eq(a=$/settings/module, b="users-and-groups"))]))
 missing_icon = Icon(name="package", size="xl", tone="neutral")
 missing_title = Text(text=$/settings/title, variant="title")
