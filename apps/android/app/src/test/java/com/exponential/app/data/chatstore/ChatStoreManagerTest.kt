@@ -124,7 +124,7 @@ class ChatStoreManagerTest {
         var shows = true
         var shares = true
         override fun shows(accountId: String) = shows
-        override fun shares(accountId: String, rootId: String) = shares
+        override fun shares(accountId: String) = shares
     }
 
     private class Prefs : KeepToolStepsPrefs {

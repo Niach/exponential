@@ -130,12 +130,7 @@ class TreeKeyVault(
 
     fun isLocked(accountId: String, rootId: String, epoch: Int): Boolean = synchronized(lock) { locksOf(accountId).holds(rootId, epoch) }
 
-    /** Whether another device may be answered from [rootId]'s chat kept here: not with a locked key, nor while this device waits. */
-    fun mayShare(accountId: String, rootId: String): Boolean = synchronized(lock) {
-        locksOf(accountId).let { it.open && it.keys[rootId.lowercase()].isNullOrEmpty() }
-    }
-
-    /** Whether this device was ever removed from [accountId] (or nobody can tell). */
+    /** Whether [accountId]'s keys were ever locked (or nobody can tell). */
     fun hasLock(accountId: String): Boolean = synchronized(lock) { locksOf(accountId) !== KeyLocks.NONE }
 
     /** Locked keys that may not open anything here yet. */
@@ -167,6 +162,28 @@ class TreeKeyVault(
         true
     }
 
+    /**
+     * Before this install makes a new device key for [accountId] (it has none,
+     * or its own does not open any more): chat keys kept under an earlier one
+     * are locked. Kept ones that do not open either are set aside, never read
+     * or deleted. False = not saved: no new device key yet.
+     */
+    fun lockForNewDeviceKey(accountId: String, more: TreeKeys = emptyMap()): Boolean = synchronized(lock) {
+        val held = load(accountId)
+        if (accountId in unread && !setAside(accountId)) return false
+        if (held.isEmpty() && locksOf(accountId) === KeyLocks.NONE) return true
+        lock(accountId, more)
+    }
+
+    private fun setAside(accountId: String): Boolean {
+        val blob = slots.get(slotKey(accountId)) ?: return true
+        if (!slots.put(asideKey(accountId), listOfNotNull(slots.get(asideKey(accountId)), blob).joinToString("\n"))) return false
+        slots.remove(slotKey(accountId))
+        cached.remove(accountId)
+        unread -= accountId
+        return true
+    }
+
     /** This device was approved (again): its locked keys open the old chats here. True = that changed now. */
     fun allowReading(accountId: String): Boolean = synchronized(lock) {
         val locks = locksOf(accountId)
@@ -191,6 +208,7 @@ class TreeKeyVault(
         cached.remove(accountId)
         unread -= accountId
         slots.remove(slotKey(accountId))
+        slots.remove(asideKey(accountId))
         // After the keys: a crash in between leaves a lock without keys, never keys without their lock.
         locks.remove(accountId)
         locking -= accountId
@@ -237,6 +255,7 @@ class TreeKeyVault(
     }
 
     private fun slotKey(accountId: String) = "trees.$accountId"
+    private fun asideKey(accountId: String) = "aside.$accountId"
     private fun lockKey(accountId: String) = "locked.$accountId"
 
     /** One account's locked (root, epoch) pairs; [open] = they open its chats on this device again. */

@@ -25,7 +25,7 @@ internal object RegisterRefusal {
 
     /** Whose chat keys a new device key for [refused] locks: every account signs in with a device key of its own here. */
     @Suppress("UNUSED_PARAMETER")
-    fun accountsToLock(refused: String, signedIn: Set<String>): Set<String> = setOf(refused)
+    fun accountsToLock(refused: String, accounts: Set<String>): Set<String> = setOf(refused)
 
     /**
      * The account's node and holder are stopped already (nothing hands out a
@@ -33,13 +33,21 @@ internal object RegisterRefusal {
      * its own trust store. False = the lock could not be saved: the device
      * key stays and a later refusal tries again.
      */
-    fun apply(refused: String, signedIn: Set<String>, vault: TreeKeyVault, forgetDeviceKey: (accountId: String) -> Unit): Boolean {
-        val known = signedIn + refused
+    fun apply(refused: String, accounts: Set<String>, vault: TreeKeyVault, forgetDeviceKey: (accountId: String) -> Unit): Boolean {
+        val known = accounts + refused
         val unassigned = SealedKeys.unassigned(vault, known)
         // Every one is tried: what is not saved stays unused until it is.
-        val saved = accountsToLock(refused, signedIn).map { vault.lock(it, if (it == refused) unassigned else emptyMap()) }.all { it }
+        val saved = accountsToLock(refused, accounts).map { vault.lock(it, if (it == refused) unassigned else emptyMap()) }.all { it }
         SealedKeys.reset(vault, known)
         if (saved) forgetDeviceKey(refused)
+        return saved
+    }
+
+    /** [accountId] has no device key that opens and gets a new one, without any refusal: the same lock, when it keeps chat keys. */
+    fun lockForNewDeviceKey(accountId: String, accounts: Set<String>, vault: TreeKeyVault): Boolean {
+        val known = accounts + accountId
+        val saved = vault.lockForNewDeviceKey(accountId, SealedKeys.unassigned(vault, known))
+        if (vault.hasLock(accountId)) SealedKeys.reset(vault, known)
         return saved
     }
 }

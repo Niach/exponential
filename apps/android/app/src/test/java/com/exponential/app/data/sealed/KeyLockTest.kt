@@ -141,9 +141,6 @@ class KeyLockTest {
             assertArrayEquals(key(1), read.all(a)[root]!![1])
             assertTrue(read.unlocked(a).isEmpty())
             assertTrue(read.isLocked(a, root, 1) && read.hasLock(a) && !read.waits(a))
-            // The old chat's text stays here; a chat without a locked key goes on as ever.
-            assertTrue(!read.mayShare(a, root.uppercase()) && read.mayShare(a, shared))
-            assertFalse(read.mayShare(b, other) || read.mayShare(b, shared))
             assertTrue(read.all(b).isEmpty() && read.waits(b))
         }
         // Removed once more: closed again, the keys from in between too.
@@ -203,6 +200,45 @@ class KeyLockTest {
     }
 
     @Test
+    fun aNewDeviceKeyWithoutARefusalLocksTheKeysOfTheEarlierOne() {
+        // A first sign-in keeps nothing yet: no lock.
+        assertTrue(RegisterRefusal.lockForNewDeviceKey(a, setOf(a, b), vault))
+        assertFalse(vault.hasLock(a))
+        hold(a, mapOf(root to mapOf(1 to key(1))))
+        hold(b, mapOf(other to mapOf(1 to key(2))))
+        slots.failing = "locked."
+        assertFalse(RegisterRefusal.lockForNewDeviceKey(a, setOf(a, b), vault))
+        assertTrue(vault.all(a).isEmpty())
+        slots.failing = null
+        assertTrue(RegisterRefusal.lockForNewDeviceKey(a, setOf(a, b), vault))
+        assertTrue(vault.isLocked(a, root, 1) && vault.waits(a))
+        assertEquals(setOf(other), SealedKeys.keys.value.keys)
+        assertFalse(vault.hasLock(b))
+    }
+
+    @Test
+    fun keptKeysThatNeverOpenAgainAreSetAsideForANewDeviceKey() {
+        hold(a, mapOf(root to mapOf(1 to key(1))))
+        val blob = slots.map.getValue("trees.$a")
+        val lost = object : SecretSealer {
+            override fun seal(plain: ByteArray) = XorSealer.seal(plain)
+            override fun open(blob: ByteArray) = if (String(XorSealer.open(blob)).contains(root)) null else XorSealer.open(blob)
+        }
+        val read = TreeKeyVault(slots, lost)
+        slots.failing = "aside."
+        assertFalse(read.lockForNewDeviceKey(a))
+        assertEquals(blob, slots.map["trees.$a"])
+        slots.failing = null
+        assertTrue(read.lockForNewDeviceKey(a))
+        assertEquals(blob, slots.map["aside.$a"])
+        assertTrue(read.heldEpochs(a).isEmpty() && !read.allLocked(a))
+        read.put(a, mapOf(other to mapOf(1 to key(2))))
+        assertEquals(setOf(other), read.unlocked(a).keys)
+        read.forget(a)
+        assertEquals(emptySet<String>(), slots.map.keys)
+    }
+
+    @Test
     fun aLockThatCannotBeReadLocksEverything() {
         hold(a, mapOf(root to mapOf(1 to key(1))))
         assertTrue(register(a, removed))
@@ -242,6 +278,7 @@ class KeyLockTest {
         var pendingRows = listOf<PendingTreeKey>()
         var dueRows = listOf<DueTreeKey>()
         var answer = TrustAnswer()
+        var tooOld = false
         val wrapped = mutableListOf<PendingWrap>()
         val created = mutableListOf<CreateSessionKeyInput>()
         var onPending: () -> Unit = {}
@@ -254,7 +291,8 @@ class KeyLockTest {
         override suspend fun create(input: CreateSessionKeyInput) {
             created += input
         }
-        override suspend fun trust(accountId: String, installId: String) = answer
+        override suspend fun trust(accountId: String, installId: String): TrustAnswer =
+            if (tooOld) throw TrpcException("No procedure found", HttpStatusCode.NotFound, code = "NOT_FOUND") else answer
         override suspend fun requestApproval(accountId: String, installId: String) {}
         override suspend fun claimRoot(accountId: String, installId: String, signature: String, approvals: List<RootClaimApproval>) {}
         override suspend fun approve(accountId: String, installId: String, subjectInstallId: String, kind: ApprovalKind, signature: String) {}
@@ -347,6 +385,22 @@ class KeyLockTest {
         assertEquals(listOf(other), server.wrapped.map { it.rootId }.distinct())
         assertFalse(holder.sealAllowed(root, old.publicKey, 1, null))
         assertTrue(holder.sealAllowed(other, later.publicKey, 1, null))
+    }
+
+    @Test
+    fun aServerTooOldForApprovalsOpensOldChatsHereAndNothingElse() = runBlocking {
+        val old = SealedFfi.generateTreeKey()
+        hold(a, mapOf(root to mapOf(1 to old.secret)))
+        assertTrue(register(a, removed))
+        val holder = holder()
+        server.tooOld = true
+        server.pendingRows = listOf(pending(root, 1, old))
+        holder.pass()
+        assertArrayEquals(old.secret, vault.all(a)[root]!![1])
+        assertEquals(listOf(setOf(root)), published.map { it.keys })
+        assertTrue(server.wrapped.isEmpty() && vault.unlocked(a).isEmpty())
+        assertFalse(holder.sealAllowed(root, old.publicKey, 1, null))
+        assertNull(holder.callSecret(root, 1))
     }
 
     @Test

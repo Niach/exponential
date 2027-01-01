@@ -116,7 +116,7 @@ class TreeKeyHolder(
     suspend fun pass(): Boolean {
         step { trust?.sync(accountId, installId) }
         // Approved again after a removal: the locked keys open the old chats here.
-        if (trust?.joined(accountId) == true) unlessClosed { if (vault.allowReading(accountId)) publish(vault.all(accountId)) }
+        if (trust?.opensOldChats(accountId) == true) unlessClosed { if (vault.allowReading(accountId)) publish(vault.all(accountId)) }
         val fetched = step { fetchMine() }
         val rotated = step { rotateDue() }
         val wrapped = step { answerPending() }

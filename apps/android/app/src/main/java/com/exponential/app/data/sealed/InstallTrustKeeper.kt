@@ -381,10 +381,14 @@ class InstallTrustKeeper(
         return synchronized(lock) { found.state == InstallTrustState.Unavailable || found.store.joined }
     }
 
-    /** This device was approved (or started the account's chain); false when its store cannot be read. */
-    fun joined(accountId: String): Boolean {
+    /**
+     * Whether locked chat keys open the old chats here: this device was
+     * approved, or the server is too old to approve any. False when the store
+     * cannot be read.
+     */
+    fun opensOldChats(accountId: String): Boolean {
         val found = account(accountId) ?: return false
-        return synchronized(lock) { !found.unreadable && found.store.joined }
+        return synchronized(lock) { !found.unreadable && (found.store.joined || found.state == InstallTrustState.Unavailable) }
     }
 
     private fun log(rule: TrustDecision.Rule, subject: String, verdict: String) = synchronized(lock) {

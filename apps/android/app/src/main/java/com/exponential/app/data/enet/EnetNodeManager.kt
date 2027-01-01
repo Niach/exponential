@@ -286,8 +286,8 @@ class EnetNodeManager @Inject constructor(
     /** Whether the chats kept on this device may be shown: not while it waits to be approved again. */
     fun showsStoredChats(accountId: String): Boolean = !treeKeys.vault.waits(accountId)
 
-    /** Whether this device answers others from the chat [rootId] it keeps: never from one with a locked key. */
-    fun sharesStoredChat(accountId: String, rootId: String): Boolean = treeKeys.vault.mayShare(accountId, rootId)
+    /** Whether this device answers others from the chats it keeps: never again once its keys were locked. */
+    fun sharesStoredChats(accountId: String): Boolean = !treeKeys.vault.hasLock(accountId)
 
     /** #EXP-1950 R2 + R3: whether a send seals to [publicKey] at [epoch] of the existing root [rootId]. */
     fun sealAllowed(accountId: String, rootId: String, publicKey: String, epoch: Int, vouch: com.exponential.app.data.sealed.Vouch?): Boolean =
@@ -432,8 +432,18 @@ class EnetNodeManager @Inject constructor(
         )
     }
 
+    /** Every account on this phone, one whose sign-in ended too: its chat keys are its own. */
+    private fun knownAccounts(): Set<String> = auth.accounts.value.map { it.id }.toSet()
+
     private fun newNode(accountId: String, userId: String): InstallNode? {
-        val identity = identities.vault.identity(accountId) ?: return null
+        val identity = identities.vault.identity(accountId, create = false) ?: run {
+            // A new device key: chat keys kept under an earlier one are locked before it is made.
+            if (!RegisterRefusal.lockForNewDeviceKey(accountId, knownAccounts(), treeKeys.vault)) {
+                Log.w(TAG, "the chat keys could not be locked; no new device key yet")
+                return null
+            }
+            identities.vault.identity(accountId)
+        } ?: return null
         return InstallNode(
             userId = userId,
             identity = identity,
@@ -476,7 +486,7 @@ class EnetNodeManager @Inject constructor(
             // chat keys are locked, then the device key goes.
             if (RegisterRefusal.endsDeviceKey(err)) {
                 stopQuietly(accountId)
-                if (!RegisterRefusal.apply(accountId, accounts.keys, treeKeys.vault, identities.vault::forget)) {
+                if (!RegisterRefusal.apply(accountId, knownAccounts(), treeKeys.vault, identities.vault::forget)) {
                     Log.w(TAG, "the chat keys could not be locked; the device key stays")
                 }
             }

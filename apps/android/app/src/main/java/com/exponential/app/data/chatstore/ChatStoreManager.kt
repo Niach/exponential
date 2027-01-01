@@ -98,8 +98,8 @@ interface ChatStoreNet {
     /** Whether the stored chats may be shown here (not while this device waits to be approved again). */
     fun shows(accountId: String): Boolean = true
 
-    /** Whether others are answered from the stored chat [rootId] (never from one with a locked key). */
-    fun shares(accountId: String, rootId: String): Boolean = true
+    /** Whether others are answered from the stored chats (never again once this device's chat keys were locked). */
+    fun shares(accountId: String): Boolean = true
 }
 
 /** The store's clocks (the tests shrink them). */
@@ -187,7 +187,7 @@ class ChatStoreManager internal constructor(
             override fun registry(accountId: String) = enetNodes.registry(accountId)
             override fun userId(accountId: String) = enetNodes.userId(accountId)
             override fun shows(accountId: String) = enetNodes.showsStoredChats(accountId)
-            override fun shares(accountId: String, rootId: String) = enetNodes.sharesStoredChat(accountId, rootId)
+            override fun shares(accountId: String) = enetNodes.sharesStoredChats(accountId)
         },
         settings = settings,
         unmetered = UnmeteredNetwork.watch(context),
@@ -641,7 +641,7 @@ class ChatStoreManager internal constructor(
             null
         }
         val access = pageAccess(
-            row != null && net.shares(holder.accountId, row.rootId.ifEmpty { row.id }), row?.userId, row?.shared == true, asker,
+            row != null && net.shares(holder.accountId), row?.userId, row?.shared == true, asker,
             teamListed = row == null || list != null,
             anyTeamUserId = anyTeam,
         )
