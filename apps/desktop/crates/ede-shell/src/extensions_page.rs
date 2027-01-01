@@ -128,7 +128,7 @@ pub fn demo_feed(state: &str) -> Value {
         email.clone(),
         sample("linear", "Linear", "View issues assigned to you.", "list-checks"),
         sample("notion", "Notion", "Open pages you recently edited.", "file-text"),
-        sample("weather", "Weather", "Check the forecast before you head out.", "cloud"),
+        sample("bookmarks", "Bookmarks", "Keep links to read later.", "bookmark"),
     ];
     let mut page = Page::default();
     if ["update", "remove", "offline"].contains(&state) {
