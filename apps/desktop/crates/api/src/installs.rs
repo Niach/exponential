@@ -132,24 +132,31 @@ pub fn revoke(trpc: &TrpcClient, install_id: &str) -> Result<(), ApiError> {
 }
 
 /// A sign-out from ANOTHER process than the install's own (the CLI's
-/// `logout`, eDE's shell): revokes the install whose identity is stored at
-/// `path` and forgets it. Never mints. BLOCKING.
-pub fn revoke_stored(trpc: &TrpcClient, path: &std::path::Path) {
-    let Some(endpoint) = crate::device_identity::stored_endpoint_id(path) else { return };
+/// `logout`, eDE's shell, the app for the daemon's): revokes the install
+/// whose identity is stored at `path` and forgets it. Never mints. An error =
+/// it may still be registered. BLOCKING.
+pub fn revoke_stored(trpc: &TrpcClient, path: &std::path::Path) -> Result<(), ApiError> {
+    let Some(endpoint) = crate::device_identity::stored_endpoint_id(path) else { return Ok(()) };
+    let mut done = Ok(());
     match mine(trpc) {
         Ok(rows) => {
             for row in rows.iter().filter(|row| row.endpoint_id == endpoint && row.revoked_at.is_none()) {
                 if let Err(err) = revoke(trpc, &row.install_id) {
                     log::warn!("enet: installs.revoke failed: {err}");
+                    done = Err(err);
                 }
             }
         }
-        Err(err) => log::warn!("enet: installs.mine failed: {err}"),
+        Err(err) => {
+            log::warn!("enet: installs.mine failed: {err}");
+            done = Err(err);
+        }
     }
     match std::fs::remove_file(path) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => log::warn!("enet: removing {} failed: {err}", path.display()),
         _ => {}
     }
+    done
 }
 
 // ── #EXP-1950 install approval (fixtures/install-trust.json) ───────────

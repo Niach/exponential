@@ -39,6 +39,7 @@ use serde_json::{json, Value};
 use coding::Settings;
 
 use crate::coding_flow::CodingHub;
+use crate::markdown::MarkdownView;
 use crate::native_dialog::{self, AlertSpec};
 
 use super::doc::{hex, not, path, IdeToasts, Ink, SM};
@@ -302,28 +303,18 @@ impl ToolsPane {
         cx.notify();
     }
 
-    /// The "Reset IDE data" confirm (EXP-367, built for testing fresh-install
-    /// flows): destructive-local-only, so a plain danger confirm suffices —
-    /// everything server-side survives and re-syncs on the next sign-in.
-    /// EXP-369: the reset now also wipes the clones, so the confirm names the
-    /// repos root — the only IDE data that is expensive to recreate.
+    /// The "Reset IDE data" confirm (EXP-367): [`reset_text`], with the
+    /// repositories' folder when nothing in it goes.
     fn confirm_reset(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let repos_root = CodingHub::global(cx).read(cx).settings.repos_root.clone();
-        let spec = AlertSpec::new(
-            "Reset IDE data",
-            format!(
-                "This signs you out on this device and deletes ALL local IDE data: \
-                 settings, accounts, and synced caches. Cloned repositories and \
-                 worktrees under {repos_root} are deleted too, including any \
-                 uncommitted work in them. The app restarts onto the sign-in screen."
-            ),
-            "Reset and restart",
-        )
-        .ok_variant(ButtonVariant::Danger)
-        .on_ok(move |_, cx| {
-            crate::session::reset_ide_data(cx);
-            true
-        });
+        let folder = crate::session::reset_keeps_folder(cx);
+        let text = reset_text(folder.as_ref().map(|folder| folder.to_string_lossy()).as_deref());
+        let spec = AlertSpec::new("Reset IDE data", "", "Reset and restart")
+            .content(move |_, _| div().text_sm().child(MarkdownView::new("reset-ide-data", text.clone())).into_any_element())
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, cx| {
+                crate::session::reset_ide_data(cx);
+                true
+            });
         native_dialog::open_alert(window, cx, spec);
     }
 
@@ -359,6 +350,28 @@ struct Chrome {
     danger_bg: String,
     danger_fg: String,
     danger_hover: String,
+}
+
+/// What the "Reset IDE data" confirm says, GFM. `folder` = the repositories'
+/// folder, when nothing in it is deleted.
+fn reset_text(folder: Option<&str>) -> String {
+    let folder = folder.map(|folder| format!("Nothing in {} is deleted.\n\n", code_span(folder))).unwrap_or_default();
+    format!(
+        "This deletes everything Exponential keeps on this computer and signs you out. You can't get these back:\n\n\
+         - Local desktops with their chats, issues and files\n\
+         - The details of sessions that ran on this computer\n\
+         - Encrypted chats that no other device can open\n\n\
+         {folder}\
+         Your issues and boards come back when you sign in."
+    )
+}
+
+/// `text` as it is, also with a backtick in it.
+fn code_span(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') { " " } else { "" };
+    format!("{fence}{pad}{text}{pad}{fence}")
 }
 
 /// A `web_sm` `Button` (32 px, `px 12`, `text_sm` on a line of 1, the theme
@@ -403,7 +416,7 @@ fn document(ink: &Ink, paint: &Paint, chrome: &Chrome) -> Value {
     // EXP-367: local-only destructive hatch for testing fresh-install flows.
     let mut label = ink.text("danger_band_label", json!("Danger zone"), SM, &chrome.danger);
     label["style"]["fontWeight"] = json!(500);
-    let mut sentence = ink.text("danger_text", json!("Sign out and delete all local settings, accounts, caches, and cloned repositories."), SM, &ink.muted);
+    let mut sentence = ink.text("danger_text", json!("Sign out and delete what Exponential keeps on this computer."), SM, &ink.muted);
     sentence["style"]["flexGrow"] = json!(1);
     sentence["style"]["flexShrink"] = json!(1);
     sentence["style"]["minWidth"] = json!(0);
@@ -418,6 +431,23 @@ fn document(ink: &Ink, paint: &Paint, chrome: &Chrome) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reset_names_the_folder_it_leaves() {
+        let text = reset_text(Some("/home/ada/my_*work*/repos"));
+        assert!(text.contains("can open\n\nNothing in `/home/ada/my_*work*/repos` is deleted.\n\nYour issues"));
+        let without = reset_text(None);
+        assert!(!without.contains("Nothing in"));
+        assert!(without.contains("can open\n\nYour issues and boards come back when you sign in."));
+        assert_eq!(without.matches("\n- ").count(), 3);
+    }
+
+    #[test]
+    fn a_code_span_shows_the_path_as_it_is() {
+        assert_eq!(code_span(r"C:\Users\ada\repos"), r"`C:\Users\ada\repos`");
+        assert_eq!(code_span("/a/b``c"), "```/a/b``c```");
+        assert_eq!(code_span("/a/b`"), "`` /a/b` ``");
+    }
 
     /// #EXP-1629: the document raises no issue a debug build's mount check
     /// refuses (#EXP-1767's class).

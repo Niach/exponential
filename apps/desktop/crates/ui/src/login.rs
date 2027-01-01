@@ -296,7 +296,8 @@ impl LoginView {
             config_pending: false,
             pending_provider: None,
             copy_url: None,
-            error: None,
+            // What "Reset IDE data" left on the server.
+            error: cx.try_global::<AuthContext>().and_then(|auth| crate::reset::take_note(&auth.data_dir)).map(Into::into),
             _subscriptions: subscriptions,
         };
         this.fetch_auth_config(cx);
