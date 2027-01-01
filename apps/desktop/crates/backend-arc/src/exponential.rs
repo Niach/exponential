@@ -125,6 +125,11 @@ pub fn standing(machine_dir: &Path) -> Standing {
     }
 }
 
+/// The signed-in person's user id, from this computer's files only.
+pub fn signed_in_as(machine_dir: &Path) -> Option<String> {
+    find(machine_dir).map(|found| found.account.user_id)
+}
+
 /// A call that gave no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {

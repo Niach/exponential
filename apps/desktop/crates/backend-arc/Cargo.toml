@@ -16,6 +16,7 @@ arc-core = { path = "../arc-core" }
 arc-proto = { path = "../arc-proto" }
 arc-audio = { path = "../arc-audio" }
 arc-display = { path = "../arc-display" }
+arc-pictures = { path = "../arc-pictures" }
 arc-voice = { path = "../arc-voice" }
 device-registry = { path = "../device-registry", features = ["arc-proto"] }
 enet-core = { path = "../enet-core" }
@@ -45,9 +46,6 @@ thiserror = "2"
 # The reset time of a used-up quota, in this machine's time zone (#ARC-40).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 qrcode = { version = "0.14", default-features = false }
-# #ARC-134: the pictures an ARC's screen names (src/pictures.rs).
-exp-http = { path = "../exp-http" }
-reqwest = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

@@ -140,6 +140,8 @@ pub enum Input {
     },
     /// The user's device list changed: a phone or an ARC may be removed.
     DevicesChanged,
+    /// Who is signed in to Exponential on this computer changed (the user id).
+    Account(Option<String>),
     /// A phone came back but its device list could not be had: whether it
     /// or an ARC was removed is not known.
     Unchecked {
@@ -401,6 +403,10 @@ pub struct Hub {
     display: Display,
     /// The parts of pictures still to be sent ([`pictures`]).
     parts: pictures::Held,
+    /// Whether a chat's screens load them (amendments 39).
+    web_pictures: Option<crate::pictures::Setting>,
+    /// The user's phones heard since they connected.
+    phones_here: HashSet<String>,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
     /// Not the user's phones, but they wrote: in the log already.
@@ -475,6 +481,8 @@ impl Hub {
             agent,
             display,
             parts: Default::default(),
+            web_pictures: None,
+            phones_here: HashSet::new(),
             modules,
             publisher: Publisher::default(),
             ignored: HashSet::new(),
@@ -532,6 +540,12 @@ impl Hub {
     /// answers with [`Input::Apps`].
     pub fn with_apps(mut self, apps: flume::Sender<crate::apps::Ask>) -> Self {
         self.apps = Some(apps);
+        self
+    }
+
+    /// The setting the phones' `pictures.web` changes.
+    pub fn with_pictures(mut self, setting: crate::pictures::Setting) -> Self {
+        self.web_pictures = Some(setting);
         self
     }
 
@@ -655,6 +669,7 @@ impl Hub {
             Input::PeerGone { from } => {
                 self.publisher.drop_peer(&from);
                 self.voice_phones.remove(&from);
+                self.phones_here.remove(&from);
                 self.listen_peer_gone(&from);
                 self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
                 self.ask_apps(crate::apps::Ask::Gone { phone: from.clone() });
@@ -670,6 +685,7 @@ impl Hub {
                 self.check_devices();
                 self.ask_apps(crate::apps::Ask::Devices);
             }
+            Input::Account(account) => self.on_account(account),
             Input::Unchecked { from } => self.drop_kept(&from),
             Input::Speech(e) => self.on_speech(e, now),
             Input::Agent(e) => self.on_agent(e, now),
@@ -804,7 +820,11 @@ impl Hub {
             if self.ignored.len() < MAX_IGNORED && self.ignored.insert(from.clone()) {
                 log::warn!("arc: messages from {from}, which is no phone of this user: ignored");
             }
+            self.phones_here.remove(&from);
             return;
+        }
+        if self.phones_here.insert(from.clone()) {
+            self.tell_pictures(&from);
         }
         if publisher::is_feed(bytes) {
             self.phone_heard(&from);
@@ -1037,6 +1057,7 @@ impl Hub {
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
+            Sealed::Command(Command::PicturesWeb { on, at }) => self.on_pictures_web(&from, arc_pictures::choice::Choice { on, at }, now_s),
             Sealed::Command(Command::AppsChoose { arc, ids }) => self.ask_apps(crate::apps::Ask::Choose { phone: from, arc, ids }),
             Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {
                 phone: from,
