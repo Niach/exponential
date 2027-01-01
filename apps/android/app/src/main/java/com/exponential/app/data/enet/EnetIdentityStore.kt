@@ -68,6 +68,9 @@ class EnetIdentityVault(
         identity
     }
 
+    /** Whether an identity is kept for the account, one that does not open any more too. */
+    fun keeps(accountId: String): Boolean = synchronized(lock) { slots.get(slotKey(accountId)) != null }
+
     /** Drops the account's identity (explicit sign-out, or the server revoked it). */
     fun forget(accountId: String) = synchronized(lock) {
         cached.remove(accountId)
