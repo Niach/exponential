@@ -214,8 +214,9 @@ pub fn host(kinds: &Kinds, label: Option<String>) -> anyhow::Result<ExitCode> {
     }
     // #EXP-2931: with "Run in the background" off it ends with the app.
     crate::background::watch(&data_dir);
-    // Opened chat files an earlier sign-out could not delete, also when
-    // nobody is signed in and this ends at once.
+    // Opened chat files an earlier sign-out could not delete or didn't get
+    // to, also when nobody is signed in and this ends at once.
+    api::accounts::AuthStore::load(data_dir.clone()).settle_chat_files();
     api::chat_files::finish(&data_dir);
     api::chat_files::keep_finishing(&data_dir);
     match layout(&data_dir, kinds).map_err(|err| anyhow!(err))? {

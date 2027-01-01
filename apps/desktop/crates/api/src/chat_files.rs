@@ -396,6 +396,17 @@ pub fn settle(data_dir: &Path, known: &[String], signed_in: impl Fn(&str) -> boo
             }
         } else {
             wipe(data_dir, &account);
+            reopen(data_dir, &account, || signed_in(&account));
+        }
+    }
+}
+
+/// After a [`wipe`]: a sign-in that came between the look and the deletion
+/// has its folder again.
+pub(crate) fn reopen(data_dir: &Path, account_id: &str, signed_in: impl Fn() -> bool) {
+    if signed_in() {
+        if let Err(err) = admit(data_dir, account_id, signed_in) {
+            log::warn!("chat files: the folder is not ready: {err}");
         }
     }
 }
@@ -604,11 +615,12 @@ pub fn wipe_all(data_dir: &Path) -> bool {
 }
 
 /// The backends' half of a host's start: what an account that is not
-/// `signed_in` left there goes. None is admitted: its worker does that.
+/// `signed_in` left there goes. The others are their workers' to admit.
 pub(crate) fn settle_backend(dir: &Path, signed_in: impl Fn(&str) -> bool) {
     for account in accounts(dir) {
         if !signed_in(&account) {
             wipe_one(dir, &account);
+            reopen(dir, &account, || signed_in(&account));
         }
     }
 }
@@ -1362,6 +1374,24 @@ mod tests {
         settle(&dir.0, &["signed-in".to_string()], |account| account == "signed-in");
         assert_nothing_left(&dir);
         assert!(opening(&dir.0, "signed-in").is_ok());
+    }
+
+    /// Signed in between the look and the deletion: open at the end.
+    #[test]
+    fn a_sign_in_during_a_start_ends_with_an_open_folder() {
+        for backend in [false, true] {
+            let dir = Dir::new("settle-sign-in");
+            admit(&dir.0, ACCOUNT, || true).unwrap();
+            let copy = dir.copy("s-1", "a.png");
+            let asked = std::cell::Cell::new(0);
+            let signed_in = |_: &str| asked.replace(asked.get() + 1) > 0;
+            if backend {
+                settle_backend(&dir.0, signed_in);
+            } else {
+                settle(&dir.0, &[], signed_in);
+            }
+            assert!(!copy.exists() && dir.copy("s-1", "b.png").exists(), "{backend}");
+        }
     }
 
     #[test]
