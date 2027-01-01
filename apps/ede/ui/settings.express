@@ -713,6 +713,7 @@ sc_dialog_ok = Button(label=$/shortcuts/editor/confirm, variant="default", disab
 mod_keyboard = Stack(direction="vertical", gap="xl", children=[keyboard_repeat, keyboard_layouts, shortcuts, sc_dialog], visible=eq(a=$/settings/module, b="keyboard"))
 # Extensions (#AOS-5): our app store. The shell feeds /extensions {loading, error, empty, installed, available,
 # remove} (extensions_page.rs) and takes ede_settings {page: extensions, key: open|install|remove|keep|confirm, value: id}.
+# The catalogue still lists it as later: nobody is led here until the store is online.
 ext_offline = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card"}, children=[ext_offline_i, ext_offline_t, ext_offline_c], visible=not(value=eq(a=$/extensions/error, b="")))
 ext_offline_i = Icon(name="ui-offline", size="sm")
 ext_offline_t = Text(text=$/extensions/error, style={flexGrow: 1, minWidth: 0})
@@ -996,7 +997,7 @@ mod_unavailable = Box(style={display: "flex", flexDirection: "column", alignItem
 unavailable_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 unavailable_title = Text(text=$/settings/title, variant="title")
 unavailable_text = Text(text="Not available right now", variant="muted")
-mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[later_icon, later_title, later_text, later_history], visible=eq(a=$/settings/kind, b="later"))
+mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[later_icon, later_title, later_text, later_history], visible=and(values=[eq(a=$/settings/kind, b="later"), not(value=eq(a=$/settings/module, b="extensions"))]))
 later_icon = Icon(name="hourglass", size="xl", tone="neutral")
 later_title = Text(text=$/settings/title, variant="title")
 later_text = Text(text="Not on this desktop yet", variant="muted")
