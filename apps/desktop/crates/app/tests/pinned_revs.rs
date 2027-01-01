@@ -30,6 +30,7 @@ fn lockfile_pins_the_expected_gpui_versions() {
 
     let mut gpui_pre = 0usize;
     let mut component = 0usize;
+    let mut image_webp = 0usize;
     for package in lock.split("[[package]]").skip(1) {
         let field = |key: &str| {
             package.lines().find_map(|line| {
@@ -40,6 +41,11 @@ fn lockfile_pins_the_expected_gpui_versions() {
         let (Some(name), Some(version)) = (field("name"), field("version")) else {
             continue;
         };
+        // vendor/image-webp: `image`, gpui and resvg must all use that copy.
+        if name == "image-webp" {
+            image_webp += 1;
+            assert!(field("source").is_none(), "image-webp {version} doesn't come from vendor/image-webp");
+        }
         if let Some(source) = field("source") {
             assert!(
                 !source.contains("github.com/zed-industries/zed")
@@ -57,6 +63,7 @@ fn lockfile_pins_the_expected_gpui_versions() {
         }
     }
 
+    assert_eq!(image_webp, 1, "image-webp must be in Cargo.lock exactly once");
     // A refactor that renamed/moved the packages entirely must fail loudly too.
     assert!(gpui_pre > 0, "no gpui-pre packages found in Cargo.lock");
     assert!(

@@ -2546,7 +2546,7 @@ Applies to the following 3 components:
     MIT elected from `MIT OR Apache-2.0`
   image 0.25.10
     MIT elected from `MIT OR Apache-2.0`
-  image-webp 0.2.4
+  image-webp 0.2.5
     MIT elected from `MIT OR Apache-2.0`
 
 ..............................................................................
@@ -13603,7 +13603,7 @@ Elections made in this build
     MIT elected from `Unlicense OR MIT`
   image 0.25.10
     MIT elected from `MIT OR Apache-2.0`
-  image-webp 0.2.4
+  image-webp 0.2.5
     MIT elected from `MIT OR Apache-2.0`
   indexmap 2.14.0
     MIT elected from `Apache-2.0 OR MIT`

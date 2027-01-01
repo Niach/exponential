@@ -140,8 +140,8 @@ pub enum Input {
     },
     /// The user's device list changed: a phone or an ARC may be removed.
     DevicesChanged,
-    /// Who is signed in to Exponential on this computer changed (the user id).
-    Account(Option<String>),
+    /// Who is signed in to Exponential on this computer changed (the user ids).
+    Account(Vec<String>),
     /// A phone came back but its device list could not be had: whether it
     /// or an ARC was removed is not known.
     Unchecked {
@@ -685,7 +685,7 @@ impl Hub {
                 self.check_devices();
                 self.ask_apps(crate::apps::Ask::Devices);
             }
-            Input::Account(account) => self.on_account(account),
+            Input::Account(accounts) => self.on_account(&accounts),
             Input::Unchecked { from } => self.drop_kept(&from),
             Input::Speech(e) => self.on_speech(e, now),
             Input::Agent(e) => self.on_agent(e, now),
