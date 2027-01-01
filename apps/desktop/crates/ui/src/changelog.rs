@@ -151,7 +151,9 @@ mod tests {
     /// web suite that reads this file.
     #[test]
     fn the_mirrored_entry_is_filled_in() {
-        assert!(LATEST.id.starts_with("2026-"));
+        let (year, rest) = LATEST.id.split_once('-').expect("the id starts with its year");
+        assert!(year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()), "the id starts with its year");
+        assert!(!rest.is_empty());
         assert_eq!(LATEST.date.len(), 10, "ISO date, display only");
         assert!(!LATEST.title.is_empty());
         assert!(!LATEST.summary.is_empty());
