@@ -2,13 +2,15 @@
 # run.sh <built products> <simulator udid> <out folder> [test…]: runs the
 # tests against server.sh (start this inside it). Without names: every one the
 # build has, the first three first. Exit 1 when one fails.
+#   RUN_TESTS  names, when none are given    RUN_LOOK  light | dark
+#   RUN_TEXT   a text size category
 set -uo pipefail
 B=$1 U=$2 O=$3; shift 3; mkdir -p "$O"
-T=("$@")
+T=("$@"); if [ ${#T[@]} = 0 ]; then for t in ${RUN_TESTS:-}; do T+=("FileRunTests/$t"); done; fi
 X=$(ls "$B"/Exponential_*.xctestrun | head -1)
 has() { grep -rq "$1" "$B"/*/ExponentialUITests-Runner.app/PlugIns/ExponentialUITests.xctest; }
 if [ ${#T[@]} = 0 ]; then
-  if has FileRunTests; then T+=(FileRunTests/testOpen FileRunTests/testSignOutWhilePlaying FileRunTests/testSecondAccount FileRunTests/testWalk FileRunTests/testDamaged FileRunTests/testOffline FileRunTests/testSignOut FileRunTests/testBackground FileRunTests/testKill FileRunTests/testLock FileRunTests/testViewer FileRunTests/testAnswer FileRunTests/testSharePicture FileRunTests/testSignOutWhileSharing FileRunTests/testMeasure); fi
+  if has FileRunTests; then T+=(FileRunTests/testOpen FileRunTests/testSignOutWhilePlaying FileRunTests/testSecondAccount FileRunTests/testShareFile FileRunTests/testWalk FileRunTests/testDamaged FileRunTests/testOffline FileRunTests/testSignOut FileRunTests/testBackground FileRunTests/testKill FileRunTests/testLock FileRunTests/testViewer FileRunTests/testAnswer FileRunTests/testSharePicture FileRunTests/testSignOutWhileSharing FileRunTests/testMeasure); fi
   if has UploadRunTests; then T+=(UploadRunTests/testOneOfThree UploadRunTests/testOffline UploadRunTests/testSubIssue UploadRunTests/testShare); fi
 fi
 limit() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' "$n" "$@"; }
@@ -19,11 +21,16 @@ big=$($PSQL -qAt -c "select string_agg(id::text, ',' order by size_bytes) from a
 bad=0
 for t in "${T[@]}"; do
   o=$O/${t#*/}; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; at=$SECONDS
-  env TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
+  one() { env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
     TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=http://localhost:5214 \
     perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
-    -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1
-  e=$?; [ $e = 0 ] || bad=1
+    -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
+  one; e=$?
+  # The simulator, not the app: once more, and said so.
+  if [ $e != 0 ] && grep -qE "Failed to launch|Timed out while launching" "$RUN_DIR/${t#*/}.log"; then
+    echo "== $t: the simulator didn't start the app, once more"; rm -rf "$o"; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; one; e=$?
+  fi
+  [ $e = 0 ] || bad=1
   echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" 2>/dev/null
   grep -E "error:" "$RUN_DIR/${t#*/}.log" | sed 's/^.*error: //' | cut -c1-240 | sort -u | head -5
 done

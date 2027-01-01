@@ -91,6 +91,24 @@ jobs:
     needs: [server, app]
     runs-on: xcode-27
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: phone-1
+            tests: testOpen testSignOutWhilePlaying testSecondAccount testShareFile testSignOut testKill testMeasure
+          - name: phone-2
+            expui: true
+            tests: testBackground testLock testSharePicture testSignOutWhileSharing testOffline testDamaged testViewer testAnswer
+          - name: small
+            device: iPhone SE (3rd generation)
+            look: light
+            text: UICTContentSizeCategoryAccessibilityL
+            tests: testOpen testWalk testShareFile testViewer testAnswer
+          - name: tablet
+            device: iPad (A16)
+            tests: testOpen testWalk testShareFile testSharePicture testViewer testAnswer testSignOut
+    name: run (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27 + the iOS 27 simulator
@@ -112,8 +130,19 @@ jobs:
           tar -xzf "$RUNNER_TEMP/server.tgz" -C apps/web .output
           tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" media
           tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"
+      - name: Another simulator
+        if: matrix.device
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          runtime=$(xcrun simctl list devices -j | jq -r --arg u "$IOS_SIM_UDID" '.devices | to_entries[] | select(any(.value[]; .udid == $u)) | .key')
+          type=$(xcrun simctl list devicetypes -j | jq -r --arg n "$DEVICE" '.devicetypes[] | select(.name == $n) | .identifier')
+          echo "IOS_SIM_UDID=$(xcrun simctl create run "$type" "$runtime")" >> "$GITHUB_ENV"
       - name: Run the app
         env:
+          RUN_TESTS: ${{ matrix.tests }}
+          RUN_LOOK: ${{ matrix.look }}
+          RUN_TEXT: ${{ matrix.text }}
           RUN_DIR: ${{ runner.temp }}/run
           MEDIA: ${{ runner.temp }}/media
           SEALTOOL: ${{ runner.temp }}/sealtool
@@ -121,7 +150,7 @@ jobs:
           bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
           "$RUNNER_TEMP/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out"
       - name: Run the ExpUI suite
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.expui }}
         run: |
           set -o pipefail
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/Products/ExpUI_*.xctestrun | head -1)" \
@@ -132,6 +161,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: results
+          name: results-${{ matrix.name }}
           path: ${{ runner.temp }}/out
           retention-days: 7

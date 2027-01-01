@@ -13,6 +13,11 @@ final class FileRunTests: XCTestCase {
         try? (old + line + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
     private func check(_ ok: Bool, _ what: String) { say("\(ok ? "PASS" : "FAIL") \(what)"); XCTAssertTrue(ok, what) }
+    /// What the rest of a test stands on: without it the test ends here.
+    @MainActor private func must(_ ok: Bool, _ what: String) {
+        if ok { return }
+        say("STOP \(what)"); keep("stop"); dump(XCUIApplication(), "stop"); continueAfterFailure = false; XCTFail("not reached: \(what)")
+    }
     private func keep(_ name: String) {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
     }
@@ -44,30 +49,89 @@ final class FileRunTests: XCTestCase {
         }
         return found
     }
-    private func noCopies(_ t: Double = 5) -> Bool {
+    private func noCopies(_ t: Double = 5) -> Bool { until(t) { copies().isEmpty } }
+    private func until(_ t: Double, _ ok: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(t)
-        while Date() < end { if copies().isEmpty { return true }; usleep(100_000) }
-        return copies().isEmpty
+        while Date() < end { if ok() { return true }; usleep(100_000) }
+        return ok()
     }
+    /// Folders of files that are opening or open.
+    private func opens() -> Int {
+        let root = env["RUN_CONTAINERS"]!, fm = FileManager.default
+        func sub(_ path: String) -> [String] {
+            ((try? fm.contentsOfDirectory(atPath: path)) ?? []).map { "\(path)/\($0)" }.filter { var d: ObjCBool = false; return fm.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+        }
+        return sub(root).flatMap { sub("\($0)/Library/Caches/opened-files") }.flatMap(sub).flatMap(sub).count
+    }
+    private func nothingLeft(_ t: Double = 5) -> Bool { until(t) { copies().isEmpty && opens() == 0 } }
+    private func left() -> String { "\(copies().count) files, \(opens()) folders" }
     @MainActor private func start() -> XCUIApplication {
         continueAfterFailure = true
         mode("ok")
         let app = makeScreenshotApp()
         app.launchEnvironment["EXP_RUN_KEYS"] = env["RUN_KEYS"]
         app.launchEnvironment["EXP_RUN_DIR"] = dir
-        if let size = env["RUN_TEXT"] { app.launchArguments += ["-UIPreferredContentSizeCategoryName", size] }
-        launchSignedIn(app)
+        _ = launchSignedIn(app, extraArguments: env["RUN_TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         return app
+    }
+    /// Drags the page under `x` by about a third of the screen, without a throw.
+    @MainActor private func drag(_ app: XCUIApplication, _ x: CGFloat, up: Bool) {
+        let h = app.frame.height, zero = app.coordinate(withNormalizedOffset: .zero)
+        let low = zero.withOffset(CGVector(dx: x, dy: h * 0.68)), high = zero.withOffset(CGVector(dx: x, dy: h * 0.36))
+        (up ? low : high).press(forDuration: 0.02, thenDragTo: up ? high : low, withVelocity: .fast, thenHoldForDuration: 0.1)
+    }
+    /// Scrolls until the element stands clear of the bars.
+    @MainActor private func reach(_ app: XCUIApplication, _ e: XCUIElement, x: CGFloat, up first: Bool) -> Bool {
+        let h = app.frame.height; var up = first, misses = 0, last: CGFloat?
+        for _ in 0..<45 {
+            if e.exists {
+                let y = e.frame.midY
+                if y > 165, y < h - 170 { return true }
+                if let last, abs(last - y) < 2 { return e.isHittable }
+                last = y; drag(app, x, up: y > h / 2)
+            } else {
+                misses += 1; last = nil
+                if misses == 15 { up.toggle() }
+                drag(app, x, up: up)
+            }
+        }
+        return false
     }
     @MainActor private func open(_ app: XCUIApplication, _ title: String) {
         let tab = shellEntry(app, "tab-chats", within: 20)
         if tab.exists, tab.isHittable { tab.tap() }
-        let row = has(app, title)
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "no chat \(title)")
-        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        let rows = app.buttons.matching(identifier: "chat-row")
+        must(rows.firstMatch.waitForExistence(timeout: 30), "the chat list")
+        let row = rows.matching(NSPredicate(format: "label CONTAINS %@", ", \(title),")).firstMatch
+        must(reach(app, row, x: rows.firstMatch.frame.midX, up: true), "\(title) in the list")
         row.tap()
-        _ = anyElement(app, identified: "chat-screen").waitForExistence(timeout: 15)
+        must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == %@", title)).firstMatch.waitForExistence(timeout: 15), "\(title) is open")
         settle(3)
+    }
+    /// A file of a message, by the name it shows ("image" for every picture).
+    @MainActor private func file(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'user-message-bubble', 'chat-bubble'} AND label BEGINSWITH %@", name)).firstMatch
+    }
+    @MainActor private func closePlayer(_ app: XCUIApplication) {
+        let close = app.buttons["Close Button"]
+        for _ in 0..<6 {
+            if close.exists, close.isHittable { close.tap(); break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap(); usleep(500_000)
+        }
+        settle(1); must(!close.exists, "the player is closed")
+    }
+    /// The system's sheet takes a while on a fresh simulator: three pictures.
+    @MainActor private func sheet(_ app: XCUIApplication, _ name: String) {
+        for (i, wait) in [2, 4, 8].enumerated() { settle(UInt32(wait)); keep("\(name)-\(i + 1)") }
+        dump(app, name)
+    }
+    @MainActor private func closeSheet(_ app: XCUIApplication) {
+        let close = app.buttons["Close"]
+        if close.exists, close.isHittable { close.tap() } else {
+            let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height, x = app.frame.width / 2
+            zero.withOffset(CGVector(dx: x, dy: h * 0.12)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: x, dy: h * 0.95)))
+        }
+        settle(2)
     }
     @MainActor private func back(_ app: XCUIApplication) { if !isSplitLayout { goBack(app); settle(1) } }
 
@@ -81,8 +145,8 @@ final class FileRunTests: XCTestCase {
 
     @MainActor private func toast(_ app: XCUIApplication, _ text: String, _ t: Double = 10) -> Bool { has(app, text).waitForExistence(timeout: t) }
     @MainActor private func tapFile(_ app: XCUIApplication, _ name: String) {
-        let e = has(app, name); XCTAssertTrue(e.waitForExistence(timeout: 15), "no \(name)")
-        for _ in 0..<5 where !e.isHittable { app.swipeUp() }
+        let e = file(app, name)
+        must(reach(app, e, x: app.frame.width * 0.65, up: false), "\(name) in the chat")
         e.tap()
     }
 
@@ -91,17 +155,21 @@ final class FileRunTests: XCTestCase {
         let app = start(); open(app, "Clip, note and report"); keep("open-0"); dump(app, "open-0")
         tapFile(app, "clip.mp4"); settle(3); keep("open-video"); dump(app, "open-video")
         check(copies().contains { $0.hasSuffix("clip.mp4") }, "the clip's copy is there while it plays: \(copies().count)")
-        let done = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Done'}")).firstMatch
-        if done.waitForExistence(timeout: 3) { done.tap() } else { app.tap(); settle(1); done.tap() }
-        settle(2)
-        check(!copies().contains { $0.hasSuffix("clip.mp4") }, "the clip's copy is gone once the player closed")
+        closePlayer(app); keep("open-video-closed")
+        check(until(5) { !copies().contains { $0.hasSuffix("clip.mp4") } }, "the clip's copy is gone once the player closed")
         tapFile(app, "note.m4a"); settle(3); keep("open-audio")
-        if done.waitForExistence(timeout: 3) { done.tap() } else { app.tap(); settle(1); done.tap() }
-        settle(2)
-        tapFile(app, "Report"); settle(3); keep("open-share"); dump(app, "open-share"); say("share copy: \(copies())")
-        app.swipeDown(velocity: .fast); settle(2)
-        if has(app, "Close").isHittable { has(app, "Close").tap() }
-        settle(2); keep("open-end"); say("left: \(copies().count)")
+        check(copies().contains { $0.hasSuffix("note.m4a") }, "the note's copy is there while it plays")
+        closePlayer(app)
+        check(until(5) { !copies().contains { $0.hasSuffix("note.m4a") } }, "the note's copy is gone once the player closed")
+    }
+
+    /// A report in the system's sheet, and the same for a plain file.
+    @MainActor func testShareFile() {
+        let app = start(); open(app, "Clip, note and report"); tapFile(app, "Report"); sheet(app, "sheet")
+        check(copies().contains { $0.hasSuffix("Report_.pdf") }, "the report's copy is there under its cleaned name: \(copies().count)")
+        closeSheet(app); keep("sheet-closed")
+        check(until(8) { !copies().contains { $0.hasSuffix("Report_.pdf") } }, "the report's copy is gone once the sheet closed")
+        back(app); open(app, "Plain files as today"); tapFile(app, "report.pdf"); sheet(app, "plain")
     }
 
     @MainActor func testDamaged() {
@@ -114,35 +182,51 @@ final class FileRunTests: XCTestCase {
         let app = start(); open(app, "Clip, note and report"); mode("down"); settle(1)
         tapFile(app, "Report"); settle(3); keep("off-1"); dump(app, "off-1")
         check(noCopies(2), "no network: nothing on disk")
-        mode("ok"); settle(6); tapFile(app, "Report"); settle(4); keep("off-2")
+        mode("ok"); settle(6); tapFile(app, "Report"); sheet(app, "off-2")
         check(!copies().isEmpty, "network back: it opens")
     }
 
+    /// Opens the 51 MB archive slowly; the test goes on while it is under way.
+    @MainActor private func openLarge(_ speed: Int) -> XCUIApplication {
+        let app = start(); open(app, "Large files"); must(nothingLeft(15), "the posters are done")
+        mode("slow \(speed)"); tapFile(app, "archive.zip")
+        must(until(5) { opens() > 0 }, "the archive is opening"); settle(2)
+        say("opening: \(left())"); must(!copies().contains { $0.hasSuffix("archive.zip") }, "still under way")
+        return app
+    }
     /// Signing out while 50 MB are on their way.
     @MainActor func testSignOut() {
-        let app = start(); open(app, "Large files"); settle(2); mode("slow 4000000")
-        tapFile(app, "archive.zip"); settle(3); keep("out-1")
-        say("while opening: \(copies().count) files on disk")
-        check(!copies().isEmpty, "the open is running")
+        let app = openLarge(4_000_000); keep("out-1"); dump(app, "out-1")
         cmd("signout"); check(waitLog("signout", 20), "signed out")
-        check(noCopies(3), "nothing is left after signing out: \(copies())")
-        mode("ok"); settle(5); keep("out-2"); check(noCopies(1), "and nothing comes back")
+        check(nothingLeft(3), "nothing is left after signing out: \(left())")
+        mode("ok"); settle(6); keep("out-2"); check(nothingLeft(1), "and nothing comes back: \(left())")
     }
 
-    /// The app goes away and comes back while a file opens.
+    /// The app goes away and comes back while a file opens: it opens, or says it couldn't.
     @MainActor func testBackground() {
-        let app = start(); open(app, "Large files"); settle(2); mode("slow 8000000")
-        tapFile(app, "archive.zip"); settle(2)
-        XCUIDevice.shared.press(.home); settle(4); app.activate(); settle(10); keep("bg-1"); dump(app, "bg-1")
-        say("back: \(copies().count) files on disk"); mode("ok")
+        let app = openLarge(6_000_000)
+        XCUIDevice.shared.press(.home); settle(5); say("away: \(left())"); app.activate(); settle(1); keep("bg-1"); mode("ok")
+        ended(app, "bg")
+    }
+    @MainActor private func ended(_ app: XCUIApplication, _ name: String) {
+        var opened = false, told = false
+        _ = until(25) {
+            opened = copies().contains { $0.hasSuffix("archive.zip") }
+            told = !opened && has(app, "Couldn't download the file").exists
+            return opened || told
+        }
+        sheet(app, name); say("back: \(opened ? "opened" : told ? "said it couldn't" : "neither"), \(left())")
+        check(opened || told, "the file opened, or the app said it couldn't")
+        if opened { closeSheet(app) }
+        check(nothingLeft(10), "nothing is left afterwards: \(left())")
     }
 
     /// Killed while a file opens: the next start leaves nothing.
     @MainActor func testKill() {
-        let app = start(); open(app, "Large files"); settle(2); mode("slow 4000000")
-        tapFile(app, "archive.zip"); settle(3); check(!copies().isEmpty, "the open is running")
-        app.terminate(); say("killed: \(copies().count) files on disk"); mode("ok")
-        app.launch(); settle(4); check(noCopies(5), "nothing is left after the next start: \(copies().count)")
+        let app = openLarge(4_000_000)
+        app.terminate(); say("killed: \(left())"); mode("ok")
+        app.launchArguments.removeAll { $0 == "-uiTestingReset" }
+        app.launch(); settle(4); check(nothingLeft(8), "nothing is left after the next start: \(left())")
     }
 
     @MainActor func testMeasure() {
@@ -160,13 +244,15 @@ final class FileRunTests: XCTestCase {
 
     @MainActor func testViewer() {
         let app = start(); open(app, "Pictures from the site visit"); keep("view-0"); dump(app, "view-0")
-        let pic = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Büro 1' OR label CONTAINS 'photo.jpg'")).firstMatch
-        XCTAssertTrue(pic.waitForExistence(timeout: 10)); pic.tap(); settle(2); keep("view-1"); dump(app, "view-1")
+        tapFile(app, "image"); settle(2); keep("view-1"); dump(app, "view-1")
     }
 
     @MainActor func testAnswer() {
         let app = start(); open(app, "Pick a front page"); keep("ask-0"); dump(app, "ask-0")
-        has(app, "Draft B").tap(); settle(2); keep("ask-1"); dump(app, "ask-1")
+        let b = app.buttons.matching(NSPredicate(format: "identifier == 'decision-card-option' AND label == 'Draft B'")).firstMatch
+        must(b.waitForExistence(timeout: 10), "the card's choices"); b.tap(); settle(1); keep("ask-1")
+        app.buttons["decision-card-answer"].tap(); settle(4); keep("ask-2"); dump(app, "ask-2")
+        check(!app.buttons["decision-card-answer"].exists, "the answer is on its way")
         back(app); open(app, "Plan for the front page"); keep("plan-0"); dump(app, "plan-0")
     }
 
@@ -178,17 +264,16 @@ final class FileRunTests: XCTestCase {
     }
     @MainActor private func sharePicture(_ app: XCUIApplication) {
         open(app, "Pictures from the site visit")
-        let pic = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Büro 1' OR label CONTAINS 'photo.jpg'")).firstMatch
-        XCTAssertTrue(pic.waitForExistence(timeout: 10)); pic.press(forDuration: 1.0); settle(1); keep("share-menu"); dump(app, "share-menu")
-        has(app, "Share").tap(); settle(3); keep("share-sheet"); dump(app, "share-sheet")
+        let pic = file(app, "image"); must(reach(app, pic, x: app.frame.width * 0.65, up: false), "a picture in the chat")
+        pic.press(forDuration: 1.0); settle(1); keep("share-menu"); dump(app, "share-menu")
+        let share = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Share' AND elementType IN {9, 54, 56}")).firstMatch
+        must(share.waitForExistence(timeout: 5), "Share in the picture's menu"); share.tap(); sheet(app, "share-sheet")
         check(copies().contains { $0.hasSuffix(".png") }, "the shared picture is in the private folder: \(copies())")
         check(shareLeft().isEmpty, "nothing in tmp/image-share: \(shareLeft())")
     }
     @MainActor func testSharePicture() {
         let app = start(); sharePicture(app)
-        app.swipeDown(velocity: .fast); settle(2)
-        let close = app.buttons["Close"]; if close.exists, close.isHittable { close.tap() }
-        settle(2); keep("share-closed"); say("after the sheet: \(copies())")
+        closeSheet(app); keep("share-closed"); say("after the sheet: \(copies())")
         back(app); settle(2); check(noCopies(3), "nothing is left: \(copies())"); check(shareLeft().isEmpty, "nor in tmp")
     }
     @MainActor func testSignOutWhileSharing() {
@@ -200,21 +285,23 @@ final class FileRunTests: XCTestCase {
         check(!copies().isEmpty, "playing"); cmd("signout"); check(waitLog("signout", 20), "signed out")
         settle(2); keep("play-out"); check(noCopies(3), "nothing is left: \(copies())")
     }
+    @MainActor private func results(_ app: XCUIApplication) {
+        let tab = app.buttons["session-tabs-results"]
+        must(tab.waitForExistence(timeout: 10), "the Results tab"); tab.tap(); settle(4)
+    }
     /// A long result picture, then a second person of the same team on this phone.
     @MainActor func testSecondAccount() {
-        let app = start(); open(app, "Long page"); settle(3); keep("second-1"); dump(app, "second-1")
+        let app = start(); open(app, "Long page"); results(app); keep("second-1"); dump(app, "second-1")
         cmd("signout"); check(waitLog("signout", 20), "signed out"); settle(2); keep("second-2")
         signIn(app, email: ScreenshotSeed.starterEmail, password: ScreenshotSeed.starterPassword)
-        dismissSavePasswordSheet(timeout: 5)
-        open(app, "Long page"); settle(4); keep("second-3"); dump(app, "second-3")
+        open(app, "Long page"); results(app); keep("second-3"); dump(app, "second-3")
         check(noCopies(1), "the second person's app opened nothing: \(copies().count)")
     }
     @MainActor func testLock() {
-        let app = start(); open(app, "Large files"); settle(2); mode("slow 8000000")
-        tapFile(app, "archive.zip"); settle(2)
-        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); settle(10); keep("lock-1")
-        say("locked: \(copies().count) files on disk"); mode("ok")
-        XCUIDevice.shared.press(.home); settle(1); app.activate(); settle(8); keep("lock-2"); dump(app, "lock-2")
-        say("unlocked: \(copies())")
+        let app = openLarge(6_000_000)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); settle(12); keep("lock-1")
+        say("locked: \(left())"); mode("ok")
+        XCUIDevice.shared.press(.home); settle(1); app.activate(); settle(1)
+        ended(app, "lock")
     }
 }
