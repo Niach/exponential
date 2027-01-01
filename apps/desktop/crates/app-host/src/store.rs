@@ -379,12 +379,15 @@ mod tests {
 
     #[test]
     fn our_own_apps_can_be_offered() {
-        let to = tempfile::tempdir().unwrap();
-        let apps = build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps"), to.path()).unwrap();
+        let (ours, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps"), tempfile::tempdir().unwrap());
+        let apps = build(&ours, to.path()).unwrap();
         let weather = apps.iter().find(|app| app.id == "at-exponential-weather").unwrap();
         assert_eq!(weather.icon.as_deref(), Some("cloud"));
         let list: List = serde_json::from_slice(&std::fs::read(to.path().join(LIST)).unwrap()).unwrap();
         assert_eq!(list.packages, apps);
-        assert!(built_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps")).contains(weather));
+        assert!(built_in(&ours).contains(weather));
+        // arcOS's shell lets a file of the same name win whatever its version
+        // (`scan_installed`), so none of ours is named as the store names it.
+        assert_eq!(all_installed(&ours), []);
     }
 }
