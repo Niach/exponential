@@ -1,0 +1,34 @@
+#!/bin/bash
+# run.sh <built products> <simulator udid> <out folder> [test…]: runs the
+# tests against server.sh (start this inside it). Without names: every one the
+# build has, the first three first. Exit 1 when one fails.
+set -uo pipefail
+B=$1 U=$2 O=$3; shift 3; mkdir -p "$O"
+T=("$@")
+X=$(ls "$B"/Exponential_*.xctestrun | head -1)
+has() { grep -rq "$1" "$B"/*/ExponentialUITests-Runner.app/PlugIns/ExponentialUITests.xctest; }
+if [ ${#T[@]} = 0 ]; then
+  if has FileRunTests; then T+=(FileRunTests/testOpen FileRunTests/testSignOutWhilePlaying FileRunTests/testSecondAccount FileRunTests/testWalk FileRunTests/testDamaged FileRunTests/testOffline FileRunTests/testSignOut FileRunTests/testBackground FileRunTests/testKill FileRunTests/testLock FileRunTests/testViewer FileRunTests/testAnswer FileRunTests/testSharePicture FileRunTests/testSignOutWhileSharing FileRunTests/testMeasure); fi
+  if has UploadRunTests; then T+=(UploadRunTests/testOneOfThree UploadRunTests/testOffline UploadRunTests/testDraft UploadRunTests/testDraftUploadFails UploadRunTests/testSubIssue UploadRunTests/testShare); fi
+fi
+limit() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' "$n" "$@"; }
+xcrun simctl boot "$U" 2>/dev/null; limit 300 xcrun simctl bootstatus "$U" >/dev/null || { echo "the simulator did not start"; exit 8; }
+xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+xcrun simctl addmedia "$U" "$MEDIA"/pick-3.jpg "$MEDIA"/pick-2.jpg "$MEDIA"/pick-1.jpg
+big=$($PSQL -qAt -c "select string_agg(id::text, ',' order by size_bytes) from attachments where sealed and size_bytes > 40000000" 2>/dev/null)
+bad=0
+for t in "${T[@]}"; do
+  o=$O/${t#*/}; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; at=$SECONDS
+  env TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
+    TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=http://localhost:5214 \
+    perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
+    -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1
+  e=$?; [ $e = 0 ] || bad=1
+  echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" 2>/dev/null
+  grep -E "error:" "$RUN_DIR/${t#*/}.log" | sed 's/^.*error: //' | cut -c1-240 | sort -u | head -5
+done
+echo ok > "$RUN_DIR/mode"
+echo "== Issues of the run: title | how many | files | pictures in the text"
+$PSQL -qAt -c "select i.title, count(*) over (partition by i.title), (select count(*) from attachments a where a.issue_id = i.id), regexp_count(coalesce(i.description, ''), '!\[') from issues i where i.title like 'Run %' order by 1"
+echo "== Drafts left: $($PSQL -qAt -c "select count(*) from issue_drafts where title like 'Run %'")"
+exit $bad

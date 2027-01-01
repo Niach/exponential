@@ -1,0 +1,137 @@
+name: app-runs-ios
+
+# The iOS app driven on a simulator against the real web server, with made-up
+# accounts and data that live and end with the run (scripts/app-runs/ios).
+# No secrets, no outside server. For a branch `app-runs/…` only: the commit to
+# try plus this folder. "Re-run failed jobs" reuses the built app and server.
+
+on:
+  push:
+    branches: ["app-runs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-runs-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/bun-install
+      - name: Build the web server
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: bun --filter @exp/widget build && bun --filter @exp/mcp-apps build && bun --filter @exp/web build
+      - name: Make the pictures, clips and files
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          bash scripts/app-runs/ios/media.sh "$RUNNER_TEMP/media"
+      - run: tar -czf "$RUNNER_TEMP/server.tgz" -C apps/web .output -C "$RUNNER_TEMP" media
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: ${{ runner.temp }}/server.tgz
+          compression-level: 0
+          retention-days: 3
+
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: bash .github/scripts/select-xcode.sh
+      - name: Install tuist
+        run: |
+          curl -fsSL https://mise.run | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+      - name: Pin tuist
+        run: mise use -g tuist@4.215.1 && tuist version
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+          workspaces: apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build the app's Rust library (simulator)
+        env:
+          MOBILE_APPLE_TARGETS: aarch64-apple-ios-sim
+        run: bash apps/desktop/crates/exponential-mobile-ffi/build-ios.sh
+      - name: Build the push library (simulator)
+        env:
+          ENET_PUSH_ONLY: "1"
+          ENET_APPLE_TARGETS: aarch64-apple-ios-sim
+        run: bash apps/desktop/crates/exponential-net-ffi/build-ios.sh
+      - name: Build sealtool
+        run: cargo build --manifest-path scripts/app-runs/ios/sealtool/Cargo.toml --target-dir "$RUNNER_TEMP/sealtool"
+      - name: Resolve SPM dependencies
+        working-directory: apps/ios
+        run: tuist install
+      - name: Build the app and its tests
+        run: bash scripts/app-runs/ios/app.sh "$RUNNER_TEMP/dd"
+      # tar keeps the links and modes an artifact would drop.
+      - run: tar -czf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP/dd/Build" Products -C "$RUNNER_TEMP/sealtool/debug" sealtool
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: ${{ runner.temp }}/app.tgz
+          compression-level: 0
+          retention-days: 3
+
+  run:
+    needs: [server, app]
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27 + the iOS 27 simulator
+        run: bash .github/scripts/select-xcode.sh --simulator
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/bun-install
+      - name: Install Postgres
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew install --quiet postgresql@18
+          echo "$(brew --prefix postgresql@18)/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}
+          merge-multiple: true
+      - name: Unpack
+        run: |
+          tar -xzf "$RUNNER_TEMP/server.tgz" -C apps/web .output
+          tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" media
+          tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"
+      - name: Run the app
+        env:
+          RUN_DIR: ${{ runner.temp }}/run
+          MEDIA: ${{ runner.temp }}/media
+          SEALTOOL: ${{ runner.temp }}/sealtool
+        run: >-
+          bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
+          "$RUNNER_TEMP/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out"
+      - name: Run the ExpUI suite
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/Products/ExpUI_*.xctestrun | head -1)" \
+            -destination "id=$IOS_SIM_UDID" -parallel-testing-enabled NO -collect-test-diagnostics never > "$RUNNER_TEMP/expui.log" 2>&1 || bad=1
+          grep -E "error:|Executed .* tests" "$RUNNER_TEMP/expui.log" | sort -u | tail -20
+          exit "${bad:-0}"
+      # Pictures, element lists and results only: no keys, no server logs.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: results
+          path: ${{ runner.temp }}/out
+          retention-days: 7

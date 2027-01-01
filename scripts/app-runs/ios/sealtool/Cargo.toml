@@ -1,0 +1,11 @@
+[package]
+name = "sealtool"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+enet-core = { path = "../../../../apps/desktop/crates/enet-core", default-features = false }
+serde_json = "1"
+
+[workspace]
