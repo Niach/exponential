@@ -463,6 +463,7 @@ impl AuthStore {
         };
         self.token_store.delete_all(account_id);
         if let Some(data_dir) = self.accounts_path.parent() {
+            // What can't go yet: `chat_files::finish`.
             crate::chat_files::wipe(data_dir, account_id);
         }
         if had_token {
@@ -492,11 +493,10 @@ impl AuthStore {
     }
 
     /// Signed out: the opened chat files go ([`crate::chat_files::wipe`]). A
-    /// sign-in that came meanwhile keeps its folder, empty. Blocking.
-    pub fn close_chat_files(&self, account_id: &str) {
-        if let Some(data_dir) = self.accounts_path.parent() {
-            close_chat_files(data_dir, &self.token_store, account_id);
-        }
+    /// sign-in that came meanwhile keeps its folder, empty. Blocking. `false`
+    /// = something stays for now ([`crate::chat_files::finish`]).
+    pub fn close_chat_files(&self, account_id: &str) -> bool {
+        self.accounts_path.parent().is_none_or(|data_dir| close_chat_files(data_dir, &self.token_store, account_id))
     }
 
     /// [`Self::close_chat_files`] on a thread of its own, unless the account
@@ -606,11 +606,12 @@ impl AuthStore {
     pub fn settle_chat_files(&self) {
         let Some(data_dir) = self.accounts_path.parent() else { return };
         let known: Vec<String> = self.accounts().into_iter().map(|account| account.id).collect();
-        let signed_in = |id: &str| self.token_store.get(id, SecretKind::SessionToken).is_some();
+        // One that can't be read says nothing: its files stay.
+        let signed_in = |id: &str| !matches!(self.token_store.look(id, SecretKind::SessionToken), Ok(None));
         crate::chat_files::settle(data_dir, &known, signed_in);
         for dir in crate::chat_files::backend_dirs(data_dir) {
             // A Local desktop's account is its backend's alone.
-            let own = read_accounts(&dir.join("accounts.json")).ok().flatten().unwrap_or_default();
+            let Ok(own) = read_accounts(&dir.join("accounts.json")).map(Option::unwrap_or_default) else { continue };
             crate::chat_files::settle_backend(&dir, |id| signed_in(id) || own.iter().any(|account| account.id == id && account.is_local()));
         }
     }
@@ -689,14 +690,15 @@ fn read_accounts(path: &std::path::Path) -> Result<Option<Vec<Account>>, ApiErro
     Ok(Some(file.accounts))
 }
 
-fn close_chat_files(data_dir: &std::path::Path, tokens: &TokenStore, account_id: &str) {
-    crate::chat_files::wipe(data_dir, account_id);
+fn close_chat_files(data_dir: &std::path::Path, tokens: &TokenStore, account_id: &str) -> bool {
+    let done = crate::chat_files::wipe(data_dir, account_id);
     let signed_in = || tokens.get(account_id, SecretKind::SessionToken).is_some();
     if signed_in() {
         if let Err(err) = crate::chat_files::admit(data_dir, account_id, signed_in) {
             log::warn!("chat files: the folder is not ready: {err}");
         }
     }
+    done
 }
 
 /// Whether `data_dir` has an account `account_id`, signed in or not. An
@@ -986,6 +988,19 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(there(&files), 0);
+        // A sign-in and an account list that can't be read say nothing.
+        machine.sign_in("app.exponential.at", "tok-B", &user()).unwrap();
+        let files = both();
+        let token = dir.0.join("accounts").join(&account.id).join("token");
+        fs::remove_file(&token).unwrap();
+        fs::create_dir(&token).unwrap();
+        let list = backend_dir.join("accounts.json");
+        let before = fs::read(&list).unwrap();
+        fs::write(&list, "{").unwrap();
+        machine.settle_chat_files();
+        assert!(there(&files) == 2 && own.exists());
+        fs::remove_dir(&token).unwrap();
+        fs::write(&list, before).unwrap();
         // Signed in again before the folder went: open, and empty.
         machine.sign_in("app.exponential.at", "tok-C", &user()).unwrap();
         let files = both();

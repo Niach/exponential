@@ -345,7 +345,10 @@ fn remove(args: &[String]) -> CommandResult {
     }
     if !entry.root {
         // Nobody runs there any more who would clean up the opened chat files.
-        api::chat_files::wipe_all(&backends::backend_dir(&data_dir, id));
+        let dir = backends::backend_dir(&data_dir, id);
+        if !api::chat_files::wipe_all(&dir) && !api::chat_files::finish_soon(&dir) {
+            eprintln!("{}", super::account::FILE_STILL_OPEN);
+        }
         println!(
             "Its data stays in {} (delete it once nothing there is needed).",
             backends::backend_dir(&data_dir, id).display()
