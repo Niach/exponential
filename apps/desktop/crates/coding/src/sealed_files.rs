@@ -36,8 +36,17 @@ pub struct CardFiles {
 /// the agent's copy only.
 pub const FILES_NOTE: &str = "filesNote";
 
-/// (root, attachment) → the file as its message lists it.
-type Known = HashMap<(String, String), SealedFile>;
+/// A file as its message lists it.
+#[derive(Clone)]
+struct KnownFile {
+    file: SealedFile,
+    /// The message's row names it as well. Not so for a message whose row is
+    /// not known here: that is the sender's word alone.
+    listed: bool,
+}
+
+/// By (root, attachment).
+type Known = HashMap<(String, String), KnownFile>;
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
 /// Past this the memory starts over: a file is then looked up again.
 const KNOWN_KEPT: usize = 4096;
@@ -46,13 +55,19 @@ fn known() -> std::sync::MutexGuard<'static, Known> {
     KNOWN.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn remember(root_id: &str, files: &[SealedFile]) {
+/// `files` are the ones the row names, or (not `listed`) those of a message
+/// whose row is not known here. The first a row names stays: another message
+/// that holds the same attachment id changes nothing.
+fn remember(root_id: &str, files: &[SealedFile], listed: bool) {
     let mut known = known();
     if known.len() + files.len() > KNOWN_KEPT {
         known.clear();
     }
     for file in files {
-        known.insert((root_id.to_string(), file.object.attachment_id.clone()), file.clone());
+        let key = (root_id.to_string(), file.object.attachment_id.clone());
+        if known.get(&key).is_none_or(|before| listed && !before.listed) {
+            known.insert(key, KnownFile { file: file.clone(), listed });
+        }
     }
 }
 
@@ -170,8 +185,8 @@ pub fn agent_text(root_id: &str, opened: OpenedMessage, stored: Option<&[String]
     if files.is_empty() {
         return Some(text);
     }
-    remember(root_id, &files);
     let (here, gone) = shown(&files, stored);
+    remember(root_id, &here, stored.is_some());
     let listed: Vec<&SealedFile> =
         here.iter().filter(|file| !text.contains(&format!("/api/attachments/{}", file.object.attachment_id))).collect();
     let (pictures, others): (Vec<&SealedFile>, Vec<&SealedFile>) = listed.into_iter().partition(|file| is_picture(file));
@@ -216,10 +231,10 @@ pub fn agent_card(root_id: &str, opened: OpenedFileCard, stored: Option<&[String
     if files.is_empty() {
         return (card, Some(CardFiles::default()));
     }
-    remember(root_id, &files);
     fields.remove("answerAttachments");
     fields.remove(FILES_NOTE);
     let (here, gone) = shown(&files, stored);
+    remember(root_id, &here, stored.is_some());
     let answers: Vec<Value> = here
         .iter()
         .filter(|file| answer_files.contains(&file.object.attachment_id))
@@ -244,6 +259,22 @@ pub struct LocalFile {
     pub size: u64,
 }
 
+/// Why [`ChatFiles::look_up`] has no file.
+enum NotFound {
+    /// The server names no message for it (or can't be asked).
+    NoRow(String),
+    Refused(&'static str),
+}
+
+impl From<NotFound> for String {
+    fn from(why: NotFound) -> Self {
+        match why {
+            NotFound::NoRow(err) => err,
+            NotFound::Refused(why) => why.to_string(),
+        }
+    }
+}
+
 /// Opens the files of ONE session's chat into the account's private folder
 /// ([`api::chat_files`]).
 #[derive(Clone)]
@@ -258,11 +289,11 @@ pub struct ChatFiles {
 
 impl ChatFiles {
     /// Whether this attachment is known to be one of the chat's encrypted
-    /// files.
+    /// files (its message's row names it).
     pub fn knows(&self, attachment_id: &str) -> bool {
         let attachment_id = attachment_id.to_ascii_lowercase();
-        let listed = known().keys().any(|(_, id)| *id == attachment_id);
-        listed && known().contains_key(&(self.root(), attachment_id))
+        let known_id = known().keys().any(|(_, id)| *id == attachment_id);
+        known_id && known().get(&(self.root(), attachment_id)).is_some_and(|known| known.listed)
     }
 
     fn root(&self) -> String {
@@ -281,9 +312,21 @@ impl ChatFiles {
         let root = self.root();
         let remembered = known().get(&(root.clone(), attachment_id.clone())).cloned();
         let file = match remembered {
-            Some(file) => file,
-            None => self.look_up(&root, &attachment_id)?,
+            Some(known) if known.listed => known.file,
+            // A direct message can be ahead of its row: its word counts only
+            // where the server names no message for the file.
+            remembered => match (self.look_up(&root, &attachment_id), remembered) {
+                (Err(NotFound::NoRow(_)), Some(known)) => return self.open_copy(&attachment_id, &known.file),
+                (found, _) => return self.open_copy(&attachment_id, &found?),
+            },
         };
+        self.open_copy(&attachment_id, &file).or_else(|err| match self.look_up(&root, &attachment_id) {
+            Ok(found) if found != file => self.open_copy(&attachment_id, &found),
+            _ => Err(err),
+        })
+    }
+
+    fn open_copy(&self, attachment_id: &str, file: &SealedFile) -> Result<LocalFile, String> {
         let entry = &file.object.entry;
         let local = |path: PathBuf| LocalFile {
             path,
@@ -293,7 +336,7 @@ impl ChatFiles {
         };
         let io = |err: std::io::Error| format!("the folder for opened files: {err}");
         let target = |open: &api::chat_files::Opening| {
-            open.file_dir(&self.session_id, &attachment_id).map(|dir| dir.join(clean_file_name(&file.name))).map_err(io)
+            open.file_dir(&self.session_id, attachment_id).map(|dir| dir.join(clean_file_name(&file.name))).map_err(io)
         };
         {
             let open = api::chat_files::opening(&self.data_dir, &self.account_id).map_err(io)?;
@@ -307,7 +350,7 @@ impl ChatFiles {
         let download = api::chat_files::download(&self.data_dir, &self.account_id).map_err(io)?;
         let source = download.path();
         let mut out = OpenOptions::new().write(true).create_new(true).open(&source).map_err(io)?;
-        api::attachments::copy_sealed(&self.trpc, &attachment_id, sealed_file_bytes(entry.size), &mut out).map_err(|err| err.to_string())?;
+        api::attachments::copy_sealed(&self.trpc, attachment_id, sealed_file_bytes(entry.size), &mut out).map_err(|err| err.to_string())?;
         drop(out);
         // From here on bytes are readable: a sign-out waits for this, or this
         // finds the folder gone.
@@ -319,10 +362,11 @@ impl ChatFiles {
     }
 
     /// The file as its message lists it, asked of the server by attachment.
-    fn look_up(&self, root_id: &str, attachment_id: &str) -> Result<SealedFile, String> {
-        let row = api::attachments::sealed_message(&self.trpc, attachment_id).map_err(|err| err.to_string())?;
+    /// What it finds replaces what was remembered.
+    fn look_up(&self, root_id: &str, attachment_id: &str) -> Result<SealedFile, NotFound> {
+        let row = api::attachments::sealed_message(&self.trpc, attachment_id).map_err(|err| NotFound::NoRow(err.to_string()))?;
         if row.root_id != root_id {
-            return Err("the file belongs to another chat".into());
+            return Err(NotFound::Refused("the file belongs to another chat"));
         }
         let mut files = Vec::new();
         if has_files(row.body.as_deref(), None) {
@@ -333,8 +377,10 @@ impl ChatFiles {
         }
         let (here, _) = shown(&files, Some(row.attachment_ids.as_deref().unwrap_or_default()));
         let found = here.iter().find(|file| file.object.attachment_id == attachment_id).cloned();
-        let found = found.ok_or("its message doesn't open here, or doesn't hold this file")?;
-        remember(&row.root_id, &here);
+        let found = found.ok_or(NotFound::Refused("its message doesn't open here, or doesn't hold this file"))?;
+        known().remove(&(root_id.to_string(), attachment_id.to_string()));
+        remember(&row.root_id, std::slice::from_ref(&found), true);
+        remember(&row.root_id, &here, true);
         Ok(found)
     }
 }

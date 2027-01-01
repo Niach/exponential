@@ -96,6 +96,7 @@ fn team_file_name(team_id: &str) -> String {
 
 /// File-based secret store (0600 files, 0700 dirs). The only secret store —
 /// see the module docs for why there is deliberately no OS-keyring path.
+#[derive(Clone)]
 pub struct TokenStore {
     data_dir: PathBuf,
 }

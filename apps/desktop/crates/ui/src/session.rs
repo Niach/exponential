@@ -390,13 +390,13 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
     }
 
     auth.auth.sign_out(&account_id);
-    let data_dir = auth.data_dir.clone();
+    let accounts = auth.auth.clone();
     let signed_out = account_id.clone();
     // A thread of its own: it waits for files that are being opened. What a
     // quit cuts short the next start finishes.
     let wiping = std::thread::Builder::new()
         .name("exp-chat-files-sign-out".to_string())
-        .spawn(move || api::chat_files::wipe(&data_dir, &signed_out));
+        .spawn(move || accounts.close_chat_files(&signed_out));
     if let Err(err) = wiping {
         log::warn!("[session] sign-out: the opened chat files stay until the next start: {err}");
     }

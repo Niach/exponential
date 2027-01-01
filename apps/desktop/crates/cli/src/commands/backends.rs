@@ -344,6 +344,8 @@ fn remove(args: &[String]) -> CommandResult {
         println!("This machine is still signed in to Exponential: the daemon serves that account again as its root (sign out to stop it).");
     }
     if !entry.root {
+        // Nobody runs there any more who would clean up the opened chat files.
+        api::chat_files::wipe_all(&backends::backend_dir(&data_dir, id));
         println!(
             "Its data stays in {} (delete it once nothing there is needed).",
             backends::backend_dir(&data_dir, id).display()

@@ -430,8 +430,8 @@ impl AuthStore {
     /// secret store), keep the account metadata AND its on-disk sync DB for
     /// offline resume, emit [`AuthEvent::SignedOut`]. Server-side revocation
     /// (`AuthClient::sign_out`) is the caller's best-effort extra, and the
-    /// caller then deletes the opened chat files ([`crate::chat_files::wipe`],
-    /// which blocks).
+    /// caller then deletes the opened chat files
+    /// ([`Self::close_chat_files`], which blocks).
     pub fn sign_out(&self, account_id: &str) {
         let had_token = {
             let mut state = self.state.write().unwrap();
@@ -487,6 +487,30 @@ impl AuthStore {
             let _ = self.events_tx.send(AuthEvent::Unauthorized {
                 account_id: account_id.to_string(),
             });
+            self.close_chat_files_later(account_id);
+        }
+    }
+
+    /// Signed out: the opened chat files go ([`crate::chat_files::wipe`]). A
+    /// sign-in that came meanwhile keeps its folder, empty. Blocking.
+    pub fn close_chat_files(&self, account_id: &str) {
+        if let Some(data_dir) = self.accounts_path.parent() {
+            close_chat_files(data_dir, &self.token_store, account_id);
+        }
+    }
+
+    /// [`Self::close_chat_files`] on a thread of its own, unless the account
+    /// is signed in again. What a quit cuts short the next start finishes.
+    fn close_chat_files_later(&self, account_id: &str) {
+        let Some(data_dir) = self.accounts_path.parent().map(std::path::Path::to_path_buf) else { return };
+        let (tokens, account) = (self.token_store.clone(), account_id.to_string());
+        let spawned = std::thread::Builder::new().name("chat-files-close".into()).spawn(move || {
+            if tokens.get(&account, SecretKind::SessionToken).is_none() {
+                close_chat_files(&data_dir, &tokens, &account);
+            }
+        });
+        if let Err(err) = spawned {
+            log::warn!("chat files: they stay until the next start: {err}");
         }
     }
 
@@ -582,7 +606,13 @@ impl AuthStore {
     pub fn settle_chat_files(&self) {
         let Some(data_dir) = self.accounts_path.parent() else { return };
         let known: Vec<String> = self.accounts().into_iter().map(|account| account.id).collect();
-        crate::chat_files::settle(data_dir, &known, |id| self.token_store.get(id, SecretKind::SessionToken).is_some());
+        let signed_in = |id: &str| self.token_store.get(id, SecretKind::SessionToken).is_some();
+        crate::chat_files::settle(data_dir, &known, signed_in);
+        for dir in crate::chat_files::backend_dirs(data_dir) {
+            // A Local desktop's account is its backend's alone.
+            let own = read_accounts(&dir.join("accounts.json")).ok().flatten().unwrap_or_default();
+            crate::chat_files::settle_backend(&dir, |id| signed_in(id) || own.iter().any(|account| account.id == id && account.is_local()));
+        }
     }
 
     /// #EDE-226: a deliberate sign-out of the whole login (eDE's Settings →
@@ -657,6 +687,23 @@ fn read_accounts(path: &std::path::Path) -> Result<Option<Vec<Account>>, ApiErro
     let file: AccountsFile =
         serde_json::from_str(&raw).map_err(|err| unreadable(format!("line {}, column {}", err.line(), err.column())))?;
     Ok(Some(file.accounts))
+}
+
+fn close_chat_files(data_dir: &std::path::Path, tokens: &TokenStore, account_id: &str) {
+    crate::chat_files::wipe(data_dir, account_id);
+    let signed_in = || tokens.get(account_id, SecretKind::SessionToken).is_some();
+    if signed_in() {
+        if let Err(err) = crate::chat_files::admit(data_dir, account_id, signed_in) {
+            log::warn!("chat files: the folder is not ready: {err}");
+        }
+    }
+}
+
+/// Whether `data_dir` has an account `account_id`, signed in or not. An
+/// error = nobody can tell.
+pub fn has_account(data_dir: &std::path::Path, account_id: &str) -> Result<bool, ApiError> {
+    let accounts = read_accounts(&data_dir.join("accounts.json"))?.unwrap_or_default();
+    Ok(accounts.iter().any(|account| account.id == account_id))
 }
 
 /// Whether an Exponential account (no Local desktop's) is signed in under
@@ -891,6 +938,60 @@ mod tests {
         assert!(backend.mirror(&account, None).unwrap());
         assert!(backend.signed_in_accounts().is_empty());
         assert_eq!(test_store(&backend_dir).accounts(), vec![account]);
+    }
+
+    /// A host's start and every way out of an account reach the opened chat
+    /// files in the data dirs of the backends too.
+    #[test]
+    fn opened_chat_files_go_with_their_account_in_every_data_dir() {
+        let dir = TempDir::new("chat-files");
+        let machine = test_store(&dir);
+        let account = machine.sign_in("app.exponential.at", "tok-A", &user()).unwrap();
+        let backend_dir = runner_core::backends::backend_dir(&dir.0, "work");
+        let open = |data_dir: &std::path::Path, id: &str| {
+            crate::chat_files::admit(data_dir, id, || true).unwrap();
+            let file = crate::chat_files::opening(data_dir, id).unwrap().file_dir("s-1", "a-1").unwrap().join("a.png");
+            fs::write(&file, "x").unwrap();
+            file
+        };
+        let both = || [open(&dir.0, &account.id), open(&backend_dir, &account.id)];
+        let there = |files: &[PathBuf; 2]| files.iter().filter(|file| file.exists()).count();
+
+        // Signed in: a start keeps them, and a Local desktop's own.
+        let local = Account { id: "local---x--u".into(), instance_url: "local://x".into(), ..account.clone() };
+        let backend = AuthStore::load_with_token_store(backend_dir.clone(), TokenStore::file_only(backend_dir.clone()));
+        backend.mirror(&local, Some("token")).unwrap();
+        let (files, own) = (both(), open(&backend_dir, &local.id));
+        machine.settle_chat_files();
+        assert!(there(&files) == 2 && own.exists());
+
+        // A sign-out that was cut short, and the next start.
+        machine.sign_out(&account.id);
+        assert_eq!(there(&files), 2);
+        machine.settle_chat_files();
+        assert!(there(&files) == 0 && own.exists());
+        // A sign-out, a removal.
+        let files = both();
+        machine.close_chat_files(&account.id);
+        assert_eq!(there(&files), 0);
+        let files = both();
+        machine.remove_account(&account.id);
+        assert_eq!(there(&files), 0);
+        // The server ended the sign-in.
+        machine.sign_in("app.exponential.at", "tok-B", &user()).unwrap();
+        let files = both();
+        machine.handle_unauthorized(&account.id);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while there(&files) > 0 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(there(&files), 0);
+        // Signed in again before the folder went: open, and empty.
+        machine.sign_in("app.exponential.at", "tok-C", &user()).unwrap();
+        let files = both();
+        machine.close_chat_files(&account.id);
+        assert!(there(&files) == 0 && crate::chat_files::opening(&dir.0, &account.id).is_ok());
+        assert!(own.exists());
     }
 
     /// #EDE-223: a sign-in and a sign-out in another process (its own

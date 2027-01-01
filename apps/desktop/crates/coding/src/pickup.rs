@@ -1610,7 +1610,7 @@ const SEALED_CARDS_KEPT: usize = 128;
 
 /// A sealed card's FULL opened form.
 #[derive(Clone)]
-struct SealedCard {
+pub(crate) struct SealedCard {
     message_id: String,
     session_id: String,
     card: serde_json::Value,
@@ -1641,7 +1641,12 @@ fn remember_card(card: SealedCard) {
     cards.drain(..excess);
 }
 
-fn sealed_card_of(message_id: &str) -> Option<SealedCard> {
+/// Sign-out: what opens their files goes too.
+pub(crate) fn forget_sealed_cards() {
+    locked(&SEALED_CARDS).clear();
+}
+
+pub(crate) fn sealed_card_of(message_id: &str) -> Option<SealedCard> {
     locked(&SEALED_CARDS).iter().find(|known| known.message_id == message_id).cloned()
 }
 

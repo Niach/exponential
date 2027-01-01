@@ -193,12 +193,17 @@ pub fn prepare(machine_dir: &Path, dir: &Path, account_id: &str) {
 /// Mirrors the machine's sign-in of `account_id` into the backend store in
 /// `dir`, once per change of the machine's token: a sign-in or a sign-out
 /// reaches the backend; a token the backend's worker dropped after its
-/// server refused it is not copied back until the machine has another.
+/// server refused it is not copied back until the machine has another. An
+/// account that is no longer on the machine is signed out. With a sign-out
+/// the backend's opened chat files go; one that can't finish that is tried
+/// again with the next call.
 pub fn mirror_account(machine_dir: &Path, dir: &Path, account_id: &str) {
     let machine = AuthStore::load(machine_dir.to_path_buf());
-    let Some(account) = machine.account(account_id) else {
+    let account = machine.account(account_id);
+    // Unreadable, or added since: not a removal.
+    if account.is_none() && (!dir.is_dir() || !matches!(api::accounts::has_account(machine_dir, account_id), Ok(false))) {
         return;
-    };
+    }
     let token = machine.token(account_id);
     let fingerprint = fingerprint(token.as_deref());
     let marker = dir.join(MIRRORED);
@@ -206,21 +211,29 @@ pub fn mirror_account(machine_dir: &Path, dir: &Path, account_id: &str) {
         return;
     }
     let backend = AuthStore::load(dir.to_path_buf());
-    match backend.mirror(&account, token.as_deref()) {
+    let mirrored = match account.or_else(|| backend.account(account_id)) {
+        Some(account) => backend.mirror(&account, token.as_deref()),
+        None => Ok(false),
+    };
+    match mirrored {
         Ok(changed) => {
             if changed {
                 log::info!(
                     "backend dir {}: {} {}",
                     dir.display(),
-                    account.id,
+                    account_id,
                     if token.is_some() { "signed in" } else { "signed out" }
                 );
+            }
+            if token.is_none() && !api::chat_files::wipe(dir, account_id) {
+                let _ = std::fs::remove_file(&marker);
+                return;
             }
             if let Err(err) = std::fs::write(&marker, &fingerprint) {
                 log::warn!("backend dir {}: {err}", dir.display());
             }
         }
-        Err(err) => log::warn!("backend dir {}: mirroring {}: {err}", dir.display(), account.id),
+        Err(err) => log::warn!("backend dir {}: mirroring {account_id}: {err}", dir.display()),
     }
 }
 
@@ -264,6 +277,69 @@ mod tests {
         assert_eq!(find_account(&accounts, "B@x.at").map(|a| a.id), Some("b".to_string()));
         assert_eq!(find_account(&accounts, "a").map(|a| a.id), Some("a".to_string()));
         assert!(find_account(&accounts, "c@x.at").is_none());
+    }
+
+    /// A second account of this computer: its backend's opened chat files go
+    /// with a sign-out and with its removal, worker or not, and what could not
+    /// be deleted is tried again.
+    #[test]
+    fn a_backends_opened_files_go_with_the_machines_sign_in() {
+        let machine_dir = std::env::temp_dir().join(format!("exp-kind-files-{}", uuid::Uuid::new_v4()));
+        let dir = runner_core::backends::backend_dir(&machine_dir, "work");
+        let user = api::login::AuthUser { id: "u1".into(), email: "work@x.at".into(), name: None, is_admin: None, onboarding_completed_at: None };
+        let machine = AuthStore::load(machine_dir.clone());
+        let sign_in = |token: &str| {
+            let account = machine.sign_in("http://localhost:3000", token, &user).unwrap();
+            prepare(&machine_dir, &dir, &account.id);
+            let worker = AuthStore::load(dir.clone());
+            assert_eq!(worker.signed_in_accounts().len(), 1);
+            worker.settle_chat_files();
+            let file = api::chat_files::opening(&dir, &account.id).unwrap().file_dir("s-1", "a-1").unwrap().join("a.png");
+            std::fs::write(&file, "x").unwrap();
+            (account.id, file)
+        };
+        let signed_out = || AuthStore::load(dir.clone()).signed_in_accounts().is_empty();
+
+        let (id, file) = sign_in("tok-1");
+        mirror_account(&machine_dir, &dir, &id);
+        assert!(file.exists(), "nothing changed");
+        // Only the mirror: the sign-out's own pass was cut short.
+        machine.sign_out(&id);
+        mirror_account(&machine_dir, &dir, &id);
+        assert!(!file.exists() && signed_out() && api::chat_files::opening(&dir, &id).is_err());
+
+        // Removed from the computer. An unreadable list says nothing.
+        let (id, file) = sign_in("tok-2");
+        let list = machine_dir.join("accounts.json");
+        let before = std::fs::read(&list).unwrap();
+        std::fs::write(&list, "{").unwrap();
+        mirror_account(&machine_dir, &dir, &id);
+        assert!(file.exists() && !signed_out());
+        std::fs::write(&list, before).unwrap();
+        machine.sign_out(&id);
+        std::fs::write(&list, r#"{"accounts":[]}"#).unwrap();
+        mirror_account(&machine_dir, &dir, &id);
+        assert!(!file.exists() && signed_out());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let (id, file) = sign_in("tok-3");
+            let account = dir.join("accounts").join(&id);
+            std::fs::set_permissions(file.parent().unwrap(), std::fs::Permissions::from_mode(0o500)).unwrap();
+            // Root deletes anyway.
+            if std::fs::write(file.with_file_name("probe"), "").is_err() {
+                machine.sign_out(&id);
+                mirror_account(&machine_dir, &dir, &id);
+                let renamed = std::fs::read_dir(&account).unwrap().flatten().find(|entry| entry.file_name().to_string_lossy().starts_with("chat-files")).unwrap();
+                assert!(signed_out());
+                let inside = renamed.path().join("sessions/s-1/a-1");
+                std::fs::set_permissions(&inside, std::fs::Permissions::from_mode(0o700)).unwrap();
+                mirror_account(&machine_dir, &dir, &id);
+                assert!(!renamed.path().exists(), "tried again");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&machine_dir);
     }
 
     #[test]

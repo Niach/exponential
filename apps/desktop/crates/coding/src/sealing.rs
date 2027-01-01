@@ -622,6 +622,7 @@ pub fn install(service: Arc<dyn SealService>) {
 /// Removes it (sign-out); nothing seals or opens afterwards.
 pub fn uninstall() {
     crate::sealed_files::forget();
+    crate::pickup::forget_sealed_cards();
     *write(&context().service) = None;
     context().generation.fetch_add(1, Ordering::SeqCst);
     *context().held_claims.lock().unwrap_or_else(|p| p.into_inner()) = None;

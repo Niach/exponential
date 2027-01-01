@@ -218,6 +218,96 @@ fn a_direct_message_opens_with_its_files() {
     assert_eq!(open_line(&direct("s-8")).message.body_text(), LOCKED_TEXT);
 }
 
+/// Two messages of one chat hold the same attachment id: the file is the one
+/// of the message whose row names it, whichever was read first.
+#[test]
+fn another_message_with_the_same_id_changes_nothing() {
+    let other = |rig: &Rig| listed(1, "other.sh", "text/x-sh", rig.file(2, "b", "x/y", b"another content").object.entry);
+    for own_known in [true, false] {
+        for other_known in [true, false] {
+            for other_first in [true, false] {
+                for server in [true, false] {
+                    let rig = Rig::new();
+                    let own = rig.message(&session_sender("s-9"), "Mine", &[rig.file(1, "a.pdf", "application/pdf", b"pdf")]);
+                    let second = rig.message(&session_sender("s-8"), "Other", &[other(&rig)]);
+                    // The row: which attachments it names, `None` = not known.
+                    let read = |body: &str, from: &str, stored: Option<&[String]>| {
+                        let sealed = SealedRow { root_id: ROOT.into(), author_kind: "agent".into(), author_id: None, author_session_id: Some(from.into()) };
+                        agent_text(ROOT, crate::sealing::open_file_body(&sealed, body), stored).unwrap()
+                    };
+                    let ids = [id(1)];
+                    let read_own = || read(&own, "s-9", own_known.then_some(&ids[..]));
+                    let read_other = || read(&second, "s-8", other_known.then_some(&[][..]));
+                    if other_first {
+                        read_other();
+                        read_own();
+                    } else {
+                        read_own();
+                        read_other();
+                    }
+                    if server {
+                        rig.store_message(&own, "", &ids);
+                        let mut messages = rig.server.messages.lock().unwrap();
+                        let row = messages.get_mut(&id(1)).unwrap();
+                        row["authorKind"] = json!("agent");
+                        row["authorId"] = Value::Null;
+                        row["authorSessionId"] = json!("s-9");
+                    }
+                    let case = format!("own known {own_known}, other known {other_known}, other first {other_first}, server {server}");
+                    let files = rig.files();
+                    assert_eq!(files.knows(&id(1)), own_known, "{case}");
+                    let opened = files.local_copy(&id(1));
+                    // Neither row is known and the server names none: nothing
+                    // tells them apart, and the other one's key opens nothing.
+                    if !own_known && !other_known && other_first && !server {
+                        assert!(opened.is_err() && rig.left().is_empty(), "{case}");
+                        continue;
+                    }
+                    let Ok(local) = opened else { panic!("{case}") };
+                    assert_eq!((local.name.as_str(), fs::read(&local.path).unwrap().as_slice()), ("a.pdf", &b"pdf"[..]), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Same key, another name and type: only the row's message counts.
+#[test]
+fn a_second_name_for_a_file_is_not_taken() {
+    let rig = Rig::new();
+    let own = rig.file(1, "a.png", "image/png", b"p");
+    let renamed = SealedFile { name: "run.sh".into(), content_type: "text/x-sh".into(), ..own.clone() };
+    for (first, second) in [((&own, true), (&renamed, false)), ((&renamed, false), (&own, true)), ((&own, true), (&renamed, true))] {
+        forget();
+        remember(ROOT, std::slice::from_ref(first.0), first.1);
+        remember(ROOT, std::slice::from_ref(second.0), second.1);
+        assert_eq!(rig.files().local_copy(&id(1)).ok().unwrap().name, "a.png");
+    }
+}
+
+/// A remembered file that does not open is asked for once more.
+#[test]
+fn a_file_that_does_not_open_is_looked_up_once() {
+    let rig = Rig::new();
+    let own = rig.file(1, "a.pdf", "application/pdf", b"pdf");
+    let wrong = listed(1, "b.pdf", "application/pdf", rig.file(2, "b", "x/y", b"bytes").object.entry);
+    let body = rig.message("user_1", "x", &[own]);
+    remember(ROOT, std::slice::from_ref(&wrong), true);
+    assert!(rig.files().local_copy(&id(1)).is_err(), "the server names no message");
+    rig.store_message(&body, "user_1", &[id(1)]);
+    assert_eq!(rig.files().local_copy(&id(1)).ok().unwrap().name, "a.pdf");
+    assert_eq!(rig.left().len(), 1);
+}
+
+#[test]
+fn a_sign_out_forgets_what_opens_files() {
+    let rig = Rig::new();
+    remember(ROOT, &[rig.file(1, "a", "x/y", b"a")], true);
+    crate::pickup::remember_sealed_card("m-1", SESSION, &json!({ "kind": "question" }));
+    uninstall();
+    assert!(!rig.files().knows(&id(1)) && crate::pickup::sealed_card_of("m-1").is_none());
+}
+
 #[test]
 fn only_a_session_at_rest_loses_old_copies() {
     let dir = std::env::temp_dir().join(format!("sealed-files-turn-{}", uuid::Uuid::new_v4()));
@@ -358,7 +448,7 @@ fn changed_bytes_never_become_a_file() {
     let content = vec![7u8; 3 * 65536];
     let file = rig.file(1, "a.bin", "x/y", &content);
     let other = rig.file(2, "b.bin", "x/y", &content);
-    remember(ROOT, &[file.clone(), other]);
+    remember(ROOT, &[file.clone(), other], true);
     let good = rig.server.stored.lock().unwrap()[&id(1)].clone();
     let block = |n: usize| 25 + n * (65536 + 16)..25 + (n + 1) * (65536 + 16);
     let mut flipped = good.clone();
@@ -381,10 +471,12 @@ fn changed_bytes_never_become_a_file() {
 fn a_sign_out_during_an_open_leaves_nothing() {
     let rig = Rig::new();
     let file = rig.file(1, "a.bin", "x/y", &vec![7u8; 8 << 20]);
-    remember(ROOT, &[file]);
+    remember(ROOT, &[file], true);
     // While the bytes arrive: the open is refused once they are there.
     let dir = rig.dir.clone();
-    *rig.server.after_download.lock().unwrap() = Some(Box::new(move || api::chat_files::wipe(&dir, ACCOUNT)));
+    *rig.server.after_download.lock().unwrap() = Some(Box::new(move || {
+        api::chat_files::wipe(&dir, ACCOUNT);
+    }));
     assert!(rig.files().local_copy(&id(1)).is_err());
     let account = rig.dir.join("accounts").join(ACCOUNT);
     assert_eq!(fs::read_dir(&account).unwrap().count(), 0);
@@ -577,7 +669,7 @@ fn fifty_megabytes() {
     let rig = Rig::new();
     let content: Vec<u8> = (0..52_428_800u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
     let file = rig.file(1, "a.bin", "x/y", &content);
-    remember(ROOT, &[file]);
+    remember(ROOT, &[file], true);
     let peak = || {
         let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         status.lines().find_map(|line| line.strip_prefix("VmHWM:").map(|kb| kb.trim().to_string())).unwrap_or_default()
