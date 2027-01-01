@@ -21,6 +21,8 @@ pub struct OutputSetting {
     pub transform: Option<String>,
     /// #AOS-22: on or off.
     pub enabled: Option<bool>,
+    /// The taskbar's screen goes off: it is that again once it is back.
+    pub primary: Option<bool>,
 }
 
 /// A change waiting for Keep: one output's, or a whole arrangement's
@@ -71,6 +73,9 @@ fn merge(after: &mut OutputSetting, wanted: OutputSetting) {
     }
     if wanted.enabled.is_some() {
         after.enabled = wanted.enabled;
+    }
+    if wanted.primary.is_some() {
+        after.primary = wanted.primary;
     }
 }
 

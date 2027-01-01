@@ -1336,7 +1336,7 @@ impl HostPlugin for Host {
                                     display_step(&shell, step, cx);
                                 }
                             } else if !(same_mode && same_scale && same_transform) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform, enabled: None });
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform, enabled: None, primary: None });
                                 display_step(&shell, step, cx);
                             }
                         }
@@ -6310,6 +6310,7 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
         position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
         transform: o.and_then(|o| o["transform"].as_str()).map(String::from),
         enabled: o.map(|_| true),
+        primary: None,
     }
 }
 
@@ -6329,7 +6330,8 @@ fn display_switch(s: &Shell, name: &str, on: bool) -> Vec<(String, display_confi
         .filter_map(|o| {
             let this = o["name"].as_str()?;
             let wanted = display_confirm::OutputSetting { position: place(o), enabled: (this == name).then_some(on), ..Default::default() };
-            Some((this.to_string(), current_output_setting(s, this), wanted))
+            let primary = (this == name && o["primary"] == true).then_some(true);
+            Some((this.to_string(), display_confirm::OutputSetting { primary, ..current_output_setting(s, this) }, wanted))
         })
         .collect()
 }
@@ -6341,7 +6343,7 @@ fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::Outp
     // #AOS-22: what goes on first: the last screen never goes off.
     let (off, on): (Vec<_>, Vec<_>) = settings.iter().partition(|(_, s)| s.enabled == Some(false));
     for (name, setting) in on.into_iter().chain(off) {
-        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None, enabled: setting.enabled };
+        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: setting.primary, enabled: setting.enabled };
         let mut s = shell.borrow_mut();
         let Some(ede) = s.ede.as_mut() else { return Err("no connection to the compositor".into()) };
         if let Err(e) = ede.set_output_with(name, &set) {
@@ -6407,7 +6409,8 @@ fn sync_display_layout(s: &mut Shell) {
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref(), setting.enabled) {
+    let written = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref(), setting.enabled);
+    if let Err(e) = written.and_then(|()| if setting.primary == Some(true) { settings::persist_primary(name) } else { Ok(()) }) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }

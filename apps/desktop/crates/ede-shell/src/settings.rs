@@ -395,7 +395,10 @@ fn mode_label(m: &ede_protocol::ModeInfo) -> String {
 /// The Displays page's outputs: the person's (#EDE-91).
 pub fn outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
     let fractional = display_flags(&read_table()).fractional_scaling;
-    outputs.iter().filter(|o| o.is_persons()).enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
+    // By connector: a screen keeps its number when another goes off and on.
+    let mut persons: Vec<_> = outputs.iter().filter(|o| o.is_persons()).collect();
+    persons.sort_by(|a, b| a.name.cmp(&b.name));
+    persons.into_iter().enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
 }
 
 /// The screens that are switched off (#AOS-22), as the page binds them.
