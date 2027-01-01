@@ -6,6 +6,7 @@
 //! ```text
 //! chat-files/                                   0700
 //!   lock                                        shared = a file is being opened; empty = closed
+//!   closing-<random>                            a sign-out has begun: nothing opens any more
 //!   tmp/<random>/{busy, file.exp-part}          an encrypted download
 //!   sessions/<session>/<attachment>/<name>      an agent session's copies
 //! chat-files.gone-<random>/                     being deleted
@@ -22,6 +23,15 @@
 //!   minutes, and what they write is encrypted); each locks its own `busy`.
 //! - [`wipe`] renames the folder away under its lock before it deletes, so an
 //!   opener that comes later finds no folder and is refused.
+//! - The order in which a system serves the waiters of a lock is its own, so
+//!   no exclusive lock is waited for while new opens can come in. [`wipe`]
+//!   first puts a mark of its own into the folder; an opener looks for marks
+//!   before it asks for the lock and again once it has it, so only the opens
+//!   that already run are waited for. Its process holds the mark locked: one
+//!   nobody holds is a sign-out that was cut short, and the next [`admit`]
+//!   finishes its deletion under the exclusive lock before it opens the folder.
+//!   All other clean-ups refuse no opens: they try for [`PATIENCE`] and
+//!   otherwise leave the work to their next run.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -30,6 +40,7 @@ use std::path::{Path, PathBuf};
 const DIR: &str = "chat-files";
 const GONE: &str = "chat-files.gone-";
 const LOCK: &str = "lock";
+const CLOSING: &str = "closing-";
 const TMP: &str = "tmp";
 const BUSY: &str = "busy";
 const SESSIONS: &str = "sessions";
@@ -38,6 +49,9 @@ pub const PART_SUFFIX: &str = ".exp-part";
 /// A session folder younger than this is never swept (its start may be
 /// younger than the caller's list of sessions).
 const GRACE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// How long a clean-up of an open folder tries for the exclusive lock.
+const PATIENCE: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
 
 fn plain(segment: &str) -> bool {
     !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['/', '\\', '\0', ':'])
@@ -65,30 +79,124 @@ fn closed() -> io::Error {
     io::Error::new(ErrorKind::NotFound, "the account's folder for chat files is closed")
 }
 
-/// The lock file opened (`make` = created, empty, when it is missing), locked
-/// and read. An error of kind `NotFound` = no folder, or it went while this
-/// waited.
-fn hold(root: &Path, exclusive: bool, make: bool) -> io::Result<(File, String)> {
-    let path = root.join(LOCK);
-    let mut file = OpenOptions::new().read(true).write(exclusive).create(make).truncate(false).open(&path)?;
-    if exclusive {
-        file.lock()?;
-    } else {
-        file.lock_shared()?;
+/// The marks of the sign-outs that have begun.
+fn marks(root: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(root).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path()).filter(|path| is_mark(path)).collect()
+}
+
+/// A mark counts while it is empty: a removed one can keep its name for a
+/// moment (Windows, while somebody has it open).
+fn is_mark(path: &Path) -> bool {
+    let named = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(CLOSING));
+    named && fs::metadata(path).is_ok_and(|meta| meta.len() == 0)
+}
+
+/// A sign-out's mark. Dropped without [`Mark::remove`] it stays and keeps the
+/// folder closed until the next [`admit`] or [`wipe`].
+struct Mark {
+    path: PathBuf,
+    file: File,
+}
+
+impl Mark {
+    /// `NotFound` = there is no folder. Needs no lock of the folder.
+    fn set(root: &Path) -> io::Result<Self> {
+        loop {
+            let path = root.join(format!("{CLOSING}{}", uuid::Uuid::new_v4().simple()));
+            let file = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+            file.lock()?;
+            // Not empty: taken for an abandoned one before it was locked.
+            if file.metadata()?.len() == 0 {
+                return Ok(Self { path, file });
+            }
+        }
+    }
+
+    /// The mark at `path` when its sign-out was cut short; `None` = it runs.
+    fn abandoned(path: &Path) -> Option<Self> {
+        let file = OpenOptions::new().read(true).write(true).open(path).ok()?;
+        file.try_lock().ok()?;
+        Some(Self { path: path.to_path_buf(), file })
+    }
+
+    /// Only under the folder's exclusive lock.
+    fn remove(mut self) {
+        if let Err(err) = self.file.write_all(b"x").and_then(|()| fs::remove_file(&self.path)) {
+            if err.kind() != ErrorKind::NotFound {
+                log::warn!("chat files: a sign-out's mark stays: {err}");
+            }
+        }
+    }
+}
+
+/// Whether files can be opened here, without a lock: `NotFound` = no folder,
+/// a closed one (an empty lock file), or a sign-out has begun.
+fn is_open(root: &Path) -> io::Result<()> {
+    if fs::metadata(root.join(LOCK))?.len() == 0 || !marks(root).is_empty() { Err(closed()) } else { Ok(()) }
+}
+
+enum Take {
+    /// Opening a file.
+    Shared,
+    /// Alone in a folder where nothing new is opened: waits for the running
+    /// opens. Makes the lock file, empty, when it is missing.
+    Alone,
+    /// Alone in an open folder: `WouldBlock` after [`PATIENCE`].
+    Try,
+}
+
+fn lock_file(root: &Path, take: &Take) -> io::Result<File> {
+    let (write, make) = (!matches!(take, Take::Shared), matches!(take, Take::Alone));
+    OpenOptions::new().read(true).write(write).create(make).truncate(false).open(root.join(LOCK))
+}
+
+/// `file` (the folder's lock file) locked and read. An error of kind
+/// `NotFound` = the folder went while this waited.
+fn hold(root: &Path, mut file: File, take: &Take) -> io::Result<(File, String)> {
+    match take {
+        Take::Shared => file.lock_shared()?,
+        Take::Alone => file.lock()?,
+        Take::Try => {
+            let until = std::time::Instant::now() + PATIENCE;
+            loop {
+                match file.try_lock() {
+                    Ok(()) => break,
+                    Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(PAUSE),
+                    Err(err) => return Err(err.into()),
+                }
+            }
+        }
     }
     // The folder can have gone, and even have come back, while this waited:
     // the lock then belongs to the old one.
+    let path = root.join(LOCK);
     let mut held = String::new();
     file.read_to_string(&mut held)?;
     // Windows refuses a second handle's read under an exclusive lock.
-    let same = if exclusive && cfg!(windows) { path.exists() } else { fs::read_to_string(&path)? == held };
+    let same = if !matches!(take, Take::Shared) && cfg!(windows) { path.exists() } else { fs::read_to_string(&path)? == held };
     if same { Ok((file, held)) } else { Err(closed()) }
 }
 
-/// The lock of an open folder: an empty lock file is a closed one.
-fn lock(root: &Path, exclusive: bool) -> io::Result<File> {
-    let (file, held) = hold(root, exclusive, false)?;
-    if held.is_empty() { Err(closed()) } else { Ok(file) }
+/// The lock of an open folder.
+fn lock(root: &Path, take: Take) -> io::Result<File> {
+    is_open(root)?;
+    lock_checked(root, take)
+}
+
+/// [`lock`]'s second half: what was true before the wait is asked again.
+fn lock_checked(root: &Path, take: Take) -> io::Result<File> {
+    let (file, held) = hold(root, lock_file(root, &take)?, &take)?;
+    if held.is_empty() || !marks(root).is_empty() { Err(closed()) } else { Ok(file) }
+}
+
+/// [`lock`] for a clean-up, which its next run does when this one can't.
+fn lock_to_clean(root: &Path) -> Option<File> {
+    let file = lock(root, Take::Try);
+    if file.as_ref().is_err_and(|err| err.kind() == ErrorKind::WouldBlock) {
+        log::info!("chat files: files are being opened, the clean-up comes later");
+    }
+    file.ok()
 }
 
 /// The account is signed in and this process runs for it: makes the folder,
@@ -108,31 +216,56 @@ pub fn admit(data_dir: &Path, account_id: &str, signed_in: impl FnOnce() -> bool
 }
 
 /// The account's folder, made or opened again, under its exclusive lock.
-fn open_folder(root: &Path) -> io::Result<File> {
+/// `None` = it is open, and files are being opened all the time.
+fn open_folder(root: &Path) -> io::Result<Option<File>> {
     // A sign-out can take the folder away between two steps.
     for _ in 0..100 {
-        let (mut file, held) = match private_dir(root).and_then(|()| hold(root, true, true)) {
+        // Nothing new is opened in a closed folder: that wait ends.
+        let take = if is_open(root).is_ok() { Take::Try } else { Take::Alone };
+        let (mut file, held) = match private_dir(root).and_then(|()| lock_file(root, &take)).and_then(|file| hold(root, file, &take)) {
             Ok(held) => held,
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                if is_open(root).is_ok() {
+                    return Ok(None);
+                }
+                continue;
+            }
             Err(err) => return Err(err),
         };
-        if !held.is_empty() {
-            return Ok(file);
+        let marks: Vec<_> = marks(root).into_iter().map(|path| (Mark::abandoned(&path), path)).collect();
+        if let Some((_, running)) = marks.iter().find(|(abandoned, _)| abandoned.is_none()) {
+            // That sign-out goes first; it holds its mark until it is done.
+            let running = running.clone();
+            drop((marks, file));
+            if File::open(&running).and_then(|mark| mark.lock_shared()).is_err() {
+                std::thread::sleep(PAUSE);
+            }
+            continue;
         }
+        if !held.is_empty() && marks.is_empty() {
+            return Ok(Some(file));
+        }
+        // Closed, or a sign-out was cut short: what it left goes first.
         empty(root);
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        file.write_all(id.as_bytes())?;
-        if cfg!(windows) || fs::read_to_string(root.join(LOCK)).is_ok_and(|now| now == id) {
-            return Ok(file);
+        if held.is_empty() {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            file.write_all(id.as_bytes())?;
+            if !cfg!(windows) && !fs::read_to_string(root.join(LOCK)).is_ok_and(|now| now == id) {
+                continue;
+            }
         }
+        marks.into_iter().filter_map(|(mark, _)| mark).for_each(Mark::remove);
+        return Ok(Some(file));
     }
     Err(closed())
 }
 
-/// Deletes everything in the folder but its lock. `false` = something stays.
+/// Deletes everything in the folder but its lock and the marks. `false` =
+/// something stays.
 fn empty(root: &Path) -> bool {
     let mut done = true;
-    for entry in fs::read_dir(root).into_iter().flatten().flatten().filter(|entry| entry.file_name() != LOCK) {
+    for entry in fs::read_dir(root).into_iter().flatten().flatten().filter(|entry| entry.file_name() != LOCK && !is_mark(&entry.path())) {
         let gone = if entry.file_type().is_ok_and(|kind| kind.is_dir()) { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
         if let Err(err) = gone {
             log::warn!("chat files: something in a closed folder stays for now: {err}");
@@ -145,7 +278,10 @@ fn empty(root: &Path) -> bool {
 fn make(data_dir: &Path, account_id: &str) -> io::Result<()> {
     let root = root(data_dir, account_id)?;
     delete_gone(&root);
-    let _alone = open_folder(&root)?;
+    let Some(_alone) = open_folder(&root)? else {
+        log::info!("chat files: files are being opened, the clean-up comes later");
+        return Ok(());
+    };
     private_dir(&root)?;
     for entry in fs::read_dir(root.join(TMP)).into_iter().flatten().flatten() {
         // Another process may be downloading: it holds `busy`.
@@ -212,22 +348,53 @@ fn wipe_one(data_dir: &Path, account_id: &str) -> bool {
     root(data_dir, account_id).map_or(true, |root| wipe_folder(&root, |from, to| fs::rename(from, to)))
 }
 
+/// A sign-out's two steps: its mark, then the exclusive lock. `NotFound` =
+/// the folder is gone. The mark is there for every lock that is waited for.
+fn close_folder(root: &Path) -> io::Result<(Option<Mark>, File)> {
+    loop {
+        let mark = match Mark::set(root) {
+            Ok(mark) => Some(mark),
+            Err(err) if err.kind() == ErrorKind::NotFound => return Err(err),
+            Err(err) => {
+                log::warn!("chat files: the folder gets no mark: {err}");
+                None
+            }
+        };
+        let file = lock_file(root, &Take::Alone)?;
+        // Another sign-out took the folder between the two, and this lock may
+        // be a new folder's: that one gets a mark as well.
+        if mark.as_ref().is_some_and(|mark| !mark.path.exists()) {
+            continue;
+        }
+        return hold(root, file, &Take::Alone).map(|(alone, _)| (mark, alone));
+    }
+}
+
 fn wipe_folder(root: &Path, rename: impl Fn(&Path, &Path) -> io::Result<()>) -> bool {
     let mut done = true;
     if root.is_dir() {
-        match hold(root, true, true) {
-            Ok((alone, _)) => {
+        match close_folder(root) {
+            Ok((mark, alone)) => {
                 let gone = root.with_file_name(format!("{GONE}{}", uuid::Uuid::new_v4().simple()));
                 if rename(root, &gone).is_err() {
                     // Windows keeps a folder's name while a file in it is open
                     // (the lock itself). Closed before the lock is free: who
                     // waits for it finds it empty and is refused. The lock file
                     // stays, so that there is only ever one.
-                    if let Err(err) = alone.set_len(0) {
-                        log::warn!("chat files: the folder is not closed: {err}");
-                        done = false;
+                    match alone.set_len(0) {
+                        // Its own mark and those of sign-outs cut short; another
+                        // running one removes its own.
+                        Ok(()) => {
+                            done &= empty(root);
+                            marks(root).iter().filter_map(|path| Mark::abandoned(path)).chain(mark).for_each(Mark::remove);
+                        }
+                        // The mark stays: that is closed as well.
+                        Err(err) => {
+                            log::warn!("chat files: the folder is not closed: {err}");
+                            empty(root);
+                            done = false;
+                        }
                     }
-                    done &= empty(root);
                 }
             }
             Err(err) if err.kind() == ErrorKind::NotFound => {}
@@ -301,7 +468,7 @@ pub fn purge_session(data_dir: &Path, session_id: &str) {
         if !dir.exists() {
             continue;
         }
-        let Ok(_alone) = lock(&root, true) else { continue };
+        let Some(_alone) = lock_to_clean(&root) else { continue };
         if let Err(err) = fs::remove_dir_all(&dir) {
             log::warn!("chat files: an ended session's folder stays: {err}");
         }
@@ -322,7 +489,7 @@ pub fn sweep(data_dir: &Path, keep: &[String]) -> usize {
     let mut removed = 0;
     for account in accounts(data_dir) {
         let Ok(root) = root(data_dir, &account) else { continue };
-        let Ok(_alone) = lock(&root, true) else { continue };
+        let Some(_alone) = lock_to_clean(&root) else { continue };
         for entry in fs::read_dir(root.join(SESSIONS)).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             // A clock that went backwards counts as young.
@@ -358,7 +525,7 @@ pub fn expire(data_dir: &Path, now: std::time::SystemTime, in_turn: impl Fn(&str
             if in_turn(&session.file_name().to_string_lossy()) {
                 continue;
             }
-            let Ok(_alone) = lock(&root, true) else { break };
+            let Some(_alone) = lock_to_clean(&root) else { break };
             for copy in inside(&session.path()) {
                 let times = inside(&copy.path()).into_iter().filter_map(|file| file.metadata().and_then(|meta| meta.modified()).ok());
                 // None = a folder whose file never opened.
@@ -409,7 +576,7 @@ pub struct Opening {
 /// Refused (`NotFound`) when the account is not signed in here.
 pub fn opening(data_dir: &Path, account_id: &str) -> io::Result<Opening> {
     let root = root(data_dir, account_id)?;
-    let shared = lock(&root, false)?;
+    let shared = lock(&root, Take::Shared)?;
     Ok(Opening { root, _shared: shared })
 }
 
@@ -418,7 +585,7 @@ pub fn opening(data_dir: &Path, account_id: &str) -> io::Result<Opening> {
 pub fn opening_of(path: &Path) -> io::Result<Option<Opening>> {
     let in_account = |dir: &Path| dir.file_name().is_some_and(|name| name == DIR) && dir.ancestors().nth(2).is_some_and(|dir| dir.ends_with("accounts"));
     let Some(root) = path.ancestors().skip(1).find(|dir| in_account(dir)) else { return Ok(None) };
-    Ok(Some(Opening { _shared: lock(root, false)?, root: root.to_path_buf() }))
+    Ok(Some(Opening { _shared: lock(root, Take::Shared)?, root: root.to_path_buf() }))
 }
 
 impl Opening {
@@ -474,6 +641,41 @@ mod tests {
     fn left(dir: &Dir) -> Vec<String> {
         let entries = fs::read_dir(dir.0.join("accounts").join(ACCOUNT)).into_iter().flatten().flatten();
         entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    /// Four threads that open files without a pause until they are refused.
+    fn openers(dir: &Dir) -> Vec<std::thread::JoinHandle<()>> {
+        let opener = |n: usize| {
+            let data = dir.0.clone();
+            std::thread::spawn(move || {
+                while let Ok(open) = opening(&data, ACCOUNT) {
+                    fs::write(open.file_dir("s", &format!("a-{n}")).unwrap().join("f"), "x").unwrap();
+                }
+            })
+        };
+        (0..4).map(opener).collect()
+    }
+
+    /// `work` on a thread of its own, which must end in time.
+    fn in_time<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(work()));
+        rx.recv_timeout(Duration::from_secs(30)).unwrap_or_else(|err| panic!("{what}: {err}"))
+    }
+
+    /// Windows may keep the closed folder: its empty lock, nothing else.
+    fn assert_nothing_left(dir: &Dir) {
+        if cfg!(windows) && dir.folder().exists() {
+            let inside: Vec<_> = fs::read_dir(dir.folder()).unwrap().flatten().map(|entry| entry.file_name()).collect();
+            assert_eq!((inside, fs::metadata(dir.folder().join(LOCK)).unwrap().len()), (vec![LOCK.into()], 0));
+            assert_eq!(left(dir), [DIR]);
+        } else {
+            assert_eq!(left(dir), Vec::<String>::new());
+        }
+    }
+
+    fn keeps_its_name(_: &Path, _: &Path) -> io::Result<()> {
+        Err(ErrorKind::PermissionDenied.into())
     }
 
     #[test]
@@ -546,20 +748,12 @@ mod tests {
         let dir = Dir::new("race");
         for _ in 0..20 {
             admit(&dir.0, ACCOUNT, || true).unwrap();
-            let openers: Vec<_> = (0..4)
-                .map(|n| {
-                    let data = dir.0.clone();
-                    std::thread::spawn(move || {
-                        while let Ok(open) = opening(&data, ACCOUNT) {
-                            fs::write(open.file_dir("s", &format!("a-{n}")).unwrap().join("f"), "x").unwrap();
-                        }
-                    })
-                })
-                .collect();
+            let openers = openers(&dir);
             std::thread::sleep(Duration::from_millis(5));
-            wipe(&dir.0, ACCOUNT);
+            let data = dir.0.clone();
+            assert!(in_time("the sign-out", move || wipe(&data, ACCOUNT)));
             openers.into_iter().for_each(|opener| opener.join().unwrap());
-            assert_eq!(left(&dir), Vec::<String>::new());
+            assert_nothing_left(&dir);
         }
     }
 
@@ -572,11 +766,13 @@ mod tests {
         let copy = dir.copy("s-1", "a.png");
         let waiting = std::cell::RefCell::new(Vec::new());
         let done = wipe_folder(&dir.folder(), |_, _| {
-            // The wipe holds the lock here.
+            // The wipe holds the lock here: a new open doesn't even ask for it.
+            assert_eq!(opening(&dir.0, ACCOUNT).err().map(|err| err.kind()), Some(ErrorKind::NotFound));
             for n in 0..8 {
-                let data = dir.0.clone();
+                let root = dir.folder();
                 waiting.borrow_mut().push(std::thread::spawn(move || {
-                    let open = opening(&data, ACCOUNT)?;
+                    // As if it had looked before the mark was there.
+                    let open = Opening { _shared: lock_checked(&root, Take::Shared)?, root };
                     fs::write(open.file_dir("s-1", &format!("a-{n}"))?.join("secret"), "x")
                 }));
             }
@@ -603,21 +799,89 @@ mod tests {
         let dir = Dir::new("race-no-rename");
         for _ in 0..20 {
             admit(&dir.0, ACCOUNT, || true).unwrap();
-            let openers: Vec<_> = (0..4)
-                .map(|n| {
-                    let data = dir.0.clone();
-                    std::thread::spawn(move || {
-                        while let Ok(open) = opening(&data, ACCOUNT) {
-                            fs::write(open.file_dir("s", &format!("a-{n}")).unwrap().join("f"), "x").unwrap();
-                        }
-                    })
-                })
-                .collect();
+            let openers = openers(&dir);
             std::thread::sleep(Duration::from_millis(5));
-            assert!(wipe_folder(&dir.folder(), |_, _| Err(ErrorKind::PermissionDenied.into())));
+            let root = dir.folder();
+            assert!(in_time("the sign-out", move || wipe_folder(&root, keeps_its_name)));
             openers.into_iter().for_each(|opener| opener.join().unwrap());
             assert_eq!(fs::read_dir(dir.folder()).unwrap().count(), 1, "its empty lock");
         }
+    }
+
+    /// The clean-ups of a signed-in account refuse no open and wait for no gap.
+    #[test]
+    fn clean_ups_end_while_files_are_opened_all_the_time() {
+        let dir = Dir::new("busy");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        dir.copy("ended", "a.png");
+        let openers = openers(&dir);
+        let data = dir.0.clone();
+        in_time("the clean-ups", move || {
+            admit(&data, ACCOUNT, || true).unwrap();
+            purge_session(&data, "ended");
+            sweep(&data, &[]);
+            expire(&data, SystemTime::now(), |_| false);
+        });
+        assert!(openers.iter().all(|opener| !opener.is_finished()), "nobody was refused");
+        let data = dir.0.clone();
+        assert!(in_time("the sign-out", move || wipe(&data, ACCOUNT)));
+        openers.into_iter().for_each(|opener| opener.join().unwrap());
+        assert_nothing_left(&dir);
+    }
+
+    /// The process ended between the mark and the deletion.
+    #[test]
+    fn a_mark_left_behind_closes_until_the_next_start() {
+        let dir = Dir::new("mark");
+        let cut_short = || {
+            admit(&dir.0, ACCOUNT, || true).unwrap();
+            let copy = dir.copy("s-1", "a.png");
+            drop(Mark::set(&dir.folder()).unwrap());
+            assert!(opening(&dir.0, ACCOUNT).is_err() && download(&dir.0, ACCOUNT).is_err());
+            purge_session(&dir.0, "s-1");
+            assert!(copy.exists());
+            copy
+        };
+        // Signed in again: the deletion is finished, then files open.
+        let copy = cut_short();
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        assert!(!copy.exists() && marks(&dir.folder()).is_empty() && dir.copy("s-1", "b.png").exists());
+        // Still signed out.
+        cut_short();
+        settle(&dir.0, &[], |_| false);
+        assert_eq!(left(&dir), Vec::<String>::new());
+        // The same where the folder keeps its name.
+        cut_short();
+        assert!(wipe_folder(&dir.folder(), keeps_its_name));
+        assert_eq!(fs::read_dir(dir.folder()).unwrap().count(), 1, "its empty lock");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        assert!(opening(&dir.0, ACCOUNT).is_ok());
+    }
+
+    /// A start and a second sign-out leave a waiting sign-out its mark.
+    #[test]
+    fn a_waiting_sign_out_keeps_its_mark() {
+        let dir = Dir::new("marks");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let running = opening(&dir.0, ACCOUNT).unwrap();
+        let secret = running.file_dir("s-1", "a-1").unwrap().join("secret");
+        let spawn = |work: fn(&Path)| {
+            let data = dir.0.clone();
+            std::thread::spawn(move || work(&data))
+        };
+        let wipes = [(); 2].map(|()| spawn(|data| assert!(wipe_folder(&root(data, ACCOUNT).unwrap(), keeps_its_name))));
+        while marks(&dir.folder()).len() < 2 {
+            std::thread::sleep(PAUSE);
+        }
+        let start = spawn(|data| admit(data, ACCOUNT, || true).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(wipes.iter().all(|wipe| !wipe.is_finished()) && !start.is_finished());
+        assert_eq!((marks(&dir.folder()).len(), opening(&dir.0, ACCOUNT).is_err()), (2, true));
+        fs::write(&secret, "x").unwrap();
+        drop(running);
+        in_time("the sign-outs", move || wipes.into_iter().for_each(|wipe| wipe.join().unwrap()));
+        in_time("the start", move || start.join().unwrap());
+        assert!(!secret.exists() && marks(&dir.folder()).is_empty() && opening(&dir.0, ACCOUNT).is_ok());
     }
 
     /// Hosts that start at the same time, and sign-outs between them, agree on
@@ -711,6 +975,8 @@ mod tests {
         assert!(!old.exists() && working.exists() && handed_again.exists() && young.exists());
     }
 
+    // Unix: Windows opens no folder to set its time.
+    #[cfg(unix)]
     #[test]
     fn an_ended_sessions_copies_go_and_a_live_ones_stay() {
         let dir = Dir::new("sweep");
