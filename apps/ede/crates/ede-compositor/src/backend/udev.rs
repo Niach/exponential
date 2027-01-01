@@ -328,7 +328,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 udev.cursor_buffers.clear();
                 let mut nodes = Vec::new();
                 for (node, device) in udev.devices.iter_mut() {
-                    let activated = device.manager.lock().activate(false);
+                    // #AOS-22: a text console lights every screen; one that
+                    // is switched off goes dark again.
+                    let activated = device.manager.lock().activate(state.outputs_off.any_of(node.dev_id()));
                     if let Err(e) = &activated {
                         tracing::error!("DRM resume failed: {e}");
                     }
@@ -681,7 +683,8 @@ fn configured_drm_mode(info: &connector::Info, (w, h, refresh): (i32, i32, i32))
     if refresh == 0 {
         fitting.first().copied()
     } else {
-        fitting.into_iter().find(|m| (WlMode::from(*m).refresh - refresh).abs() < 500)
+        let meant = crate::outputs::nearest_mode(fitting.iter().map(|m| WlMode::from(*m)).collect(), Some(WlMode::from(preferred_mode(info))), refresh)?;
+        fitting.into_iter().find(|m| WlMode::from(*m) == meant)
     }
 }
 

@@ -80,6 +80,14 @@ pub fn transform_of(output: &Output) -> Option<&'static str> {
     Some(output.current_transform()).filter(|t| *t != Transform::Normal).map(crate::config::transform_name)
 }
 
+/// The mode `refresh` (mHz) means among those of one size. Settings and the
+/// file write "60" for 59.94 and 60.00 alike: the screen's `preferred` one
+/// is meant where both fit, else the nearest.
+pub(crate) fn nearest_mode(modes: Vec<Mode>, preferred: Option<Mode>, refresh: i32) -> Option<Mode> {
+    let off = |m: &Mode| (m.refresh - refresh).abs();
+    modes.into_iter().filter(|m| off(m) < 500).min_by_key(|m| (Some(*m) != preferred, off(m)))
+}
+
 impl Ede {
     pub fn output_named(&self, name: &str) -> Option<Output> {
         self.desk.space.outputs().find(|o| o.name() == name).cloned()
@@ -93,7 +101,7 @@ impl Ede {
         if refresh == 0 {
             return modes.first().copied();
         }
-        modes.into_iter().find(|m| (m.refresh - refresh).abs() < 500)
+        nearest_mode(modes, output.preferred_mode(), refresh)
     }
 
     /// Applies `change` to the output called `name`.

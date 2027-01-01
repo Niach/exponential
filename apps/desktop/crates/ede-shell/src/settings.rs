@@ -413,7 +413,7 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
     let scale_text = scale_text(o.scale);
     json!({
         "name": o.name,
-        "summary": format!("{} {} · {}×{} at {}× ({}, {})", o.make, o.model, o.width, o.height, o.scale, o.x, o.y).trim().to_string(),
+        "summary": format!("{} · {}×{} at {}× ({}, {})", output_label(o), o.width, o.height, o.scale, o.x, o.y),
         "current": current,
         "modeOptions": options,
         "scale": o.scale,

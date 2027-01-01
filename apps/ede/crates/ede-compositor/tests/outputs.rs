@@ -656,3 +656,72 @@ fn the_panel_follows_a_primary_screen_that_goes_off_and_on() {
     make_primary(&h, "HEADLESS-1");
     assert_eq!((layer_outputs(&h, "panel"), primary(&h)), (vec!["HEADLESS-1".to_string()], "HEADLESS-1".to_string()));
 }
+
+/// #AOS-22: a screen that is off and on again, or unplugged and plugged in
+/// again, has its windows as they were; one the person moved stays there.
+#[test]
+fn a_screen_that_comes_back_has_its_windows_again() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    for id in ["floats", "tiled", "moved", "parked", "other"] {
+        open(&h, &mut c, id, BLUE);
+    }
+    h.with(|ede| {
+        for (id, x) in [("floats", 1400), ("tiled", 1500), ("moved", 1600), ("parked", 1700), ("other", 100)] {
+            let w = window(ede, id);
+            ede.move_window(&w, (x, 200).into(), false);
+        }
+        let tiled = window(ede, "tiled");
+        ede.tile(&tiled, Tile::Right);
+        let parked = window(ede, "parked");
+        ede.minimize_window(&parked);
+    });
+    let states = |h: &Harness| h.with(|ede| ["floats", "tiled", "other"].map(|id| {
+        let w = window(ede, id);
+        let st = ede_compositor::state::window_state(&w);
+        (ede.desk.space.element_geometry(&w).unwrap().loc, st.tile, st.restore.map(|r| r.loc))
+    }));
+    let before = states(&h);
+    assert_eq!(before[0].0, (1400, 200).into());
+
+    switch(&h, "HEADLESS-2", false).unwrap();
+    assert!(states(&h)[..2].iter().all(|s| s.0.x < 1280 && s.1.is_none()), "{:?}", states(&h));
+    h.with(|ede| {
+        let w = window(ede, "moved");
+        ede.move_window(&w, (40, 300).into(), false);
+    });
+    switch(&h, "HEADLESS-2", true).unwrap();
+    assert_eq!(states(&h), before);
+    assert_eq!(geometry(&h, "moved").loc, (40, 300).into());
+    h.with(|ede| {
+        let w = ede.desk.minimized[0].clone();
+        ede.restore_window(&w);
+    });
+    assert_eq!(geometry(&h, "parked").loc, (1700, 200).into());
+
+    // Unplugged and plugged in again.
+    h.with_backend(|ede, backend| backend.remove_output(ede, 1));
+    h.with_backend(|ede, backend| {
+        backend.add_output(ede, "HEADLESS-2", (1920, 1080));
+    });
+    assert_eq!(states(&h), before);
+}
+
+/// "60" in Settings is the screen's own 59.94, not the 60.00 beside it.
+#[test]
+fn a_rounded_refresh_means_the_preferred_mode() {
+    use smithay::output::Mode;
+    let h = harness(&[(1280, 800)]);
+    h.with(|ede| {
+        let output = ede.output_named("HEADLESS-1").unwrap();
+        let mode = |refresh| Mode { size: (3840, 2160).into(), refresh };
+        for refresh in [59_940, 60_000, 60_004, 143_990, 144_050] {
+            output.add_mode(mode(refresh));
+        }
+        assert_eq!(Ede::find_mode(&output, (3840, 2160, 60_000)), Some(mode(60_000)));
+        assert_eq!(Ede::find_mode(&output, (3840, 2160, 144_000)), Some(mode(143_990)));
+        output.set_preferred(mode(59_940));
+        assert_eq!(Ede::find_mode(&output, (3840, 2160, 60_000)), Some(mode(59_940)));
+        assert_eq!(Ede::find_mode(&output, (3840, 2160, 120_000)), None);
+    });
+}

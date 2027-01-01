@@ -616,6 +616,7 @@ impl Ede {
         self.sealed_rehome();
         self.sealed_prompts_rehome();
         self.sealed_prompts_moved(&sealed);
+        self.windows_back(output);
         self.update_x11_scale();
         self.output_changed(output.name());
     }
@@ -626,11 +627,13 @@ impl Ede {
     pub fn remove_output(&mut self, output: &Output) {
         let sealed = self.sealed_places();
         let before = self.laid_out();
+        let left = self.windows_leaving(output);
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
         self.sealed_prompts_off(output);
         self.layers_off(output);
         self.relayout(&before);
+        self.windows_left(left);
         self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();

@@ -34,6 +34,8 @@ pub struct OutputsOff {
     /// config's own `enabled`.
     live: HashMap<String, bool>,
     off: Vec<Off>,
+    /// Whose windows come back with their screen ([`crate::windows_back`]).
+    pub(crate) left: Vec<crate::windows_back::Left>,
     /// udev's: a scan of every GPU's connectors. Without one the outputs
     /// are switched here (headless, nested).
     pub settle: Option<Settle>,
