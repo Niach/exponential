@@ -1610,6 +1610,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "url",
+ "usvg 0.46.0",
 ]
 
 [[package]]

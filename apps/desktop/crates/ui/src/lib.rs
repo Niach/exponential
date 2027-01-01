@@ -172,7 +172,6 @@ mod machines;
 // #EXP-2161: members' Assistants on a shared device (member-space.json).
 mod member_spaces;
 mod media_tile;
-mod picture_size;
 mod tall_image;
 mod scope_pill;
 mod composer_context_row;
