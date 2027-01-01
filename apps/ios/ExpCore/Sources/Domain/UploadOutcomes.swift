@@ -161,6 +161,8 @@ public final class IssueFiling {
         public var remove: (_ attachmentId: String) async throws -> Void
         /// Create the issue (nil = no files, no draft).
         public var create: (_ draftId: String?, _ urls: [String: String]) async throws -> Void
+        /// The server has no such file (any more).
+        public var isGone: (any Error) -> Bool
         /// The server says this draft became an issue already.
         public var isFiled: (any Error) -> Bool
         /// The request got no answer: it may have gone through.
@@ -172,6 +174,7 @@ public final class IssueFiling {
             upload: @escaping (_ draftId: String, _ itemId: String) async throws -> File,
             remove: @escaping (_ attachmentId: String) async throws -> Void,
             create: @escaping (_ draftId: String?, _ urls: [String: String]) async throws -> Void,
+            isGone: @escaping (any Error) -> Bool,
             isFiled: @escaping (any Error) -> Bool,
             isUnanswered: @escaping (any Error) -> Bool,
             reason: @escaping (any Error) -> String
@@ -180,6 +183,7 @@ public final class IssueFiling {
             self.upload = upload
             self.remove = remove
             self.create = create
+            self.isGone = isGone
             self.isFiled = isFiled
             self.isUnanswered = isUnanswered
             self.reason = reason
@@ -194,6 +198,20 @@ public final class IssueFiling {
 
     public init(draftId: String = UUID().uuidString.lowercased()) {
         self.draftId = draftId
+    }
+
+    /// Whether a create that got no answer went through: the draft row says.
+    /// Asked before the share goes anywhere else.
+    public func becameIssue(steps: Steps) async throws -> Bool {
+        guard draftWritten, unanswered else { return false }
+        do {
+            try await steps.saveDraft(draftId)
+            unanswered = false
+            return false
+        } catch where steps.isFiled(error) {
+            draftWritten = false
+            return true
+        }
     }
 
     public func file(_ items: [Item], steps: Steps) async throws -> Outcome {
@@ -219,7 +237,7 @@ public final class IssueFiling {
         guard failures.isEmpty else { return .uploadsFailed(failures) }
         // The draft hands EVERY file it holds to the issue.
         for (id, file) in ledger.leftovers(in: draftId, kept: Set(items.map(\.id))) {
-            try await steps.remove(file.id)
+            do { try await steps.remove(file.id) } catch where steps.isGone(error) {}
             ledger.forget(id, in: draftId)
         }
         var urls: [String: String] = [:]

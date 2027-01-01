@@ -445,15 +445,19 @@ private struct NewComposerPage: View {
             if next.filter != model.teamFilter { model.teamFilter = next.filter }
             return
         }
+        guard !model.creating, !model.chat.sending else { return }
         let text = model.chat.draftText
         let title = model.title
+        let images = model.chat.pendingImages
+        let files = model.chat.pendingFiles
         let tab = model.selected
         let tabName = model.tabs.current?.label
         // The draft moves with it: this server's row goes.
         model.discard()
         onMove(NewComposerMove(
             accountId: next.accountId, filter: next.filter,
-            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title, tabName: tabName
+            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title, tabName: tabName,
+            images: images, files: files
         ))
     }
 

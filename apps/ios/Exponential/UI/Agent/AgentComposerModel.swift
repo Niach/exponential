@@ -351,6 +351,12 @@ final class AgentComposerModel {
         touched = true
     }
 
+    /// The files of a composer on another server.
+    func takeAttachments(images: [PendingSteerImage], files: [PendingSteerFile]) {
+        pendingImages = images
+        pendingFiles = files
+    }
+
     // MARK: - Load
 
     func load() async {

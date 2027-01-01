@@ -9,12 +9,14 @@ final class UploadOutcomesTests: XCTestCase {
     private struct Refused: Error {}
     private struct NoAnswer: Error {}
     private struct Filed: Error {}
+    private struct Gone: Error {}
 
     /// A server that refuses the named files and logs its calls.
     private final class Server {
         var refused: Set<String> = []
         var down = false
         var loseAnswer = false
+        var loseRemoveAnswer = false
         var issues: [[String]] = []
         var calls: [String] = []
         private var onDraft: [String] = []
@@ -35,7 +37,9 @@ final class UploadOutcomesTests: XCTestCase {
                 },
                 remove: { id in
                     self.calls.append("remove \(id)")
+                    guard self.onDraft.contains(where: { "a-\($0)" == id }) else { throw Gone() }
                     self.onDraft.removeAll { "a-\($0)" == id }
+                    if self.loseRemoveAnswer { self.loseRemoveAnswer = false; throw NoAnswer() }
                 },
                 create: { draftId, _ in
                     if self.down { throw NoAnswer() }
@@ -43,6 +47,7 @@ final class UploadOutcomesTests: XCTestCase {
                     self.issues.append(draftId == nil ? [] : self.onDraft)
                     if self.loseAnswer { self.loseAnswer = false; throw NoAnswer() }
                 },
+                isGone: { $0 is Gone },
                 isFiled: { $0 is Filed },
                 isUnanswered: { $0 is NoAnswer },
                 reason: { $0 is NoAnswer ? "offline" : "refused" }
@@ -106,6 +111,41 @@ final class UploadOutcomesTests: XCTestCase {
         } catch { XCTAssertTrue(error is NoAnswer) }
         let again = try await filing.file(items("a"), steps: server.steps)
         XCTAssertEqual(again, .filed)
+        XCTAssertEqual(server.issues.count, 1)
+    }
+
+    func testAFileRemovedWithoutAnAnswerIsRemoved() async throws {
+        let server = Server()
+        server.refused = ["b"]
+        let filing = IssueFiling()
+        _ = try await filing.file(items("a", "b", "c"), steps: server.steps)
+        server.loseRemoveAnswer = true
+        do {
+            _ = try await filing.file(items("c"), steps: server.steps)
+            XCTFail("expected an error")
+        } catch { XCTAssertTrue(error is NoAnswer) }
+        let again = try await filing.file(items("c"), steps: server.steps)
+        XCTAssertEqual(again, .filed)
+        XCTAssertEqual(server.issues, [["c"]])
+    }
+
+    func testALostAnswerIsAskedForBeforeAnotherPlaceIsTried() async throws {
+        let server = Server()
+        let filing = IssueFiling()
+        let before = try await filing.becameIssue(steps: server.steps)
+        XCTAssertFalse(before)
+        XCTAssertTrue(server.calls.isEmpty)
+        server.loseAnswer = true
+        _ = try? await filing.file(items("a"), steps: server.steps)
+        server.down = true
+        do {
+            _ = try await filing.becameIssue(steps: server.steps)
+            XCTFail("expected an error")
+        } catch { XCTAssertTrue(error is NoAnswer) }
+        server.down = false
+        let after = try await filing.becameIssue(steps: server.steps)
+        XCTAssertTrue(after)
+        XCTAssertFalse(filing.draftWritten)
         XCTAssertEqual(server.issues.count, 1)
     }
 

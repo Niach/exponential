@@ -84,6 +84,8 @@ final class NewComposerModel {
             seed: AgentComposerSeed(promptId: seed.promptId, deviceId: seed.deviceId, text: seed.text, repositoryId: seed.repositoryId)
         )
         if let filter = moved?.filter { teamFilter = filter }
+        // #EXP-3045: the picked files come along; they upload on this server.
+        if let moved { chat.takeAttachments(images: moved.images, files: moved.files) }
         if NewComposer.kind(start ?? "") == .issue { ensureIssue() }
         if let title = moved?.title, !title.isEmpty { ensureIssue(); issue?.title = title }
     }
@@ -583,11 +585,13 @@ final class NewComposerModel {
 /// #EXP-2782: the New composer moving to another signed-in server (a team
 /// of that server picked in its team filter): what the new composer starts
 /// with besides the seed (the text and tab ride it).
-struct NewComposerMove: Equatable {
+struct NewComposerMove {
     let accountId: String
     let filter: NewComposer.TeamFilter
     let seed: AgentComposerSeed
     let title: String
     /// The tab's target's name (its device may not be on that server).
     var tabName: String?
+    var images: [PendingSteerImage] = []
+    var files: [PendingSteerFile] = []
 }

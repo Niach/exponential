@@ -819,10 +819,6 @@ final class IssueDraftViewModel {
     /// for, and a file that could not be uploaded keeps the page.
     func flushForKeep() async -> Bool {
         guard writesDraft, !finished, !creating else { return false }
-        guard boardId != nil else {
-            error = "Couldn't save the draft."
-            return false
-        }
         if hasPendingUploads {
             let failures = await runUploads(retry: true)
             guard failures.isEmpty else {
@@ -1088,14 +1084,24 @@ final class IssueDraftViewModel {
             failedFiles.remove(file.id)
             return
         }
-        guard let deps else { return }
-        do {
-            try await deps.attachmentsApi.delete(accountId: accountId, attachmentId: file.id)
+        if await removeUploaded(file.id) {
             attachments.removeAll { $0.id == file.id }
             noteTextEdit()
+        }
+    }
+
+    /// Delete an uploaded file from the draft; one the server no longer has
+    /// is removed too. False = it is still there, the error toasts.
+    private func removeUploaded(_ id: String) async -> Bool {
+        guard let deps else { return false }
+        do {
+            try await deps.attachmentsApi.delete(accountId: accountId, attachmentId: id)
+        } catch where error.trpcErrorCode == "NOT_FOUND" {
         } catch {
             self.error = error.userFacingMessage
+            return false
         }
+        return true
     }
 
     /// Something picked is not on the draft yet.
@@ -1194,7 +1200,12 @@ final class IssueDraftViewModel {
                 failedFiles.remove(file.id)
                 guard let index = attachments.firstIndex(where: { $0.id == file.id }) else {
                     // Removed while it went up: the create would adopt the row.
-                    try? await api.delete(accountId: acc, attachmentId: uploaded.id)
+                    if await !removeUploaded(uploaded.id) {
+                        attachments.append(IssueDraftFile(
+                            id: uploaded.id, filename: uploaded.filename, contentType: uploaded.contentType,
+                            sizeBytes: uploaded.sizeBytes, heldData: nil
+                        ))
+                    }
                     continue
                 }
                 attachments[index] = IssueDraftFile(
