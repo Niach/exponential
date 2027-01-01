@@ -228,7 +228,7 @@ impl FrameClock {
 
     fn render(renderer: &mut PixmanRenderer, trackers: &mut std::collections::HashMap<String, smithay::backend::renderer::damage::OutputDamageTracker>, state: &mut Ede, output: &Output) -> Rendered {
         let tracker = trackers.entry(output.name()).or_insert_with(|| smithay::backend::renderer::damage::OutputDamageTracker::from_output(output));
-        let elements = super::output_elements(state, output, renderer);
+        let elements = state.zoom_on(output).show(super::output_elements(state, output, renderer));
         match tracker.damage_output(1, &elements) {
             Ok((Some(damage), states)) if !damage.is_empty() => Some(super::take_presentation_feedback(state, output, &states)),
             _ => None,
@@ -463,7 +463,7 @@ impl GlesClock {
         };
         let Some(mode) = output.current_mode() else { return None };
         let started = std::time::Instant::now();
-        let elements = super::output_elements(state, output, renderer);
+        let elements = state.zoom_on(output).show(super::output_elements(state, output, renderer));
         let size = (mode.size.w, mode.size.h);
         if targets.get(&output.name()).is_none_or(|t| t.3 != size) {
             let Ok(buffer) = Offscreen::<GlesRenderbuffer>::create_buffer(renderer, Fourcc::Abgr8888, size.into()) else { return None };

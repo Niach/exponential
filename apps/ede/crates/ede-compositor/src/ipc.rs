@@ -2061,7 +2061,9 @@ impl Ede {
         // #EDE-316: whether the secrets helper runs is decided at the start.
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
+        let zoom = self.config.zoom.clone();
         self.config = config;
+        self.zoom_configured(&zoom);
         let keyboard = self.desk.seat.get_keyboard().unwrap();
         let xkb = smithay::input::keyboard::XkbConfig { layout: &kb.layout, variant: &kb.variant, options: Some(kb.options.clone()).filter(|o| !o.is_empty()), ..Default::default() };
         self.desk.virtual_keymap = None;
