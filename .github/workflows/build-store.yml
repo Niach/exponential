@@ -6,7 +6,7 @@
 # agentremotecontrols.com/store/ on its next deploy, which needs a person's go.
 #
 # The key is the desktop updates' (UPDATE_SIGNING_KEY): it signs only a folder
-# this run built itself, from a commit of master.
+# this run built itself, from a commit of master, in a job that compiles nothing.
 name: build-store
 
 on:
@@ -14,12 +14,11 @@ on:
     tags: ["store-v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  store:
+  build:
     runs-on: ubuntu-latest
-    environment: release
     steps:
       - uses: actions/checkout@v4
       - name: The tag is store-vX.Y.Z on a commit of master
@@ -36,6 +35,24 @@ jobs:
       - name: Build the store from its packages
         working-directory: apps/desktop
         run: cargo run --locked -p app-host --example store -- ../ede/store "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store
+          path: dist
       - name: Signed checksums
         uses: ./.github/actions/updater-feed
         with:

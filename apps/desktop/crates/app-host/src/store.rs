@@ -14,6 +14,7 @@ use eui_core::host::convert::package_id7;
 use eui_core::host::{supported_catalog_ids, validate_package};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use updater::is_newer;
 
 pub const STORE_URL: &str = "https://agentremotecontrols.com/store";
 const LIST: &str = "store.json";
@@ -33,7 +34,7 @@ pub struct Package {
 impl Package {
     /// Is this a later version than `other`?
     pub fn is_newer(&self, other: &Package) -> bool {
-        updater::is_newer(&self.version, &other.version)
+        is_newer(&self.version, &other.version)
     }
 }
 
@@ -93,7 +94,7 @@ impl Store {
             }
         };
         let version = read(&bytes)?.version;
-        if installed(dir, id).is_some_and(|there| !updater::is_newer(&version, &there)) {
+        if installed(dir, id).is_some_and(|there| !is_newer(&version, &there)) {
             return Ok(());
         }
         crate::save::write(&dir.join(file_name(id)), &bytes).map_err(|e| said("The app could not be saved.", e))
@@ -112,19 +113,20 @@ pub fn all_installed(dir: &Path) -> Vec<Package> {
     let mut packages: Vec<Package> = files
         .filter_map(|file| {
             let package = named(&serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?);
-            (file.file_name().to_str() == Some(&file_name(&package.id)) && !package.id.starts_with(crate::save::SAVED)).then_some(package)
+            (file.file_name().to_str() == Some(&file_name(&package.id)) && !crate::save::is_saved(&package.id)).then_some(package)
         })
         .collect();
     packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
 }
 
-/// Takes `id` out of `dir`. Its data stays for when it is installed again.
+/// Takes the package `id` of [`all_installed`] out of `dir`, no other file.
+/// Its data stays for when it is installed again.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
-    match path(dir, id).map(std::fs::remove_file) {
-        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(said("The app could not be removed.", e)),
-        _ => Ok(()),
+    if !all_installed(dir).iter().any(|p| p.id == id) {
+        return Ok(());
     }
+    std::fs::remove_file(dir.join(file_name(id))).map_err(|e| said("The app could not be removed.", e))
 }
 
 /// The store did not answer.
@@ -204,7 +206,7 @@ fn read(bytes: &[u8]) -> Result<Package, String> {
     if !package.version.split('.').all(|part| part.parse::<u64>().is_ok()) {
         return Err(format!("the version {} is not numbers and dots, so no update would be found", package.version));
     }
-    if package.id.starts_with(crate::save::SAVED) {
+    if crate::save::is_saved(&package.id) {
         return Err(format!("{} is the id of an app the user saved", package.id));
     }
     let view = eengine_plan::view(&file, &package.id, &[]).map_err(|e| format!("not a valid app: {e:?}"))?;
@@ -310,10 +312,14 @@ mod tests {
             assert_eq!(installed(&apps, "hello").as_deref(), Some(after), "over {there}");
         }
 
-        std::fs::write(apps.join("saved-lamp.app.json"), signed.replace("\"hello\"", "\"saved-lamp\"")).unwrap();
+        for saved in ["saved-lamp", "saved"] {
+            std::fs::write(apps.join(file_name(saved)), signed.replace("\"hello\"", &format!("\"{saved}\""))).unwrap();
+        }
         std::fs::write(apps.join("mine.app.json"), &signed).unwrap();
         assert_eq!(all_installed(&apps).iter().map(|p| (p.id.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("hello", "1.10.0")], "no saved app, no file of another name");
-        for other in ["saved-lamp", "mine"] {
+        for other in ["saved-lamp", "saved", "mine"] {
+            remove(&apps, other).unwrap();
+            assert!(apps.join(file_name(other)).exists(), "{other} is not the store's to remove");
             std::fs::remove_file(apps.join(file_name(other))).unwrap();
         }
 
@@ -353,8 +359,10 @@ mod tests {
         let broken = std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"Heading\"", "\"Hologram\"");
         std::fs::write(from.path().join("again.app.json"), broken.replace("\"hello\"", "\"broken\"")).unwrap();
         assert!(refused().contains("again.app.json"));
-        std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"hello\"", "\"saved-hello\"")).unwrap();
-        assert!(refused().contains("the user saved"));
+        for saved in ["saved-hello", "saved"] {
+            std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"hello\"", &format!("\"{saved}\""))).unwrap();
+            assert!(refused().contains("the user saved"), "{saved}");
+        }
         std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("1.2.0", "v2")).unwrap();
         assert!(refused().contains("the version v2"));
     }

@@ -263,11 +263,15 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// The apps of the factory directory, then the person's own, one with the
 /// same file name or id in the person's directory replacing the factory one
-/// (never an older format's: it would not open); by file name.
+/// (never an older format's: it would not open; nor, by its id, an older
+/// version: arcOS brought a newer one since); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
     for app in scan(personal) {
         if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
+            continue;
+        }
+        if apps.iter().any(|a| a.path.file_name() != app.path.file_name() && a.is(&app.id) && app_host::store::is_newer(&a.version, &app.version)) {
             continue;
         }
         apps.retain(|a| a.path.file_name() != app.path.file_name() && !a.is(&app.id));
@@ -952,6 +956,11 @@ mod tests {
         let store = personal.path().join("at-exponential-notes.app.json");
         std::fs::write(&store, SAMPLE.replace("\"name\": \"Notes\"", "\"name\": \"New notes\"")).unwrap();
         let names = || scan_installed(factory.path(), personal.path()).into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["New notes"]);
+        // An arcOS update may bring a newer one than the store's.
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE.replace("1.1.1", "1.10.0")).unwrap();
+        assert_eq!(names(), ["Notes"]);
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
         assert_eq!(names(), ["New notes"]);
         std::fs::remove_file(store).unwrap();
         assert_eq!(names(), ["Notes"]);
