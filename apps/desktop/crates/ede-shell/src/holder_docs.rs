@@ -69,6 +69,8 @@ pub struct State {
     seeded: HashMap<String, u64>,
     /// EXP-2939: mints the token a window needs to come to the front.
     pub token: Option<Rc<dyn Fn() -> Option<String>>>,
+    /// Says why the file chooser did not open.
+    pub no_chooser: Option<Rc<dyn Fn(&str, &mut App)>>,
 }
 
 /// EXP-2939: the pages' actions whose window the holder opens.
@@ -304,11 +306,17 @@ impl HostPlugin for PageHost {
         // with its files already (`on_upload`).
         if event.name == "attach" {
             if event.payload.as_ref().is_none_or(|p| p.get("files").is_none()) {
-                let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+                let picked = crate::choose::files(true, cx.active_window(), cx);
                 let host = PageHost { key: self.key.clone(), state: self.state.clone() };
-                cx.spawn(async move |_| {
-                    if let Ok(Ok(Some(paths))) = rx.await {
-                        host.send_files(paths);
+                cx.spawn(async move |cx| {
+                    match picked.await {
+                        Ok(paths) => host.send_files(paths),
+                        Err(e) => {
+                            let say = host.state.upgrade().and_then(|state| state.borrow().no_chooser.clone());
+                            if let Some(say) = say {
+                                cx.update(|cx| say(&e, cx));
+                            }
+                        }
                     }
                 })
                 .detach();

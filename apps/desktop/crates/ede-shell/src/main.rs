@@ -112,6 +112,7 @@ mod accent;
 mod accounts;
 mod applets;
 mod captures;
+mod choose;
 mod clipboard;
 mod nvml;
 mod engine;
@@ -4890,6 +4891,7 @@ fn page_show(shell: &SharedShell, key: &str, cx: &mut App) {
         let page = s.page_docs.borrow_mut().entry(key.to_string()).or_default().clone();
         (page, s.holder_doc_tx.clone())
     };
+    say_no_chooser(shell, &page);
     page.borrow_mut().follow(Some(key.to_string()), &tx);
     {
         let mut s = shell.borrow_mut();
@@ -5000,6 +5002,16 @@ fn hand_off(shell: &SharedShell, url: &str, cx: &mut App) {
 fn holder_down(shell: &SharedShell, link: &str, cx: &mut App) {
     tracing::warn!(link, "no Exponential holder to hand off to");
     failed_action(shell, "open", "it in Exponential", "Exponential is not running.", cx);
+}
+
+/// A file chooser `page` asks for that does not open is the failed action's toast.
+fn say_no_chooser(shell: &SharedShell, page: &holder_docs::Shared) {
+    let shell = Rc::downgrade(shell);
+    page.borrow_mut().no_chooser = Some(Rc::new(move |why, cx| {
+        if let Some(shell) = shell.upgrade() {
+            failed_action(&shell, "open", "the file chooser", why, cx);
+        }
+    }));
 }
 
 /// A page of the holder's in its own window; none opening is the failed
@@ -7250,6 +7262,7 @@ fn clipboard_text(shell: &SharedShell, text: &str) {
 fn main() {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    choose::run_if_asked();
     ede_dirs::link_at_start();
     // `connect`, `--help` and bad arguments end here, before diagnostics.
     let options = parse_args();
@@ -7848,6 +7861,9 @@ fn main() {
         *shell_cell.borrow_mut() = Some(shell.clone());
         let opener = Rc::downgrade(&shell);
         holder_doc.borrow_mut().token = Some(Rc::new(move || start_menu_token(&opener.upgrade()?)));
+        for doc in [holder_doc.clone(), shell.borrow().composer_doc.clone(), shell.borrow().wizard_doc.clone()] {
+            say_no_chooser(&shell, &doc);
+        }
         let for_escape = shell.clone();
         // The desktop's icons are the only files the shell lets out.
         gpui_linux::drag_files_as_icons();
