@@ -21,7 +21,7 @@
 //!   agents reach it through a relay of their own.
 //!
 //! #EDE-316: a domain may be the person's alone ([`Service::person_only`],
-//! today `secrets`): it exists only in the daemon the compositor runs
+//! today `secrets` and `mail`): it exists only in the daemon the compositor runs
 //! ([`domains::served`], never in the command line's or the units'
 //! registry), answers only connections the compositor handed over marked
 //! as the person's (asked by the shell it started itself, known by its
@@ -89,13 +89,19 @@ pub trait Service: Send + Sync {
     fn person_only(&self) -> bool {
         false
     }
+    /// #AOS-5: the daemon serves from now on: what a domain does on its own
+    /// starts here, never where it is made. `moved` makes the poll look at
+    /// once.
+    fn start(&self, moved: Box<dyn Fn() + Send + Sync>) {
+        drop(moved);
+    }
 }
 
 /// #EDE-316: the person-only domains by name ([`Service::person_only`]),
 /// for a client that must keep them apart without asking (the shell keeps
 /// them off the feed every document binds). A test holds it to the served
 /// domains.
-pub const PERSON_ONLY: &[&str] = &["secrets"];
+pub const PERSON_ONLY: &[&str] = &["secrets", "mail"];
 
 /// The session of the compositor's root grant (its `ROOT_SESSION`). Not
 /// the person's mark (#EDE-316): a `control.toml` binary holds it

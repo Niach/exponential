@@ -106,6 +106,23 @@ impl Phone {
         }
     }
 
+    /// The next `agent.sign_in.info`: id, state, url, code, reason.
+    pub async fn told_of_an_agent(&mut self) -> (String, String, Option<String>, Option<String>, Option<String>) {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                let message = self.message().await;
+                if !voice_wire::is_voice(&message) {
+                    continue;
+                }
+                if let Sealed::Event(Told::AgentSignInInfo { id, state, url, code, reason }) = voice_wire::decode(&message).unwrap() {
+                    return (id, state, url, code, reason);
+                }
+            }
+        })
+        .await
+        .expect("an answer")
+    }
+
     /// How the attempt ends; a `confirm` said twice is no end.
     pub async fn ends(&mut self) -> String {
         loop {

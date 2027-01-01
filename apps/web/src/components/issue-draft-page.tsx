@@ -36,6 +36,7 @@ import { SHARE_TARGETS } from "@exp/domain-contract/share-targets"
 import type { Board, Issue, IssueDraft, User } from "@/db/schema"
 import { ScopePicker } from "@/components/scope-picker"
 import { SharePreview } from "@/components/share-preview"
+import { useDraftUploads } from "@/hooks/use-draft-uploads"
 import { useLiveScope } from "@/hooks/use-live-scope"
 import { useScopeRepositories } from "@/hooks/use-scope-repositories"
 import { useNextIssueIdentifier } from "@/hooks/use-next-issue-identifier"
@@ -79,7 +80,6 @@ import {
   MOBILE_DETAIL_SCREEN_CLASS,
   MobileDetailHeader,
 } from "@/components/team/mobile-detail-header"
-import { failedAction } from "@/lib/action-error"
 
 // EXP-1170: the New issue PAGE — the issue detail (`issue-detail-view.tsx`)
 // in DRAFT mode, ×4. Same chrome, same title row, same properties tray, same
@@ -269,8 +269,85 @@ export function IssueDraftPage({
 
   const nextIdentifier = useNextIssueIdentifier(unplaced ? undefined : board)
   const createLabel = createIssueLabel(unplaced ? null : board?.prefix)
+
+  const [uploadStatusText, setUploadStatusText] = useState<string | null>(null)
+
+  const syncDescription = () => {
+    const markdown = editorRef.current?.getMarkdown()
+    if (markdown != null) editor.setDescription(markdown)
+  }
+
+  // ── Eager uploads (EXP-878): the row exists before anything uploads
+  // against it, so the description only ever carries final URLs. ─────────
+  const uploadMedia = async (id: string, file: File) => {
+    try {
+      setUploadStatusText(`Preparing ${file.name}…`)
+      const prepared = await prepareMediaUpload(file, (stage) =>
+        setUploadStatusText(
+          stage === `remuxing`
+            ? `Converting ${file.name} to MP4…`
+            : `Preparing ${file.name}…`
+        )
+      )
+      setUploadStatusText(`Uploading ${prepared.file.name}…`)
+      const uploaded = await uploadDraftMediaFile(id, prepared, {
+        onProgress: (percent) =>
+          setUploadStatusText(`Uploading ${prepared.file.name}… ${percent}%`),
+      })
+      editorRef.current?.insertMedia({
+        label: uploaded.filename,
+        src: uploaded.url,
+      })
+      syncDescription()
+      const hint = mediaPlayabilityHint(uploaded)
+      if (hint) toast.message(hint)
+    } finally {
+      setUploadStatusText(null)
+    }
+  }
+  const uploads = useDraftUploads({
+    beginUpload: editor.beginUpload,
+    endUpload: editor.endUpload,
+    upload: async ({ file, kind, asFile }) => {
+      const id = await editor.ensureDraft()
+      if (kind === `media`) return uploadMedia(id, file)
+      if (kind === `image`) {
+        const uploaded = await uploadDraftAttachment(id, file)
+        editorRef.current?.insertImage({ alt: file.name, src: uploaded.url })
+        syncDescription()
+        return
+      }
+      const uploaded = await uploadDraftAttachment(id, file, { asFile })
+      editor.addFile({
+        id: uploaded.id,
+        filename: uploaded.filename,
+        contentType: uploaded.contentType,
+        sizeBytes: uploaded.sizeBytes,
+        url: uploaded.url,
+        asFile: uploaded.asFile ?? asFile,
+      })
+    },
+  })
+  const hasContent = editor.hasContent || uploads.failed.length > 0 || uploads.uploading
+  // #EXP-3045: leaving waits for the files still uploading. One that did not
+  // upload keeps the page: leaving would drop it. Its toast says why.
+  const saveAndLeave = async () =>
+    ((uploads.failed.length === 0 && !uploads.uploading) || (await uploads.finish())) && (await editor.leave())
+
   // LAST USED (scope-picker.json): a filed issue's board leads its surface.
+  // #EXP-3045: no issue before every file is up; one press at a time.
+  const creatingRef = useRef(false)
   const createIssue = async () => {
+    if (creatingRef.current) return null
+    creatingRef.current = true
+    try {
+      if (!(await uploads.settle(() => void createRef.current()))) return null
+      return await fileIssue()
+    } finally {
+      creatingRef.current = false
+    }
+  }
+  const fileIssue = async () => {
     const target = board
     const created = await editor.create()
     if (created && target) {
@@ -278,8 +355,6 @@ export function IssueDraftPage({
     }
     return created
   }
-
-  const [uploadStatusText, setUploadStatusText] = useState<string | null>(null)
 
   // EXP-1162: the detail chrome — the title row scrolls away under the
   // header, which then breaks into the collapsed title.
@@ -320,7 +395,7 @@ export function IssueDraftPage({
   // `keep` (which stays on a failed save); writing here too would toast
   // twice. An emptied one still writes here (the delete).
   const handleBack = () => {
-    if (draftExitPrompt(editor.hasContent, editor.reopened) !== `keep`) {
+    if (draftExitPrompt(hasContent, editor.reopened) !== `keep`) {
       void editor.leave()
     }
     goBack()
@@ -349,14 +424,14 @@ export function IssueDraftPage({
   // Known limit (not fixed): a held browser Forward or multi-step history
   // pop answered with "stay" can leave the URL one step off — that is
   // @tanstack/history's own blocker behaviour.
-  const hasContentRef = useRef(editor.hasContent)
-  hasContentRef.current = editor.hasContent
+  const hasContentRef = useRef(hasContent)
+  hasContentRef.current = hasContent
   const reopenedRef = useRef(editor.reopened)
   reopenedRef.current = editor.reopened
   const isCreatingRef = useRef(editor.isCreating)
   isCreatingRef.current = editor.isCreating
-  const leaveWriteRef = useRef(editor.leave)
-  leaveWriteRef.current = editor.leave
+  const leaveWriteRef = useRef(saveAndLeave)
+  leaveWriteRef.current = saveAndLeave
   const exitPromptFor = useCallback(
     ({
       current,
@@ -436,7 +511,7 @@ export function IssueDraftPage({
   }
   const leaveCreate = () =>
     resolveLeave(async () => (await createIssue()) !== null, true)
-  const leaveKeep = () => resolveLeave(() => editor.leave())
+  const leaveKeep = () => resolveLeave(saveAndLeave)
   const leaveDiscard = () => resolveLeave(() => editor.discard(), true)
   // R5: the dialog opens on its default "Create issue" (or "Save draft"
   // while Create is disabled, no title), never on the destructive Discard
@@ -471,89 +546,14 @@ export function IssueDraftPage({
     return () => document.removeEventListener(`keydown`, onKeyDown, true)
   }, [])
 
-  // ── Eager uploads (EXP-878): the row exists before anything uploads
-  // against it, so the description only ever carries final URLs. ─────────
-  // FEED-79: a failed upload is a toast, `Couldn't upload <thing>`.
-  const trackUpload = async (task: () => Promise<void>, thing: string) => {
-    editor.beginUpload()
-    try {
-      await task()
-    } catch (error) {
-      failedAction(`upload`, thing, error)
-    } finally {
-      editor.endUpload()
-    }
-  }
-
-  const syncDescription = () => {
-    const markdown = editorRef.current?.getMarkdown()
-    if (markdown != null) editor.setDescription(markdown)
-  }
-
-  const handleImageFiles = (files: File[]) =>
-    trackUpload(async () => {
-      const id = await editor.ensureDraft()
-      for (const file of files) {
-        const uploaded = await uploadDraftAttachment(id, file)
-        editorRef.current?.insertImage({ alt: file.name, src: uploaded.url })
-        syncDescription()
-      }
-    }, `the image`)
-
-  const handleMediaFiles = (files: File[]) =>
-    trackUpload(async () => {
-      const id = await editor.ensureDraft()
-      for (const file of files) {
-        try {
-          setUploadStatusText(`Preparing ${file.name}…`)
-          const prepared = await prepareMediaUpload(file, (stage) =>
-            setUploadStatusText(
-              stage === `remuxing`
-                ? `Converting ${file.name} to MP4…`
-                : `Preparing ${file.name}…`
-            )
-          )
-          setUploadStatusText(`Uploading ${prepared.file.name}…`)
-          const uploaded = await uploadDraftMediaFile(id, prepared, {
-            onProgress: (percent) =>
-              setUploadStatusText(
-                `Uploading ${prepared.file.name}… ${percent}%`
-              ),
-          })
-          editorRef.current?.insertMedia({
-            label: uploaded.filename,
-            src: uploaded.url,
-          })
-          syncDescription()
-          const hint = mediaPlayabilityHint(uploaded)
-          if (hint) toast.message(hint)
-        } finally {
-          setUploadStatusText(null)
-        }
-      }
-    }, `the file`)
-
+  const handleImageFiles = (files: File[]) => uploads.add(files, `image`)
+  const handleMediaFiles = (files: File[]) => uploads.add(files, `media`)
   // Non-inline pastes/drops, and EVERY pick of a FILE path (the rail's
   // "Attach file", the Files paperclip: EXP-1247 `asFile`, images too)
   // become Files rows; nothing here enters the description.
   const handlePlainFiles = (files: File[], options?: { asFile?: boolean }) =>
-    trackUpload(async () => {
-      const id = await editor.ensureDraft()
-      for (const file of files) {
-        const uploaded = await uploadDraftAttachment(id, file, options)
-        editor.addFile({
-          id: uploaded.id,
-          filename: uploaded.filename,
-          contentType: uploaded.contentType,
-          sizeBytes: uploaded.sizeBytes,
-          url: uploaded.url,
-          asFile: uploaded.asFile ?? options?.asFile ?? false,
-        })
-      }
-    }, `the file`)
-
-  const handleAttachFiles = (files: File[]) =>
-    handlePlainFiles(files, { asFile: true })
+    uploads.add(files, `file`, options?.asFile)
+  const handleAttachFiles = (files: File[]) => handlePlainFiles(files, { asFile: true })
 
   // EXP-1635: the share lands through the page's own upload path (images
   // inline, video as media, the rest as files), once; the prefill autosaves
@@ -796,12 +796,25 @@ export function IssueDraftPage({
     </div>
   )
 
+  // What did not upload stays listed: no address yet, so only removable.
+  const files = [
+    ...editor.files,
+    ...uploads.failed.map(({ key, file }) => ({
+      id: key,
+      filename: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      url: null,
+    })),
+  ]
   const filesSection = (
     <FilesSectionView
-      files={editor.files}
+      files={files}
       readOnly={disabled}
       onAttach={handleAttachFiles}
-      onDelete={editor.removeFile}
+      onDelete={async (file) =>
+        uploads.failed.some((item) => item.key === file.id) ? uploads.remove(file.id) : editor.removeFile(file)
+      }
       uploading={editor.uploading}
     />
   )

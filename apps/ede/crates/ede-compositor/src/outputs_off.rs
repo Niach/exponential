@@ -47,7 +47,7 @@ impl OutputsOff {
         self.live.clear();
     }
 
-    fn output(&self, name: &str) -> Option<&Output> {
+    pub(crate) fn output(&self, name: &str) -> Option<&Output> {
         self.off.iter().map(|o| &o.output).find(|o| o.name() == name)
     }
 

@@ -7,9 +7,12 @@ import { pageTitle } from "@/lib/page-title"
 import {
   holdPendingShare,
   loadPendingShare,
+  parseShareLoss,
   shareIsEmpty,
+  shareLossThing,
   type PendingShare,
 } from "@/lib/share/pending-share"
+import { failedAction } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
 
 // EXP-1635: `/share`, where the PWA's `share_target` lands (share-targets.json
@@ -21,19 +24,21 @@ export interface ShareSearch {
   title?: string
   text?: string
   url?: string
+  /** #EXP-3045: files that did not make it here (`parseShareLoss`). */
+  lost?: string
 }
 
 const str = (value: unknown): string | undefined =>
   typeof value === `string` && value !== `` ? value : undefined
 
-async function resolveShare({ title, text, url }: ShareSearch): Promise<PendingShare | null> {
-  if (title || text || url) {
-    const share = { title: title ?? ``, text: text ?? ``, url: url ?? ``, files: [] }
+async function resolveShare({ title, text, url, lost }: ShareSearch): Promise<PendingShare | null> {
+  if (title || text || url || lost) {
+    const share: PendingShare = { title: title ?? ``, text: text ?? ``, url: url ?? ``, files: [], lost: parseShareLoss(lost) }
     holdPendingShare(share)
     return share
   }
   const pending = await loadPendingShare()
-  return pending && !shareIsEmpty(pending) ? pending : null
+  return pending && (pending.lost || !shareIsEmpty(pending)) ? pending : null
 }
 
 export const Route = createFileRoute(`/_authenticated/share`)({
@@ -42,6 +47,7 @@ export const Route = createFileRoute(`/_authenticated/share`)({
     title: str(search.title),
     text: str(search.text),
     url: str(search.url),
+    lost: search.lost === undefined ? undefined : str(String(search.lost)),
   }),
   beforeLoad: async () => {
     const { team } = await trpc.teams.getDefault.query()
@@ -59,12 +65,18 @@ function ShareRoute() {
   useEffect(() => {
     let current = true
     void resolveShare(search).then((resolved) => {
-      if (current) setShare(resolved)
+      if (!current) return
+      // Before anything is made of the share. Once: Back finds it told.
+      if (resolved?.lost) {
+        failedAction(`attach`, shareLossThing(resolved.lost))
+        delete resolved.lost
+      }
+      setShare(resolved && !shareIsEmpty(resolved) ? resolved : null)
     })
     return () => {
       current = false
     }
-  }, [search.title, search.text, search.url])
+  }, [search.title, search.text, search.url, search.lost])
 
   if (share === undefined) return <SkeletonRows className="mx-auto w-full max-w-2xl px-4 py-6" />
   if (share === null) return <Navigate to="/" replace />

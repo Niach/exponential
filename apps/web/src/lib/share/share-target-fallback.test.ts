@@ -33,11 +33,11 @@ describe(`shareTargetFallback`, () => {
     })
   })
 
-  it(`files are dropped, fields kept`, async () => {
+  it(`files are dropped and counted, fields kept`, async () => {
     const response = await shareTargetFallback(
       await multipart({ text: `hi`, files: new File([`x`], `a.png`, { type: `image/png` }) })
     )
-    expect(response.headers.get(`location`)).toBe(`/share?text=hi`)
+    expect(response.headers.get(`location`)).toBe(`/share?text=hi&lost=1`)
   })
 
   it(`a long field is cut to fit a redirect`, async () => {
@@ -48,12 +48,12 @@ describe(`shareTargetFallback`, () => {
   it(`a body too big to be text goes unread`, async () => {
     const response = await shareTargetFallback(post(`x`, { "content-length": String(10 * 1024 * 1024) }))
     expect(response.status).toBe(303)
-    expect(response.headers.get(`location`)).toBe(`/share`)
+    expect(response.headers.get(`location`)).toBe(`/share?lost=files`)
   })
 
   it(`an unparsable body never throws`, async () => {
     const response = await shareTargetFallback(post(`junk`, { "content-type": `multipart/form-data; boundary=x`, "content-length": `4` }))
     expect(response.status).toBe(303)
-    expect(response.headers.get(`location`)).toBe(`/share`)
+    expect(response.headers.get(`location`)).toBe(`/share?lost=files`)
   })
 })

@@ -590,6 +590,12 @@ fn the_desktop_always_keeps_a_screen() {
     assert_eq!(names(&h).0, ["HEADLESS-2"]);
     // A change of one that is off says so.
     assert!(h.ipc().set_output("HEADLESS-1", None, Some(2.0), None).is_err());
+    // Switched on with a mode it does not have: nothing changes, nobody is
+    // told of a screen.
+    let set = ede_protocol::OutputSet { enabled: Some(true), mode: Some("123x45@60".into()), ..Default::default() };
+    let screens = h.with(|ede| ede.desk.space.outputs().count());
+    assert!(h.ipc().set_output_with("HEADLESS-1", &set).unwrap_err().to_string().contains("no mode"));
+    assert_eq!((h.with(|ede| ede.desk.space.outputs().count()), names(&h).1), (screens, vec!["HEADLESS-1".to_string()]));
 
     h.with_backend(|ede, backend| backend.remove_output(ede, 1));
     assert_eq!(names(&h), (vec!["HEADLESS-1".to_string()], vec![]));

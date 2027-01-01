@@ -375,3 +375,16 @@ Marked `Exponential patch (#EXP-2939)` in the source.
   _GTK_FRAME_EXTENTS (openbox) either. Upstream asks for one there, which
   pushed the popup off its place. It is still drawn as without client
   decorations (opaque, no shadow).
+
+## Files dropped as a move (#AOS-28)
+
+Marked `Exponential patch (#AOS-28)` in the source.
+
+- **`src/linux/wayland/client.rs`:** upstream takes every file drop as a copy
+  and never hears what the compositor chose. `prefer_drop_move(bool)`, called
+  by a window while files are over it, accepts copy and move and prefers one;
+  `dropped_as_move()` says at the drop which it became. A window that never
+  calls it takes copies alone, as before. `drag_files_as_icons()` lets files
+  dragged out carry `x-special/gnome-icon-list` too: with `text/uri-list`
+  alone Nemo copies within one disk.
+- **`src/linux.rs`, `src/gpui_linux.rs`:** re-export them.

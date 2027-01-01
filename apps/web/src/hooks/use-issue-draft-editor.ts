@@ -26,7 +26,7 @@ import {
 } from "@/lib/team-statuses"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
 import { trpc } from "@/lib/trpc-client"
-import type { FilesSectionFile } from "@/components/issue-files-section"
+import type { FilesSectionFile, UploadedFilesSectionFile } from "@/components/issue-files-section"
 
 // EXP-1170: the New issue page's controller — the issue detail in DRAFT mode.
 // Everything the page holds lands in ONE `issue_drafts` row through ONE
@@ -159,7 +159,7 @@ export function useIssueDraftEditor({
   const [chatId] = useState<string | null>(
     seed ? seed.sessionId : requestedChatId
   )
-  const [files, setFiles] = useState<FilesSectionFile[]>([])
+  const [files, setFiles] = useState<UploadedFilesSectionFile[]>([])
   const [creating, setCreating] = useState(false)
   // Eager uploads in flight (the page reports them): Create waits for them,
   // or the issue would be filed without the file the person just dropped.
@@ -596,6 +596,8 @@ export function useIssueDraftEditor({
       schedule()
     },
     setDescription: (value: string) => {
+      // At once: a Create right after an upload reads it.
+      snapshotRef.current = { ...snapshotRef.current, description: value }
       setDescriptionState(value)
       schedule()
     },
@@ -651,7 +653,7 @@ export function useIssueDraftEditor({
       setUploadCount(uploadCountRef.current)
     },
     /** An attachment already uploaded against the draft. */
-    addFile: (file: FilesSectionFile) => {
+    addFile: (file: UploadedFilesSectionFile) => {
       setFiles((previous) => [...previous, file])
       bumpChips()
     },

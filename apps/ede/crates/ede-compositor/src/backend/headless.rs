@@ -299,6 +299,7 @@ impl Harness {
                 ready_tx.send(()).ok();
                 event_loop
                     .run(None, &mut state, |state| {
+                        state.typing_aids_prompts();
                         let outputs = headless.borrow().outputs.clone();
                         clock.borrow_mut().hinted(state, &outputs);
                         state.spaces_after_frames();

@@ -630,17 +630,17 @@ pub fn answer_tapped_registry(trpc: Arc<api::TrpcClient>) -> Arc<LiveRegistry> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    struct TempDir(std::path::PathBuf);
+    pub(crate) struct TempDir(std::path::PathBuf);
     impl Drop for TempDir {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    fn temp_ctx(name: &str) -> (TempDir, Ctx) {
+    pub(crate) fn temp_ctx(name: &str) -> (TempDir, Ctx) {
         let dir = std::env::temp_dir().join(format!("exp-cli-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let auth = api::accounts::AuthStore::load(dir.clone());

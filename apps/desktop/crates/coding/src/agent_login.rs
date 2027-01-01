@@ -435,6 +435,7 @@ pub fn store_setup_token(
     scraped: (String, Option<i64>),
 ) -> Result<String, String> {
     let agent = CodingAgent::Claude;
+    let _turn = agent_profiles::store_lock(data_dir, agent)?;
     let dir = agent_profiles::config_root(data_dir, agent, profile_id)
         .ok_or_else(|| LONG_LIVED_NEEDS_PROFILE.to_string())?;
     let (token, lifetime) = scraped;
@@ -512,6 +513,19 @@ pub fn commit_login(
     staging: &Path,
     intended: Option<&str>,
 ) -> Result<LoginCommit, String> {
+    commit_login_if(settings, data_dir, agent, staging, intended, &|| true)
+}
+
+/// [`commit_login`], asking `keep` right before anything is stored: `false` =
+/// whoever started the sign-in may not any more, and it is dropped.
+pub fn commit_login_if(
+    settings: &Settings,
+    data_dir: &Path,
+    agent: CodingAgent,
+    staging: &Path,
+    intended: Option<&str>,
+    keep: &dyn Fn() -> bool,
+) -> Result<LoginCommit, String> {
     let email = match agent {
         CodingAgent::Claude => {
             let status = crate::doctor::probe_claude_auth_status_in(
@@ -536,7 +550,7 @@ pub fn commit_login(
             codex_identity(&auth).email
         }
     };
-    commit_staging(settings, data_dir, agent, staging, email, intended)
+    commit_staging(settings, data_dir, agent, staging, email, intended, keep)
 }
 
 /// Commit a signed-in `staging` dir as `email` (C/D of the accounts
@@ -552,7 +566,15 @@ fn commit_staging(
     staging: &Path,
     email: Option<String>,
     intended: Option<&str>,
+    keep: &dyn Fn() -> bool,
 ) -> Result<LoginCommit, String> {
+    let _turn = match agent_profiles::store_lock(data_dir, agent) {
+        Ok(turn) => turn,
+        Err(err) => {
+            abandon_login(agent, staging);
+            return Err(err);
+        }
+    };
     let email = email
         .map(|email| email.trim().to_string())
         .filter(|email| !email.is_empty());
@@ -561,6 +583,10 @@ fn commit_staging(
             profile_email(settings, data_dir, agent, id)
         })
     });
+    if !keep() {
+        abandon_login(agent, staging);
+        return Err(SIGN_IN_ENDED.to_string());
+    }
     let landed = match &matched {
         // #AOS-1: a sign-in as the address of a LINKED login (the CLI's own,
         // used in place) becomes an own profile under the same id: a fresh

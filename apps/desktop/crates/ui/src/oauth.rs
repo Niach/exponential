@@ -85,6 +85,7 @@ pub(crate) fn start(
     verifier: String,
     cx: &mut App,
 ) -> Result<(), String> {
+    crate::reset::somebody_comes();
     let pending = cx.default_global::<PendingOAuth>();
     pending.instance_url = Some(instance_url);
     pending.verifier = Some(verifier);
@@ -661,6 +662,7 @@ fn complete(callback: OAuthCallback, cx: &mut App) {
     }
 
     let auth = AuthContext::global(cx).clone();
+    crate::reset::somebody_comes();
     store.begin_sign_in(cx);
 
     cx.spawn(async move |cx| {

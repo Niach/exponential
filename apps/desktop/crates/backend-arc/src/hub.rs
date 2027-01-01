@@ -446,6 +446,8 @@ pub struct Hub {
     /// Who signs this computer in for the phones' `agent.link*` (amendments
     /// 26), and how that stands, for [`crate::here`].
     link: Option<crate::link::Link>,
+    /// The phones' `agent.sign_in*` (amendments 40).
+    sign_in: Option<crate::sign_in::SignIns>,
     link_shown: Option<crate::here::Link>,
     /// When the agent last answered a turn (unix s), for [`crate::here`].
     answered: Option<u64>,
@@ -505,6 +507,7 @@ impl Hub {
             moved: None,
             answers: None,
             link: None,
+            sign_in: None,
             link_shown: None,
             apps: None,
             app_on: Default::default(),
@@ -533,6 +536,20 @@ impl Hub {
         // `phone` is the key eNet authenticated.
         if let (Some(link), Ok(id)) = (&self.link, phone.parse::<enet_core::EndpointId>()) {
             link.ask(ask(*id.as_bytes()));
+        }
+    }
+
+    /// The phones' `agent.sign_in*` go to `sign_in`; it answers with
+    /// [`Input::AgentInfo`].
+    pub fn with_sign_in(mut self, sign_in: crate::sign_in::SignIns) -> Self {
+        self.sign_in = Some(sign_in);
+        self
+    }
+
+    fn ask_sign_in(&self, phone: &str, ask: impl FnOnce(device_registry::DeviceKey) -> crate::sign_in::Ask) {
+        // `phone` is the key eNet authenticated.
+        if let (Some(sign_in), Ok(id)) = (&self.sign_in, phone.parse::<enet_core::EndpointId>()) {
+            sign_in.ask(ask(*id.as_bytes()));
         }
     }
 
@@ -1057,6 +1074,13 @@ impl Hub {
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
+            Sealed::Command(Command::AgentSignIn { id, who, account }) => {
+                self.ask_sign_in(&from, |phone| crate::sign_in::Ask::Start { phone, id, who, account })
+            }
+            Sealed::Command(Command::AgentSignInCode { id, code }) => {
+                self.ask_sign_in(&from, |phone| crate::sign_in::Ask::Code { phone, id, code })
+            }
+            Sealed::Command(Command::AgentSignInCancel { id }) => self.ask_sign_in(&from, |phone| crate::sign_in::Ask::Cancel { phone, id }),
             Sealed::Command(Command::PicturesWeb { on, at }) => self.on_pictures_web(&from, arc_pictures::choice::Choice { on, at }, now_s),
             Sealed::Command(Command::AppsChoose { arc, ids }) => self.ask_apps(crate::apps::Ask::Choose { phone: from, arc, ids }),
             Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {

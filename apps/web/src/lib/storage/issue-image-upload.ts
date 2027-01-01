@@ -1,4 +1,5 @@
 import { rememberSessionUpload } from "@/lib/enet/seal-send"
+import { transportErrorMessage } from "@/lib/trpc-error"
 
 export interface UploadedIssueAttachment {
   asFile?: boolean
@@ -11,6 +12,11 @@ export interface UploadedIssueAttachment {
   width: number | null
 }
 
+/** What a failure without a reason of its own says. */
+function uploadFallback(file: File, asFile: boolean) {
+  return asFile || !file.type.startsWith(`image/`) ? `Failed to upload file` : `Failed to upload image`
+}
+
 async function postIssueUpload(
   path: string,
   file: File,
@@ -21,19 +27,28 @@ async function postIssueUpload(
   formData.append(`file`, file)
   if (asFile) formData.append(`asFile`, `1`)
 
-  const response = await fetch(path, {
-    method: `POST`,
-    body: formData,
-    credentials: `same-origin`,
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: `POST`,
+      body: formData,
+      credentials: `same-origin`,
+    })
+  } catch (cause) {
+    // No answer, or the file itself could not be read (moved, a folder).
+    const readable = await file.slice(0, 1).arrayBuffer().then(() => true, () => false)
+    throw new Error(readable ? transportErrorMessage() : fallbackMessage, { cause })
+  }
 
-  const result = (await response.json()) as
+  // A proxy's error page is no JSON.
+  const result = (await response.json().catch(() => null)) as
     | { error?: string }
     | UploadedIssueAttachment
+    | null
 
-  if (!response.ok || !(`url` in result)) {
+  if (!response.ok || !result || !(`url` in result)) {
     const message =
-      `error` in result && typeof result.error === `string`
+      result && `error` in result && typeof result.error === `string`
         ? result.error
         : fallbackMessage
 
@@ -79,7 +94,7 @@ export async function uploadIssueAttachment(
   return postIssueUpload(
     `/api/issues/${issueId}/files`,
     file,
-    asFile ? `Failed to upload file` : `Failed to upload image`,
+    uploadFallback(file, asFile),
     asFile
   )
 }
@@ -106,7 +121,7 @@ export async function uploadDraftAttachment(
   return postIssueUpload(
     draftUploadPath(draftId),
     file,
-    asFile ? `Failed to upload file` : `Failed to upload image`,
+    uploadFallback(file, asFile),
     asFile
   )
 }

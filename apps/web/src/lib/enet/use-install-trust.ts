@@ -50,6 +50,12 @@ export function useInstallTrust(): InstallTrustView {
   return specimen() ?? view
 }
 
+/** Whether this install waits for approval, read outside a component (it
+ *  changes with `keyVersion`). */
+export function installWaits(): boolean {
+  return (specimen() ?? snapshot()).status === `waiting`
+}
+
 /** DEV-ONLY (never in a production build): `?specimen=install-approval`
  *  draws the fixture's New install and Reset rows, `?specimen=install-waiting`
  *  this install waiting with its code (the catalogue's views),

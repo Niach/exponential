@@ -31,6 +31,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("disclaim/src/command.rs", 1, "the wrapper itself"),
     ("disclaim/src/lib.rs", 1, "the trampoline itself"),
     ("ede-shell/src/bin/ede-sealed/polkit.rs", 1, "eDE, Linux only"),
+    ("ede-shell/src/choose.rs", 1, "eDE, Linux only: this binary as the file chooser's helper"),
     ("ede-shell/src/connect.rs", 3, "eDE, Linux only"),
     ("ede-shell/src/engine/shell_edit.rs", 1, "eDE, Linux only"),
     ("ede-shell/src/readings.rs", 1, "eDE, Linux only: /usr/bin/nvidia-smi by absolute path, fixed arguments"),

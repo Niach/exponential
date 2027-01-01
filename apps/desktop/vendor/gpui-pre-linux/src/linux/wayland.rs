@@ -12,6 +12,8 @@ mod window;
 pub mod layer_shell;
 
 pub(crate) use client::*;
+// Exponential patch (#AOS-28): a file drop as a move.
+pub use client::{drag_files_as_icons, dropped_as_move, prefer_drop_move};
 
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 

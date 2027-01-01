@@ -69,7 +69,15 @@ serde_json.workspace = true
 eui-motion = { path = "../eui-motion", default-features = false, features = ["raster"] }
 tiny-skia = "0.11.4"
 # RenderImage frames (`image::Frame`): the version gpui and eui-motion already use.
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["gif"] }
+# #ARC-134: an SVG's size and memory before gpui paints it (gpui's own
+# version and features).
+usvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+# What an SVG uses, before usvg parses it: the parsers usvg has itself
+# (roxmltree before 0.21.2 calls itself for each level).
+roxmltree = "0.21.2"
+simplecss = "0.2"
+svgtypes = "0.16"
 # CSS-aligned break opportunities (UAX #14) for min-content and the
 # painter's own line wrapping; already in the lock via cosmic-text.
 unicode-linebreak = "0.1.5"

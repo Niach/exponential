@@ -20,7 +20,7 @@ use eui_gpui::paint::parts::theme_color;
 use gpui::{
     div, img,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, DragMoveEvent, Entity, ExternalDragPayload, ExternalPaths, FileDragPaths, FocusHandle, Hsla, InputEvent as _, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
@@ -486,6 +486,8 @@ pub struct View {
     renaming: Option<Renaming>,
     /// Each name as it was broken into lines.
     labels: HashMap<String, Vec<String>>,
+    /// The names' size ([`NAME`], larger with large text, #AOS-15).
+    name: f32,
     focus: FocusHandle,
     colours: Colours,
 }
@@ -634,12 +636,18 @@ impl View {
 
     /// The selected icons dropped at `at`: into a folder, the trash or a
     /// drive, else to new places.
-    fn dropped(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn dropped(&mut self, at: Point<Pixels>, keys: Modifiers, cx: &mut Context<Self>) {
         let from = self.pressed.take().map(|(p, _)| p);
         let onto = self.hit(at).map(|i| self.entries[i].clone()).filter(|e| !self.selected.contains(&e.key));
         if let Some(onto) = onto.filter(Entry::takes_files) {
             let files: Vec<PathBuf> = self.selection().into_iter().filter(|e| e.is_file()).map(|e| e.path.clone()).collect();
-            return self.give(&onto, files, true, cx);
+            // To another disk a drop copies, as file managers do; Ctrl copies, Shift moves.
+            let cut = match (keys.control, keys.shift) {
+                (true, false) => false,
+                (false, true) => true,
+                _ => !matches!(onto.kind, Kind::Drive { .. }),
+            };
+            return self.give(&onto, files, cut, cx);
         }
         let Some(from) = from else { return };
         let grid = self.grid();
@@ -674,16 +682,26 @@ impl View {
         let (shell, kind, dir) = (self.shell.clone(), onto.kind.clone(), onto.path.clone());
         cx.defer(move |cx| match kind {
             Kind::Trash => trash(&shell, files, cx),
-            // To another disk a drop copies, as file managers do.
-            Kind::Drive { .. } => put(&shell, dir, files, false, cx),
             _ => put(&shell, dir, files, cut, cx),
         });
     }
 
+    /// Files of another app over `at`: within one disk they would be moved,
+    /// else copied; Ctrl copies, Shift moves (the compositor's choice).
+    fn files_over(&mut self, paths: &ExternalPaths, at: Point<Pixels>) {
+        let onto = self.hit(at).map(|i| &self.entries[i]).filter(|e| e.takes_files());
+        let moves = match onto {
+            Some(onto) if onto.kind == Kind::Trash => true,
+            onto => desktop_files::on_one_disk(paths.paths(), &onto.map_or_else(desktop_files::dir, |e| e.path.clone())),
+        };
+        gpui_linux::prefer_drop_move(moves);
+    }
+
     fn files_dropped(&mut self, paths: &ExternalPaths, at: Point<Pixels>, cx: &mut Context<Self>) {
         let files: Vec<PathBuf> = paths.paths().to_vec();
+        let cut = gpui_linux::dropped_as_move();
         match self.hit(at).map(|i| self.entries[i].clone()).filter(Entry::takes_files) {
-            Some(onto) => self.give(&onto, files, false, cx),
+            Some(onto) => self.give(&onto, files, cut, cx),
             None => {
                 // They stand where they were dropped.
                 let mut taken: HashSet<Cell> = self.cells.iter().flatten().copied().collect();
@@ -698,7 +716,7 @@ impl View {
                     self.places.insert(key, to);
                 }
                 let shell = self.shell.clone();
-                cx.defer(move |cx| put(&shell, desktop_files::dir(), files, false, cx));
+                cx.defer(move |cx| put(&shell, desktop_files::dir(), files, cut, cx));
             }
         }
     }
@@ -829,6 +847,7 @@ fn band_rect(a: Point<Pixels>, b: Point<Pixels>) -> Rect {
 /// The font of the names, embedded in the shell.
 const FONT: &str = "Inter";
 const NAME: f32 = 14.0;
+const LINE: f32 = 18.0 / 14.0;
 
 /// A name on at most two lines of `width`: broken after a space or a mark,
 /// and cut in the middle of the second, so a file's ending stays.
@@ -860,9 +879,9 @@ fn label(name: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     vec![head, second]
 }
 
-fn measured(text: &str, window: &Window) -> f32 {
+fn measured(text: &str, size: f32, window: &Window) -> f32 {
     let run = TextRun { len: text.len(), font: gpui::font(FONT), color: gpui::white(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(NAME), &[run], None).width)
+    f32::from(window.text_system().shape_line(text.to_string().into(), px(size), &[run], None).width)
 }
 
 fn placed(r: Rect) -> gpui::Div {
@@ -874,9 +893,13 @@ impl Render for View {
         let region: Vec<Bounds<Pixels>> = without(self.area, &self.widgets).into_iter().map(|r| Bounds { origin: point(px(r.0), px(r.1)), size: size(px(r.2), px(r.3)) }).collect();
         window.set_input_region(Some(&region));
         let Colours { ink, fill, line, field } = self.colours;
+        let name = NAME * crate::look::now(cx).font_scale;
+        if std::mem::replace(&mut self.name, name) != name {
+            self.labels.clear();
+        }
         for e in &self.entries {
             if !self.labels.contains_key(&e.name) {
-                self.labels.insert(e.name.clone(), label(&e.name, TILE.0 - 8.0, &|t| measured(t, window)));
+                self.labels.insert(e.name.clone(), label(&e.name, TILE.0 - 8.0, &|t| measured(t, name, window)));
             }
         }
         let icons = self.entries.iter().zip(&self.cells).enumerate().filter_map(|(i, (e, cell))| {
@@ -896,14 +919,14 @@ impl Render for View {
                     icon.child(
                         div().relative().w_full().h(px(32.0)).child(
                             div().absolute().top_0().left(px(left - at.0 - 1.0)).w(px(FIELD)).h(px(32.0)).rounded(px(10.0)).border_2().border_color(line).bg(field).flex().items_center()
-                                .child(Input::new(&input).appearance(false).text_size(px(NAME)).text_color(ink).caret_color(ink)),
+                                .child(Input::new(&input).appearance(false).text_size(px(name)).text_color(ink).caret_color(ink)),
                         )
                         .children(wrong.map(|why| {
-                            div().absolute().top(px(36.0)).left(px(left - at.0 - 1.0)).w(px(FIELD)).px(px(10.0)).py(px(6.0)).rounded(px(10.0)).border_1().border_color(line).bg(field).text_size(px(NAME)).line_height(px(18.0)).text_color(ink).child(why)
+                            div().absolute().top(px(36.0)).left(px(left - at.0 - 1.0)).w(px(FIELD)).px(px(10.0)).py(px(6.0)).rounded(px(10.0)).border_1().border_color(line).bg(field).text_size(px(name)).line_height(px((name * LINE).round())).text_color(ink).child(why)
                         })),
                     )
                 }
-                None => icon.child(div().flex().flex_col().items_center().whitespace_nowrap().text_size(px(NAME)).line_height(px(18.0)).text_color(ink).children(self.labels[&e.name].iter().map(|l| div().child(l.clone())))),
+                None => icon.child(div().flex().flex_col().items_center().whitespace_nowrap().text_size(px(name)).line_height(px((name * LINE).round())).text_color(ink).children(self.labels[&e.name].iter().map(|l| div().child(l.clone())))),
             };
             if !renaming {
                 let (dragged, picture_of, glyph) = (view.clone(), e.icon.clone(), e.glyph());
@@ -941,7 +964,11 @@ impl Render for View {
             .on_mouse_move(cx.listener(|this, ev, _, cx| this.mouse_move(ev, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, ev, _, cx| this.mouse_up(ev, cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, ev, _, cx| this.mouse_up(ev, cx)))
-            .on_drop(cx.listener(|this, _: &Rc<Dragged>, window, cx| this.dropped(window.mouse_position(), cx)))
+            .on_drop(cx.listener(|this, _: &Rc<Dragged>, window, cx| this.dropped(window.mouse_position(), window.modifiers(), cx)))
+            .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
+                let paths = ev.drag(cx).clone();
+                this.files_over(&paths, ev.event.position);
+            }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.files_dropped(paths, window.mouse_position(), cx)))
             .children(icons)
             .children(band)
@@ -1132,7 +1159,10 @@ fn open_surface(shell: &SharedShell, seen: &Seen, cx: &mut App) {
     let (owner, widgets) = (shell.clone(), seen.widgets.clone());
     let mut view = None;
     let opened = cx.open_window(options, |_, cx| {
-        let made = cx.new(|cx| View { shell: owner, entries: Vec::new(), cells: Vec::new(), places, area, widgets, selected: HashSet::new(), current: None, band: None, pressed: None, renaming: None, labels: HashMap::new(), focus: cx.focus_handle(), colours });
+        let made = cx.new(|cx| {
+            cx.observe_global::<crate::look::Look>(|_, cx| cx.notify()).detach();
+            View { shell: owner, entries: Vec::new(), cells: Vec::new(), places, area, widgets, selected: HashSet::new(), current: None, band: None, pressed: None, renaming: None, labels: HashMap::new(), name: NAME * crate::look::now(cx).font_scale, focus: cx.focus_handle(), colours }
+        });
         view = Some(made.clone());
         made
     });

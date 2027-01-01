@@ -169,6 +169,9 @@ pub enum ShellEvent {
     WindowFocused { id: String },
     #[serde(rename = "window.titled")]
     WindowTitled { id: String, title: String },
+    /// It is another app's than it seemed when it opened.
+    #[serde(rename = "window.app")]
+    WindowApp { id: String, app: String },
     #[serde(rename = "window.minimized")]
     WindowMinimized { id: String },
     #[serde(rename = "window.restored")]
@@ -375,6 +378,14 @@ pub fn reduce(given: &ShellState, event: &ShellEvent) -> ShellState {
         ShellEvent::WindowTitled { id, title } => {
             if let Some(w) = s.windows.iter_mut().find(|w| &w.id == id) {
                 w.title = title.clone();
+            }
+        }
+        ShellEvent::WindowApp { id, app } => {
+            if let Some(w) = s.windows.iter_mut().find(|w| &w.id == id) {
+                let was = std::mem::replace(&mut w.app, app.clone());
+                if s.taskbar.previews.as_deref() == Some(was.as_str()) && !s.windows.iter().any(|w| w.app == was) {
+                    s.taskbar.previews = None;
+                }
             }
         }
         ShellEvent::WindowMinimized { id } => {
@@ -1356,7 +1367,13 @@ pub fn start_menu_nav(
             ..StartMenuRow::new(format!("file:{}", f.uri), "file", &f.title, &f.icon)
         })
         .collect();
-    let mut exponential: Vec<StartMenuRow> = ranked(places, |(r, extra)| title_rank(&r.title, &query, extra)).into_iter().take(START_MENU_PLACES_LIMIT).map(|(r, _)| r).collect();
+    let mut exponential: Vec<StartMenuRow> = ranked(places, |(r, extra)| title_rank(&r.title, &query, extra))
+        .into_iter()
+        .map(|(r, _)| r)
+        // A team's app is an app: once, under Apps.
+        .filter(|r| !app_rows.iter().any(|a| a.id == r.id))
+        .take(START_MENU_PLACES_LIMIT)
+        .collect();
     exponential.extend(start_menu_issues(state, issues).into_iter().map(|i| StartMenuRow {
         subtitle: Some(i.context.clone()),
         identifier: Some(i.identifier.clone()),

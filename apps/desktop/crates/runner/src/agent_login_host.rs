@@ -111,6 +111,72 @@ struct RunControl {
     code_entered: Arc<AtomicBool>,
 }
 
+/// Who asked for a sign-in, and what they hear of it while it runs.
+pub trait Asker: Send + Sync {
+    /// Where the person signs in.
+    fn page(&self, progress: &LoginProgress);
+    /// What became of the code delivered as `id`.
+    fn code(&self, id: &str, ok: bool, message: &str);
+    /// Asked right before the login is stored: may they still?
+    fn may(&self) -> bool {
+        true
+    }
+    /// A refused code ends the sign-in (else the person tries again on it).
+    fn ends_on_refusal(&self) -> bool {
+        false
+    }
+    /// They end it in time themselves.
+    fn keeps_time(&self) -> bool {
+        false
+    }
+}
+
+/// Somebody at Exponential: the `agent_login` command and its answers.
+struct Server<'a> {
+    trpc: &'a Arc<api::trpc::TrpcClient>,
+    command_id: &'a str,
+}
+
+impl Asker for Server<'_> {
+    fn page(&self, progress: &LoginProgress) {
+        complete_with(self.trpc, self.command_id, true, &progress.to_result_text());
+    }
+
+    fn code(&self, id: &str, ok: bool, message: &str) {
+        complete_with(self.trpc, id, ok, message);
+    }
+}
+
+/// Why a sign-in ended without a login.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// The agent's program is missing or wouldn't start.
+    NotStarted,
+    /// Claude or OpenAI refused the code.
+    Refused,
+    Cancelled,
+    Expired,
+    Failed,
+}
+
+/// Signs `agent` in for somebody who is connected to this machine itself.
+/// Blocks until it ended. `account` = the login to renew. `codes` = what its
+/// page showed the person; `stop` breaks it off.
+pub fn sign_in_for(
+    asker: &dyn Asker,
+    data_dir: &std::path::Path,
+    agent: CodingAgent,
+    account: Option<&str>,
+    codes: &flume::Receiver<String>,
+    stop: Arc<AtomicBool>,
+) -> Result<(), End> {
+    let settings = Settings::load(&Settings::default_path(data_dir));
+    let control = RunControl { cancel: stop, ..RunControl::default() };
+    let code = || codes.try_recv().ok().map(|code| CodeDelivery { code, command_id: "here".into() });
+    let drive = |plan: &agent_login::LoginPlan| drive(asker, plan, agent, "here", &code, &control, false);
+    sign_in(asker, &settings, data_dir, agent, account, drive).1
+}
+
 /// The live logins: EXP-765's code slot per agent id (the sender a LIVE
 /// login polls for the code the requester hands back) and EXP-1626's runs
 /// by `agent_login` command id (what a cancel names). Registered by
@@ -243,20 +309,15 @@ pub fn run(
             }
             // #EXP-2464: the parse refuses a long-lived login without a
             // profile, so `long_lived` always names one.
+            let asker = Server { trpc: &trpc, command_id: &command_id };
             let outcome = match (long_lived, target.intended()) {
                 (true, Some(profile)) => sign_in_long_lived(
-                    &trpc, &settings, &data_dir, profile, &command_id, &codes, &control,
+                    &asker, &settings, &data_dir, profile, &command_id, &codes, &control,
                 ),
-                _ => sign_in(
-                    &trpc,
-                    &settings,
-                    &data_dir,
-                    agent,
-                    target.intended(),
-                    &command_id,
-                    &codes,
-                    &control,
-                ),
+                _ => {
+                    let drive = |plan: &agent_login::LoginPlan| drive_with_inbox(&asker, plan, agent, &command_id, &codes, &control, false);
+                    sign_in(&asker, &settings, &data_dir, agent, target.intended(), drive).0
+                }
             };
             if let Ok(mut inbox) = codes.lock() {
                 inbox.runs.remove(&command_id);
@@ -285,50 +346,44 @@ pub fn run(
 /// One remote sign-in: fetch a managed Codex if needed, run the CLI's login
 /// in a fresh staging dir, and COMMIT it by email once the CLI exits signed
 /// in. Returns the completion still owed, `None` when the command already
-/// completed with the link.
-#[allow(clippy::too_many_arguments)]
+/// completed with the link; and how it ended.
 fn sign_in(
-    trpc: &Arc<api::trpc::TrpcClient>,
+    asker: &dyn Asker,
     settings: &Settings,
     data_dir: &std::path::Path,
     agent: CodingAgent,
     intended: Option<&str>,
-    command_id: &str,
-    codes: &CodeInbox,
-    control: &RunControl,
-) -> Option<(bool, String)> {
+    drive: impl FnOnce(&agent_login::LoginPlan) -> DriveOutcome,
+) -> (Option<(bool, String)>, Result<(), End>) {
     // EXP-1232: a managed Codex sign-in fetches the pinned build first; a
     // failed fetch is the completion.
     if let Err(message) = coding::managed_codex::ensure_for(settings, data_dir, agent) {
-        return Some((false, message));
+        return (Some((false, message)), Err(End::NotStarted));
     }
     let (staging, env) = match agent_login::begin_login(data_dir, agent) {
         Ok(started) => started,
-        Err(message) => return Some((false, message)),
+        Err(message) => return (Some((false, message)), Err(End::NotStarted)),
     };
-    // EXP-765: the slot the requester's code lands in while this login runs.
-    // Keyed by agent — one login per agent at a time is what the server's
-    // pending-dedupe already guarantees.
     // Always a remote sign-in here (EXP-695): the daemon must never pop a
     // browser on the machine — the requester opens the published link.
     let mut plan = agent_login::login_plan(settings, agent, true);
     plan.spawn.env.push(env);
-    let run = drive_with_inbox(trpc, &plan, agent, command_id, codes, control, false);
-    if !run.signed_in {
+    let run = drive(&plan);
+    if let Err(end) = run.ended {
         agent_login::abandon_login(agent, &staging);
-        return run.completion;
+        return (run.completion, Err(end));
     }
-    match agent_login::commit_login(settings, data_dir, agent, &staging, intended) {
+    match agent_login::commit_login_if(settings, data_dir, agent, &staging, intended, &|| asker.may()) {
         Ok(commit) => {
-            match commit.duplicate_warning() {
-                Some(warning) => log::info!("agent_login: {warning}"),
-                None => log::info!("agent_login: {} signed in ({})", agent.id(), commit.profile_id),
-            }
-            run.completion.map(|(_, message)| (true, message))
+            // Never whose it is.
+            let renewed = if commit.duplicate { ", already there: renewed" } else { "" };
+            log::info!("agent_login: {} signed in ({}{renewed})", agent.id(), commit.profile_id);
+            (run.completion.map(|(_, message)| (true, message)), Ok(()))
         }
         Err(message) => {
             log::warn!("agent_login: the sign-in did not commit: {message}");
-            run.completion.map(|_| (false, message))
+            let end = if asker.may() { End::Failed } else { End::Cancelled };
+            (run.completion.map(|_| (false, message)), Err(end))
         }
     }
 }
@@ -339,7 +394,7 @@ fn sign_in(
 /// dropped (either way). Returns the completion still owed, `None` when the
 /// command already completed with the link.
 fn sign_in_long_lived(
-    trpc: &Arc<api::trpc::TrpcClient>,
+    asker: &dyn Asker,
     settings: &Settings,
     data_dir: &std::path::Path,
     profile: &str,
@@ -352,7 +407,7 @@ fn sign_in_long_lived(
         Ok(started) => started,
         Err(message) => return Some((false, message)),
     };
-    let run = drive_with_inbox(trpc, &plan, agent, command_id, codes, control, true);
+    let run = drive_with_inbox(asker, &plan, agent, command_id, codes, control, true);
     let Some(scraped) = run.setup_token else {
         log::info!("agent_login: the persist sign-in ended without a token ({profile})");
         agent_login::abandon_login(agent, &staging);
@@ -372,7 +427,7 @@ fn sign_in_long_lived(
 
 /// [`drive`] with the agent's code slot registered for the run's lifetime.
 fn drive_with_inbox(
-    trpc: &Arc<api::trpc::TrpcClient>,
+    asker: &dyn Asker,
     plan: &agent_login::LoginPlan,
     agent: CodingAgent,
     command_id: &str,
@@ -387,7 +442,7 @@ fn drive_with_inbox(
     if let Ok(mut inbox) = codes.lock() {
         inbox.codes.insert(agent.id().to_string(), code_tx.clone());
     }
-    let run = drive(trpc, plan, agent, command_id, &code_rx, control, scrape_token);
+    let run = drive(asker, plan, agent, command_id, &|| code_rx.try_recv().ok(), control, scrape_token);
     if let Ok(mut inbox) = codes.lock() {
         // Only OUR slot — a login started after this one exited must keep
         // its own.
@@ -398,7 +453,7 @@ fn drive_with_inbox(
     // EXP-1626: a code that arrived as the run ended was never typed — it
     // is answered, never left pending.
     while let Ok(late) = code_rx.try_recv() {
-        complete_with(trpc, &late.command_id, false, agent_login::SIGN_IN_ENDED);
+        asker.code(&late.command_id, false, agent_login::SIGN_IN_ENDED);
     }
     run
 }
@@ -407,8 +462,8 @@ fn drive_with_inbox(
 struct DriveOutcome {
     /// The completion still owed (`None` = completed early with the link).
     completion: Option<(bool, String)>,
-    /// The CLI exited cleanly: there is a login to commit.
-    signed_in: bool,
+    /// `Ok` = the CLI exited cleanly: there is a login to commit.
+    ended: Result<(), End>,
     /// EXP-1533: the setup token the grid showed last (a long-lived run).
     setup_token: Option<(String, Option<i64>)>,
 }
@@ -419,11 +474,11 @@ struct DriveOutcome {
 /// `scrape_token` = watch the grid for the token `claude setup-token` prints
 /// (a long-lived run: its code is answered on the outcome).
 fn drive(
-    trpc: &Arc<api::trpc::TrpcClient>,
+    asker: &dyn Asker,
     plan: &agent_login::LoginPlan,
     agent: CodingAgent,
     command_id: &str,
-    code_rx: &flume::Receiver<CodeDelivery>,
+    next_code: &dyn Fn() -> Option<CodeDelivery>,
     control: &RunControl,
     scrape_token: bool,
 ) -> DriveOutcome {
@@ -435,7 +490,7 @@ fn drive(
             log::warn!("agent_login: {} would not start: {err:#}", agent.id());
             return DriveOutcome {
                 completion: Some((false, format!("Could not start {} on this machine.", agent.id()))),
-                signed_in: false,
+                ended: Err(End::NotStarted),
                 setup_token: None,
             };
         }
@@ -468,6 +523,9 @@ fn drive(
     let mut pending_code: Option<agent_login::PendingCode> = None;
     let mut last_code_at: Option<Instant> = None;
     let mut cancelled = false;
+    let mut end = End::Failed;
+    // Whether a code is settled by what the screen says to it.
+    let on_outcome = scrape_token || asker.ends_on_refusal();
     loop {
         std::thread::sleep(POLL_INTERVAL);
         // Nobody paints this grid — the wakes exist only to keep the read
@@ -488,7 +546,7 @@ fn drive(
             match &observation {
                 LoginObservation::Url { url, code } => {
                     let progress = LoginProgress::url(agent, url.clone(), code.clone());
-                    complete_with(trpc, command_id, true, &progress.to_result_text());
+                    asker.page(&progress);
                     log::info!("agent_login: {command_id} published the sign-in link");
                     published = true;
                 }
@@ -517,9 +575,10 @@ fn drive(
             };
             if let Some((ok, message)) = pending.observe(setup_token.is_some(), refusal) {
                 log::info!("agent_login: code {} settled: ok={ok}", pending.command_id);
-                complete_with(trpc, &pending.command_id, ok, &message);
+                asker.code(&pending.command_id, ok, &message);
                 pending_code = None;
                 if !ok {
+                    end = End::Refused;
                     failure = Some(message);
                     break;
                 }
@@ -529,20 +588,20 @@ fn drive(
         // line the CLI's "Paste code here" prompt is waiting for. Written
         // whether or not the URL was observed: the prompt is the CLI's
         // business, and a code with nobody waiting is harmless input.
-        while let Ok(delivery) = code_rx.try_recv() {
+        while let Some(delivery) = next_code() {
             let failure_on_screen = matches!(observation, LoginObservation::Failed(_));
             pty.writer_write(format!("{}\r", delivery.code).as_bytes());
             // Never the code itself.
             log::info!("agent_login: code {} typed into {command_id}", delivery.command_id);
             control.code_entered.store(true, Ordering::SeqCst);
             last_code_at = Some(Instant::now());
-            if scrape_token {
+            if on_outcome {
                 let next = agent_login::PendingCode::new(delivery.command_id, failure_on_screen);
                 if let Some(replaced) = pending_code.replace(next) {
-                    complete_with(trpc, &replaced.command_id, false, "A newer code replaced this one.");
+                    asker.code(&replaced.command_id, false, "A newer code replaced this one.");
                 }
             } else {
-                complete_with(trpc, &delivery.command_id, true, CODE_ENTERED);
+                asker.code(&delivery.command_id, true, CODE_ENTERED);
             }
         }
 
@@ -563,10 +622,12 @@ fn drive(
         if control.cancel.load(Ordering::SeqCst) {
             log::info!("agent_login: {command_id} cancelled by the requester — stopping the login");
             cancelled = true;
+            end = End::Cancelled;
             break;
         }
-        if agent_login::login_run_expired(started.elapsed(), last_code_at.map(|at| at.elapsed())) {
+        if !asker.keeps_time() && agent_login::login_run_expired(started.elapsed(), last_code_at.map(|at| at.elapsed())) {
             log::info!("agent_login: {command_id} ({}) timed out — stopping the login", agent.id());
+            end = End::Expired;
             break;
         }
     }
@@ -590,15 +651,20 @@ fn drive(
     // EXP-1626: a code still in flight is answered by whether a token came.
     if let Some(pending) = pending_code.take() {
         let (ok, message) = pending.ended(setup_token.is_some());
+        let ok = ok || (!scrape_token && clean_exit);
         log::info!("agent_login: code {} settled at the end: ok={ok}", pending.command_id);
-        complete_with(trpc, &pending.command_id, ok, &message);
+        asker.code(&pending.command_id, ok, &message);
     }
 
-    let signed_in = clean_exit && failure.is_none();
+    // `claude auth login` leaves with an error when the code was no good.
+    if end == End::Failed && exited && last_code_at.is_some() {
+        end = End::Refused;
+    }
+    let ended = if clean_exit && failure.is_none() { Ok(()) } else { Err(end) };
     if published || cancelled {
         // Already completed the moment the link appeared — or the server
         // failed the cancelled row itself.
-        return DriveOutcome { completion: None, signed_in, setup_token };
+        return DriveOutcome { completion: None, ended, setup_token };
     }
     // A failed row's `result` IS the error caption on every client — plain
     // text, never the JSON the success path publishes. (A clean exit with no
@@ -608,7 +674,7 @@ fn drive(
             false,
             failure.unwrap_or_else(|| "The sign-in ended before a link appeared".to_string()),
         )),
-        signed_in,
+        ended,
         setup_token,
     }
 }

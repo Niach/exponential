@@ -207,7 +207,7 @@ pub struct Link {
 
 /// Every thread of a [`Link`] holds the other end.
 #[derive(Clone)]
-pub struct Ended(flume::Receiver<()>);
+pub struct Ended(pub(crate) flume::Receiver<()>);
 
 impl Ended {
     /// Once the last [`Link`] is dropped: waits until no attempt runs any

@@ -85,6 +85,17 @@ impl Ede {
             Key::Out => step(self.zoom.to, false),
         };
         self.zoom_to(to);
+        // #AOS-15: kept as the setting it is; the shell writes it down.
+        let to = self.zoom.to;
+        let was = self.config.zoom.clone();
+        self.config.zoom.enabled = to > 1.0;
+        if to > 1.0 {
+            self.config.zoom.percent = (to * 100.0).round() as u32;
+        }
+        if self.config.zoom != was {
+            let now = ede_protocol::Magnifier { enabled: self.config.zoom.enabled, percent: self.config.zoom.percent };
+            self.emit(ede_protocol::events::MAGNIFIER, serde_json::json!(now));
+        }
     }
 
     /// A config reload: what the person set there, when it changed.
