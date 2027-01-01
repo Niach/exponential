@@ -311,7 +311,7 @@ describe(`the ecode merge train`, () => {
     expect(log.moves).toHaveLength(1)
     // The base's policy is read at the dispatched base (none here: null).
     expect(checkCompose).toHaveBeenLastCalledWith(expect.anything(), { baseSha: BASE, head: HEAD, units, outcome: COMPOSED, policy: null })
-    expect(notes).toEqual([expect.objectContaining({ trainId: `t1`, head: HEAD, base: BASE, device: null, ms: expect.any(Number), check: expect.objectContaining({ ok: false }) })])
+    expect(notes).toEqual([expect.objectContaining({ trainId: `t1`, head: HEAD, base: BASE, device: null, ms: expect.any(Number), waits: expect.any(Object), check: expect.objectContaining({ ok: false }) })])
     const enforce = checked(`enforce`)
     const refused = await compose(enforce.fake, repo, inputs(units))
     expect(refused.error).toContain(`the composed train is not the queue on main`)
