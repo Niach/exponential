@@ -3,12 +3,12 @@
 # selected day, room for six weeks), under it No events (no calendar source yet) and the Date & time
 # settings button. #EDE-305: the date
 # shows once and settings is a ghost Button, not a link.
-surface("applet-calendar", extensions={ede: {popup: {parent: "taskbar", anchor: "clock", placement: "top-end", size: {width: 342, height: 396}}, functions: ["ede_open_document"]}})
+surface("applet-calendar", extensions={ede: {popup: {parent: "taskbar", anchor: "clock", placement: "top-end", size: {width: 342, height: 368}}, functions: ["ede_open_document"]}})
 $/date = "2026-01-01"
 $/dateText/date = "1 January 2026"
 $/dateText/long = "Thursday, 1 January 2026"
 $/dateText/weekday = "Thursday"
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 396, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[month, calendar_foot])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 368, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[month, calendar_foot])
 agenda_empty = Text(text="No events", variant="muted", style={paddingLeft: "$spacing.xs"})
 month = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", alignItems: "center", flexGrow: 1, minHeight: 0}, children=[weekday, date, grid])
 weekday = Heading(text=$/dateText/weekday, level="h2")
