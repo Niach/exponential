@@ -755,7 +755,7 @@ fn a_brief_fetched_before_the_key_holder_is_up_waits_for_it() {
         std::thread::sleep(std::time::Duration::from_millis(200));
         sealing::install(fake);
     });
-    let brief = fetch_brief(&trpc, "sb", DEV);
+    let brief = fetch_brief(&trpc, "sb", DEV, None);
     holder.join().unwrap();
     sealing::uninstall();
     sealing::expect_service(false);
@@ -961,10 +961,10 @@ fn sealed_cards_answer_opened_and_write_back_sealed() {
 
     remember_sealed_card("sw", "sa", &full);
     let input = runner_core::work::AnswerInput { message_id: "sw".into(), answer: Some(" b ".into()), ..Default::default() };
-    let written = sealed_answer(&input);
+    let written = sealed_answer(&input).expect("written back");
     let reopened = written.as_ref().map(|card| sealing::open_card("sa", card).card);
     let plain_input = runner_core::work::AnswerInput { message_id: "unknown".into(), ..input.clone() };
-    let unknown = sealed_answer(&plain_input);
+    let unknown = sealed_answer(&plain_input).expect("written back");
 
     let envelope = sealing::seal_body("sa", "Speed it up").unwrap();
     let foreign = sealing::generate_tree_key();
@@ -4726,7 +4726,7 @@ fn a_dismissed_tool_card_is_delivered_as_its_dismissed_line() {
         "{actions:?}"
     );
     let input = runner_core::work::AnswerInput { message_id: "q1".into(), dismissed: Some(true), ..Default::default() };
-    assert_eq!(sealed_answer(&input), None, "a dismiss re-seals nothing");
+    assert_eq!(sealed_answer(&input), Ok(None), "a dismiss re-seals nothing");
 }
 
 fn superseded_plan() -> serde_json::Value {

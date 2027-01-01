@@ -407,6 +407,7 @@ fn remove_one(deps: &HeldGoneDeps, id: &str, store: Option<&SqliteStore>) -> boo
             return false;
         }
     }
+    api::chat_files::purge_session(&deps.data_dir, id);
     // Last: the record is what names the rest.
     if goes.record {
         coding::run_registry::remove(&deps.data_dir, id);

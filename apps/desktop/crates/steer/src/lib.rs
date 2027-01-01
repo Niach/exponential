@@ -188,7 +188,7 @@ pub use exp_tool_group::{
     exp_tool_group_caption, exp_tool_run_end, is_exp_tool_call, ExpToolGroupCall,
 };
 pub use publisher::{
-    has_attachment_embed, has_image_embed, image_localizer, localize_message, publish, ActivitySender, AttachmentHook,
+    attachment_localizer, has_attachment_embed, has_image_embed, image_localizer, localize_message, publish, ActivitySender, AttachmentHook,
     CompactHook, CompactReply, ControlCmd, ImageEmbeds, KillSignal, PublishSpec, PublisherHandle, PublisherHooks,
 };
 pub use viewer::{

@@ -429,7 +429,9 @@ impl AuthStore {
     /// User-initiated sign-out (§5.10): drop the session token (memory +
     /// secret store), keep the account metadata AND its on-disk sync DB for
     /// offline resume, emit [`AuthEvent::SignedOut`]. Server-side revocation
-    /// (`AuthClient::sign_out`) is the caller's best-effort extra.
+    /// (`AuthClient::sign_out`) is the caller's best-effort extra, and the
+    /// caller then deletes the opened chat files ([`crate::chat_files::wipe`],
+    /// which blocks).
     pub fn sign_out(&self, account_id: &str) {
         let had_token = {
             let mut state = self.state.write().unwrap();
@@ -444,7 +446,8 @@ impl AuthStore {
     }
 
     /// Full removal ("Delete local data" is separate and explicit, §5.10 —
-    /// this removes the account entry + every secret, not the sync DB).
+    /// this removes the account entry + every secret + the opened chat files,
+    /// not the sync DB). Blocking.
     pub fn remove_account(&self, account_id: &str) {
         let had_token = {
             let mut state = self.state.write().unwrap();
@@ -459,6 +462,9 @@ impl AuthStore {
             had
         };
         self.token_store.delete_all(account_id);
+        if let Some(data_dir) = self.accounts_path.parent() {
+            crate::chat_files::wipe(data_dir, account_id);
+        }
         if had_token {
             let _ = self.events_tx.send(AuthEvent::SignedOut {
                 account_id: account_id.to_string(),
@@ -568,6 +574,15 @@ impl AuthStore {
     /// cloned receivers steal, they don't broadcast).
     pub fn events(&self) -> flume::Receiver<AuthEvent> {
         self.events_rx.clone()
+    }
+
+    /// A host's start: the folders of the opened chat files
+    /// ([`crate::chat_files::settle`]). What is on disk decides: another
+    /// process may have signed in or out since this one looked. Blocking.
+    pub fn settle_chat_files(&self) {
+        let Some(data_dir) = self.accounts_path.parent() else { return };
+        let known: Vec<String> = self.accounts().into_iter().map(|account| account.id).collect();
+        crate::chat_files::settle(data_dir, &known, |id| self.token_store.get(id, SecretKind::SessionToken).is_some());
     }
 
     /// #EDE-226: a deliberate sign-out of the whole login (eDE's Settings →

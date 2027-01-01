@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::trpc::TrpcClient;
+use enet_core::sealed_message::FILES_REFUSED_TEXT;
 
 use crate::activity::{
     AnswerLink, CommandLink, ConfigChange, ConfigLink, RemoteAnswer, SessionAgent,
@@ -165,6 +166,25 @@ pub type CompactHook = Arc<dyn Fn(Option<String>) -> CompactVerdict + Send + Syn
 /// Wave D: a FILE line (any content type) lands in the same dir (the name is
 /// load-bearing — existing worktrees' git excludes name it) as
 /// `<id>/<filename>`.
+///
+/// `sealed`: an encrypted file of the session's chat becomes the path of its
+/// opened copy in the account's private folder, never one in the worktree.
+/// One that does not open is the error [`FILES_REFUSED_TEXT`].
+pub fn attachment_localizer(trpc: Arc<TrpcClient>, dest_dir: PathBuf, sealed: coding::sealed_files::ChatFiles) -> AttachmentHook {
+    let stored = image_localizer(trpc, dest_dir);
+    Arc::new(move |attachment_id, file_name| {
+        let opened = || sealed.local_copy(attachment_id).map(|file| file.path);
+        if sealed.knows(attachment_id) {
+            return opened().map_err(|err| {
+                log::warn!("steer publisher: encrypted attachment {attachment_id}: {err}");
+                FILES_REFUSED_TEXT.to_string()
+            });
+        }
+        stored(attachment_id, file_name).or_else(|err| opened().map_err(|_| err))
+    })
+}
+
+/// [`attachment_localizer`] without the encrypted files.
 pub fn image_localizer(trpc: Arc<TrpcClient>, dest_dir: PathBuf) -> AttachmentHook {
     Arc::new(move |attachment_id, file_name| {
         match file_name {
@@ -417,8 +437,10 @@ async fn localize_image_embeds(
             Ok(Err(reason)) => {
                 log::warn!("steer publisher: attachment {id} not localized ({reason})");
                 // No local file — the manifest carries the URL itself, and
-                // the line restores to the token like any other.
-                let line = line_for(number, token, id);
+                // the line restores to the token like any other. At an
+                // encrypted file's URL there is nothing an agent can read.
+                let target = if reason == FILES_REFUSED_TEXT { FILES_REFUSED_TEXT } else { token.as_str() };
+                let line = line_for(number, target, id);
                 restores.push((line.clone(), token.clone()));
                 manifest.push(line);
             }
@@ -2374,6 +2396,20 @@ mod tests {
         );
         restore_image_embeds(&mut tool, &embeds);
         assert_eq!(tool, ActivityEvent::tool("Read", Some(FILE.to_string())));
+    }
+
+    /// An encrypted file that does not open: the line, no address, and the
+    /// transcript's echo still shows what was sent.
+    #[test]
+    fn an_encrypted_file_that_does_not_open_reads_as_the_line() {
+        let id = "913ad920-0aef-4ebf-8fb0-aff057ad1c0a";
+        let sent = format!("Look\n\n[b.txt](/api/attachments/{id})");
+        let hook: AttachmentHook = Arc::new(|_id, _name| Err(FILES_REFUSED_TEXT.to_string()));
+        let embeds = ImageEmbeds::default();
+        let text = SteerRuntime::new().unwrap().handle().block_on(localize_message(sent, &hook, &embeds));
+        let line = format!("File #1: {FILES_REFUSED_TEXT} (attachment {id})");
+        assert_eq!(text, format!("Look\n\n{line}"));
+        assert_eq!(embeds.snapshot(), [(line, format!("[b.txt](/api/attachments/{id})"))]);
     }
 
     #[test]

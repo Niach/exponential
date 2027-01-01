@@ -299,6 +299,7 @@ mod linux {
             hosts: Vec::new(),
             reach: Reach::new(&server),
             login: ("CLAUDE_CONFIG_DIR".into(), "/space/.claude".into()),
+            files: None,
         };
         let wrap = session_sandbox::wrap(&launch, Path::new("/bin/sh"), &worktree, Some(alpha), Vec::new(), Vec::new()).unwrap();
         let mut spec: member_space::Spec = serde_json::from_value(wrap.spec).unwrap();

@@ -46,6 +46,9 @@ pub fn logout(args: &[String]) -> CommandResult {
     // #EXP-2161: the members' Assistants this account hosts end here.
     crate::members::teardown(&ctx.data_dir, Some(&ctx.account.id));
     ctx.auth.sign_out(&ctx.account.id);
+    // The opened files of encrypted chats, once nothing opens one any more
+    // (a running service's too).
+    api::chat_files::wipe(&ctx.data_dir, &ctx.account.id);
     // #EXP-1514 (row 14): the agent spaces of this account's daemon
     // sessions close (their records name this machine's CLI device).
     coding::session_teardown::close_recorded_spaces(&ctx.data_dir, &ctx.device_id(), &ctx.account.id);

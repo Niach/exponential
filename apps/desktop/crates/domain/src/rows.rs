@@ -32,7 +32,7 @@
 use serde::Deserialize;
 
 use crate::enums::{IssuePriority, IssueStatus};
-pub use crate::sealed::SealState;
+pub use crate::sealed::{SealState, SealedWithFiles};
 use crate::hydrate::{
     tolerant_bool_or_false, tolerant_i64, tolerant_id_list, tolerant_opt_bool, tolerant_opt_f64,
     tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json, tolerant_opt_raw_json,

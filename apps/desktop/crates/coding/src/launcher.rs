@@ -1333,7 +1333,8 @@ fn mcp_route(deps: &CodingDeps, row: &WorkItem, personal_key: &str) -> Result<(S
         &row.id,
         row.root_id_or_self(),
         Some(Arc::clone(&deps.trpc)),
-    ));
+    )
+    .with_files(&deps.data_dir, &deps.account_id));
     gateway_or_direct(row, codemode::gateway_grant(&row.id, &row.id, upstream, transform), direct)
 }
 
@@ -2883,7 +2884,8 @@ fn sandbox_launch(
     let hosts = sandbox::resolve_hosts(rows.device.as_ref().map_or(&[][..], |device| device.sandbox_hosts.as_slice()));
     log::info!("session {}: runs in this device's sandbox ({} allowed hosts)", row.id, hosts.len());
     let label = label.unwrap_or_else(|| device_label.to_string());
-    Ok(Some(sandbox::Launch { exe, dirs, home, host, hosts, reach: sandbox::Reach::new(deps.trpc.base_url()), login, label }))
+    let files = crate::sealed_files::session_dir(&deps.data_dir, &deps.account_id, &row.id);
+    Ok(Some(sandbox::Launch { exe, dirs, home, host, hosts, reach: sandbox::Reach::new(deps.trpc.base_url()), login, label, files }))
 }
 
 /// #EXP-2231: a sandboxed run's MCP servers as it reaches them (a loopback

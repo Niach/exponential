@@ -375,7 +375,7 @@ where
         data_dir,
         // EXP-105/EXP-444 identity: carried for the hosts; the connection
         // loop itself never needed it.
-        account_id: _,
+        account_id,
         own_user_id: _,
         personal_key,
         persistent,
@@ -392,9 +392,16 @@ where
     // EXP-825: the ONE localizer of this run — the seed prompt, a local
     // composer message and (through the lifecycle's publisher) every steered
     // message download into the worktree's steer-images dir.
-    let hook = steer::image_localizer(
+    let hook = steer::attachment_localizer(
         Arc::clone(&trpc),
         crate::host::steer_images_dir(&prepared.worktree),
+        coding::sealed_files::ChatFiles {
+            trpc: Arc::clone(&trpc),
+            data_dir: data_dir.clone(),
+            account_id,
+            session_id: prepared.session_id.clone(),
+            root_id: None,
+        },
     );
     // #EXP-2900: Codex's code mode returns at most 8 MiB of images per call,
     // counted on the original files, so a big message's images get smaller

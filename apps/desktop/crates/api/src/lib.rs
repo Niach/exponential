@@ -67,6 +67,7 @@ pub use eagent::atomic_file;
 pub mod attachment_upload;
 pub mod attachments;
 pub mod billing;
+pub mod chat_files;
 pub mod comments;
 pub mod composer_drafts;
 pub mod design_systems;

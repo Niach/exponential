@@ -681,6 +681,8 @@ pub struct MessageRow {
     pub updated_at: Option<String>,
     #[serde(skip_deserializing)]
     pub seal: Option<SealState>,
+    #[serde(skip_deserializing)]
+    pub sealed_files: Option<Box<SealedWithFiles>>,
 }
 
 /// NEW-8 `conversations` shape row: the chat primitive a message lives in. `kind` = `session` (one

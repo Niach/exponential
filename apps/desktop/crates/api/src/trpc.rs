@@ -91,6 +91,11 @@ pub trait Transport: Send + Sync {
     ) -> Result<String, ApiError>;
     /// A blob off a NON-tRPC route (`/api/attachments/{id}`).
     fn get_blob(&self, path: &str, timeout: Duration) -> Result<Blob, ApiError>;
+    /// A blob written to `out` as it arrives, its length back. More than
+    /// `limit` bytes is an error. The default holds it in memory.
+    fn copy_blob(&self, path: &str, limit: u64, timeout: Duration, out: &mut dyn std::io::Write) -> Result<u64, ApiError> {
+        copy_limited(&mut self.get_blob(path, timeout)?.bytes.as_slice(), limit, out)
+    }
     /// PUT raw bytes to a NON-tRPC route (a handoff package).
     fn put_bytes(&self, path: &str, body: Vec<u8>, content_type: &str) -> Result<(), ApiError>;
     /// POST a JSON body to a NON-tRPC route (`/api/mcp`), the body back.
@@ -227,6 +232,12 @@ impl TrpcClient {
         self.transport.get_blob(path, BLOB_TIMEOUT)
     }
 
+    /// A stored file written to `out` as it arrives ([`TRANSFER_TIMEOUT`]),
+    /// its length back; more than `limit` bytes is an error. Blocking.
+    pub fn copy_blob(&self, path: &str, limit: u64, out: &mut dyn std::io::Write) -> Result<u64, ApiError> {
+        self.transport.copy_blob(path, limit, TRANSFER_TIMEOUT, out)
+    }
+
     /// EXP-1252: PUT raw bytes to a NON-tRPC route on the same instance
     /// (`path` starts with `/`) with the same call-time bearer — a session's
     /// handoff package (`/api/sessions/{id}/handoff`). The status passes the
@@ -252,6 +263,16 @@ impl TrpcClient {
     ) -> Result<String, ApiError> {
         self.transport.post_json(path, body, accept, timeout)
     }
+}
+
+/// `from` into `out`, at most `limit` bytes.
+fn copy_limited(from: &mut dyn std::io::Read, limit: u64, out: &mut dyn std::io::Write) -> Result<u64, ApiError> {
+    use std::io::Read as _;
+    let copied = std::io::copy(&mut from.take(limit.saturating_add(1)), out).map_err(|err| ApiError::Io(err.to_string()))?;
+    if copied > limit {
+        return Err(ApiError::Decode("the file is longer than listed".into()));
+    }
+    Ok(copied)
 }
 
 /// The procedure's output text into the caller's type.
@@ -378,6 +399,18 @@ impl Transport for HttpTransport {
 
     fn get_blob(&self, path: &str, timeout: Duration) -> Result<Blob, ApiError> {
         self.get_blob_within(path, timeout)
+    }
+
+    fn copy_blob(&self, path: &str, limit: u64, timeout: Duration, out: &mut dyn std::io::Write) -> Result<u64, ApiError> {
+        let url = format!("{}{path}", self.base_url);
+        let mut response = self.authorize(self.client()?.get(&url)).timeout(timeout).send().map_err(transport_error)?;
+        http::record_success();
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let body = read_body(response)?;
+            return Err(status_error_authed(status, &body));
+        }
+        copy_limited(&mut response, limit, out)
     }
 
     fn put_bytes(&self, path: &str, body: Vec<u8>, content_type: &str) -> Result<(), ApiError> {

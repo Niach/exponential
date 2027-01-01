@@ -235,6 +235,41 @@ pub fn fetch_attachment(trpc: &TrpcClient, attachment_id: &str) -> Result<(Strin
     Ok((name, blob.content_type.unwrap_or_else(|| "application/octet-stream".to_string()), blob.bytes))
 }
 
+/// The message an encrypted attachment belongs to (`attachments.sealedMessage`),
+/// as its row says it: what its files are opened with.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SealedMessageRow {
+    pub root_id: String,
+    #[serde(default)]
+    pub author_kind: String,
+    #[serde(default)]
+    pub author_id: Option<String>,
+    #[serde(default)]
+    pub author_session_id: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub card: Option<serde_json::Value>,
+    #[serde(default)]
+    pub attachment_ids: Option<Vec<String>>,
+}
+
+/// `attachments.sealedMessage`: query. Blocking.
+pub fn sealed_message(trpc: &TrpcClient, attachment_id: &str) -> Result<SealedMessageRow, ApiError> {
+    #[derive(Serialize)]
+    struct Input<'a> {
+        id: &'a str,
+    }
+    trpc.query_with_input("attachments.sealedMessage", &Input { id: attachment_id })
+}
+
+/// The stored (encrypted) bytes of an attachment into `out`, at most `limit`
+/// of them. Blocking.
+pub fn copy_sealed(trpc: &TrpcClient, attachment_id: &str, limit: u64, out: &mut dyn std::io::Write) -> Result<u64, ApiError> {
+    trpc.copy_blob(&format!("/api/attachments/{attachment_id}?sealed=1"), limit, out)
+}
+
 fn disposition_file_name(header: &str) -> Option<String> {
     let at = header.find("filename=\"")? + "filename=\"".len();
     let rest = &header[at..];

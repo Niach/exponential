@@ -58,6 +58,15 @@ pub fn with_attachment_embeds(
     parts.join("\n\n")
 }
 
+/// A row's body and card as they came, still sealed, when one of them
+/// carries files (`sealed-file.json`): the store opens rows in place, and
+/// the device that runs the session opens this one with its files.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SealedWithFiles {
+    pub body: Option<String>,
+    pub card: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SealState {

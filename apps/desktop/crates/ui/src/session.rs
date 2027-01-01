@@ -103,6 +103,7 @@ fn reconcile_and_sweep(account: &api::Account, cx: &mut App) {
             let report = coding::scratch::sweep(&data_dir, &live);
             // #EXP-1658: ended runs' team skills folders.
             let skills = coding::team_skills::sweep(&data_dir, &live);
+            api::chat_files::sweep(&data_dir, &live);
             if skills > 0 {
                 log::info!("skills sweep: removed {skills} folder(s)");
             }
@@ -153,6 +154,10 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     let config = sync_config(account, &auth);
     // #EXP-2919: the app's role for this login, before its device side.
     let role = crate::ede_component::settle(account, &auth.data_dir);
+    // The private folder for encrypted chats' files, off the main thread (it
+    // can wait for the service).
+    let accounts = Arc::clone(&auth.auth);
+    cx.background_executor().spawn(async move { accounts.settle_chat_files() }).detach();
     // Sealed rows open from the first frame: the persisted tree keys are
     // in memory before the store hydrates its rows.
     crate::sealing::preload(account, &auth.data_dir);
@@ -385,6 +390,16 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
     }
 
     auth.auth.sign_out(&account_id);
+    let data_dir = auth.data_dir.clone();
+    let signed_out = account_id.clone();
+    // A thread of its own: it waits for files that are being opened. What a
+    // quit cuts short the next start finishes.
+    let wiping = std::thread::Builder::new()
+        .name("exp-chat-files-sign-out".to_string())
+        .spawn(move || api::chat_files::wipe(&data_dir, &signed_out));
+    if let Err(err) = wiping {
+        log::warn!("[session] sign-out: the opened chat files stay until the next start: {err}");
+    }
     store.sign_out(&account_id, cx);
     over
 }
@@ -491,6 +506,7 @@ pub fn reset_ide_data(cx: &mut App) {
         }
     }
 
+    let chat_files = auth.data_dir.clone();
     let mut roots = vec![auth.data_dir.clone()];
     if let Some(local) = crate::window_size::app_data_dir() {
         if !roots.contains(&local) {
@@ -514,6 +530,7 @@ pub fn reset_ide_data(cx: &mut App) {
             .spawn(async move {
                 // The keys' ids are in there: revoked first, then deleted.
                 over_within(&running, RESET_WAITS);
+                api::chat_files::wipe_all(&chat_files);
                 for root in roots {
                     match std::fs::remove_dir_all(&root) {
                         Ok(()) => {}

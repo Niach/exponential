@@ -547,6 +547,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if let Err(err) = history_index::spawn(ctx.data_dir.clone()) {
         log::warn!("history index: not started: {err}");
     }
+    // The private folder for encrypted chats' files, before any session runs.
+    ctx.auth.settle_chat_files();
     // EXP-758: an ACP child outlives a host that died without its quit sweep
     // (a crash, SIGKILL, a hard reboot of the service), and nothing else ever
     // kills it, since the reaper's `claude-hooks` anchor only finds claude. The recorded pids are the anchor here, and a pid whose host is
@@ -2202,6 +2204,7 @@ fn sweep_scratch_dirs(ctx: &Ctx, keep: Vec<String>) {
     let report = coding::scratch::sweep(&ctx.data_dir, &live);
     // #EXP-1658: ended runs' team skills folders.
     let skills = coding::team_skills::sweep(&ctx.data_dir, &live);
+    api::chat_files::sweep(&ctx.data_dir, &live);
     if skills > 0 {
         log::info!("skills sweep: removed {skills} folder(s)");
     }

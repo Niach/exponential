@@ -233,6 +233,8 @@ impl WorkMessage {
 
 impl From<&domain::rows::MessageRow> for WorkMessage {
     fn from(row: &domain::rows::MessageRow) -> Self {
+        // One with files goes on as it came: the host opens it with them.
+        let sealed = row.sealed_files.as_deref();
         Self {
             id: row.id.clone(),
             session_id: row.session_id.clone(),
@@ -241,8 +243,8 @@ impl From<&domain::rows::MessageRow> for WorkMessage {
             author_kind: row.author_kind.clone(),
             author_id: row.author_id.clone(),
             author_session_id: row.author_session_id.clone(),
-            body: row.body.clone(),
-            card: row.card.clone(),
+            body: sealed.map_or_else(|| row.body.clone(), |sealed| sealed.body.clone()),
+            card: sealed.map_or_else(|| row.card.clone(), |sealed| sealed.card.clone()),
             attachment_ids: row.attachment_ids.clone(),
             issue_brief: row.issue_brief.clone(),
             forwarded_issue_count: row.forwarded_issue_count,
@@ -253,7 +255,7 @@ impl From<&domain::rows::MessageRow> for WorkMessage {
             delivered_at: row.delivered_at.clone(),
             created_at: row.created_at.clone(),
             updated_at: row.updated_at.clone(),
-            seal: row.seal,
+            seal: row.seal.filter(|_| sealed.is_none()),
         }
     }
 }
@@ -369,6 +371,24 @@ pub trait WorkSink: crate::run::RunSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row with files reaches the host sealed, as it came: the host opens
+    /// it with them.
+    #[test]
+    fn a_row_with_files_goes_on_sealed() {
+        let sealed = domain::sealed::SealedWithFiles {
+            body: Some("exp-sealed:v2:1:AAAA".into()),
+            card: Some(serde_json::json!({"kind": "question", "sealed": "v2:1:AAAA"})),
+        };
+        let row = domain::rows::MessageRow {
+            body: Some(String::new()),
+            seal: Some(SealState::Unreadable),
+            sealed_files: Some(Box::new(sealed.clone())),
+            ..Default::default()
+        };
+        let work = WorkMessage::from(&row);
+        assert_eq!((work.body, work.card, work.seal), (sealed.body, sealed.card, None));
+    }
 
     /// The Exponential backend's synced rows read the same as work: every
     /// column the host plans or runs on carries over, and the helpers agree

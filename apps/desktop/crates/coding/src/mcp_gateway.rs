@@ -50,7 +50,8 @@ use codemode::{GatewayTransform, GatewayUpstream};
 use domain::rows::MessageRow;
 use serde_json::{json, Map, Value};
 
-use crate::sealing::{self, DeliverTo, NewRootSeal, OpenStatus, SealError, SEALED_BODY_PREFIX};
+use crate::sealed_files::{self, ChatFiles};
+use crate::sealing::{self, CardFiles, DeliverTo, MessageStatus, NewRootSeal, SealError, SealedRow, SEALED_BODY_PREFIX};
 
 pub const SEND_TOOL: &str = "exponential_sessions_send";
 pub const SHOW_TOOL: &str = "exponential_show";
@@ -58,7 +59,11 @@ pub const SESSIONS_TOOL: &str = "exponential_sessions";
 /// #VAPP-293: the sessions noun's writes (`end`, `escalate`) as their own tool;
 /// the read tool still takes them from a first-party caller, so both seal.
 pub const SESSIONS_WRITE_TOOL: &str = "exponential_sessions_write";
+pub const ATTACHMENTS_TOOL: &str = "exponential_attachments";
 pub const SELF_TOOL: &str = "exponential_session_self";
+/// How the server refuses a file it can't read (`SEALED_FILE_NOT_READABLE`,
+/// apps/web/src/lib/storage/issue-attachments.ts).
+const ENCRYPTED: &str = "This file is encrypted.";
 /// The server's bound on `sessions end {summary}`, sealed or not.
 const END_SUMMARY_MAX: usize = 4000;
 
@@ -71,6 +76,8 @@ pub struct SealingTransform {
     new_roots: Mutex<HashMap<String, NewRootSeal>>,
     /// #FEED-311: the PERSON's own client on this device, no session.
     outside: bool,
+    /// Opens the encrypted files of this session's chat onto this computer.
+    files: Option<ChatFiles>,
     /// #EXP-2341: this session's `history` calls, for the trial counters.
     history: Mutex<HistoryCalls>,
     /// #EXP-2343: the `history` calls that fanned out, by the arguments
@@ -105,6 +112,7 @@ impl SealingTransform {
             trpc,
             new_roots: Mutex::default(),
             outside: false,
+            files: None,
             history: Mutex::default(),
             history_calls: Mutex::default(),
         }
@@ -119,9 +127,23 @@ impl SealingTransform {
             trpc,
             new_roots: Mutex::default(),
             outside: true,
+            files: None,
             history: Mutex::default(),
             history_calls: Mutex::default(),
         }
+    }
+
+    /// `attachments get` of an encrypted file of the session's chat answers a
+    /// path below `data_dir`. Without this (an outside client) it is refused.
+    pub fn with_files(mut self, data_dir: &std::path::Path, account_id: &str) -> Self {
+        self.files = self.trpc.clone().map(|trpc| ChatFiles {
+            trpc,
+            data_dir: data_dir.to_path_buf(),
+            account_id: account_id.to_string(),
+            session_id: self.session_id.clone(),
+            root_id: Some(self.root_id.clone()),
+        });
+        self
     }
 
     /// #FEED-311: what an outside client may not send. A session's own tools
@@ -253,10 +275,14 @@ impl SealingTransform {
     /// picture (the server claims it), `{label}` per picture still to
     /// upload (the server mints its upload and files it there).
     fn seal_card(&self, root: &str, card: &Value) -> Result<Value, SealError> {
+        self.seal_card_files(root, card, &CardFiles::default())
+    }
+
+    fn seal_card_files(&self, root: &str, card: &Value, files: &CardFiles) -> Result<Value, SealError> {
         if root == self.root_id {
-            sealing::seal_card(root, card)
+            sealing::seal_card_files(root, card, files)
         } else {
-            sealing::seal_card_for_tree(root, card)
+            sealing::seal_card_files_for_tree(root, card, files)
         }
     }
 
@@ -546,12 +572,16 @@ impl SealingTransform {
             return Ok(args);
         }
         let root = self.root_for(target).unwrap_or(tree_root);
-        let opened = open_card_value(&root, card);
-        if opened.0 != OpenStatus::Opened {
-            return Err(refused("an answer", &format!("the encrypted card could not be opened on this device ({})", opened.0.as_str())));
+        let opened = sealing::open_file_card(&root, card);
+        if opened.status != MessageStatus::Opened {
+            return Err(refused("an answer", &format!("the encrypted card could not be opened on this device ({})", opened.status.as_str())));
         }
-        let answered = answered_card(&opened.1, answer)?;
-        let sealed = match self.seal_card(&root, &answered) {
+        // The answered card holds the card's own files, or it is not written.
+        let Some(files) = opened.files else {
+            return Err(refused("an answer", &"the encrypted card's files could not be opened on this device"));
+        };
+        let answered = answered_card(&opened.card, answer)?;
+        let sealed = match self.seal_card_files(&root, &answered, &CardFiles { files, answers: opened.answer_files }) {
             Ok(sealed) => sealed,
             Err(err) => {
                 unsealed("an answer", &err)?;
@@ -767,7 +797,7 @@ impl SealingTransform {
         // session of another read).
         if card_kind(&message) == Some("ask") {
             let card = message.get("card").cloned().unwrap_or_default();
-            let opened = open_card_value(&root, &card).1;
+            let opened = sealing::open_file_card(&root, &card).card;
             let (Some(inner), session) = (
                 opened.get("messageId").and_then(Value::as_str).map(str::to_string),
                 opened.get("sessionId").and_then(Value::as_str).map(str::to_string),
@@ -783,12 +813,17 @@ impl SealingTransform {
         if let Some(session) = message.get("sessionId").and_then(Value::as_str) {
             root = self.root_for(session).unwrap_or(root);
         }
-        let opened = open_card_value(&root, card);
-        if opened.0 != OpenStatus::Opened {
-            log::warn!("gateway: the card to escalate could not be opened ({})", opened.0.as_str());
+        // A copy in another tree holds no files of this one: the person opens
+        // the card where it is.
+        if sealed_files::has_files(None, Some(card)) {
             return Ok(args);
         }
-        match self.seal_card(&target, &opened.1) {
+        let opened = sealing::open_file_card(&root, card);
+        if opened.status != MessageStatus::Opened {
+            log::warn!("gateway: the card to escalate could not be opened ({})", opened.status.as_str());
+            return Ok(args);
+        }
+        match self.seal_card(&target, &opened.card) {
             Ok(sealed) => {
                 let mut args = args;
                 args["sealedCard"] = sealed;
@@ -876,7 +911,7 @@ impl SealingTransform {
             Value::Object(obj) => {
                 // A card: sealed for the tree of the row that holds it.
                 if obj.contains_key("sealed") && obj.get("kind").is_some_and(Value::is_string) {
-                    return open_card_for_agent(inherited, &Value::Object(obj));
+                    return open_card_for_agent(inherited, &Value::Object(obj), None, self.opens_files(inherited));
                 }
                 let root = obj
                     .get("rootId")
@@ -891,7 +926,23 @@ impl SealingTransform {
                     .unwrap_or_else(|| inherited.to_string());
                 let mut out = Map::new();
                 let mut title = None;
+                let stored = stored_ids(&obj);
+                let reach = self.opens_files(&root);
+                let files_body = message_with_files(&root, &obj, stored.as_deref(), reach);
+                let files = files_body.is_some() || sealed_files::has_files(None, obj.get("card"));
                 for (key, value) in obj {
+                    // Told for the opening only; nothing for the agent to read.
+                    if files && matches!(key.as_str(), "authorId" | "authorSessionId" | "attachmentIds") {
+                        continue;
+                    }
+                    if key == "card" && sealed_files::has_files(None, Some(&value)) {
+                        out.insert(key, open_card_for_agent(&root, &value, stored.as_deref(), reach));
+                        continue;
+                    }
+                    if let Some(text) = files_body.as_ref().filter(|_| key == "body") {
+                        out.insert(key, Value::String(text.clone()));
+                        continue;
+                    }
                     if key == "sealedTitle" || key == "sealed_title" {
                         if let Some(text) = value.as_str().filter(|t| !t.is_empty()) {
                             title = Some(sealing::open_body_text(&root, text));
@@ -965,6 +1016,40 @@ impl SealingTransform {
     }
 }
 
+impl SealingTransform {
+    /// Whether this session's agent can open the files of `root`'s chat: its
+    /// own chat's alone. Of another the texts read, without their files.
+    fn opens_files(&self, root: &str) -> bool {
+        self.files.is_some() && root == self.root_id
+    }
+
+    /// `attachments get` of a file the server can't read: the path of its
+    /// opened copy, or the line that it does not open. `None` = nobody says
+    /// that it is encrypted: the server's answer (`refusal`) stands.
+    fn sealed_attachment(&self, args: &Value, refusal: &Value) -> Option<Value> {
+        let id = args.get("id").and_then(Value::as_str)?;
+        let files = self.files.as_ref()?;
+        let file = match files.local_copy(id) {
+            Ok(file) => file,
+            Err(err) => {
+                log::warn!("gateway: attachment {id} has no opened copy: {err}");
+                let encrypted = refusal.pointer("/content/0/text").and_then(Value::as_str).is_some_and(|text| text.starts_with(ENCRYPTED));
+                return (encrypted || files.knows(id)).then(|| {
+                    json!({ "content": [{ "type": "text", "text": enet_core::sealed_message::FILES_REFUSED_TEXT }], "isError": true })
+                });
+            }
+        };
+        let answer = json!({
+            "id": id,
+            "filename": file.name,
+            "contentType": file.content_type,
+            "sizeBytes": file.size,
+            "path": file.path,
+        });
+        Some(json!({ "content": [{ "type": "text", "text": answer.to_string() }] }))
+    }
+}
+
 impl GatewayTransform for SealingTransform {
     /// #EXP-2341: the history switch header, re-read per request.
     fn upstream_headers(&self) -> Vec<(String, String)> {
@@ -1024,6 +1109,11 @@ impl GatewayTransform for SealingTransform {
                 };
                 self.count_history(HistoryCall { mode, ms, outcome, cross_device });
                 return out;
+            }
+        }
+        if failed && tool == ATTACHMENTS_TOOL && args_sent.get("op").and_then(Value::as_str) == Some("get") {
+            if let Some(answer) = self.sealed_attachment(args_sent, &result) {
+                return answer;
             }
         }
         // #EXP-2123 (`keyMaker`): the server refused a new root's inline key
@@ -1470,20 +1560,41 @@ fn result_json(result: &Value) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
-/// Opens a card envelope (`sealing::open_card`: a sealed picture uploaded
-/// after sealing takes its clear entry's attachmentId, addendum 4).
-fn open_card_value(root: &str, card: &Value) -> (OpenStatus, Value) {
-    let opened = sealing::open_card(root, card);
-    (opened.status, opened.card)
-}
-
-/// The agent-facing card: opened, or its clear part with the placeholder.
-fn open_card_for_agent(root: &str, card: &Value) -> Value {
-    let (status, mut out) = open_card_value(root, card);
-    if !matches!(status, OpenStatus::Opened | OpenStatus::Plain) {
+/// The agent-facing card: opened (`sealing::open_file_card`: a sealed picture
+/// uploaded after sealing takes its clear entry's attachmentId, addendum 4),
+/// or its clear part with the placeholder.
+/// `reach` = this session may open the files of `root`'s chat.
+fn open_card_for_agent(root: &str, card: &Value, stored: Option<&[String]>, reach: bool) -> Value {
+    let mut opened = sealing::open_file_card(root, card);
+    opened.files = opened.files.filter(|files| reach || files.is_empty());
+    let readable = matches!(opened.status, MessageStatus::Opened | MessageStatus::Plain);
+    let (mut out, _) = sealed_files::agent_card(root, opened, stored);
+    if !readable {
         out["locked"] = Value::String(sealing::LOCKED_TEXT.to_string());
     }
     out
+}
+
+/// A message object's attachment ids (`None` = a server that leaves them out).
+fn stored_ids(message: &Map<String, Value>) -> Option<Vec<String>> {
+    serde_json::from_value(message.get("attachmentIds")?.clone()).ok()
+}
+
+/// The text of a message object (`sessions get`) whose body carries files;
+/// `None` = its body is another. What the object does not say of the row
+/// (an older server leaves the author's session out) is not compared.
+fn message_with_files(root: &str, message: &Map<String, Value>, stored: Option<&[String]>, reach: bool) -> Option<String> {
+    let text = |key: &str| message.get(key).and_then(Value::as_str).map(str::to_string);
+    let body = text("body").filter(|body| sealed_files::has_files(Some(body), None))?;
+    let row = SealedRow {
+        root_id: root.to_string(),
+        author_kind: text("authorKind").unwrap_or_default(),
+        author_id: text("authorId"),
+        author_session_id: text("authorSessionId"),
+    };
+    let mut opened = sealing::open_file_body(&row, &body);
+    opened.files = opened.files.filter(|files| reach || files.is_empty());
+    Some(sealed_files::agent_text(root, opened, stored).unwrap_or_else(|| sealing::LOCKED_TEXT.to_string()))
 }
 
 /// The show arguments without the gateway-only picture `attachmentId`s
@@ -3591,14 +3702,14 @@ mod tests {
         );
         let none = transform.seal_card("r", &json!({ "kind": "plan", "pages": [{ "text": "p" }], "pictures": [{ "caption": "x", "attachmentId": null }] })).unwrap();
         assert!(none.get("pictures").is_none());
-        let (status, opened) = open_card_value("r", &sealed);
-        assert_eq!(status, OpenStatus::Opened);
+        let opened = open_card_for_agent("r", &sealed, None, true);
+        assert!(opened.get("locked").is_none());
         assert_eq!(opened["pictures"], card["pictures"], "the sealed pictures stay whole");
         // web-a uploaded later (the server filed it on its clear entry; a
         // clear id never replaces a sealed one).
         let mut filed = sealed.clone();
         filed["pictures"] = json!([{ "label": "web-a", "attachmentId": "att-a" }, { "label": "web-b", "attachmentId": "att-x" }]);
-        let (_, opened) = open_card_value("r", &filed);
+        let opened = open_card_for_agent("r", &filed, None, true);
         assert_eq!(opened["pictures"][0]["attachmentId"], "att-a");
         assert_eq!(opened["pictures"][0]["caption"], "Before");
         assert_eq!(opened["pictures"][1]["attachmentId"], "att-b");

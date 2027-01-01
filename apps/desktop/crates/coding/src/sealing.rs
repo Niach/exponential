@@ -37,6 +37,8 @@ pub use enet_core::sealed::{
     b64url_decode, b64url_encode, generate_tree_key, parse_body_envelope, public_key_from_b64, unwrap_tree_key,
     wrap_tree_key, BodyEnvelope, OpenStatus, OpenedBody, OpenedCard, TreeKey, SEALED_BODY_PREFIX,
 };
+pub use enet_core::sealed_message::{MessageStatus, OpenedFileCard, OpenedMessage, SealedRow};
+pub use crate::sealed_files::CardFiles;
 
 /// #EXP-2750: a session of a tree as sealing reads it: the synced row
 /// (`domain::rows::SessionRow`) and the runner core's
@@ -67,8 +69,14 @@ pub trait SealedLine: Clone {
     fn line_root_id(&self) -> Option<&str>;
     fn line_body(&self) -> Option<&str>;
     fn line_card(&self) -> Option<&Value>;
+    /// `(author_kind, author_id, author_session_id)`.
+    fn line_author(&self) -> (Option<&str>, Option<&str>, Option<&str>);
+    /// The row's attachment ids; `None` = a direct message, which came ahead
+    /// of its row and names none (the store's rows all name their team).
+    fn line_attachments(&self) -> Option<&[String]>;
     fn set_line_body(&mut self, body: Option<String>);
     fn set_line_card(&mut self, card: Option<Value>);
+    fn set_line_attachments(&mut self, attachment_ids: Vec<String>);
 }
 
 macro_rules! sealed_rows {
@@ -112,8 +120,17 @@ macro_rules! sealed_rows {
             fn line_card(&self) -> Option<&Value> {
                 self.card.as_ref()
             }
+            fn line_author(&self) -> (Option<&str>, Option<&str>, Option<&str>) {
+                (self.author_kind.as_deref(), self.author_id.as_deref(), self.author_session_id.as_deref())
+            }
+            fn line_attachments(&self) -> Option<&[String]> {
+                (self.team_id.is_some() || !self.attachment_ids.is_empty()).then_some(self.attachment_ids.as_slice())
+            }
             fn set_line_body(&mut self, body: Option<String>) {
                 self.body = body;
+            }
+            fn set_line_attachments(&mut self, attachment_ids: Vec<String>) {
+                self.attachment_ids = attachment_ids;
             }
             fn set_line_card(&mut self, card: Option<Value>) {
                 self.card = card;
@@ -604,6 +621,7 @@ pub fn install(service: Arc<dyn SealService>) {
 
 /// Removes it (sign-out); nothing seals or opens afterwards.
 pub fn uninstall() {
+    crate::sealed_files::forget();
     *write(&context().service) = None;
     context().generation.fetch_add(1, Ordering::SeqCst);
     *context().held_claims.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -1093,8 +1111,20 @@ pub fn seal_body(root_id: &str, text: &str) -> Result<String, SealError> {
 
 /// A card sealed to `root`'s tree (`{...clear, sealed}`). BLOCKING.
 pub fn seal_card(root_id: &str, card: &Value) -> Result<Value, SealError> {
-    let (epoch, public) = key_for_writing(root_id)?;
-    enet_core::sealed::seal_card(&public, epoch, card).map_err(|e| SealError::Invalid(e.to_string()))
+    seal_card_files(root_id, card, &CardFiles::default())
+}
+
+/// [`seal_card`] with the card's files. BLOCKING.
+pub fn seal_card_files(root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, SealError> {
+    seal_card_with(key_for_writing(root_id)?, root_id, card, files)
+}
+
+fn seal_card_with((epoch, public): (u32, [u8; 32]), root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, SealError> {
+    if files.files.is_empty() {
+        return enet_core::sealed::seal_card(&public, epoch, card).map_err(|e| SealError::Invalid(e.to_string()));
+    }
+    enet_core::sealed_message::seal_file_card(&public, epoch, root_id, card, &files.files, &files.answers)
+        .map_err(|e| SealError::Invalid(e.to_string()))
 }
 
 /// A body sealed for ANOTHER tree (agent-to-agent): its current public
@@ -1127,8 +1157,12 @@ pub fn listener_copy(
 
 /// A card sealed for another tree. BLOCKING.
 pub fn seal_card_for_tree(root_id: &str, card: &Value) -> Result<Value, SealError> {
-    let (epoch, public) = key_for_sending(root_id)?;
-    enet_core::sealed::seal_card(&public, epoch, card).map_err(|e| SealError::Invalid(e.to_string()))
+    seal_card_files_for_tree(root_id, card, &CardFiles::default())
+}
+
+/// [`seal_card_for_tree`] with the card's files. BLOCKING.
+pub fn seal_card_files_for_tree(root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, SealError> {
+    seal_card_with(key_for_sending(root_id)?, root_id, card, files)
 }
 
 /// #EDE-97: what a writer posts into `session_id`'s tree: the body SEALED
@@ -1153,12 +1187,17 @@ pub fn seal_body_for_session(session_id: &str, text: &str) -> Result<String, Sea
 /// [`seal_body_for_session`] for a card (`{...clear, sealed}`); a sealed
 /// card goes as given, a clear tree takes it plaintext. BLOCKING.
 pub fn seal_card_for_session(session_id: &str, card: &Value) -> Result<Value, SealError> {
+    seal_card_files_for_session(session_id, card, &CardFiles::default())
+}
+
+/// [`seal_card_for_session`] with the card's files. BLOCKING.
+pub fn seal_card_files_for_session(session_id: &str, card: &Value, files: &CardFiles) -> Result<Value, SealError> {
     if card.get("sealed").is_some() {
         return Ok(card.clone());
     }
     match session_root(session_id).and_then(|root| {
         run_held_claim(session_id)?;
-        seal_card_for_tree(&root, card)
+        seal_card_files_for_tree(&root, card, files)
     }) {
         Err(SealError::ClearTree) => Ok(card.clone()),
         other => other,
@@ -1371,14 +1410,15 @@ pub fn claim_reseals(clear_tree: bool, first_plain: bool) -> bool {
 
 /// Runs `open` with `root`'s secrets; on `noKey` pulls the wraps once (rate
 /// limited per root) and tries again. May BLOCK on that pull.
-fn opening<T>(root_id: &str, open: impl Fn(&dyn Fn(u32) -> Option<[u8; 32]>) -> (OpenStatus, T)) -> T {
+/// `open` answers whether the key was missing, and its value.
+fn opening<T>(root_id: &str, open: impl Fn(&dyn Fn(u32) -> Option<[u8; 32]>) -> (bool, T)) -> T {
     let service = service();
     let keyring_open = |keyring: &Keyring| open(&|epoch| keyring.secret(root_id, epoch));
     let Some(service) = service else {
         return with_keyring(|keyring| keyring_open(keyring).1);
     };
-    let (status, value) = keyring_open(service.keyring());
-    if status != OpenStatus::NoKey || !service.keyring().may_fetch(root_id) {
+    let (no_key, value) = keyring_open(service.keyring());
+    if !no_key || !service.keyring().may_fetch(root_id) {
         return value;
     }
     service.fetch_secrets(root_id);
@@ -1392,7 +1432,7 @@ pub fn open_body(root_id: &str, body: &str) -> OpenedBody {
     }
     opening(root_id, |keys| {
         let opened = enet_core::sealed::open_body(body, keys);
-        (opened.status, opened)
+        (opened.status == OpenStatus::NoKey, opened)
     })
 }
 
@@ -1403,7 +1443,23 @@ pub fn open_card(root_id: &str, card: &Value) -> OpenedCard {
     }
     opening(root_id, |keys| {
         let opened = enet_core::sealed::open_card(card, keys);
-        (opened.status, opened)
+        (opened.status == OpenStatus::NoKey, opened)
+    })
+}
+
+/// Any body, one with files too, as the row it came in.
+pub fn open_file_body(row: &SealedRow, body: &str) -> OpenedMessage {
+    opening(&row.root_id, |keys| {
+        let opened = enet_core::sealed_message::open_message(body, row, keys);
+        (opened.status == MessageStatus::NoKey, opened)
+    })
+}
+
+/// Any card of `root`'s tree, one with files too.
+pub fn open_file_card(root_id: &str, card: &Value) -> OpenedFileCard {
+    opening(root_id, |keys| {
+        let opened = enet_core::sealed_message::open_file_card(card, root_id, keys);
+        (opened.status == MessageStatus::NoKey, opened)
     })
 }
 
@@ -1418,11 +1474,19 @@ pub fn open_body_text(root_id: &str, body: &str) -> Option<String> {
 /// root's key is wrapped for the sender's install only; the device that
 /// runs it gets its wrap from a holder's `pending` pass moments later.
 pub fn open_body_text_waiting(root_id: &str, body: &str, wait: Duration, step: Duration) -> Option<String> {
+    waiting_for_key(root_id, wait, step, || {
+        let opened = open_body(root_id, body);
+        (opened.status == OpenStatus::NoKey, opened.text)
+    })
+}
+
+/// `open` answers whether the key was missing, and the text.
+pub(crate) fn waiting_for_key(root_id: &str, wait: Duration, step: Duration, open: impl Fn() -> (bool, Option<String>)) -> Option<String> {
     let started = Instant::now();
     loop {
-        let opened = open_body(root_id, body);
-        if opened.text.is_some() || opened.status != OpenStatus::NoKey || started.elapsed() >= wait {
-            return opened.text;
+        let (no_key, text) = open();
+        if text.is_some() || !no_key || started.elapsed() >= wait {
+            return text;
         }
         std::thread::sleep(step.min(wait.saturating_sub(started.elapsed())));
         if let Some(service) = service() {
@@ -1446,10 +1510,29 @@ pub fn open_message<M: SealedLine>(message: &M) -> M {
 /// (`noKey`: the key may still arrive, #EXP-2086), as opposed to content
 /// that can never open here (a newer version, broken).
 pub fn open_message_keyed<M: SealedLine>(message: &M) -> (M, bool) {
+    let opened = open_line(message);
+    (opened.message, opened.no_key)
+}
+
+/// [`open_message_keyed`]'s answer with what a device keeps of a sealed
+/// card to seal it again.
+pub struct OpenedLine<M> {
+    pub message: M,
+    pub no_key: bool,
+    /// The full card as it was sealed, and its files; those are `None` when
+    /// they do not open: nobody may write the card again without them.
+    pub card: Option<(Value, Option<CardFiles>)>,
+}
+
+/// Opens a row for the agent. The files inside its body and its card's
+/// answer are listed as their `/api/attachments/<id>` lines
+/// ([`crate::sealed_files`]); the row's own `attachment_ids` name no file.
+pub fn open_line<M: SealedLine>(message: &M) -> OpenedLine<M> {
     let sealed_body = message.line_body().is_some_and(|b| b.starts_with(SEALED_BODY_PREFIX));
     let sealed_card = message.line_card().is_some_and(|c| c.get("sealed").is_some());
+    let mut out = OpenedLine { message: message.clone(), no_key: false, card: None };
     if !sealed_body && !sealed_card {
-        return (message.clone(), false);
+        return out;
     }
     let root = message
         .line_root_id()
@@ -1457,19 +1540,34 @@ pub fn open_message_keyed<M: SealedLine>(message: &M) -> (M, bool) {
         .map(str::to_string)
         .or_else(|| root_of(message.line_session_id()))
         .unwrap_or_else(|| message.line_session_id().to_string());
-    let mut out = message.clone();
-    let mut no_key = false;
-    if sealed_body {
-        let opened = open_body(&root, message.line_body().unwrap_or_default());
-        no_key |= opened.status == OpenStatus::NoKey;
-        out.set_line_body(Some(opened.text.unwrap_or_else(|| LOCKED_TEXT.to_string())));
+    let stored = message.line_attachments();
+    if let (true, Some(body)) = (sealed_body, message.line_body()) {
+        let (kind, author, session) = message.line_author();
+        let row = SealedRow {
+            root_id: root.clone(),
+            author_kind: kind.unwrap_or_default().to_string(),
+            author_id: author.map(str::to_string),
+            author_session_id: session.map(str::to_string),
+        };
+        crate::sealed_files::note_row(body, &row, stored);
+        let opened = open_file_body(&row, body);
+        out.no_key |= opened.status == MessageStatus::NoKey;
+        let text = crate::sealed_files::agent_text(&root, opened, stored);
+        out.message.set_line_body(Some(text.unwrap_or_else(|| LOCKED_TEXT.to_string())));
     }
     if let (true, Some(card)) = (sealed_card, message.line_card()) {
-        let opened = open_card(&root, card);
-        no_key |= opened.status == OpenStatus::NoKey;
-        out.set_line_card(Some(opened.card));
+        let opened = open_file_card(&root, card);
+        out.no_key |= opened.status == MessageStatus::NoKey;
+        let full = (opened.status == MessageStatus::Opened).then(|| opened.card.clone());
+        let (card, files) = crate::sealed_files::agent_card(&root, opened, stored);
+        out.card = full.map(|full| (full, files));
+        out.message.set_line_card(Some(card));
     }
-    (out, no_key)
+    if crate::sealed_files::has_files(message.line_body(), message.line_card()) {
+        // What the row alone names is no file of the message.
+        out.message.set_line_attachments(Vec::new());
+    }
+    out
 }
 
 /// Every message opened ([`open_message`]).

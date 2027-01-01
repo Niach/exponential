@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use domain::rows::{ConversationRow, MessageRow, SealState, SessionRow};
+use domain::rows::{ConversationRow, MessageRow, SealState, SealedWithFiles, SessionRow};
 use enet_core::sealed::{self as seal, SEALED_BODY_PREFIX};
 pub use enet_core::sealed::{OpenStatus, OpenedBody, OpenedCard};
 use serde_json::Value;
@@ -106,6 +106,9 @@ impl Opener {
     /// Opens a `messages` row in place (`root_id` names its tree).
     pub fn open_message(&self, row: &mut MessageRow) {
         let tree = self.tree(row.root_id.as_deref());
+        if enet_core::sealed_message::carries_files(row.body.as_deref(), row.card.as_ref()) {
+            row.sealed_files = Some(Box::new(SealedWithFiles { body: row.body.clone(), card: row.card.clone() }));
+        }
         row.seal = open_parts(&mut row.body, &mut row.card, &tree);
     }
 
@@ -278,6 +281,23 @@ mod tests {
                 _ => assert_eq!(row.body.as_deref(), Some(""), "a closed body never shows as text: {case}"),
             }
         }
+    }
+
+    /// A row with files keeps what it came with for the device that runs its
+    /// session; here it stays closed.
+    #[test]
+    fn a_row_with_files_goes_to_the_host_as_it_came() {
+        let fx = fixture();
+        let opener = opener(&fx);
+        let mut row = message("exp-sealed:v2:1:AAAA", Some(serde_json::json!({"kind": "question", "sealed": "v2:1:AAAA"})));
+        let came = (row.body.clone(), row.card.clone());
+        opener.open_message(&mut row);
+        assert_eq!((row.body.as_deref(), row.seal), (Some(""), Some(SealState::Unreadable)));
+        let kept = row.sealed_files.unwrap();
+        assert_eq!((kept.body, kept.card), came);
+        let mut plain = message("Hello", None);
+        opener.open_message(&mut plain);
+        assert!(plain.sealed_files.is_none());
     }
 
     /// `cardCases`: opened = the full card, closed = the clear part alone.

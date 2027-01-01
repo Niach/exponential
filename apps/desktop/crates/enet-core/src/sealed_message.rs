@@ -263,6 +263,14 @@ fn after_v2(value: &str) -> Option<&str> {
     value.strip_prefix(FILES_VERSION).filter(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
+/// Whether a row's body or card is of the version that carries files. What
+/// it holds shows only once it is opened.
+pub fn carries_files(body: Option<&str>, card: Option<&Value>) -> bool {
+    let body = body.and_then(|body| body.strip_prefix(SEALED_BODY_PREFIX));
+    let card = card.and_then(|card| card.get("sealed")).and_then(Value::as_str);
+    [body, card].into_iter().flatten().any(|value| after_v2(value).is_some())
+}
+
 /// The JSON object inside a v2 value (`rest` = what follows the version).
 ///
 /// serde_json reads no number beyond a double (`1e999`) and nothing nested

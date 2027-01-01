@@ -153,7 +153,10 @@
       "doc": "EXP-1294 `messages` shape row — one entry of a session's conversation. `author_kind` = contract `messageAuthorKind` (`user` | `agent` | `system`); `card` = jsonb `{kind, …}` (contract `messageCardKind`; an unknown kind renders nothing). A person's message with `consumed_at` NULL is QUEUED (the device has not picked it up yet).\n\n#EXP-1730 (one-tree model): a message lives in a SESSION, its own `session_id` column (trigger-kept beside the legacy `conversation_id` until phase B drops it); the `conversations` shape is never read.",
       "derive": "Debug, Clone, Default, PartialEq, Deserialize",
       "columns": {"conversation_id": "nullAsEmpty", "session_id": "nullAsEmpty"},
-      "extra": {"seal": {"ty": "Option<SealState>", "serde": "skip_deserializing"}}
+      "extra": {
+        "seal": {"ty": "Option<SealState>", "serde": "skip_deserializing"},
+        "sealed_files": {"ty": "Option<Box<SealedWithFiles>>", "serde": "skip_deserializing"}
+      }
     },
     "conversations": {
       "struct": "ConversationRow",

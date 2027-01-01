@@ -1271,7 +1271,13 @@ pub fn card_message_for(open_cards: &HashMap<String, String>, question_id: &str)
 pub fn write_back_card(sink: std::sync::Arc<dyn WorkSink>, mut input: runner_core::work::AnswerInput) {
     let spawned = std::thread::Builder::new().name("resolve-card".to_string()).spawn(move || {
         if input.sealed_card.is_none() {
-            input.sealed_card = sealed_answer(&input);
+            match sealed_answer(&input) {
+                Ok(sealed) => input.sealed_card = sealed,
+                Err(why) => {
+                    log::warn!("pickup: the answer to card {} is not written back: {why}", input.message_id);
+                    return;
+                }
+            }
         }
         if let Err(err) = sink.resolve_card(&input) {
             log::warn!("pickup: resolve card {} failed: {err}", input.message_id);
@@ -1319,7 +1325,12 @@ pub fn is_answered_tool_card(message: &WorkMessage) -> bool {
 /// EXP-1280: the turn an answered tool card reaches the agent as
 /// (`fixtures/plan-card.json` `answerText`).
 pub fn answered_card_text(message: &WorkMessage) -> String {
-    message.card.as_ref().map(domain::plan_card::answer_text).unwrap_or_default()
+    let Some(card) = message.card.as_ref() else { return String::new() };
+    let text = domain::plan_card::answer_text(card);
+    match card.get(crate::sealed_files::FILES_NOTE).and_then(serde_json::Value::as_str) {
+        Some(note) if !note.is_empty() => format!("{text}\n\n{note}"),
+        _ => text,
+    }
 }
 
 /// #EXP-2119 (transcript-grouping.json MEMBER INPUTS): [`answered_card_text`]
@@ -1584,15 +1595,12 @@ fn note_awaiting_key(message: &WorkMessage) -> bool {
 /// text. Each later pass opens it again (and, with a holder, pulls the
 /// tree's wraps).
 fn open_for_agent(message: &WorkMessage) -> WorkMessage {
-    let (mut opened, no_key) = crate::sealing::open_message_keyed(message);
+    let crate::sealing::OpenedLine { message: mut opened, no_key, card } = crate::sealing::open_line(message);
     if no_key {
         opened.seal = Some(SealState::Locked);
     }
-    let was_sealed = message.card.as_ref().is_some_and(|card| card.get("sealed").is_some());
-    if let (true, Some(card)) = (was_sealed, opened.card.as_ref()) {
-        if card.get("sealed").is_none() && matches!(opened.card_kind(), Some("plan" | "question")) {
-            remember_sealed_card(&message.id, &message.session_id, card);
-        }
+    if let Some((card, files)) = card.filter(|_| matches!(opened.card_kind(), Some("plan" | "question"))) {
+        remember_card(SealedCard { message_id: message.id.clone(), session_id: message.session_id.clone(), card, files });
     }
     opened
 }
@@ -1600,42 +1608,65 @@ fn open_for_agent(message: &WorkMessage) -> WorkMessage {
 /// How many sealed cards [`remember_sealed_card`] keeps.
 const SEALED_CARDS_KEPT: usize = 128;
 
-/// `messages.id` → (session, the card's FULL opened form), newest last.
-static SEALED_CARDS: std::sync::Mutex<Vec<(String, String, serde_json::Value)>> = std::sync::Mutex::new(Vec::new());
+/// A sealed card's FULL opened form.
+#[derive(Clone)]
+struct SealedCard {
+    message_id: String,
+    session_id: String,
+    card: serde_json::Value,
+    /// `None` = it has files that do not open here.
+    files: Option<crate::sealing::CardFiles>,
+}
+
+/// Newest last.
+static SEALED_CARDS: std::sync::Mutex<Vec<SealedCard>> = std::sync::Mutex::new(Vec::new());
 
 /// EXP-1458: the full form of a SEALED question/plan card (the engine's
 /// outbox after posting it, the pickup after opening it), so a device
 /// write-back ([`write_back_card`]) can re-seal it with the answer.
 pub fn remember_sealed_card(message_id: &str, session_id: &str, card: &serde_json::Value) {
+    remember_card(SealedCard {
+        message_id: message_id.to_string(),
+        session_id: session_id.to_string(),
+        card: card.clone(),
+        files: Some(Default::default()),
+    });
+}
+
+fn remember_card(card: SealedCard) {
     let mut cards = locked(&SEALED_CARDS);
-    cards.retain(|(id, _, _)| id != message_id);
-    cards.push((message_id.to_string(), session_id.to_string(), card.clone()));
+    cards.retain(|known| known.message_id != card.message_id);
+    cards.push(card);
     let excess = cards.len().saturating_sub(SEALED_CARDS_KEPT);
     cards.drain(..excess);
 }
 
-fn sealed_card_of(message_id: &str) -> Option<(String, serde_json::Value)> {
-    locked(&SEALED_CARDS)
-        .iter()
-        .find(|(id, _, _)| id == message_id)
-        .map(|(_, session, card)| (session.clone(), card.clone()))
+fn sealed_card_of(message_id: &str) -> Option<SealedCard> {
+    locked(&SEALED_CARDS).iter().find(|known| known.message_id == message_id).cloned()
 }
 
 /// The `sealedCard` of a device write-back, `None` when the card is not a
 /// sealed one this process knows (or sealing is impossible now: the
-/// plaintext answer goes as ever).
-fn sealed_answer(input: &runner_core::work::AnswerInput) -> Option<serde_json::Value> {
+/// plaintext answer goes as ever). A card with files keeps them; `Err` =
+/// they do not open here, and the card is not written without them.
+fn sealed_answer(input: &runner_core::work::AnswerInput) -> Result<Option<serde_json::Value>, &'static str> {
     // #EXP-1561: a dismiss carries no answer; the server stamps the clear
     // fields beside the envelope.
     if input.dismissed == Some(true) {
-        return None;
+        return Ok(None);
     }
-    let (session_id, card) = sealed_card_of(&input.message_id)?;
-    let answered = answered_card(&card, input)?;
-    let sealed = crate::sealing::seal_card_for_session(&session_id, &answered)
-        .map_err(|err| log::warn!("pickup: the answer to {} could not be sealed: {err}", input.message_id))
-        .ok()?;
-    sealed.get("sealed").is_some().then_some(sealed)
+    let Some(known) = sealed_card_of(&input.message_id) else { return Ok(None) };
+    let Some(answered) = answered_card(&known.card, input) else { return Ok(None) };
+    let files = known.files.ok_or("its files can't be opened here")?;
+    let sealed = match crate::sealing::seal_card_files_for_session(&known.session_id, &answered, &files) {
+        Ok(sealed) => sealed,
+        Err(err) if files.files.is_empty() => {
+            log::warn!("pickup: the answer to {} could not be sealed: {err}", input.message_id);
+            return Ok(None);
+        }
+        Err(_) => return Err("it could not be sealed with its files"),
+    };
+    Ok(sealed.get("sealed").is_some().then_some(sealed))
 }
 
 /// EXP-1458: the card with its answer in it, the server's `answeredCard`
@@ -1782,6 +1813,7 @@ fn fetch_brief_waiting(
     session_id: &str,
     device_id: &str,
     key_wait: std::time::Duration,
+    trpc: Option<&api::TrpcClient>,
 ) -> Result<runner_core::work::SessionBrief, WorkError> {
     let mut brief = sink.brief(session_id, device_id)?;
     let root = || crate::sealing::root_of(session_id).unwrap_or_else(|| session_id.to_string());
@@ -1797,12 +1829,20 @@ fn fetch_brief_waiting(
         brief.brief = open_embedded_bodies(&root(), &brief.brief);
     }
     if let Some(sealed) = brief.sealed_text.as_deref().filter(|t| t.starts_with(crate::sealing::SEALED_BODY_PREFIX)) {
-        let opened = crate::sealing::open_body_text_waiting(&root(), sealed, key_wait, SEALED_REQUEST_STEP);
+        let with_files = crate::sealed_files::has_files(Some(sealed), None);
+        let opened = if with_files {
+            let root = root();
+            crate::sealing::waiting_for_key(&root, key_wait, SEALED_REQUEST_STEP, || crate::sealed_files::request_text(&root, sealed, trpc))
+        } else {
+            crate::sealing::open_body_text_waiting(&root(), sealed, key_wait, SEALED_REQUEST_STEP)
+        };
         if opened.is_none() {
             log::warn!("pickup: the sealed request of session {session_id} stays locked on this install");
         }
         let request = opened.unwrap_or_else(|| crate::sealing::LOCKED_TEXT.to_string());
-        brief.brief = brief_with_request(&brief.brief, &request_with_attachments(&request, &brief.sealed_attachments));
+        // Its files are the ones inside it: the row's ids name none.
+        let lines = if with_files { &[][..] } else { &brief.sealed_attachments[..] };
+        brief.brief = brief_with_request(&brief.brief, &request_with_attachments(&request, lines));
     }
     // #EXP-2119 (AWAITS): the `empty` text is only an older device's turn.
     if brief.awaits_message {
@@ -1817,8 +1857,9 @@ fn fetch_brief(
     sink: &dyn WorkSink,
     session_id: &str,
     device_id: &str,
+    trpc: Option<&api::TrpcClient>,
 ) -> Result<runner_core::work::SessionBrief, WorkError> {
-    fetch_brief_waiting(sink, session_id, device_id, std::time::Duration::ZERO)
+    fetch_brief_waiting(sink, session_id, device_id, std::time::Duration::ZERO, trpc)
 }
 
 /// The row a launch / wake prepares from: its root noted for the engine's
@@ -3141,7 +3182,7 @@ pub fn launch_queued(row: &WorkItem, deps: &PickupDeps) -> Result<LaunchQueued, 
     // #EDE-97: never a clear root, and the server's plaintext first message
     // is re-sealed.
     key_and_reseal_at_claim(&deps.coding.work, row, &deps.device_id);
-    let brief = match fetch_brief_waiting(&*deps.coding.work, &row.id, &deps.device_id, SEALED_REQUEST_WAIT) {
+    let brief = match fetch_brief_waiting(&*deps.coding.work, &row.id, &deps.device_id, SEALED_REQUEST_WAIT, Some(&deps.coding.trpc)) {
         Ok(brief) => brief,
         Err(err) if transient(&err) => {
             return Err(gave_up(err.to_string()));
@@ -3514,7 +3555,7 @@ fn deliver(
     };
     // A transient failure here leaves everything as it was: the next pass
     // tries again.
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {
@@ -3669,7 +3710,7 @@ pub fn revive_session(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError
         }
         reason
     };
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| give_up(format!("brief of session {session_id}: {err}")))?;
     let record = crate::run_registry::get(&deps.coding.data_dir, session_id);
     let mut identifiers = brief_issue_identifiers(&brief.brief);
@@ -3805,7 +3846,7 @@ pub fn continue_after_restart(row: &WorkItem, deps: &PickupDeps) -> Result<bool,
     let Some(claim) = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)? else {
         return Ok(false);
     };
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     // #EXP-1406: as [`continue_interrupted`]'s: the caller idles the row.
     if !crate::continue_attempts::note(&deps.coding.data_dir, session_id) {
@@ -3866,7 +3907,7 @@ pub fn continue_interrupted(row: &WorkItem, deps: &PickupDeps) -> Result<(), Wak
         return contended(session_id, deps);
     };
     let attempt = deps.live.note_revive(session_id);
-    let brief = match fetch_brief(&*deps.coding.work, session_id, &deps.device_id) {
+    let brief = match fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc)) {
         Ok(brief) => brief,
         Err(err) => {
             if attempt >= MAX_LAUNCH_ATTEMPTS {
@@ -3911,7 +3952,7 @@ fn continue_walled(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::wall_resume::set(data_dir, session_id, None);
@@ -3955,7 +3996,7 @@ fn continue_memory_waited(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeE
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::memory_wait::clear(data_dir, session_id);
@@ -4549,7 +4590,7 @@ pub fn switch_session(
     let claim = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)
         .map_err(failed)?
         .ok_or_else(|| failed(format!("session {session_id} is held by another process")))?;
-    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id, &deps.device_id, Some(&deps.coding.trpc))
         .map_err(|err| failed(format!("brief of session {session_id}: {err}")))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {

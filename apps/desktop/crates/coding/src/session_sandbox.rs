@@ -304,6 +304,8 @@ pub struct Launch {
     pub login: (String, String),
     /// The device's label for the fixture's refusal (`copy.unavailable`).
     pub label: String,
+    /// The session's opened copies of encrypted files (its own, no other's).
+    pub files: Option<PathBuf>,
 }
 
 /// The owner's HOME (the toolchains are shown from it).
@@ -341,7 +343,7 @@ pub fn wrap(launch: &Launch, program: &Path, cwd: &Path, clone: Option<&Path>, e
         host: launch.host.clone(),
         cwd,
         write,
-        read: Vec::new(),
+        read: launch.files.iter().map(|dir| real(dir)).collect::<Result<_, _>>()?,
         cache: Some(real(&launch.dirs.cache())?),
         env,
         instance: launch.reach.instance.clone(),
@@ -463,6 +465,7 @@ mod tests {
             hosts: Vec::new(),
             reach: Reach::new("https://exponential.at"),
             login: ("CLAUDE_CONFIG_DIR".into(), "/space/.claude".into()),
+            files: None,
         };
         let env = vec![("EXP_MCP_TOKEN".to_string(), "k".to_string()), ("SSH_AUTH_SOCK".to_string(), "/x".to_string())];
         let wrap = wrap(&launch, &exe, &worktree, Some(&clone), env.clone(), vec![data.join("claude-hooks")]).unwrap();

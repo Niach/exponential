@@ -201,6 +201,7 @@ impl RunLifecycle {
             return;
         }
         *open = running;
+        coding::sealed_files::note_turn(session_id, running);
         if !running {
             self.computer.turn_ended(session_id);
             // Part of #EXP-2584: the turn's memory changes go up.

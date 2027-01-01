@@ -194,6 +194,7 @@ pub fn start_foreground(
     // EXP-746: the shared registry decision for every end this process
     // issues (daemon parity — `registry::install_end_observer`).
     crate::registry::install_end_observer(ctx.data_dir.clone());
+    ctx.auth.settle_chat_files();
     // EXP-746: the runtime is resolved BEFORE `prepare` — the launcher
     // refuses a host that cannot run the engine.
     let runtime = steer::SteerRuntime::new().ok();

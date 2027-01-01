@@ -90,6 +90,8 @@ fn teardown_run(data_dir: &Path, session_id: &str, worktree: Option<&Path>, unit
 
 /// The session's manifest and its worktree's compose stacks ([`teardown`]).
 fn session_wide_teardown(data_dir: &Path, session_id: &str, worktree: Option<&Path>, own: Option<&str>) -> Vec<String> {
+    // Its opened copies of encrypted files.
+    api::chat_files::purge_session(data_dir, session_id);
     // What it created outside its scope (simulators, AVDs, build dirs,
     // compose projects it listed): its manifest, same on macOS and Linux.
     if let Some(manifests) = crate::session_manifest::manifest_dir() {
@@ -248,6 +250,7 @@ pub fn sweep_ended(
     live: &HashSet<String>,
     still_ended: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
+    crate::sealed_files::expire(data_dir, rows);
     // A session leaves a scope (Linux) or a manifest (any OS), or both.
     let mut scoped = eagent::run_scope::sessions_with_scopes();
     if let Some(manifests) = crate::session_manifest::manifest_dir() {
@@ -260,6 +263,7 @@ pub fn sweep_ended(
         let known = rows.iter().map(|row| row.id.as_str());
         scoped.extend(crate::session_manifest::sessions_with_cache_targets(cache, known));
     }
+    scoped.extend(api::chat_files::sessions(data_dir));
     scoped.sort();
     scoped.dedup();
     let ended = ended_with_scopes(rows, &scoped, live);
