@@ -2444,6 +2444,7 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     let apps = engine_login_run(shell, cx);
     widgets::follow(shell, cx);
     team_apps_set(shell, &apps, cx);
+    windows_regroup(shell, cx);
     // A new package the shell doesn't run closed its window: as a press on
     // the app; behind another window, a toast alone.
     for (app, active) in open {
@@ -4154,6 +4155,36 @@ fn dispatch(shell: &SharedShell, event: ShellEvent, cx: &mut App) {
     model_changed(shell, cx);
 }
 
+/// The windows, each under its app's button, whatever it calls itself. A
+/// team app open in the Exponential app is its own app, not Exponential.
+fn windows_named(s: &Shell, list: &[ede_protocol::WindowInfo]) -> Vec<ede_protocol::WindowInfo> {
+    let name = |w: &ede_protocol::WindowInfo| {
+        let app = w.app_id.as_deref()?;
+        let team_app = s.holder_windows.team_app(app, w.title.as_deref().unwrap_or_default());
+        let team_app = team_app.and_then(|id| s.holder_apps.iter().find(|a| a.key() == id));
+        Some(team_app.map_or_else(|| panel_id(s, app), |a| a.key().to_string()))
+    };
+    list.iter().map(|w| ede_protocol::WindowInfo { app_id: name(w), ..w.clone() }).collect()
+}
+
+/// What the Exponential app's windows hold, or which team apps there are,
+/// changed: the windows go under their apps' buttons again.
+fn windows_regroup(shell: &SharedShell, cx: &mut App) {
+    let moved = {
+        let mut s = shell.borrow_mut();
+        let named = windows_named(&s, &s.windows);
+        let events = uicore_data::window_events(&s.model, &s.windows, &named);
+        for e in &events {
+            s.model = reduce(&s.model, e);
+        }
+        !events.is_empty()
+    };
+    previews_refresh(shell);
+    if moved {
+        model_changed(shell, cx);
+    }
+}
+
 /// `/windows` and the model from the compositor's list.
 fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, workspaces: Vec<ede_protocol::WorkspaceInfo>, cx: &mut App) {
     let next = {
@@ -4162,8 +4193,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
             s.model = reduce(&s.model, &e);
         }
         learn_x11_apps(&mut s, &list);
-        // A window joins its app's button, whatever it calls itself.
-        let named: Vec<ede_protocol::WindowInfo> = list.iter().map(|w| ede_protocol::WindowInfo { app_id: w.app_id.as_deref().map(|app| panel_id(&s, app)), ..w.clone() }).collect();
+        let named = windows_named(&s, &list);
         for e in uicore_data::window_events(&s.model, &s.windows, &named) {
             s.model = reduce(&s.model, &e);
         }
@@ -8041,7 +8071,7 @@ fn main() {
                 }
                 if let Some(windows) = holder_windows_rx.try_iter().last() {
                     s.borrow_mut().holder_windows = windows;
-                    previews_refresh(&s);
+                    cx.update(|cx| windows_regroup(&s, cx));
                     dirty = true;
                 }
                 while let Ok((domain, snapshot)) = services_rx.try_recv() {
