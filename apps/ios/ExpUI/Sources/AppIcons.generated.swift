@@ -295,6 +295,7 @@ public enum AppIcons {
         "info",
         "italic",
         "key",
+        "keyboard",
         "landmark",
         "laptop",
         "layers",
@@ -683,6 +684,7 @@ public enum AppIcons {
         "settings-general": "building-2",
         "settings-import": "download",
         "settings-issues": "list-checks",
+        "settings-keyboard": "keyboard",
         "settings-labels": "tag",
         "settings-licenses": "scale",
         "settings-local-repos": "hard-drive",
@@ -1311,6 +1313,8 @@ public enum AppIcons {
     public static let settingsImport: String = "download"
     /// Concept `settings-issues`.
     public static let settingsIssues: String = "list-checks"
+    /// Concept `settings-keyboard`.
+    public static let settingsKeyboard: String = "keyboard"
     /// Concept `settings-labels`.
     public static let settingsLabels: String = "tag"
     /// Concept `settings-licenses`.

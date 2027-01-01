@@ -7,8 +7,12 @@ import {
 } from "@exp/domain-contract/message-delivery"
 import { messageCollection } from "@/lib/collections"
 import { sendSessionMessage } from "@/lib/enet/send-sealed"
+import { INSTALL_TRUST_COPY } from "@exp/domain-contract/install-trust"
+import { toastActionError } from "@exp/ui"
+import { installWaits } from "@/lib/enet/use-install-trust"
 import { MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { isTransportError } from "@/lib/trpc-error"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import {
   outboxFileAsFile,
@@ -175,8 +179,10 @@ async function deliver(sessionId: string, clientId: string) {
     await messageCollection.utils.awaitTxId(result.txid, 3000).catch(() => undefined)
   } catch (error) {
     patch(sessionId, clientId, { state: `failed`, uploading: false })
+    // install-trust.json `chat`: so is an install that waits for approval.
+    if (installWaits() && !isTransportError(error)) toastActionError(INSTALL_TRUST_COPY.notSent)
     // #EXP-2161: the failed bubble keeps the text; WHY (no device) is news.
-    if (error instanceof Error && error.message === MEMBER_SPACE_COPY.noDevice) failedAction(`send`, `the message`, error)
+    else if (error instanceof Error && error.message === MEMBER_SPACE_COPY.noDevice) failedAction(`send`, `the message`, error)
   } finally {
     inFlight.delete(clientId)
   }

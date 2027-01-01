@@ -506,9 +506,8 @@ pub fn reset_ide_data(cx: &mut App) {
                 // The keys' ids are in there: revoked first, then deleted.
                 let stays = crate::reset::answers_within(&running, RESET_WAITS).or(unreachable.then_some(api::users::SERVER_MISSED));
                 let kept = crate::reset::Kept::new(crate::reset::repos_folders(repos_root, &data_dir));
-                for root in roots {
-                    kept.delete_around(&root);
-                }
+                let stays_here: Vec<PathBuf> = roots.iter().flat_map(|root| kept.delete_around(root)).collect();
+                crate::reset::note_stays(&data_dir, &stays_here);
                 crate::reset::note(&data_dir, stays);
             })
             .await;
@@ -578,6 +577,7 @@ fn on_exponential_desktop() -> bool {
 fn dev_inject_session(server: String, token: String, cx: &mut App) {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
+    crate::reset::somebody_comes();
     store.begin_sign_in(cx);
     eprintln!("[exp-desktop] session: DEV bootstrap via EXP_DEV_SERVER={server}");
 
