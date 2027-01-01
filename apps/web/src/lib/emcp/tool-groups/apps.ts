@@ -645,9 +645,10 @@ export function registerAppTools(scope: ToolScope) {
         if (!object?.Body) return ok(shot)
         const bytes = await object.Body.transformToByteArray()
         const inlined = await inlineImageForContext(bytes, shot.contentType)
+        if (`notShown` in inlined) return ok({ ...shot, note: inlined.notShown })
         return {
           content: [
-            { type: `image` as const, data: Buffer.from(inlined?.data ?? bytes).toString(`base64`), mimeType: inlined?.mimeType ?? shot.contentType },
+            { type: `image` as const, data: Buffer.from(inlined.data).toString(`base64`), mimeType: inlined.mimeType },
             { type: `text` as const, text: JSON.stringify(shot, null, 2) },
           ],
         }

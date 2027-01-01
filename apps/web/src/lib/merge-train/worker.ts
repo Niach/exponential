@@ -414,6 +414,7 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
             parentId: sessions.parentId,
             status: sessions.status,
             busy: sessions.busy,
+            background: sessions.background,
             rootId: sessions.rootId,
             branch: sessions.branch,
             baseBranch: sessions.baseBranch,
@@ -2373,7 +2374,7 @@ export interface QueueReport {
    *  touches without a result picture; else empty. */
   missingPictures: string[]
   /** #FEED-348: while it waits `session`, the sessions of its opener's
-   *  subtree it waits on (queued or busy, feeding its head: `holders`),
+   *  subtree it waits on (queued or in a turn, feeding its head: `holders`),
    *  opener first; else empty. */
   waitingOn: Array<{ sessionId: string; title: string | null; branch: string | null; status: string }>
 }
@@ -2418,6 +2419,7 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
             parentId: sessions.parentId,
             status: sessions.status,
             busy: sessions.busy,
+            background: sessions.background,
             title: sessions.title,
             branch: sessions.branch,
             baseBranch: sessions.baseBranch,

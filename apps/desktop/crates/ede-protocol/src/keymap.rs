@@ -82,6 +82,10 @@ pub const RESERVED: &[(&str, &[&str])] = &[
         "Text console",
         &["CTRL+ALT+F1", "CTRL+ALT+F2", "CTRL+ALT+F3", "CTRL+ALT+F4", "CTRL+ALT+F5", "CTRL+ALT+F6", "CTRL+ALT+F7", "CTRL+ALT+F8", "CTRL+ALT+F9", "CTRL+ALT+F10", "CTRL+ALT+F11", "CTRL+ALT+F12"],
     ),
+    (
+        "Magnifier",
+        &["ALT+LOGO+8", "ALT+LOGO+KP_8", "ALT+LOGO+equal", "ALT+LOGO+plus", "ALT+LOGO+minus", "ALT+SHIFT+LOGO+equal", "ALT+SHIFT+LOGO+plus", "ALT+SHIFT+LOGO+minus", "ALT+LOGO+KP_Add", "ALT+LOGO+KP_Subtract"],
+    ),
     ("Volume", &["XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute", "XF86AudioMicMute"]),
     ("Brightness", &["XF86MonBrightnessUp", "XF86MonBrightnessDown"]),
     ("Media keys", &["XF86AudioPlay", "XF86AudioNext", "XF86AudioPrev"]),

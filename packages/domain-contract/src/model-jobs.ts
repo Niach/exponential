@@ -189,7 +189,10 @@ export const MODEL_JOBS_PICK = `modelJob`
 
 /** The rows as the ONE genUI document every client draws; each Select is
  *  bound at `/jobs/<job>` (`modelJobsData`). `SettingsRow` = the control's own
- *  row: air around it, the whole sentence, the picker under it on a phone. */
+ *  row: air around it, the whole sentence. It never stacks and gives the
+ *  picker at most 60 % of itself. All pickers are 280 px (or those 60 %), so
+ *  they line up; on a phone each is as wide as its text, unless the list is
+ *  wide enough (520 px) for the 280. */
 export function modelJobsTree(rows: ModelJobRow[]) {
   return {
     id: `model_jobs`,
@@ -218,7 +221,12 @@ export function modelJobsTree(rows: ModelJobRow[]) {
             {
               id: `model_job_${row.job}_pick`,
               component: `Select`,
-              style: { width: 280, "@media (max-width: $breakpoint.sm)": { width: `100%` } },
+              style: {
+                width: 280,
+                maxWidth: `100%`,
+                "@media (form-factor: phone)": { width: `100%` },
+                "@media (min-width: 520px)": { minWidth: 280, maxWidth: 280 },
+              },
               props: {
                 name: `model_job_${row.job}`,
                 value: { "@path": `/jobs/${row.job}` },

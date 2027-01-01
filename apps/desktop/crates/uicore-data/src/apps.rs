@@ -378,6 +378,19 @@ pub fn for_window<'a>(apps: &'a [App], app: &str) -> Option<&'a App> {
         .or_else(|| for_program(apps, wanted))
 }
 
+/// The one name of an app on the panel: its entry's id, whether `app` is a
+/// pin (with or without `.desktop`) or what its window calls itself
+/// (`gnome-calculator` of `org.gnome.Calculator`), so that a pin and its
+/// windows are one button. Exponential's own ids stay; so does what no
+/// entry names.
+pub fn panel_id(apps: &[App], app: &str) -> String {
+    let own = app.trim_end_matches(".desktop");
+    if own == "at.exponential" || own.starts_with("at.exponential.") {
+        return app.to_string();
+    }
+    for_window(apps, app).map_or(own, |entry| entry.id.trim_end_matches(".desktop")).to_string()
+}
+
 /// The one entry that starts `program`: GTK 3 apps name their windows after
 /// it (`xed` of `org.x.editor.desktop`). None when several entries do, or
 /// when it only runs other programs.
@@ -598,6 +611,12 @@ mod tests {
         assert_eq!(id("xed"), Some("org.x.editor.desktop"));
         assert_eq!(id("Xed"), Some("org.x.editor.desktop"));
         assert_eq!(id("gnome-calculator"), Some("calc.desktop"));
+        // A pin and its window share the panel's button.
+        assert_eq!(panel_id(&apps, "xed"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "org.x.editor.desktop"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "org.x.editor"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "no-entry"), "no-entry");
+        assert_eq!(panel_id(&apps, "at.exponential.settings"), "at.exponential.settings");
         assert_eq!(id("term"), None, "two entries start it");
         assert_eq!(id("python3"), None, "it only runs other programs");
     }

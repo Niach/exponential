@@ -1094,6 +1094,28 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[348]]])
   })
 
+  it(`#EXP-3039: an opener with only background tasks left after its turn never holds its PR`, async () => {
+    const w = await world()
+    const a = await w.pr(349)
+    const kid = w.children[349]!
+    await w.idle()
+    await db.update(sessions).set({ status: `running`, busy: true, background: false, branch: `exp/349`, baseBranch: `main` }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => s.sessionId)).toEqual([kid])
+    // Its turn ends and a watch keeps running: the device's report alone
+    // (busy stays) passes the train, and the green PR goes.
+    const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
+    const host = sessionsRouter.createCaller({ session: { user: { id: w.owner } }, db, request: new Request(`http://x.test`) } as never)
+    await host.report({ sessionId: kid, background: true })
+    await vi.waitFor(async () => expect((await prRow(a)).mergeWait).toBeNull(), { timeout: 10_000 })
+    await worker.drainMergeTrainEdges()
+    const [after] = await db.select({ busy: sessions.busy, background: sessions.background }).from(sessions).where(eq(sessions.id, kid))
+    expect(after).toEqual({ busy: true, background: true })
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
+    expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[349]]])
+  })
+
   it(`#FEED-388: an opener its own End parked on the open PR never holds it: no deadlock`, async () => {
     const w = await world()
     const a = await w.pr(388)

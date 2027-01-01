@@ -53,6 +53,22 @@ describe(`the last known session`, () => {
     expect(store.account).toEqual([`alice`])
   })
 
+  it(`a page that starts over as somebody else begins with their session; the sign-in pages leave by themselves`, async () => {
+    const client = await coldLoad()
+    server.answer = () => Promise.resolve({ data: alice() })
+    await client.fetchSessionOnce()
+    const bob = { session: { ...alice().session, id: `s2`, userId: `bob` }, user: { ...alice().user, id: `bob` } } as never
+    const reload = vi.spyOn(console, `error`).mockImplementation(() => {})
+    window.history.pushState({}, ``, `/auth/login`)
+    client.startOverAs(bob)
+    expect(JSON.parse(window.localStorage.getItem(KEY)!).user.id).toBe(`alice`)
+    window.history.pushState({}, ``, `/`)
+    client.startOverAs(bob)
+    expect(window.localStorage.getItem(KEY)).not.toContain(`SECRET-TOKEN`)
+    expect((await coldLoad()).lastKnownSession()?.user.id).toBe(`bob`)
+    reload.mockRestore()
+  })
+
   it(`a cold load restores it at once: the store learns the account, the gates may pass on it, dates are dates`, async () => {
     window.localStorage.setItem(KEY, JSON.stringify({ ...alice(), session: { ...alice().session, token: `` } }))
     const client = await coldLoad()

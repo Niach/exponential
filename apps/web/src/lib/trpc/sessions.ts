@@ -1076,7 +1076,10 @@ export const sessionsRouter = router({
       // the device says cut nothing (`interrupted: false`) holds nothing.
       const turnWasLive = session.busy || (session.status === `running` && status === `idle`)
       const stopSettled = !!session.stoppedAt && !nowBusy && input.interrupted === false
-      const trainTurnEnd = ending || (turnWasLive && !nowBusy && (!session.stoppedAt || stopSettled))
+      // A turn that ends with background tasks left stays busy, and is over
+      // for the train all the same (merge-train.json `holders`).
+      const turnLeftTasks = nowBusy && input.background === true && !session.background && !session.stoppedAt
+      const trainTurnEnd = ending || turnLeftTasks || (turnWasLive && !nowBusy && (!session.stoppedAt || stopSettled))
       let endedHere = false
       const txid = await ctx.db.transaction(async (tx) => {
         const txid = await generateTxId(tx)

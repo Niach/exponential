@@ -26,6 +26,7 @@ import {
   teamMembers,
   users,
   verifications,
+  widgetSubmissions,
 } from "@/db/schema"
 import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import type { db as Database } from "@/db/connection"
@@ -421,6 +422,9 @@ export async function guardAndCleanupTeamsForUserDeletion(
   }
 
   await forgetPersonInIssueHistory(tx, userId)
+  // A report our own web app sent carries the account's id; the name and the
+  // address in it stay, they are how the team answers.
+  await tx.update(widgetSubmissions).set({ reporterExternalId: null }).where(eq(widgetSubmissions.reporterExternalId, userId))
   if (email) {
     // Run AFTER the solo-team deletes so the scan only walks surviving rows.
     await anonymizeMentionsOfDeletedUser(tx, email)

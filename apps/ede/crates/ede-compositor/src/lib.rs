@@ -65,6 +65,7 @@ pub mod text;
 pub mod window_menu;
 pub mod workspaces;
 pub mod xauth;
+pub mod zoom;
 
 pub use config::Config;
 /// #EDE-172 (P3): who sees the virtual keyboard and input-method managers.

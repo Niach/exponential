@@ -1,10 +1,12 @@
 import * as React from "react"
 
+import { unavailableText } from "@exp/domain-contract/image-actions"
+import { attachmentSource } from "./attachment-slot"
+import { AttachmentImage, useAttachmentInfo } from "./attachment-source"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { conceptIcon } from "./icons.generated"
 import { PictureTile } from "./picture-group"
-import { unavailableText } from "@exp/domain-contract/image-actions"
 
 // EXP-904 — the ONE attachment thumbnail.
 //
@@ -22,6 +24,8 @@ import { unavailableText } from "@exp/domain-contract/image-actions"
 // or a posted image its owner may delete); `onOpen` wraps the media in a
 // zoom button that opens the lightbox. A thumb may carry both.
 const CloseGlyph = conceptIcon(`ui-close`)
+// Every page's first chunk has this module; the viewer comes with its press.
+const ImagePreviewDialog = React.lazy(() => import("./image-preview-dialog").then((module) => ({ default: module.ImagePreviewDialog })))
 
 export function AttachmentRemoveButton({
   label,
@@ -90,6 +94,8 @@ export function AttachmentThumb({
   className?: string
 }) {
   const [failed, setFailed] = React.useState<string | null>(null)
+  // #EXP-2969: an encrypted file whose type is not shown in place = its chip.
+  const sealed = useAttachmentInfo(src)
   // A posted picture whose file is gone says so, and opens nothing.
   const unavailable = kind === `image` && size === `inline` && failed === src
   const intrinsic = width && height ? { width, height } : undefined
@@ -110,7 +116,7 @@ export function AttachmentThumb({
         className={cn(mediaClassName, `bg-black`)}
       />
     ) : (
-      <img
+      <AttachmentImage
         src={src}
         alt={alt}
         // #EXP-1945: a posted image answers THE image menu; the composer's
@@ -131,6 +137,7 @@ export function AttachmentThumb({
         className={mediaClassName}
       />
     )
+  if (sealed && sealed.display !== `picture` && kind === `image`) return <AttachmentFileLink href={src} name={sealed.name} />
   return (
     <div
       data-slot="attachment-thumb"
@@ -203,8 +210,12 @@ export function AttachmentFileTile({
   )
 }
 
+const FILE_CHIP = `flex max-w-60 items-center gap-1.5 rounded-md border border-glass-stroke-card bg-glass-section px-2 py-1.5`
+
 /** A posted file as a message shows it: a comment's file chip
- *  (glyph + name), the whole chip opening the attachment in a new tab. */
+ *  (glyph + name), the whole chip opening the attachment in a new tab.
+ *  #EXP-2969: an encrypted one never opens a tab: a picture, video or
+ *  sound opens THE viewer, anything else is a download. */
 export function AttachmentFileLink({
   href,
   name,
@@ -214,6 +225,55 @@ export function AttachmentFileLink({
   name: string
   className?: string
 }) {
+  const sealed = useAttachmentInfo(href)
+  const [preview, setPreview] = React.useState(false)
+  const [saving, setSaving] = React.useState(false)
+  const look = React.useContext(EncryptedChatContext)
+  // In an encrypted chat the id alone may be all this page knows of it.
+  React.useEffect(() => {
+    if (look && !sealed) void attachmentSource()?.lookup(href)?.catch(() => {})
+  }, [look, sealed, href])
+  if (sealed) {
+    const press = () => {
+      if (sealed.display !== `download`) return setPreview(true)
+      const source = attachmentSource()
+      if (!source) return
+      setSaving(true)
+      void source
+        .download(href)
+        .catch(source.failed)
+        .finally(() => setSaving(false))
+    }
+    return (
+      <>
+        <button
+          type="button"
+          data-slot="attachment-file-link"
+          data-display={sealed.display}
+          aria-label={sealed.display === `download` ? `Download ${sealed.name}` : `Open ${sealed.name}`}
+          aria-busy={saving || undefined}
+          disabled={saving}
+          onClick={press}
+          className={cn(FILE_CHIP, `text-left hover:bg-glass-row disabled:opacity-60`, className)}
+        >
+          <FileGlyph className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate text-xs">{sealed.name}</span>
+        </button>
+        {preview && (
+          <React.Suspense fallback={null}>
+            <ImagePreviewDialog
+              open
+              onOpenChange={setPreview}
+              src={href}
+              alt={sealed.name}
+              label={sealed.name}
+              kind={sealed.display === `video` || sealed.display === `audio` ? sealed.display : `image`}
+            />
+          </React.Suspense>
+        )}
+      </>
+    )
+  }
   return (
     <a
       data-slot="attachment-file-link"
@@ -221,13 +281,30 @@ export function AttachmentFileLink({
       target="_blank"
       rel="noreferrer"
       aria-label={`Open ${name}`}
-      className={cn(
-        `flex max-w-60 items-center gap-1.5 rounded-md border border-glass-stroke-card bg-glass-section px-2 py-1.5 hover:bg-glass-row`,
-        className
-      )}
+      className={cn(FILE_CHIP, `hover:bg-glass-row`, className)}
     >
       <FileGlyph className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate text-xs">{name}</span>
     </a>
+  )
+}
+
+/** The sentence every attachment surface shows for a file that is gone. */
+const FILE_GONE = `This file is no longer available.`
+
+const EncryptedChatContext = React.createContext(false)
+/** Around the transcript of an encrypted chat. */
+export const EncryptedChatProvider = EncryptedChatContext.Provider
+
+/** #EXP-2969: a file its message names and that is no longer stored. */
+export function AttachmentGoneFile({ name, className }: { name: string; className?: string }) {
+  return (
+    <div data-slot="attachment-file-gone" className={cn(FILE_CHIP, `max-w-full`, className)}>
+      <FileGlyph className="size-4 shrink-0 text-muted-foreground opacity-60" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-xs text-muted-foreground">{name}</span>
+        <span className="text-caption text-muted-foreground">{FILE_GONE}</span>
+      </span>
+    </div>
   )
 }
