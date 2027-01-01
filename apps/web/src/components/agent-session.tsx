@@ -1,5 +1,6 @@
-import { InstallWaitingGate } from "@/components/devices/install-approval"
+import { InstallWaiting, useChatWaits } from "@/components/devices/install-approval"
 import { ASK_DOCK_COPY } from "@exp/domain-contract/ask-dock"
+import { parseBodyEnvelope } from "@exp/domain-contract/sealed-content"
 import { workCardHold } from "@exp/domain-contract/work-card"
 import {
   actionMarker,
@@ -221,7 +222,7 @@ import {
 } from "@/lib/agent-feed"
 import { anchorSessionCards, sessionCards } from "@exp/domain-contract/ask-dock"
 import { elicitationFeedCard } from "@exp/domain-contract/elicitation-card"
-import { loadEarlierMessages, useMirrorOrigins, useSessionCard, useSessionMessagePage } from "@/hooks/use-session-tree"
+import { loadEarlierMessages, useMirrorOrigins, useSessionCard, useSessionMessagePage, useSessionRow } from "@/hooks/use-session-tree"
 import { unqueueMessage, useAnswerMessage, useUnqueueMessage } from "@/hooks/use-answer-message"
 import {
   deleteOutboxEntry,
@@ -391,6 +392,18 @@ function transcriptGapClass(prev: RowClass | null, cur: RowClass): string {
 /** waiting-cards.json DEEP LINKS: how long a link waits for a placeholder
  *  to give way to the transcript before it settles on the placeholder's copy. */
 const DEEP_LINK_PLACEHOLDER_GRACE_MS = 4_000
+
+/** A message as the server holds it: its text or its card is sealed. */
+function isSealedMessage(row: { body: string | null; card: unknown }): boolean {
+  return parseBodyEnvelope(row.body ?? ``).kind === `sealed` || typeof (row.card as { sealed?: unknown } | null)?.sealed === `string`
+}
+
+/** The chat's root row, the only one that carries its seal key and epoch (a
+ *  session under it has neither). */
+function useChatRootRow(session: SessionRow): SessionRow {
+  const { row } = useSessionRow(session.rootId === session.id ? null : session.rootId)
+  return row ?? session
+}
 
 export function AgentSessionView({
   session,
@@ -627,7 +640,8 @@ export function AgentSessionView({
     [viewerUser?.id, viewerUser?.name, viewerUser?.email, viewerUser?.image]
   )
   // #EXP-2969: its transcript may name files only by their ids.
-  const encrypted = Boolean(((tree ?? NO_TREE).find((row) => row.id === session.rootId) ?? session).sealPublicKey)
+  const rootRow = useChatRootRow(session)
+  const encrypted = Boolean(rootRow.sealPublicKey)
   // steer-enet.json SENT INPUTS: the session's consumed person inputs (the
   // newest few, oldest first), drawn above a no-feed placeholder.
   const sentInputsAll = useMemo(() => [...noFeedSentIds(sessionMessages, Number.POSITIVE_INFINITY)], [sessionMessages])
@@ -1567,7 +1581,14 @@ export function AgentSessionView({
   // (the store caps it at `storedTailWaitMs`), an empty feed draws nothing:
   // no placeholder, no SENT INPUTS, no own tail.
   const openWait = tailReading && feed.length === 0
-  const sentShown = !openWait && placeholderShown && !sessionEnded && sentRows.length > 0
+  // install-trust.json `chat`: nothing else speaks where the waiting state stands.
+  const waitingCode = useChatWaits({
+    rootId: session.rootId ?? session.id,
+    // The root's row can load after the messages: a sealed one says it too.
+    sealed: rootRow.sealEpoch != null || sessionMessages.some(isSealedMessage),
+    empty: messagePage.ready && sessionMessages.length === 0 && feed.length === 0 && !tailReading,
+  })
+  const sentShown = !openWait && !waitingCode && placeholderShown && !sessionEnded && sentRows.length > 0
   // #FEED-260 (steer-enet.json OFFLINE LINE): a not-live transcript showing
   // rows ends with THE inline marker when the live one cannot be loaded.
   const offlineLine = steerOfflineLine({
@@ -1814,8 +1835,8 @@ export function AgentSessionView({
             style={{ bottom: dockHeight, ...edgeFadeStyle(follow.scrolled) }}
           >
             {/* #EXP-1950: an install waiting for approval, where this
-                encrypted chat would open. */}
-            <InstallWaitingGate rootId={session.rootId ?? session.id} sealed={session.sealEpoch != null} />
+                chat's text would stand. */}
+            {waitingCode && <InstallWaiting code={waitingCode} />}
             {/* steer-enet.json SENT INPUTS: what was sent (the brief the
                 claim consumed included) above the placeholder's copy. */}
             {sentShown && (
@@ -1835,7 +1856,7 @@ export function AgentSessionView({
                 />
               </div>
             )}
-            {openWait ? (
+            {openWait || waitingCode ? (
               <div className="flex-1" data-testid="transcript-open-wait" />
             ) : noFeedAway ? (
               <CenteredState>
