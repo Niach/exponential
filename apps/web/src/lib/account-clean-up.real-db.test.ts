@@ -12,14 +12,18 @@ import {
   apps,
   appVersions,
   comments,
+  conversionEvents,
   designSystemDefaults,
   designSystems,
   designSystemVersions,
   devices,
+  emailDeliveries,
+  issueEvents,
   issues,
   messages,
   sessionIssues,
   sessions,
+  teamInvites,
   teamMembers,
   teams,
   users,
@@ -37,6 +41,7 @@ const ready = await probeRealDb(`
 `)
 if (!ready.ok) console.info(`[account-clean-up.real-db] skipped: ${ready.reason}`)
 
+const { FORMER_MEMBER_ID } = await import(`@/lib/account-deletion`)
 const { usersRouter } = await import(`@/lib/trpc/users`)
 const { adminRouter } = await import(`@/lib/trpc/admin`)
 const { purgeBoardInTx } = await import(`@/lib/board-trash`)
@@ -49,6 +54,7 @@ const ctx = (id: string, isAdmin = false) =>
 
 afterAll(async () => {
   if (!ready.ok) return
+  if (made.teams.length) await db.delete(conversionEvents).where(inArray(sql`${conversionEvents.properties} ->> 'teamId'`, made.teams))
   if (made.teams.length) await db.delete(teams).where(inArray(teams.id, made.teams))
   if (made.users.length) await db.delete(users).where(inArray(users.id, made.users))
 })
@@ -203,6 +209,98 @@ describe.skipIf(!ready.ok)(`an account's clean-up (real db)`, () => {
     expect(await one(db.select().from(agents).where(eq(agents.id, w.mateAgent)))).toEqual(before.agent)
     expect(await one(db.select().from(appRecords).where(eq(appRecords.id, w.record)))).toEqual({ ...before.record, authorId: null, createdBy: null, updatedBy: null, ...now })
     expect((await db.select().from(teamMembers).where(eq(teamMembers.teamId, team))).map((m) => m.userId)).toEqual([mate])
+  })
+
+  it.each(Object.keys(ways) as Array<keyof typeof ways>)(`their address goes from accepted invitations, a teammate's stay: %s`, async (way) => {
+    const [me, mate, admin] = [await person(), await person(), await person(true)]
+    const team = await teamOf(mate, me)
+    const invite = async (email: string | null, acceptedBy: string | null) => {
+      const acceptedAt = acceptedBy ? new Date() : null
+      const [row] = await db
+        .insert(teamInvites)
+        .values({ teamId: team, invitedById: mate, role: `member`, token: `${id8()}${id8()}`, email, acceptedAt, sentAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) })
+        .returning()
+      if (acceptedBy) await db.insert(conversionEvents).values({ name: `invite_accepted`, userId: acceptedBy, properties: { teamId: team, inviteId: row!.id } })
+      return row!
+    }
+    const read = (id: string) => one(db.select().from(teamInvites).where(eq(teamInvites.id, id)))
+    const mine = await invite(`${me.toUpperCase()}@clean.test`, me)
+    const elsewhere = await invite(`${me}@other.test`, me)
+    const unlogged = await invite(`${me}@clean.test`, null)
+    await db.update(teamInvites).set({ acceptedAt: new Date() }).where(eq(teamInvites.id, unlogged.id))
+    const open = await invite(`${me}@clean.test`, null)
+    const theirs = [await invite(`${mate}@clean.test`, mate), await invite(`${mate}@other.test`, mate), await invite(`x-${me}@clean.test`, null), await invite(null, mate)]
+
+    await ways[way](me, admin)
+
+    for (const row of [mine, elsewhere]) expect(await read(row.id)).toEqual({ ...row, email: null, updatedAt: expect.any(Date) })
+    expect(await read(unlogged.id)).toMatchObject({ email: null, acceptedAt: expect.any(Date) })
+    expect(await read(open.id)).toBeUndefined()
+    for (const row of theirs) expect(await read(row.id)).toEqual(row)
+  })
+
+  it.each(Object.keys(ways) as Array<keyof typeof ways>)(`the issue history stays, without their id: %s`, async (way) => {
+    const [me, mate, admin] = [await person(), await person(), await person(true)]
+    const team = await teamOf(mate, me)
+    const w = await everything(me, mate, team)
+    const entry = async (type: `assignee_changed` | `board_moved` | `title_changed`, actorUserId: string, payload: Record<string, unknown>) => {
+      const { boardId } = (await one(db.select({ boardId: issues.boardId }).from(issues).where(eq(issues.id, w.mateIssue))))!
+      return (await db.insert(issueEvents).values({ issueId: w.mateIssue, teamId: team, boardId, actorUserId, type, payload }).returning())[0]!
+    }
+    const none = { fromAgentId: null, toAgentId: null }
+    const changed = [
+      [await entry(`assignee_changed`, mate, { from: null, to: me, ...none }), { from: null, to: FORMER_MEMBER_ID, ...none }],
+      [await entry(`assignee_changed`, me, { from: me, to: mate, ...none }), { from: FORMER_MEMBER_ID, to: mate, ...none }],
+      [await entry(`assignee_changed`, me, { from: me, to: null, fromAgentId: null, toAgentId: w.mateAgent }), { from: FORMER_MEMBER_ID, to: null, fromAgentId: null, toAgentId: w.mateAgent }],
+      [await entry(`board_moved`, mate, { fromIdentifier: `A-1`, people: { [me]: `Tester`, [mate]: `Mate` } }), { fromIdentifier: `A-1`, people: { [mate]: `Mate` } }],
+    ] as const
+    const same = [
+      await entry(`assignee_changed`, mate, { from: null, to: mate, ...none }),
+      await entry(`assignee_changed`, mate, { from: mate, to: null, ...none }),
+      await entry(`assignee_changed`, mate, { from: `x-${me}`, to: `${me}-x`, ...none }),
+      await entry(`board_moved`, mate, { fromIdentifier: `A-1`, people: { [mate]: `Mate` } }),
+      await entry(`board_moved`, mate, { fromIdentifier: `A-1` }),
+      await entry(`title_changed`, mate, { from: me, to: `New` }),
+    ]
+
+    await ways[way](me, admin)
+
+    const read = (id: string) => one(db.select().from(issueEvents).where(eq(issueEvents.id, id)))
+    for (const [row, payload] of changed) {
+      expect(await read(row.id)).toEqual({ ...row, payload, actorUserId: row.actorUserId === me ? null : mate, updatedAt: expect.any(Date) })
+    }
+    for (const row of same) expect(await read(row.id)).toEqual(row)
+  })
+
+  it.each(Object.keys(ways) as Array<keyof typeof ways>)(`the record of account and invitation mails to them goes: %s`, async (way) => {
+    const [me, mate, admin] = [await person(), await person(), await person(true)]
+    await teamOf(mate, me)
+    const mail = async (toEmail: string, kind: string, userId: string | null = null) =>
+      (await db.insert(emailDeliveries).values({ toEmail, kind, userId, status: `sent`, sentAt: new Date() }).returning())[0]!
+    const [mine, theirs] = [`${me}@clean.test`, `${mate}@clean.test`]
+    const gone = [
+      await mail(mine, `team_invite`),
+      await mail(mine.toUpperCase(), `sign_in_code`),
+      await mail(mine, `email_change_code`),
+      await mail(mine, `password_changed`, me),
+    ]
+    const kept = [
+      await mail(mine, `reporter_reply`),
+      await mail(mine, `reporter_confirmation`),
+      await mail(mine, `widget_resolution`),
+      await mail(theirs, `team_invite`),
+      await mail(theirs, `sign_in_code`),
+      await mail(theirs, `digest`, mate),
+      await mail(`x-${mine}`, `sign_in_code`),
+    ]
+    try {
+      await ways[way](me, admin)
+      const left = await db.select().from(emailDeliveries).where(inArray(emailDeliveries.id, [...gone, ...kept].map((row) => row.id)))
+      expect(left).toHaveLength(kept.length)
+      expect(left).toEqual(expect.arrayContaining(kept))
+    } finally {
+      await db.delete(emailDeliveries).where(inArray(emailDeliveries.id, kept.map((row) => row.id)))
+    }
   })
 
   it(`a team goes with everything in it, its people stay`, async () => {
