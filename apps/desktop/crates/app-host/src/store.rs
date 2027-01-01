@@ -25,6 +25,9 @@ pub struct Package {
     pub name: String,
     pub description: String,
     pub version: String,
+    /// The name of its first screen's icon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,7 +162,8 @@ fn fetch(url: &str, sums: &str, name: &str) -> Result<Vec<u8>, String> {
 fn read(bytes: &[u8]) -> Result<Package, String> {
     let file: Value = serde_json::from_slice(bytes).map_err(|e| format!("not an app package: {e}"))?;
     let text = |key: &str| file[key].as_str().unwrap_or_default().to_string();
-    let package = Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion") };
+    let icon = file["body"]["screens"][0]["icon"].as_str().map(String::from);
+    let package = Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion"), icon };
     // The id names the file.
     if package.id.is_empty() || package_id7(&package.id) != package.id || package.name.is_empty() || package.version.is_empty() {
         return Err("a package needs an id, a name and a version".into());
@@ -218,7 +222,7 @@ mod tests {
     fn a_signed_store_lists_and_gives_its_packages() {
         let (_dir, url) = served(|_| ());
         let store = Store::open_at(&format!("{url}/"), Some(KEY)).unwrap();
-        assert_eq!(store.packages, [Package { id: "hello".into(), name: "Hello".into(), description: "Says hello.".into(), version: "1.2.0".into() }]);
+        assert_eq!(store.packages, [Package { id: "hello".into(), name: "Hello".into(), description: "Says hello.".into(), version: "1.2.0".into(), icon: None }]);
         assert_eq!(store.download("hello").unwrap(), std::fs::read(sample().join("hello.app.json")).unwrap());
         assert!(store.download("../hello").is_err());
     }
@@ -319,6 +323,9 @@ mod tests {
     fn our_own_apps_can_be_offered() {
         let to = tempfile::tempdir().unwrap();
         let apps = build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps"), to.path()).unwrap();
-        assert!(apps.iter().any(|app| app.id == "at-exponential-weather"), "{apps:?}");
+        let weather = apps.iter().find(|app| app.id == "at-exponential-weather").unwrap();
+        assert_eq!(weather.icon.as_deref(), Some("cloud"));
+        let list: List = serde_json::from_slice(&std::fs::read(to.path().join(LIST)).unwrap()).unwrap();
+        assert_eq!(list.packages, apps);
     }
 }
