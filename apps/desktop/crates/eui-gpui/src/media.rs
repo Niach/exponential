@@ -132,7 +132,7 @@ pub fn fetch(key: &MediaKey) -> Result<Vec<u8>, String> {
     };
     if sniff_format(&bytes) == Some(ImageFormat::Svg) {
         media_within_limits(bytes.len() as u64, None)?;
-        let size = crate::picture::svg_size(&bytes).ok_or("media: image dimensions unreadable")?;
+        let size = crate::picture::svg_size(&bytes, MEDIA_MAX_PIXELS).ok_or("media: image dimensions unreadable")?;
         media_within_limits(bytes.len() as u64, Some(size))?;
     } else {
         media_image_within_limits(&bytes)?;

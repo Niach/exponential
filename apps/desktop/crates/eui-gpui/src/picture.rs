@@ -3,10 +3,17 @@
 //! with the decoder gpui uses itself, so both read the same one.
 
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use gpui::ImageFormat;
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder as _, ImageDecoder as _, ImageReader, Limits};
+use usvg::{ImageHrefResolver, ImageKind, Options, Tree};
+
+/// How deep SVGs may be nested: each takes a canvas of the outermost one's
+/// size while it is painted.
+const MAX_NESTED: usize = 4;
 
 /// What gpui gets of `bytes`, if it may take `max_pixels` (width × height,
 /// times the frames of a GIF; each takes four bytes): all of them, or the
@@ -24,7 +31,7 @@ pub fn for_gpui(format: ImageFormat, bytes: Vec<u8>, max_pixels: u64) -> Option<
             return (gif_frames(&first, max_pixels) == Some(1)).then_some(first);
         }
         ImageFormat::Svg => {
-            let (width, height) = svg_size(&bytes)?;
+            let (width, height) = svg_size(&bytes, max_pixels)?;
             return (u64::from(width) * u64::from(height) <= max_pixels).then_some(bytes);
         }
         ImageFormat::Png => image::ImageFormat::Png,
@@ -35,8 +42,13 @@ pub fn for_gpui(format: ImageFormat, bytes: Vec<u8>, max_pixels: u64) -> Option<
         ImageFormat::Ico => image::ImageFormat::Ico,
         ImageFormat::Pnm => image::ImageFormat::Pnm,
     };
-    let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format).into_dimensions().ok()?;
-    (u64::from(width) * u64::from(height) <= max_pixels).then_some(bytes)
+    (pixels(format, &bytes)? <= max_pixels).then_some(bytes)
+}
+
+/// Width × height, from the header.
+fn pixels(format: image::ImageFormat, bytes: &[u8]) -> Option<u64> {
+    let (width, height) = ImageReader::with_format(Cursor::new(bytes), format).into_dimensions().ok()?;
+    Some(u64::from(width) * u64::from(height))
 }
 
 /// The frames of a GIF that decodes without an error and fits.
@@ -90,11 +102,107 @@ fn first_frame(mut gif: Vec<u8>) -> Option<Vec<u8>> {
     }
 }
 
-/// The size gpui paints an SVG at: twice its own. `None` = no SVG.
-pub fn svg_size(svg: &[u8]) -> Option<(u32, u32)> {
-    let size = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?.size();
+/// The size gpui paints an SVG at: twice its own. `None` = no SVG, or one
+/// gpui must not get: it names a file or an address, is compressed, or the
+/// pictures inside it take more than `max_pixels` together.
+pub fn svg_size(svg: &[u8], max_pixels: u64) -> Option<(u32, u32)> {
+    if compressed(svg) {
+        return None;
+    }
+    let inside = Inside { max_pixels, pixels: AtomicU64::new(0), depth: AtomicUsize::new(0), refused: AtomicBool::new(false) };
+    let options = Options {
+        image_href_resolver: ImageHrefResolver {
+            resolve_data: Box::new(|mime, data, options| inside.picture(mime, data, options).unwrap_or_else(|Refused| inside.refuse())),
+            resolve_string: Box::new(|_, _| inside.refuse()),
+        },
+        ..Options::default()
+    };
+    let size = Tree::from_data(svg, &options).ok()?.size();
+    if inside.refused.load(Ordering::Relaxed) {
+        return None;
+    }
     let painted = |side: f32| (side * gpui::SMOOTH_SVG_SCALE_FACTOR).ceil() as u32;
     Some((painted(size.width()), painted(size.height())))
+}
+
+fn compressed(svg: &[u8]) -> bool {
+    svg.starts_with(&[0x1f, 0x8b])
+}
+
+struct Refused;
+
+/// The pictures inside an SVG, while it is parsed.
+struct Inside {
+    max_pixels: u64,
+    pixels: AtomicU64,
+    depth: AtomicUsize,
+    refused: AtomicBool,
+}
+
+impl Inside {
+    fn refuse(&self) -> Option<ImageKind> {
+        self.refused.store(true, Ordering::Relaxed);
+        None
+    }
+
+    /// What usvg itself makes of it (`None` = it paints nothing), within the
+    /// limits.
+    fn picture(&self, mime: &str, data: Arc<Vec<u8>>, options: &Options) -> Result<Option<ImageKind>, Refused> {
+        use image::ImageFormat as F;
+        if self.refused.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let format = match mime {
+            "image/jpg" | "image/jpeg" => Some(F::Jpeg),
+            "image/png" => Some(F::Png),
+            "image/gif" => Some(F::Gif),
+            "image/webp" => Some(F::WebP),
+            "image/svg+xml" => None,
+            "text/plain" => image::guess_format(&data).ok().filter(|f| matches!(f, F::Jpeg | F::Png | F::Gif | F::WebP)),
+            _ => return Ok(None),
+        };
+        let Some(format) = format else { return self.nested(&data, options) };
+        let pixels = if format == F::Gif { first_frame_pixels(&data, self.max_pixels) } else { pixels(format, &data) }.ok_or(Refused)?;
+        let before = self.pixels.fetch_add(pixels.min(u64::from(u32::MAX)), Ordering::Relaxed);
+        if before.saturating_add(pixels) > self.max_pixels {
+            return Err(Refused);
+        }
+        Ok(Some(match format {
+            F::Jpeg => ImageKind::JPEG(data),
+            F::Png => ImageKind::PNG(data),
+            F::Gif => ImageKind::GIF(data),
+            _ => ImageKind::WEBP(data),
+        }))
+    }
+
+    /// An SVG in the SVG: the same options, so the same limits. Files it
+    /// names are left out by usvg, here and when gpui parses it.
+    fn nested(&self, svg: &[u8], options: &Options) -> Result<Option<ImageKind>, Refused> {
+        if compressed(svg) || self.depth.load(Ordering::Relaxed) == MAX_NESTED {
+            return Err(Refused);
+        }
+        self.depth.fetch_add(1, Ordering::Relaxed);
+        let tree = Tree::from_data_nested(svg, options);
+        self.depth.fetch_sub(1, Ordering::Relaxed);
+        Ok(tree.ok().map(ImageKind::SVG))
+    }
+}
+
+/// The size of a GIF of which only the first frame is painted. A frame
+/// larger than the GIF itself is refused: the decoder holds the picture
+/// before, the frame and the two together.
+fn first_frame_pixels(gif: &[u8], max_pixels: u64) -> Option<u64> {
+    let mut decoder = GifDecoder::new(Cursor::new(gif)).ok()?;
+    let (width, height) = decoder.dimensions();
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > max_pixels {
+        return None;
+    }
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(pixels * 3 * 4);
+    decoder.set_limits(limits).ok()?;
+    decoder.into_frames().next()?.ok()?;
+    Some(pixels)
 }
 
 #[cfg(test)]
@@ -152,6 +260,71 @@ mod tests {
         assert!(for_gpui(ImageFormat::Svg, svg.clone(), 4 * 1200).is_some());
         assert!(for_gpui(ImageFormat::Svg, svg, 4 * 1200 - 1).is_none());
         assert!(for_gpui(ImageFormat::Svg, b"<?xml version='1.0'?><note/>".to_vec(), 1200).is_none());
+    }
+
+    /// A small SVG (20 × 20 as painted) with `hrefs` as its pictures.
+    fn with(hrefs: &[String]) -> Vec<u8> {
+        let images: String = hrefs.iter().map(|href| format!(r#"<image width="5" height="5" href="{href}"/>"#)).collect();
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{images}</svg>"#).into_bytes()
+    }
+
+    fn data(mime: &str, bytes: &[u8]) -> String {
+        format!("data:{mime};base64,{}", crate::paint::natives::base64_encode(bytes))
+    }
+
+    fn encoded(format: image::ImageFormat) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(image::RgbImage::new(40, 30)).write_to(&mut out, format).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn pictures_inside_an_svg_count_together() {
+        use image::ImageFormat as F;
+        for (mime, format) in [("image/png", F::Png), ("image/jpeg", F::Jpeg), ("image/webp", F::WebP), ("image/gif", F::Gif), ("text/plain", F::Png)] {
+            let href = data(mime, &encoded(format));
+            for (inside, name) in [(with(&[href.clone()]), "inside"), (with(&[data("image/svg+xml", &with(&[href.clone()]))]), "nested")] {
+                assert_eq!(svg_size(&inside, 1200), Some((20, 20)), "{mime} {name}");
+                assert_eq!(svg_size(&inside, 1199), None, "{mime} {name}");
+            }
+            let two = with(&[href.clone(), data("image/svg+xml", &with(&[href]))]);
+            assert!(svg_size(&two, 2400).is_some() && svg_size(&two, 2399).is_none(), "{mime}");
+        }
+        // Its frame is larger than the GIF itself.
+        let mut odd = encoded(F::Gif);
+        odd[6..10].copy_from_slice(&[1, 0, 1, 0]);
+        assert_eq!(svg_size(&with(&[data("image/gif", &odd)]), 1200), None);
+        assert_eq!(svg_size(&with(&[data("image/png", b"no picture")]), 1200), None);
+    }
+
+    #[test]
+    fn an_svg_opens_no_file_and_no_address() {
+        let file = std::env::temp_dir().join(format!("eui-picture-{}.png", std::process::id()));
+        std::fs::write(&file, encoded(image::ImageFormat::Png)).unwrap();
+        let path = file.to_str().unwrap().to_string();
+        let filter = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feImage href="{path}"/></filter><rect width="9" height="9" filter="url(#f)"/></svg>"##);
+        for svg in [with(&[path.clone()]), with(&[format!("file://{path}")]), with(&["https://example.com/a.png".into()]), filter.into_bytes()] {
+            assert_eq!(svg_size(&svg, 5000), None, "{}", String::from_utf8_lossy(&svg));
+        }
+        // usvg leaves a file out that a nested one names: nothing is painted.
+        let nested = with(&[data("image/svg+xml", &with(&[path]))]);
+        let painted = Image::from_bytes(ImageFormat::Svg, for_gpui(ImageFormat::Svg, nested, 5000).unwrap());
+        let painted = painted.to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
+        assert!(painted.as_bytes(0).unwrap().iter().all(|b| *b == 0));
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_compressed_or_deeply_nested_svg_is_refused() {
+        let zipped = [0x1f, 0x8b, 8, 0];
+        assert_eq!(svg_size(&zipped, 5000), None);
+        assert_eq!(svg_size(&with(&[data("image/svg+xml", &zipped)]), 5000), None);
+        let mut svg = with(&[]);
+        for _ in 0..MAX_NESTED {
+            svg = with(&[data("image/svg+xml", &svg)]);
+            assert_eq!(svg_size(&svg, 5000), Some((20, 20)));
+        }
+        assert_eq!(svg_size(&with(&[data("image/svg+xml", &svg)]), 5000), None);
     }
 
     #[test]
