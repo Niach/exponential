@@ -38,6 +38,7 @@ impl Render for Number {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .font_family("Inter")
             .flex()
             .flex_col()
             .items_center()

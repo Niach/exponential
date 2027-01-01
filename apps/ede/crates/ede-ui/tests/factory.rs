@@ -60,7 +60,9 @@ fn factory_documents_validate() {
     for (name, doc) in factory_documents() {
         let stem = name.trim_end_matches(".express");
         let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui").join(&name)).unwrap();
-        assert!(ede_ui::validate_document(stem, &doc).is_ok());
+        if let Err(issues) = ede_ui::validate_document(stem, &doc) {
+            panic!("{name}: {}", issues.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("; "));
+        }
         if let Err(issues) = ede_ui::validate_express(stem, &source) {
             panic!("{name}: {}", issues.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("; "));
         }
