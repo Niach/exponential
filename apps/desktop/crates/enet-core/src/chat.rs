@@ -20,9 +20,15 @@
 //! #ARC-128: [`send_run`] writes several messages at once and then reads their
 //! acks, on the same stream: one round trip for all of them, so speech keeps
 //! its order on a slow path. The receiver answers frame by frame either way.
+//!
+//! ARC-88: what was sent when a link died may have arrived without its ack.
+//! [`send`] sends it once more with the same id, and so does a caller of
+//! [`send_run`] that passes the rest of its messages again. The receiver keeps
+//! the last ids per peer: a repeat is acked and not handed on again. An app
+//! that makes a new message of it gets a new id, and it arrives twice.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
@@ -45,6 +51,8 @@ use crate::{
 pub const CHAT_ALPN: &[u8] = b"exp/enet/chat/1";
 /// The largest chat body (bigger payloads go through blobs).
 pub const MAX_CHAT_MESSAGE: usize = 1024 * 1024;
+/// The most messages [`send_run`] takes at once.
+pub const MAX_CHAT_RUN: usize = 64;
 const ACK_TIMEOUT_SECS: u64 = 20;
 
 /// One chat message: opaque bytes (the app's encoding), a random id and the
@@ -57,7 +65,8 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
-    pub(crate) fn new(body: Vec<u8>) -> Self {
+    /// A message to send, with an id of its own.
+    pub fn new(body: Vec<u8>) -> Self {
         Self { id: random_bytes::<16>(), timestamp_ms: now_ms(), body }
     }
     fn encode(&self) -> Vec<u8> {
@@ -91,7 +100,14 @@ pub(crate) struct ChatState {
     dialed: Mutex<HashMap<EndpointId, WeakConnectionHandle>>,
     /// The connections each peer dialed us on (its own outbound links).
     accepted: Mutex<HashMap<EndpointId, Vec<WeakConnectionHandle>>>,
+    /// The ids of the last messages each peer sent us.
+    received: Mutex<HashMap<EndpointId, VecDeque<[u8; 16]>>>,
 }
+
+/// How many ids are kept per peer. A peer's sends run one after the other, so
+/// a repeat is at most a run ([`MAX_CHAT_RUN`]) and what was sent before it
+/// went again behind.
+const RECEIVED_KEPT: usize = 4 * MAX_CHAT_RUN;
 
 /// The close code of a link dropped because the peer dialed us afresh.
 const PEER_REDIALED_CODE: u32 = 0;
@@ -118,6 +134,21 @@ impl ChatState {
         list.clear();
         list.push(conn.weak_handle());
         stale
+    }
+
+    /// Runs `hand_on` unless `id` already came from `peer`. Under the lock, so
+    /// a repeat is acked (and the peer's next message comes) only after it.
+    fn once(&self, peer: EndpointId, id: [u8; 16], hand_on: impl FnOnce()) {
+        let mut received = self.received.lock().expect("chat lock");
+        let ids = received.entry(peer).or_default();
+        if ids.contains(&id) {
+            return;
+        }
+        if ids.len() == RECEIVED_KEPT {
+            ids.pop_front();
+        }
+        ids.push_back(id);
+        hand_on();
     }
 
     /// The peer dialed us again: close our link to it, a send waiting on it
@@ -187,23 +218,24 @@ pub(crate) async fn send(shared: &Shared, peer: EndpointId, body: Vec<u8>) -> Re
     unreachable!()
 }
 
-/// Sends `bodies` in this order, all written before the first ack is read.
+/// Sends `run` in this order, all written before the first ack is read.
 /// `arrived` counts the acks as they come, so a caller that stops waiting
 /// still knows which got there. `Ok(false)` = the link broke on the way: the
-/// rest may go again, on the new link the next send dials. `Err` = there is no
+/// rest may go again, on the new link the next send dials; the same messages,
+/// so that one whose ack was lost isn't handed on twice. `Err` = there is no
 /// way to the peer right now.
-pub(crate) async fn send_run(shared: &Shared, peer: EndpointId, bodies: &[Vec<u8>], arrived: &AtomicUsize) -> Result<bool> {
-    let mut frames = Vec::with_capacity(bodies.iter().map(|b| b.len() + 28).sum());
-    let mut ids = Vec::with_capacity(bodies.len());
-    for body in bodies {
-        if body.len() > MAX_CHAT_MESSAGE {
+pub(crate) async fn send_run(shared: &Shared, peer: EndpointId, run: &[ChatMessage], arrived: &AtomicUsize) -> Result<bool> {
+    if run.len() > MAX_CHAT_RUN {
+        return Err(NetError::Invalid(format!("over {MAX_CHAT_RUN} chat messages in one run")));
+    }
+    let mut frames = Vec::with_capacity(run.iter().map(|m| m.body.len() + 28).sum());
+    for msg in run {
+        if msg.body.len() > MAX_CHAT_MESSAGE {
             return Err(NetError::Invalid(format!("chat message over {MAX_CHAT_MESSAGE} bytes; use a blob")));
         }
-        let msg = ChatMessage::new(body.clone());
         let frame = msg.encode();
         frames.extend_from_slice(&(frame.len() as u32).to_be_bytes());
         frames.extend_from_slice(&frame);
-        ids.push(msg.id);
     }
     let slot = shared.chat.slot(peer);
     let mut link = slot.lock().await;
@@ -214,8 +246,8 @@ pub(crate) async fn send_run(shared: &Shared, peer: EndpointId, bodies: &[Vec<u8
     };
     let sent = async {
         l.send.write_all(&frames).await.map_err(crate::error::transport)?;
-        for id in &ids {
-            read_ack(&mut l, id).await?;
+        for msg in run {
+            read_ack(&mut l, &msg.id).await?;
             arrived.fetch_add(1, Ordering::SeqCst);
         }
         Ok::<_, NetError>(())
@@ -266,24 +298,29 @@ pub(crate) struct ChatProtocol {
 impl ProtocolHandler for ChatProtocol {
     async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
         let from = conn.remote_id();
-        if let Some(shared) = self.shared.upgrade() {
-            let stale = shared.chat.accepted(&conn);
-            if !stale.is_empty() {
-                shared.chat.peer_redialed(&from, stale);
-            }
-        }
+        let mut first = true;
         loop {
             let (mut send, mut recv) = match conn.accept_bi().await {
                 Ok(s) => s,
                 Err(_) => return Ok(()), // connection closed
             };
+            // Only a connection that is used replaces the others: of two dials
+            // (ARC-88) the peer drops one, and that may be the later one here.
+            if std::mem::take(&mut first) {
+                if let Some(shared) = self.shared.upgrade() {
+                    let stale = shared.chat.accepted(&conn);
+                    if !stale.is_empty() {
+                        shared.chat.peer_redialed(&from, stale);
+                    }
+                }
+            }
             let shared = self.shared.clone();
             n0_future::task::spawn(async move {
                 while let Ok(Some(frame)) = read_frame(&mut recv, MAX_CHAT_MESSAGE + 24).await {
                     let Ok(message) = ChatMessage::decode(&frame) else { break };
                     let id = message.id;
                     let Some(shared) = shared.upgrade() else { break };
-                    shared.emit(Event::Chat { from, message });
+                    shared.chat.once(from, id, || shared.emit(Event::Chat { from, message }));
                     drop(shared);
                     if send.write_all(&id).await.is_err() {
                         break;

@@ -60,7 +60,7 @@ impl Shared {
         if self.access.is_cut_off(&peer) {
             return Err(NetError::Refused(format!("{} was cut off", peer.fmt_short())));
         }
-        self.endpoint.connect(peer, alpn).await.map_err(|e| {
+        self.dial(peer, alpn).await.map_err(|e| {
             let reason = e.to_string();
             let refused = format!("{e:?}").contains("NOT_ALLOWED") || reason.contains("not allowed");
             if refused {
@@ -69,6 +69,24 @@ impl Shared {
                 NetError::Connect { peer: peer.to_string(), reason }
             }
         })
+    }
+
+    /// ARC-88: a handshake the peer answers on a direct path we hear nothing
+    /// on never ends, whatever else is tried in it. A second one, begun after
+    /// [`SECOND_DIAL`], goes over the relay alone (`vendor/iroh/PATCHES.md`).
+    async fn dial(&self, peer: EndpointId, alpn: &[u8]) -> std::result::Result<Connection, iroh::endpoint::ConnectError> {
+        let mut first = std::pin::pin!(self.endpoint.connect(peer, alpn));
+        if let Ok(done) = n0_future::time::timeout(SECOND_DIAL, &mut first).await {
+            return done;
+        }
+        let second = async {
+            match self.endpoint.connect(peer, alpn).await {
+                Ok(conn) => Ok(conn),
+                // What went wrong is the first one's to tell; it always ends.
+                Err(_) => std::future::pending().await,
+            }
+        };
+        n0_future::future::or(first, second).await
     }
 
     pub(crate) fn ticket(&self) -> Ticket {
@@ -95,6 +113,10 @@ struct AccessHook {
     events: mpsc::UnboundedSender<Event>,
 }
 
+/// ARC-88: iroh keeps to the relay from 2 s to 5 s into a dial, then every
+/// other 3 s: one of two dials this far apart begins there.
+const SECOND_DIAL: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// EXP-1531: how often an idle connection proves it is alive (iroh's default
 /// is 5 s)...
 pub const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -104,8 +126,16 @@ pub const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(2);
 /// sides' values, so an older install gets the fast detection too.
 pub const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// ARC-88: how long a direct path may stay silent before the relay takes over
+/// (iroh's default is 15 s, longer than [`IDLE_TIMEOUT`]). The peer may not
+/// notice: what we send can still reach it. A phone that asks gives up after
+/// 8 s, so this plus a round trip over the relay must be shorter.
+pub const PATH_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
+
 fn transport_config() -> QuicTransportConfig {
     QuicTransportConfig::builder()
+        .default_path_keep_alive_interval(KEEP_ALIVE)
+        .default_path_max_idle_timeout(PATH_IDLE_TIMEOUT)
         .keep_alive_interval(KEEP_ALIVE)
         .max_idle_timeout(Some(IDLE_TIMEOUT.try_into().expect("idle timeout in range")))
         .build()
@@ -343,9 +373,10 @@ impl Node {
     /// what [`Node::send_chat`], one at a time, is too slow for). `arrived`
     /// counts those the peer acknowledged, while they are under way too.
     /// `Ok(false)` = the link broke before the last one: the rest may be sent
-    /// again. Nothing is sent twice by itself.
-    pub async fn send_chat_run(&self, peer: EndpointId, bodies: &[Vec<u8>], arrived: &std::sync::atomic::AtomicUsize) -> Result<bool> {
-        chat::send_run(&self.shared, peer, bodies, arrived).await
+    /// again, as the same messages: the peer doesn't hand on twice what it had
+    /// already. Nothing is sent twice by itself.
+    pub async fn send_chat_run(&self, peer: EndpointId, run: &[ChatMessage], arrived: &std::sync::atomic::AtomicUsize) -> Result<bool> {
+        chat::send_run(&self.shared, peer, run, arrived).await
     }
 
     /// The path our chat link to `peer` runs on right now (`None` = no

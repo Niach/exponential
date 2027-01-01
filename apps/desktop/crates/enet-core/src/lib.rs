@@ -86,7 +86,7 @@ pub use blobs::BlobRef;
 #[cfg(feature = "node")]
 pub use call::{CallId, CALL_ALPN};
 #[cfg(feature = "node")]
-pub use chat::{ChatMessage, ChatPath, CHAT_ALPN, MAX_CHAT_MESSAGE};
+pub use chat::{ChatMessage, ChatPath, CHAT_ALPN, MAX_CHAT_MESSAGE, MAX_CHAT_RUN};
 #[cfg(feature = "node")]
 pub use config::{NetConfig, RelayChoice, DEFAULT_RELAY_URL};
 pub use error::{NetError, Result};
@@ -97,7 +97,7 @@ pub use identity::{verify_endpoint_signature, Identity};
 #[cfg(feature = "node")]
 pub use links::PathKind;
 #[cfg(feature = "node")]
-pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE};
+pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE, PATH_IDLE_TIMEOUT};
 pub use push::{push_open, push_seal, PushKeypair};
 #[cfg(feature = "node")]
 pub use records::{Clock, Record, SpaceId, Synced, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
