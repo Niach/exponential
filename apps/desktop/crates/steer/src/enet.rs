@@ -682,6 +682,9 @@ enum Registered {
     /// names is gone. Permanent until the device registers again
     /// ([`InstallNode::device_registered`]); retried on a capped backoff.
     UnknownDevice,
+    /// Any other 403 or 409 (a proxy's, one this build doesn't know): the
+    /// identity stays, retried on the same capped backoff.
+    Refused,
     /// The registry refused this endpoint for good (revoked / another account).
     Never,
 }
@@ -714,12 +717,15 @@ async fn register_as(inner: &Arc<Inner>, identity: &Identity, device_id: Option<
             *lock(&inner.install_id) = Some(install_id);
             Registered::Yes
         }
-        Some(Err(ApiError::Http { status: 403, .. })) => Registered::Never,
-        Some(Err(ApiError::Http { status: 409, message })) => {
-            log::warn!("enet: installs.register refused ({message}); minting a new identity");
+        Some(Err(err)) if is_final_refusal(&err) => {
+            log::warn!("enet: installs.register refused for good: {err}");
             Registered::Never
         }
         Some(Err(ApiError::Http { status: 400, message })) if is_unknown_device(&message) => Registered::UnknownDevice,
+        Some(Err(err @ ApiError::Http { status: 403 | 409, .. })) => {
+            log::warn!("enet: installs.register refused, the identity stays: {err}");
+            Registered::Refused
+        }
         Some(Err(err)) => {
             log::warn!("enet: installs.register failed (retried next pass): {err}");
             Registered::Later
@@ -728,12 +734,28 @@ async fn register_as(inner: &Arc<Inner>, identity: &Identity, device_id: Option<
     }
 }
 
+/// The registry's words for an install that was removed (403) and for an
+/// endpoint of another account (409), exactly as `installs.ts` says them.
+pub const INSTALL_REVOKED: &str = "This install was revoked";
+pub const FOREIGN_ENDPOINT: &str = "Endpoint belongs to another account";
+
+/// The registry's two answers after which an endpoint can never register
+/// again. Only these replace the identity; any other refusal keeps it.
+fn is_final_refusal(err: &ApiError) -> bool {
+    match err {
+        ApiError::Http { status: 403, message } => message == INSTALL_REVOKED,
+        ApiError::Http { status: 409, message } => message == FOREIGN_ENDPOINT,
+        _ => false,
+    }
+}
+
 /// #EXP-2396: the registry's answer for an install whose `devices` row is gone.
 fn is_unknown_device(message: &str) -> bool {
     message.to_ascii_lowercase().contains("unknown device")
 }
 
-/// #EXP-2396: the capped exponential backoff of `Unknown device` refusals.
+/// #EXP-2396: the capped exponential backoff of `Unknown device` and
+/// unexplained refusals.
 #[derive(Debug, Default)]
 struct UnknownDeviceBackoff {
     /// Refusals in a row.
@@ -781,6 +803,12 @@ fn note_unknown_device(backoff: &mut UnknownDeviceBackoff) {
         backoff.failures,
         wait.as_secs()
     );
+}
+
+/// [`note_unknown_device`] for a refusal the registry didn't explain.
+fn note_refused(backoff: &mut UnknownDeviceBackoff) {
+    let wait = backoff.refused(std::time::Instant::now());
+    log::warn!("enet: installs.register is asked again in {}s (refusal {} in a row)", wait.as_secs(), backoff.failures);
 }
 
 async fn run(inner: Arc<Inner>) {
@@ -849,25 +877,28 @@ async fn run_node(inner: &Arc<Inner>) {
     *lock(&inner.node) = Some(Arc::clone(&node));
     let relay = relay_url(&inner.spec.net);
     let ping = std::env::var_os(PING_ENV).is_some();
-    let mut unknown_device = UnknownDeviceBackoff::default();
-    if matches!(registered, Registered::UnknownDevice) {
-        note_unknown_device(&mut unknown_device);
+    let mut backoff = UnknownDeviceBackoff::default();
+    match registered {
+        Registered::UnknownDevice => note_unknown_device(&mut backoff),
+        Registered::Refused => note_refused(&mut backoff),
+        _ => {}
     }
 
     while !inner.stopped.load(Ordering::SeqCst) {
         let retry = match registered {
             Registered::Later => true,
             // A refreshed devices row is a fresh chance; else the backoff.
-            Registered::UnknownDevice => {
-                inner.device_fresh.swap(false, Ordering::SeqCst) || unknown_device.due(std::time::Instant::now())
+            Registered::UnknownDevice | Registered::Refused => {
+                inner.device_fresh.swap(false, Ordering::SeqCst) || backoff.due(std::time::Instant::now())
             }
             _ => false,
         };
         if retry {
             registered = register(&inner, &identity).await;
             match registered {
-                Registered::UnknownDevice => note_unknown_device(&mut unknown_device),
-                _ => unknown_device.reset(),
+                Registered::UnknownDevice => note_unknown_device(&mut backoff),
+                Registered::Refused => note_refused(&mut backoff),
+                _ => backoff.reset(),
             }
         }
         // Stopped meanwhile: what follows is the next node's to say.
@@ -901,8 +932,8 @@ async fn run_node(inner: &Arc<Inner>) {
         // yet): retry soon instead of in ten minutes.
         let wait = match registered {
             Registered::Later => REGISTER_RETRY,
-            Registered::UnknownDevice => {
-                unknown_device.remaining(std::time::Instant::now()).clamp(REGISTER_RETRY, ALLOWLIST_REFRESH)
+            Registered::UnknownDevice | Registered::Refused => {
+                backoff.remaining(std::time::Instant::now()).clamp(REGISTER_RETRY, ALLOWLIST_REFRESH)
             }
             _ => ALLOWLIST_REFRESH,
         };
