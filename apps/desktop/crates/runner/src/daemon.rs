@@ -1875,6 +1875,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     if orphans > 0 {
         log::info!("reaped {orphans} agent process(es) that outlived their session");
     }
+    // #AOS-4: only Linux ends the local interface model with us.
+    coding::genui_tool::shutdown();
     // #EXP-1920: on X11 a clipboard put back after an agent's paste lives
     // in this process; the desktop's clipboard manager takes it first.
     coding::computer::before_exit();

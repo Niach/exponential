@@ -328,6 +328,8 @@ impl LocalHost {
             runs.stop_all();
         }
         self.runs.clear();
+        // #AOS-4: only Linux ends the local interface model with us.
+        coding::genui_tool::shutdown();
     }
 }
 

@@ -795,6 +795,8 @@ pub fn install_quit_hook(cx: &mut App) {
         if reaped > 0 {
             log::info!("[ui] quit: reaped {reaped} orphaned acp child process(es)");
         }
+        // #AOS-4: only Linux ends the local interface model with us.
+        coding::genui_tool::shutdown();
         // #EXP-1920: on X11 a clipboard put back after an agent's paste
         // lives in this process; the desktop's clipboard manager takes it
         // first (a second at most, and only when there is one to hand over).

@@ -255,6 +255,12 @@ pub fn local_warm() -> Duration {
     Duration::from_secs(model::tool()["localWarmMinutes"].as_u64().unwrap_or(2) * 60)
 }
 
+/// This process ends: the llama-server it started, if any, ends with it
+/// (on Linux alone it would anyway).
+pub fn shutdown() {
+    genui_local::server::shutdown();
+}
+
 /// #EXP-2302: the real local call: the machine's llama-server.
 pub fn local_ask(data_dir: &Path) -> LocalAsk {
     let data_dir = data_dir.to_path_buf();
