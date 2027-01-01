@@ -48,7 +48,7 @@ pub fn logout(args: &[String]) -> CommandResult {
     ctx.auth.sign_out(&ctx.account.id);
     // The opened files of encrypted chats, once nothing opens one any more
     // (a running service's too).
-    ctx.auth.close_chat_files(&ctx.account.id);
+    let files_gone = ctx.auth.close_chat_files(&ctx.account.id) || api::chat_files::finish_soon(&ctx.data_dir);
     // #EXP-1514 (row 14): the agent spaces of this account's daemon
     // sessions close (their records name this machine's CLI device).
     coding::session_teardown::close_recorded_spaces(&ctx.data_dir, &ctx.device_id(), &ctx.account.id);
@@ -59,11 +59,18 @@ pub fn logout(args: &[String]) -> CommandResult {
         log::warn!("deleting the account's chat store failed: {err}");
     }
     println!("Signed out {}.", ctx.account.email);
+    if !files_gone {
+        eprintln!("{FILE_STILL_OPEN}");
+    }
     if let Some(listed) = listed {
         println!("{listed}");
     }
     Ok(ExitCode::SUCCESS)
 }
+
+/// This process can't wait for the other program.
+pub(super) const FILE_STILL_OPEN: &str =
+    "A file is still open in another program. It's deleted when the Exponential app or service next starts.";
 
 pub fn whoami(args: &[String]) -> CommandResult {
     reject_unknown_flags(args)?;

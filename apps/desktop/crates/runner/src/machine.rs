@@ -214,6 +214,10 @@ pub fn host(kinds: &Kinds, label: Option<String>) -> anyhow::Result<ExitCode> {
     }
     // #EXP-2931: with "Run in the background" off it ends with the app.
     crate::background::watch(&data_dir);
+    // Opened chat files an earlier sign-out could not delete, also when
+    // nobody is signed in and this ends at once.
+    api::chat_files::finish(&data_dir);
+    api::chat_files::keep_finishing(&data_dir);
     match layout(&data_dir, kinds).map_err(|err| anyhow!(err))? {
         Layout::Sole(entry) => run_here(kinds, entry, WorkerMode::Sole, data_dir, label),
         Layout::Supervised(_) => supervise(kinds, &data_dir, label),

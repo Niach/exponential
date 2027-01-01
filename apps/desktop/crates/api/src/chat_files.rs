@@ -33,6 +33,10 @@
 //!   finishes its deletion under the exclusive lock before it opens the folder.
 //!   All other clean-ups refuse no opens: they try for [`PATIENCE`] and
 //!   otherwise leave the work to their next run.
+//! - A file another program has open can't be deleted on Windows: the rest
+//!   goes, the folder is closed, and the app and the service finish the
+//!   deletion later ([`finish`]). That looks at the disk alone: what is closed
+//!   holds nothing of a sign-in, what is open is never touched.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -46,6 +50,8 @@ const TMP: &str = "tmp";
 const BUSY: &str = "busy";
 const SESSIONS: &str = "sessions";
 const PLAYED: &str = "played";
+/// What the folder holds besides its lock and the marks.
+const OWN: [&str; 3] = [TMP, SESSIONS, PLAYED];
 /// The end of every unfinished file's name (`enet_core::sealed_file`'s).
 pub const PART_SUFFIX: &str = ".exp-part";
 /// A session folder younger than this is never swept (its start may be
@@ -54,6 +60,8 @@ const GRACE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 /// How long a clean-up of an open folder tries for the exclusive lock.
 const PATIENCE: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+/// How often a host looks for a deletion to finish.
+const FINISH_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn plain(segment: &str) -> bool {
     !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['/', '\\', '\0', ':'])
@@ -151,10 +159,12 @@ enum Take {
     Alone,
     /// Alone in an open folder: `WouldBlock` after [`PATIENCE`].
     Try,
+    /// [`Take::Alone`] that doesn't wait: `WouldBlock`.
+    Now,
 }
 
 fn lock_file(root: &Path, take: &Take) -> io::Result<File> {
-    let (write, make) = (!matches!(take, Take::Shared), matches!(take, Take::Alone));
+    let (write, make) = (!matches!(take, Take::Shared), matches!(take, Take::Alone | Take::Now));
     OpenOptions::new().read(true).write(write).create(make).truncate(false).open(root.join(LOCK))
 }
 
@@ -164,6 +174,7 @@ fn hold(root: &Path, mut file: File, take: &Take) -> io::Result<(File, String)> 
     match take {
         Take::Shared => file.lock_shared()?,
         Take::Alone => file.lock()?,
+        Take::Now => file.try_lock()?,
         Take::Try => {
             let until = std::time::Instant::now() + PATIENCE;
             loop {
@@ -263,7 +274,7 @@ fn open_folder(root: &Path) -> io::Result<Option<File>> {
             return Ok(Some(file));
         }
         // Closed, or a sign-out was cut short: what it left goes first.
-        empty(root);
+        note(root, empty(root));
         if held.is_empty() {
             let id = uuid::Uuid::new_v4().simple().to_string();
             file.write_all(id.as_bytes())?;
@@ -277,31 +288,59 @@ fn open_folder(root: &Path) -> io::Result<Option<File>> {
     Err(closed())
 }
 
+/// Deletes `path` and everything in it, never what a link leads to, and goes
+/// on after something that can't go. `false` = something stays.
+fn delete(path: &Path) -> bool {
+    let is_dir = match fs::symlink_metadata(path) {
+        Ok(meta) => meta.is_dir(),
+        Err(err) => return err.kind() == ErrorKind::NotFound,
+    };
+    if !is_dir {
+        // A link to a folder is one itself on Windows.
+        return fs::remove_file(path).or_else(|_| fs::remove_dir(path)).is_ok() || !there(path);
+    }
+    // It ends at the first thing that can't go.
+    if fs::remove_dir_all(path).is_ok() {
+        return true;
+    }
+    for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+        delete(&entry.path());
+    }
+    fs::remove_dir(path).is_ok() || !there(path)
+}
+
+fn there(path: &Path) -> bool {
+    !fs::symlink_metadata(path).is_err_and(|err| err.kind() == ErrorKind::NotFound)
+}
+
 /// Deletes everything in the folder but its lock and the marks. `false` =
 /// something stays.
 fn empty(root: &Path) -> bool {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(err) => {
-            log::warn!("chat files: a closed folder can't be listed: {err}");
-            return err.kind() == ErrorKind::NotFound;
-        }
+        Err(err) => return err.kind() == ErrorKind::NotFound,
     };
     let mut done = true;
     for entry in entries {
-        let gone = entry.and_then(|entry| {
-            if entry.file_name() == LOCK || is_mark(&entry.path()) {
-                Ok(())
-            } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                fs::remove_dir_all(entry.path())
-            } else {
-                fs::remove_file(entry.path())
-            }
-        });
-        if let Err(err) = gone {
-            log::warn!("chat files: something in a closed folder stays for now: {err}");
-            done = false;
+        done &= entry.is_ok_and(|entry| entry.file_name() == LOCK || is_mark(&entry.path()) || delete(&entry.path()));
+    }
+    done
+}
+
+/// Says once per folder and process that something of it stays.
+fn note(root: &Path, done: bool) -> bool {
+    static STAYS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let mut stays = STAYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match (done, stays.iter().position(|known| known == root)) {
+        (false, None) => {
+            log::warn!("chat files: something in a closed folder can't be deleted yet, it is tried again");
+            stays.push(root.to_path_buf());
         }
+        (true, Some(at)) => {
+            log::info!("chat files: a closed folder's last files are gone");
+            stays.remove(at);
+        }
+        _ => {}
     }
     done
 }
@@ -379,7 +418,7 @@ pub fn backend_dirs(data_dir: &Path) -> Vec<PathBuf> {
 /// that run, in every process, and deletes everything, in the data dirs of
 /// the backends as well. Call it once the account's token is gone. Blocking.
 /// `false` = something could not be deleted yet; nothing opens there any
-/// more, and another call (each host's start makes one) tries again.
+/// more, and [`finish`] tries again.
 pub fn wipe(data_dir: &Path, account_id: &str) -> bool {
     let mut done = wipe_one(data_dir, account_id);
     for dir in backend_dirs(data_dir) {
@@ -450,7 +489,102 @@ fn wipe_folder(root: &Path, rename: impl Fn(&Path, &Path) -> io::Result<()>) -> 
             }
         }
     }
-    delete_gone(root) && done
+    note(root, delete_gone(root) && done)
+}
+
+/// Whether a deletion in the folder was begun and not finished: it is closed
+/// (an empty lock file, or none), or a mark is there. Takes no lock.
+fn unfinished(root: &Path) -> io::Result<bool> {
+    let missing = |err: io::Error| if err.kind() == ErrorKind::NotFound { Ok(None) } else { Err(err) };
+    if !fs::symlink_metadata(root).map(Some).or_else(missing)?.is_some_and(|meta| meta.is_dir()) {
+        return Ok(false);
+    }
+    if !marks(root)?.is_empty() {
+        return Ok(true);
+    }
+    let lock = fs::symlink_metadata(root.join(LOCK)).map(Some).or_else(missing)?;
+    if lock.as_ref().is_some_and(|meta| !meta.is_file() || meta.len() > 0) {
+        return Ok(false);
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(root)? {
+        names.push(entry?.file_name());
+    }
+    names.retain(|name| name != LOCK);
+    // No lock: the data folder's reset got that far. Only what is ours.
+    Ok(!names.is_empty() && (lock.is_some() || names.iter().all(|name| OWN.iter().any(|own| name == own))))
+}
+
+/// Finishes a begun deletion of one folder. Waits for nobody. `false` =
+/// something stays, or somebody else has the folder.
+fn finish_folder(root: &Path) -> bool {
+    let work = || -> io::Result<bool> {
+        if !unfinished(root)? {
+            return Ok(true);
+        }
+        let (file, held) = hold(root, lock_file(root, &Take::Now)?, &Take::Now)?;
+        // From here on no sign-in can open it: is it still closed?
+        let marks = marks(root)?;
+        if !held.is_empty() && marks.is_empty() {
+            return Ok(true);
+        }
+        let abandoned: Vec<_> = marks.iter().filter_map(|path| Mark::abandoned(path)).collect();
+        if abandoned.len() < marks.len() {
+            return Ok(false);
+        }
+        file.set_len(0)?;
+        let done = empty(root);
+        abandoned.into_iter().for_each(Mark::remove);
+        Ok(done)
+    };
+    match work() {
+        Ok(done) => delete_gone(root) && done,
+        Err(err) if err.kind() == ErrorKind::NotFound => delete_gone(root),
+        Err(_) => false,
+    }
+}
+
+/// Finishes the deletions a sign-out, a removal or a reset began in the data
+/// dir and its backends' and could not finish. Goes by what is on the disk,
+/// never by who is signed in, and leaves an open folder alone. `false` =
+/// something stays.
+pub fn finish(data_dir: &Path) -> bool {
+    let mut done = true;
+    for dir in std::iter::once(data_dir.to_path_buf()).chain(backend_dirs(data_dir)) {
+        for root in accounts(&dir).iter().filter_map(|account| root(&dir, account).ok()) {
+            // `accounts/<account>` is a folder, no link.
+            if root.parent().is_some_and(|account| fs::symlink_metadata(account).is_ok_and(|meta| meta.is_dir())) {
+                done &= note(&root, finish_folder(&root));
+            }
+        }
+    }
+    done
+}
+
+/// [`finish`] until nothing is left, for a process that ends soon. `false` =
+/// something stays after a few seconds.
+pub fn finish_soon(data_dir: &Path) -> bool {
+    let until = std::time::Instant::now() + PATIENCE;
+    while !finish(data_dir) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    true
+}
+
+/// The app's and the service's: [`finish`] now and every minute, on a thread
+/// of its own, whoever is signed in.
+pub fn keep_finishing(data_dir: &Path) {
+    let dir = data_dir.to_path_buf();
+    let spawned = std::thread::Builder::new().name("chat-files-finish".into()).spawn(move || loop {
+        finish(&dir);
+        std::thread::sleep(FINISH_EVERY);
+    });
+    if let Err(err) = spawned {
+        log::warn!("chat files: begun deletions wait for the next start: {err}");
+    }
 }
 
 /// [`wipe`] for every account of the data dir and its backends' (its reset).
@@ -482,16 +616,14 @@ fn accounts(data_dir: &Path) -> Vec<String> {
 /// Folders [`wipe`] renamed away and could not delete to the end. `false` =
 /// one still stays.
 fn delete_gone(root: &Path) -> bool {
+    let entries = match root.parent().map(fs::read_dir) {
+        Some(Ok(entries)) => entries,
+        Some(Err(err)) => return err.kind() == ErrorKind::NotFound,
+        None => return true,
+    };
     let mut done = true;
-    let entries = root.parent().and_then(|dir| fs::read_dir(dir).ok()).into_iter().flatten().flatten();
-    for entry in entries.filter(|entry| entry.file_name().to_string_lossy().starts_with(GONE)) {
-        if let Err(err) = fs::remove_dir_all(entry.path()) {
-            // Another process may have deleted it meanwhile.
-            if entry.path().exists() {
-                log::warn!("chat files: a folder being deleted stays for now: {err}");
-                done = false;
-            }
-        }
+    for entry in entries {
+        done &= entry.is_ok_and(|entry| !entry.file_name().to_string_lossy().starts_with(GONE) || delete(&entry.path()));
     }
     done
 }
@@ -515,8 +647,8 @@ pub fn purge_session(data_dir: &Path, session_id: &str) {
             continue;
         }
         let Some(_alone) = lock_to_clean(&root) else { continue };
-        if let Err(err) = fs::remove_dir_all(&dir) {
-            log::warn!("chat files: an ended session's folder stays: {err}");
+        if !delete(&dir) {
+            log::warn!("chat files: something of an ended session's folder stays");
         }
     }
 }
@@ -543,7 +675,7 @@ pub fn sweep(data_dir: &Path, keep: &[String]) -> usize {
             if keep.contains(&name) || age.is_none_or(|age| age < GRACE) {
                 continue;
             }
-            removed += usize::from(fs::remove_dir_all(entry.path()).is_ok());
+            removed += usize::from(delete(&entry.path()));
         }
     }
     removed
@@ -962,6 +1094,194 @@ mod tests {
         in_time("the sign-outs", move || wipes.into_iter().for_each(|wipe| wipe.join().unwrap()));
         in_time("the start", move || start.join().unwrap());
         assert!(!secret.exists() && marks(&dir.folder()).unwrap().is_empty() && opening(&dir.0, ACCOUNT).is_ok());
+    }
+
+    /// A file that can't be deleted until this is dropped, wherever its folder
+    /// moves meanwhile. `None` = everything can be (root).
+    struct Stuck {
+        _handle: File,
+    }
+    fn stuck(path: &Path) -> Option<Stuck> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let handle = File::open(path.parent().unwrap()).unwrap();
+            handle.set_permissions(fs::Permissions::from_mode(0o500)).unwrap();
+            let held = Stuck { _handle: handle };
+            fs::write(path.with_file_name("probe"), "").is_err().then_some(held)
+        }
+        // Another program that has it open without sharing its deletion.
+        #[cfg(windows)]
+        Some(Stuck { _handle: std::os::windows::fs::OpenOptionsExt::share_mode(OpenOptions::new().read(true), 3).open(path).unwrap() })
+    }
+    #[cfg(unix)]
+    impl Drop for Stuck {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt as _;
+            self._handle.set_permissions(fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    /// Every file below the data dir but for locks.
+    fn files(dir: &Path) -> Vec<String> {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                files.extend(self::files(&entry.path()));
+            } else if entry.file_name() != LOCK {
+                files.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        files.sort();
+        files
+    }
+
+    /// Every way out of an account: what can go goes at once, the last file
+    /// with a later try, and another account's files stay.
+    #[test]
+    fn one_file_that_cant_go_keeps_no_other_and_goes_later() {
+        type Way = fn(&Path, &Path);
+        let ways: [(&str, Way); 5] = [
+            ("sign-out", |data, _| assert!(!wipe(data, ACCOUNT))),
+            ("sign-out, the folder keeps its name", |_, root| assert!(!wipe_folder(root, keeps_its_name))),
+            ("removed backend", |data, _| assert!(!wipe_all(&runner_core::backends::backend_dir(data, "work")))),
+            ("reset", |_, root| {
+                assert!(!wipe_folder(root, keeps_its_name));
+                // Its deletion of the whole data dir got as far as the lock.
+                fs::remove_file(root.join(LOCK)).unwrap();
+            }),
+            ("cut short after the mark", |_, root| {
+                drop(Mark::set(root).unwrap());
+                assert!(!finish_folder(root));
+            }),
+        ];
+        for (way, out) in ways {
+            let dir = Dir::new("stuck");
+            let data = if way == "removed backend" { runner_core::backends::backend_dir(&dir.0, "work") } else { dir.0.clone() };
+            let copy = |account: &str, session: &str, name: &str| {
+                let path = opening(&data, account).unwrap().file_dir(session, name).unwrap().join(name);
+                fs::write(&path, "x").unwrap();
+                path
+            };
+            admit(&data, ACCOUNT, || true).unwrap();
+            let paths: Vec<_> = (0..9).map(|n| copy(ACCOUNT, &format!("s-{}", n % 3), &format!("f-{n}"))).collect();
+            let Some(held) = stuck(&paths[4]) else { return };
+            let root = root(&data, ACCOUNT).unwrap();
+            out(&dir.0, &root);
+            assert_eq!(files(&dir.0), ["f-4"], "{way}");
+            // Signed in beside it, meanwhile.
+            admit(&data, "other", || true).unwrap();
+            copy("other", "s-0", "kept");
+            assert!(!finish(&dir.0) && opening(&data, ACCOUNT).is_err(), "{way}");
+            assert_eq!(files(&dir.0), ["f-4", "kept"], "{way}");
+            drop(held);
+            assert!(finish(&dir.0), "{way}");
+            assert_eq!(files(&dir.0), ["kept"], "{way}");
+            assert!(finish(&dir.0) && opening(&data, "other").is_ok());
+            admit(&data, ACCOUNT, || true).unwrap();
+            assert!(copy(ACCOUNT, "s-0", "new").exists());
+        }
+    }
+
+    /// A start with nobody signed in, in a process that only tries again.
+    #[test]
+    fn a_start_finishes_without_a_sign_in() {
+        let dir = Dir::new("finish-start");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let copy = dir.copy("s-1", "a.png");
+        let Some(held) = stuck(&copy) else { return };
+        assert!(!wipe_folder(&dir.folder(), keeps_its_name));
+        drop(held);
+        keep_finishing(&dir.0);
+        let data = dir.0.clone();
+        in_time("the start's try", move || {
+            while !files(&data).is_empty() {
+                std::thread::sleep(PAUSE);
+            }
+        });
+    }
+
+    /// A sign-in between two tries: what it opened stays.
+    #[test]
+    fn a_sign_in_between_two_tries_keeps_its_files() {
+        let dir = Dir::new("finish-sign-in");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let Some(held) = stuck(&dir.copy("old", "old.png")) else { return };
+        assert!(!wipe_folder(&dir.folder(), keeps_its_name) && !finish(&dir.0));
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let new = dir.copy("s-1", "new.png");
+        finish(&dir.0);
+        drop(held);
+        assert!(finish(&dir.0) && new.exists() && opening(&dir.0, ACCOUNT).is_ok());
+
+        // At any moment: two hosts that try all the time.
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hosts = [(); 2].map(|()| {
+            let (data, stop) = (dir.0.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    finish(&data);
+                }
+            })
+        });
+        for round in 0..100 {
+            admit(&dir.0, ACCOUNT, || true).unwrap();
+            let copy = dir.copy("s-1", "a.png");
+            std::thread::sleep(Duration::from_millis(round % 4));
+            assert!(copy.exists(), "round {round}");
+            match round % 3 {
+                0 => drop(Mark::set(&dir.folder()).unwrap()),
+                1 => assert!(wipe_folder(&dir.folder(), keeps_its_name)),
+                _ => drop(wipe(&dir.0, ACCOUNT)),
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        hosts.into_iter().for_each(|host| host.join().unwrap());
+        finish(&dir.0);
+        assert_eq!(files(&dir.0), Vec::<String>::new());
+    }
+
+    /// Nobody signed in, or a sign-in that can't be read: an open folder is
+    /// never closed by a try, and a folder that isn't ours stays as it is.
+    #[test]
+    fn a_try_leaves_open_and_unknown_folders_alone() {
+        let dir = Dir::new("finish-open");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let open = dir.copy("s-1", "a.png");
+        let foreign = root(&dir.0, "foreign").unwrap().join("notes/b.png");
+        fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+        fs::write(&foreign, "x").unwrap();
+        let odd = root(&dir.0, "odd").unwrap();
+        fs::create_dir_all(odd.join(LOCK)).unwrap();
+        fs::write(odd.join("c.png"), "x").unwrap();
+        assert!(finish(&dir.0));
+        assert!(open.exists() && foreign.exists() && odd.join("c.png").exists() && opening(&dir.0, ACCOUNT).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_deletion_follows_no_link() {
+        use std::os::unix::fs::symlink;
+        let (dir, outside) = (Dir::new("links"), Dir::new("outside"));
+        let kept = outside.0.join("kept");
+        fs::write(&kept, "x").unwrap();
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let copy = dir.copy("s-1", "a.png");
+        let session = copy.parent().unwrap().parent().unwrap();
+        symlink(&outside.0, session.join("folder")).unwrap();
+        symlink(&kept, session.join("file")).unwrap();
+        let Some(_held) = stuck(&copy) else { return };
+        assert!(!wipe_folder(&dir.folder(), keeps_its_name));
+        assert_eq!(files(&dir.0), ["a.png"]);
+        assert!(kept.exists());
+        // A closed folder behind a link isn't looked at.
+        let other = Dir::new("linked");
+        admit(&other.0, ACCOUNT, || true).unwrap();
+        other.copy("s-1", "b.png");
+        fs::write(other.folder().join(LOCK), "").unwrap();
+        symlink(other.folder().parent().unwrap(), dir.0.join("accounts/linked")).unwrap();
+        finish(&dir.0);
+        assert_eq!(files(&other.0), ["b.png"]);
     }
 
     /// Hosts that start at the same time, and sign-outs between them, agree on
