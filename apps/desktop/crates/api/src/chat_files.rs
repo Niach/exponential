@@ -288,7 +288,7 @@ fn open_folder(root: &Path) -> io::Result<Option<File>> {
 
 /// Deletes `path` and everything in it, never what a link leads to, and goes
 /// on after something that can't go. `false` = something stays.
-fn delete(path: &Path) -> bool {
+pub fn delete(path: &Path) -> bool {
     let is_dir = match fs::symlink_metadata(path) {
         Ok(meta) => meta.is_dir(),
         Err(err) => return err.kind() == ErrorKind::NotFound,
@@ -1131,10 +1131,13 @@ mod tests {
             ("sign-out", |data, _| assert!(!wipe(data, ACCOUNT))),
             ("sign-out, the folder keeps its name", |_, root| assert!(!wipe_folder(root, keeps_its_name))),
             ("removed backend", |data, _| assert!(!wipe_all(&runner_core::backends::backend_dir(data, "work")))),
-            ("reset", |_, root| {
+            ("reset", |data, root| {
+                // On both sides of the account's folder.
+                let beside = ["account.json", "accounts.json", "z/settings.json"].map(|name| data.join(name));
+                fs::create_dir_all(data.join("z")).unwrap();
+                beside.iter().for_each(|file| fs::write(file, "x").unwrap());
                 assert!(!wipe_folder(root, keeps_its_name));
-                // Its deletion of the whole data dir got as far as the lock.
-                fs::remove_file(root.join(LOCK)).unwrap();
+                assert!(!delete(data) && !root.join(LOCK).exists());
             }),
             ("cut short after the mark", |_, root| {
                 drop(Mark::set(root).unwrap());
