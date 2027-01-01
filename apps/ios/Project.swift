@@ -237,6 +237,9 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/IssueMove.swift",
     "ExpCore/Sources/Domain/IssueStatus.swift",
     "ExpCore/Sources/API/AttachmentsApi.swift",
+    // #EXP-3045: a share's files upload onto a draft before its issue exists.
+    "ExpCore/Sources/API/IssueDraftsApi.swift",
+    "ExpCore/Sources/Domain/UploadOutcomes.swift",
     // EXP-1635: a chat started from a share: the targets model, the send and
     // its sealing (ExpPush carries the crypto).
     "ExpCore/Sources/Domain/DomainContract.generated.swift",

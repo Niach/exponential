@@ -23,13 +23,9 @@ struct SharedPayload: Sendable {
     var descriptionText: String
     var images: [SharedImage]
     var files: [SharedFile] = []
-    /// Files past the extractor's cap, left unread: the composer's cap note.
-    var moreFiles = false
-    /// Images past the extractor's cap (#EXP-2900: the shared one), left
-    /// unread: the composer's image-cap toast.
-    var moreImages = false
-    /// Files over the server's limit, left out: the composer's rejected toast.
-    var rejected = 0
+    /// #EXP-3045: what stays out of the share, named (too large, unreadable,
+    /// over the cap): toasted once, before anything is made of it.
+    var refusals: [AttachmentRefusal] = []
     /// EXP-1635: the raw share, what `ShareTargets.shareChatText` reads.
     var text: String = ""
     var subject: String?
@@ -43,6 +39,16 @@ struct ShareAttachment: Identifiable, Sendable {
     let filename: String
     let contentType: String
     let isImage: Bool
+}
+
+extension ShareAttachment: NamedAttachment {}
+
+extension SharedPayload {
+    /// The share as a composer's picks: its images, then its files.
+    var attachments: [ShareAttachment] {
+        images.map { ShareAttachment(data: $0.data, filename: $0.filename, contentType: $0.contentType, isImage: true) }
+            + files.map { ShareAttachment(data: $0.data, filename: $0.filename, contentType: $0.contentType, isImage: false) }
+    }
 }
 
 /// Where a chat send goes.

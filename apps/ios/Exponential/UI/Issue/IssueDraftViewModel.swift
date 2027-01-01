@@ -5,18 +5,18 @@ import GRDB
 import Observation
 import UniformTypeIdentifiers
 
-/// A file on the New issue page (EXP-327/878). Normally an attachment row
-/// already uploaded against the draft, which `issues.create({draftId})`
-/// reparents onto the new issue. EXP-1130: a SUB-ISSUE draft has no row to
-/// upload against, so its picks ride here (`heldData`) under a local id and
-/// go up right after the create.
+/// A file on the New issue page (EXP-327/878): an attachment row uploaded
+/// against the draft, which `issues.create({draftId})` reparents onto the new
+/// issue. Until it is up (#EXP-3045: also when its upload failed; EXP-1130: on
+/// a SUB-ISSUE draft until Create) its bytes ride here (`heldData`) under a
+/// local id.
 struct IssueDraftFile: Identifiable, Sendable, Equatable {
     /// The real `attachments` row id, or a local UUID while `heldData` is set.
     let id: String
     let filename: String
     let contentType: String
     let sizeBytes: Int
-    /// Non-nil = not uploaded yet (sub-issue mode); nil = a server row.
+    /// Non-nil = not uploaded yet; nil = a server row.
     let heldData: Data?
 }
 
@@ -194,9 +194,21 @@ final class IssueDraftViewModel {
     @ObservationIgnored private var finished = false
     /// An upload needs the row even without content yet (`ensureDraft`).
     @ObservationIgnored private var ensureRequested = false
-    @ObservationIgnored private var imageCommitInFlight = false
-    /// The eager image/media commit in flight — Create waits it out.
-    @ObservationIgnored private var mediaCommitTask: Task<Void, Never>?
+    /// The running upload of what is not on the draft yet; the next one waits
+    /// for it, and so do Create and "Save draft".
+    @ObservationIgnored private var uploadTask: Task<[UploadFailure], Never>?
+    /// The picks still being read, one after the other.
+    @ObservationIgnored private var readTask: Task<Void, Never>?
+    private var reading = false
+    /// Held files whose upload failed: theirs is Retry, Create or a save, not
+    /// the next pick.
+    @ObservationIgnored private var failedFiles: Set<String> = []
+    @ObservationIgnored private let uploadToast = UploadToast()
+    /// The toast's Retry after a Create: the page's Create (it opens the
+    /// issue). Set while the page is on screen.
+    @ObservationIgnored var onRetryCreate: (() -> Void)?
+    /// A create got no answer: the issue may be there.
+    @ObservationIgnored private var createUnanswered = false
     /// The draft's attachment list is KNOWN: it had no row, the list loaded,
     /// or this page created the row. Until then "no attachments" may just be
     /// "not loaded yet", so an emptied page must not delete the row.
@@ -204,6 +216,8 @@ final class IssueDraftViewModel {
     /// Create's own pre-request flush — the one save allowed while creating.
     @ObservationIgnored private var preCreateFlush = false
     @ObservationIgnored private var lastImageCommitKeys: Set<String> = []
+    /// Why the newest upsert failed.
+    @ObservationIgnored private var lastWriteReason: String?
     /// The newest upsert failed (cleared by the next one that lands):
     /// `flushForKeep` reads it.
     @ObservationIgnored private var lastWriteFailed = false
@@ -239,8 +253,8 @@ final class IssueDraftViewModel {
     @ObservationIgnored private var deferredConsumed: Consumed?
 
     /// #EXP-2696: the New composer's Issue tab: the composer owns the draft
-    /// (its `new:` row), so this model writes no `issue_drafts` row and holds
-    /// its files until the create, like a sub-issue draft.
+    /// (its `new:` row) and its files, so this model writes no `issue_drafts`
+    /// row.
     let composer: Bool
 
     init(
@@ -292,7 +306,8 @@ final class IssueDraftViewModel {
         let content = IssueDraftPage.hasContent(
             title: title,
             description: draftDescription,
-            attachmentCount: attachments.count,
+            // A picture still uploading is content too (#EXP-3045).
+            attachmentCount: attachments.count + (reading || editor.hasUncommittedDrafts ? 1 : 0),
             attachmentsKnown: attachmentsLoaded || !rowExists
         )
         return IssueDraftPage.prompt(for: exit, hasContent: content, reopened: reopened)
@@ -305,16 +320,10 @@ final class IssueDraftViewModel {
     }
 
     /// EXP-1130: a sub-issue draft holds its uploads in memory until the
-    /// create — it has no row to hang them off.
+    /// Create: only then a row exists to hang them off.
     var defersUploads: Bool { parentId != nil || composer }
 
     private var writesDraft: Bool { parentId == nil && !composer }
-
-    /// #EXP-2696: the composer's files, held until the create (it uploads
-    /// them onto the new issue).
-    func holdFiles(_ files: [IssueDraftFile]) {
-        attachments = files
-    }
 
     /// #EXP-2696: the New composer's default board, once resolved, for an
     /// Issue tab that opened before it (no hand pick yet).
@@ -679,6 +688,7 @@ final class IssueDraftViewModel {
         guard board.teamId != teamId else {
             boardId = id
             noteChipChange()
+            uploadEagerly()
             return
         }
         // #EXP-2125: the draft moves to that team in place, its vocabulary
@@ -711,6 +721,7 @@ final class IssueDraftViewModel {
         issueRefAugmentor = nil
         configureEditor()
         noteChipChange()
+        uploadEagerly()
     }
 
     /// Create a team label and pick it on this draft. The label is real at
@@ -804,9 +815,22 @@ final class IssueDraftViewModel {
 
     /// EXP-1212 "Keep as draft": save now and report whether the draft
     /// stands saved. A failed write already toasted its error (`error`);
-    /// false = the page stays.
+    /// false = the page stays. #EXP-3045: an upload still running is waited
+    /// for, and a file that could not be uploaded keeps the page.
     func flushForKeep() async -> Bool {
         guard writesDraft, !finished, !creating else { return false }
+        guard boardId != nil else {
+            error = "Couldn't save the draft."
+            return false
+        }
+        if hasPendingUploads {
+            let failures = await runUploads(retry: true)
+            guard failures.isEmpty else {
+                showUploadFailures(failures, creating: false)
+                return false
+            }
+            guard !finished, !creating else { return false }
+        }
         lastWriteFailed = false
         await flush()
         if lastWriteFailed {
@@ -857,6 +881,8 @@ final class IssueDraftViewModel {
         // #EXP-2267: an unboarded draft is never written (no row without
         // a board); the pick saves it.
         guard let boardId else { return }
+        // An upload's own row: its failure is the files' toast.
+        let forUpload = ensureRequested
         guard let teamId = await resolveTeamId() else {
             lastWriteFailed = true
             return
@@ -877,7 +903,8 @@ final class IssueDraftViewModel {
             // EXP-1231: CONFLICT = the draft was consumed elsewhere (created
             // or discarded); the store watch carries the page out, no toast.
             lastWriteConsumed = error.trpcErrorCode == "CONFLICT"
-            if !leaving, !lastWriteConsumed { self.error = error.userFacingMessage }
+            lastWriteReason = error.userFacingMessage
+            if !leaving, !lastWriteConsumed, !forUpload { self.error = error.userFacingMessage }
         }
     }
 
@@ -928,11 +955,43 @@ final class IssueDraftViewModel {
     /// The row must exist before anything can be uploaded against it — the
     /// upload route 404s without it. Goes through the same single-flight path.
     func ensureDraft() async -> Bool {
+        if !writesDraft { return await writeRowForUploads() }
         if rowExists { return true }
-        guard writesDraft, !finished, boardId != nil else { return false }
+        guard !finished, boardId != nil else { return false }
         ensureRequested = true
         await flush()
         return rowExists
+    }
+
+    /// A sub-issue draft's row, written by its Create alone: what its files
+    /// hang off until the issue takes them over.
+    private func writeRowForUploads() async -> Bool {
+        guard let deps, let boardId, let teamId = await resolveTeamId() else { return false }
+        mayHaveRow = true
+        do {
+            _ = try await deps.issueDraftsApi.upsert(accountId: accountId, snapshot(teamId: teamId, boardId: boardId))
+            rowExists = true
+            lastWriteConsumed = false
+            return true
+        } catch {
+            lastWriteConsumed = error.trpcErrorCode == "CONFLICT"
+            lastWriteReason = error.userFacingMessage
+            return false
+        }
+    }
+
+    /// The issue this draft became (`issues.draft_id`), once it syncs.
+    private func issueFromDraft() async -> String? {
+        guard let deps, let pool = try? deps.db.pool(forAccountId: accountId) else { return nil }
+        let draftId = draftId
+        for _ in 0..<50 {
+            let id: String? = (try? await pool.read { db in
+                try IssueEntity.filter(Column("draft_id") == draftId).select(Column("id"), as: String.self).fetchOne(db)
+            }) ?? nil
+            if let id { return id }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
     }
 
     // MARK: - Leaving
@@ -940,9 +999,14 @@ final class IssueDraftViewModel {
     /// The page is being left (Back, a pop, the app backgrounding it away):
     /// the final write — save, delete an emptied row, or nothing. Idempotent.
     func leave() {
+        uploadToast.dismiss()
         guard !finished else { return }
         leaving = true
         saveNow()
+        // A sub-issue's row exists for its files alone.
+        if !writesDraft, !creating, mayHaveRow, attachments.isEmpty, !hasContent {
+            Task { await deleteRow() }
+        }
     }
 
     /// The page is on screen again (a route pushed over it was popped):
@@ -966,68 +1030,53 @@ final class IssueDraftViewModel {
         guard !finished, !creating else { return }
         finished = true
         leaving = true
+        uploadToast.dismiss()
         if case let .scheduled(task) = saveState {
             task.cancel()
             saveState = .idle
         }
         stopWatching()
-        guard writesDraft else { return }
         let inFlight = saveLoopTask
+        let uploads = uploadTask
         Task {
             await inFlight?.value
+            _ = await uploads?.value
             if self.rowExists || self.mayHaveRow { await self.deleteRow() }
         }
     }
 
     // MARK: - Files
 
-    /// Read a picked file off-main inside its security scope, then upload it
-    /// EAGERLY against the draft (EXP-878) — or hold it (sub-issue mode).
+    /// Read a picked file off-main inside its security scope, list it at once
+    /// and upload it EAGERLY against the draft (EXP-878); a sub-issue's waits
+    /// for Create. #EXP-3045: a failed upload leaves it in the list.
     func ingestFile(_ url: URL) {
-        guard let deps else { return }
         let filename = AttachmentFiles.sanitizedFilename(url.lastPathComponent)
         let contentType = AttachmentFiles.canonicalContentType(
             UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
         )
-        Task {
-            switch await Task.detached(operation: { readDraftFileBytes(from: url) }).value {
-            case let .success(data):
-                if defersUploads {
-                    attachments.append(IssueDraftFile(
-                        id: UUID().uuidString.lowercased(),
-                        filename: filename,
-                        contentType: contentType,
-                        sizeBytes: data.count,
-                        heldData: data
-                    ))
-                    return
-                }
-                guard await ensureDraft() else { return }
-                do {
-                    let uploaded = try await deps.attachmentsApi.uploadDraft(
-                        accountId: accountId,
-                        draftId: draftId,
-                        data: data,
-                        filename: filename,
-                        contentType: contentType,
-                        // EXP-1247: a Files pick is a file, never inlined.
-                        asFile: true
-                    )
-                    attachments.append(IssueDraftFile(
-                        id: uploaded.id,
-                        filename: uploaded.filename,
-                        contentType: uploaded.contentType,
-                        sizeBytes: uploaded.sizeBytes,
-                        heldData: nil
-                    ))
-                } catch {
-                    self.error = "Couldn't attach \(filename). \(error.userFacingMessage)"
-                }
-            case .failure(.tooLarge):
-                error = "Files must be 50 MB or smaller."
-            case .failure(.unreadable):
-                error = "Couldn't read \(filename)."
+        let previous = readTask
+        reading = true
+        let task = Task {
+            await previous?.value
+            guard case let .success(data) = await Task.detached(operation: { readDraftFileBytes(from: url) }).value else {
+                Toaster.shared.refused(AttachmentRefusal.list(rejected: [filename], images: [], files: []))
+                return
             }
+            attachments.append(IssueDraftFile(
+                id: UUID().uuidString.lowercased(),
+                filename: filename,
+                contentType: contentType,
+                sizeBytes: data.count,
+                heldData: data
+            ))
+        }
+        readTask = task
+        Task {
+            await task.value
+            guard readTask == task else { return }
+            reading = false
+            uploadEagerly()
         }
     }
 
@@ -1036,6 +1085,7 @@ final class IssueDraftViewModel {
     func removeAttachment(_ file: IssueDraftFile) async {
         if file.heldData != nil {
             attachments.removeAll { $0.id == file.id }
+            failedFiles.remove(file.id)
             return
         }
         guard let deps else { return }
@@ -1048,57 +1098,159 @@ final class IssueDraftViewModel {
         }
     }
 
-    /// Upload every pending image/media block against the draft and swap the
-    /// block URLs for the real ones. Guarded so typing costs a set
-    /// comparison and a failed upload never becomes a retry loop.
+    /// Something picked is not on the draft yet.
+    private var hasPendingUploads: Bool {
+        reading || attachments.contains { $0.heldData != nil } || editor.hasUncommittedDrafts
+    }
+
+    /// An edit may have inserted an image/media block: upload it now. Guarded
+    /// so typing costs a set comparison and a failed upload never becomes a
+    /// retry loop.
     private func commitDraftMediaIfNeeded() {
-        guard !defersUploads, let deps else { return }
         let keys = Set(editor.pendingImages.keys)
-        guard !keys.isEmpty, !imageCommitInFlight, keys != lastImageCommitKeys else { return }
-        lastImageCommitKeys = keys
-        imageCommitInFlight = true
-        mediaCommitTask = Task {
-            defer { imageCommitInFlight = false }
-            guard await ensureDraft() else { return }
-            let api = deps.attachmentsApi
-            let acc = accountId
-            let key = draftId
+        guard !defersUploads, !keys.isEmpty, keys != lastImageCommitKeys else { return }
+        uploadEagerly()
+    }
+
+    /// What was just picked goes up at once (never while a Create runs: it
+    /// takes everything along itself).
+    private func uploadEagerly() {
+        guard !defersUploads, !finished, !creating else { return }
+        Task {
+            let failures = await runUploads(retry: false)
+            if !failures.isEmpty, !creating, !finished { showUploadFailures(failures, creating: false) }
+        }
+    }
+
+    private func showUploadFailures(_ failures: [UploadFailure], creating: Bool) {
+        uploadToast.show(failures) { [weak self] in
+            guard let self else { return }
+            if creating { onRetryCreate?() } else { retryUploads() }
+        }
+    }
+
+    private func retryUploads() {
+        guard !finished, !creating else { return }
+        Task {
+            let failures = await runUploads(retry: true)
+            if !failures.isEmpty, !creating, !finished { showUploadFailures(failures, creating: false) }
+        }
+    }
+
+    /// One run at a time, each after the one before it.
+    private func runUploads(retry: Bool) async -> [UploadFailure] {
+        let previous = uploadTask
+        let task = Task { () -> [UploadFailure] in
+            _ = await previous?.value
+            if retry { await self.readTask?.value }
+            return await self.uploadPending(retry: retry)
+        }
+        uploadTask = task
+        return await task.value
+    }
+
+    /// Everything that is not up yet, onto the draft: the description's
+    /// image/media blocks (their URLs become the real ones), then the held
+    /// files, each in its place in the list. Every one is tried; answers the
+    /// ones that failed. `retry` = the ones that failed before too.
+    private func uploadPending(retry: Bool) async -> [UploadFailure] {
+        guard !finished, boardId != nil, let deps else { return [] }
+        let keys = Set(editor.pendingImages.keys)
+        let media = retry ? editor.hasUncommittedDrafts : !keys.isEmpty && keys != lastImageCommitKeys
+        let held = attachments.filter { $0.heldData != nil && (retry || !failedFiles.contains($0.id)) }
+        guard media || !held.isEmpty else { return [] }
+        guard await ensureDraft() else {
+            failedFiles.formUnion(held.map(\.id))
+            if media { lastImageCommitKeys = keys }
+            guard !finished, !lastWriteConsumed else { return [] }
+            let reason = lastWriteReason ?? "Couldn't save the draft."
+            return (media ? editor.pendingImages.values.map(\.filename).sorted() : []).map { UploadFailure(name: $0, reason: reason) }
+                + held.map { UploadFailure(name: $0.filename, reason: reason) }
+        }
+        let api = deps.attachmentsApi
+        let acc = accountId
+        let key = draftId
+        var failures: [UploadFailure] = []
+        if media {
+            lastImageCommitKeys = keys
             let uploader: @Sendable (PendingImage) async throws -> String = { image in
-                let uploaded = try await api.uploadDraft(
-                    accountId: acc,
-                    draftId: key,
-                    data: image.data,
-                    filename: image.filename,
-                    contentType: image.contentType,
-                    media: image.mediaUploadParts
-                )
-                return uploaded.url
+                try await api.uploadDraft(
+                    accountId: acc, draftId: key, data: image.data, filename: image.filename,
+                    contentType: image.contentType, media: image.mediaUploadParts
+                ).url
             }
-            if await editor.commitPendingImages(uploader: uploader) {
-                noteTextEdit()
-            } else {
-                error = "Some images couldn't be uploaded. Tap an image to retry."
+            _ = await editor.commitPendingImages(uploader: uploader)
+            failures += editor.commitFailures
+            noteTextEdit()
+        }
+        for file in held {
+            guard let data = file.heldData, attachments.contains(where: { $0.id == file.id }) else { continue }
+            do {
+                let uploaded = try await api.uploadDraft(
+                    accountId: acc, draftId: key, data: data, filename: file.filename, contentType: file.contentType,
+                    // EXP-1247: a Files pick is a file, never inlined.
+                    asFile: true
+                )
+                failedFiles.remove(file.id)
+                guard let index = attachments.firstIndex(where: { $0.id == file.id }) else {
+                    // Removed while it went up: the create would adopt the row.
+                    try? await api.delete(accountId: acc, attachmentId: uploaded.id)
+                    continue
+                }
+                attachments[index] = IssueDraftFile(
+                    id: uploaded.id, filename: uploaded.filename, contentType: uploaded.contentType,
+                    sizeBytes: uploaded.sizeBytes, heldData: nil
+                )
+            } catch {
+                guard attachments.contains(where: { $0.id == file.id }) else { continue }
+                failedFiles.insert(file.id)
+                failures.append(UploadFailure(name: file.filename, reason: error.userFacingMessage))
             }
         }
+        return failures
     }
 
     // MARK: - Create
 
     /// File the issue. Returns its id, or nil when it failed (the page stays,
-    /// the error toasts).
-    func create() async -> String? {
+    /// the error toasts). #EXP-3045: everything picked is on the draft first;
+    /// one file that can't be uploaded stops it. `attachmentIds` = the New
+    /// composer's files, in the board's team already.
+    func create(attachmentIds: [String] = []) async -> String? {
         guard canCreate, let boardId, let deps else { return nil }
         creating = true
-        // An image pasted a moment ago may still be uploading against the
-        // draft: let it land before judging the placeholders.
-        if !defersUploads { await mediaCommitTask?.value }
-        // Every image/media block is already an attachment on the draft; one
-        // that never uploaded is still a `draft://` placeholder no issue may
-        // carry. A sub-issue draft uploads AFTER the create instead.
-        guard defersUploads || !editor.hasUncommittedDrafts else {
-            error = "Some images couldn't be uploaded. Tap an image to retry."
-            creating = false
-            return nil
+        uploadToast.dismiss()
+        if hasPendingUploads || uploadTask != nil {
+            preCreateFlush = true
+            var failures = await runUploads(retry: true)
+            // Picked while the others went up.
+            if failures.isEmpty, hasPendingUploads { failures = await runUploads(retry: true) }
+            preCreateFlush = false
+            guard failures.isEmpty, !hasPendingUploads else {
+                creating = false
+                if !failures.isEmpty {
+                    showUploadFailures(failures, creating: true)
+                } else if !lastWriteConsumed {
+                    error = "Some images couldn't be uploaded. Tap an image to retry."
+                }
+                saveNow()
+                judgeFate()
+                return nil
+            }
+        }
+        // The last create's answer got lost: the row says whether it went through.
+        if !writesDraft, rowExists, createUnanswered {
+            let open = await writeRowForUploads()
+            if !open, lastWriteConsumed, let id = await issueFromDraft() {
+                finished = true
+                creating = false
+                return id
+            }
+            guard open else {
+                error = lastWriteReason
+                creating = false
+                return nil
+            }
         }
         preCreateFlush = true
         await flush()
@@ -1123,20 +1275,15 @@ final class IssueDraftViewModel {
             labelIds: validLabelIds.isEmpty ? nil : Array(validLabelIds),
             // The server reparents the draft's attachments and deletes the
             // row inside the create's transaction.
-            draftId: rowExists && !defersUploads ? draftId : nil,
+            draftId: rowExists ? draftId : nil,
             parentId: parentId,
             sessionId: chatId,
-            assigneeAgentId: assigneeAgentId
+            assigneeAgentId: assigneeAgentId,
+            attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds
         )
 
         do {
             let created = try await deps.issuesApi.create(accountId: accountId, input)
-            var finalDescription = description
-            if defersUploads {
-                let media = await uploadDeferredMedia(issueId: created.id, stripped: description)
-                if let patched = media.patched { finalDescription = patched }
-                await uploadDeferredFiles(issueId: created.id)
-            }
             // #EXP-2263: a created issue = the issue surface's recent pick
             // (the New issue default, the intents').
             if let board {
@@ -1146,7 +1293,7 @@ final class IssueDraftViewModel {
             }
             await mirrorCreatedIssue(
                 created,
-                description: finalDescription.isEmpty ? nil : finalDescription,
+                description: description.isEmpty ? nil : description,
                 labelIds: validLabelIds
             )
             // The server dropped the draft row; drop the local mirror too.
@@ -1157,6 +1304,7 @@ final class IssueDraftViewModel {
         } catch {
             self.error = error.userFacingMessage
             creating = false
+            createUnanswered = error.transportKind != nil
             // The draft lives on: edits typed during the failed create save.
             finished = false
             saveNow()
@@ -1256,70 +1404,6 @@ final class IssueDraftViewModel {
             deferredConsumed = consumed
         } else {
             consumedElsewhere = consumed
-        }
-    }
-
-    /// EXP-1130: upload the held image/media blocks against the issue just
-    /// filed and patch the final markdown in.
-    private func uploadDeferredMedia(
-        issueId: String, stripped: String
-    ) async -> (patched: String?, ok: Bool) {
-        guard let deps, !editor.pendingImages.isEmpty else { return (nil, true) }
-        let api = deps.attachmentsApi
-        let acc = accountId
-        let uploader: @Sendable (PendingImage) async throws -> String = { image in
-            let uploaded = try await api.upload(
-                accountId: acc,
-                issueId: issueId,
-                data: image.data,
-                filename: image.filename,
-                contentType: image.contentType,
-                media: image.mediaUploadParts
-            )
-            return uploaded.url
-        }
-        let allUploaded = await editor.commitPendingImages(uploader: uploader)
-        let finalMarkdown = editor.currentMarkdown()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard allUploaded, !editor.hasUncommittedDrafts else {
-            error = "Issue created, but some images couldn't be uploaded."
-            return (nil, false)
-        }
-        guard finalMarkdown != stripped else { return (nil, true) }
-        do {
-            try await deps.issuesApi.update(
-                accountId: accountId,
-                UpdateIssueInput(id: issueId, description: finalMarkdown.isEmpty ? nil : finalMarkdown)
-            )
-            return (finalMarkdown, true)
-        } catch {
-            self.error = "Issue created, but its images couldn't be saved. \(error.userFacingMessage)"
-            return (nil, false)
-        }
-    }
-
-    /// EXP-1130: upload the held file picks against the issue just filed. A
-    /// rejected file surfaces as an error; the create already succeeded.
-    private func uploadDeferredFiles(issueId: String) async {
-        guard let deps else { return }
-        var failed: [String] = []
-        for file in attachments {
-            guard let data = file.heldData else { continue }
-            do {
-                _ = try await deps.attachmentsApi.upload(
-                    accountId: accountId,
-                    issueId: issueId,
-                    data: data,
-                    filename: file.filename,
-                    contentType: file.contentType,
-                    asFile: true
-                )
-            } catch {
-                failed.append(file.filename)
-            }
-        }
-        if !failed.isEmpty {
-            error = "Issue created, but couldn't attach \(failed.joined(separator: ", "))."
         }
     }
 

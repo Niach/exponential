@@ -17,8 +17,7 @@ struct ShareChatError: Error, LocalizedError {
 final class ShareChatSubmitter {
     private let deps: ShareDependencies
     private var target: ShareChatDestination?
-    private var images: [UUID: String] = [:]
-    private var files: [UUID: SteerImageMessage.File] = [:]
+    private var uploads = UploadLedger<SteerImageMessage.File>()
     private var key: (text: String, value: String)?
 
     init(deps: ShareDependencies) {
@@ -32,24 +31,21 @@ final class ShareChatSubmitter {
             // Another destination is a new submission: an upload belongs to
             // its team or session, the text to its tree.
             target = destination
-            images = [:]
-            files = [:]
+            uploads = UploadLedger()
             key = nil
         }
-        do {
-            for attachment in attachments where images[attachment.id] == nil && files[attachment.id] == nil {
-                let uploaded = try await upload(accountId: accountId, destination: destination, attachment)
-                if attachment.isImage {
-                    images[attachment.id] = uploaded.id
-                } else {
-                    files[attachment.id] = SteerImageMessage.File(id: uploaded.id, name: uploaded.filename)
-                }
-            }
-        } catch {
-            throw ShareChatError(title: FeedbackStates.Errors.title(verb: "upload", thing: "the attachment"), underlying: error)
+        let place = "destination"
+        let byId = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id.uuidString, $0) })
+        let failures = await uploads.upload(
+            attachments.map { .init(id: $0.id.uuidString, name: $0.filename) }, to: place, reason: { $0.trpcUserMessage }
+        ) { id in
+            guard let attachment = byId[id] else { throw CancellationError() }
+            let uploaded = try await self.upload(accountId: accountId, destination: destination, attachment)
+            return SteerImageMessage.File(id: uploaded.id, name: uploaded.filename)
         }
-        let imageIds = attachments.compactMap { images[$0.id] }
-        let fileRows = attachments.compactMap { files[$0.id] }
+        guard failures.isEmpty else { throw ShareUploadsFailed(failures: failures) }
+        let imageIds = attachments.filter(\.isImage).compactMap { uploads.uploaded($0.id.uuidString, in: place)?.id }
+        let fileRows = attachments.filter { !$0.isImage }.compactMap { uploads.uploaded($0.id.uuidString, in: place) }
         let wire = AgentComposerPrompt.build(text: text, attachmentIds: imageIds, files: fileRows)
         let attachmentIds = imageIds + fileRows.map(\.id)
         do {
