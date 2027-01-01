@@ -48,15 +48,14 @@ import com.exponential.app.ui.theme.TextEmphasis
 // (the `optional` tag as plain muted text on it), one flat row per item —
 // state glyph, label, the device-written detail, at most ONE trailing pill —
 // and the `computer_use` item as a bare SwitchRow. No subtitles, no captions.
-// EXP-1236: the switch's band may close with the Computer use model picker
-// row, drawn only while the switch is on (the host binds it beside the switch).
+// NEW-59: the switch's band may close with the Work screen picker row,
+// drawn only while the switch is on (the host binds it beside the switch).
 
 /**
  * The whole block. [onAction] runs a row's offered action;
  * [onComputerUseChange] = the switch's write (null disables it). [busyKeys] =
- * rows whose action is in flight (their pill spins). [computerUseModel] + [onComputerUseModelChange]
- * (EXP-1236) add the model picker as the switch band's last row while the
- * switch is on; null = no row.
+ * rows whose action is in flight (their pill spins). [onComputerUseDisplayChange]
+ * adds the Work screen row to the switch's band while the switch is on.
  */
 @Composable
 fun DeviceReadinessBlock(
@@ -65,13 +64,11 @@ fun DeviceReadinessBlock(
     onComputerUseChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     busyKeys: Set<String> = emptySet(),
-    computerUseModel: String? = null,
-    onComputerUseModelChange: ((String) -> Unit)? = null,
     /** NEW-59: the device's reported displays (`doctor.displays`). */
     workScreenDisplays: List<com.exponential.app.domain.WorkScreenDisplay>? = null,
     /** NEW-59: the stored Work screen (null = Auto). */
     computerUseDisplayId: String? = null,
-    /** NEW-59: adds the Work screen row under the model row; null = no row. */
+    /** NEW-59: the Work screen row's pick; null = no row. */
     onComputerUseDisplayChange: ((String?) -> Unit)? = null,
     /** #EXP-1514: the device offers an agent space (`WorkScreen.spaceOffered(doctor)`). */
     workScreenSpaceOffered: Boolean = false,
@@ -115,30 +112,17 @@ fun DeviceReadinessBlock(
                         )
                     }
                 }
-                // EXP-1236: the band that holds the switch closes with the
-                // model picker while the switch reads on (`groups` already
-                // overrode the row's state with the host's draft).
-                val switchRow = group.rows.firstOrNull { it.isSwitch }
-                if (switchRow?.switchOn == true &&
-                    computerUseModel != null && onComputerUseModelChange != null
-                ) {
+                // NEW-59: the band that holds the switch closes with the Work
+                // screen while the switch reads on (`groups` already overrode
+                // the row's state with the host's draft).
+                if (group.rows.firstOrNull { it.isSwitch }?.switchOn == true && onComputerUseDisplayChange != null) {
                     GroupDivider()
-                    ModelPickerRow(
-                        label = COMPUTER_USE_MODEL_LABEL,
-                        agent = DEFAULT_AGENT,
-                        value = computerUseModel,
-                        onSelect = onComputerUseModelChange,
+                    WorkScreenPickerRow(
+                        displays = workScreenDisplays,
+                        value = computerUseDisplayId,
+                        onSelect = onComputerUseDisplayChange,
+                        spaceOffered = workScreenSpaceOffered,
                     )
-                    // NEW-59: the Work screen, directly under the model row.
-                    if (onComputerUseDisplayChange != null) {
-                        GroupDivider()
-                        WorkScreenPickerRow(
-                            displays = workScreenDisplays,
-                            value = computerUseDisplayId,
-                            onSelect = onComputerUseDisplayChange,
-                            spaceOffered = workScreenSpaceOffered,
-                        )
-                    }
                 }
             }
         }

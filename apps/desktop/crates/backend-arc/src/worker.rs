@@ -187,6 +187,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
         let here_dir = cfg.store.dir().to_path_buf();
         let machine_dir_apps = cfg.machine_dir.clone();
+        let (net_apps, rt_apps) = (net.clone(), rt.handle().clone());
         std::thread::Builder::new()
             .name("arc-hub".into())
             .spawn(move || {
@@ -224,7 +225,17 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                     let _ = tx.send(Input::AgentInfo { to, event });
                 });
                 let tx = hub_tx.clone();
-                let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), move |told| {
+                let changed = hub_tx.clone();
+                let fetch = move |phone: &str| {
+                    let Ok(phone) = phone.parse() else { return };
+                    let (net, (got, list)) = (net_apps.clone(), flume::bounded(1));
+                    // Not `block_on`: that panics when the worker stops meanwhile.
+                    rt_apps.spawn(async move { got.send(net.fetch_list(phone).await) });
+                    if list.recv() == Ok(true) {
+                        let _ = changed.send(Input::DevicesChanged);
+                    }
+                };
+                let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), fetch, move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
                 let mut display = Display::new(Some(store.file("surface.json")));

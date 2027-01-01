@@ -46,6 +46,16 @@ function leanMotionWasm(): Plugin {
   }
 }
 
+const NO_FILE_VIEWER = fileURLToPath(new URL(`./src/build/no-file-viewer.ts`, import.meta.url))
+
+function leanFileViewer(): Plugin {
+  return {
+    name: `exp-mcp-apps-file-viewer`,
+    enforce: `pre`,
+    resolveId: (source, importer) => (source === `./image-preview-dialog` && importer?.endsWith(`/packages/ui/src/attachment-thumb.tsx`) ? NO_FILE_VIEWER : null),
+  }
+}
+
 /** Folds the emitted JS + CSS chunks into the HTML and drops them. */
 function inlineIntoHtml(): Plugin {
   return {
@@ -92,7 +102,7 @@ function escape(value: string): string {
 }
 
 export default defineConfig({
-  plugins: [leanMotionWasm(), leanInterSymbols(), ...leanJson(), viteReact(), tailwindcss(), inlineIntoHtml()],
+  plugins: [leanMotionWasm(), leanFileViewer(), leanInterSymbols(), ...leanJson(), viteReact(), tailwindcss(), inlineIntoHtml()],
   base: `./`,
   build: {
     outDir: OUT_DIR,

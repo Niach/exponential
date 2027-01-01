@@ -16,7 +16,7 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 log = "0.4"
 # #EXP-2302 device half: the wire types of `devices.models`, the pinned
 # artifact machinery (download, sha256 before unpack, re-hash before use),
-# the HTTP client every crate builds through.
+# the card's free memory, the HTTP client every crate builds through.
 etalk = { path = "../etalk", default-features = false }
 etalk-crispasr = { path = "../etalk-crispasr" }
 exp-http = { path = "../exp-http" }

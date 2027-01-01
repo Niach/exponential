@@ -8,7 +8,7 @@
 
 /** Personal settings pages (settings-nav.json `desktopNavs.personal`; About
  *  lives in the account menu on web). */
-export const PERSONAL_SETTINGS_PAGES = [`account`, `assistant`, `notifications`, `security`] as const
+export const PERSONAL_SETTINGS_PAGES = [`account`, `assistant`, `model-jobs`, `notifications`, `security`] as const
 export type PersonalSettingsPage = (typeof PERSONAL_SETTINGS_PAGES)[number]
 
 /** The creation pages a team menu's New › X opens (sidebar-tree.json). */

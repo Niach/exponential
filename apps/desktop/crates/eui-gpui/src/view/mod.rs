@@ -471,6 +471,9 @@ pub struct SurfaceView {
     /// [`events::TOOLTIP_SKIP`] runs out (Radix's skipDelayDuration, Cinnamon's
     /// panel: instant while moving between neighbours).
     tooltip_warm: Option<Task<()>>,
+    /// The Tooltip triggers a press is or was on, the pointer still there:
+    /// their tooltips stay shut.
+    tooltip_pressed: HashSet<String>,
     /// The core's hover-overlay close delays (`OutEvent::HoverTimer`).
     hover_close_timers: HashMap<String, Task<()>>,
     open_layers: Vec<String>,
@@ -786,6 +789,7 @@ impl SurfaceView {
             revisions: HashMap::new(),
             hover_timers: HashMap::new(),
             tooltip_warm: None,
+            tooltip_pressed: HashSet::new(),
             hover_close_timers: HashMap::new(),
             open_layers: Vec::new(),
             layer_return: HashMap::new(),

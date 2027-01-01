@@ -621,26 +621,9 @@ internal fun seedModel(stored: String?, agent: String, fallback: String): String
 internal fun supportsAccountRotation(agent: String): Boolean = agent == DEFAULT_AGENT
 
 /**
- * EXP-1236: the Computer use model vocabulary = THE claude model list. A
- * DEVICE-level pick beside the Computer use switch: the setting always holds
- * a value.
- */
-internal fun computerUseModelOptions(): List<String> = modelOptionsFor(DEFAULT_AGENT)
-
-internal const val COMPUTER_USE_MODEL_LABEL = "Computer use model"
-
-/**
- * The stored `launchDefaults.computerUseModel` as the picker's draft: a
- * contract alias as itself, anything else (absent, an older row, a future
- * model this build cannot name) the contract default.
- */
-internal fun seedComputerUseModel(stored: String?): String =
-    seedModel(stored, DEFAULT_AGENT, DomainContract.deviceComputerUseDefaultsModel)
-
-/**
  * THE model picker row: [agent]'s whole model list (all three claude models /
  * the codex models), no default entry. Every settings-sheet model row (Model,
- * Chat model, Subagent model, Computer use model) is this one composable.
+ * Chat model, Subagent model) is this one composable.
  */
 @Composable
 internal fun ModelPickerRow(
@@ -663,39 +646,7 @@ internal fun ModelPickerRow(
 }
 
 /**
- * #EXP-2524: THE model picker row over an explicit option list (the genUI
- * model and its fallback, `GenuiModel.view`): the same picker and trigger
- * row as the agent form above, its options carrying disabled + description;
- * [subtitle] = the trigger row's muted second line.
- */
-@Composable
-internal fun ModelPickerRow(
-    label: String,
-    options: List<com.exponential.app.ui.components.picker.ModelPickerOption>,
-    value: String,
-    onSelect: (String) -> Unit,
-    enabled: Boolean = true,
-    subtitle: String? = null,
-) {
-    com.exponential.app.ui.components.picker.ModelPicker(
-        options = options,
-        value = value,
-        onChange = onSelect,
-        title = label,
-        enabled = enabled,
-    ) { open ->
-        PickerValueRow(
-            label = label,
-            value = options.firstOrNull { it.value == value }?.label ?: value,
-            enabled = enabled,
-            onClick = open,
-            subtitle = subtitle,
-        )
-    }
-}
-
-/**
- * NEW-59: the Work screen row under the Computer use model row (only while
+ * NEW-59: the Work screen row under the Computer use switch (only while
  * computer use is on): THE [PickerRow], its options
  * `WorkScreen.options(displays, value, spaceOffered)` (`work-screen.json`);
  * [value] = the stored display id (#FEED-161) or #EXP-1514 the agent space's

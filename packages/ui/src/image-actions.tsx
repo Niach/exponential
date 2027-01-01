@@ -12,6 +12,7 @@ import {
 } from "@exp/domain-contract/image-actions"
 import { IMAGE_NAME_ATTR, claimImageMenu, type ImageSourceVerdict } from "@exponential_app/eui/web"
 
+import { attachmentSource } from "./attachment-slot"
 import { conceptIcon } from "./icons.generated"
 import { IMAGE_MENU_KIND, Menu, MenuGestureHost, type MenuEntry, type MenuSessionProps } from "./menu"
 import { toast } from "./toast"
@@ -76,6 +77,9 @@ export async function toPngBlob(blob: Blob): Promise<Blob> {
 /** The picture's bytes as PNG, through the page's own authenticated loader
  *  (a same-origin fetch carries the session cookie). */
 export async function imagePngBlob(src: string): Promise<Blob> {
+  // #EXP-2969: an encrypted picture's bytes are the ones opened here.
+  const opened = attachmentSource()?.blob(src)
+  if (opened) return toPngBlob(await opened)
   const response = await fetch(imageCopyUrl(src))
   if (!response.ok) throw new Error(`image fetch failed: ${response.status}`)
   return toPngBlob(await response.blob())

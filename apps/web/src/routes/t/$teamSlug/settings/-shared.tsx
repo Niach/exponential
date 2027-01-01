@@ -41,6 +41,7 @@ export type SettingsSectionPath =
   | `/t/$teamSlug/settings/boards`
   | `/t/$teamSlug/settings/account`
   | `/t/$teamSlug/settings/assistant`
+  | `/t/$teamSlug/settings/model-jobs`
   | `/t/$teamSlug/settings/notifications`
   | `/t/$teamSlug/settings/security`
 
@@ -177,6 +178,13 @@ const SETTINGS_PAGES: Record<string, Omit<SettingsNavItem, `visible` | `children
     label: `Assistant`,
     to: `/t/$teamSlug/settings/assistant`,
     icon: conceptIcon(`settings-agents`),
+  },
+  // #AOS-4: the person's one model per job.
+  "model-jobs": {
+    id: `model-jobs`,
+    label: `Models`,
+    to: `/t/$teamSlug/settings/model-jobs`,
+    icon: conceptIcon(`settings-models`),
   },
   notifications: {
     id: `notifications`,

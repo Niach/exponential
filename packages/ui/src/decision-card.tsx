@@ -32,7 +32,10 @@ import { readAnnotations, type AnnotationSource } from "@exp/domain-contract/ann
 import type { DockRow } from "@exp/domain-contract/dock"
 import { CheckboxMark } from "./checkbox"
 import { ChoiceTiles } from "./choice-tiles"
+import { CHOICE_TILES_CLASSES } from "@exponential_app/eui/web/primitives"
+import { AttachmentImage } from "./attachment-source"
 import { cn } from "./cn"
+import { FilesRefusedLine } from "./message-files"
 import { Textarea } from "./textarea"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 import { conceptIcon } from "./icons.generated"
@@ -421,6 +424,7 @@ export function DecisionOptions({
         aria-label={label}
         columns={2}
         multiple={multi}
+        renderImage={(src, label) => <AttachmentImage src={src} alt={label} loading="lazy" decoding="async" className={CHOICE_TILES_CLASSES.image} />}
         value={multi ? picked : (picked[0] ?? null)}
         options={options.map((option) => ({
           value: option.label,
@@ -617,6 +621,7 @@ export function DecisionStepBody({
           {page.text && <div className={cn(`text-sm`, size === `card` && `text-muted-foreground`)}>{renderText(page.text)}</div>}
         </div>
       )}
+      {step === 0 && row.filesRefused && <FilesRefusedLine />}
       {/* The card's inline surface sits under its first page. */}
       {step === 0 && row.surface && (
         <PlanCardSurface

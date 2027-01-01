@@ -370,9 +370,11 @@ public enum DeviceModels {
         let badges = Copy.badges
         switch item.state {
         case "installed":
-            let active = item.active == true
+            // #AOS-4: what a `ui` model is used for is picked in Settings › Models.
+            let ui = kind.kind == "ui"
+            let active = item.active == true && !ui
             out.badge = active ? Badge(text: badges["active"]!, variant: "default") : Badge(text: badges["installed"]!, variant: "secondary")
-            if act, !kind.managed, !active { out.menu.append(menuItem("activate")) }
+            if act, !kind.managed, !ui, !active { out.menu.append(menuItem("activate")) }
             if ctx.local { out.menu.append(menuItem("reveal")) }
             if act, !kind.managed { out.menu.append(menuItem("remove")) }
         case "bundled":

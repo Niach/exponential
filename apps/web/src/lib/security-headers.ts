@@ -52,6 +52,8 @@ export function buildSecurityHeaders(
       // (#EXP-1945, image-actions.json `imageSource`): another website's
       // Markdown / card / result picture is never fetched, it is a link.
       `img-src 'self' data: blob: https:`,
+      // blob: a chat's encrypted video or audio, opened in this browser.
+      `media-src 'self' blob:`,
       `font-src 'self' data: https://fonts.gstatic.com`,
       connectSrc,
       `frame-src 'self' https://accounts.google.com`,

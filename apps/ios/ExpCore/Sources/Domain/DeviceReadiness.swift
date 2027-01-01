@@ -350,14 +350,15 @@ public enum DeviceReadiness {
     }
 
     /// The composer's ONE row: when [agent] cannot run on the device, the
-    /// failing required row (Git) if any, else that agent's row; nil when it
-    /// can run or the report does not name it. Its pill (if offered) is the
+    /// Git row when Git is the failure, else that agent's row (which says what
+    /// it waits for, as with a closed local database); nil when it can run or
+    /// the report does not name it. Its pill (if offered) is the
     /// filled one — it is the only action on screen.
     public static func failingRow(
         _ doctor: DeviceDoctor, agent: String, remote: Bool
     ) -> Row? {
-        if let required = doctor.items.first(where: { $0.group == "required" && $0.state != "ok" }) {
-            return row(required, remote: remote, primary: true, switchOff: false)
+        if let git = doctor.items.first(where: { $0.key == "git" && $0.state != "ok" }) {
+            return row(git, remote: remote, primary: true, switchOff: false)
         }
         guard let item = doctor.items.first(where: { $0.key == agent }), item.state != "ok" else {
             return nil

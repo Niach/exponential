@@ -187,6 +187,7 @@
         "items": [
           "account",
           "assistant",
+          "model-jobs",
           "notifications",
           "security",
           "about"
@@ -268,6 +269,11 @@
         "icon": "settings-agents",
         "visible": "all"
       },
+      "model-jobs": {
+        "label": "Models",
+        "icon": "settings-models",
+        "visible": "all"
+      },
       "notifications": {
         "label": "Notifications",
         "icon": "settings-notifications",
@@ -318,6 +324,7 @@
           "items": [
             "account",
             "assistant",
+            "model-jobs",
             "notifications",
             "security",
             "this-device",
@@ -356,6 +363,7 @@
       "settings": [
         "account",
         "assistant",
+        "model-jobs",
         "notifications",
         "security",
         "about"
@@ -388,6 +396,12 @@
         "label": "Assistant",
         "icon": "settings-agents",
         "description": "Your Assistant: where it runs, its model and its voice.",
+        "visible": "all"
+      },
+      "model-jobs": {
+        "label": "Models",
+        "icon": "settings-models",
+        "description": "The model each job runs on.",
         "visible": "all"
       },
       "notifications": {
@@ -583,6 +597,7 @@
         "items": [
           "account",
           "assistant",
+          "model-jobs",
           "notifications",
           "security"
         ]
@@ -647,6 +662,7 @@
           "items": [
             "account",
             "assistant",
+            "model-jobs",
             "notifications",
             "security"
           ]
@@ -839,6 +855,21 @@
           }
         ]
       },
+      "model-jobs": {
+        "sections": [],
+        "rows": [
+          {
+            "label": "Interface"
+          },
+          {
+            "label": "Computer use"
+          },
+          {
+            "label": "Emergency fallback",
+            "description": "Draws interfaces when the usual model isn't available"
+          }
+        ]
+      },
       "notifications": {
         "sections": [
           "Sessions",
@@ -923,7 +954,6 @@
         "sections": [
           "Sharing",
           "Computer use",
-          "genUI",
           "Update",
           "Danger zone"
         ],
@@ -962,19 +992,8 @@
             "label": "Computer use"
           },
           {
-            "label": "Computer use model"
-          },
-          {
             "label": "Work screen",
             "description": "Auto · Primary · Display {number}"
-          },
-          {
-            "label": "genUI model",
-            "description": "Off"
-          },
-          {
-            "label": "If it's unavailable",
-            "description": "Model busy, not loaded, or a screen fails the checks twice"
           },
           {
             "label": "Update",

@@ -2276,7 +2276,10 @@
                       "id": "model_job_interface_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
                       },
                       "props": {
                         "name": "model_job_interface",
@@ -2375,7 +2378,10 @@
                       "id": "model_job_computerUse_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
                       },
                       "props": {
                         "name": "model_job_computerUse",
@@ -2453,7 +2459,10 @@
                       "id": "model_job_fallback_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "@media (max-width: $breakpoint.sm)": {
+                          "width": "100%"
+                        }
                       },
                       "props": {
                         "name": "model_job_fallback",

@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domain::genui_model::{self as model, Failure};
 use domain::model_jobs::{self as jobs, AgentLogin, Availability, LocalHere, ModelChain, ModelJob, ModelRun};
@@ -252,7 +252,7 @@ fn chain_here(logins: &[Login], data_dir: &Path) -> ModelChain {
 
 /// #EXP-2302: how long a local model stays loaded after its last answer.
 pub fn local_warm() -> Duration {
-    Duration::from_secs(model::tool()["localWarmMinutes"].as_u64().unwrap_or(10) * 60)
+    Duration::from_secs(model::tool()["localWarmMinutes"].as_u64().unwrap_or(2) * 60)
 }
 
 /// #EXP-2302: the real local call: the machine's llama-server.
@@ -296,14 +296,21 @@ pub fn ask_claude(runner: &Translator, model: &str, prompt: &str) -> Result<Stri
     crate::search_translate::run_capped(runner, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
 }
 
-/// The real call on `logins`: the one named by its email, else the first.
+/// The real call on `logins`: the one named by its email, else each in turn
+/// until one answers (the first may be out of quota), for one deadline.
 pub fn claude_ask(logins: Vec<Login>) -> Ask {
     Arc::new(move |email: Option<&str>, model: &str, prompt: &str| {
-        let login = logins
-            .iter()
-            .find(|login| email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email))
-            .ok_or_else(|| model::copy("errors.reasons.noLogin").to_string())?;
-        ask_claude(&login.runner, model, prompt)
+        let started = Instant::now();
+        let mut answer = Err(model::copy("errors.reasons.noLogin").to_string());
+        for login in &logins {
+            if email.is_none() || domain::agent_accounts::same_email(login.email.as_deref(), email) {
+                answer = ask_claude(&login.runner, model, prompt);
+                if email.is_some() || answer.is_ok() || started.elapsed() >= timeout() {
+                    break;
+                }
+            }
+        }
+        answer
     })
 }
 
@@ -394,9 +401,9 @@ pub fn draw(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, arguments:
         .iter()
         .map(|skipped| Failure { model: skipped.label(), reason: skipped.reason.id().into(), message: None })
         .collect();
-    for run in &chain.chain {
+    for (i, run) in chain.chain.iter().enumerate() {
         let drawn = match run {
-            ModelRun::Local { id } => draw_local(id, local, arguments),
+            ModelRun::Local { id } => draw_local(id, i + 1 == chain.chain.len(), local, arguments),
             ModelRun::Account { email, model, .. } => draw_account(&|prompt| ask(email.as_deref(), model, prompt), &prompt),
         };
         match drawn {
@@ -413,16 +420,16 @@ type NotDrawn = (&'static str, String);
 /// #EXP-2302: a local model answers in its training format under the
 /// grammar; a retry is the same prompt hotter (as it was benched), and its
 /// stage-A flavour is normalised before the core compile.
-fn draw_local(id: &str, local: &LocalFn<'_>, arguments: &Value) -> Result<String, NotDrawn> {
-    let mut last = String::new();
+fn draw_local(id: &str, last: bool, local: &LocalFn<'_>, arguments: &Value) -> Result<String, NotDrawn> {
+    let mut failed = String::new();
     for attempt in 0..=retries() as u32 {
-        let answer = local(id, arguments, Pass::Draft { attempt }).map_err(|message| ("failedCall", message))?;
+        let answer = local(id, arguments, Pass::Draft { attempt, last }).map_err(|message| ("failedCall", message))?;
         match check(&genui_local::flavour::normalize(&answer)) {
             Ok(block) => return Ok(critique_pass(id, arguments, &answer, block, local)),
-            Err(message) => last = message,
+            Err(message) => failed = message,
         }
     }
-    Err(("failedChecks", last))
+    Err(("failedChecks", failed))
 }
 
 fn draw_account(ask: &dyn Fn(&str) -> Result<String, String>, prompt: &str) -> Result<String, NotDrawn> {
@@ -590,7 +597,7 @@ mod tests {
         let effective = walk(vec![ModelRun::Local { id: "qwen3.5-4b".into() }, account("haiku")]);
         let attempts = Mutex::new(Vec::new());
         let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
-            let Pass::Draft { attempt } = pass else { panic!("no critique of an invalid draft") };
+            let Pass::Draft { attempt, .. } = pass else { panic!("no critique of an invalid draft") };
             attempts.lock().unwrap().push((id.to_string(), arguments["request"].as_str().unwrap_or_default().to_string(), attempt));
             Ok(BAD.to_string())
         };
@@ -608,6 +615,24 @@ mod tests {
         assert!(err.starts_with("genUI model unavailable: Qwen3.5 4B: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
     }
 
+    /// Only the last model of the chain may start on a full card.
+    #[test]
+    fn a_local_model_knows_whether_another_one_follows() {
+        let four = || ModelRun::Local { id: "qwen3.5-4b".into() };
+        let two = || ModelRun::Local { id: "qwen3.5-2b".into() };
+        for (chain, want) in [(vec![four(), two()], vec![false, true]), (vec![four(), account("haiku")], vec![false]), (vec![four()], vec![true])] {
+            let seen = Mutex::new(Vec::new());
+            let local = |_: &str, _: &Value, pass: Pass<'_>| -> Result<String, String> {
+                let Pass::Draft { last, .. } = pass else { panic!("nothing was drawn") };
+                seen.lock().unwrap().push(last);
+                Err("only 3.0 GB of graphics memory is free".into())
+            };
+            let (ask, _) = scripted(vec![Ok(GOOD)]);
+            let _ = generate(&walk(chain), &ask, &local, &json!({ "request": "Hi" }));
+            assert_eq!(seen.into_inner().unwrap(), want);
+        }
+    }
+
     /// #EXP-2717: the critique pass over a valid local draft.
     const DRAFT: &str = "<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello\")\n</a2ui>";
     const IMPROVED: &str = "<critique>\n- The greeting misses the name.\n</critique>\n<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello, Ada\")\n</a2ui>";
@@ -623,7 +648,7 @@ mod tests {
         let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
             assert_eq!((id, arguments["request"].as_str()), ("qwen3.5-4b", Some("Greet Ada")));
             match pass {
-                Pass::Draft { attempt } => {
+                Pass::Draft { attempt, .. } => {
                     seen.lock().unwrap().push((format!("draft {attempt}"), None));
                     Ok(DRAFT.to_string())
                 }
@@ -671,7 +696,27 @@ mod tests {
         assert_eq!(model::tool()["localCritique"]["ask"], genui_local::local::CRITIQUE_ASK);
     }
 
-    /// A pick names its login; without one the first is asked.
+    /// Without a login in the pick the next one answers when one fails (out
+    /// of quota); a login picked by hand stays that login.
+    #[cfg(unix)]
+    #[test]
+    fn a_pick_without_a_login_tries_each_in_turn() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::test_support::temp_dir("genui-each-login");
+        let login = |name: &str, script: &str| {
+            let program = dir.0.join(name);
+            std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho {name} >> {}/asked\n{script}\n", dir.0.display())).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let runner = Translator { program: program.display().to_string(), login: vec![], path_env: None, scratch: dir.0.join("scratch") };
+            Login { email: Some(format!("{name}@example.com")), runner }
+        };
+        let ask = claude_ask(vec![login("empty", "exit 1"), login("second", "echo drawn"), login("third", "echo never")]);
+        assert_eq!(ask(None, "haiku", "x").unwrap().trim(), "drawn");
+        assert!(ask(Some("empty@example.com"), "haiku", "x").unwrap_err().contains("exited with"));
+        assert_eq!(std::fs::read_to_string(dir.0.join("asked")).unwrap(), "empty\nsecond\nempty\n");
+    }
+
+    /// A pick names its login; without one all are asked.
     #[test]
     fn a_call_runs_on_the_login_the_pick_names() {
         let missing = |email: &str| Login {

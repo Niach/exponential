@@ -8,6 +8,7 @@ use smithay::{
         pointer::{Focus, GrabStartData as PointerGrabStartData},
         Seat,
     },
+    output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
@@ -29,6 +30,10 @@ use crate::{
     spaces::space_of_surface,
     state::{set_window_state, window_state, Ede},
 };
+
+/// The output an app named for the window it opens fullscreen.
+#[derive(Default)]
+struct FullscreenOn(std::cell::RefCell<Option<Output>>);
 
 impl XdgShellHandler for Ede {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -169,14 +174,18 @@ impl XdgShellHandler for Ede {
         }
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<wl_output::WlOutput>) {
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
         if let Some(id) = space_of_surface(surface.wl_surface()) {
             return self.space_keeps_state(id, surface);
         }
         match self.window_for_surface(surface.wl_surface()) {
-            Some(window) if self.desk.space.element_location(&window).is_some() => self.set_fullscreen(&window, true),
+            Some(window) if self.desk.space.element_location(&window).is_some() => self.set_fullscreen_on(&window, true, output.as_ref().and_then(Output::from_resource).as_ref()),
             // Not mapped yet: it opens fullscreen once its first buffer arrives.
-            _ => {
+            window => {
+                if let Some(window) = window {
+                    window.user_data().insert_if_missing(FullscreenOn::default);
+                    *window.user_data().get::<FullscreenOn>().unwrap().0.borrow_mut() = output.as_ref().and_then(Output::from_resource);
+                }
                 surface.with_pending_state(|s| s.states.set(xdg_toplevel::State::Fullscreen));
                 if surface.is_initial_configure_sent() {
                     surface.send_pending_configure();
@@ -270,7 +279,7 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
             // Bounds = the work area of the pointer's output, so the client
             // never opens bigger than the screen.
             let pointer = state.desk.seat.get_pointer().unwrap().current_location();
-            let bounds = state.output_at(pointer).and_then(|o| state.work_area(&o)).map(|a| a.size);
+            let bounds = state.output_at(pointer).and_then(|o| state.work_area(&o)).map(|a| state.without_frame(&window, a).size);
             toplevel.with_pending_state(|s| s.bounds = bounds);
             toplevel.send_configure();
         } else if with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false) {
@@ -279,14 +288,15 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
                 s.states.unset(xdg_toplevel::State::Fullscreen);
                 (s.states.contains(xdg_toplevel::State::Maximized), full)
             });
-            state.place_new_window(state.desk_of_window(&window), window.clone());
+            state.place_new_window(state.desk_of_window(&window), window.clone(), !wants_max && !wants_full);
             if wants_max && !state.tile(&window, Tile::Maximized) {
                 // Its size hints forbid it (Muffin's rule): it floats.
                 toplevel.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Maximized));
                 toplevel.send_configure();
             }
             if wants_full {
-                state.set_fullscreen(&window, true);
+                let on = window.user_data().get::<FullscreenOn>().and_then(|o| o.0.borrow_mut().take());
+                state.set_fullscreen_on(&window, true, on.as_ref());
             }
         }
     }

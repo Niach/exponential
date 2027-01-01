@@ -707,6 +707,43 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
     expect(await attachmentInSpace(db, grant, { attachmentId: await upload(r.hostOwner) })).toBe(false)
   })
 
+  it(`attachments.sealedMessage answers for the space's own trees only`, async () => {
+    const { attachments } = await import(`@/db/schema`)
+    const { insertMessage } = await import(`@/lib/sessions/messages`)
+    const r = await running()
+    const sealedIn = async (rootId: string, userId: string) => {
+      const messageId = await db.transaction((tx) => insertMessage(tx, rootId, { authorKind: `user`, authorId: userId, body: `exp-sealed:v2:1:abc` }))
+      const [file] = await db
+        .insert(attachments)
+        .values({ teamId: r.teamId, uploaderId: userId, messageId, sealed: true, filename: `file`, contentType: `application/octet-stream`, sizeBytes: 1, storageKey: `k-${id8()}`, url: `/x` } as never)
+        .returning({ id: attachments.id })
+      await db.update(messages).set({ attachmentIds: [file!.id] }).where(eq(messages.id, messageId))
+      return { id: file!.id, messageId }
+    }
+    const own = await sealedIn(r.root.id, r.member)
+    expect(await r.caller.attachments.sealedMessage({ id: own.id })).toMatchObject({ messageId: own.messageId, rootId: r.root.id, attachmentIds: [own.id] })
+    // The member's own other chat: theirs, and still not the space's.
+    const chat = (await as(r.member).sessions.send({ text: `private`, teamId: r.teamId, deviceId: r.laptop.deviceId } as never)).sessionId
+    const elsewhere = await sealedIn(chat, r.member)
+    expect(await as(r.member).attachments.sealedMessage({ id: elsewhere.id })).toMatchObject({ messageId: elsewhere.messageId })
+    // The host owner's chats, private and shared with the team, and the member's earlier conversation.
+    const host = async (shared: boolean) => {
+      const { sessionId } = await as(r.hostOwner).sessions.send({ text: `x`, teamId: r.teamId, deviceId: r.host.deviceId } as never)
+      await db.update(sessions).set({ shared }).where(eq(sessions.id, sessionId))
+      return sealedIn(sessionId, r.hostOwner)
+    }
+    const shared = await host(true)
+    expect(await as(r.member).attachments.sealedMessage({ id: shared.id })).toMatchObject({ messageId: shared.messageId })
+    const others = [elsewhere, shared, await host(false), await sealedIn(r.old.id, r.member)]
+    for (const id of [...others.map((file) => file.id), crypto.randomUUID()]) expect(await code(r.caller.attachments.sealedMessage({ id }))).toBe(`NOT_FOUND`)
+    expect(await code(r.caller.attachments.sealedMessage({ id: `x` }))).toBe(`NOT_FOUND`)
+    // A chat its Assistant started on another machine: read, its files never.
+    const { rootInSpace } = await import(`@/lib/spaces/grant`)
+    await db.update(sessions).set({ startedByAgentId: r.agentId }).where(eq(sessions.id, chat))
+    expect(await rootInSpace(db, await grantOf(r), chat, `reach`)).toBe(true)
+    expect(await code(r.caller.attachments.sealedMessage({ id: elsewhere.id }))).toBe(`NOT_FOUND`)
+  })
+
   it(`a team owner's Remove reaches only spaces picked through their team`, async () => {
     const r = await running({ key: false })
     const boss = await user()

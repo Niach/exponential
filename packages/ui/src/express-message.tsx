@@ -23,6 +23,7 @@ import {
 } from "@exp/domain-contract/chat-express"
 import fixture from "@exp/domain-contract/fixtures-runtime/chat-express.json"
 import { useColorMode } from "./color-mode"
+import { useAttachmentMedia } from "./attachment-media"
 import { planCardHost, useCardLinks } from "./plan-card"
 import { SkeletonRows } from "./skeleton"
 import { SurfaceCardFrame, TranscriptMarker } from "./surface-card"
@@ -233,7 +234,10 @@ function BlockSurface({
   const actionRef = useRef(onAction)
   actionRef.current = onAction
   const links = useCardLinks()
-  const host = useMemo(() => planCardHost((event) => actionRef.current?.(event), links), [links])
+  const count = messages.length
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the list grows in place
+  const sealedMedia = useAttachmentMedia(useMemo(() => JSON.stringify(messages), [messages, count]))
+  const host = useMemo(() => planCardHost((event) => actionRef.current?.(event), links, sealedMedia), [links, sealedMedia])
   if (!state.root) return <SkeletonRows rows={1} rowHeight={24} dot={false} />
   const mode = useColorMode()
   return <ExponentialSurface surface={state} host={host} theme={DEFAULT_THEME_ID} mode={mode} />

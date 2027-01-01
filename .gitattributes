@@ -11,3 +11,6 @@ packages/exponential-ui*/CHANGELOG.md merge=union
 # EXP-2784: provider packages are content addressed (every asset's blake3 is
 # in package.json); a CRLF checkout on Windows would break the hashes.
 samples/providers/** -text
+
+# The store sample is signed (#AOS-5); a CRLF checkout would break the hashes.
+apps/desktop/crates/app-host/fixtures/store/** -text

@@ -143,3 +143,49 @@ fn a_frame_tooltip_never_shows_over_a_fullscreen_window() {
     std::thread::sleep(frames::TIP_DELAY);
     assert_eq!(h.capture(0).at(tip.0, tip.1), BLUE, "a tooltip over the sealed prompt over a fullscreen window");
 }
+
+/// #AOS-8: the button under the pointer is highlighted at once, without the
+/// tooltip's wait, and goes back when the pointer leaves it.
+#[test]
+fn a_frame_button_is_highlighted_while_the_pointer_is_on_it() {
+    use ede_compositor::text::colour;
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    let (x, y) = tooltip_shown(&h, &mut app);
+    // The close button's pill, clear of its cross.
+    let (px, py) = (x - 8, y - 17 - frames::HEIGHT / 2 - 7);
+    let rgb = |c: colour::Rgba| u32::from_be_bytes([0xff, c[0], c[1], c[2]]);
+    assert_eq!(h.capture(0).at(px, py), rgb(colour::DESTRUCTIVE_ON_CARD), "no highlight under the pointer");
+    h.with(move |ede| ede.pointer_motion_to((x as f64 - 28.0, (py + 7) as f64).into(), 0));
+    wait_for(&mut app, "the neighbour never lit up", |_| h.capture(0).at(px - 28, py) == rgb(colour::SECONDARY));
+    assert_eq!(h.capture(0).at(px, py), rgb(colour::CARD), "close stayed lit");
+    h.with(move |ede| ede.pointer_motion_to((x as f64 - 200.0, (py + 7) as f64).into(), 0));
+    wait_for(&mut app, "the highlight stayed", |_| h.capture(0).at(px - 28, py) == rgb(colour::CARD));
+}
+
+/// #AOS-8: a frame button acts when the mouse button comes up on it, as
+/// everywhere; sliding off it before that calls it off.
+#[test]
+fn a_frame_button_acts_on_release_and_only_on_it() {
+    use smithay::backend::input::ButtonState;
+    const LEFT: u32 = 0x110;
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    tooltip_shown(&h, &mut app);
+    let press = |state: ButtonState| h.with(move |ede| ede.pointer_button(LEFT, state, 0));
+    let at = h.with(|ede| ede.desk.seat.get_pointer().unwrap().current_location());
+    let to = |x: f64| h.with(move |ede| ede.pointer_motion_to((x, at.y).into(), 0));
+
+    press(ButtonState::Pressed);
+    app.roundtrip();
+    assert!(!app.state.toplevels[0].closed, "still held down");
+    to(at.x - 200.0);
+    press(ButtonState::Released);
+    app.roundtrip();
+    assert!(!app.state.toplevels[0].closed, "let go beside it");
+
+    to(at.x);
+    press(ButtonState::Pressed);
+    press(ButtonState::Released);
+    wait_for(&mut app, "closed", |c| c.state.toplevels[0].closed);
+}

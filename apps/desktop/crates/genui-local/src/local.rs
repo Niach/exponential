@@ -26,9 +26,10 @@ pub const CRITIQUE_ASK: &str = "Critique the draft against the request, then wri
 
 /// Which completion: a draft (attempt 0 = the first try) or the critique
 /// pass over a valid draft (its block as the model wrote it, no tags).
+/// `last` = no other model follows in the job's chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pass<'a> {
-    Draft { attempt: u32 },
+    Draft { attempt: u32, last: bool },
     Critique { draft: &'a str },
 }
 
@@ -365,13 +366,14 @@ pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
 /// The request of one pass (prompt, grammar, sampling).
 pub fn completion(arguments: &Value, pass: Pass<'_>, timeout: Duration) -> Result<server::Completion, String> {
     Ok(match pass {
-        Pass::Draft { attempt } => server::Completion {
+        Pass::Draft { attempt, last } => server::Completion {
             system: SYSTEM.to_string(),
             user: user_text(arguments)?,
             grammar: Some(crate::grammar::express_gbnf().to_string()),
             temperature: if attempt == 0 { TEMPERATURE_FIRST } else { TEMPERATURE_RETRY },
             max_tokens: server::MAX_TOKENS,
             timeout,
+            beside_others: last,
         },
         Pass::Critique { draft } => server::Completion {
             system: CRITIQUE_SYSTEM.to_string(),
@@ -380,6 +382,7 @@ pub fn completion(arguments: &Value, pass: Pass<'_>, timeout: Duration) -> Resul
             temperature: TEMPERATURE_FIRST,
             max_tokens: server::MAX_TOKENS_CRITIQUE,
             timeout,
+            beside_others: false,
         },
     })
 }
@@ -420,12 +423,13 @@ mod tests {
     #[test]
     fn each_pass_has_its_prompt_grammar_and_sampling() {
         let args = json!({"request": "A login form"});
-        let draft = completion(&args, Pass::Draft { attempt: 0 }, Duration::from_secs(5)).unwrap();
+        let draft = completion(&args, Pass::Draft { attempt: 0, last: false }, Duration::from_secs(5)).unwrap();
         assert_eq!((draft.system.as_str(), draft.user.as_str()), (SYSTEM, "A login form"));
         assert_eq!(draft.grammar.as_deref(), Some(crate::grammar::express_gbnf()));
         assert_eq!((draft.temperature, draft.max_tokens), (TEMPERATURE_FIRST, server::MAX_TOKENS));
-        let retry = completion(&args, Pass::Draft { attempt: 2 }, Duration::from_secs(5)).unwrap();
+        let retry = completion(&args, Pass::Draft { attempt: 2, last: true }, Duration::from_secs(5)).unwrap();
         assert_eq!(retry.temperature, TEMPERATURE_RETRY);
+        assert_eq!((draft.beside_others, retry.beside_others), (false, true));
         let critique = completion(&args, Pass::Critique { draft: "root = Text(text=\"x\")" }, Duration::from_secs(5)).unwrap();
         assert_eq!(critique.system, CRITIQUE_SYSTEM);
         assert!(critique.user.starts_with("A login form\n\nDraft:\n<a2ui>\nroot = Text"), "{}", critique.user);
@@ -476,7 +480,7 @@ mod tests {
         let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
         store::import(&data, &model, &spec, |_| {}).unwrap();
         assert_eq!((ui(&data), offered(&data)), (vec![], false), "the base alone is not shown");
-        let ask = || crate::weights::complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
+        let ask = || crate::weights::complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0, last: false }, Duration::from_secs(1), Duration::ZERO);
         assert!(ask().unwrap_err().contains("no adapter"), "never drawn with the base alone");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());

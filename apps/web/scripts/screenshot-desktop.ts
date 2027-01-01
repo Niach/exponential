@@ -68,7 +68,6 @@ import {
   DEMO_AGENT_CONVERSATION_ID,
   DEMO_DEVICE_ID,
   DEMO_DEVICE_LABEL,
-  DEMO_DEVICE_GENUI_MODEL,
   DEMO_DEVICE_VERSION,
   DEMO_EMAIL,
   DEMO_PEER_DEVICES,
@@ -954,7 +953,7 @@ async function main() {
         caps: CAPS,
         // #EXP-1899: its Computer use switch is on, so the composer "+" menu
         // offers the Computer use row (composer-menu.json `computerUse.offered`).
-        launchDefaults: { computerUse: true, genuiModel: DEMO_DEVICE_GENUI_MODEL },
+        launchDefaults: { computerUse: true },
         agentAccounts: report.agentAccounts,
         agentUsage: report.agentUsage,
         agentUsageAt: now,
@@ -971,7 +970,7 @@ async function main() {
           agents: AGENTS,
           acpAgents: AGENTS,
           caps: CAPS,
-          launchDefaults: { computerUse: true, genuiModel: DEMO_DEVICE_GENUI_MODEL },
+          launchDefaults: { computerUse: true },
           agentAccounts: report.agentAccounts,
           agentUsage: report.agentUsage,
           agentUsageAt: now,

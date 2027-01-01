@@ -505,4 +505,8 @@ fn only_a_current_phone_is_heard() {
         }
     }
     assert!(rig.from("no endpoint", Command::VoicesGet).is_empty());
+    // A message of a newer phone that means nothing here is ignored.
+    let known = arc_proto::voice_wire::encode(&Sealed::Command(Command::AppsGet)).unwrap();
+    let bytes = known.iter().map(|b| if *b == b'p' { b'q' } else { *b }).collect();
+    assert!(rig.hub.handle(Input::Relay { from: id(1).to_string(), bytes }, rig.now).is_empty());
 }

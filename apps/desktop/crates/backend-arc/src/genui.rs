@@ -70,7 +70,7 @@ fn old_settings(data_dir: &Path) -> GenuiSettings {
 
 /// Hand what this ARC drew with to the computer's setting, once. The desktop
 /// app's own choice goes first.
-fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
+fn convert(data_dir: &Path) -> std::io::Result<()> {
     model_jobs::convert_settings(data_dir)?;
     let settings = old_settings(data_dir);
     let old = jobs::Legacy {
@@ -78,9 +78,7 @@ fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
         genui_fallback: Some(model::fallback_value(&settings)),
         computer_use_model: None,
     };
-    let picked = Choice::load(choice, CodingAgent::Claude);
-    let login = picked.account.filter(|_| picked.agent == CodingAgent::Claude);
-    model_jobs::convert(data_dir, model_jobs::Source::Genui, &old, login.as_deref())
+    model_jobs::convert(data_dir, model_jobs::Source::Genui, &old)
 }
 
 // --- the tool ------------------------------------------------------------
@@ -129,7 +127,7 @@ impl Genui {
     /// fetches the pinned runtime now (in the background) when a model is
     /// there, not at the first call.
     pub fn start(data_dir: &Path, choice: PathBuf) -> Arc<Genui> {
-        if let Err(err) = convert(data_dir, &choice) {
+        if let Err(err) = convert(data_dir) {
             log::warn!("genui: converting {OLD_FILE}: {err}");
         }
         if !genui_local::store::list(data_dir).is_empty() {
@@ -319,7 +317,7 @@ fn no_flags(args: &[String]) -> Result<(), String> {
 pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
     let mut rest: Vec<String> = args.get(1..).unwrap_or_default().to_vec();
     // Before the service first ran: show and change what it would start on.
-    if let Some(Err(err)) = choice_file(data_dir).map(|choice| convert(data_dir, &choice)) {
+    if let Some(Err(err)) = choice_file(data_dir).map(|_| convert(data_dir)) {
         log::warn!("genui: converting {OLD_FILE}: {err}");
     }
     match args.first().map(String::as_str) {
@@ -513,7 +511,7 @@ mod tests {
                 std::fs::create_dir_all(&model).unwrap();
                 std::fs::write(model.join(genui_local::weights::ADAPTER_FILE), "GGUF").unwrap();
             }
-            convert(&dir, &dir.join("agent.json")).unwrap();
+            convert(&dir).unwrap();
             assert_eq!(serde_json::to_value(coding::model_jobs::load(&dir)).unwrap(), want, "{tag}");
             let _ = std::fs::remove_dir_all(&dir);
         }

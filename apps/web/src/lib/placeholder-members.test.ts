@@ -253,6 +253,8 @@ describe(`team-delete placeholder purge (EXP-1132)`, () => {
     const { tx, execute } = fakeTx()
     execute
       .mockResolvedValueOnce({ rows: [{ orphaned: true }] } as never)
+      .mockResolvedValueOnce({ rows: [] } as never)
+      .mockResolvedValueOnce({ rows: [] } as never)
       .mockResolvedValueOnce({ rows: [{ orphaned: false }] } as never)
     const deleted: unknown[] = []
     ;(tx as { delete: unknown }).delete = (table: unknown) => ({
@@ -264,7 +266,8 @@ describe(`team-delete placeholder purge (EXP-1132)`, () => {
 
     await deletePlaceholdersIfOrphaned(tx, [`ph-gone`, `ph-referenced`])
 
-    expect(execute).toHaveBeenCalledTimes(2)
+    // Two orphan checks, and the delete's keys deferred and checked.
+    expect(execute).toHaveBeenCalledTimes(4)
     expect(deleted).toEqual([users])
   })
 

@@ -3,7 +3,7 @@ import { devicePageDevice } from "@exp/domain-contract/settings-dialog"
 import { DeviceSettingsPane } from "@/components/devices/device-page"
 import { closeSettings } from "@/lib/settings-dialog-state"
 import type { SettingsPageProps } from "@/components/settings-dialog/page-kit"
-import { AccountPage, AssistantPage, NotificationsPage, SecurityPage } from "./personal"
+import { AccountPage, AssistantPage, ModelJobsPage, NotificationsPage, SecurityPage } from "./personal"
 import { SettingsGeneral } from "./team-general"
 import { SettingsMembers } from "./team-members"
 import { SettingsIssues } from "./team-issues"
@@ -37,6 +37,7 @@ type Entry = { page: Page; subs?: Record<string, Page>; sub?: Page }
 const PAGES: Record<string, Entry> = {
   account: { page: AccountPage },
   assistant: { page: AssistantPage },
+  "model-jobs": { page: ModelJobsPage },
   notifications: { page: NotificationsPage },
   security: { page: SecurityPage },
   general: { page: SettingsGeneral },

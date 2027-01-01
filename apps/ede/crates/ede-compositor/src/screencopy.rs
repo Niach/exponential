@@ -5,15 +5,16 @@
 //! output source of `ext-image-capture-source-v1`), through smithay's
 //! state; and `zwlr_screencopy_manager_v1` v3, written here, because grim
 //! 1.4 and most of the tools that exist speak only that one. Both draw a
-//! frame through [`crate::backend::capture_output`], the same redacting
+//! frame through [`Ede::copy_output`], the same redacting
 //! capture ede-protocol and the portal use: a locked session is black,
 //! protected windows and the shell's Agent spaces list are black, so a
 //! copy never shows more than an agent's capture would.
 //!
 //! Only outputs (no toplevel source), only wl_shm (Argb8888, Xrgb8888; no
 //! linux-dmabuf), the cursor never painted in (`paint_cursors` and
-//! `overlay_cursor` are ignored), every frame fully damaged and copied at
-//! once (`copy_with_damage` does not wait for a change).
+//! `overlay_cursor` are ignored), every frame fully damaged and copied as
+//! soon as the GPU has read it back, never by waiting for it on the main
+//! loop (`copy_with_damage` does not wait for a change).
 //!
 //! Who sees the globals: [`may_copy_screen`].
 
@@ -43,13 +44,16 @@ use smithay::{
     },
 };
 
-use crate::{backend::headless, state::{ClientState, Ede}};
+use crate::{
+    backend::readback::Shot,
+    state::{ClientState, Ede},
+};
 
 /// The wlr manager's version: 3 (`buffer_done`, `linux_dmabuf` never sent).
 const WLR_VERSION: u32 = 3;
 
 /// What a copy is drawn in: little-endian `0xAARRGGBB` words, which is
-/// what [`headless::Frame`] holds.
+/// what a [`Shot`] holds.
 const FORMATS: [wl_shm::Format; 2] = [wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888];
 
 /// The filter of every screen copy global: a client of the person's desk
@@ -112,7 +116,7 @@ fn now() -> Duration {
 /// flipped). Flips and half turns only; a quarter-turned output's copy
 /// stays upright. `Err` = not a wl_shm buffer, the wrong size or format,
 /// or a stride or offset that does not fit its pool.
-fn copy_into(buffer: &WlBuffer, frame: &headless::Frame, rect: Rectangle<i32, Physical>, transform: Transform) -> Result<(), ()> {
+fn copy_into(buffer: &WlBuffer, frame: &Shot<'_>, rect: Rectangle<i32, Physical>, transform: Transform) -> Result<(), ()> {
     let (flip_x, flip_y) = match transform {
         Transform::_180 => (true, true),
         Transform::Flipped => (true, false),
@@ -134,12 +138,16 @@ fn copy_into(buffer: &WlBuffer, frame: &headless::Frame, rect: Rectangle<i32, Ph
         let pool = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
         for y in 0..h as usize {
             let sy = if flip_y { h as usize - 1 - y } else { y };
-            let from = (rect.loc.y as usize + sy) * frame.width as usize + rect.loc.x as usize;
-            let row = &frame.pixels[from..from + w as usize];
+            let from = ((rect.loc.y as usize + sy) * frame.width as usize + rect.loc.x as usize) * 4;
+            let row = &frame.bytes[from..from + w as usize * 4];
             let at = offset + y * stride;
-            for (i, dst) in pool[at..at + w as usize * 4].chunks_exact_mut(4).enumerate() {
-                let px = row[if flip_x { w as usize - 1 - i } else { i }];
-                dst.copy_from_slice(&px.to_le_bytes());
+            let to = &mut pool[at..at + w as usize * 4];
+            if flip_x {
+                for (dst, src) in to.chunks_exact_mut(4).zip(row.rchunks_exact(4)) {
+                    dst.copy_from_slice(src);
+                }
+            } else {
+                to.copy_from_slice(row);
             }
         }
         Ok(())
@@ -207,19 +215,25 @@ impl ImageCopyCaptureHandler for Ede {
             session.update_constraints(now_constraints);
             return frame.fail(CaptureFailureReason::BufferConstraints);
         }
-        let shot = match crate::backend::capture_output(self, &output) {
-            Ok(shot) => shot,
-            Err(e) => {
-                tracing::warn!("screen copy of {}: {e}", output.name());
-                return frame.fail(CaptureFailureReason::Unknown);
-            }
-        };
-        let full = Rectangle::from_size((shot.width, shot.height).into());
-        if copy_into(&frame.buffer(), &shot, full, Transform::Normal).is_err() {
-            return frame.fail(CaptureFailureReason::BufferConstraints);
-        }
-        let damage: Vec<Rectangle<i32, smithay::utils::Buffer>> = vec![Rectangle::from_size((shot.width, shot.height).into())];
-        frame.success(Transform::Normal, damage, now());
+        let name = output.name();
+        self.copy_output(
+            &output,
+            Box::new(move |shot| {
+                let shot = match shot {
+                    Ok(shot) => shot,
+                    Err(e) => {
+                        tracing::warn!("screen copy of {name}: {e}");
+                        return frame.fail(CaptureFailureReason::Unknown);
+                    }
+                };
+                let full = Rectangle::from_size((shot.width, shot.height).into());
+                if copy_into(&frame.buffer(), &shot, full, Transform::Normal).is_err() {
+                    return frame.fail(CaptureFailureReason::BufferConstraints);
+                }
+                let damage: Vec<Rectangle<i32, smithay::utils::Buffer>> = vec![Rectangle::from_size((shot.width, shot.height).into())];
+                frame.success(Transform::Normal, damage, now());
+            }),
+        );
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
@@ -323,30 +337,36 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Ede> for WlrFrame {
         }
         let Some((output, rect)) = self.what.as_ref() else { return resource.failed() };
         let Some(output) = output.upgrade() else { return resource.failed() };
-        let shot = match crate::backend::capture_output(state, &output) {
-            Ok(shot) => shot,
-            Err(e) => {
-                tracing::warn!("screen copy of {}: {e}", output.name());
-                return resource.failed();
-            }
-        };
-        // The mode changed since `buffer` was sent: the region was scaled
-        // and clipped for the old one.
-        if (shot.width, shot.height) != self.mode {
-            return resource.failed();
-        }
-        // A wrong size, format or stride: `failed`, not the protocol's
-        // `invalid_buffer` error (a tool that guessed wrong keeps its
-        // connection).
-        if copy_into(&buffer, &shot, *rect, output.current_transform()).is_err() {
-            return resource.failed();
-        }
-        resource.flags(zwlr_screencopy_frame_v1::Flags::empty());
-        if damaged && resource.version() >= 2 {
-            resource.damage(0, 0, rect.size.w as u32, rect.size.h as u32);
-        }
-        let time = now();
-        resource.ready((time.as_secs() >> 32) as u32, (time.as_secs() & 0xffff_ffff) as u32, time.subsec_nanos());
+        let (resource, rect, mode, from) = (resource.clone(), *rect, self.mode, output.clone());
+        state.copy_output(
+            &output,
+            Box::new(move |shot| {
+                let shot = match shot {
+                    Ok(shot) => shot,
+                    Err(e) => {
+                        tracing::warn!("screen copy of {}: {e}", from.name());
+                        return resource.failed();
+                    }
+                };
+                // The mode changed since `buffer` was sent: the region was
+                // scaled and clipped for the old one.
+                if (shot.width, shot.height) != mode {
+                    return resource.failed();
+                }
+                // A wrong size, format or stride: `failed`, not the
+                // protocol's `invalid_buffer` error (a tool that guessed
+                // wrong keeps its connection).
+                if copy_into(&buffer, &shot, rect, from.current_transform()).is_err() {
+                    return resource.failed();
+                }
+                resource.flags(zwlr_screencopy_frame_v1::Flags::empty());
+                if damaged && resource.version() >= 2 {
+                    resource.damage(0, 0, rect.size.w as u32, rect.size.h as u32);
+                }
+                let time = now();
+                resource.ready((time.as_secs() >> 32) as u32, (time.as_secs() & 0xffff_ffff) as u32, time.subsec_nanos());
+            }),
+        );
     }
 }
 

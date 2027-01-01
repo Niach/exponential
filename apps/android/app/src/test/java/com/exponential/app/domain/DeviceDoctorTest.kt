@@ -251,6 +251,16 @@ class DeviceDoctorTest {
         assertEquals("git", noGit.key)
         assertEquals(DoctorGlyph.X, noGit.glyph)
         assertNull(noGit.action)
+
+        for (case in cases) {
+            val doctor = doctorOf(case)
+            val gitFails = doctor.items.any { it.key == "git" && it.state != "ok" }
+            for (agent in listOf("claude", "codex")) {
+                val runs = case["runnable"]!!.jsonArray.any { it.jsonPrimitive.content == agent }
+                val expected = if (runs) null else if (gitFails) "git" else agent
+                assertEquals("${case.strOrNull("name")} $agent", expected, DeviceReadiness.failingRow(doctor, agent)?.key)
+            }
+        }
     }
 
     @Test

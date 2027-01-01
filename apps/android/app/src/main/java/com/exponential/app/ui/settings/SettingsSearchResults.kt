@@ -156,6 +156,7 @@ internal fun SettingsPageBody(
         when (page) {
             "account" -> if (accountId != null) ServerDetailBody(accountId = accountId, onLeave = {})
             "assistant" -> Bleed(16.dp) { AssistantSettingsBody() }
+            "model-jobs" -> ModelJobsSettingsBody()
             "notifications" -> NotificationSettingsBody()
             "security" -> SecuritySettingsBody()
             SettingsNav.AGENTS -> if (team != null) {

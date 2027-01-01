@@ -282,7 +282,7 @@ impl Ede {
             Some(mut command) => {
                 // #EDE-322: the allow list (no log filter, no crash
                 // reporting's DSN reaches what reads the password).
-                command.env_clear().envs(self.sealed_env_for(&crate::helpers::SEALED_LOCK_ALSO));
+                command.env_clear().envs(self.sealed_env_for(&crate::helpers::SEALED_LOCK_ALSO)).env(ede_protocol::CLOCK_HOURS_ENV, self.config.clock.hours.to_string());
                 ede_protocol::process::hand_over(&mut command, Some(fd), wayland_fd).and_then(|()| command.spawn())
             }
             None => Err(std::io::Error::other("no lock client to start")),
@@ -311,7 +311,7 @@ impl Ede {
     fn spawn_lock_client(&mut self, argv: &[String], token: &ede_protocol::Token) -> Result<Child, String> {
         let mut command = self.client_command(argv).ok_or("no lock client to start")?;
         // #EDE-322: the allow list here too.
-        command.env_clear().envs(self.sealed_env_for(&crate::helpers::SEALED_LOCK_ALSO));
+        command.env_clear().envs(self.sealed_env_for(&crate::helpers::SEALED_LOCK_ALSO)).env(ede_protocol::CLOCK_HOURS_ENV, self.config.clock.hours.to_string());
         let (client, wayland_fd) = self.helper_wayland_client(Kind::Sealed).ok_or("no Wayland connection for the lock client")?;
         let spawned = ede_protocol::process::hand_over(&mut command, None, Some(wayland_fd)).and_then(|()| command.env("EDE_TOKEN_FD", "0").stdin(Stdio::piped()).spawn());
         let mut child = match spawned {

@@ -79,6 +79,8 @@ pub(crate) mod change_email_dialog;
 pub(crate) mod step_up_dialog;
 pub(crate) mod sign_in_methods;
 pub(crate) mod notifications_prefs;
+// #AOS-4: Settings › Models (`fixtures/model-jobs.json`).
+pub(crate) mod model_jobs;
 // NEW-67: Settings → Personal → Voice (`fixtures/voice.json`).
 pub(crate) mod voice_prefs;
 // NEW-6: Settings → Prompts (the list + one prompt's page).
@@ -130,6 +132,7 @@ use new_agent::NewAgentPane;
 use agents::AgentsPane;
 use all_boards::AllBoardsPane;
 use board_detail::BoardDetailPane;
+use model_jobs::ModelJobsPane;
 use notifications_prefs::NotificationsPrefsPane;
 use voice_prefs::VoicePrefsPane;
 use prompts::{PromptPage, PromptsPane};
@@ -234,6 +237,9 @@ pub(crate) enum SettingsSection {
     /// #EXP-2248 (device-models.json): THIS device's local models (voice,
     /// runtimes; later UI generation and local LLMs). Never gated.
     Models,
+    /// #AOS-4 (model-jobs.json): the person's ONE model per job. Never
+    /// gated.
+    ModelJobs,
     /// EXP-238: identity + timezone (the old Account screen's head — the
     /// notification prefs split into [`SettingsSection::Notifications`]).
     /// Never gated.
@@ -255,8 +261,8 @@ pub(crate) enum SettingsSection {
     About,
     /// #EXP-2549 (settings-nav.json `dialog` `this-device`): This device ›
     /// General: THIS device's settings page without its CI runner and
-    /// Models (identity, sharing, defaults, sandbox, computer use, genUI
-    /// model, update, Danger zone). Never gated.
+    /// Models (identity, sharing, defaults, sandbox, computer use, update,
+    /// Danger zone). Never gated.
     ThisDevice,
     /// #EXP-2549: This device › CI runner (the runner section alone).
     CiRunner,
@@ -367,6 +373,7 @@ const PERSONAL_NAV: NavGroup = NavGroup {
         // resolves to its agent page (`first_agent_resolved`); the row wears
         // the brand mark.
         NavItem::leaf("assistant", ASSISTANT_PAGE, SettingsSection::Voice),
+        NavItem::leaf("model-jobs", "Models", SettingsSection::ModelJobs),
         NavItem::leaf("notifications", "Notifications", SettingsSection::Notifications),
         NavItem::leaf("security", "Security", SettingsSection::ApiKeys),
         NavItem::leaf("about", "About", SettingsSection::About),
@@ -616,6 +623,8 @@ pub struct SettingsView {
     sessions: Entity<SessionsPane>,
     /// #EXP-2248: this device's Models page.
     models: Entity<crate::device_models::ModelsSection>,
+    /// #AOS-4: the person's model per job.
+    model_jobs: Entity<ModelJobsPane>,
     /// EXP-238: identity + timezone (the old Account screen, folded in).
     account: Entity<AccountPane>,
     /// EXP-238: email/push notification prefs — their own section now.
@@ -673,6 +682,7 @@ impl SettingsView {
         let local_repos = cx.new(|cx| LocalReposPane::new(window, cx));
         let sessions = cx.new(|cx| SessionsPane::new(window, cx));
         let models = cx.new(|cx| crate::device_models::ModelsSection::new_local("settings-models", window, cx));
+        let model_jobs = cx.new(|cx| ModelJobsPane::new(window, cx));
         let account = cx.new(|cx| AccountPane::new(nav.clone(), window, cx));
         let notifications = cx.new(|cx| NotificationsPrefsPane::new(window, cx));
         let voice = cx.new(|cx| VoicePrefsPane::new(window, cx));
@@ -728,6 +738,7 @@ impl SettingsView {
             local_repos,
             sessions,
             models,
+            model_jobs,
             account,
             notifications,
             voice,
@@ -927,6 +938,7 @@ impl SettingsView {
             SettingsSection::LocalRepos => pane_of(&self.local_repos),
             SettingsSection::Sessions => pane_of(&self.sessions),
             SettingsSection::Models => pane_of(&self.models),
+            SettingsSection::ModelJobs => pane_of(&self.model_jobs),
             SettingsSection::Account => pane_of(&self.account),
             SettingsSection::Notifications => pane_of(&self.notifications),
             SettingsSection::Voice => {
@@ -953,6 +965,7 @@ impl SettingsView {
         self.account.update(cx, |pane, cx| pane.mark_stale(cx));
         self.notifications.update(cx, |pane, cx| pane.mark_stale(cx));
         self.voice.update(cx, |pane, cx| pane.mark_stale(cx));
+        self.model_jobs.update(cx, |pane, cx| pane.mark_stale(cx));
         self.api_keys.update(cx, |pane, cx| pane.mark_stale(cx));
     }
 }
@@ -996,6 +1009,7 @@ impl Render for SettingsView {
                     .notifications
                     .update(cx, |pane, cx| pane.mark_stale(cx)),
                 SettingsSection::Voice => self.voice.update(cx, |pane, cx| pane.mark_stale(cx)),
+                SettingsSection::ModelJobs => self.model_jobs.update(cx, |pane, cx| pane.mark_stale(cx)),
                 SettingsSection::ApiKeys => {
                     self.api_keys.update(cx, |pane, cx| pane.mark_stale(cx))
                 }
@@ -1026,7 +1040,7 @@ impl Render for SettingsView {
 
         // The synced sections are on screen at once; a server-read pane says
         // so itself once its read landed.
-        if !matches!(effective, SettingsSection::Account | SettingsSection::Notifications | SettingsSection::Voice | SettingsSection::ApiKeys | SettingsSection::Widget | SettingsSection::Mcp | SettingsSection::McpActivity | SettingsSection::Repository(_)) {
+        if !matches!(effective, SettingsSection::Account | SettingsSection::Notifications | SettingsSection::Voice | SettingsSection::ModelJobs | SettingsSection::ApiKeys | SettingsSection::Widget | SettingsSection::Mcp | SettingsSection::McpActivity | SettingsSection::Repository(_)) {
             crate::tab_probe::content("settings", window);
         }
         let pane = self.pane_for(&effective, window, cx);
@@ -1339,6 +1353,7 @@ mod tests {
             SettingsSection::Account,
             SettingsSection::Notifications,
             SettingsSection::Voice,
+            SettingsSection::ModelJobs,
             SettingsSection::ApiKeys,
             SettingsSection::About,
         ] {
