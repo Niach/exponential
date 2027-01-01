@@ -6,7 +6,7 @@
 members = ["crates/*"]
 # #EXP-1484 / #EXP-1620: the vendored, patched iroh and gpui-component (see
 # the [patch] sections below) are third-party crates, not ours.
-exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext", "vendor/wgpu-core"]
+exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext", "vendor/wgpu-core", "vendor/image-webp"]
 resolver = "2"
 
 [workspace.package]
@@ -189,6 +189,11 @@ wgpu-core = { path = "vendor/wgpu-core" }
 # + border (vendor/taffy/PATCHES.md; taffy 0.15 dropped it too): a 46 px
 # box in a column padded 24 + 24 counted 48.
 taffy = { path = "vendor/taffy" }
+# #ARC-134: image-webp 0.2.5 plus upstream's open fix #213 and a default
+# memory limit, so that every picture anything here opens (`image`, gpui,
+# resvg) has it (vendor/image-webp/PATCHES.md). Drop it once a release
+# carries #211 or #213.
+image-webp = { path = "vendor/image-webp" }
 
 
 [patch."https://github.com/Niach/exponential"]

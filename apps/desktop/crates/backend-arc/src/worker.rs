@@ -86,15 +86,15 @@ pub enum Ended {
 const ACCOUNT: Duration = Duration::from_secs(5);
 
 /// Tells the hub when another Exponential account is signed in here, or none.
-fn watch_account(machine_dir: PathBuf, mut account: Option<String>, stopping: Arc<AtomicBool>, hub: flume::Sender<Input>) {
+fn watch_account(machine_dir: PathBuf, mut accounts: Vec<String>, stopping: Arc<AtomicBool>, hub: flume::Sender<Input>) {
     let run = move || loop {
         std::thread::sleep(ACCOUNT);
         if stopping.load(Ordering::SeqCst) {
             return;
         }
         let now = crate::exponential::signed_in_as(&machine_dir);
-        if now != account {
-            account = now.clone();
+        if now != accounts {
+            accounts = now.clone();
             if hub.send(Input::Account(now)).is_err() {
                 return;
             }
@@ -262,10 +262,10 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), fetch, move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
-                let account = crate::exponential::signed_in_as(&account_dir);
-                watch_account(account_dir, account.clone(), stopping.clone(), hub_tx.clone());
+                let accounts = crate::exponential::signed_in_as(&account_dir);
+                watch_account(account_dir, accounts.clone(), stopping.clone(), hub_tx.clone());
                 let mut display = Display::new(Some(store.file("surface.json")));
-                let pictures = crate::pictures::Setting::load(store.clone(), account.clone());
+                let pictures = crate::pictures::Setting::load(store.clone(), &accounts);
                 match crate::pictures::start(pictures.switch()) {
                     Ok(loader) => display.set_loader(Box::new(loader)),
                     Err(e) => log::warn!("arc: no pictures on the ARC: {e}"),

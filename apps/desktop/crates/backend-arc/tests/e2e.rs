@@ -518,7 +518,7 @@ fn rig_with(
     // A folder for the setting of a chat's pictures; without, they always load.
     let setting = script["pictures"]
         .as_str()
-        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into()), None));
+        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into()), &[]));
     match &setting {
         Some(setting) => display.set_loader(Box::new(Switched(setting.switch()))),
         None => display.set_loader(Box::new(TestPictures)),
@@ -983,10 +983,10 @@ fn a_phone_switches_a_chats_pictures_on_and_off() {
     assert_eq!(picture_of(&r.tick(TICK)), words);
 
     // On again, until another account is signed in on this computer.
-    r.hub.handle(Input::Account(Some("me".into())), r.now);
+    r.hub.handle(Input::Account(vec!["me".into()]), r.now);
     assert_eq!(relay(&mut r, PHONE, web(true, 3)).len(), 2);
     assert!(screen(&mut r).0.is_some());
-    r.hub.handle(Input::Account(Some("you".into())), r.now);
+    r.hub.handle(Input::Account(vec!["you".into()]), r.now);
     assert_eq!(screen(&mut r), words);
     r.hub.handle(Input::PeerGone { from: "second".into() }, r.now);
     assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "nothing is kept");

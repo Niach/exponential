@@ -78,10 +78,22 @@ struct Found {
     endpoint: Option<Endpoint>,
 }
 
-/// The signed-in account, one with a running key holder first. `machine_dir`
-/// keeps the desktop app's and the first backend's accounts, the other
-/// Exponential backends have dirs of their own.
+/// The signed-in account, one with a running key holder first.
 fn find(machine_dir: &Path) -> Option<Found> {
+    let mut idle = None;
+    for found in signed_in(machine_dir) {
+        if found.endpoint.is_some() {
+            return Some(found);
+        }
+        idle.get_or_insert(found);
+    }
+    idle
+}
+
+/// Every signed-in account. `machine_dir` keeps the desktop app's and the
+/// first backend's accounts, the other Exponential backends have dirs of
+/// their own.
+fn signed_in(machine_dir: &Path) -> impl Iterator<Item = Found> {
     let mut dirs: Vec<PathBuf> = vec![machine_dir.to_path_buf()];
     if let Ok(Some(registry)) = Registry::load(machine_dir) {
         for entry in registry.backends.iter().filter(|e| e.kind != "arc") {
@@ -91,24 +103,18 @@ fn find(machine_dir: &Path) -> Option<Found> {
             }
         }
     }
-    let mut idle = None;
-    for dir in dirs {
+    dirs.into_iter().flat_map(|dir| {
         let auth = AuthStore::load(dir.clone());
-        for account in auth.signed_in_accounts().into_iter().filter(|a| !a.is_local()) {
-            let endpoint = running_endpoint(&dir, &account.id);
-            let found = Found {
+        let accounts = auth.signed_in_accounts().into_iter().filter(|a| !a.is_local());
+        accounts
+            .map(|account| Found {
+                endpoint: running_endpoint(&dir, &account.id),
                 dir: dir.clone(),
                 auth: auth.clone(),
                 account,
-                endpoint,
-            };
-            if found.endpoint.is_some() {
-                return Some(found);
-            }
-            idle.get_or_insert(found);
-        }
-    }
-    idle
+            })
+            .collect::<Vec<_>>()
+    })
 }
 
 pub fn standing(machine_dir: &Path) -> Standing {
@@ -125,9 +131,12 @@ pub fn standing(machine_dir: &Path) -> Standing {
     }
 }
 
-/// The signed-in person's user id, from this computer's files only.
-pub fn signed_in_as(machine_dir: &Path) -> Option<String> {
-    find(machine_dir).map(|found| found.account.user_id)
+/// The user ids signed in here, from this computer's files only: the one the
+/// ARC works with first, the others in order.
+pub fn signed_in_as(machine_dir: &Path) -> Vec<String> {
+    let mut found: Vec<Found> = signed_in(machine_dir).collect();
+    found.sort_by_key(|f| f.endpoint.is_none());
+    found.into_iter().map(|f| f.account.user_id).collect()
 }
 
 /// A call that gave no result.

@@ -89,8 +89,8 @@ struct Stored {
 }
 
 impl Setting {
-    /// `account` = who is signed in on this computer now.
-    pub fn load(store: Store, account: Option<String>) -> Self {
+    /// `accounts` = who is signed in on this computer now.
+    pub fn load(store: Store, accounts: &[String]) -> Self {
         let stored: Option<Stored> = std::fs::read(store.file(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
         let mut setting = Setting {
             store,
@@ -101,7 +101,7 @@ impl Setting {
                 ahead: s.ahead.map(|(on, at)| Choice { on, at }),
             }),
         };
-        setting.signed_in(account);
+        setting.signed_in(accounts);
         setting.switch.set(setting.on());
         setting
     }
@@ -119,9 +119,12 @@ impl Setting {
         self.kept.choice
     }
 
-    /// `account` is signed in now: the choice isn't carried over from another
-    /// one, nor kept once nobody is. `true` = it went.
-    pub fn signed_in(&mut self, account: Option<String>) -> bool {
+    /// `accounts` are signed in now, the one the ARC works with first. The
+    /// choice stays as long as its own account is one of them; it isn't
+    /// carried over to another one. `true` = it went.
+    pub fn signed_in(&mut self, accounts: &[String]) -> bool {
+        let chosen = self.account.as_ref().filter(|a| self.kept.choice.is_some() && accounts.contains(a));
+        let account = chosen.or(accounts.first()).cloned();
         if account == self.account {
             return false;
         }
@@ -250,35 +253,42 @@ mod tests {
     #[test]
     fn the_choice_is_kept_for_one_account() {
         let dir = dir("setting");
-        let load = |who: Option<&str>| Setting::load(Store::new(dir.clone()), who.map(Into::into));
+        let ids = |who: &[&str]| who.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let load = |who: &[&str]| Setting::load(Store::new(dir.clone()), &ids(who));
         let (on, off) = (|at| Choice { on: true, at }, |at| Choice { on: false, at });
-        let mut s = load(None);
+        let mut s = load(&[]);
         let switch = s.switch();
         assert!(!switch.on() && s.choice().is_none(), "never told");
         assert!(!dir.join(FILE).exists());
         assert!(s.choose(on(100), 1000) && switch.on());
-        assert!(load(None).switch().on(), "after a restart");
-        assert!(!s.signed_in(Some("me".into())) && switch.on(), "the first to sign in takes it over");
-        assert!(load(Some("me")).switch().on());
+        assert!(load(&[]).switch().on(), "after a restart");
+        assert!(!s.signed_in(&ids(&["me"])) && switch.on(), "the first to sign in takes it over");
+        assert!(load(&["me"]).switch().on());
         assert!(s.choose(off(200), 1000) && !switch.on());
-        assert_eq!(load(Some("me")).choice(), Some(off(200)));
+        assert_eq!(load(&["me"]).choice(), Some(off(200)));
         assert!(s.choose(on(300), 1000));
 
+        // A second account, also one that comes first now, changes nothing.
+        for both in [["me", "you"], ["you", "me"]] {
+            assert!(!s.signed_in(&ids(&both)) && switch.on());
+            assert_eq!(load(&both).choice(), Some(on(300)));
+        }
+
         // Another account, or none any more, also while it didn't run.
-        for now in [Some("you"), None] {
+        for now in [&["you"][..], &[]] {
             std::fs::create_dir_all(&dir).unwrap();
-            let mut s = load(Some("me"));
+            let mut s = load(&["me"]);
             s.choose(on(400), 1000);
             assert_eq!(load(now).choice(), None);
-            let mut s = load(Some("me"));
+            let mut s = load(&["me"]);
             assert!(s.choose(on(400), 1000));
             let switch = s.switch();
-            assert!(s.signed_in(now.map(Into::into)) && !switch.on() && s.choice().is_none());
+            assert!(s.signed_in(&ids(now)) && !switch.on() && s.choice().is_none());
             assert!(!dir.join(FILE).exists());
         }
         // A file nobody can read is "never told".
         std::fs::write(dir.join(FILE), b"{\"on\":1}").unwrap();
-        assert!(!load(None).switch().on());
+        assert!(!load(&[]).switch().on());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
