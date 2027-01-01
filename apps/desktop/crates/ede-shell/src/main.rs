@@ -114,6 +114,7 @@ mod captures;
 mod clipboard;
 mod nvml;
 mod engine;
+mod extensions_page;
 mod holder_windows;
 mod holder_feeds;
 mod assistant_chat;
@@ -596,6 +597,8 @@ struct Shell {
     settings_nav: system_settings::Nav,
     /// #AOS-15: Keyboard › Shortcuts between two writes.
     shortcuts: shortcuts_page::Page,
+    /// #AOS-5: Settings › Extensions: the store as last read.
+    extensions: extensions_page::Page,
     /// #EDE-359: the holder page an Exponential module of System Settings
     /// draws (the Agents module), and where its documents land.
     holder_doc: holder_docs::Shared,
@@ -739,6 +742,70 @@ fn settings_reread(shell: &SharedShell, refused: bool, cx: &mut App) {
 fn shortcuts_feed(shell: &SharedShell) {
     let feed = shell.borrow().shortcuts.feed(&settings::read_table());
     shell.borrow_mut().feed.set("/shortcuts", feed);
+}
+
+/// #AOS-5: `/extensions`, with the packages in the apps folder as they are now.
+fn extensions_feed(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().demo {
+        return;
+    }
+    let feed = shell.borrow().extensions.feed(&app_host::store::all_installed(&engine::apps_dir()));
+    shell.borrow_mut().feed.set("/extensions", feed);
+    refresh(shell, cx);
+}
+
+/// #AOS-5: Settings › Extensions opened, or Try again: the store is read.
+fn extensions_open(shell: &SharedShell, cx: &mut App) {
+    let read = !shell.borrow().demo && shell.borrow_mut().extensions.open();
+    extensions_feed(shell, cx);
+    if !read {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let store = blocking::unblock(|| app_host::store::Store::open().map(|store| store.packages)).await;
+        cx.update(|cx| {
+            shell.borrow_mut().extensions.read(store);
+            extensions_feed(&shell, cx);
+        });
+    })
+    .detach();
+}
+
+/// #AOS-5: a press on Settings › Extensions. The folder's watcher starts,
+/// replaces or stops the app.
+fn extensions_press(shell: &SharedShell, key: &str, id: &str, cx: &mut App) {
+    if shell.borrow().demo {
+        return;
+    }
+    match key {
+        "open" => return extensions_open(shell, cx),
+        "install" if shell.borrow_mut().extensions.install(id) => {
+            let (shell, id) = (shell.clone(), id.to_string());
+            cx.spawn(async move |cx| {
+                let wanted = id.clone();
+                let done = blocking::unblock(move || app_host::store::Store::open()?.install(&engine::apps_dir(), &wanted)).await;
+                cx.update(|cx| {
+                    let failed = shell.borrow_mut().extensions.installed(&id, done);
+                    if let Some((name, why)) = failed {
+                        failed_action(&shell, "install", &name, &why, cx);
+                    }
+                    extensions_feed(&shell, cx);
+                });
+            })
+            .detach();
+        }
+        "remove" => shell.borrow_mut().extensions.ask_remove(Some(id)),
+        "keep" => shell.borrow_mut().extensions.ask_remove(None),
+        "confirm" => {
+            let id = shell.borrow_mut().extensions.take_removing();
+            if let Some(Err(why)) = id.map(|id| app_host::store::remove(&engine::apps_dir(), &id)) {
+                failed_action(shell, "remove", "the extension", &why, cx);
+            }
+        }
+        _ => return,
+    }
+    extensions_feed(shell, cx);
 }
 
 /// #AOS-15: a press on Keyboard › Shortcuts, or what the recorded keys did.
@@ -1615,6 +1682,11 @@ impl Host {
                     });
                 }
             }
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some(extensions_page::MODULE) => {
+                let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                let (key, id) = (text("key"), text("value"));
+                cx.defer(move |cx| extensions_press(&shell, &key, &id, cx));
+            }
             "ede_settings" => {
                 let before = settings::config_text();
                 let accent = args.get("page").and_then(Value::as_str) == Some("themes");
@@ -2161,6 +2233,9 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
             designer::open(shell, false, cx);
         }
         shell.borrow().surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
+        if shell.borrow().settings_nav.state.module == extensions_page::MODULE {
+            extensions_open(shell, cx);
+        }
     }
     // #EDE-301: the jump list scrolls the grid to the picked category's
     // title (All: back to the top), Plasma's persistent orientation.
@@ -2292,6 +2367,7 @@ fn apps_changed(shell: &SharedShell, cx: &mut App) {
         s.installed.retain(|entry| !before.iter().any(|a| a.id == entry.id));
         s.installed.extend(now.iter().filter(|a| !a.reads_system()).map(engine::launcher_entry));
     }
+    extensions_feed(shell, cx);
     system_follow(shell, cx);
     if !on_local(shell) && shell.borrow().workspaces.session_account().is_some() {
         engine_login_follow(shell, cx);
@@ -7417,6 +7493,7 @@ fn main() {
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
         feed.set("/shortcuts", shortcuts_page::Page::default().feed(&settings::read_table()));
+        feed.set("/extensions", if demo { extensions_page::demo_feed(&std::env::var("EDE_SHELL_EXTENSIONS").unwrap_or_default()) } else { extensions_page::Page::default().feed(&[]) });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
@@ -7637,6 +7714,7 @@ fn main() {
             issue_search: 0,
             menu_selection: start_menu::Selection::default(),
             shortcuts: Default::default(),
+            extensions: Default::default(),
             settings_nav: {
                 let mut nav = system_settings::Nav::probe(demo);
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
