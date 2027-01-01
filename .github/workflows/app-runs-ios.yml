@@ -96,7 +96,7 @@ jobs:
       matrix:
         include:
           - name: phone-1
-            tests: testOpen testSignOutWhilePlaying testSecondAccount testShareFile testSignOut testKill testMeasure
+            tests: testOpen testSignOutWhilePlaying testSecondAccount testSecondAccountNoKeys testShareFile testSignOut testKill testMeasure
           - name: phone-2
             expui: true
             tests: testBackground testLock testSharePicture testSignOutWhileSharing testOffline testDamaged testViewer testAnswer
