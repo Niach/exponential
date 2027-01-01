@@ -149,6 +149,8 @@ export async function getSessionTree(
             sessionId: messageSessionId(),
             authorKind: messages.authorKind,
             authorId: messages.authorId,
+            authorSessionId: messages.authorSessionId,
+            attachmentIds: messages.attachmentIds,
             body: messages.body,
             card: messages.card,
             answeredAt: messages.answeredAt,

@@ -122,6 +122,7 @@
     "./app-templates": "./src/app-templates.ts",
     "./sealed-content": "./src/sealed-content.ts",
     "./sealed-file": "./src/sealed-file.ts",
+    "./sealed-file-lite": "./src/sealed-file-lite.ts",
     "./call-seal": "./src/call-seal.ts",
     "./wrap-signature": "./src/wrap-signature.ts",
     "./install-trust": "./src/install-trust.ts",

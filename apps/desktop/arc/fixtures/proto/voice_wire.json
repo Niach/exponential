@@ -379,6 +379,15 @@
         "t": "apps.info"
       },
       "name": "apps.info: in an ARC's list"
+    },
+    {
+      "bytes": "41563111a361746c70696374757265732e776562626f6ef46261741a6b49d23c",
+      "fields": {
+        "at": 1800000060,
+        "on": false,
+        "t": "pictures.web"
+      },
+      "name": "pictures.web"
     }
   ],
   "magic": "415631",
@@ -586,6 +595,15 @@
         "t": "devices.changed"
       },
       "name": "devices.changed"
+    },
+    {
+      "bytes": "41563110a361746c70696374757265732e776562626f6ef56261741a6b49d200",
+      "fields": {
+        "at": 1800000000,
+        "on": true,
+        "t": "pictures.web"
+      },
+      "name": "pictures.web"
     }
   ]
 }

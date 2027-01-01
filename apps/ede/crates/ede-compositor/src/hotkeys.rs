@@ -70,6 +70,8 @@ pub mod names {
     pub const POPUPS_DISMISS: &str = "popups.dismiss";
     /// #EDE-263: Escape while Expo or Scale is open: close it.
     pub const OVERLAY_CLOSE: &str = "overlay.close";
+    /// Never sent to the shell.
+    pub const ZOOM: &str = "zoom";
 }
 
 /// What a key did, decided inside the keyboard filter.
@@ -101,6 +103,8 @@ pub enum Hotkey {
     PopupsDismiss,
     /// Escape while Expo or Scale is open (#EDE-263).
     OverlayClose,
+    /// Super+Alt+8, + and -: the compositor's own, with or without a shell.
+    Zoom(crate::zoom::Key),
 }
 
 impl Hotkey {
@@ -132,6 +136,7 @@ impl Hotkey {
             Hotkey::Media(name) => name,
             Hotkey::PopupsDismiss => names::POPUPS_DISMISS,
             Hotkey::OverlayClose => names::OVERLAY_CLOSE,
+            Hotkey::Zoom(_) => names::ZOOM,
         }
     }
 }
@@ -262,6 +267,10 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
             h.switcher = true;
             (true, Some(if mods.shift { Hotkey::SwitcherPrevApp } else { Hotkey::SwitcherNextApp }))
         }
+        // Cinnamon's and GNOME's zoom keys; + may need Shift (a US layout).
+        KEY_8 | KEY_KP_8 if mods.logo && mods.alt && !mods.ctrl && !mods.shift => (true, Some(Hotkey::Zoom(crate::zoom::Key::Toggle))),
+        KEY_equal | KEY_plus | KEY_KP_Add if mods.logo && mods.alt && !mods.ctrl => (true, Some(Hotkey::Zoom(crate::zoom::Key::In))),
+        KEY_minus | KEY_KP_Subtract if mods.logo && mods.alt && !mods.ctrl => (true, Some(Hotkey::Zoom(crate::zoom::Key::Out))),
         KEY_a | KEY_A if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (true, Some(Hotkey::AgentToggle)),
         // Super+1…9 (the digit row by keysym; Shift's symbols on a US layout too).
         _ if mods.logo && !mods.alt && !mods.ctrl && shell_listening && digit(sym).is_some() => (true, Some(Hotkey::Taskbar(digit(sym).unwrap() - 1, mods.shift))),
@@ -302,6 +311,9 @@ impl Ede {
     /// A decided hotkey: the shell hears it; with no shell the compositor
     /// does what it can itself.
     pub fn hotkey(&mut self, hotkey: Hotkey) {
+        if let Hotkey::Zoom(key) = hotkey {
+            return self.zoom_key(key);
+        }
         let listening = self.shell_listening();
         tracing::debug!(name = hotkey.name(), listening, "hotkey");
         if listening {

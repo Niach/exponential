@@ -208,7 +208,9 @@ object ModelJobs {
         put("component", "Select")
         putJsonObject("style") {
             put("width", 280)
-            putJsonObject("@media (max-width: \$breakpoint.sm)") { put("width", "100%") }
+            put("maxWidth", "100%")
+            putJsonObject("@media (form-factor: phone)") { put("width", "100%") }
+            putJsonObject("@media (min-width: 520px)") { put("minWidth", 280); put("maxWidth", 280) }
         }
         putJsonObject("props") {
             put("name", id)

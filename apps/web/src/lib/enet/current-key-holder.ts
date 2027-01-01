@@ -19,7 +19,7 @@ export function currentKeyHolder(): KeyHolder | undefined {
 }
 
 /** Where readers open sealed content with: the holder, else the cache. */
-export function currentKeySource(): Pick<KeyHolder, `keysFor` | `request`> | undefined {
+export function currentKeySource(): Pick<KeyHolder, `userId` | `keysFor` | `request`> | undefined {
   return holder ?? cached
 }
 

@@ -227,6 +227,10 @@ pub enum Command {
     /// Amendments 38 (#ARC-67), phone → endpoint only: `devices.changed {}`,
     /// the user's device list changed on this phone. The endpoint fetches it.
     DevicesChanged,
+    /// Amendments 39 (#ARC-134), phone → endpoint only: `pictures.web {on,
+    /// at}`, "Load pictures from the web" as the person set it on this phone at
+    /// `at` (unix seconds). The newest counts; never told = off.
+    PicturesWeb { on: bool, at: u64 },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -512,6 +516,10 @@ pub enum Event {
     PicPart { id: u32, size: u32, off: u32, d: Vec<u8> },
     /// `pic.none {id}` (amendments 34): there is no such picture (any more).
     PicNone { id: u32 },
+    /// Amendments 39 (#ARC-134), endpoint → phone: `pictures.web {on, at}`, the
+    /// choice this computer keeps ([`Command::PicturesWeb`]). Never told = not
+    /// sent.
+    PicturesWeb { on: bool, at: u64 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
@@ -601,6 +609,7 @@ impl Command {
             Command::AppsChoose { .. } => "apps.choose",
             Command::AppsOpen { .. } => "apps.open",
             Command::DevicesChanged => "devices.changed",
+            Command::PicturesWeb { .. } => "pictures.web",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::PicGet { .. } => "pic.get",
@@ -652,6 +661,10 @@ impl Command {
             | Command::AgentLinkCancel
             | Command::AppsGet
             | Command::DevicesChanged => {}
+            Command::PicturesWeb { on, at } => {
+                m.push(entry("on", Value::Bool(*on)));
+                m.push(entry("at", uint(*at)));
+            }
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
@@ -829,6 +842,10 @@ impl Command {
                 id: capped_field(m, "id", MAX_APP_ID, W)?,
             },
             "devices.changed" => Command::DevicesChanged,
+            "pictures.web" => Command::PicturesWeb {
+                on: cbor::req_bool(m, "on", W)?,
+                at: cbor::req_uint(m, "at", W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -902,6 +919,7 @@ impl Event {
             Event::DisplayAck { .. } => "display.ack",
             Event::PicPart { .. } => "pic.part",
             Event::PicNone { .. } => "pic.none",
+            Event::PicturesWeb { .. } => "pictures.web",
             Event::Unknown(t) => t,
         }
     }
@@ -1153,6 +1171,10 @@ impl Event {
                 m.push(entry("d", Value::Bytes(d.clone())));
             }
             Event::PicNone { id } => m.push(entry("id", uint(*id as u64))),
+            Event::PicturesWeb { on, at } => {
+                m.push(entry("on", Value::Bool(*on)));
+                m.push(entry("at", uint(*at)));
+            }
             Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
         }
         Ok(Value::Map(m))
@@ -1401,6 +1423,10 @@ impl Event {
             }
             "pic.none" => Event::PicNone {
                 id: u32_field(m, "id", W)?,
+            },
+            "pictures.web" => Event::PicturesWeb {
+                on: cbor::req_bool(m, "on", W)?,
+                at: cbor::req_uint(m, "at", W)?,
             },
             t => Event::Unknown(t.to_owned()),
         })

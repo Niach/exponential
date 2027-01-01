@@ -24,6 +24,7 @@ import { ASK_OPTION_PICKED_CLASS, ASK_OPTION_ROW_CLASS } from "./ask-card"
 import { Button } from "./button"
 import { ChoiceTiles } from "./choice-tiles"
 import { CheckboxMark } from "./checkbox"
+import { ATTACHMENT_MEDIA_SCHEMES, useAttachmentMedia } from "./attachment-media"
 import { cn } from "./cn"
 import { Composer } from "./composer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
@@ -154,7 +155,9 @@ export function useCardLinks(): CardLinks | null {
  *  `onAction` = the surface's action events (a surface card's `reply`). */
 export function planCardHost(
   onAction?: (event: { name: string; context: Record<string, unknown> | undefined; userMessage?: string }) => void,
-  links?: CardLinks | null
+  links?: CardLinks | null,
+  /** #EXP-2969: the encrypted attachments its content names (`useAttachmentMedia`). */
+  sealedMedia?: (src: string) => string | null | undefined
 ): HostPlugin {
   const origin = typeof window === `undefined` ? `http://localhost` : window.location.origin
   return {
@@ -170,10 +173,14 @@ export function planCardHost(
         }
       : {}),
     icons: CARD_ICONS,
-    media: { baseUrl: origin },
+    media: { baseUrl: origin, ...(sealedMedia ? { schemes: ATTACHMENT_MEDIA_SCHEMES } : {}) },
     // #EXP-1674: https, plus the instance's own scheme (a local http stack).
     urls: { baseUrl: origin, schemes: origin.startsWith(`http://`) ? [`https`, `http`] : [`https`], ...(links?.linkBase ? { linkBase: links.linkBase } : {}) },
-    mediaRequest: (src) => (cardMediaAllowed(src, origin) ? { url: new URL(src, origin).href, headers: {} } : null),
+    mediaRequest: (src) => {
+      if (!cardMediaAllowed(src, origin)) return null
+      const opened = sealedMedia?.(src)
+      return opened === null ? null : { url: opened ?? new URL(src, origin).href, headers: {} }
+    },
     // #EXP-1945: another website's picture is a link in its place.
     imageSource: (src, alt) => imageSource(src, alt, origin),
     // No transport: events reach nobody, every host function is denied
@@ -254,7 +261,8 @@ function PlanCardThemedSurface({
     latestOnData.current?.(state.data as Record<string, unknown>)
   }, [state.data])
   const links = useCardLinks()
-  const host = useMemo(() => planCardHost(undefined, links), [links])
+  const sealedMedia = useAttachmentMedia(useMemo(() => JSON.stringify([surface, data]), [surface, data]))
+  const host = useMemo(() => planCardHost(undefined, links, sealedMedia), [links, sealedMedia])
   // The renderer resolves a theme per object: one object per distinct theme.
   const themeJson = theme ? JSON.stringify(theme) : null
   const stableTheme = useMemo(() => (themeJson ? (JSON.parse(themeJson) as Record<string, unknown>) : null), [themeJson])

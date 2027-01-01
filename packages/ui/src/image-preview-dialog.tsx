@@ -4,7 +4,11 @@ import { SESSION_RESULT_TALL_ASPECT } from "./session-results"
 import { ZoomableImage } from "./zoomable-image"
 import { ANNOTATION_COPY, ANNOTATION_TEST_IDS } from "@exp/domain-contract/annotation"
 import { AnnotateIcon, Annotator, type AnnotateTarget } from "./annotator"
+import { useAttachmentView } from "./attachment-source"
 import { Button } from "./button"
+import { unavailableText } from "@exp/domain-contract/image-actions"
+import { PictureTile } from "./picture-group"
+import { Skeleton } from "./skeleton"
 
 export type PreviewMediaKind = `image` | `video` | `audio`
 
@@ -187,6 +191,24 @@ function isEditable(target: EventTarget | null): boolean {
   )
 }
 
+const PREVIEW_KINDS = { image: [`picture`], video: [`video`], audio: [`audio`] } as const
+
+/** The box while an encrypted file opens, or when it cannot be opened. */
+function PreviewStandIn({ state, label }: { state: `loading` | `failed`; label: string }) {
+  return state === `loading` ? (
+    <Skeleton aria-busy="true" className="h-[40vh] w-[min(80vw,40rem)]" />
+  ) : (
+    <PictureTile text={unavailableText(label)} className="h-[40vh] w-[min(80vw,40rem)] rounded-lg" />
+  )
+}
+
+/** THE lightbox. #EXP-2969: an encrypted attachment opens first and shows
+ *  from its `blob:` address, held while the lightbox is up. */
+export function ImagePreviewDialog(props: ImagePreviewDialogProps) {
+  const view = useAttachmentView(props.src, PREVIEW_KINDS[props.kind ?? `image`], props.open)
+  return <PreviewDialog {...props} src={view.src ?? ``} standIn={view.src === undefined ? <PreviewStandIn state={view.state} label={props.label} /> : null} />
+}
+
 /**
  * The shared image lightbox (EXP-316): a borderless dialog hugging the image.
  * Used by the description editor's image node view and the storage table's
@@ -194,7 +216,8 @@ function isEditable(target: EventTarget | null): boolean {
  * with the browser controls. EXP-1586: a picture is THE zoom view (pinch,
  * ⌘/ctrl-wheel, double-click, + − 0 1, the zoom pill).
  */
-export function ImagePreviewDialog({
+function PreviewDialog({
+  standIn,
   open,
   onOpenChange,
   src,
@@ -207,7 +230,7 @@ export function ImagePreviewDialog({
   onPrev,
   onNext,
   annotate,
-}: ImagePreviewDialogProps) {
+}: ImagePreviewDialogProps & { standIn: ReactNode }) {
   const contentRef = useRef<HTMLDivElement | null>(null)
   // #EXP-2740: annotate mode, per opened picture (a staged drawing reopens in it).
   const startAnnotating = annotate?.start === true
@@ -215,7 +238,7 @@ export function ImagePreviewDialog({
   useEffect(() => {
     if (open) setAnnotating(startAnnotating)
   }, [open, src, startAnnotating])
-  const annotatingNow = annotate && kind === `image` && annotating
+  const annotatingNow = annotate && !standIn && kind === `image` && annotating
   const swipeFrom = useRef<{ x: number; y: number } | null>(null)
   // The picture's last settled zoom; a new picture opens at rest.
   const zoom = useRef({ src, atFit: true })
@@ -293,7 +316,7 @@ export function ImagePreviewDialog({
     )
   }
   const annotateButton =
-    annotate && kind === `image` ? (
+    annotate && !standIn && kind === `image` ? (
       <Button
         variant="ghost"
         size="sm"
@@ -328,15 +351,17 @@ export function ImagePreviewDialog({
             onTouchStart={onTouchStart}
             onTouchEnd={onTouchEnd}
           >
-            <ZoomableImage
-              data-testid="preview-zoom"
-              src={src}
-              alt={alt ?? ``}
-              naturalWidth={knownSize(naturalSize)?.width}
-              naturalHeight={knownSize(naturalSize)?.height}
-              style={{ height: `100%` }}
-              onZoom={onZoom}
-            />
+            {standIn ?? (
+              <ZoomableImage
+                data-testid="preview-zoom"
+                src={src}
+                alt={alt ?? ``}
+                naturalWidth={knownSize(naturalSize)?.width}
+                naturalHeight={knownSize(naturalSize)?.height}
+                style={{ height: `100%` }}
+                onZoom={onZoom}
+              />
+            )}
           </div>
           <div
             data-testid="image-preview-side"
@@ -370,15 +395,17 @@ export function ImagePreviewDialog({
       >
         <DialogTitle className="sr-only">{label}</DialogTitle>
         {annotateButton}
-        <PreviewMedia
-          src={src}
-          alt={alt}
-          label={label}
-          kind={kind}
-          poster={poster}
-          naturalSize={naturalSize}
-          onZoom={onZoom}
-        />
+        {standIn ?? (
+          <PreviewMedia
+            src={src}
+            alt={alt}
+            label={label}
+            kind={kind}
+            poster={poster}
+            naturalSize={naturalSize}
+            onZoom={onZoom}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

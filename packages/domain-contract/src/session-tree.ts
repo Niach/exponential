@@ -144,7 +144,39 @@ export interface TreeMessage {
   /** #EXP-1682: the files the message carries in the clear
    *  (`messages.attachment_ids`; absent = none). */
   attachmentIds?: readonly string[] | null
+  /** #EXP-2969 (sealed-file.json SHOWING): the files INSIDE an opened sealed
+   *  message, in its order; `attachmentIds` is then empty. */
+  files?: readonly ChatFile[]
+  /** #EXP-2969: it has files and they cannot be opened (`copy.filesRefused`). */
+  filesRefused?: true
 }
+
+/** #EXP-2969 (sealed-file.json): a file inside a sealed message as a chat
+ *  shows it: the cleaned name, how its type may be shown, and whether the
+ *  row no longer names it. */
+export interface ChatFile {
+  id: string
+  name: string
+  display: `picture` | `video` | `audio` | `download`
+  gone: boolean
+  width?: number
+  height?: number
+}
+
+type RowFiles = Pick<TreeMessage, `files` | `filesRefused`>
+
+/** Whether a message shows files, or the line that they cannot be opened. */
+export const showsFiles = (message: RowFiles): boolean => (message.files?.length ?? 0) > 0 || message.filesRefused === true
+
+/** The row fields of `TreeMessage.files` / `filesRefused`, only when set. */
+function filesFields(message: RowFiles): RowFiles {
+  return {
+    ...(message.files && message.files.length > 0 ? { files: message.files } : {}),
+    ...(message.filesRefused ? { filesRefused: true as const } : {}),
+  }
+}
+
+const refusedField = (message: RowFiles): { filesRefused?: true } => (message.filesRefused ? { filesRefused: true } : {})
 
 /** #EXP-1682 (session-chat.json `$comment`, "ATTACHMENTS"): a message's
  *  row body = its body, then a blank line and one
@@ -495,13 +527,14 @@ export function callView(input: {
       continue
     }
     const body = messageRowBody(message.body, message.attachmentIds)
-    if (isBlankText(body)) continue
+    if (isBlankText(body) && !showsFiles(message)) continue
     rows.push({
       type: `message`,
       id: message.id,
       author,
       authorId: message.authorId,
       body,
+      ...filesFields(message),
       queued: false,
       authorSessionId: message.authorSessionId ?? null,
       xref: null,
@@ -798,6 +831,9 @@ export type SessionChatRow =
       author: `user` | `agent` | `system`
       authorId: string | null
       body: string
+      /** #EXP-2969: present only when set (`TreeMessage`). */
+      files?: readonly ChatFile[]
+      filesRefused?: true
       queued: boolean
       /** EXP-1323: the session that posted it (a child asking its parent). */
       authorSessionId: string | null
@@ -808,7 +844,7 @@ export type SessionChatRow =
       action?: { name: string }
     }
   | { type: `session`; id: string; card: SessionCard }
-  | { type: `report`; id: string; sessionId: string; text: string; summary: string; xref: SessionXref }
+  | { type: `report`; id: string; sessionId: string; text: string; summary: string; xref: SessionXref; files?: readonly ChatFile[]; filesRefused?: true }
   | {
       type: `suggestions`
       id: string
@@ -853,6 +889,8 @@ export type SessionChatRow =
       answerAnnotations?: Annotation[]
       /** #EXP-2331 (plan-card.json `designSystem`): the version its surface paints with; present only when pinned. */
       designSystem?: CardDesignSystem
+      /** #EXP-2969: its files cannot be opened; present only when so. */
+      filesRefused?: true
     }
   | {
       type: `plan`
@@ -884,6 +922,8 @@ export type SessionChatRow =
       withdrawnReason?: string
       /** #EXP-2331: the version its surfaces paint with; present only when pinned. */
       designSystem?: CardDesignSystem
+      /** #EXP-2969: its files cannot be opened; present only when so. */
+      filesRefused?: true
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -903,7 +943,7 @@ export type SessionChatRow =
    *  cannot open (yet), whatever its kind: THE transcript pill. */
   | { type: `locked`; id: string; reason: LockedReason; author: `user` | `agent` | `system` }
   /** Chat 58cb32df (chats.json): an agent's inline Exponential UI preview. */
-  | { type: `surface`; id: string; sessionId: string; title: string | null; surface: CardSurface }
+  | { type: `surface`; id: string; sessionId: string; title: string | null; surface: CardSurface; filesRefused?: true }
 
 /** #EXP-1464: a `question` / `plan` message as THE card's row (an expanded
  *  session row's waiting card, chat-row-action.json), else null. */
@@ -938,6 +978,7 @@ function askRow(
       ...answerAttachmentsField(card.answerAttachments),
       ...answerAnnotationsField(card.answerAnnotations),
       ...designSystemField(card),
+      ...refusedField(message),
     }
   }
   return {
@@ -957,6 +998,7 @@ function askRow(
       ...answerAnnotationsField(card.answerAnnotations),
     ...withdrawnFields(card),
     ...designSystemField(card),
+    ...refusedField(message),
   }
 }
 
@@ -1443,7 +1485,7 @@ export function buildSessionChat(input: {
           : `system`
       const body = messageRowBody(message.body, message.attachmentIds)
       // #FEED-256 (transcript-grouping.json `blank`): a blank body (a lone U+200B) draws nothing.
-      if (isBlankText(body)) continue
+      if (isBlankText(body) && !showsFiles(message)) continue
       const divider = author === `user` ? commandDivider(message.body) : null
       if (divider) {
         rows.push({ type: `divider`, id: message.id, kind: divider, at: message.createdAt })
@@ -1455,6 +1497,7 @@ export function buildSessionChat(input: {
         author,
         authorId: message.authorId,
         body,
+        ...filesFields(message),
         queued: author === `user` && message.consumedAt === null,
         authorSessionId: message.authorSessionId ?? null,
         xref:
@@ -1491,6 +1534,7 @@ export function buildSessionChat(input: {
           sessionId: message.sessionId,
           title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null,
           surface,
+          ...refusedField(message),
         })
         break
       }
@@ -1505,6 +1549,7 @@ export function buildSessionChat(input: {
           author,
           authorId: message.authorId,
           body: isBlankText(message.body) ? `` : message.body,
+          ...filesFields(message),
           queued: author === `user` && message.consumedAt === null,
           authorSessionId: message.authorSessionId ?? null,
           xref: null,
@@ -1521,7 +1566,22 @@ export function buildSessionChat(input: {
         })
         break
       case `picture`:
-        if (typeof card.attachmentId !== `string`) break
+        if (typeof card.attachmentId !== `string`) {
+          // #EXP-2969: a sealed picture card whose file cannot be opened.
+          if (!message.filesRefused) break
+          rows.push({
+            type: `message`,
+            id: message.id,
+            author: message.authorKind === `user` || message.authorKind === `agent` ? message.authorKind : `system`,
+            authorId: message.authorId,
+            body: typeof card.caption === `string` ? card.caption : ``,
+            filesRefused: true,
+            queued: false,
+            authorSessionId: message.authorSessionId ?? null,
+            xref: null,
+          })
+          break
+        }
         rows.push({
           type: `picture`,
           id: message.id,
@@ -1544,6 +1604,7 @@ export function buildSessionChat(input: {
           ),
           summary: typeof card.summary === `string` ? card.summary : message.body,
           xref: xref(`report`, target.id)!,
+          ...filesFields(message),
         })
         break
       }

@@ -1773,6 +1773,11 @@ fn voice_wire() -> Value {
                 Sealed::Command(Command::AppsChoose { arc: ARC_KEY, ids: vec![] }),
             ),
             v("devices.changed", json!({"t": "devices.changed"}), Sealed::Command(Command::DevicesChanged)),
+            v(
+                "pictures.web",
+                json!({"t": "pictures.web", "on": true, "at": 1_800_000_000}),
+                Sealed::Command(Command::PicturesWeb { on: true, at: 1_800_000_000 }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1843,6 +1848,11 @@ fn voice_wire() -> Value {
             apps_info("showing on an ARC", true, Some(ARC_KEY), None),
             apps_info("in no ARC's list", true, None, Some(&[])),
             apps_info("in an ARC's list", true, None, Some(&[ARC_KEY])),
+            v(
+                "pictures.web",
+                json!({"t": "pictures.web", "on": false, "at": 1_800_000_060}),
+                Sealed::Event(Event::PicturesWeb { on: false, at: 1_800_000_060 }),
+            ),
         ],
     })
 }
