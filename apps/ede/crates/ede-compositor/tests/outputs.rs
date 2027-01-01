@@ -523,3 +523,115 @@ fn fullscreen_goes_to_the_screen_the_app_named() {
     c.draw(&video, 400, 300, BLUE);
     wait_for(&mut c, |c| c.state.toplevels[1].size == (1920, 1080));
 }
+
+fn switch(h: &Harness, name: &str, on: bool) -> Result<(), String> {
+    h.ipc().set_output_with(name, &ede_protocol::OutputSet { enabled: Some(on), ..Default::default() }).map_err(|e| e.to_string())
+}
+
+fn names(h: &Harness) -> (Vec<String>, Vec<String>) {
+    let mut ipc = h.ipc();
+    let of = |list: Vec<ede_protocol::OutputInfo>| list.into_iter().map(|o| o.name).collect::<Vec<_>>();
+    (of(ipc.outputs().unwrap()), of(ipc.off_outputs().unwrap()))
+}
+
+/// #AOS-22: a screen that is switched off is gone for the apps, its windows
+/// are on the one left, and it comes back at its own place.
+#[test]
+fn a_screen_goes_off_and_comes_back_at_its_place() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    h.ipc().set_output("HEADLESS-2", None, None, Some((0, 0))).unwrap();
+    h.ipc().set_output("HEADLESS-1", None, None, Some((1920, 0))).unwrap();
+    let mut c = Session::connect(h.connect());
+    h.with(|ede| ede.pointer_motion_to((500.0, 500.0).into(), 0));
+    open(&h, &mut c, "left", RED);
+
+    switch(&h, "HEADLESS-2", false).unwrap();
+    assert_eq!(names(&h), (vec!["HEADLESS-1".to_string()], vec!["HEADLESS-2".to_string()]));
+    assert!(rect(1920, 0, 1280, 800).contains_rect(geometry(&h, "left")), "{:?}", geometry(&h, "left"));
+    let at = h.with(|ede| ede.desk.seat.get_pointer().unwrap().current_location());
+    assert!(at.x >= 1920.0, "the pointer is on no screen: {at:?}");
+    let off = &h.ipc().off_outputs().unwrap()[0];
+    assert_eq!((off.x, off.y, off.width, off.height, off.modes.len() > 1), (0, 0, 1920, 1080, true));
+
+    switch(&h, "HEADLESS-2", true).unwrap();
+    assert_eq!(names(&h).1, Vec::<String>::new());
+    assert_eq!(h.with(|ede| ede.desk.space.output_geometry(&ede.output_named("HEADLESS-2").unwrap()).unwrap()), rect(0, 0, 1920, 1080));
+    assert_eq!(h.with(|ede| ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap()), rect(1920, 0, 1280, 800));
+    // A client that connects now sees both again.
+    let c = Session::connect(h.connect());
+    assert_eq!(c.state.output_positions.len(), 2);
+}
+
+/// #AOS-22: its place is taken by then: right of the others, over none.
+#[test]
+fn a_screen_whose_place_is_taken_comes_back_beside_the_others() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    h.ipc().set_output("HEADLESS-2", None, None, Some((0, 0))).unwrap();
+    h.ipc().set_output("HEADLESS-1", None, None, Some((1920, 0))).unwrap();
+    switch(&h, "HEADLESS-2", false).unwrap();
+    h.ipc().set_output("HEADLESS-1", None, None, Some((0, 0))).unwrap();
+    assert_eq!(h.ipc().off_outputs().unwrap()[0].x, 1280);
+    switch(&h, "HEADLESS-2", true).unwrap();
+    assert_eq!(h.with(|ede| ede.desk.space.output_geometry(&ede.output_named("HEADLESS-2").unwrap()).unwrap()), rect(1280, 0, 1920, 1080));
+}
+
+/// #AOS-22: the only screen that is on stays on, and one that is switched
+/// off is lit again when the last one on is unplugged.
+#[test]
+fn the_desktop_always_keeps_a_screen() {
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut events = h.ipc();
+    events.subscribe().unwrap();
+    events.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(switch(&h, "HEADLESS-9", false).unwrap_err().contains("no output"));
+    switch(&h, "HEADLESS-1", false).unwrap();
+    while events.next_event().unwrap().kind != ede_protocol::events::OUTPUT_CHANGED {}
+    assert!(switch(&h, "HEADLESS-2", false).unwrap_err().contains("only screen"));
+    assert_eq!(names(&h).0, ["HEADLESS-2"]);
+    // A change of one that is off says so.
+    assert!(h.ipc().set_output("HEADLESS-1", None, Some(2.0), None).is_err());
+
+    h.with_backend(|ede, backend| backend.remove_output(ede, 1));
+    assert_eq!(names(&h), (vec!["HEADLESS-1".to_string()], vec![]));
+    // It is back: the other one goes off again.
+    h.with_backend(|ede, backend| {
+        backend.add_output(ede, "HEADLESS-2", (1920, 1080));
+    });
+    assert_eq!(names(&h), (vec!["HEADLESS-2".to_string()], vec!["HEADLESS-1".to_string()]));
+    // Unplugged while it is off, it is in neither list.
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert_eq!(names(&h), (vec!["HEADLESS-2".to_string()], vec![]));
+}
+
+/// #AOS-22: `enabled = false` counts from the start, whichever screen comes
+/// first, and a reload goes back to what the file says.
+#[test]
+fn the_file_switches_a_screen_off() {
+    let mut config = Config::default();
+    config.outputs = vec![ede_compositor::config::OutputSettings { name: "HEADLESS-1".into(), enabled: Some(false), ..Default::default() }];
+    let h = Harness::start(config, &[(1280, 800), (1920, 1080)]);
+    assert_eq!(names(&h), (vec!["HEADLESS-2".to_string()], vec!["HEADLESS-1".to_string()]));
+    switch(&h, "HEADLESS-1", true).unwrap();
+    switch(&h, "HEADLESS-2", false).unwrap();
+    assert_eq!(names(&h), (vec!["HEADLESS-1".to_string()], vec!["HEADLESS-2".to_string()]));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compositor.toml");
+    std::fs::write(&path, "[[outputs]]\nname = \"HEADLESS-1\"\nenabled = false\n").unwrap();
+    h.with(move |ede| {
+        ede.config_path = Some(path);
+        ede.reload_config().unwrap();
+    });
+    assert_eq!(names(&h), (vec!["HEADLESS-2".to_string()], vec!["HEADLESS-1".to_string()]));
+}
+
+/// A saved position never holds a screen back: a new arrangement shows at
+/// once, before it is kept (#AOS-22).
+#[test]
+fn a_new_place_counts_over_the_saved_one() {
+    let mut config = Config::default();
+    config.outputs = vec![ede_compositor::config::OutputSettings { name: "HEADLESS-2".into(), position: Some([1280, 0]), ..Default::default() }];
+    let h = Harness::start(config, &[(1280, 800), (1920, 1080)]);
+    h.ipc().set_output("HEADLESS-2", None, None, Some((1280, -280))).unwrap();
+    assert_eq!(h.with(|ede| ede.desk.space.output_geometry(&ede.output_named("HEADLESS-2").unwrap()).unwrap()), rect(1280, -280, 1920, 1080));
+}

@@ -41,6 +41,7 @@ pub mod minimize;
 pub mod motion;
 mod shadow;
 pub mod outputs;
+pub mod outputs_off;
 pub mod peer;
 pub mod pointer_devices;
 pub mod pointer_keep;

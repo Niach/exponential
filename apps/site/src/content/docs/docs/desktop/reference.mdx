@@ -98,7 +98,7 @@ One issue refuses the whole document; the last good version stays.
 | `ede_tray` | `{service}` |
 | `ede_tray_menu` | `{service, id}` |
 | `ede_service` | `{domain, action, args}` |
-| `ede_output` | `{name, mode?, scale?}`, applied live and saved to `[[outputs]]` |
+| `ede_output` | `{name, mode?, scale?, transform?, primary?, enabled?}`, applied live and saved to `[[outputs]]` |
 | `ede_config` | the `compositor.toml` sections to write (`keyboard`, `theme`), then a reload |
 | `ede_cu` | `{action, space?, session?}`: the tray's and the Agent spaces window's presses (`all`, `open`, `full`, `grid`, `tile`, `takeOver`, `handBack`, `pause`, `resume`, `stop`, `allow`) |
 | `ede_space_close` | `{space}`: ends that agent space (never its session) |

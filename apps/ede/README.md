@@ -995,6 +995,7 @@ scale = 2.0             # 0.5…4, fractional too (1.25, 1.5): wp-fractional-sca
 position = [0, 0]       # logical px; unset = next to the previous output
 transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
 primary = true          # the taskbar's output; at most one entry; unset = the first output
+enabled = false         # switched off, while another screen is on; unset = on
 [[outputs]]
 name = "DP-2"
 scale = 2.0
@@ -1004,8 +1005,8 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?, transform?, primary?}` (`system`; `arcos-ctl output
-NAME --transform 90 --primary`) applies a change live, the Displays page
+scale?, position?, transform?, primary?, enabled?}` (`system`; `arcos-ctl output
+NAME --transform 90 --primary`, `--on`, `--off`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
 headless outputs resize. A connector that changes while connected (udev's
@@ -1019,6 +1020,13 @@ stays on its output (#EDE-139): it goes along as the output moves, tiled
 and fullscreen windows fill it again, one it no longer holds comes back
 inside it, and the windows of an output that went away reopen on the
 primary one (a fullscreen one fullscreen there). Nothing is raised.
+
+A screen that is switched off (#AOS-22, `outputs_off.rs`) is gone for the
+desktop as an unplugged one is: its `wl_output`, its windows and (udev) its
+CRTC. `list_outputs` leaves it out, `list_off_outputs` (`ui`) has it at the
+place it comes back to. It stays off only while a screen that is not
+switched off is on, so the last picture never goes: `set_output` refuses to
+switch that one off, and when it is unplugged the others are lit again.
 
 Rotation (#EDE-317): a turned output is laid out on its side (a 90°
 1920×1080 monitor takes 1080×1920 logical px) and `list_outputs` says its
@@ -1165,7 +1173,8 @@ modes; with the X11 setup's virtual 5K the equivalent is
 
 The compositor opens one window on the running X11 (or Wayland) session and
 serves `$XDG_RUNTIME_DIR/wayland-N`. Close the window to quit.
-`--headless 1920x1080` runs without a window (pixman, no GPU).
+`--headless 1920x1080` runs without a window (pixman, no GPU);
+`--headless 1920x1080,1280x1024` has two screens.
 
 Bindings (#EDE-243: Cinnamon's defaults): Alt+drag moves a window, Alt+right-drag
 resizes it, dropping it on a side edge tiles it to a half (corners = quarter,

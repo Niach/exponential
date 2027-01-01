@@ -33,6 +33,8 @@ pub struct OutputChange {
     /// #EDE-318: `true` makes it the primary output, `false` hands that
     /// back to the first one.
     pub primary: Option<bool>,
+    /// #AOS-22: switched on or off ([`crate::outputs_off`]).
+    pub enabled: Option<bool>,
 }
 
 /// An output whose transform is the backend's own (the winit window's GL
@@ -88,6 +90,20 @@ impl Ede {
 
     /// Applies `change` to the output called `name`.
     pub fn set_output(&mut self, name: &str, change: &OutputChange) -> Result<(), String> {
+        // Before anything changes: a refused request changes nothing.
+        if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
+            return Err("scale must be between 0.5 and 4".into());
+        }
+        // #AOS-22: on first, then the rest applies to it. One that is off
+        // takes nothing else.
+        let place = change.enabled.filter(|on| *on).and_then(|_| self.place_when_on(name)).map(|r| (r.loc.x, r.loc.y));
+        if let Some(on) = change.enabled {
+            self.switch_output(name, on)?;
+            if !on {
+                return Ok(());
+            }
+        }
+        let position = change.position.or(place);
         let output = self.output_named(name).ok_or_else(|| format!("no output {name}"))?;
         // The winit window's output says it is upright: upright is no
         // change, any rotation is refused.
@@ -95,10 +111,6 @@ impl Ede {
         let transform = change.transform.filter(|t| !(fixed && *t == Transform::Normal));
         if fixed && transform.is_some() {
             return Err(format!("{name} cannot rotate (a nested window)"));
-        }
-        // Before anything changes: a refused request changes nothing.
-        if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
-            return Err("scale must be between 0.5 and 4".into());
         }
         let sealed = self.sealed_places();
         let before = self.laid_out();
@@ -117,10 +129,10 @@ impl Ede {
         if let Some(t) = transform.filter(|t| *t != output.current_transform()) {
             output.change_current_state(None, Some(t), None, None);
         }
-        if let Some(at) = change.position {
+        if let Some(at) = position {
             pin_position(&output, at.into());
         }
-        let at = change.position.map(Into::into).or_else(|| self.desk.space.output_geometry(&output).map(|g| g.loc)).unwrap_or_default();
+        let at = position.map(Into::into).or_else(|| self.desk.space.output_geometry(&output).map(|g| g.loc)).unwrap_or_default();
         self.desk.space.map_output(&output, at);
         // #EDE-139: the rest close ranks and every window stays on its
         // output (tiled and fullscreen ones fill it again); all of them
@@ -365,11 +377,12 @@ impl Ede {
         }
     }
 
-    /// Where `output` stays whatever the others do: `[[outputs]]`
-    /// `position`, else one `set_output` gave it.
-    fn pinned_position(&self, output: &Output) -> Option<Point<i32, Logical>> {
-        let configured = self.config.output(&output.name()).and_then(|s| s.position).map(|[x, y]| Point::from((x, y)));
-        configured.or_else(|| output.user_data().get::<SetPosition>().and_then(|p| *p.0.lock().unwrap()))
+    /// Where `output` stays whatever the others do: the one
+    /// `set_output` gave it last (a config reload gives it the file's), else
+    /// `[[outputs]]` `position`.
+    pub(crate) fn pinned_position(&self, output: &Output) -> Option<Point<i32, Logical>> {
+        let set = output.user_data().get::<SetPosition>().and_then(|p| *p.0.lock().unwrap());
+        set.or_else(|| self.config.output(&output.name()).and_then(|s| s.position).map(|[x, y]| Point::from((x, y))))
     }
 
     /// Re-applies every `[[outputs]]` entry (a config reload).
@@ -384,6 +397,7 @@ impl Ede {
                 // The nested window keeps its own (said once at start).
                 transform: settings.parsed_transform().filter(|_| self.output_named(&name).is_some_and(|o| o.user_data().get::<FixedTransform>().is_none())),
                 primary: settings.primary.then_some(true),
+                enabled: None,
             };
             if let Err(e) = self.set_output(&name, &change) {
                 tracing::warn!("output {name}: {e}");

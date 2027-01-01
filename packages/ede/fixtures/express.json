@@ -138,6 +138,7 @@
     ],
     "ede_output": [
       "action",
+      "enabled",
       "mode",
       "name",
       "primary",
