@@ -187,7 +187,7 @@ pub struct InputMethodChoice {
 }
 
 /// `[zoom]` (#AOS-28), applied at the start and when a reload changed it;
-/// Super+Alt+8, + and - change it for the session.
+/// Super+Alt+8, + and - change it too, and the shell writes that down.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Zoom {

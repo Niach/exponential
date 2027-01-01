@@ -178,7 +178,7 @@ Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; **Super+Alt+8** zooms the
 monitor under the pointer in and out around it, **Super+Alt++** and **-** step
-(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`; captures stay as they are); the **volume, microphone
+(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`, which the shell keeps as the keys leave it; captures stay as they are); the **volume, microphone
 and brightness keys** change the level (WirePlumber's `wpctl`, sysfs or
 `brightnessctl`) and show the OSD; play/next/previous go to `playerctl`.
 With no shell listening (dead, not started) the compositor falls back:

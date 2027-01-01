@@ -6914,6 +6914,14 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         }
         return;
     }
+    // #AOS-15: the compositor has it already, so nothing is reloaded.
+    if kind == ede_protocol::events::MAGNIFIER {
+        let Ok(now) = serde_json::from_value::<ede_protocol::Magnifier>(data) else { return };
+        if let Err(e) = settings::persist_config(&json!({"zoom": now})) {
+            failed_action(shell, "save", "the setting", &e, cx);
+        }
+        return settings_reread(shell, false, cx);
+    }
     if kind == ede_protocol::events::INPUT_METHOD_STOPPED {
         if let Ok(method) = serde_json::from_value::<ede_protocol::input_method::InputMethod>(data) {
             failed_action(shell, "start", method.name(), "It did not keep running.", cx);
@@ -7336,7 +7344,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
