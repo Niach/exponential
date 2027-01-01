@@ -158,6 +158,7 @@ pub(crate) fn enter(id: &str, cx: &mut App) -> bool {
     if !ensure(cx) {
         return false;
     }
+    crate::reset::somebody_comes();
     let opened = {
         let locals = cx.global_mut::<LocalDesktops>();
         if let Err(err) = locals.desktops.set_current(id) {

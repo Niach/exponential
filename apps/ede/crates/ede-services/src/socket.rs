@@ -177,6 +177,12 @@ fn start_polls(registry: &Arc<Registry>, subscribers: &Subscribers) -> std::io::
         thread::Builder::new().name(format!("ede-services-poll-{name}")).spawn(move || poll(name, &registry, &subscribers))?;
     }
     for name in registry.names() {
+        let nudged = registry.clone();
+        if let Some(service) = registry.service(name) {
+            service.start(Box::new(move || nudged.nudge(name)));
+        }
+    }
+    for name in registry.names() {
         let watches = registry.service(name).map(|s| s.watches()).unwrap_or_default();
         if watches.is_empty() {
             continue;

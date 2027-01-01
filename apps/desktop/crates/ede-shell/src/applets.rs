@@ -40,7 +40,7 @@ const APPLETS: [Applet; 14] = [
     applet("clipboard", "Clipboard", "clipboard-list", &["applet_clipboard_tip"]),
     applet("printers", "Printers", "printer", &["applet_printers_tip"]),
     applet("drives", "Removable drives", "hard-drive", &["applet_drives_tip"]),
-    applet("keyboard", "Keyboard layout", "a-large-small", &["applet_keyboard"]),
+    applet("keyboard", "Keyboard layout", "keyboard", &["applet_keyboard"]),
     applet("device", "Exponential", "ui-device", &["applet_device_tip"]),
     applet("network", "Network", "ede-wifi", &["applet_network_tip"]),
     applet("sound", "Sound", "media-volume-up", &["applet_sound_tip"]),

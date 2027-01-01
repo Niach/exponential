@@ -5182,6 +5182,80 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `keyboard`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "keyboard",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M10 8h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M12 12h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 8h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M16 12h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M18 8h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M6 8h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M7 16h10"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 12h.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `landmark`: ImageVector by lazy {
         ImageVector.Builder(
             name = "landmark",
@@ -10968,6 +11042,7 @@ public object ExpIcons {
         "info" -> `info`
         "italic" -> `italic`
         "key" -> `key`
+        "keyboard" -> `keyboard`
         "landmark" -> `landmark`
         "laptop" -> `laptop`
         "layers" -> `layers`
@@ -11351,6 +11426,7 @@ public object ExpIcons {
         "settings-general" -> `building-2`
         "settings-import" -> `download`
         "settings-issues" -> `list-checks`
+        "settings-keyboard" -> `keyboard`
         "settings-labels" -> `tag`
         "settings-licenses" -> `scale`
         "settings-local-repos" -> `hard-drive`
@@ -11945,6 +12021,8 @@ public object ExpIcons {
     public val settingsImport: ImageVector get() = `download`
     /** Concept `settings-issues`. */
     public val settingsIssues: ImageVector get() = `list-checks`
+    /** Concept `settings-keyboard`. */
+    public val settingsKeyboard: ImageVector get() = `keyboard`
     /** Concept `settings-labels`. */
     public val settingsLabels: ImageVector get() = `tag`
     /** Concept `settings-licenses`. */

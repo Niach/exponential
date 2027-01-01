@@ -284,11 +284,16 @@ jobs:
           images: ${{ env.IMAGE }}
           # latest=auto would also stamp `latest` on stable v-tag pushes — a
           # hotfix tag on an older commit must never regress what prod pulls.
+          #
+          # PAUSED from 2027-01-01, until 2027-01-08 at the latest: `latest` stays
+          # where it is while the next numbered release for self-hosted servers
+          # is prepared. Afterwards: enable={{is_default_branch}} again, in
+          # build-web.yml and build-steer-relay.yml together.
           flavor: |
             latest=false
           tags: |
             type=ref,event=branch,enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=false
             type=sha,format=short,prefix=sha-
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
