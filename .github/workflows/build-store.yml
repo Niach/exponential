@@ -53,6 +53,19 @@ jobs:
         with:
           name: store
           path: dist
+      - name: Only the store's own files
+        # store.json and every package of this commit, unchanged.
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          trap 'echo "::error::dist is not the store of apps/ede/store"' ERR
+          sums() { sha256sum "$1"/*.app.json | cut -d' ' -f1 | sort; }
+          other="$(find dist -mindepth 1 -regextype posix-extended ! \( -type f -regex 'dist/(store|[a-z0-9-]+\.app)\.json' \))"
+          built="$(sums dist)"
+          ours="$(sums apps/ede/store)"
+          [ -f dist/store.json ]
+          [ -z "$other" ]
+          [ "$built" = "$ours" ]
       - name: Signed checksums
         uses: ./.github/actions/updater-feed
         with:
