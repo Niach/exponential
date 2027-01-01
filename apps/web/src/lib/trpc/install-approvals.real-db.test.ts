@@ -141,7 +141,7 @@ describe.skipIf(!ready.ok)(`#EXP-1950 install approval`, () => {
     expect((await api(stranger).trust({ installId: S.installId })).installs.map((row) => row.installId)).toEqual([S.installId])
   })
 
-  it(`the server stores what it is given and judges nothing: an approval by an install on no chain pins nobody`, async () => {
+  it(`an approval by an install on no chain is refused and pins nobody`, async () => {
     const me = await user()
     await team(me)
     const A = await install(me)
@@ -149,14 +149,14 @@ describe.skipIf(!ready.ok)(`#EXP-1950 install approval`, () => {
     const X = await install(me) // never approved
     const Y = await install(me)
     await api(me).requestApproval({ installId: Y.installId })
-    await approve(X, Y)
-    expect(await db.select().from(installApprovals).where(eq(installApprovals.subjectInstallId, Y.installId))).toHaveLength(1)
+    // The server refuses an approval from an install the account has not
+    // vouched for, so nothing is stored and Y keeps waiting.
+    await expect(approve(X, Y)).rejects.toMatchObject({ code: `FORBIDDEN` })
+    expect(await db.select().from(installApprovals).where(eq(installApprovals.subjectInstallId, Y.installId))).toHaveLength(0)
     const view = await round(A)
     expect(A.store.pins[Y.endpointId]).toBeUndefined()
-    // X came after the chain (decision e): a New install too, any build.
     expect(view.rows.map((row) => row.installId).sort()).toEqual([X.installId, Y.installId].sort())
-    // The server's waiting list says Y is chained; the client does not believe it.
-    expect((await api(me).waiting()).map((row) => row.installId)).toEqual([X.installId])
+    expect((await api(me).waiting()).map((row) => row.installId).sort()).toEqual([X.installId, Y.installId].sort())
   })
 
   it(`decision (e): installs that existed are trusted once: the first to update adopts them and claims the root with their approvals; nothing waits`, async () => {
