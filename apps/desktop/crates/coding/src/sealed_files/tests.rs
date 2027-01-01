@@ -631,7 +631,56 @@ fn another_chats_files_cannot_be_opened() {
     // Asked for by its id: the server's answer, after one question.
     let missing = tool_text("Attachment not found".into(), true);
     assert_eq!(elsewhere.result(ATTACHMENTS_TOOL, &json!({ "op": "get", "id": id(1) }), missing.clone()), missing);
+    rig.store_message(&body, "user_1", &[id(1)]);
+    let encrypted = tool_text("This file is encrypted. Update Exponential to open it.".into(), true);
+    assert_eq!(elsewhere.result(ATTACHMENTS_TOOL, &json!({ "op": "get", "id": id(1) }), encrypted), tool_text(FILES_REFUSED_TEXT.into(), true));
     assert!(!api::chat_files::session_dir(&rig.dir, ACCOUNT, "s-else").unwrap().join(id(1)).exists());
+}
+
+/// Where the gateway lets it ([`crate::mcp_gateway::SealingTransform::with_other_chats`])
+/// a session gets another chat's files as it gets that chat's texts, and only
+/// once the server has said that the file is there for it.
+#[test]
+fn another_chats_files_open_for_a_session_that_may_read_them() {
+    use codemode::GatewayTransform as _;
+    use crate::mcp_gateway::{ATTACHMENTS_TOOL, SESSIONS_TOOL};
+    let rig = Rig::new();
+    let file = rig.file(1, "a.png", "image/png", b"pixels");
+    let body = rig.message("user_1", "Look", &[file]);
+    rig.store_message(&body, "user_1", &[id(1)]);
+    let elsewhere = crate::mcp_gateway::SealingTransform::new("s-else", "s-else", Some(rig.files().trpc)).with_files(&rig.dir, ACCOUNT).with_other_chats(true);
+    let read = |author: &str| {
+        let message = json!({ "id": "m", "sessionId": ROOT, "rootId": ROOT, "authorKind": "user", "authorId": author, "authorSessionId": null, "attachmentIds": [id(1)], "body": body });
+        let out = elsewhere.result(SESSIONS_TOOL, &json!({ "op": "get", "id": ROOT }), tool_text(json!({ "root": { "id": ROOT }, "children": [], "messages": [message] }).to_string(), false));
+        serde_json::from_str::<Value>(out["content"][0]["text"].as_str().unwrap()).unwrap()["messages"][0]["body"].clone()
+    };
+    assert_eq!(read("user_1"), format!("Look\n\n![image](/api/attachments/{})", id(1)));
+    assert_eq!(read("user_2"), LOCKED_TEXT);
+    let get = |refusal: &str| elsewhere.result(ATTACHMENTS_TOOL, &json!({ "op": "get", "id": id(1) }), tool_text(refusal.into(), true));
+    let own = api::chat_files::session_dir(&rig.dir, ACCOUNT, "s-else").unwrap();
+    // The server does not let this session at the file: nothing opens.
+    for refusal in ["Attachment not found", "Forbidden"] {
+        assert_eq!(get(refusal), tool_text(refusal.into(), true));
+    }
+    assert!(!own.join(id(1)).exists());
+    let encrypted = "This file is encrypted. Update Exponential to open it.";
+    let refused = tool_text(FILES_REFUSED_TEXT.into(), true);
+    // The sender, the row and the key are checked as in the own chat.
+    let store = |change: &dyn Fn(&mut Value)| change(rig.server.messages.lock().unwrap().get_mut(&id(1)).unwrap());
+    store(&|row| row["authorId"] = json!("user_2"));
+    assert_eq!(get(encrypted), refused);
+    store(&|row| (row["authorId"], row["attachmentIds"]) = (json!("user_1"), json!([])));
+    assert_eq!(get(encrypted), refused);
+    store(&|row| (row["attachmentIds"], row["rootId"]) = (json!([id(1)]), json!("22222222-2222-4222-8222-222222222222")));
+    assert_eq!(get(encrypted), refused);
+    store(&|row| row["rootId"] = json!(ROOT));
+    assert!(!own.join(id(1)).exists());
+    let answer: Value = serde_json::from_str(get(encrypted)["content"][0]["text"].as_str().unwrap()).unwrap();
+    let path = Path::new(answer["path"].as_str().unwrap());
+    assert!(path.starts_with(own), "its own folder, not that of the chat");
+    assert_eq!(fs::read(path).unwrap(), b"pixels");
+    // It is no file of the session's own chat.
+    assert!(!ChatFiles { root_id: Some("s-else".into()), session_id: "s-else".into(), ..rig.files() }.knows(&id(1)));
 }
 
 struct Upstream(Value);

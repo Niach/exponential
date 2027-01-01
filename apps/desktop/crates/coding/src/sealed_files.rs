@@ -7,8 +7,9 @@
 //!
 //! What opens a file (its key) came inside its message. This process keeps
 //! it in memory per chat ([`remember`]); a file it does not know is looked
-//! up by its message (`attachments.sealedMessage`), and only a session of
-//! that same chat gets it.
+//! up by its message (`attachments.sealedMessage`). A session gets its own
+//! chat's; another chat's only where the gateway lets it read those
+//! (`SealingTransform::with_other_chats`).
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -282,7 +283,7 @@ impl From<NotFound> for String {
     }
 }
 
-/// Opens the files of ONE session's chat into the account's private folder
+/// Opens files for ONE session into the account's private folder
 /// ([`api::chat_files`]).
 #[derive(Clone)]
 pub struct ChatFiles {
@@ -312,6 +313,16 @@ impl ChatFiles {
     /// if there is none. The error names neither the file nor its key.
     /// Blocking (a download).
     pub fn local_copy(&self, attachment_id: &str) -> Result<LocalFile, String> {
+        self.copy_of(attachment_id, false)
+    }
+
+    /// [`Self::local_copy`], or that of another chat's file: for a caller
+    /// the server has told that the file is there for it to read.
+    pub fn local_copy_of_any_chat(&self, attachment_id: &str) -> Result<LocalFile, String> {
+        self.copy_of(attachment_id, true)
+    }
+
+    fn copy_of(&self, attachment_id: &str, any_chat: bool) -> Result<LocalFile, String> {
         let attachment_id = attachment_id.to_ascii_lowercase();
         if !is_attachment_id(&attachment_id) {
             return Err("not an attachment id".into());
@@ -322,12 +333,12 @@ impl ChatFiles {
             Some(known) if known.listed => known.file,
             // A direct message can be ahead of its row: its word counts only
             // where the server names no message for the file.
-            remembered => match (self.look_up(&root, &attachment_id), remembered) {
+            remembered => match (self.look_up(&root, &attachment_id, any_chat), remembered) {
                 (Err(NotFound::NoRow(_)), Some(known)) => return self.open_copy(&attachment_id, &known.file),
                 (found, _) => return self.open_copy(&attachment_id, &found?),
             },
         };
-        self.open_copy(&attachment_id, &file).or_else(|err| match self.look_up(&root, &attachment_id) {
+        self.open_copy(&attachment_id, &file).or_else(|err| match self.look_up(&root, &attachment_id, any_chat) {
             Ok(found) if found != file => self.open_copy(&attachment_id, &found),
             _ => Err(err),
         })
@@ -368,11 +379,12 @@ impl ChatFiles {
         Ok(local(path))
     }
 
-    /// The file as its message lists it, asked of the server by attachment.
-    /// What it finds replaces what was remembered.
-    fn look_up(&self, root_id: &str, attachment_id: &str) -> Result<SealedFile, NotFound> {
+    /// The file as its message lists it, asked of the server by attachment:
+    /// a message of `root_id`'s chat, or of `any_chat`. What it finds
+    /// replaces what was remembered.
+    fn look_up(&self, root_id: &str, attachment_id: &str, any_chat: bool) -> Result<SealedFile, NotFound> {
         let row = api::attachments::sealed_message(&self.trpc, attachment_id).map_err(|err| NotFound::NoRow(err.to_string()))?;
-        if row.root_id != root_id {
+        if row.root_id != root_id && !any_chat {
             return Err(NotFound::Refused("the file belongs to another chat"));
         }
         let mut files = Vec::new();
@@ -385,7 +397,7 @@ impl ChatFiles {
         let (here, _) = shown(&files, Some(row.attachment_ids.as_deref().unwrap_or_default()));
         let found = here.iter().find(|file| file.object.attachment_id == attachment_id).cloned();
         let found = found.ok_or(NotFound::Refused("its message doesn't open here, or doesn't hold this file"))?;
-        known().remove(&(root_id.to_string(), attachment_id.to_string()));
+        known().remove(&(row.root_id.clone(), attachment_id.to_string()));
         remember(&row.root_id, std::slice::from_ref(&found), true);
         remember(&row.root_id, &here, true);
         Ok(found)

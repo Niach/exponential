@@ -1028,6 +1028,21 @@ fn a_row_without_an_agent_runs_claude_on_a_codex_default_machine() {
 
 // ---- the fresh session happy path ----
 
+/// An ordinary session opens the files of another chat it may read, a
+/// sandboxed one those of its own alone.
+#[test]
+fn a_sandboxed_session_opens_its_own_chats_files_alone() {
+    let _serial = crate::sealing::test_support::serial();
+    let dir = temp_dir("session-files");
+    let deps = make_deps("http://127.0.0.1:9", &dir.0, fake_worktrees(&dir.0));
+    let row = row("sess-files", None);
+    for (sandboxed, elsewhere) in [(false, true), (true, false)] {
+        let transform = session_transform(&deps, &row, sandboxed);
+        assert!(transform.opens_files(row.root_id_or_self()));
+        assert_eq!(transform.opens_files("another-root"), elsewhere);
+    }
+}
+
 /// EXP-1292: one claimed row with one issue — the brief is the seed
 /// prompt verbatim, the worktree sits on `exp/<IDENTIFIER>`, the branch
 /// is reported once the worktree exists, and no row is created.

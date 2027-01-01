@@ -1316,7 +1316,15 @@ fn gateway_allowed_here() -> bool {
     GATEWAY_IN_TEST.with(std::cell::Cell::get)
 }
 
-fn mcp_route(deps: &CodingDeps, row: &WorkItem, personal_key: &str) -> Result<(String, String), DisabledReason> {
+/// The gateway's transform of `row`'s session. A `sandboxed` one, and any in a
+/// member space, opens the encrypted files of its own chat alone.
+fn session_transform(deps: &CodingDeps, row: &WorkItem, sandboxed: bool) -> crate::mcp_gateway::SealingTransform {
+    crate::mcp_gateway::SealingTransform::new(&row.id, row.root_id_or_self(), Some(Arc::clone(&deps.trpc)))
+        .with_files(&deps.data_dir, &deps.account_id)
+        .with_other_chats(!sandboxed && !api::member_spaces::active())
+}
+
+fn mcp_route(deps: &CodingDeps, row: &WorkItem, personal_key: &str, sandboxed: bool) -> Result<(String, String), DisabledReason> {
     let direct = || (deps.trpc.base_url().to_string(), personal_key.to_string());
     if !gateway_allowed_here() {
         return Ok(direct());
@@ -1329,12 +1337,7 @@ fn mcp_route(deps: &CodingDeps, row: &WorkItem, personal_key: &str) -> Result<(S
             (api::trpc::SESSION_HEADER.to_string(), row.id.clone()),
         ],
     };
-    let transform = Arc::new(crate::mcp_gateway::SealingTransform::new(
-        &row.id,
-        row.root_id_or_self(),
-        Some(Arc::clone(&deps.trpc)),
-    )
-    .with_files(&deps.data_dir, &deps.account_id));
+    let transform = Arc::new(session_transform(deps, row, sandboxed));
     gateway_or_direct(row, codemode::gateway_grant(&row.id, &row.id, upstream, transform), direct)
 }
 
@@ -2576,7 +2579,7 @@ fn prepare_session(
     // Step 3 — the EXP-474 ignore guard, then the per-agent MCP wiring
     // pinned to the row (EXP-1458: through the device's MCP gateway).
     guard_agent_mcp(agent, &cwd, false)?;
-    let (mcp_base, mcp_key) = match mcp_route(deps, row, &personal_key) {
+    let (mcp_base, mcp_key) = match mcp_route(deps, row, &personal_key, sandbox.is_some()) {
         Ok(route) => route,
         Err(reason) => return Ok(Prepared::Disabled(reason)),
     };
@@ -3558,7 +3561,7 @@ fn prepare_resume(
     let (mcp_base, mcp_key) = if record.is_aside() {
         (deps.trpc.base_url().to_string(), personal_key.to_string())
     } else {
-        match mcp_route(deps, row, &personal_key) {
+        match mcp_route(deps, row, &personal_key, sandbox.is_some()) {
             Ok(route) => route,
             Err(reason) => return Ok(Prepared::Disabled(reason)),
         }

@@ -78,6 +78,8 @@ pub struct SealingTransform {
     outside: bool,
     /// Opens the encrypted files of this session's chat onto this computer.
     files: Option<ChatFiles>,
+    /// It opens those of the other chats it may read as well.
+    other_chats: bool,
     /// #EXP-2341: this session's `history` calls, for the trial counters.
     history: Mutex<HistoryCalls>,
     /// #EXP-2343: the `history` calls that fanned out, by the arguments
@@ -113,6 +115,7 @@ impl SealingTransform {
             new_roots: Mutex::default(),
             outside: false,
             files: None,
+            other_chats: false,
             history: Mutex::default(),
             history_calls: Mutex::default(),
         }
@@ -128,6 +131,7 @@ impl SealingTransform {
             new_roots: Mutex::default(),
             outside: true,
             files: None,
+            other_chats: false,
             history: Mutex::default(),
             history_calls: Mutex::default(),
         }
@@ -143,6 +147,13 @@ impl SealingTransform {
             session_id: self.session_id.clone(),
             root_id: Some(self.root_id.clone()),
         });
+        self
+    }
+
+    /// Whether the files of another chat open too, where the server lets this
+    /// session read that chat. Not unless said.
+    pub fn with_other_chats(mut self, other_chats: bool) -> Self {
+        self.other_chats = other_chats;
         self
     }
 
@@ -1018,9 +1029,10 @@ impl SealingTransform {
 
 impl SealingTransform {
     /// Whether this session's agent can open the files of `root`'s chat: its
-    /// own chat's alone. Of another the texts read, without their files.
-    fn opens_files(&self, root: &str) -> bool {
-        self.files.is_some() && root == self.root_id
+    /// own chat's, and another's only [`Self::with_other_chats`]. Without, the
+    /// texts of another read, without their files.
+    pub(crate) fn opens_files(&self, root: &str) -> bool {
+        self.files.is_some() && (self.other_chats || root == self.root_id)
     }
 
     /// `attachments get` of a file the server can't read: the path of its
@@ -1029,11 +1041,13 @@ impl SealingTransform {
     fn sealed_attachment(&self, args: &Value, refusal: &Value) -> Option<Value> {
         let id = args.get("id").and_then(Value::as_str)?;
         let files = self.files.as_ref()?;
-        let file = match files.local_copy(id) {
+        // The server says so only to a caller that may read the file's chat.
+        let encrypted = refusal.pointer("/content/0/text").and_then(Value::as_str).is_some_and(|text| text.starts_with(ENCRYPTED));
+        let copy = if encrypted && self.other_chats { files.local_copy_of_any_chat(id) } else { files.local_copy(id) };
+        let file = match copy {
             Ok(file) => file,
             Err(err) => {
                 log::warn!("gateway: attachment {id} has no opened copy: {err}");
-                let encrypted = refusal.pointer("/content/0/text").and_then(Value::as_str).is_some_and(|text| text.starts_with(ENCRYPTED));
                 return (encrypted || files.knows(id)).then(|| {
                     json!({ "content": [{ "type": "text", "text": enet_core::sealed_message::FILES_REFUSED_TEXT }], "isError": true })
                 });
