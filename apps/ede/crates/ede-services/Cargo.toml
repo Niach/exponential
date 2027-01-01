@@ -17,6 +17,8 @@ emcp = { path = "../../../desktop/crates/emcp" }
 ede-observability = { path = "../ede-observability" }
 # #AOS-62: `arcos` is the person's directory before anything here opens it.
 ede-dirs = { path = "../ede-dirs" }
+# #AOS-5: the accounts the person signs in to (the `mail` domain).
+ede-connectors = { path = "../ede-connectors" }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 serde.workspace = true
 serde_json = "1"

@@ -478,6 +478,36 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
   (a bearer over the socket) is gone and `serve` does not start it; it
   waits for a way agents reach it that is not a bearer.
 
+## Connectors: accounts the person signs in to (#AOS-5)
+
+`crates/ede-connectors` is a library `arcos-services` runs; no process of
+its own. The first connector is `mail` (IMAP and SMTP), a person-only
+domain like `secrets`: no MCP tool, not in the command line, nothing under
+`/services`. Without an account nothing of it runs.
+
+- **Sign-ins** are in the person's keyring and nowhere else. A locked or
+  missing keyring is an error, never a file instead.
+- **Connections** are always encrypted (port 993; 465, or 587 with
+  STARTTLS before anything else) and checked against the system's
+  certificates, without a way around it. A refused sign-in is not tried
+  again until the person signs in.
+- **Kept here**, in `$XDG_DATA_HOME/arcos/connectors` (0700, files 0600):
+  the inboxes' last 30 days, at most 500 mails per account, their text up
+  to 256 KB each, and mails that did not go out. Attachments are fetched
+  only when saved. Removing an account deletes its sign-in and all of it.
+- **Shown** is text alone: HTML becomes text, nothing in a mail is loaded,
+  and a link carries the address it really goes to beside its words.
+- **Sent** is a mail only when the person says so; one that may have
+  arrived already (`unsure`) is never sent again by itself.
+- **A mail the server doesn't give** is kept as far as it came and asked for
+  again later, but only once another mail has come: a server that refuses
+  everything makes the account wait, and nothing is lost.
+- **Logs** hold an account's random id and a kind of failure, never an
+  address, a subject or a server's words.
+
+`tests/mail.rs` runs it against a TLS server of its own; `tests/real.rs`
+is the check by hand against Dovecot, Postfix and gnome-keyring.
+
 ## Secrets: `arcos-secrets` (#EDE-316)
 
 The secret manager's process (crate `ede-secrets-service`) and the

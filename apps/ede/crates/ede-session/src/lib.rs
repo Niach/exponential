@@ -502,12 +502,12 @@ mod tests {
         let shell = crates.join("../../desktop/crates/ede-shell/src");
         // The binary, its main, the start of its `init` call, what it and
         // `watch_native_crashes` are called with, the component tags it
-        // reports under. The person's content passes through the shell and
-        // the sealed surfaces: `init_with(.., Trail::Places)`, no line's text.
+        // reports under. The person's content passes through the shell,
+        // the sealed surfaces and the services (mail): `init_with(.., Trail::Places)`, no line's text.
         let long_running: [(&str, std::path::PathBuf, &str, &str, &[&str]); 7] = [
             ("arcos-compositor", crates.join("ede-compositor/src/main.rs"), "init", "\"compositor\"", &["compositor"]),
             ("arcos-session", crates.join("ede-session/src/main.rs"), "init", "\"session\"", &["session"]),
-            ("arcos-services", crates.join("ede-services/src/main.rs"), "init", "\"services\"", &["services"]),
+            ("arcos-services", crates.join("ede-services/src/main.rs"), "init_with", "\"services\"", &["services"]),
             ("xdg-desktop-portal-exponential", crates.join("ede-portal/src/main.rs"), "init", "\"portal\"", &["portal"]),
             ("arcos-ui supervise", crates.join("ede-ui/src/main.rs"), "init", "\"ui-supervise\"", &["ui-supervise"]),
             ("arcos-shell", shell.join("main.rs"), "init_with", "\"shell\"", &["shell"]),
