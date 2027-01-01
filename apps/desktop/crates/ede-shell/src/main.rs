@@ -1343,6 +1343,7 @@ impl HostPlugin for Host {
                 if let Some(app) = args.get("app").and_then(Value::as_str).map(String::from) {
                     let pin = name == "ede_pin";
                     cx.defer(move |cx| {
+                        let app = panel_id(&shell.borrow(), &app);
                         dispatch(&shell, if pin { ShellEvent::TaskbarPin { app } } else { ShellEvent::TaskbarUnpin { app } }, cx);
                         pins_persist(&shell);
                     });
@@ -1702,6 +1703,7 @@ impl HostPlugin for Host {
 /// file manager), Version history (the shell's edit history), and the
 /// Exponential app when it is installed (it has its own desktop entry).
 const FILES_APP: &str = "at.exponential.files";
+const FILE_MANAGER: &str = "nemo";
 const HISTORY_APP: &str = "at.exponential.history";
 
 fn builtin_apps(demo: bool) -> Vec<apps::App> {
@@ -2566,6 +2568,7 @@ fn first_run_take(shell: &SharedShell, take: Vec<first_run::Found>, cx: &mut App
         match found {
             first_run::Found::Apps(apps) => {
                 for app in apps {
+                    let app = panel_id(&shell.borrow(), &app);
                     dispatch(shell, ShellEvent::TaskbarPin { app }, cx);
                 }
                 pins_persist(shell);
@@ -2887,6 +2890,16 @@ fn pinned_as(app: &str, standalone: &[String]) -> String {
     if standalone.iter().any(|s| s == id) { apps::COMPONENT_APP_ID.to_string() } else { app.to_string() }
 }
 
+/// A saved pin or favourite by the app's one name. The menu's own Files
+/// entry is the file manager's where that has one ([`builtin_apps`]).
+fn saved_as(installed: &[apps::App], app: &str, standalone: &[String]) -> String {
+    let own = app.trim_end_matches(".desktop");
+    if own == FILES_APP && !installed.iter().any(|a| a.id.trim_end_matches(".desktop") == FILES_APP) {
+        return FILE_MANAGER.to_string();
+    }
+    apps::panel_id(installed, &pinned_as(app, standalone))
+}
+
 /// The Exponential app's ids: one IDE per person, a hand-off target.
 const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"];
 
@@ -2986,6 +2999,14 @@ fn bring_forward(shell: &SharedShell, apps: &[&str]) -> bool {
 /// the Steam game an X11 window's process runs.
 fn app_entry<'a>(shell: &'a Shell, app: &str) -> Option<&'a apps::App> {
     apps::for_window(&shell.apps, app).or_else(|| shell.x11_hints.cached(app).and_then(|h| h.steam_game.as_deref()).and_then(|game| apps::for_steam_game(&shell.apps, game)))
+}
+
+/// The app's one name on the panel ([`apps::panel_id`]), a Steam game's too.
+fn panel_id(shell: &Shell, app: &str) -> String {
+    match app_entry(shell, app) {
+        Some(entry) if apps::for_window(&shell.apps, app).is_none() => entry.id.trim_end_matches(".desktop").to_string(),
+        _ => apps::panel_id(&shell.apps, app),
+    }
 }
 
 /// The entry's icon, else (#EDE-242) the window's own `_NET_WM_ICON`.
@@ -3851,7 +3872,10 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
         for e in uicore_data::workspace_events(&s.model, &workspaces) {
             s.model = reduce(&s.model, &e);
         }
-        for e in uicore_data::window_events(&s.model, &s.windows, &list) {
+        learn_x11_apps(&mut s, &list);
+        // A window joins its app's button, whatever it calls itself.
+        let named: Vec<ede_protocol::WindowInfo> = list.iter().map(|w| ede_protocol::WindowInfo { app_id: w.app_id.as_deref().map(|app| panel_id(&s, app)), ..w.clone() }).collect();
+        for e in uicore_data::window_events(&s.model, &s.windows, &named) {
             s.model = reduce(&s.model, &e);
         }
         let active = s.model.workspaces.active;
@@ -3861,7 +3885,6 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
             s.launches.mapped(app);
         }
         let next = s.focus_next.opened(list.iter().map(|w| (w.id.as_str(), w.app_id.as_deref())), Instant::now());
-        learn_x11_apps(&mut s, &list);
         s.windows = list;
         next
     };
@@ -6436,6 +6459,17 @@ fn file_work(shell: &SharedShell, verb: &'static str, thing: &'static str, cx: &
     .detach();
 }
 
+/// The file manager's Properties window of `paths`, in front: it runs
+/// already and gets no launch token, so its window would open behind.
+fn properties(shell: &SharedShell, paths: Vec<std::path::PathBuf>, cx: &mut App) {
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(desktop_files::FILE_MANAGERS, known, Instant::now());
+    }
+    file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&paths));
+}
+
 /// #AOS-34: a pick of an app's menu in the start menu; the menu closes
 /// where the pick opens a window.
 fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
@@ -6466,7 +6500,7 @@ fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
             close(shell, "start-menu", cx);
             dispatch(shell, ShellEvent::StartMenuClose, cx);
             if value == "properties" {
-                file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&[entry]));
+                properties(shell, vec![entry], cx);
             } else if let Some(tool) = remove_tool() {
                 person_launch(shell, &format!("{tool} {}", desktop_files::quoted(&entry.to_string_lossy())));
             }
@@ -6967,7 +7001,9 @@ fn main() {
     let standalone = scanned.standalone;
     tracing::info!(?standalone, "the person's own app entries left out for the component");
     let mut installed = scanned.apps;
-    installed.extend(builtin_apps(demo));
+    // One "Files": the file manager's own entry, whose windows it names.
+    let has_files = !demo && installed.iter().any(|a| a.id.trim_end_matches(".desktop") == FILE_MANAGER);
+    installed.extend(builtin_apps(demo).into_iter().filter(|a| !has_files || a.id.trim_end_matches(".desktop") != FILES_APP));
     // #VAPP-273: the apps on the Engine: the factory ones, then the person's
     // (the goldens: with EDE_APPS_DIR, or the shipped widgets for [`demo_widgets`]).
     let engine_apps = match demo && std::env::var_os("EDE_APPS_DIR").is_none() {
@@ -7186,7 +7222,7 @@ fn main() {
         let mut model = ShellState::default();
         let saved = if demo { json!({"pinned": ["firefox", "nemo", "org.gnome.Calculator"]}) } else { settings::shell_json() };
         for app in saved.get("pinned").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            model = reduce(&model, &ShellEvent::TaskbarPin { app: pinned_as(app, &standalone) });
+            model = reduce(&model, &ShellEvent::TaskbarPin { app: saved_as(&installed, app, &standalone) });
         }
         // #EDE-276: Group windows by application (on unless the file says off; on in the demo).
         let grouped = if demo { true } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
@@ -7203,7 +7239,7 @@ fn main() {
             }
         }
         let menu_apps: Vec<StartMenuApp> = installed.iter().map(apps::App::start_menu_app).collect();
-        let favourites: Option<Vec<String>> = saved.get("favourites").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|app| pinned_as(app, &standalone)).collect());
+        let favourites: Option<Vec<String>> = saved.get("favourites").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|app| saved_as(&installed, app, &standalone)).collect());
         feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, favourites.as_ref().unwrap_or(&model.taskbar.pinned)));
         let applets = applets_json(feed.get("/services").unwrap_or(&Value::Null));
         feed.set("/applets", applets);
@@ -8844,6 +8880,11 @@ mod ide_launch {
         let buttons = uicore_model::taskbar_buttons(&model);
         assert_eq!(buttons.iter().map(|b| (b.app.as_str(), b.windows.clone())).collect::<Vec<_>>(), [("firefox", vec![]), ("at.exponential", vec!["w1".to_string()]), ("nemo", vec![])]);
         assert_eq!(pinned_as("firefox.desktop", &standalone), "firefox.desktop", "another app's pin stays");
+        // A saved pin has its app's one name; Files is the file manager's own.
+        let installed = uicore_data::apps::demo();
+        assert_eq!(saved_as(&installed, "firefox.desktop", &standalone), "firefox");
+        assert_eq!(saved_as(&installed, "at.exponential.files.desktop", &standalone), "nemo");
+        assert_eq!(saved_as(&builtin_apps(true), "at.exponential.files", &standalone), "at.exponential.files");
         // Not in the favourites either: the start menu lists no entry of it.
         let apps = [uicore_model::StartMenuApp { id: "firefox".into(), name: "Firefox".into(), comment: String::new(), categories: vec![], keywords: String::new() }];
         let mut menu = model.clone();
