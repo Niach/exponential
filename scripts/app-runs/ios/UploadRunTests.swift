@@ -20,6 +20,14 @@ final class UploadRunTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
         try? app.debugDescription.write(toFile: "\(out)/\(name).txt", atomically: true, encoding: .utf8)
     }
+    /// What every failure looked like, before the test ends.
+    private nonisolated(unsafe) var failures = 0
+    override func record(_ issue: XCTIssue) {
+        failures += 1; let n = failures
+        say("STOP \(issue.compactDescription.prefix(160))")
+        MainActor.assumeIsolated { keep(XCUIApplication(), "stop-\(n)") }
+        super.record(issue)
+    }
     @MainActor private func has(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
@@ -119,10 +127,11 @@ final class UploadRunTests: XCTestCase {
 
     @MainActor func testSubIssue() {
         let app = start(), title = "Run sub-issue"
-        let tab = shellEntry(app, "tab-issues", within: 20)
-        if tab.exists, tab.isHittable { tab.tap() }
-        let row = has(app, "APP-2")
-        expect(row, within: 30, "APP-2 isn't listed"); row.tap(); settle(2)
+        showBoard(app); settle(1)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'issue-row-'")).firstMatch
+        expect(row, within: Wait.sync, "The board lists no issue")
+        // Its title: the row's own tap point is the priority.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap(); settle(2)
         let add = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'sub-issues-add'")).firstMatch
         for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp() }
         keep(app, "sub-parent"); add.tap()
@@ -156,8 +165,10 @@ final class UploadRunTests: XCTestCase {
         photos.buttons["Share"].firstMatch.tap(); settle(4); keep(photos, "share-sheet")
         let target = photos.descendants(matching: .any).matching(NSPredicate(format: "label == 'Exponential'")).firstMatch
         if !target.waitForExistence(timeout: 5), photos.cells["More"].exists { photos.cells["More"].tap(); settle(2) }
-        expect(target, within: 10, "Exponential isn't in the share sheet"); target.tap(); settle(6); keep(photos, "share-to")
-        has(photos, "New issue").tap(); settle(3); keep(photos, "share-issue")
+        expect(target, within: 10, "Exponential isn't in the share sheet"); target.tap()
+        let new = has(photos, "New issue")
+        for i in 1...3 where !new.waitForExistence(timeout: 8) { keep(photos, "share-to-\(i)") }
+        keep(photos, "share-to"); expect(new, within: 1, "The share sheet shows no New issue"); new.tap(); settle(3); keep(photos, "share-issue")
         if photos.textFields["Issue title"].exists { photos.textFields["Issue title"].tap(); photos.typeText("Run share ") }
         mode("refuse 1")
         let create = photos.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Create' AND label ENDSWITH 'issue'")).firstMatch

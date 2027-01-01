@@ -23,13 +23,13 @@ def up(sid,path,sealed,name="file",typ="application/octet-stream"):
     return a.get("attachmentId") or a.get("id") or a["attachment"]["id"]
 keys={}
 T=["Pictures from the site visit","Clip, note and report","Files that don't open","Removed and damaged files","Pick a front page","Plan for the front page","Large files","Plain files as today","Long page"]
-def chat(title,share=True):
+def chat(title,share=True,owner=None):
     sid=str(uuid.uuid4()); k=tool({"op":"key"}); keys[title]={"root":sid,"secret":k["secret"]}
     cols=[c for c in sql("select column_name from information_schema.columns where table_name='sessions' and is_generated='NEVER' order by ordinal_position").split("\n")]
-    over={"id":q(sid),"root_id":q(sid),"title":q(title),"seal_public_key":q(k["public"]),"seal_epoch":"1","blocked":"null","needs_input":"false","digest":"null","shared":"true" if share else "false","status":"'idle'","branch":"null","repository_id":"null","created_at":"now()","updated_at":"now()","last_turn_at":"now()"}
+    over={"id":q(sid),"root_id":q(sid),"user_id":q(owner or ME),"title":q(title),"seal_public_key":q(k["public"]),"seal_epoch":"1","blocked":"null","needs_input":"false","digest":"null","shared":"true" if share else "false","status":"'idle'","branch":"null","repository_id":"null","created_at":"now()","updated_at":"now()","last_turn_at":"now()"}
     sql(f"insert into sessions ({','.join(cols)}) select {','.join(over.get(c,c) for c in cols)} from sessions where id='{TPL}'")
     n=sql(f"select id from conversations where session_id='{sid}'")
-    if not n: n=str(uuid.uuid4()); sql(f"insert into conversations(id,team_id,kind,session_id,shared,owner_id) values('{n}','{TEAM}','session','{sid}',{'true' if share else 'false'},'{ME}')")
+    if not n: n=str(uuid.uuid4()); sql(f"insert into conversations(id,team_id,kind,session_id,shared,owner_id) values('{n}','{TEAM}','session','{sid}',{'true' if share else 'false'},'{owner or ME}')")
     return {"id":sid,"pub":k["public"],"conv":n,"n":0,"share":share}
 def seal(c,file,name,typ,poster=None,tamper=None,**kw):
     t=RUN+"/seal-"+uuid.uuid4().hex; r=tool({"op":"file","source":M+"/"+file,"target":t})
@@ -85,4 +85,5 @@ row(c,"me",f"Plain picture and file.\n\n![chart.png](/api/attachments/{i})\n\n[r
 c=chat("Long page")
 t=seal(c,"tall.png","tall.png","image/png",width=600,height=3000); b=seal(c,"chart.png","chart.png","image/png",width=1600,height=1000)
 card(c,{"kind":"surface","result":True,"title":"The long page","surface":{"version":"1.0","root":{"id":"t","component":"Text","props":{"text":"The long page"}},"data":{}},"pictures":[{"label":"web","attachmentId":t["attachmentId"],"width":600,"height":3000},{"label":"web-chart","attachmentId":b["attachmentId"],"width":1600,"height":1000}]},[t,b])
+long=c["id"]; c=chat("Where the long page is",owner=OTHER); row(c,"agent",f"Here it is: [the long page](~/sessions/{long})")
 p=RUN+"/keys.json"; fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600); os.write(fd,json.dumps(keys).encode()); os.close(fd); print("seeded",len(keys))

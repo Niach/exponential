@@ -4,14 +4,17 @@
 // data on localhost only.
 //   DATABASE_URL=… RUN_DIR=… bun standin.ts <sync port> <file port>
 // `$RUN_DIR/mode` "refuse <n>": the n-th file from then on isn't stored.
-import { SQL } from "bun"
+import pg from "pg"
 import { createHash } from "node:crypto"
-import { mkdirSync, readFileSync, rmSync } from "node:fs"
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { dirname } from "node:path"
 
 const dir = process.env.RUN_DIR!
-const sql = new SQL(process.env.DATABASE_URL!, { max: 8, connection: { TimeZone: `UTC` } })
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 8, options: `-c TimeZone=UTC` })
+pool.on(`error`, () => {})
+const sql = async (text: TemplateStringsArray, ...values: unknown[]) =>
+  (await pool.query(text.reduce((all, part, i) => `${all}$${i}${part}`), values)).rows
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // ---- Table sync -------------------------------------------------------------
@@ -71,7 +74,7 @@ class Shape {
   private async read(at: string) {
     const pk = await primaryKey(this.table)
     const columns = this.columns ?? (await sql`select attname as name from pg_attribute where attrelid = ${this.table}::regclass and attnum > 0 and not attisdropped`).map((r: { name: string }) => r.name)
-    const found: Row[] = await sql.unsafe(
+    const { rows: found }: { rows: Row[] } = await pool.query(
       `select ${columns.map((c: string) => `${quote(c)}::text as ${quote(c)}`).join(`, `)} from ${quote(this.table)}${this.where ? ` where ${this.where}` : ``}`
     )
     const next = new Map<string, Row>()
@@ -94,14 +97,19 @@ class Shape {
 }
 
 const shapes = new Map<string, Shape>()
+// Every start has handles of its own, so an app never keeps rows of an earlier database.
+const started = `${Date.now()}-${process.pid}`
+const hold = Number(process.env.SYNC_HOLD_MS ?? 20_000)
 const position = async () => String((await sql`select pg_current_wal_insert_lsn()::text as at`)[0].at)
 
 async function sync(request: Request): Promise<Response> {
   const query = new URL(request.url).searchParams
   const table = query.get(`table`)
   if (!table) return new Response(`{"status":"active"}`, { headers: { "content-type": `application/json` } })
+  const note = (text: string) => process.env.SYNC_LOG && appendFileSync(process.env.SYNC_LOG, `${new Date().toISOString().slice(11, 23)} ${table} ${text}\n`)
+  note(`in offset=${query.get(`offset`)} live=${query.get(`live`) ?? ``}`)
   const columns = query.get(`columns`)?.split(`,`).map((c) => c.trim().replace(/^"|"$/g, ``)) ?? null
-  const handle = createHash(`sha1`).update(JSON.stringify([table, columns, query.get(`where`)])).digest(`hex`).slice(0, 16)
+  const handle = createHash(`sha1`).update(JSON.stringify([started, table, columns, query.get(`where`)])).digest(`hex`).slice(0, 16)
   let shape = shapes.get(handle)
   if (!shape) shapes.set(handle, (shape = new Shape(handle, table, columns, query.get(`where`))))
   if (shape.schema === `{}`) shape.schema = await schema(table, columns)
@@ -123,13 +131,14 @@ async function sync(request: Request): Promise<Response> {
 
   await shape.refresh(await position())
   const offset = query.get(`offset`) ?? `-1`
+  note(`read offset=${offset} live=${query.get(`live`) ?? ``} rows=${shape.rows.size} n=${shape.n}`)
   if (offset === `now`) return answer(200, [done])
   if (offset === `-1`) return answer(200, [...[...shape.rows].map(([key, row]) => message(key, row, `insert`)), done])
   const from = Number(offset.split(`_`)[0])
   if ((query.get(`handle`) ?? handle) !== handle || from > shape.n) {
     return answer(409, [{ headers: { control: `must-refetch` } }])
   }
-  const end = Date.now() + (query.get(`live`) === `true` ? 20_000 : 0)
+  const end = Date.now() + (query.get(`live`) === `true` ? hold : 0)
   for (;;) {
     const ops = shape.log.filter((op) => op.n > from)
     if (ops.length || Date.now() >= end || request.signal.aborted) return answer(200, [...ops.map((op) => message(op.key, op.value, op.operation)), done])
