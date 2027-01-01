@@ -36,6 +36,7 @@
     "accountDeleted"
   ],
   "procedures": [
+    "attachments.sealedMessage",
     "connStats.record",
     "devices.completeCommand",
     "devices.heartbeat",
