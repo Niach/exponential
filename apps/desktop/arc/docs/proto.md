@@ -209,6 +209,13 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   Limit, as for a handshake: a removal another device made while the computer
   was offline counts once a device that knows of it tells the computer; the
   returning phone may not know it yet.
+- Amendments 38 (#ARC-67), `devices.changed {}`, phone → endpoint, `AV1` COMMAND:
+  the phone's device list has a new certificate or removal. It goes to each of
+  the user's computers the phone is connected to, once the change is in its own
+  list. The endpoint fetches the list again, one fetch at a time and once more if
+  another change is announced meanwhile; nothing waits for it. It also fetches
+  the list with a phone's first message after its own start, as after a return.
+  An older endpoint ignores the message.
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence
@@ -966,7 +973,9 @@ opens them on the ARC. The computer still runs them; the ARC gets names only.
   names; both sides check.
 - **The choice** is the computer's, stored under the ARC's ed25519 key. It takes
   `apps.choose` under the same device rule as `apps.show`, and only for an ARC
-  of the user that isn't removed. An `id` it doesn't list is kept but not sent
+  of the user that isn't removed. An ARC it doesn't know may have been paired while
+  this phone was connected: it takes over that phone's device list first (2 s at
+  most). An `id` it doesn't list is kept but not sent
   to the ARC. The choice goes when the ARC is removed, and isn't carried over to
   another Exponential account.
 - **The phone** sends `apps.choose` when the person changes something, and again

@@ -1,3 +1,4 @@
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import { assertOutsideSpace } from "@/lib/spaces/context"
 import { endSpacesInTx, finishEndedSpaces, spaceIdsOf, type EndedSpace } from "@/lib/spaces/end"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
@@ -714,7 +715,7 @@ export const agentsRouter = router({
             )
           )
       }
-      await tx.delete(agents).where(eq(agents.id, agent.id))
+      await keysCheckedAtEnd(tx, () => tx.delete(agents).where(eq(agents.id, agent.id)))
       return { txid, kills }
     })
     await relayKillDeletedBestEffort(result.kills)

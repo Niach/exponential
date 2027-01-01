@@ -579,6 +579,13 @@
         "t": "apps.choose"
       },
       "name": "apps.choose: none"
+    },
+    {
+      "bytes": "41563110a161746f646576696365732e6368616e676564",
+      "fields": {
+        "t": "devices.changed"
+      },
+      "name": "devices.changed"
     }
   ]
 }

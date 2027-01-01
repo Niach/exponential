@@ -4,6 +4,7 @@
 // import row, the team cascades its landed attachments' rows, and their
 // objects are deleted first. Runs from the import worker's sweep.
 import { and, eq, inArray, lt } from "drizzle-orm"
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import { db } from "@/db/connection"
 import { attachments, teamImports, teams } from "@/db/schema"
 import { relayKillDeletedBestEffort, teamKillTargets } from "@/lib/sessions/lifecycle"
@@ -29,7 +30,7 @@ export async function sweepAbandonedTeamImports(now: Date = new Date()): Promise
     // The team cascades the import row and every landed attachment.
     const kills = await db.transaction(async (tx) => {
       const targets = await teamKillTargets(tx, imp.teamId)
-      await tx.delete(teams).where(eq(teams.id, imp.teamId))
+      await keysCheckedAtEnd(tx, () => tx.delete(teams).where(eq(teams.id, imp.teamId)))
       return targets
     })
     await relayKillDeletedBestEffort(kills)

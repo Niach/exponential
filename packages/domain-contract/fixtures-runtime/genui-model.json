@@ -41,7 +41,7 @@
       ]
     },
     "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is.",
-    "localWarmMinutes": 10,
+    "localWarmMinutes": 2,
     "localCritique": {
       "system": "You review and improve user interfaces written as A2UI Express with the eui core catalog. List what the draft misses from the request in <critique>…</critique>, then reply with the complete improved <a2ui>…</a2ui> block: theme first, then root.",
       "ask": "Critique the draft against the request, then write the improved screen."
