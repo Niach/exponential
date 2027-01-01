@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type TouchEvent } from "react"
 import { mosaicTiles, PLAN_PAGE_COPY, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS, PLAN_PAGE_WIDE } from "@exp/domain-contract/plan-page"
+import { AttachmentImage } from "./attachment-source"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { conceptIcon } from "./icons.generated"
@@ -36,7 +37,7 @@ function GroupImage({ src, alt, className, style, menu }: { src: string; alt: st
   if (src.startsWith(PENDING)) return <PendingPicture src={src} />
   if (failed === src) return <PendingPicture src={src} failed={alt} />
   return (
-    <img
+    <AttachmentImage
       src={src}
       alt={alt}
       {...(menu ? imageMenuProps(src) : {})}

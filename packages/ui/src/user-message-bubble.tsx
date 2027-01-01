@@ -6,6 +6,7 @@ import type { DeliveryState } from "@exp/domain-contract/message-delivery"
 import { MESSAGE_DELIVERY_TEST_IDS } from "@exp/domain-contract/message-delivery"
 import type { TranscriptRowLayout, TranscriptSender } from "@exp/domain-contract/transcript-grouping"
 import { TRANSCRIPT_COPY, TRANSCRIPT_LAYOUT } from "@exp/domain-contract/transcript-grouping"
+import { AttachmentImage } from "./attachment-source"
 import { AttachmentFileLink } from "./attachment-thumb"
 import { cn } from "./cn"
 import { conceptIcon } from "./icons.generated"
@@ -80,6 +81,7 @@ export function MessageBubble({
   children,
   imageSrc,
   files,
+  attachments,
   author,
   onPress,
   time,
@@ -103,6 +105,8 @@ export function MessageBubble({
   imageSrc?: string | null
   /** Wave D: the files the message carried, as file chips. */
   files?: readonly { name: string; url: string }[]
+  /** #EXP-2969: the message's own files (`MessageFiles`), under its text. */
+  attachments?: ReactNode
   /** `in` only: the sender's name line (the group's first bubble). */
   author?: string | null
   /** `in` only: a cross-session sender: the whole bubble opens it.
@@ -175,13 +179,14 @@ export function MessageBubble({
       ) : null}
       {children !== undefined && children !== null ? (
         children
-      ) : text !== undefined ? (
+      ) : text !== undefined && !(text === `` && attachments) ? (
         renderText ? renderText(text) : <p className="whitespace-pre-wrap">{text}</p>
       ) : null}
+      {attachments ? <div className={text === `` ? undefined : `mt-2`}>{attachments}</div> : null}
       {imageSrc && failedImage === imageSrc ? (
         <PictureTile text={unavailableText(``)} className="mt-2 h-20 w-40 rounded-md border border-glass-stroke-card" />
       ) : imageSrc ? (
-        <img
+        <AttachmentImage
           src={imageSrc}
           alt=""
           loading="lazy"

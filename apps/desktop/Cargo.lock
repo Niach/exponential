@@ -484,6 +484,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-pictures"
+version = "0.14.230"
+dependencies = [
+ "arc-display",
+ "exp-http",
+ "flume 0.11.1",
+ "reqwest",
+ "rustls",
+ "tokio",
+]
+
+[[package]]
 name = "arc-proto"
 version = "0.14.230"
 dependencies = [
@@ -982,6 +994,7 @@ dependencies = [
  "arc-audio",
  "arc-core",
  "arc-display",
+ "arc-pictures",
  "arc-proto",
  "arc-voice",
  "backend-arc",
@@ -998,7 +1011,6 @@ dependencies = [
  "etalk-crispasr",
  "eui-core",
  "eui-micro",
- "exp-http",
  "flume 0.11.1",
  "genui-local",
  "getrandom 0.4.3",
@@ -1007,7 +1019,6 @@ dependencies = [
  "libc",
  "log",
  "qrcode",
- "reqwest",
  "runner-core",
  "runner-service",
  "serde",

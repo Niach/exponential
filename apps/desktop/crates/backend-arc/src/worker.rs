@@ -82,6 +82,29 @@ pub enum Ended {
     Renew,
 }
 
+/// How often this computer's sign-in is looked at.
+const ACCOUNT: Duration = Duration::from_secs(5);
+
+/// Tells the hub when another Exponential account is signed in here, or none.
+fn watch_account(machine_dir: PathBuf, mut account: Option<String>, stopping: Arc<AtomicBool>, hub: flume::Sender<Input>) {
+    let run = move || loop {
+        std::thread::sleep(ACCOUNT);
+        if stopping.load(Ordering::SeqCst) {
+            return;
+        }
+        let now = crate::exponential::signed_in_as(&machine_dir);
+        if now != account {
+            account = now.clone();
+            if hub.send(Input::Account(now)).is_err() {
+                return;
+            }
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("arc-account".into()).spawn(run) {
+        log::warn!("arc: a change of the account isn't noticed: {e}");
+    }
+}
+
 /// Runs until `stop()` turns true, or `renew()` does while no turn runs (or
 /// for [`LONGEST`]). `working` is told whether one runs.
 pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool, working: &dyn Fn(bool)) -> Result<Ended, String> {
@@ -187,6 +210,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
         let here_dir = cfg.store.dir().to_path_buf();
         let machine_dir_apps = cfg.machine_dir.clone();
+        let account_dir = cfg.machine_dir.clone();
         let (net_apps, rt_apps) = (net.clone(), rt.handle().clone());
         std::thread::Builder::new()
             .name("arc-hub".into())
@@ -238,9 +262,12 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), fetch, move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
+                let account = crate::exponential::signed_in_as(&account_dir);
+                watch_account(account_dir, account.clone(), stopping.clone(), hub_tx.clone());
                 let mut display = Display::new(Some(store.file("surface.json")));
-                match crate::pictures::Pictures::start() {
-                    Ok(pictures) => display.set_loader(Box::new(pictures)),
+                let pictures = crate::pictures::Setting::load(store.clone(), account.clone());
+                match crate::pictures::start(pictures.switch()) {
+                    Ok(loader) => display.set_loader(Box::new(loader)),
                     Err(e) => log::warn!("arc: no pictures on the ARC: {e}"),
                 }
                 let mut hub = Hub::new(
@@ -257,6 +284,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 })
                 .with_answers(answers)
                 .with_apps(apps)
+                .with_pictures(pictures)
                 .with_link(link);
                 let mut here = devices.with(|r| hub.here().named(r));
                 here.save(&here_dir);

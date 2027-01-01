@@ -8,8 +8,10 @@
 // read the issue. So the inline copy is BOUNDED here: full resolution is what
 // the signed `downloadUrl` is for, the inline copy only has to be readable.
 //
-// Pure and side-effect free apart from the lazy `sharp` import, so the whole
+// Side-effect free apart from the lazy `sharp` import and its turn, so the whole
 // policy is unit-testable without an object store.
+
+import { asRefusal, openPicture, pictureInput, pictureKind, type PictureRefusal, PictureRefused, pictureTimeout } from "@/lib/storage/open-picture"
 
 /** Anything at or under this stays exactly as it is (EXP-704's text twin). */
 const MAX_INLINE_IMAGE_BYTES = 300 * 1024
@@ -27,6 +29,18 @@ export interface InlineImage {
   height?: number
   /** False when the original passed through untouched. */
   downscaled: boolean
+}
+
+/** A picture that is not opened here, and what the agent reads instead. */
+export interface PictureNotShown {
+  notShown: string
+}
+
+const NOT_SHOWN: Record<PictureRefusal, string> = {
+  "too-large": `This picture is too large to show here. Open it with its link.`,
+  busy: `This picture can't be shown right now. Open it with its link, or try again in a moment.`,
+  unreadable: `This file can't be shown as a picture. Open it with its link.`,
+  nested: `This file can't be shown as a picture. Open it with its link.`,
 }
 
 // eslint-disable-next-line quotes -- esbuild rejects template literals inside typeof import()
@@ -65,70 +79,86 @@ async function loadSharp(): Promise<SharpFactory | null> {
  * small enough to read (longest edge <= 1280 px); otherwise a WebP re-encode
  * that fits inside 1280 px with EXIF orientation applied (both the Claude
  * and the MCP image content types accept `image/webp`). An animated GIF
- * contributes its first frame. Returns null when the bytes are not a decodable
- * image or sharp is unavailable — the caller then inlines the original.
+ * contributes its first frame. Without a usable `sharp` the original goes in
+ * as it is (EXP-511).
+ *
+ * A picture that is not opened here (unreadable, too large, or too many at
+ * once, lib/storage/open-picture.ts) is {@link PictureNotShown}: the caller then
+ * gives that text and the download link.
  */
 export async function inlineImageForContext(
   bytes: Uint8Array,
   contentType: string
-): Promise<InlineImage | null> {
+): Promise<InlineImage | PictureNotShown> {
   const sharp = await loadSharp()
-  if (!sharp) return null
+  if (!sharp) return { data: bytes, mimeType: contentType, downscaled: false }
 
   const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   try {
-    // `animated: false` (the default) reads the FIRST frame of a GIF/WebP
-    // sequence, which is also what the re-encode below emits.
-    const metadata = await sharp(input).metadata()
-    const width = metadata.width
-    const height = metadata.height
-    const longestEdge = Math.max(width ?? 0, height ?? 0)
-
-    if (
-      longestEdge > 0 &&
-      longestEdge <= MAX_INLINE_IMAGE_EDGE &&
-      bytes.byteLength <= MAX_INLINE_IMAGE_BYTES
-    ) {
-      return {
-        data: bytes,
-        mimeType: contentType,
-        width,
-        height,
-        downscaled: false,
-      }
-    }
-
-    let best: InlineImage | null = null
-    for (const quality of WEBP_QUALITY_LADDER) {
-      const encoded = await sharp(input)
-        // EXIF orientation applied, so a portrait phone shot does not reach
-        // the agent on its side (and the resize below sees the real edges).
-        .rotate()
-        .resize({
-          width: MAX_INLINE_IMAGE_EDGE,
-          height: MAX_INLINE_IMAGE_EDGE,
-          fit: `inside`,
-          withoutEnlargement: true,
-        })
-        .webp({ quality })
-        .toBuffer({ resolveWithObject: true })
-      best = {
-        data: new Uint8Array(
-          encoded.data.buffer,
-          encoded.data.byteOffset,
-          encoded.data.byteLength
-        ),
-        mimeType: `image/webp`,
-        width: encoded.info.width,
-        height: encoded.info.height,
-        downscaled: true,
-      }
-      if (encoded.data.byteLength <= MAX_INLINE_IMAGE_BYTES) return best
-    }
-    // Every rung tried; the smallest one is still the right answer.
-    return best
+    if (pictureKind(bytes) !== `raster`) throw new PictureRefused(`unreadable`)
+    return await openPicture(() => bound(sharp, input, bytes, contentType))
   } catch (error) {
-    console.warn(`[mcp] could not bound an inline image`, error)
-    return null
+    const refusal = asRefusal(error)
+    console.warn(`[mcp] ${refusal.message}`)
+    return { notShown: NOT_SHOWN[refusal.reason] }
   }
+}
+
+async function bound(
+  sharp: SharpFactory,
+  input: Buffer,
+  bytes: Uint8Array,
+  contentType: string
+): Promise<InlineImage> {
+  // `animated: false` (the default) reads the FIRST frame of a GIF/WebP
+  // sequence, which is also what the re-encode below emits.
+  const metadata = await sharp(input, pictureInput).metadata()
+  const width = metadata.width
+  const height = metadata.height
+  const longestEdge = Math.max(width ?? 0, height ?? 0)
+
+  if (
+    longestEdge > 0 &&
+    longestEdge <= MAX_INLINE_IMAGE_EDGE &&
+    bytes.byteLength <= MAX_INLINE_IMAGE_BYTES
+  ) {
+    return {
+      data: bytes,
+      mimeType: contentType,
+      width,
+      height,
+      downscaled: false,
+    }
+  }
+
+  let best: InlineImage | undefined
+  for (const quality of WEBP_QUALITY_LADDER) {
+    const encoded = await sharp(input, pictureInput)
+      // EXIF orientation applied, so a portrait phone shot does not reach
+      // the agent on its side (and the resize below sees the real edges).
+      .rotate()
+      .resize({
+        width: MAX_INLINE_IMAGE_EDGE,
+        height: MAX_INLINE_IMAGE_EDGE,
+        fit: `inside`,
+        withoutEnlargement: true,
+      })
+      .webp({ quality })
+      .timeout(pictureTimeout)
+      .toBuffer({ resolveWithObject: true })
+    best = {
+      data: new Uint8Array(
+        encoded.data.buffer,
+        encoded.data.byteOffset,
+        encoded.data.byteLength
+      ),
+      mimeType: `image/webp`,
+      width: encoded.info.width,
+      height: encoded.info.height,
+      downscaled: true,
+    }
+    if (encoded.data.byteLength <= MAX_INLINE_IMAGE_BYTES) return best
+  }
+  // Every rung tried; the smallest one is still the right answer.
+  return best!
 }

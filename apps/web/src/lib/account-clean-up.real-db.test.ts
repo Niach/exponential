@@ -27,6 +27,7 @@ import {
   teamMembers,
   teams,
   users,
+  widgetSubmissions,
 } from "@/db/schema"
 import { inRollback, probeRealDb } from "@/test/real-db"
 
@@ -301,6 +302,22 @@ describe.skipIf(!ready.ok)(`an account's clean-up (real db)`, () => {
     } finally {
       await db.delete(emailDeliveries).where(inArray(emailDeliveries.id, kept.map((row) => row.id)))
     }
+  })
+
+  it.each(Object.keys(ways) as Array<keyof typeof ways>)(`reports they sent stay, without their id: %s`, async (way) => {
+    const [me, mate, admin] = [await person(), await person(), await person(true)]
+    const team = await teamOf(mate, me)
+    const w = await everything(me, mate, team)
+    const report = async (issueId: string, reporterExternalId: string | null, who: string) =>
+      (await db.insert(widgetSubmissions).values({ issueId, reporterExternalId, reporterName: `Given`, reporterEmail: `${who}@clean.test`, customData: { app: `web` } }).returning())[0]!
+    const mine = await report(w.myIssue, me, me)
+    const theirs = await report(w.mateIssue, mate, mate)
+
+    await ways[way](me, admin)
+
+    const read = (id: string) => one(db.select().from(widgetSubmissions).where(eq(widgetSubmissions.id, id)))
+    expect(await read(mine.id)).toEqual({ ...mine, reporterExternalId: null, updatedAt: expect.any(Date) })
+    expect(await read(theirs.id)).toEqual(theirs)
   })
 
   it(`a team goes with everything in it, its people stay`, async () => {

@@ -6,7 +6,7 @@
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { MEMBER_SPACE } from "@exp/domain-contract/member-space"
-import { deviceCommands, messages, sessions } from "@/db/schema"
+import { attachments, deviceCommands, messages, sessions } from "@/db/schema"
 import { messageWithSession } from "@/lib/sessions/messages"
 import { parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { SPACE_KEY_MESSAGE, type SpaceGrant } from "@/lib/spaces/context"
@@ -57,6 +57,18 @@ export async function assertSpaceCall(
     const [message] = await exec.select(messageWithSession()).from(messages).where(eq(messages.id, args.messageId)).limit(1)
     if (!message) throw notFound()
     await assertSessionOnSpace(exec, space, message.sessionId)
+  }
+  if (path === `attachments.sealedMessage`) {
+    // #EXP-2969: the message that carries this file, in the space's own trees.
+    const missing = () => new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
+    if (typeof args.id !== `string` || !UUID_RE.test(args.id)) throw missing()
+    const [message] = await exec
+      .select({ rootId: messages.rootId })
+      .from(attachments)
+      .innerJoin(messages, eq(messages.id, attachments.messageId))
+      .where(eq(attachments.id, args.id))
+      .limit(1)
+    if (!message?.rootId || !(await rootInSpace(exec, space, message.rootId, `own`))) throw missing()
   }
   if (args.commandId !== undefined) {
     if (typeof args.commandId !== `string` || !UUID_RE.test(args.commandId)) throw forbidden()

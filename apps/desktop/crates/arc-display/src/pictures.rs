@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use eui_micro::{MicroSurface, Picture, Wanted};
 
-use crate::prepare::{prepare, NoPicture, Prepared};
+use crate::prepare::{prepare_within, Limits, NoPicture, Prepared};
 
 /// How long a screen waits for a picture, then its description takes its place.
 pub const READY_WITHIN: Duration = Duration::from_secs(10);
@@ -43,6 +43,11 @@ pub trait Loader: Send {
     /// Returns at once: the answer goes to [`Load::done`] from another thread.
     /// A dropped `Load` counts as one that failed.
     fn load(&self, load: Load);
+
+    /// What [`Load::done`] takes from it.
+    fn limits(&self) -> Limits {
+        Limits::COMPUTER
+    }
 }
 
 type Key = (String, i32, i32);
@@ -54,6 +59,7 @@ pub struct Load {
     until: Instant,
     size: (u32, u32),
     background: [u8; 3],
+    limits: Limits,
     key: Key,
     /// Dead once nobody waits for it any more.
     wanted: Weak<()>,
@@ -87,7 +93,7 @@ impl Load {
     /// thread, which can take a while.
     pub fn done(mut self, bytes: Result<Vec<u8>, NoPicture>) {
         let ready = match bytes {
-            Ok(bytes) if !self.expired() => prepare(&bytes, self.size.0, self.size.1, self.background),
+            Ok(bytes) if !self.expired() => prepare_within(&self.limits, &bytes, self.size.0, self.size.1, self.background),
             _ => Err(NoPicture),
         };
         self.answer(ready);
@@ -230,6 +236,7 @@ impl Pictures {
                 until: now + READY_WITHIN,
                 size: (w.w.max(0) as u32, w.h.max(0) as u32),
                 background,
+                limits: loader.limits(),
                 key: key.clone(),
                 wanted: Arc::downgrade(&token),
                 answer: Some(self.tx.clone()),
@@ -280,6 +287,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::prepare::prepare;
     use crate::Display;
     use arc_core::bridge::Surface;
     use eui_micro::display::Op;

@@ -97,6 +97,7 @@ import {
   ImagePreviewDialog,
   AttachmentFileLink,
   AttachmentThumb,
+  EncryptedChatProvider,
   DisclosureHeader,
   EmptyState,
   WorkCard,
@@ -295,6 +296,8 @@ import {
   steerTailUnreachable,
 } from "@exp/domain-contract/steer-enet"
 import { syncedTailMessages } from "@/lib/steer-synced-tail"
+import { withEchoBody } from "@/lib/sealed-echo"
+import { showsFiles } from "@exp/domain-contract/session-tree"
 
 const Check = conceptIcon(`ui-check`)
 const X = conceptIcon(`ui-close`)
@@ -623,6 +626,8 @@ export function AgentSessionView({
         : null,
     [viewerUser?.id, viewerUser?.name, viewerUser?.email, viewerUser?.image]
   )
+  // #EXP-2969: its transcript may name files only by their ids.
+  const encrypted = Boolean(((tree ?? NO_TREE).find((row) => row.id === session.rootId) ?? session).sealPublicKey)
   // steer-enet.json SENT INPUTS: the session's consumed person inputs (the
   // newest few, oldest first), drawn above a no-feed placeholder.
   const sentInputsAll = useMemo(() => [...noFeedSentIds(sessionMessages, Number.POSITIVE_INFINITY)], [sessionMessages])
@@ -632,7 +637,7 @@ export function AgentSessionView({
   // so it never vanishes in between; re-evaluated when the rows or the feed
   // change, and once `handoffMaxMs` after the newest held row's consumedAt.
   const [handoffTick, setHandoffTick] = useState(0)
-  const handoffInput = useMemo(
+  const handoffMessages = useMemo(
     () =>
       sessionMessages.map((message) => {
         const row = toTreeMessage(message)
@@ -641,12 +646,19 @@ export function AgentSessionView({
           authorKind: row.authorKind,
           authorId: row.authorId ?? null,
           body: row.body,
+          files: row.files,
+          filesRefused: row.filesRefused,
           createdAt: row.createdAt,
           consumedAt: row.consumedAt ?? null,
           card: row.card,
         }
       }),
     [sessionMessages]
+  )
+  // #EXP-2969: a row with files is matched by the echo that names them.
+  const handoffInput = useMemo(
+    () => (handoffMessages.some(showsFiles) ? handoffMessages.map((row) => withEchoBody(row, feed)) : handoffMessages),
+    [handoffMessages, feed]
   )
   const handoff = useMemo(
     () => sessionOwnHandoff({ viewerId, now: Date.now(), feedEmpty: feed.length === 0, rows: handoffInput, feed }),
@@ -964,7 +976,7 @@ export function AgentSessionView({
         // painted tail keeps its synced tail while the join replay stages.
         live: steerTailLive({ live, replayed }),
         feed,
-        messages: sessionMessages.map(toTreeMessage),
+        messages: sessionMessages.map((message) => withEchoBody(toTreeMessage(message), feed)),
         max: Number.POSITIVE_INFINITY,
         // An EMPTY feed takes it only while the live transcript cannot be
         // loaded (#EXP-2138: the last dial said NO FEED, whatever the row).
@@ -1754,6 +1766,7 @@ export function AgentSessionView({
     <FindPaintContext.Provider value={findPaint}>
     <SessionResultsRawContext.Provider value={session.guide}>
     <RunCardsContext.Provider value={runCards}>
+    <EncryptedChatProvider value={encrypted}>
     <TranscriptStreamingContext.Provider value={streaming}>
     <div className="flex h-full min-h-0 flex-col" data-testid="agent-session-view">
       {header}
@@ -2055,6 +2068,7 @@ export function AgentSessionView({
       </div>
     </div>
     </TranscriptStreamingContext.Provider>
+    </EncryptedChatProvider>
     </RunCardsContext.Provider>
     </SessionResultsRawContext.Provider>
     </FindPaintContext.Provider>
