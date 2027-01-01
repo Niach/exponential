@@ -404,6 +404,13 @@ final class AgentComposerModel {
         return failed
     }
 
+    /// The picks that are on no server yet, as failures of one reason.
+    func unsaved(reason: String) -> [UploadFailure] {
+        let open = Set(unsavedIds)
+        return pendingImages.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+            + pendingFiles.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+    }
+
     private func upload(_ id: UUID, teamId: String) async -> [UploadFailure] {
         let image = pendingImages.first { $0.id == id }
         let file = pendingFiles.first { $0.id == id }

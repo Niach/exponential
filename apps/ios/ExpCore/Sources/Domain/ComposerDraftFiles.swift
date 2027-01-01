@@ -78,11 +78,11 @@ public final class ComposerDraftFiles {
         return gone.count
     }
 
-    /// Whether a failed download means the file is gone: the server refused
-    /// it. No answer, a server error, a limit or a signed-out account do not.
+    /// Whether a failed download means the file is gone: only these three
+    /// answers say so. After any other one it may well still be there.
     public static func isGone(_ error: any Error) -> Bool {
         guard case let AttachmentsError.httpError(status, _) = error else { return false }
-        return (400 ..< 500).contains(status) && ![401, 408, 429].contains(status)
+        return [403, 404, 410].contains(status)
     }
 
     /// What a synced row does to an open composer (fixture `fields`): it shows

@@ -435,11 +435,12 @@ final class NewComposerModel {
         guard restored, !finished else { return }
         noticeEdit()
         draftFiles.know(chat.landedIds)
-        guard let key = draftKey, let teamId = draftTeamId else { return }
+        guard let key = draftKey else { return }
         let content = NewComposer.composerHasContent(text: chat.draftText, title: title, attachmentIds: savedFiles)
         guard edited || (content && (now || place != shownPlace)) else { return }
+        // No team known yet: it stays on this device until one is.
         deps.composerDrafts.writer(accountId: accountId).write(
-            key: key, teamId: teamId, text: chat.draftText, state: draftState.jsonText, hasContent: content, now: now
+            key: key, teamId: draftTeamId ?? "", text: chat.draftText, state: draftState.jsonText, hasContent: content, now: now
         )
     }
 
@@ -492,6 +493,8 @@ final class NewComposerModel {
         // brings no files back.
         if pending, stateJSON == nil { draftFiles.know(Self.fileIds(row?.state)) }
         rowShown = row != nil && !pending
+        // Not on the server yet: it goes out again from here.
+        if pending { edited = true }
         // The files the last composer could not upload before it closed.
         if let unsaved = deps.composerDrafts.takeUnsaved(accountId: accountId) {
             chat.takeAttachments(images: unsaved.images, files: unsaved.files, uploads: unsaved.uploads)
@@ -752,8 +755,11 @@ final class NewComposerModel {
         closing = true
         let drafts = deps.composerDrafts
         Task {
-            let failed = if let teamId = uploadTeamId { await chat.uploadEarly(chat.unsavedIds, teamId: teamId) } else {
-                [(id: UUID, failure: UploadFailure)]()
+            let failed: [UploadFailure] = if let teamId = uploadTeamId ?? draftTeamId {
+                await chat.uploadEarly(chat.unsavedIds, teamId: teamId).map(\.failure)
+            } else {
+                // No team is known: the server was never heard from.
+                chat.unsaved(reason: TransportErrors.kind(.refused, online: NetworkReachability.isOnline).copy)
             }
             // A send that was under way goes first: it may take them along.
             while actionPending { try? await Task.sleep(for: .milliseconds(200)) }
@@ -769,7 +775,7 @@ final class NewComposerModel {
                 drafts.keep(nil, accountId: accountId)
                 saved()
             } else {
-                chat.showUploadFailures(failed.map(\.failure)) { self.finishSaving(files, saved: saved) }
+                chat.showUploadFailures(failed) { self.finishSaving(files, saved: saved) }
             }
         }
     }

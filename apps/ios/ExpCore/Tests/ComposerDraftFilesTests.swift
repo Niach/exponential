@@ -89,11 +89,11 @@ final class ComposerDraftFilesTests: XCTestCase {
         XCTAssertEqual(files.missing, [])
     }
 
-    func testOnlyARefusalMeansGone() {
-        for status in [400, 403, 404, 410] {
+    func testOnlyThreeAnswersMeanGone() {
+        for status in [403, 404, 410] {
             XCTAssertTrue(ComposerDraftFiles.isGone(AttachmentsError.httpError(status, "")), "\(status)")
         }
-        for status in [0, 401, 408, 429, 500, 503] {
+        for status in [0, 400, 401, 408, 413, 426, 429, 500, 503] {
             XCTAssertFalse(ComposerDraftFiles.isGone(AttachmentsError.httpError(status, "")), "\(status)")
         }
         XCTAssertFalse(ComposerDraftFiles.isGone(URLError(.timedOut)))
