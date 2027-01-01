@@ -7,6 +7,17 @@ import { attachments, teams } from "@/db/schema"
 import { resolveSession } from "@/lib/auth/resolve-bearer"
 import { canonicalizeContentType } from "@/lib/storage/issue-attachments"
 import {
+  asRefusal,
+  MAX_PICTURE_PIXELS,
+  openPicture,
+  pictureInput,
+  pictureKind,
+  type PictureRefusal,
+  PictureRefused,
+  pictureTimeout,
+  svgIsPlain,
+} from "@/lib/storage/open-picture"
+import {
   prepareSessionImageBytes,
   rollbackSessionImage,
   sessionAttachmentValues,
@@ -23,19 +34,50 @@ import { assertTeamOwner } from "@/lib/team-membership"
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The image as the stored PNG; a file sharp cannot read = BAD_REQUEST. */
+const MAX_SVG_BYTES = 1024 * 1024
+/** Enough dots per inch for a small SVG to stay sharp at our size. */
+const SVG_DENSITY = 300
+/** `sharp`'s own, where one SVG px is one pixel. */
+const SVG_BASE_DENSITY = 72
+
+const REFUSED: Record<PictureRefusal, () => TRPCError> = {
+  busy: () => new TRPCError({ code: `SERVICE_UNAVAILABLE`, message: `The team image can't be processed right now. Please try again in a moment` }),
+  nested: () => new TRPCError({ code: `BAD_REQUEST`, message: `This SVG contains an embedded picture or font. Please upload one without, or a PNG` }),
+  "too-large": () =>
+    new TRPCError({ code: `BAD_REQUEST`, message: `This picture is too large. Please upload one with at most ${MAX_PICTURE_PIXELS / 1_000_000} megapixels` }),
+  unreadable: () => new TRPCError({ code: `BAD_REQUEST`, message: `That image could not be read` }),
+}
+
+/** An SVG is drawn at most 4x our side: a large one needs no 300 dpi. */
+async function svgDensity(input: Buffer, side: number): Promise<number> {
+  const { width, height } = await sharp(input, pictureInput).metadata()
+  const fits = Math.floor((SVG_BASE_DENSITY * 4 * side) / Math.max(width, height, 1))
+  return Math.min(SVG_DENSITY, Math.max(1, fits))
+}
+
+/** The image as the stored PNG; one that is not opened = the error for its sender. */
 export async function normalizeTeamImage(body: Uint8Array): Promise<Uint8Array> {
   const side = TEAM_IMAGE_UPLOAD.side
+  const input = Buffer.from(body)
+  const kind = pictureKind(body)
+  if (kind === `svg` && body.byteLength > MAX_SVG_BYTES) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `This SVG is too large. Please upload one of at most 1 MB, or a PNG` })
+  }
   try {
-    return await sharp(Buffer.from(body), { density: 300 })
-      .resize(side, side, {
-        fit: `contain`,
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      })
-      .png()
-      .toBuffer()
-  } catch {
-    throw new TRPCError({ code: `BAD_REQUEST`, message: `That image could not be read` })
+    if (!kind) throw new PictureRefused(`unreadable`)
+    if (kind === `svg` && !svgIsPlain(body)) throw new PictureRefused(`nested`)
+    return await openPicture(async () =>
+      sharp(input, kind === `svg` ? { ...pictureInput, density: await svgDensity(input, side) } : pictureInput)
+        .resize(side, side, {
+          fit: `contain`,
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        })
+        .png()
+        .timeout(pictureTimeout)
+        .toBuffer()
+    )
+  } catch (error) {
+    throw REFUSED[asRefusal(error).reason]()
   }
 }
 
