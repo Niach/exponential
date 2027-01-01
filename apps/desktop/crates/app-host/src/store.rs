@@ -3,8 +3,12 @@
 //! `SHA256SUMS.txt` with its signature, made and checked exactly like a
 //! release of the desktop app (`.github/actions/updater-feed`, [`updater`]),
 //! with the same key. A build without a key has no store.
+//!
+//! An installed package is a file in the apps folder ([`crate::save::apps_dir`]),
+//! which arcOS's shell watches: it starts, replaces or stops the app. Errors
+//! are sentences for the person; the log has the reason.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eui_core::host::convert::package_id7;
 use eui_core::host::{supported_catalog_ids, validate_package};
@@ -21,6 +25,9 @@ pub struct Package {
     pub name: String,
     pub description: String,
     pub version: String,
+    /// The name of its first screen's icon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -31,6 +38,7 @@ struct List {
 /// The store as it is now; its signature holds.
 pub struct Store {
     url: String,
+    key: String,
     sums: String,
     pub packages: Vec<Package>,
 }
@@ -44,22 +52,72 @@ impl Store {
 
     /// The store at `url`, signed with `key`.
     pub fn open_at(url: &str, key: Option<&str>) -> Result<Store, String> {
-        let key = key.ok_or("This build has no key to check the store with.")?;
+        let key = key.ok_or("This version of arcOS has no store.")?;
         let url = url.trim_end_matches('/').to_string();
-        let sums = updater::fetch_verified_sums_with(&format!("{url}/{}", updater::SUMS_ASSET), Some(&format!("{url}/{}", updater::SIG_ASSET)), Some(key)).map_err(|e| format!("{e:#}"))?;
-        let list: List = serde_json::from_slice(&fetch(&url, &sums, LIST)?).map_err(|e| format!("{LIST}: {e}"))?;
-        Ok(Store { url, sums, packages: list.packages })
+        let get = |name: &str| updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said("The store can't be reached.", format!("{e:#}")));
+        let (sums, signature) = (get(updater::SUMS_ASSET)?, get(updater::SIG_ASSET)?);
+        updater::verify_sums_signature(&sums, std::str::from_utf8(&signature).ok(), Some(key)).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
+        let sums = String::from_utf8(sums).map_err(|e| said(NOT_OURS, e))?;
+        let list: List = serde_json::from_slice(&fetch(&url, &sums, LIST)?).map_err(|e| said(NOT_OURS, e))?;
+        Ok(Store { url, key: key.to_string(), sums, packages: list.packages })
     }
 
     /// The package file of `id`, whole and checked.
-    pub fn download(&self, id: &str) -> Result<Vec<u8>, String> {
-        let offered = self.packages.iter().find(|p| p.id == id).ok_or_else(|| format!("The store has no {id}."))?;
+    fn download(&self, id: &str) -> Result<Vec<u8>, String> {
+        let offered = self.packages.iter().find(|p| p.id == id).ok_or("The store no longer has this app.")?;
         let bytes = fetch(&self.url, &self.sums, &file_name(id))?;
-        match read(&bytes)? {
-            package if package == *offered => Ok(bytes),
-            package => Err(format!("The store lists {id} {}, but its file is {} {}.", offered.version, package.id, package.version)),
+        // Signed, so it is a good package: what does not read is too new for this computer.
+        let package = read(&bytes).map_err(|e| said(&format!("{} needs a newer version of arcOS.", offered.name), e))?;
+        if package != *offered {
+            return Err(said(NOT_OURS, format!("the list has {offered:?}, the file {package:?}")));
         }
+        Ok(bytes)
     }
+
+    /// Installs `id` into `dir`, or updates it there; what is as new stays.
+    /// The store may have changed since it was opened: it is read again
+    /// before the person hears of an error.
+    pub fn install(&mut self, dir: &Path, id: &str) -> Result<(), String> {
+        let bytes = match self.download(id) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                *self = Store::open_at(&self.url, Some(&self.key))?;
+                self.download(id)?
+            }
+        };
+        let version = read(&bytes)?.version;
+        if installed(dir, id).is_some_and(|there| !updater::is_newer(&version, &there)) {
+            return Ok(());
+        }
+        crate::save::write(&dir.join(file_name(id)), &bytes).map_err(|e| said("The app could not be saved.", e))
+    }
+}
+
+/// The version of `id` in `dir`.
+pub fn installed(dir: &Path, id: &str) -> Option<String> {
+    let file: Value = serde_json::from_slice(&std::fs::read(path(dir, id)?).ok()?).ok()?;
+    Some(file["packageVersion"].as_str()?.to_string())
+}
+
+/// Takes `id` out of `dir`. Its data stays for when it is installed again.
+pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
+    match path(dir, id).map(std::fs::remove_file) {
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(said("The app could not be removed.", e)),
+        _ => Ok(()),
+    }
+}
+
+const NOT_OURS: &str = "The store could not be checked, so nothing was installed.";
+
+/// What the person reads; why goes to the log.
+fn said(sentence: &str, why: impl std::fmt::Display) -> String {
+    log::warn!("store: {why}");
+    sentence.to_string()
+}
+
+/// The file of `id` in `dir`; `None` = no id, which might name another file.
+fn path(dir: &Path, id: &str) -> Option<PathBuf> {
+    (package_id7(id) == id).then(|| dir.join(file_name(id)))
 }
 
 /// Writes the store's folder for the packages (`*.app.json`) in `from` into
@@ -95,8 +153,8 @@ fn file_name(id: &str) -> String {
 }
 
 fn fetch(url: &str, sums: &str, name: &str) -> Result<Vec<u8>, String> {
-    let bytes = updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| format!("{e:#}"))?;
-    updater::verify_sha256_of(&bytes[..], sums, name).map_err(|e| format!("{e:#}"))?;
+    let bytes = updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said("The store can't be reached.", format!("{e:#}")))?;
+    updater::verify_sha256_of(&bytes[..], sums, name).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
     Ok(bytes)
 }
 
@@ -104,10 +162,14 @@ fn fetch(url: &str, sums: &str, name: &str) -> Result<Vec<u8>, String> {
 fn read(bytes: &[u8]) -> Result<Package, String> {
     let file: Value = serde_json::from_slice(bytes).map_err(|e| format!("not an app package: {e}"))?;
     let text = |key: &str| file[key].as_str().unwrap_or_default().to_string();
-    let package = Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion") };
+    let icon = file["body"]["screens"][0]["icon"].as_str().map(String::from);
+    let package = Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion"), icon };
     // The id names the file.
     if package.id.is_empty() || package_id7(&package.id) != package.id || package.name.is_empty() || package.version.is_empty() {
         return Err("a package needs an id, a name and a version".into());
+    }
+    if package.id.starts_with(crate::save::SAVED) {
+        return Err(format!("{} is the id of an app the user saved", package.id));
     }
     let view = eengine_plan::view(&file, &package.id, &[]).map_err(|e| format!("not a valid app: {e:?}"))?;
     match validate_package(&view, &supported_catalog_ids::<&str>(&[])).first() {
@@ -157,9 +219,9 @@ mod tests {
     fn a_signed_store_lists_and_gives_its_packages() {
         let (_dir, url) = served(|_| ());
         let store = Store::open_at(&format!("{url}/"), Some(KEY)).unwrap();
-        assert_eq!(store.packages, [Package { id: "hello".into(), name: "Hello".into(), description: "Says hello.".into(), version: "1.2.0".into() }]);
+        assert_eq!(store.packages, [Package { id: "hello".into(), name: "Hello".into(), description: "Says hello.".into(), version: "1.2.0".into(), icon: None }]);
         assert_eq!(store.download("hello").unwrap(), std::fs::read(sample().join("hello.app.json")).unwrap());
-        assert_eq!(store.download("../hello").unwrap_err(), "The store has no ../hello.");
+        assert!(store.download("../hello").is_err());
     }
 
     #[test]
@@ -176,7 +238,7 @@ mod tests {
         assert!(Store::open_at(&url, Some(KEY)).is_err(), "no signature");
         let (_dir, url) = served(spoil("hello.app.json"));
         let err = Store::open_at(&url, Some(KEY)).unwrap().download("hello").unwrap_err();
-        assert!(err.contains("checksum mismatch"), "{err}");
+        assert_eq!(err, NOT_OURS);
     }
 
     #[test]
@@ -184,7 +246,7 @@ mod tests {
         let (_dir, url) = served(|_| ());
         let mut store = Store::open_at(&url, Some(KEY)).unwrap();
         store.packages[0].version = "1.3.0".into();
-        assert_eq!(store.download("hello").unwrap_err(), "The store lists hello 1.3.0, but its file is hello 1.2.0.");
+        assert_eq!(store.download("hello").unwrap_err(), NOT_OURS);
     }
 
     #[test]
@@ -192,7 +254,43 @@ mod tests {
         // A release's sums name no store.json.
         let sums = "aa11  asset-a.bin\nbb22  asset-b.bin\n";
         let (_dir, url) = served(|_| ());
-        assert!(fetch(&url, sums, LIST).unwrap_err().contains("not listed"));
+        assert_eq!(fetch(&url, sums, LIST).unwrap_err(), NOT_OURS);
+    }
+
+    #[test]
+    fn an_app_is_installed_updated_and_removed() {
+        let (_dir, url) = served(|_| ());
+        let mut store = Store::open_at(&url, Some(KEY)).unwrap();
+        let apps = tempfile::tempdir().unwrap();
+        let (apps, file) = (apps.path().join("apps"), apps.path().join("apps/hello.app.json"));
+        assert_eq!(installed(&apps, "hello"), None);
+        store.install(&apps, "hello").unwrap();
+        let signed = std::fs::read_to_string(sample().join("hello.app.json")).unwrap();
+        assert_eq!((std::fs::read_to_string(&file).unwrap(), installed(&apps, "hello")), (signed.clone(), Some("1.2.0".into())));
+
+        for (there, after) in [("1.1.9", "1.2.0"), ("1.10.0", "1.10.0")] {
+            std::fs::write(&file, signed.replace("1.2.0", there)).unwrap();
+            store.install(&apps, "hello").unwrap();
+            assert_eq!(installed(&apps, "hello").as_deref(), Some(after), "over {there}");
+        }
+
+        remove(&apps, "hello").unwrap();
+        remove(&apps, "hello").unwrap();
+        assert_eq!(std::fs::read_dir(&apps).unwrap().count(), 0);
+        std::fs::write(apps.join("../other.app.json"), &signed).unwrap();
+        remove(&apps, "../other").unwrap();
+        assert!(apps.join("../other.app.json").exists(), "an id names no other file");
+    }
+
+    #[test]
+    fn a_store_that_changed_while_it_was_open_is_read_again() {
+        let (_dir, url) = served(|_| ());
+        let mut store = Store::open_at(&url, Some(KEY)).unwrap();
+        store.sums = store.sums.replace("hello.app.json", "before.app.json");
+        let apps = tempfile::tempdir().unwrap();
+        store.install(apps.path(), "hello").unwrap();
+        store.packages[0].id = "gone".into();
+        assert_eq!(store.install(apps.path(), "gone").unwrap_err(), "The store no longer has this app.");
     }
 
     #[test]
@@ -212,12 +310,17 @@ mod tests {
         let broken = std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"Heading\"", "\"Hologram\"");
         std::fs::write(from.path().join("again.app.json"), broken.replace("\"hello\"", "\"broken\"")).unwrap();
         assert!(refused().contains("again.app.json"));
+        std::fs::write(from.path().join("again.app.json"), std::fs::read_to_string(sample().join("hello.app.json")).unwrap().replace("\"hello\"", "\"saved-hello\"")).unwrap();
+        assert!(refused().contains("the user saved"));
     }
 
     #[test]
     fn our_own_apps_can_be_offered() {
         let to = tempfile::tempdir().unwrap();
         let apps = build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps"), to.path()).unwrap();
-        assert!(apps.iter().any(|app| app.id == "at-exponential-weather"), "{apps:?}");
+        let weather = apps.iter().find(|app| app.id == "at-exponential-weather").unwrap();
+        assert_eq!(weather.icon.as_deref(), Some("cloud"));
+        let list: List = serde_json::from_slice(&std::fs::read(to.path().join(LIST)).unwrap()).unwrap();
+        assert_eq!(list.packages, apps);
     }
 }
