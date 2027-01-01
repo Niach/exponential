@@ -1043,6 +1043,90 @@ fn a_sandboxed_session_opens_its_own_chats_files_alone() {
     }
 }
 
+/// What the agent of a session, started or resumed, reads of a message with a
+/// file in ANOTHER chat: asked through the gateway its launch wired.
+#[cfg(unix)]
+fn reads_another_chat(name: &str, resumed: bool) -> String {
+    const OTHER: &str = "11111111-1111-4111-8111-111111111111";
+    let fake = crate::sealing::test_support::install_fake();
+    let key = crate::sealing::generate_tree_key();
+    fake.keyring.insert_secret(OTHER, 1, key.secret);
+    let dir = temp_dir(name);
+    let (plain, sealed) = (dir.0.join("plain"), dir.0.join("sealed"));
+    fs::write(&plain, b"text").unwrap();
+    let file = enet_core::sealed_message::SealedFile {
+        object: enet_core::sealed_message::SealedObject {
+            attachment_id: "aaaaaaaa-0000-4000-8000-000000000001".into(),
+            entry: enet_core::sealed_file::seal_file(&plain, &sealed).unwrap(),
+        },
+        name: "a.txt".into(),
+        content_type: "text/plain".into(),
+        width: None,
+        height: None,
+        duration_ms: None,
+        poster: None,
+    };
+    let body = enet_core::sealed_message::seal_message(&key.public, 1, OTHER, "user_1", "Look", &[file]).unwrap();
+    let tree = serde_json::json!({ "root": { "id": OTHER }, "children": [], "messages": [{
+        "id": "m", "sessionId": OTHER, "rootId": OTHER, "authorKind": "user", "authorId": "user_1", "authorSessionId": null,
+        "attachmentIds": ["aaaaaaaa-0000-4000-8000-000000000001"], "body": body,
+    }] });
+    let answer = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": tree.to_string() }] } });
+    let base = canned_server(vec![(200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string()), (200, answer.to_string())]);
+    let deps = make_deps(&base, &dir.0, fake_worktrees(&dir.0.join("unused")));
+    let req = if resumed { resume_request(resume_record(&dir.0, name)) } else { session_request(row(name, None), &[]) };
+    GATEWAY_IN_TEST.with(|on| on.set(true));
+    let prepared = ready(launch(req, &deps));
+    GATEWAY_IN_TEST.with(|on| on.set(false));
+    let AgentMcp::ClaudeInline { url, .. } = &prepared.acp.mcp else { panic!("{:?}", prepared.acp.mcp) };
+    let token = prepared.spawn.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone()).unwrap();
+    let call = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": crate::mcp_gateway::SESSIONS_TOOL, "arguments": { "op": "get", "id": OTHER } } });
+    let got = reqwest::blocking::Client::builder().no_proxy().build().unwrap().post(url).bearer_auth(token)
+        .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+        .body(call.to_string()).send().unwrap().text().unwrap();
+    codemode::revoke(name);
+    crate::sealing::uninstall();
+    got
+}
+
+/// A process that is a member space's daemon stays one: the test below runs
+/// this in a process of its own.
+#[cfg(unix)]
+#[test]
+#[ignore = "a helper process of the member space's test"]
+fn member_space_process() {
+    if std::env::var_os("EXP_TEST_MEMBER_SPACE").is_none() {
+        return;
+    }
+    let _serial = crate::sealing::test_support::serial();
+    let (file, refused) = ("/api/attachments/aaaaaaaa", enet_core::sealed_message::FILES_REFUSED_TEXT);
+    for resumed in [false, true] {
+        let got = reads_another_chat(&format!("own-{resumed}"), resumed);
+        assert!(got.contains(file) && !got.contains(refused), "on the person's own computer, resumed {resumed}: {got}");
+    }
+    api::member_spaces::enter();
+    for resumed in [false, true] {
+        let got = reads_another_chat(&format!("space-{resumed}"), resumed);
+        assert!(got.contains("Look") && got.contains(refused) && !got.contains(file), "in a member space, resumed {resumed}: {got}");
+    }
+}
+
+/// A session started or resumed for a member on a shared computer opens the
+/// files of its own chat alone; the same person's on their own computer also
+/// those of the other chats it reads.
+#[cfg(unix)]
+#[test]
+fn a_member_spaces_sessions_open_their_own_chats_files_alone() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "launcher::tests::member_space_process", "--ignored", "--nocapture"])
+        .env("EXP_TEST_MEMBER_SPACE", "1")
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+}
+
 /// EXP-1292: one claimed row with one issue — the brief is the seed
 /// prompt verbatim, the worktree sits on `exp/<IDENTIFIER>`, the branch
 /// is reported once the worktree exists, and no row is created.
