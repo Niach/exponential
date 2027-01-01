@@ -214,7 +214,7 @@ extension ChatStoreHub {
     /// `viewerAllowed`); no row in any account = `no_such_session`.
     func answer(from peer: String, sessionId: String, frame: String) async {
         guard let node = lock.withLock({ self.node }) else { return }
-        let (db, open) = lock.withLock { (self.db, Array(stores)) }
+        let (db, open, opener) = lock.withLock { (self.db, Array(stores), self.opener) }
         var target: (store: ChatStoreBackend, access: ChatStorePageAccess)?
         // #EXP-2744: a child no account holds yet loads, then the lookup runs again.
         for attempt in 0..<2 where target == nil {
@@ -222,6 +222,11 @@ extension ChatStoreHub {
                 guard let pool = db?.poolIfOpen(forAccountId: accountId) else { continue }
                 if attempt == 1 { await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId]) }
                 guard let row = (try? await pool.read({ try SessionEntity.fetchOne($0, key: sessionId) })) ?? nil else { continue }
+                // No stored text leaves an install that holds locked keys.
+                if opener.ring.hasLocks {
+                    target = (store, .noSuchSession)
+                    break
+                }
                 let registry = await node.registry(accountId: accountId)
                 target = (store, Self.access(row: row, peer: peer, registry: registry))
                 break

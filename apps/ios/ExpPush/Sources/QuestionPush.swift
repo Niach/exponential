@@ -105,10 +105,3 @@ public enum QuestionPush {
         return text.trimmingCharacters(in: .whitespaces)
     }
 }
-
-extension TreeKeyStore {
-    /// The held secrets of one tree by epoch, nil when none.
-    public func keys(rootId: String) -> [UInt32: Data]? {
-        load()[rootId.lowercased()]
-    }
-}

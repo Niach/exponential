@@ -43,6 +43,19 @@ final class InstallIdentityStoreTests: XCTestCase {
         XCTAssertEqual(InstallIdentityStore(storage: earlier).loadOrMint()?.minted, false)
     }
 
+    /// Without the mark the identity would read as an earlier build's: none is made.
+    func testNoIdentityWithoutItsMark() {
+        final class NoMarks: InstallSecretStorage, @unchecked Sendable {
+            let inner = MemoryInstallSecretStorage()
+            func read(account: String) -> Data? { inner.read(account: account) }
+            func add(account: String, data: Data) -> Bool { account.hasSuffix(".minted") ? false : inner.add(account: account, data: data) }
+            func delete(account: String) { inner.delete(account: account) }
+        }
+        let storage = NoMarks()
+        XCTAssertNil(InstallIdentityStore(storage: storage).loadOrCreate())
+        XCTAssertNil(storage.read(account: "identity.v1"))
+    }
+
     func testMalformedItemReadsAsAbsent() {
         let storage = MemoryInstallSecretStorage()
         _ = storage.add(account: "identity.v1", data: Data(repeating: 1, count: 31))
