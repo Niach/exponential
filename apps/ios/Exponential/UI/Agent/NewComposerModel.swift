@@ -886,7 +886,9 @@ final class NewComposerModel {
                 create()
                 return
             }
-            issue.setDescription(chat.draftText)
+            // The files ride as the issue's Files: their markers leave its text,
+            // never the composer's.
+            issue.setDescription(ComposerAttachments.issueDescription(chat.draftText))
             let id = await issue.create(attachmentIds: uploaded.attachmentIds)
             creating = false
             if let id {
