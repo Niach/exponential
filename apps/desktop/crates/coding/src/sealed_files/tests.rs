@@ -467,6 +467,14 @@ fn changed_bytes_never_become_a_file() {
     assert!(rig.files().local_copy(&id(1)).is_ok());
 }
 
+/// Every file below `dir`, but for the empty lock of a folder whose name
+/// Windows keeps.
+fn left(dir: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    let inside = entries.flat_map(|path| if path.is_dir() && cfg!(windows) { left(&path) } else { vec![path] });
+    inside.filter(|path| !(cfg!(windows) && path.ends_with("chat-files/lock") && fs::metadata(path).is_ok_and(|meta| meta.len() == 0))).collect()
+}
+
 #[test]
 fn a_sign_out_during_an_open_leaves_nothing() {
     let rig = Rig::new();
@@ -479,7 +487,7 @@ fn a_sign_out_during_an_open_leaves_nothing() {
     }));
     assert!(rig.files().local_copy(&id(1)).is_err());
     let account = rig.dir.join("accounts").join(ACCOUNT);
-    assert_eq!(fs::read_dir(&account).unwrap().count(), 0);
+    assert_eq!(left(&account), Vec::<PathBuf>::new());
     assert!(rig.files().local_copy(&id(1)).is_err(), "signed out: nothing opens");
     // At any moment of an open.
     for wait in 0..20 {
@@ -489,7 +497,7 @@ fn a_sign_out_during_an_open_leaves_nothing() {
         std::thread::sleep(Duration::from_millis(wait * 4));
         api::chat_files::wipe(&rig.dir, ACCOUNT);
         opening.join().unwrap();
-        assert_eq!(fs::read_dir(&account).unwrap().count(), 0, "after {wait}");
+        assert_eq!(left(&account), Vec::<PathBuf>::new(), "after {wait}");
     }
 }
 

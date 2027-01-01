@@ -688,10 +688,10 @@ mod tests {
         admit(&dir.0, ACCOUNT, || true).unwrap();
         assert!(copy.exists(), "the other process's start keeps the copies");
         wipe(&dir.0, ACCOUNT);
-        assert_eq!(left(&dir), Vec::<String>::new());
+        assert_nothing_left(&dir);
         assert!(opening(&dir.0, ACCOUNT).is_err(), "closed until the next sign-in");
         admit(&dir.0, ACCOUNT, || false).unwrap();
-        assert_eq!(left(&dir), Vec::<String>::new(), "signed out while the host started");
+        assert_nothing_left(&dir); // Signed out while the host started.
         admit(&dir.0, ACCOUNT, || true).unwrap();
         assert!(opening(&dir.0, ACCOUNT).is_ok());
         for bad in ["", ".", "..", "a/b", "a\\b", ".x"] {
@@ -740,7 +740,7 @@ mod tests {
         drop(running);
         wiping.join().unwrap();
         assert!(!target.exists() && opening(&dir.0, ACCOUNT).is_err());
-        assert_eq!(left(&dir), Vec::<String>::new());
+        assert_nothing_left(&dir);
     }
 
     #[test]
@@ -791,7 +791,7 @@ mod tests {
         admit(&dir.0, ACCOUNT, || true).unwrap();
         assert!(dir.copy("s-1", "a.png").exists());
         assert!(wipe(&dir.0, ACCOUNT));
-        assert_eq!(left(&dir), Vec::<String>::new());
+        assert_nothing_left(&dir);
     }
 
     #[test]
@@ -849,7 +849,7 @@ mod tests {
         // Still signed out.
         cut_short();
         settle(&dir.0, &[], |_| false);
-        assert_eq!(left(&dir), Vec::<String>::new());
+        assert_nothing_left(&dir);
         // The same where the folder keeps its name.
         cut_short();
         assert!(wipe_folder(&dir.folder(), keeps_its_name));
@@ -905,7 +905,7 @@ mod tests {
             assert!(File::options().write(true).open(dir.folder().join(LOCK)).unwrap().try_lock().is_err(), "the lock on disk is the one held");
             drop(open);
             wipe(&dir.0, ACCOUNT);
-            assert_eq!(left(&dir), Vec::<String>::new());
+            assert_nothing_left(&dir);
         }
     }
 
@@ -955,7 +955,7 @@ mod tests {
         admit(&dir.0, ACCOUNT, || true).unwrap();
         dir.copy("s-1", "a.png");
         settle(&dir.0, &["signed-in".to_string()], |account| account == "signed-in");
-        assert_eq!(left(&dir), Vec::<String>::new());
+        assert_nothing_left(&dir);
         assert!(opening(&dir.0, "signed-in").is_ok());
     }
 
