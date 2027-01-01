@@ -139,6 +139,7 @@ mod device_applet;
 mod computer_rows;
 mod display_confirm;
 mod display_layout;
+mod identify;
 mod inbox;
 mod off_loop;
 mod settings;
@@ -470,6 +471,9 @@ struct Shell {
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
+    identify: identify::Identify,
+    /// Refused display changes: the page shows the old values again.
+    display_refused: u64,
     /// #EDE-313: the Display page's arrangement canvas.
     display_layout: display_layout::Layout,
     /// #EDE-255: since when each urgent button (by its key) asks for
@@ -1301,7 +1305,7 @@ impl HostPlugin for Host {
                     }
                     Some("revert") => {
                         let back = self.shell.borrow_mut().display_confirm.revert();
-                        apply_display(&self.shell, &back);
+                        let _ = apply_display(&self.shell, &back);
                     }
                     // #EDE-318: Make primary applies and is written at once
                     // (nothing to take back: the taskbar moves).
@@ -1318,14 +1322,21 @@ impl HostPlugin for Host {
                             let mode = args.get("mode").and_then(Value::as_str).map(String::from);
                             let transform = args.get("transform").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
                             let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
+                            let enabled = args.get("enabled").and_then(|e| e.as_bool().or_else(|| e.as_str().and_then(|t| t.parse().ok())));
                             let current = current_output_setting(&self.shell.borrow(), &output);
                             // A Select fires `change` as it opens (the value it has):
                             // no change, no question.
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
                             let same_transform = transform.is_none() || transform == current.transform;
-                            if !(same_mode && same_scale && same_transform) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform });
+                            if let Some(on) = enabled {
+                                if current.enabled != Some(on) {
+                                    let changes = display_switch(&self.shell.borrow(), &output, on);
+                                    let step = self.shell.borrow_mut().display_confirm.change_many(changes);
+                                    display_step(&shell, step, cx);
+                                }
+                            } else if !(same_mode && same_scale && same_transform) {
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform, enabled: None });
                                 display_step(&shell, step, cx);
                             }
                         }
@@ -1360,6 +1371,11 @@ impl HostPlugin for Host {
                             display_layout::Outcome::Redraw
                         }
                         (_, Some("select")) => args.get("name").and_then(Value::as_str).map_or(display_layout::Outcome::None, |n| l.select(n)),
+                        (_, Some("identify")) => {
+                            drop(s);
+                            cx.defer(move |cx| identify::show(&shell, cx));
+                            return;
+                        }
                         (_, Some("nudge")) => {
                             let d = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
                             let edge = args.get("edge").and_then(Value::as_bool).unwrap_or(false);
@@ -6283,22 +6299,57 @@ fn needs_you_open(shell: &SharedShell, key: &str, cx: &mut App) {
 /// The outputs as the Displays page binds them (#EDE-14).
 /// #EDE-250: what `name` runs at now, as the Display page shows it.
 fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetting {
-    let outputs = s.feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+    if screens_of(s, "/outputsOff").iter().any(|o| o["name"].as_str() == Some(name)) {
+        return display_confirm::OutputSetting { enabled: Some(false), ..Default::default() };
+    }
+    let outputs = screens_of(s, "/outputs");
     let o = outputs.iter().find(|o| o["name"].as_str() == Some(name));
     display_confirm::OutputSetting {
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
         position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
         transform: o.and_then(|o| o["transform"].as_str()).map(String::from),
+        enabled: o.map(|_| true),
     }
 }
 
-/// Apply each output's setting (a change, or a revert) over ede-protocol.
-fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
-    for (name, setting) in settings {
-        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None };
-        with_ede(shell, |ede| ede.set_output_with(name, &set));
+fn screens_of(s: &Shell, feed: &str) -> Vec<Value> {
+    s.feed.get(feed).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// #AOS-22: `name` switched on or off, as one change with one question. The
+/// other screens are held where they stand, so they stay there, and Revert
+/// and a later switch on find the whole arrangement again.
+fn display_switch(s: &Shell, name: &str, on: bool) -> Vec<(String, display_confirm::OutputSetting, display_confirm::OutputSetting)> {
+    let place = |o: &Value| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32));
+    let mut screens = screens_of(s, "/outputs");
+    screens.extend(screens_of(s, "/outputsOff").into_iter().filter(|o| o["name"].as_str() == Some(name)));
+    screens
+        .iter()
+        .filter_map(|o| {
+            let this = o["name"].as_str()?;
+            let wanted = display_confirm::OutputSetting { position: place(o), enabled: (this == name).then_some(on), ..Default::default() };
+            Some((this.to_string(), current_output_setting(s, this), wanted))
+        })
+        .collect()
+}
+
+/// Apply each output's setting (a change, or a revert) over ede-protocol;
+/// `Err` = why the first one that was refused was.
+fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) -> Result<(), String> {
+    let mut done = Ok(());
+    // #AOS-22: what goes on first: the last screen never goes off.
+    let (off, on): (Vec<_>, Vec<_>) = settings.iter().partition(|(_, s)| s.enabled == Some(false));
+    for (name, setting) in on.into_iter().chain(off) {
+        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None, enabled: setting.enabled };
+        let mut s = shell.borrow_mut();
+        let Some(ede) = s.ede.as_mut() else { return Err("no connection to the compositor".into()) };
+        if let Err(e) = ede.set_output_with(name, &set) {
+            tracing::warn!("{name}: {e}");
+            done = done.and(Err(e.to_string()));
+        }
     }
+    done
 }
 
 /// A Display change the page asked for: write an unrelated pending one,
@@ -6308,7 +6359,24 @@ fn display_step(shell: &SharedShell, step: display_confirm::Step, cx: &mut App) 
     for (other, setting) in &persist {
         persist_display(shell, other, setting, cx);
     }
-    apply_display(shell, &apply);
+    // Refused: nothing to keep, back to what it was.
+    if let Err(e) = apply_display(shell, &apply) {
+        let back = shell.borrow_mut().display_confirm.revert();
+        let _ = apply_display(shell, &back);
+        let shell = shell.clone();
+        cx.defer(move |cx| {
+            {
+                let mut s = shell.borrow_mut();
+                let confirm = s.display_confirm.json();
+                s.feed.set("/display/confirm", confirm);
+                s.display_refused += 1;
+            }
+            outputs_refresh_relayout(&shell, cx);
+            failed_action(&shell, "change", "the display", &e, cx);
+            refresh(&shell, cx);
+        });
+        return;
+    }
     let generation = shell.borrow().display_confirm.generation();
     display_countdown(shell, generation, cx);
 }
@@ -6331,14 +6399,15 @@ fn sync_display_layout(s: &mut Shell) {
             })
         })
         .collect();
-    s.display_layout.set_outputs(screens);
+    let off = screens_of(s, "/outputsOff").iter().filter_map(|o| o["name"].as_str().map(String::from)).collect();
+    s.display_layout.set_outputs(screens, off);
     let v = s.display_layout.json();
     s.feed.set("/display/layout", v);
 }
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref()) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref(), setting.enabled) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -6368,7 +6437,7 @@ fn display_countdown(shell: &SharedShell, generation: u64, cx: &mut App) {
         let done = ran_out.is_some();
         if let Some(back) = ran_out {
             tracing::info!("display change not kept: back to {back:?}");
-            apply_display(&shell, &back);
+            let _ = apply_display(&shell, &back);
             let _ = cx.update(|cx| outputs_refresh_relayout(&shell, cx));
         }
         let _ = cx.update(|cx| refresh(&shell, cx));
@@ -6394,10 +6463,20 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
 
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
+    let off = with_ede(shell, |ede| ede.off_outputs()).unwrap_or_default();
     let mut s = shell.borrow_mut();
     s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
-    s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
+    let mut on = settings::outputs_json(&outputs);
+    for o in &mut on {
+        o["refused"] = json!(s.display_refused);
+    }
+    s.feed.set("/outputs", Value::Array(on));
+    let mut off = settings::off_outputs_json(&off);
+    for o in &mut off {
+        o["refused"] = json!(s.display_refused);
+    }
+    s.feed.set("/outputsOff", Value::Array(off));
     sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
     // (the taskbar stands on the person's primary output, #EDE-318).
@@ -7300,11 +7379,13 @@ fn main() {
             feed.set("/tray", json!([network.to_json(), sound.to_json()]));
             feed.set("/services", settings::demo_services());
             feed.set("/outputs", Value::Array(settings::demo_outputs(None)));
+            feed.set("/outputsOff", json!([]));
         } else {
             feed.set("/tray", json!([]));
             // Before the daemon answers (or without one): each applet says so.
             feed.set("/services", json!({"network": {"available": false, "reason": ""}, "bluetooth": {"available": false, "reason": ""}}));
             feed.set("/outputs", json!([]));
+            feed.set("/outputsOff", json!([]));
         }
         // The model: the pins from the shell's own file (the demo: fixed pins).
         let mut model = ShellState::default();
@@ -7405,6 +7486,8 @@ fn main() {
             locked: false,
             first_output: None,
             display_confirm: Default::default(),
+            identify: Default::default(),
+            display_refused: 0,
             display_layout: Default::default(),
             urgent_since: HashMap::new(),
             flash_ticking: false,

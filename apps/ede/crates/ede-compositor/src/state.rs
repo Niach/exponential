@@ -73,6 +73,8 @@ pub struct Ede {
     /// What is on its way in or out on the monitors (#AOS-32).
     pub motion: crate::motion::Motion,
     pub pointer_devices: crate::pointer_devices::PointerDevices,
+    /// #AOS-22: the screens the person switched off.
+    pub outputs_off: crate::outputs_off::OutputsOff,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -364,6 +366,7 @@ impl Ede {
             vt_switch: None,
             motion: Default::default(),
             pointer_devices: Default::default(),
+            outputs_off: Default::default(),
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,

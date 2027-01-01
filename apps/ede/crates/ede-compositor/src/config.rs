@@ -218,6 +218,9 @@ pub struct OutputSettings {
     /// #EDE-318: the taskbar's output, where the pointer starts and windows
     /// without a home open; at most one entry says so.
     pub primary: bool,
+    /// #AOS-22: `false` = switched off while another screen is on
+    /// ([`crate::outputs_off`]).
+    pub enabled: Option<bool>,
 }
 
 impl OutputSettings {
