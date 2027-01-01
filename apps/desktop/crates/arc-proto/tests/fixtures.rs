@@ -1848,6 +1848,11 @@ fn voice_wire() -> Value {
             apps_info("showing on an ARC", true, Some(ARC_KEY), None),
             apps_info("in no ARC's list", true, None, Some(&[])),
             apps_info("in an ARC's list", true, None, Some(&[ARC_KEY])),
+            v(
+                "pictures.web",
+                json!({"t": "pictures.web", "on": false, "at": 1_800_000_060}),
+                Sealed::Event(Event::PicturesWeb { on: false, at: 1_800_000_060 }),
+            ),
         ],
     })
 }

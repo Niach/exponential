@@ -17,6 +17,8 @@
 //! Whatever goes wrong is one and the same [`NoPicture`], and nothing is logged
 //! here: the address is nobody's business but its owner's.
 
+pub mod choice;
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

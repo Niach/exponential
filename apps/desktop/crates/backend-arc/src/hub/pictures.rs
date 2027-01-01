@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use arc_display::parts::{Asked, Part};
+use arc_pictures::choice::Choice;
+use arc_proto::sealed::Event;
 
 use super::{Hub, Phase};
 
@@ -46,12 +48,44 @@ impl Hub {
         self.send_display(arc, messages);
     }
 
-    /// `pictures.web`: takes effect at once, both ways. What a screen has is
-    /// dropped and asked for again, which the switch then allows or not.
-    pub(super) fn on_pictures_web(&mut self, on: bool, at: u64, now_s: u64) {
-        if self.web_pictures.as_mut().is_some_and(|s| s.choose(on, at, now_s)) {
-            log::info!("arc: pictures from a chat are switched {}", if on { "on" } else { "off" });
-            self.display.forget_pictures();
+    /// `pictures.web` from `phone`, which hears what counts now; the others do
+    /// if it is this one.
+    pub(super) fn on_pictures_web(&mut self, phone: &str, choice: Choice, now_s: u64) {
+        let Some(setting) = &mut self.web_pictures else { return };
+        let had = setting.switch().on();
+        let taken = setting.choose(choice, now_s);
+        if setting.switch().on() != had {
+            self.pictures_switched();
+        }
+        self.tell_pictures(phone);
+        if taken {
+            let others: Vec<String> = self.phones_here.iter().filter(|p| *p != phone).cloned().collect();
+            for other in others {
+                self.tell_pictures(&other);
+            }
+        }
+    }
+
+    /// Another account is signed in on this computer, or none.
+    pub(super) fn on_account(&mut self, account: Option<String>) {
+        if self.web_pictures.as_mut().is_some_and(|s| s.signed_in(account)) {
+            self.pictures_switched();
+        }
+    }
+
+    /// Takes effect at once, both ways: what a screen has is dropped and asked
+    /// for again, which the switch then allows or not.
+    fn pictures_switched(&mut self) {
+        let on = self.web_pictures.as_ref().is_some_and(|s| s.switch().on());
+        log::info!("arc: pictures from a chat are switched {}", if on { "on" } else { "off" });
+        self.display.forget_pictures();
+    }
+
+    /// The choice kept here, to a phone; nothing if there is none.
+    pub(super) fn tell_pictures(&mut self, phone: &str) {
+        let Some(Choice { on, at }) = self.web_pictures.as_ref().and_then(|s| s.choice()) else { return };
+        if self.trust.is_phone(phone) {
+            self.voice_event(&super::Asker::Phone(phone.into()), Event::PicturesWeb { on, at });
         }
     }
 

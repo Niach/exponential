@@ -518,7 +518,7 @@ fn rig_with(
     // A folder for the setting of a chat's pictures; without, they always load.
     let setting = script["pictures"]
         .as_str()
-        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into())));
+        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into()), None));
     match &setting {
         Some(setting) => display.set_loader(Box::new(Switched(setting.switch()))),
         None => display.set_loader(Box::new(TestPictures)),
@@ -938,32 +938,58 @@ impl Loader for Switched {
 }
 
 /// Amendments 39 (#ARC-134): off until a phone says otherwise, and at once
-/// both ways.
+/// both ways. Every phone of the user hears what counts.
 #[test]
 fn a_phone_switches_a_chats_pictures_on_and_off() {
     let dir = std::env::temp_dir().join(format!("arc-e2e-pictures-{}", std::process::id()));
     let (_, mut r) = picture_rig(json!({"pictures": dir.to_str().unwrap()}));
     r.trust.phones_removed.lock().unwrap().push("somebody else".into());
-    // What the screen has after it.
-    let says = |r: &mut Rig, from: &str, on: bool, at: u64| {
-        let bytes = arc_proto::voice_wire::encode(&Sealed::Command(Command::PicturesWeb { on, at })).unwrap();
-        r.run(Input::Relay { from: from.into(), bytes });
+    // What the phones hear of `c` from `from`.
+    let relay = |r: &mut Rig, from: &str, c: Command| -> Vec<(String, Event)> {
+        let bytes = arc_proto::voice_wire::encode(&Sealed::Command(c)).unwrap();
+        let outs = r.hub.handle(Input::Relay { from: from.into(), bytes }, r.now);
+        let heard = |Output::Send { to, bytes, .. }| match arc_proto::voice_wire::decode(&bytes) {
+            Ok(Sealed::Event(e @ Event::PicturesWeb { .. })) => Some((to, e)),
+            _ => None,
+        };
+        outs.into_iter().filter_map(heard).collect()
+    };
+    let screen = |r: &mut Rig| {
         r.tick(TICK);
         picture_of(&r.tick(TICK))
     };
+    let web = |on, at| Command::PicturesWeb { on, at };
+    let says = |to: &str, on, at| (to.to_string(), Event::PicturesWeb { on, at });
     let words = (None, vec!["A cat".to_string()]);
 
     show(&mut r, cat("https://example.com/cat.png"));
     assert_eq!(picture_of(&r.tick(TICK)), words, "never told");
-    assert_eq!(says(&mut r, "somebody else", true, 1), (None, vec![]), "only a phone of the user's");
-    let id = says(&mut r, PHONE, true, 1).0.expect("the picture");
+    assert!(relay(&mut r, PHONE, Command::VoicesGet).is_empty(), "nor does it say so");
+    assert!(relay(&mut r, "somebody else", web(true, 1)).is_empty(), "only a phone of the user's");
+    assert_eq!(screen(&mut r), (None, vec![]));
+    assert_eq!(relay(&mut r, PHONE, web(true, 1)), [says(PHONE, true, 1)]);
+    let id = screen(&mut r).0.expect("the picture");
     assert!(matches!(&r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events[..], [Event::PicPart { .. }]));
 
-    assert_eq!(says(&mut r, PHONE, false, 2), words);
+    // Another phone connects, and turns it off.
+    assert_eq!(relay(&mut r, "second", Command::VoicesGet), [says("second", true, 1)]);
+    assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "once");
+    assert_eq!(relay(&mut r, "second", web(false, 2)), [says("second", false, 2), says(PHONE, false, 2)]);
+    assert_eq!(screen(&mut r), words);
     assert_eq!(r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events, [Event::PicNone { id }]);
-    assert_eq!(says(&mut r, PHONE, true, 1), (None, vec![]), "another phone's old choice");
+    // The first one's old choice: it alone hears what counts.
+    assert_eq!(relay(&mut r, PHONE, web(true, 1)), [says(PHONE, false, 2)]);
     show(&mut r, cat("https://example.com/cat.png"));
     assert_eq!(picture_of(&r.tick(TICK)), words);
+
+    // On again, until another account is signed in on this computer.
+    r.hub.handle(Input::Account(Some("me".into())), r.now);
+    assert_eq!(relay(&mut r, PHONE, web(true, 3)).len(), 2);
+    assert!(screen(&mut r).0.is_some());
+    r.hub.handle(Input::Account(Some("you".into())), r.now);
+    assert_eq!(screen(&mut r), words);
+    r.hub.handle(Input::PeerGone { from: "second".into() }, r.now);
+    assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "nothing is kept");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

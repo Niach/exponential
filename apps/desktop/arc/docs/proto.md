@@ -216,9 +216,9 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   another change is announced meanwhile; nothing waits for it. It also fetches
   the list with a phone's first message after its own start, as after a return.
   An older endpoint ignores the message.
-- Amendments 39 (#ARC-134), `pictures.web {on: bool, at: uint}`, phone →
-  endpoint, `AV1` COMMAND: "Load pictures from the web" as the person set it on
-  this phone, and when (unix seconds). See [Pictures](#pictures).
+- Amendments 39 (#ARC-134), `pictures.web {on: bool, at: uint}`, `AV1`, as a
+  COMMAND phone → endpoint and as an EVENT endpoint → phone: "Load pictures from
+  the web" and when the person set it (unix seconds). See [Pictures](#pictures).
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence
@@ -329,16 +329,25 @@ Where a picture may come from:
   no picture for it, also after new data and when it was stored and read back. The ARC
   gets the description (`alt`) in its place and the rest of the screen as usual, and a
   picture is no reason to refuse such a screen.
-- **The switch** (amendments 39) is one for the phone and the computers, off until
-  the person turns it on in the app. Off = no request and no name lookup, and the
+- **The switch** (amendments 39) is one for the person's phones and computers, off
+  until they turn it on in the app. Off = no request and no name lookup, and the
   ARC shows the description. Turning it off also stops what is loading and takes
-  away what is on the screen. The phone sends `pictures.web` to each of the user's
-  computers it is connected to when the person changes it, and again on every new
-  connection; a phone where it was never touched sends nothing. The computer takes
-  it from a phone in the user's device list, as `apps.choose`, and keeps the one
-  with the newest `at` (off, if two have the same; a time ahead of its own clock
-  counts as now), so a phone that was away can't undo a newer choice. Never told =
-  off. There is no answer, and an older computer ignores it.
+  away what is on the screen.
+  - A phone sends `pictures.web` to each of the user's computers it is connected to
+    when the person changes it, and again on every new connection. Where it was
+    never touched or told, it sends nothing.
+  - The computer takes it from a phone in the user's device list, as
+    `apps.choose`, and keeps the choice with the newest `at`; of two with the same,
+    off. An `at` ahead of its clock counts as now, but only the first time. Off is
+    also taken if the kept `at` lies ahead of its clock.
+  - It answers with what it keeps, tells a phone that connects, and every connected
+    phone when it takes a new choice. Never told = off, and it says nothing.
+  - The phone takes over a newer `at`, also where the switch was never touched; of
+    two with the same, off. It also takes over an older `at` with the same `on`: its
+    own clock was ahead. It passes a newer one on to its other computers.
+  - The choice belongs to the person: it goes when another Exponential account is
+    signed in on the computer, or none any more, and with the pairing.
+  - Older phones and computers ignore the messages.
 - PNG, JPEG and WebP, told by the content and not by the name. The dimensions are
   checked before memory is taken for them, and the picture is always encoded anew.
 - A phone that lays out screens for an assistant loads by the same rules, never a

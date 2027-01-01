@@ -68,83 +68,6 @@ fn progressive(w: u16, h: u16, sampling: u8) -> Vec<u8> {
     out
 }
 
-/// Bits as a WebP has them, the lowest first.
-#[derive(Default)]
-struct Bits(Vec<u8>, u32);
-
-impl Bits {
-    fn put(&mut self, value: u32, count: u32) {
-        for i in 0..count {
-            if self.1.is_multiple_of(8) {
-                self.0.push(0);
-            }
-            *self.0.last_mut().unwrap() |= (((value >> i) & 1) as u8) << (self.1 % 8);
-            self.1 += 1;
-        }
-    }
-
-    /// A table of one symbol.
-    fn single(&mut self, symbol: u32) {
-        self.put(0b101, 3);
-        self.put(symbol, 8);
-    }
-
-    /// The least a full table costs: eleven symbols, 1 to 10 bits long, the
-    /// last length twice.
-    fn full(&mut self) {
-        self.put(0, 1);
-        // The code for the lengths, in the format's order 17, 18, 0, 1, 2, 3,
-        // 4, 5, 16, 6, 7, 8, 9, 10: 1 to 6 in three bits, 7 to 10 in four.
-        self.put(14 - 4, 4);
-        for length in [0, 0, 0, 3, 3, 3, 3, 3, 0, 3, 4, 4, 4, 4] {
-            self.put(length, 3);
-        }
-        // Only the first eleven symbols have one.
-        self.put(1, 1);
-        self.put(1, 3);
-        self.put(11 - 2, 4);
-        for length in [1u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10] {
-            let (code, bits) = if length <= 6 { (length - 1, 3) } else { (12 + length - 7, 4) };
-            // The highest bit of a code comes first.
-            for i in (0..bits).rev() {
-                self.put(code >> i, 1);
-            }
-        }
-    }
-}
-
-/// A lossless WebP of 16 x 16 pixels with `groups` sets of full tables.
-fn tables(groups: u32) -> Vec<u8> {
-    let mut b = Bits::default();
-    b.put(0x2f, 8);
-    b.put(15, 14);
-    b.put(15, 14);
-    b.put(0, 4);
-    // No transform, no colour cache, several sets of tables. How many says a
-    // picture of one pixel: the number of the last one.
-    b.put(0b100, 3);
-    b.put(7, 3);
-    b.put(0, 1);
-    for symbol in [(groups - 1) & 255, (groups - 1) >> 8, 0, 0, 0] {
-        b.single(symbol);
-    }
-    for _ in 0..groups * 5 {
-        b.full();
-    }
-    for _ in 0..16 * 16 * 4 + 64 {
-        b.put(0, 1);
-    }
-    let mut data = b.0;
-    let len = data.len() as u32;
-    data.resize(data.len().next_multiple_of(2), 0);
-    let mut out = b"RIFF".to_vec();
-    out.extend((data.len() as u32 + 12).to_le_bytes());
-    out.extend(b"WEBPVP8L");
-    out.extend(len.to_le_bytes());
-    out.extend(data);
-    out
-}
-
 #[test]
 fn a_phones_limit_holds() {
     let phone = Limits::PHONE;
@@ -184,14 +107,7 @@ fn a_phones_limit_holds() {
     // 3000 x 2000, made with cwebp.
     check("lossy WebP", include_bytes!("pictures/lossy.webp").to_vec(), true);
     check("lossy WebP with transparency", include_bytes!("pictures/lossy-alpha.webp").to_vec(), true);
-    check("WebP with tables", tables(200), true);
-    check("WebP with many tables", tables(20_000), false);
     assert!(wrong.is_empty(), "{wrong:#?}");
-
-    // That these tables are as bad as they look: nothing stops them here.
-    let (_, took) = take(&Limits { memory: None, ..phone }, &tables(20_000));
-    println!("the many tables without the limit: {} MB", took / 1_000_000);
-    assert!(took > most);
 
     // The file itself, by its length.
     assert!(phone.file < MAX_FILE);

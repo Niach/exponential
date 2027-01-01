@@ -1,17 +1,15 @@
 //! How much memory one picture takes at most while it is made ready
-//! ([`crate::prepare`]), told from its header. A phone has little of it, and
-//! the decoders only bound some of what they take.
+//! ([`crate::prepare`]), told from its header: a phone has little of it.
 //!
 //! Each number is what the decoder in `Cargo.lock` takes, rounded up;
 //! `tests/memory.rs` measures them.
 
 use image::{ColorType, ImageFormat};
 
-/// For small things: rows, tables, a colour profile.
+/// For small things: rows, a colour profile.
 pub(crate) const EXTRA: u64 = 8 * 1024 * 1024;
-/// A byte of a lossless WebP can stand for this much: its code tables are
-/// unpacked before the first pixel, as many as it says.
-const LOSSLESS_TABLES: u64 = 400;
+/// For each byte of a lossless WebP: rounded up, measured.
+const LOSSLESS: u64 = 400;
 
 /// At most this many bytes, the file itself included; `None` = it can't be
 /// told, or the header makes no sense.
@@ -81,8 +79,7 @@ fn jpeg(file: &[u8], (w, h): (u32, u32)) -> Option<u64> {
     }
 }
 
-/// Beside the output: planes and temporary pixels, and the lossless parts'
-/// tables.
+/// Beside the output: planes, temporary pixels, and the lossless parts.
 fn webp(file: &[u8], pixels: u64) -> Option<u64> {
     let (mut at, mut lossless, mut bytes) = (12, 0, 0);
     while let Some(head) = file.get(at..at + 8) {
@@ -99,5 +96,5 @@ fn webp(file: &[u8], pixels: u64) -> Option<u64> {
         }
         at = at.checked_add(8)?.checked_add(len)?.checked_add(len % 2)?;
     }
-    Some(bytes * pixels + lossless * LOSSLESS_TABLES)
+    Some(bytes * pixels + lossless * LOSSLESS)
 }

@@ -23,6 +23,7 @@ use std::path::{Component, Path};
 
 use arc_display::prepare::MAX_FILE;
 use arc_display::{Limits, NoPicture, Origin};
+use arc_pictures::choice::{Choice, Kept};
 use arc_pictures::{Switch, Web, Workers};
 
 use crate::store::Store;
@@ -67,50 +68,96 @@ fn fetch(src: &str, origin: Origin, chats: &Switch, web: impl FnOnce(&str) -> Re
 }
 
 /// "Load pictures from the web" (amendments 39): the person's choice for
-/// screens from a chat, made on a phone and kept here. Never told = off.
+/// screens from a chat, made on a phone and kept here ([`FILE`]) for one
+/// Exponential account. Never told = off.
 pub struct Setting {
     store: Store,
     switch: Switch,
-    last: Choice,
+    account: Option<String>,
+    kept: Kept,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Choice {
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Stored {
+    /// The signed-in person's user id then.
+    account: Option<String>,
     on: bool,
-    /// When it was made, by the phone's clock.
     at: u64,
+    /// [`Kept::ahead`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ahead: Option<(bool, u64)>,
 }
 
 impl Setting {
-    pub fn load(store: Store) -> Self {
-        let last: Choice = std::fs::read(store.file(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let switch = Switch::default();
-        switch.set(last.on);
-        Setting { store, switch, last }
+    /// `account` = who is signed in on this computer now.
+    pub fn load(store: Store, account: Option<String>) -> Self {
+        let stored: Option<Stored> = std::fs::read(store.file(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let mut setting = Setting {
+            store,
+            switch: Switch::default(),
+            account: stored.as_ref().and_then(|s| s.account.clone()),
+            kept: stored.map_or(Kept::default(), |s| Kept {
+                choice: Some(Choice { on: s.on, at: s.at }),
+                ahead: s.ahead.map(|(on, at)| Choice { on, at }),
+            }),
+        };
+        setting.signed_in(account);
+        setting.switch.set(setting.on());
+        setting
     }
 
     pub fn switch(&self) -> Switch {
         self.switch.clone()
     }
 
-    /// `pictures.web {on, at}`. The newest choice counts: a phone that was away
-    /// says its old one again. `true` = it is another one now.
-    pub fn choose(&mut self, on: bool, at: u64, now: u64) -> bool {
-        // A clock that is ahead must not win for good.
-        let new = Choice { on, at: at.min(now) };
-        // Off, if two are from the same second.
-        if new.at < self.last.at || (new.at == self.last.at && new.on) || new == self.last {
+    fn on(&self) -> bool {
+        self.kept.choice.is_some_and(|c| c.on)
+    }
+
+    /// What the phones are told; `None` = never told here.
+    pub fn choice(&self) -> Option<Choice> {
+        self.kept.choice
+    }
+
+    /// `account` is signed in now: the choice isn't carried over from another
+    /// one, nor kept once nobody is. `true` = it went.
+    pub fn signed_in(&mut self, account: Option<String>) -> bool {
+        if account == self.account {
             return false;
         }
-        let changed = new.on != self.last.on;
-        self.switch.set(new.on);
-        self.last = new;
-        if let Err(e) = self.store.save_pictures(&serde_json::json!(new)) {
+        // The first one to sign in takes over what was chosen before.
+        let gone = self.account.is_some() && self.kept.choice.is_some();
+        if gone {
+            self.kept = Kept::default();
+            self.switch.set(false);
+        }
+        self.account = account;
+        self.save();
+        gone
+    }
+
+    /// `pictures.web {on, at}` from a phone; `true` = taken.
+    pub fn choose(&mut self, choice: Choice, now: u64) -> bool {
+        if !self.kept.take(choice, now) {
+            return false;
+        }
+        self.switch.set(self.on());
+        self.save();
+        true
+    }
+
+    fn save(&self) {
+        let forget = || match std::fs::remove_file(self.store.file(FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => log::warn!("arc: the setting for pictures is still there: {e}"),
+            _ => {}
+        };
+        let Some(Choice { on, at }) = self.kept.choice else { return forget() };
+        let (account, ahead) = (self.account.clone(), self.kept.ahead.map(|c| (c.on, c.at)));
+        if let Err(e) = self.store.save_pictures(&serde_json::json!(Stored { account, on, at, ahead })) {
             log::warn!("arc: the setting for pictures was not kept: {e}");
             // Off after a restart, whatever it was.
-            let _ = std::fs::remove_file(self.store.file(FILE));
+            forget();
         }
-        changed
     }
 }
 
@@ -201,28 +248,37 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_choice_is_kept() {
+    fn the_choice_is_kept_for_one_account() {
         let dir = dir("setting");
-        let store = || Store::new(dir.clone());
-        const NOW: u64 = 1_800_000_000;
-        let mut s = Setting::load(store());
+        let load = |who: Option<&str>| Setting::load(Store::new(dir.clone()), who.map(Into::into));
+        let (on, off) = (|at| Choice { on: true, at }, |at| Choice { on: false, at });
+        let mut s = load(None);
         let switch = s.switch();
-        assert!(!switch.on(), "never told");
-        assert!(s.choose(true, 100, NOW) && switch.on());
-        assert!(!s.choose(true, 100, NOW), "said again");
-        assert!(Setting::load(store()).switch().on(), "after a restart");
-        assert!(s.choose(false, 100, NOW) && !switch.on(), "off, in the same second");
-        assert!(!s.choose(true, 100, NOW) && !switch.on());
-        assert!(s.choose(true, 200, NOW));
-        assert!(s.choose(false, 300, NOW));
-        assert!(!s.choose(true, 200, NOW) && !switch.on(), "another phone's old choice");
-        assert!(!Setting::load(store()).switch().on());
-        // A clock years ahead.
-        assert!(s.choose(true, NOW * 2, NOW));
-        assert!(s.choose(false, NOW + 1, NOW + 1) && !switch.on());
+        assert!(!switch.on() && s.choice().is_none(), "never told");
+        assert!(!dir.join(FILE).exists());
+        assert!(s.choose(on(100), 1000) && switch.on());
+        assert!(load(None).switch().on(), "after a restart");
+        assert!(!s.signed_in(Some("me".into())) && switch.on(), "the first to sign in takes it over");
+        assert!(load(Some("me")).switch().on());
+        assert!(s.choose(off(200), 1000) && !switch.on());
+        assert_eq!(load(Some("me")).choice(), Some(off(200)));
+        assert!(s.choose(on(300), 1000));
+
+        // Another account, or none any more, also while it didn't run.
+        for now in [Some("you"), None] {
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut s = load(Some("me"));
+            s.choose(on(400), 1000);
+            assert_eq!(load(now).choice(), None);
+            let mut s = load(Some("me"));
+            assert!(s.choose(on(400), 1000));
+            let switch = s.switch();
+            assert!(s.signed_in(now.map(Into::into)) && !switch.on() && s.choice().is_none());
+            assert!(!dir.join(FILE).exists());
+        }
         // A file nobody can read is "never told".
         std::fs::write(dir.join(FILE), b"{\"on\":1}").unwrap();
-        assert!(!Setting::load(store()).switch().on());
+        assert!(!load(None).switch().on());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
