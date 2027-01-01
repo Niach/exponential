@@ -48,7 +48,7 @@ pub fn logout(args: &[String]) -> CommandResult {
     ctx.auth.sign_out(&ctx.account.id);
     // The opened files of encrypted chats, once nothing opens one any more
     // (a running service's too).
-    let files_gone = ctx.auth.close_chat_files(&ctx.account.id) || api::chat_files::finish_soon(&ctx.data_dir);
+    let files_gone = api::chat_files::gone_soon(&ctx.data_dir, || ctx.auth.close_chat_files(&ctx.account.id));
     // #EXP-1514 (row 14): the agent spaces of this account's daemon
     // sessions close (their records name this machine's CLI device).
     coding::session_teardown::close_recorded_spaces(&ctx.data_dir, &ctx.device_id(), &ctx.account.id);
