@@ -9,6 +9,7 @@
 // pattern). Every probe step is best-effort: a decode failure degrades to
 // "upload the file as-is", never to a blocked upload.
 
+import { transportErrorMessage } from "@/lib/trpc-error"
 import {
   draftUploadPath,
   type UploadedIssueAttachment,
@@ -328,7 +329,7 @@ function postMediaUpload(
         Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)))
       )
     }
-    xhr.onerror = () => reject(new Error(`Failed to upload ${prepared.file.name}`))
+    xhr.onerror = () => reject(new Error(transportErrorMessage()))
     xhr.onabort = () => reject(new Error(`Upload cancelled`))
     xhr.onload = () => {
       const result = (xhr.response ?? null) as

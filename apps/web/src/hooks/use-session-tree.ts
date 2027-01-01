@@ -15,7 +15,9 @@ import {
   sessionReadsCollection,
   agentCollection,
 } from "@/lib/collections"
-import { sessionTitles } from "@exp/domain-contract/session-title"
+import { waitingTitle } from "@exp/domain-contract/install-trust"
+import { sessionTitles as derivedTitles } from "@exp/domain-contract/session-title"
+import { installWaits } from "@/lib/enet/use-install-trust"
 import { CHATS_TRANSCRIPT, digestMessages, type ConversationDigest } from "@exp/domain-contract/chats"
 import { useNow } from "@/hooks/use-now"
 import { teamScopeIds } from "@/lib/team-scope"
@@ -312,6 +314,19 @@ export function unsettledTitleRoots(input: {
   return held
 }
 
+/** `sessionTitles` as this install shows them (install-trust.json `chat`). */
+const sessionTitles: typeof derivedTitles = (...input) => {
+  const titles = derivedTitles(...input)
+  if (installWaits()) for (const [id, title] of titles) titles.set(id, waitingTitle(title, true))
+  return titles
+}
+
+/** The list's rows with their titles as this install shows them. */
+function shownGroups(groups: ChatsListGroup[]): ChatsListGroup[] {
+  if (!installWaits()) return groups
+  return groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, title: waitingTitle(row.title, true) })) }))
+}
+
 /** Blank the title of the rows in `held` (their ladder still waits on a
  *  shape); every other row keeps its title. */
 export function holdTitles(
@@ -492,7 +507,7 @@ function useOwnChatsList(teamIds: readonly string[]): ChatsList {
       issuesReady: context.issuesReady,
       messagesReady: context.messagesReady,
     })
-    return { groups: holdTitles(groups, held), isReady: isReady && held.size === 0 }
+    return { groups: holdTitles(shownGroups(groups), held), isReady: isReady && held.size === 0 }
   }, [tree, context, isReady, reads, nowIso])
 }
 
@@ -1099,15 +1114,16 @@ export function useSessionMessages(sessionId: string | null | undefined): Messag
 }
 
 /** #EXP-1998: `useSessionMessages` + `more` = older ones exist unloaded
- *  (`loadEarlierMessages(sessionId)` loads one `windowStep` more). */
-export function useSessionMessagePage(sessionId: string | null | undefined): { rows: MessageRow[]; more: boolean } {
+ *  (`loadEarlierMessages(sessionId)` loads one `windowStep` more), `ready` =
+ *  they are loaded. */
+export function useSessionMessagePage(sessionId: string | null | undefined): { rows: MessageRow[]; more: boolean; ready: boolean } {
   const sessionIds = useMemo(() => (sessionId ? [sessionId] : []), [sessionId])
-  const { rows, more } = useNewestMessages({ key: sessionId, sessionIds })
+  const { rows, more, isReady: ready } = useNewestMessages({ key: sessionId, sessionIds })
   // EXP-1459: a new array when a tree key arrives, so readers re-open.
   const keyVersion = useKeyVersion()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const opened = useMemo(() => keyMessageRows(rows), [rows, keyVersion])
-  return useMemo(() => ({ rows: opened, more }), [opened, more])
+  return useMemo(() => ({ rows: opened, more, ready }), [opened, more, ready])
 }
 
 /** Every message of ONE tree (`root_id`): an agent's conversation shows

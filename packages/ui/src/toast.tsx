@@ -30,9 +30,9 @@ export const TOAST_CLASS = `flex w-[356px] items-start gap-3 rounded-lg border b
 
 export const TOAST_CONTENT_CLASS = `flex min-w-0 flex-1 flex-col gap-0.5`
 
-export const TOAST_TITLE_CLASS = `font-medium leading-5 text-foreground`
+export const TOAST_TITLE_CLASS = `font-medium leading-5 text-foreground [overflow-wrap:anywhere]`
 
-export const TOAST_DESCRIPTION_CLASS = `leading-5 text-muted-foreground`
+export const TOAST_DESCRIPTION_CLASS = `leading-5 whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]`
 
 export const TOAST_ACTION_CLASS = `inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90`
 

@@ -34,6 +34,9 @@ pub fn window_events(model: &ShellState, prev: &[WindowInfo], next: &[WindowInfo
                 }
             }
             Some(w) => {
+                if w.app != app {
+                    out.push(ShellEvent::WindowApp { id: id.clone(), app });
+                }
                 if w.title != title {
                     out.push(ShellEvent::WindowTitled { id: id.clone(), title });
                 }
@@ -119,6 +122,17 @@ mod tests {
         assert_eq!(after.windows[0].workspace, 1);
         // Nothing changed: no events.
         assert!(window_events(&after, &next, &next).is_empty());
+    }
+
+    /// What the window holds is known only after it opened: it changes its app and nothing else.
+    #[test]
+    fn a_window_joins_the_app_it_turns_out_to_be() {
+        let first = vec![info("w1", "at.exponential", "Standup", true, 0)];
+        let model = apply(&ShellState::default(), &window_events(&ShellState::default(), &[], &first));
+        let next = vec![info("w1", "app-1", "Standup", true, 0)];
+        let events = window_events(&model, &first, &next);
+        assert_eq!(events, [ShellEvent::WindowApp { id: "w1".into(), app: "app-1".into() }]);
+        assert!(apply(&model, &events).windows[0].focused);
     }
 
     /// #EDE-91: a window in an agent space is not the person's: the shell never shows it.

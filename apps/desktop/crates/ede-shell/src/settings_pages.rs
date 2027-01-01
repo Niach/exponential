@@ -18,6 +18,8 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use ede_protocol::input_method::InputMethod;
+
 use crate::settings;
 
 fn demo() -> bool {
@@ -67,6 +69,11 @@ pub fn pages_json() -> Value {
         "themes": {"accent": crate::accent::chosen(), "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&settings::read_table()),
         "screensaver": screensaver_json(&settings::read_table()),
+        "effects": effects_json(&settings::read_table()),
+        "accessibility": accessibility_json(&settings::read_table()),
+        "zoom": zoom_json(&settings::read_table()),
+        "inputMethod": input_method_json(settings::input_method(), |m| Path::new(m.program()).exists(), |m| settings_tool(m)),
+        "applets": crate::applets::now().page_json(&crate::applets::missing()),
         "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
     })
@@ -117,7 +124,27 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
     let key = args.get("key").and_then(Value::as_str).ok_or("key is a string")?;
     let value = args.get("value").cloned().unwrap_or(Value::Null);
     match page {
-        "keyboard" | "windows" => {
+        // #AOS-15: what the apps are told goes first: a refusal there keeps both.
+        "accessibility" if key == "high_contrast" => {
+            let change = config_change(page, key, &value)?;
+            let before = accessibility_json(&settings::read_table())[key].as_bool().unwrap_or(false);
+            let tell = |on: bool| settings::persist_portal_appearance(key, on.then_some(toml::Value::Boolean(true)));
+            tell(value.as_bool().unwrap_or(false))?;
+            settings::persist_config(&change).inspect_err(|_| {
+                let _ = tell(before);
+            })?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "input-method" if key == "use" => {
+            let id = value.as_str().ok_or("use is an input method")?;
+            let method = InputMethod::from_id(id);
+            if method.is_none() && id != NO_INPUT_METHOD {
+                return Err(format!("{id}: no such input method"));
+            }
+            settings::persist_or_drop("input_method", key, method.map(|m| toml::Value::String(m.id().into())))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "keyboard" | "windows" | "effects" | "accessibility" | "zoom" => {
             settings::persist_config(&config_change(page, key, &value)?)?;
             Ok(Handled::Applied { reload: true })
         }
@@ -199,8 +226,8 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
 // ---- compositor.toml: [keyboard] and [windows] ----------------------------
 
 /// The keys a page may write, with their TOML type (`s` string, `i`
-/// integer, `b` boolean): `[keyboard]` and `[windows]` as the compositor
-/// reads them (`deny_unknown_fields`: nothing else goes in).
+/// integer, `b` boolean): `[keyboard]`, `[windows]`, `[effects]`,
+/// `[accessibility]` and `[zoom]` as the compositor reads them (`deny_unknown_fields`: nothing else goes in).
 const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("keyboard", "layout", 's'),
     ("keyboard", "variant", 's'),
@@ -211,6 +238,18 @@ const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("windows", "edge_tiling_px", 'i'),
     ("windows", "corner_px", 'i'),
     ("windows", "panel_margin", 'i'),
+    ("effects", "animations", 'b'),
+    ("effects", "window_shadows", 'b'),
+    ("accessibility", "high_contrast", 'b'),
+    ("accessibility", "large_text", 'b'),
+    ("accessibility", "sticky_keys", 'b'),
+    ("accessibility", "slow_keys", 'b'),
+    ("accessibility", "slow_delay", 'i'),
+    ("accessibility", "bounce_keys", 'b'),
+    ("accessibility", "bounce_delay", 'i'),
+    ("accessibility", "mouse_keys", 'b'),
+    ("zoom", "enabled", 'b'),
+    ("zoom", "percent", 'i'),
 ];
 
 /// `{section: {key: value}}` for `settings::persist_config`, the value
@@ -239,6 +278,56 @@ pub fn windows_json(table: &toml::Table) -> Value {
         "panel_margin": int("panel_margin", 10),
         "titleBar": "Maximize",
         "altTab": "Most recent first",
+    })
+}
+
+/// The Effects page: `[effects]` (#AOS-32), both on by default.
+fn effects_json(t: &toml::Table) -> Value {
+    let on = |key: &str| t.get("effects").and_then(|e| e.get(key)).and_then(|v| v.as_bool()).unwrap_or(true);
+    json!({"animations": on("animations"), "window_shadows": on("window_shadows")})
+}
+
+/// The Accessibility page's magnifier: `[zoom]` (#AOS-28).
+fn zoom_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("zoom").and_then(|z| z.get(key));
+    json!({
+        "enabled": get("enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+        "percent": get("percent").and_then(|v| v.as_integer()).unwrap_or(200),
+    })
+}
+
+/// The Accessibility page: `[accessibility]` (#AOS-15), all off by default.
+fn accessibility_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("accessibility").and_then(|a| a.get(key));
+    let mut out = json!({});
+    for key in ["high_contrast", "large_text", "sticky_keys", "slow_keys", "bounce_keys", "mouse_keys"] {
+        out[key] = json!(get(key).and_then(|v| v.as_bool()).unwrap_or(false));
+    }
+    for key in ["slow_delay", "bounce_delay"] {
+        out[key] = json!(get(key).and_then(|v| v.as_integer()).unwrap_or(300));
+    }
+    out
+}
+
+/// The Select's value without one.
+const NO_INPUT_METHOD: &str = "none";
+
+fn settings_tool(method: InputMethod) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(method.settings()).is_file()))
+}
+
+/// The Input Method page: none and the installed ones; `settings` = the
+/// chosen one's own settings, where they are installed.
+fn input_method_json(now: Option<InputMethod>, installed: impl Fn(InputMethod) -> bool, has_settings: impl Fn(InputMethod) -> bool) -> Value {
+    let found: Vec<InputMethod> = InputMethod::ALL.into_iter().filter(|m| installed(*m)).collect();
+    // One that was uninstalled since is none.
+    let now = now.filter(|m| found.contains(m));
+    let options: Vec<Value> = std::iter::once(json!({"label": "None", "value": NO_INPUT_METHOD})).chain(found.iter().map(|m| json!({"label": m.name(), "value": m.id()}))).collect();
+    json!({
+        "use": now.map_or(NO_INPUT_METHOD, InputMethod::id),
+        "options": options,
+        "any": !found.is_empty(),
+        "settings": now.filter(|m| has_settings(*m)).map(InputMethod::settings).unwrap_or_default(),
     })
 }
 
@@ -872,6 +961,11 @@ fn demo_pages() -> Value {
         "themes": {"accent": "default", "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&toml::Table::new()),
         "screensaver": screensaver_json(&toml::Table::new()),
+        "effects": effects_json(&toml::Table::new()),
+        "accessibility": accessibility_json(&toml::Table::new()),
+        "zoom": zoom_json(&toml::Table::new()),
+        "inputMethod": input_method_json(Some(InputMethod::Fcitx5), |_| true, |_| true),
+        "applets": crate::applets::Applets::default().page_json(&[]),
         "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
     })
@@ -880,6 +974,42 @@ fn demo_pages() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_are_on_until_switched_off() {
+        assert_eq!(effects_json(&toml::Table::new()), json!({"animations": true, "window_shadows": true}));
+        assert_eq!(effects_json(&"[effects]\nanimations = false".parse().unwrap()), json!({"animations": false, "window_shadows": true}));
+        assert_eq!(config_change("effects", "window_shadows", &json!(false)).unwrap(), json!({"effects": {"window_shadows": false}}));
+        assert!(config_change("effects", "other", &json!(false)).is_err());
+    }
+
+    #[test]
+    fn accessibility_is_off_until_switched_on() {
+        let all = accessibility_json(&toml::Table::new());
+        assert!(all.as_object().unwrap().iter().all(|(k, v)| if k.ends_with("_delay") { *v == 300 } else { *v == false }));
+        assert_eq!(accessibility_json(&"[accessibility]\nsticky_keys = true\nslow_delay = 500".parse().unwrap())["slow_delay"], 500);
+        for key in all.as_object().unwrap().keys() {
+            let value = if key.ends_with("_delay") { json!(200.0) } else { json!(true) };
+            assert!(config_change("accessibility", key, &value).is_ok(), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_magnifier_is_off_at_200_percent() {
+        assert_eq!(zoom_json(&toml::Table::new()), json!({"enabled": false, "percent": 200}));
+        assert_eq!(zoom_json(&"[zoom]\nenabled = true\npercent = 350".parse().unwrap()), json!({"enabled": true, "percent": 350}));
+        assert_eq!(config_change("zoom", "percent", &json!(300.0)).unwrap(), json!({"zoom": {"percent": 300}}));
+        assert!(config_change("zoom", "enabled", &json!(true)).is_ok());
+    }
+
+    #[test]
+    fn the_installed_input_methods_are_offered() {
+        let page = input_method_json(Some(InputMethod::Ibus), |m| m == InputMethod::Ibus, |_| true);
+        assert_eq!((page["use"].as_str(), page["settings"].as_str()), (Some("ibus"), Some("ibus-setup")));
+        assert_eq!(page["options"].as_array().unwrap().len(), 2);
+        let gone = input_method_json(Some(InputMethod::Fcitx5), |_| false, |_| true);
+        assert_eq!((gone["use"].as_str(), gone["any"].as_bool(), gone["settings"].as_str()), (Some("none"), Some(false), Some("")));
+    }
 
     /// #AOS-15: 50 is the device's own speed, and is no key in the file.
     #[test]

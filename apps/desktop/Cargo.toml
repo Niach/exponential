@@ -293,6 +293,9 @@ gpui_platform = { opt-level = 3, debug = false }
 gpui_macros = { opt-level = 3, debug = false }
 taffy = { opt-level = 3, debug = false }
 resvg = { opt-level = 3, debug = false }
+# #ARC-134: unoptimised it takes several times the stack for each level of an
+# SVG, more than a thread of the system's pool has.
+usvg = { opt-level = 3, debug = false }
 rustybuzz = { opt-level = 3, debug = false }
 ttf-parser = { opt-level = 3, debug = false }
 smol = { opt-level = 3, debug = false }

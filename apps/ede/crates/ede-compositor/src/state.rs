@@ -75,6 +75,10 @@ pub struct Ede {
     pub pointer_devices: crate::pointer_devices::PointerDevices,
     /// #AOS-22: the screens the person switched off.
     pub outputs_off: crate::outputs_off::OutputsOff,
+    /// #AOS-15: sticky, slow and bounce keys, the number pad as a mouse.
+    pub typing_aids: crate::typing_aids::TypingAids,
+    /// #AOS-15: the input method the person chose.
+    pub input_method_run: crate::input_method_run::InputMethodRun,
     /// How much larger the monitor under the pointer is shown.
     pub zoom: crate::zoom::Zoom,
     /// Commands started once clients can connect (after Xwayland is up).
@@ -136,6 +140,7 @@ pub struct Ede {
     pub ipc: crate::ipc::Ipc,
     /// Alt+Tab, Super, the media keys: what the shell answers ([`crate::hotkeys`]).
     pub hotkeys: crate::hotkeys::Hotkeys,
+    pub drag_keys: crate::drag_keys::DragKeys,
     /// #EDE-246: the pointer against the hot corners.
     pub corners: crate::hot_corners::HotCorners,
     /// The windows Show desktop sent to the taskbar ([`Ede::toggle_desktop`]).
@@ -370,6 +375,8 @@ impl Ede {
             motion: Default::default(),
             pointer_devices: Default::default(),
             outputs_off: Default::default(),
+            typing_aids: Default::default(),
+            input_method_run: Default::default(),
             zoom,
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
@@ -399,6 +406,7 @@ impl Ede {
             virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, on_person_input_method),
             input_methods: crate::InputMethods::system(),
             ipc: crate::ipc::Ipc::default(),
+            drag_keys: Default::default(),
             hotkeys: crate::hotkeys::Hotkeys::default(),
             corners: Default::default(),
             desktop_shown: Vec::new(),
@@ -495,6 +503,7 @@ impl Ede {
         for argv in std::mem::take(&mut self.autostart) {
             self.spawn(&argv);
         }
+        self.start_input_method();
     }
 
     /// Starts `argv` as our client: our Wayland socket, our Xwayland (never
@@ -553,6 +562,10 @@ impl Ede {
         cmd.args(args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY").env_remove("XAUTHORITY");
         if let Some(socket) = &self.socket_name {
             cmd.env("WAYLAND_DISPLAY", socket);
+        }
+        // #AOS-15: an app finds the person's input method.
+        if let Some(method) = self.config.input_method.r#use {
+            cmd.envs(method.environment());
         }
         // #EDE-172 (P4): the helpers' units stay off, a helper run by hand knows it is none.
         if self.helpers.on {

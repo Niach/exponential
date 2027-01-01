@@ -98,6 +98,8 @@ url = "2.5"
 # editor images so gpui's `img` never letterboxes them (already in the tree
 # transitively via gpui).
 imagesize = "0.13"
+# The reset knows a folder by its identity (already in the tree via `ignore`).
+same-file = "1"
 # EXP-1128: decode a picture over the GPU texture cap (a >16k px full-page
 # screenshot) and cut it into strips — see tall_image.rs. Already in the tree
 # via gpui; default features stay off, only the accepted formats.

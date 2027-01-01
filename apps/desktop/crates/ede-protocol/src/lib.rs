@@ -54,6 +54,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 #[cfg(target_os = "linux")]
 pub mod intake;
+pub mod input_method;
 pub mod keymap;
 pub mod process;
 pub mod prompt;
@@ -119,6 +120,19 @@ pub mod events {
     /// ([`super::Request::RecordShortcut`]): [`super::ShortcutRecording`].
     /// To the shell the compositor started alone.
     pub const SHORTCUT_RECORDING: &str = "shortcut.recording";
+    /// #AOS-15: the person's keys changed the magnifier (Super+Alt+8, = and
+    /// -): [`super::Magnifier`], for the shell to keep as the setting.
+    pub const MAGNIFIER: &str = "magnifier.changed";
+    /// #AOS-15: the person's input method ended right after its start and
+    /// stays off (data: [`super::input_method::InputMethod`]).
+    pub const INPUT_METHOD_STOPPED: &str = "input_method.stopped";
+}
+
+/// `[zoom]` as the person's keys left it ([`events::MAGNIFIER`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Magnifier {
+    pub enabled: bool,
+    pub percent: u32,
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.

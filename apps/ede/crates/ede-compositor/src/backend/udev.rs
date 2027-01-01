@@ -533,6 +533,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     // Clean frames submit nothing, so an idle desktop stays idle.
     let u = udev.clone();
     event_loop.run(None, &mut state, move |state| {
+        state.typing_aids_prompts();
         let hint = state.take_render_hint();
         let nodes: Vec<_> = u.borrow().devices.keys().copied().collect();
         for node in nodes {

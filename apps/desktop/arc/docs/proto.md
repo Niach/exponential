@@ -219,6 +219,10 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
 - Amendments 39 (#ARC-134), `pictures.web {on: bool, at: uint}`, `AV1`, as a
   COMMAND phone → endpoint and as an EVENT endpoint → phone: "Load pictures from
   the web" and when the person set it (unix seconds). See [Pictures](#pictures).
+- Amendments 40 (#ARC-3), `AV1`: a phone signs Claude or Codex in on a computer.
+  COMMAND `agent.sign_in`, `agent.sign_in.code` and `agent.sign_in.cancel`, EVENT
+  `agent.sign_in.info`. See
+  [Claude's and Codex's sign-in](#claudes-and-codexs-sign-in-amendments-40-arc-3).
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence
@@ -280,9 +284,14 @@ finished file, checks it and paints it.
   the ARC never scales. `r` = the corner radius, at most half of the shorter side
   (a circle: `r` = `w`/2). `pic` = the first 4 bytes of the file's SHA-256, big
   endian.
-- `pic` is only there to find transfer errors. So pictures always go when the
-  session ends or another agent is picked, on both sides. The list of pictures
+- `pic` is only there to find transfer errors. So the ARC always forgets its
+  pictures when the session ends or another agent is picked. The list of pictures
   that failed (`pic.bad`) ends with the session too.
+- Whoever lays out the screen forgets them with another agent as well. After the
+  session of the last ARC it keeps the finished ones for that ARC, in memory only
+  and at most 5 minutes, so that a short break doesn't load them again. They go
+  before that with a new screen, when loading from the web is switched off, when
+  that ARC is removed or another one connects, and when somebody else is signed in.
 - The ARC has one request open at a time: COMMAND `pic.get {id, off, n}`, with
   `id` = `pic`. The answer is up to `n` EVENTs `pic.part {id, size, off, d}`, one
   after another from byte `off` on, or `pic.none {id}` when that picture isn't on
@@ -958,6 +967,69 @@ Known limit: a computer signs in to the cloud, or to the server in its
 An endpoint before amendments 26 ignores `agent.link*`; the phone tells by a
 `voices.get` right behind `agent.link`, as for `listen.check`. A phone before
 amendments 26 never asks, and the computer offers its own sign-in as before.
+
+### Claude's and Codex's sign-in (amendments 40, #ARC-3)
+
+A computer without a Claude or Codex login can't answer as one. The phone starts
+that program's own sign-in there, the person finishes it in the phone's browser.
+It needs no Exponential account, on neither side. The same `AV1` messages on
+eNet `chat`:
+
+- Phone → endpoint, COMMAND:
+  - `agent.sign_in {id, who, account?}`: `id` is random and made up by the phone
+    (≤ 64 bytes); `who` is `claude` or `codex`; `account` is the login to renew, by
+    its id in the computer's account store, left out for another one;
+  - `agent.sign_in.code {id, code}`: what the page showed the person (Claude);
+  - `agent.sign_in.cancel {id}`.
+- Endpoint → phone, EVENT: `agent.sign_in.info {id, state, url?, code?, reason?}`,
+  at once and after every change, only to the phone that started `id`:
+  - `starting`: the program starts, which may take a download;
+  - `page`: the person signs in at `url` (`https://`, ≤ 4000 bytes). With `code`
+    (Codex) they type that there, and it goes on by itself. Without one (Claude)
+    the page shows them a code for `agent.sign_in.code`;
+  - `checking`: the code is being tried;
+  - `done`: the login is stored on the computer;
+  - `failed`, with `reason`: `refused` (the code was no good), `not_started` (the
+    program is missing or wouldn't start), `cancelled`, `expired`, `busy` (another
+    phone is signing the same program in), `account` (no such login there),
+    `unknown` (the computer knows nothing of this `id`), `failed`.
+- A `state` the phone doesn't know changes nothing, a `reason` it doesn't know is
+  `failed`.
+
+An attempt ends with exactly one `done` or `failed`:
+
+- The same `id` again starts nothing and gets the current `agent.sign_in.info`,
+  also after the end. The person leaves the app for the browser and the connection
+  often breaks: the phone sends it again on each new one. A computer that started
+  again in between begins anew for it, with a new page.
+- A code that can't be one (empty, or with anything but visible ASCII) and one
+  nobody waits for change nothing; the answer is the current state.
+- It may take 10 minutes from the `page` on, and as long to get there, on a clock
+  that counts sleep. Then it is `failed` with `expired`.
+- One at a time per program and ARC on the computer. The same phone with another
+  `id` starts over: the first one is `cancelled`.
+
+Who may, checked by the computer:
+
+- Only a phone in the user's device list, for every message. An ARC, a watch and
+  another computer may not.
+- An `id` belongs to the key of the phone that started it. For any other it is
+  `unknown`.
+- A phone that is removed ends its attempt at once. The computer asks once more
+  right before it stores the login.
+
+However somebody signs in on a computer, one login is stored at a time, under a
+lock between its programs that is free again when its holder is gone.
+
+Before it opens `url`, the phone checks that its host is exactly one of the
+sign-in hosts it knows for that program; otherwise it opens nothing and sends
+`agent.sign_in.cancel`.
+
+Never in a log: `url`, `code`, an email address. No message carries a token or
+says whose login it is.
+
+An endpoint before amendments 40 ignores `agent.sign_in*`; the phone tells by a
+`voices.get` right behind `agent.sign_in`, as for `listen.check`.
 
 ### The user's apps on a computer (amendments 23, #ARC-67)
 

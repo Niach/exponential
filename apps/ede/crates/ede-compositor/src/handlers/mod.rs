@@ -153,6 +153,10 @@ impl WaylandDndGrabHandler for Ede {
             GrabType::Pointer => {
                 let pointer = seat.get_pointer().unwrap();
                 let Some(start) = pointer.grab_start_data() else { return source.cancel() };
+                if seat == self.desk.seat {
+                    let source = self.keyed_source(source);
+                    return pointer.set_grab(self, DnDGrab::new_pointer(&self.display_handle, start, source, seat), serial, Focus::Keep);
+                }
                 pointer.set_grab(self, DnDGrab::new_pointer(&self.display_handle, start, source, seat), serial, Focus::Keep);
             }
             GrabType::Touch => match seat.get_touch() {

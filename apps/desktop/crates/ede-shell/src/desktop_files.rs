@@ -175,6 +175,13 @@ pub fn transfer(items: &[ClipboardItem]) -> Option<Transfer> {
     (!files.is_empty()).then_some(Transfer { cut: false, files })
 }
 
+/// Whether all of `files` are on the disk `dir` is on.
+pub fn on_one_disk(files: &[PathBuf], dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(dir) = std::fs::metadata(dir) else { return false };
+    files.iter().all(|f| std::fs::symlink_metadata(f).is_ok_and(|m| m.dev() == dir.dev()))
+}
+
 /// Pastes `what` into `dir`, one file after the other: a copy as `cp -a`
 /// makes it (links and times kept), a cut as a move. The first that fails
 /// ends it and says why.
@@ -235,6 +242,11 @@ pub fn clipboard_items(files: &[PathBuf], cut: bool) -> Vec<ClipboardItem> {
 
 /// What the windows of the file managers that show Properties call themselves.
 pub const FILE_MANAGERS: &[&str] = &["nemo", "Nemo", "org.gnome.Nautilus", "caja", "Caja", "thunar", "Thunar", "pcmanfm-qt", "org.kde.dolphin"];
+
+/// The installed file manager's app id: Files in the start menu is its entry.
+pub fn file_manager(installed: &[uicore_data::apps::App]) -> Option<&'static str> {
+    FILE_MANAGERS.iter().find(|id| installed.iter().any(|a| a.id.trim_end_matches(".desktop") == **id)).copied()
+}
 
 /// The file manager's Properties window of `paths`.
 pub fn show_properties(paths: &[PathBuf]) -> Result<(), String> {

@@ -71,6 +71,7 @@ impl Hub {
         if self.web_pictures.as_mut().is_some_and(|s| s.signed_in(accounts)) {
             self.pictures_switched();
         }
+        self.display.forget_kept_pictures();
     }
 
     /// Takes effect at once, both ways: what a screen has is dropped and asked

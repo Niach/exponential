@@ -16,7 +16,7 @@ use crate::hub::{Hub, Input};
 use crate::modules::Modules;
 use crate::net::{Net, RegistryTrust};
 use crate::outbox::Outbox;
-use crate::session::Me;
+use crate::session::{Me, Trust};
 use crate::speech::{EtalkSpeech, NoSpeech, Speech};
 use crate::store::Store;
 use crate::tools::{ArcTools, INSTRUCTIONS};
@@ -62,6 +62,8 @@ pub struct WorkerConfig {
     pub genui: Option<Arc<crate::genui::Genui>>,
     /// Exponential's sign-in, for the phone that just scanned (#ARC-44).
     pub sign_in: Arc<dyn crate::link::SignIn>,
+    /// Claude's and Codex's, for the phones.
+    pub agent_sign_in: Option<Arc<dyn crate::sign_in::AgentSignIn>>,
     /// Once true, nothing it was asked for goes on.
     pub disconnected: Disconnected,
 }
@@ -189,6 +191,21 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         })
     };
     let (linking, link_ended) = (link.busy(), link.ended());
+    let sign_ins = {
+        let (trust, disconnected) = (RegistryTrust(net.registry().clone()), cfg.disconnected.clone());
+        let stopping = stopping.clone();
+        let here = move |phone: &device_registry::DeviceKey| {
+            let phone = enet_core::EndpointId::from_bytes(phone);
+            !stopping.load(Ordering::SeqCst) && !(disconnected.0)() && phone.is_ok_and(|phone| trust.is_phone(&phone.to_string()))
+        };
+        let tx = hub_tx.clone();
+        crate::sign_in::watch(cfg.machine_dir.clone(), cfg.agent_sign_in.clone(), here, move |phone, event| {
+            if let Ok(to) = enet_core::EndpointId::from_bytes(phone) {
+                let _ = tx.send(Input::AgentInfo { to: vec![to.to_string()], event });
+            }
+        })
+    };
+    let (signing, signing_ended) = (sign_ins.busy(), sign_ins.ended());
 
     let busy = Arc::new(AtomicBool::new(false));
     let hub_thread = {
@@ -285,7 +302,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 .with_answers(answers)
                 .with_apps(apps)
                 .with_pictures(pictures)
-                .with_link(link);
+                .with_link(link)
+                .with_sign_in(sign_ins);
                 let mut here = devices.with(|r| hub.here().named(r));
                 here.save(&here_dir);
                 let mut last_tick = Instant::now();
@@ -340,7 +358,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         if last_renew.elapsed() >= RENEW_EVERY {
             last_renew = Instant::now();
             new_since = renew().then(|| new_since.unwrap_or_else(Instant::now));
-            let idle = !answers && !linking.load(Ordering::SeqCst);
+            let idle = !answers && !linking.load(Ordering::SeqCst) && !signing.load(Ordering::SeqCst);
             if new_since.is_some_and(|since| idle || since.elapsed() >= LONGEST) {
                 log::info!("arc: a new build is installed: starting again on it");
                 ended = Ended::Renew;
@@ -365,6 +383,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
     let _ = hub_thread.join();
     if !link_ended.wait(SIGN_IN_ENDS) {
         log::warn!("arc: the phone's sign-in still runs {} s after the stop", SIGN_IN_ENDS.as_secs());
+    }
+    if !signing_ended.wait(SIGN_IN_ENDS) {
+        log::warn!("arc: a sign-in of Claude or Codex still runs {} s after the stop", SIGN_IN_ENDS.as_secs());
     }
     crate::here::Here::forget(cfg.store.dir());
     tools.revoke_all();

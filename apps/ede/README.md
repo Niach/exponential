@@ -178,7 +178,7 @@ Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; **Super+Alt+8** zooms the
 monitor under the pointer in and out around it, **Super+Alt++** and **-** step
-(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`; captures stay as they are); the **volume, microphone
+(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`, which the shell keeps as the keys leave it; captures stay as they are); the **volume, microphone
 and brightness keys** change the level (WirePlumber's `wpctl`, sysfs or
 `brightnessctl`) and show the OSD; play/next/previous go to `playerctl`.
 With no shell listening (dead, not started) the compositor falls back:
@@ -477,6 +477,36 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
   (audit.json's columns, the canonical `args_hash`). #EDE-172: `grant`
   (a bearer over the socket) is gone and `serve` does not start it; it
   waits for a way agents reach it that is not a bearer.
+
+## Connectors: accounts the person signs in to (#AOS-5)
+
+`crates/ede-connectors` is a library `arcos-services` runs; no process of
+its own. The first connector is `mail` (IMAP and SMTP), a person-only
+domain like `secrets`: no MCP tool, not in the command line, nothing under
+`/services`. Without an account nothing of it runs.
+
+- **Sign-ins** are in the person's keyring and nowhere else. A locked or
+  missing keyring is an error, never a file instead.
+- **Connections** are always encrypted (port 993; 465, or 587 with
+  STARTTLS before anything else) and checked against the system's
+  certificates, without a way around it. A refused sign-in is not tried
+  again until the person signs in.
+- **Kept here**, in `$XDG_DATA_HOME/arcos/connectors` (0700, files 0600):
+  the inboxes' last 30 days, at most 500 mails per account, their text up
+  to 256 KB each, and mails that did not go out. Attachments are fetched
+  only when saved. Removing an account deletes its sign-in and all of it.
+- **Shown** is text alone: HTML becomes text, nothing in a mail is loaded,
+  and a link carries the address it really goes to beside its words.
+- **Sent** is a mail only when the person says so; one that may have
+  arrived already (`unsure`) is never sent again by itself.
+- **A mail the server doesn't give** is kept as far as it came and asked for
+  again later, but only once another mail has come: a server that refuses
+  everything makes the account wait, and nothing is lost.
+- **Logs** hold an account's random id and a kind of failure, never an
+  address, a subject or a server's words.
+
+`tests/mail.rs` runs it against a TLS server of its own; `tests/real.rs`
+is the check by hand against Dovecot, Postfix and gnome-keyring.
 
 ## Secrets: `arcos-secrets` (#EDE-316)
 
@@ -1470,9 +1500,12 @@ validator at boot (a refused one is logged and skipped) and run as an
 exported app would run on the desktop runner: the same `app`, `consent`,
 `permissions` and `toast` surfaces (`packages/eengine/fixtures/runner.json`),
 the identity `local` (this device, no account), the host kind `ede`.
-Records of every app live in one `SqliteRecordStore`
-(`~/.local/share/arcos/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
-overrides), their files next to it, each app's grants in the keyring (or
+Records of every installed app live in one `SqliteRecordStore` per computer
+(`~/.local/share/arcos/apps/system/records.sqlite`; `EDE_APPS_DATA_DIR`
+overrides the `apps` folder), signed in or not, whatever desktop is open. An
+app that never wrote there takes its set once from where it was before
+#AOS-5: the current Local desktop's `apps` folder, else the one used last;
+the originals stay. Their files lie next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
 - **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
@@ -1482,8 +1515,9 @@ its `vault.json` without one).
   lists it). A button that messages the
   agent is refused; `set` and `openUrl` work. The shell watches the folder:
   a package that comes, changes or goes is in the start menu, or out of it,
-  without a restart. An app with no records of its own runs whatever desktop
-  is open, on the login too; any other installed one on a Local desktop only.
+  without a restart. Like every installed app the shell serves, it runs
+  whatever desktop is open, on the login too. Only a Local desktop's own agent
+  gets the installed apps' tools; signed in nothing does.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced
@@ -2149,6 +2183,21 @@ hours = 24            # or 12: the panel and the lock
 [effects]             # (#AOS-32)
 animations = true
 window_shadows = true
+
+[input_method]
+use = "fcitx5"        # or "ibus"; unset = none. Started with the desktop, and told to every app it starts
+
+[accessibility]       # (#AOS-15) all off unless set
+high_contrast = true  # the shell, GTK and Qt
+large_text = true     # a quarter larger, in all three
+sticky_keys = true    # Shift, Ctrl, Alt and Super wait for the next key
+slow_keys = true      # a key counts once it was held for slow_delay
+slow_delay = 300      # ms
+bounce_keys = true    # the same key again within bounce_delay is dropped
+bounce_delay = 300    # ms
+mouse_keys = true     # the number pad moves the pointer, 5 clicks
+                      # a password or consent prompt, the lock and an agent's hold start all of these
+                      # afresh; the number pad types while a prompt or the lock is up
 
 [shortcuts]           # a command's keys instead of its own (ids: ede_protocol::keymap); [] = none
 "window.close" = ["LOGO+q"]

@@ -288,6 +288,13 @@ impl Ede {
     /// their input ([`crate::hold`]), where their Esc ends the hold.
     pub fn keyboard_key(&mut self, keycode: Keycode, state: KeyState, time: u32) {
         self.note_activity();
+        // #AOS-15: what the person's typing aids make of it.
+        if !self.typing_aids_key(keycode, state, time) {
+            self.person_key(keycode, state, time);
+        }
+    }
+
+    pub(crate) fn person_key(&mut self, keycode: Keycode, state: KeyState, time: u32) {
         if self.person_key_passes(keycode, state) {
             // A press that passes a hold answers a password prompt (#EDE-69):
             // it goes there alone, no binding runs.
@@ -406,6 +413,7 @@ impl Ede {
             }
             decided
         });
+        self.drag_keys_changed(time);
         if chord {
             self.pointer_keep_release();
         }

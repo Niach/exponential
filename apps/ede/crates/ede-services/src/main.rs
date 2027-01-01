@@ -41,9 +41,10 @@ fn main() -> ExitCode {
     }
     // #LOGS-2: the daemon reports to Sentry when diagnostics are on (the
     // binary only: ede-shell links this crate as a library). The one-shot
-    // commands log to stderr and report nothing.
+    // commands log to stderr and report nothing. Mail passes through here
+    // (#AOS-5): where a line was logged is sent, never its text.
     let _observability = if serving {
-        let guard = ede_observability::init("services", "info", ede_observability::Output::Stderr);
+        let guard = ede_observability::init_with("services", "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
         ede_observability::watch_native_crashes("services");
         Some(guard)
     } else {

@@ -63,7 +63,7 @@ pub fn keep(id: &str) -> Result<(), String> {
     }
     let before = chosen();
     settings::try_persist_shell(json!({"accent": id}))?;
-    settings::persist_portal_accent(find(id).map(|a| a.2)).inspect_err(|_| settings::persist_shell(json!({"accent": before})))
+    settings::persist_portal_appearance("accent", find(id).map(|a| toml::Value::String(a.2.into()))).inspect_err(|_| settings::persist_shell(json!({"accent": before})))
 }
 
 #[cfg(test)]

@@ -80,6 +80,9 @@
 # (/applets/*/tooltip: "Wired, connected", "Volume 40 %"); a tray item its title; an app button its
 # /shell/taskbar/buttons/*/tooltip (its one window's title, else the app's name) while it runs no
 # window (a running one's hover previews name its windows, so its tooltip stays silent).
+# #AOS-28: on a narrow screen the status icons and the clock stay whole. First the widgets go, one
+# after the other (the dock-right and dock-left rows wrap, and only their first line shows), then the
+# chats' titles shorten, last the app buttons are cut off at their end.
 surface("taskbar", extensions={ede: {layer: "top", anchor: ["bottom", "left", "right"], size: {height: 40}, exclusiveZone: 40, functions: ["ede_taskbar", "ede_taskbar_input", "ede_taskbar_menu", "ede_taskbar_move", "ede_previews", "ede_focus", "ede_close", "ede_tray", "ede_tray_input", "ede_tray_menu", "ede_widgets", "ede_panel_menu", "ede_keyboard_layout", "ede_start_menu", "ede_launch", "ede_cu", "ede_voice", "ede_show_desktop", "ede_sessions"]}})
 $/applets/battery/icon = "ede-battery"
 $/applets/battery/show = false
@@ -119,15 +122,15 @@ $/widgets/left = []
 $/widgets/right = []
 root = Box(style={display: "flex", flexDirection: "column", alignItems: "stretch", height: 40, backgroundColor: "$color.background"}, children=[panel_menu])
 panel_menu = Menu(items=[{label: "Add widget", value: "add-widget", icon: "ui-add"}, {label: "Panel settings", value: "panel-settings", icon: "layout-grid"}, {kind: "submenu", label: "Troubleshoot", icon: "wrench", items: [{label: "Restart panel", value: "restart", icon: "ui-refresh"}, {label: "Version history", value: "history", icon: "ui-history"}]}, {kind: "separator"}, {label: "System settings", value: "settings", icon: "nav-settings"}], openOn="contextmenu", children=[bar], on={select: Event("ede_panel_menu")})
-bar = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 40, paddingLeft: "$spacing.sm"}, children=[left, right])
-left = Stack(direction="horizontal", gap="sm", align="center", children=[corner, buttons, dock_left])
-corner = Stack(direction="horizontal", gap="xs", align="center", children=[start_menu_tip, new_tip])
+bar = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.xs", height: 40, paddingLeft: "$spacing.sm"}, children=[corner, buttons, dock_left, between, sessions, dock_right, right])
+between = Box(style={flexGrow: 1})
+corner = Stack(direction="horizontal", gap="xs", align="center", style={flexShrink: 0}, children=[start_menu_tip, new_tip])
 start_menu_tip = Tooltip(content="Start", children=[start_menu])
 start_menu = Menu(items=[{label: "Settings", value: "settings", icon: "nav-settings"}, {label: "Version history", value: "history", icon: "ui-history"}], openOn="contextmenu", children=[start], on={select: Event("ede_panel_menu")})
 start = Button(label="Start", icon="brand-exponential", variant="ghost", size="icon", on={press: ede_start_menu(toggle=true)}, style={width: 36, height: 40})
 new_tip = Tooltip(content="New", children=[new])
 new = Button(label="New", icon="ui-add", variant="ghost", size="icon", on={press: ede_launch(new="composer")}, style={width: 36, height: 40})
-buttons = List(direction="horizontal", gap="xs", reorderable=true, children=_template($/shell/taskbar/buttons, group_tip, key="key"), on={move: Event("ede_taskbar_move")})
+buttons = List(direction="horizontal", gap="xs", reorderable=true, style={marginLeft: 4, minWidth: 0, flexShrink: 1, overflow: "hidden"}, children=_template($/shell/taskbar/buttons, group_tip, key="key"), on={move: Event("ede_taskbar_move")})
 group_tip = Tooltip(content=cond(if=$running, then="", else=$tooltip), children=[group])
 group = Menu(items=$menu, open=$menuOpen, side="top", align="start", openOn="contextmenu", children=[previews], on={select: Event("ede_taskbar_menu", {key: $key}), change: Event("ede_taskbar_menu", {key: $key})})
 previews = Popover(side="top", align="center", openOn="hover", children=[previews_box], slots={trigger: "button"}, on={change: Event("ede_previews", {key: $key})})
@@ -156,9 +159,9 @@ window_count = Box(style={position: "absolute", top: 2, left: 0}, children=[wind
 window_count_badge = CountBadge(count=$count, tone="muted")
 notification_count = Box(style={position: "absolute", top: 2, right: 0}, children=[notification_count_badge], visible=lt(a=0, b=$notifications))
 notification_count_badge = CountBadge(count=$notifications, tone="attention")
-right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, dock_right, widget_menu, tray, tray_entry, applet_bluetooth_tip, needs_you_tip, needs_you_count, cu_tray_menu_tip, voice_tray_menu, bell_tip, bell_count, applet_clipboard_tip, applet_printers_tip, applet_drives_tip, applet_keyboard, applet_device_tip, applet_network_tip, applet_sound_tip, applet_battery_tip, session, corner_bar])
-dock_left = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/left, widget_menu, key="id"))
-dock_right = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/right, widget_menu, key="id"))
+right = Stack(direction="horizontal", gap="xs", align="center", style={flexShrink: 0}, children=[widget_menu, tray, tray_entry, applet_bluetooth_tip, needs_you_tip, needs_you_count, cu_tray_menu_tip, voice_tray_menu, bell_tip, bell_count, applet_clipboard_tip, applet_printers_tip, applet_drives_tip, applet_keyboard, applet_device_tip, applet_network_tip, applet_sound_tip, applet_battery_tip, session, corner_bar])
+dock_left = Stack(direction="horizontal", gap="xs", align="center", style={marginLeft: 4, flexWrap: "wrap", justifyContent: "flex-start", height: 32, overflow: "hidden", minWidth: 0, flexShrink: 10000}, children=_template($/widgets/left, widget_menu, key="id"))
+dock_right = Stack(direction="horizontal", gap="xs", align="center", style={flexWrap: "wrap", justifyContent: "flex-end", height: 32, overflow: "hidden", minWidth: 0, flexShrink: 10000}, children=_template($/widgets/right, widget_menu, key="id"))
 widget_menu = Menu(items=[{label: "Move left", value: "move_left"}, {label: "Move right", value: "move_right"}, {label: "Remove", value: "remove"}], openOn="contextmenu", side="top", align="start", children=[widget_tip], on={select: Event("ede_widgets", {id: $id})})
 widget_tip = Tooltip(content=$label, side="top", children=[widget_button])
 widget_button = Box(style={display: "flex", alignItems: "center", height: 32, borderRadius: "$radius.sm", overflow: "hidden", ":hover": {backgroundColor: "$color.accent"}}, children=[widget_leaf])
@@ -219,13 +222,13 @@ session = Menu(items=[{label: "Date and time settings", value: "datetime", icon:
 clock = Button(label=$/time, variant="ghost", size="sm", on={press: Event("clock")}, style={fontVariantNumeric: "tabular-nums"})
 corner_bar = Box(style={display: "flex", alignItems: "center", justifyContent: "flex-start", width: 22, height: 40}, pressable=true, children=[corner_line], on={press: ede_show_desktop()})
 corner_line = Box(style={width: 1, height: 20, marginLeft: 11, backgroundColor: "$color.border"})
-sessions = Menu(items=[{label: "All chats", value: "chats", icon: "nav-chats"}, {label: "Needs you", value: "needs-you", icon: "nav-needs-you"}], side="top", align="end", openOn="contextmenu", children=[sessions_box], on={select: Event("ede_sessions")}, visible=not(value=eq(a=$/sessions/count, b=0)))
-sessions_box = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 4, height: 40, paddingLeft: 4, paddingRight: 4, borderRadius: "$radius.md", ":hover": {backgroundColor: "$color.accent"}, ":pressed": {backgroundColor: "$color.accent"}}, pressable=true, children=[sessions_chips, sessions_more], on={press: Event("sessions")})
-sessions_chips = Stack(direction="horizontal", gap="xs", align="center", children=_template($/sessions/chips, session_chip, key="id"))
-session_chip = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingLeft: 8, paddingRight: 10, maxWidth: 200, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.card"}, children=[session_chip_icon, session_chip_title, session_chip_spinner, session_chip_needs])
+sessions = Menu(items=[{label: "All chats", value: "chats", icon: "nav-chats"}, {label: "Needs you", value: "needs-you", icon: "nav-needs-you"}], side="top", align="end", openOn="contextmenu", children=[sessions_box], on={select: Event("ede_sessions")}, style={minWidth: 0, flexShrink: 100}, visible=not(value=eq(a=$/sessions/count, b=0)))
+sessions_box = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 4, height: 40, minWidth: 0, overflow: "hidden", paddingLeft: 4, paddingRight: 4, borderRadius: "$radius.md", ":hover": {backgroundColor: "$color.accent"}, ":pressed": {backgroundColor: "$color.accent"}}, pressable=true, children=[sessions_chips, sessions_more], on={press: Event("sessions")})
+sessions_chips = Stack(direction="horizontal", gap="xs", align="center", style={minWidth: 0, flexShrink: 1, overflow: "hidden"}, children=_template($/sessions/chips, session_chip, key="id"))
+session_chip = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingLeft: 8, paddingRight: 10, minWidth: 56, maxWidth: 200, flexShrink: 1, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.card"}, children=[session_chip_icon, session_chip_title, session_chip_spinner, session_chip_needs])
 session_chip_icon = Icon(name=$icon, size="sm")
-session_chip_title = Text(text=$title, variant="caption", lines=1, style={minWidth: 0})
+session_chip_title = Text(text=$title, variant="caption", lines=1, style={minWidth: 0, flexShrink: 1})
 session_chip_spinner = Spinner(size="xs", visible=cond(if=$running, then=true, else=false))
 session_chip_needs = Box(style={width: 8, height: 8, flexShrink: 0, borderRadius: "$radius.full", backgroundColor: "$color.warning"}, visible=cond(if=$needs, then=true, else=false))
-sessions_more = Box(style={display: "flex", alignItems: "center", height: 32, paddingLeft: 8, paddingRight: 8, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.card"}, children=[sessions_more_label], visible=not(value=eq(a=$/sessions/more, b=0)))
+sessions_more = Box(style={display: "flex", alignItems: "center", flexShrink: 0, height: 32, paddingLeft: 8, paddingRight: 8, borderRadius: "$radius.md", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.card"}, children=[sessions_more_label], visible=not(value=eq(a=$/sessions/more, b=0)))
 sessions_more_label = Text(text=$/sessions/moreLabel, variant="caption")

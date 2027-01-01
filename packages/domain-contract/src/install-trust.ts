@@ -22,6 +22,7 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { b64urlDecode, b64urlEncode, pushPublicKey, treeKeyFromSecret } from "./sealed-content"
 import { acceptVouch, acceptWrap, type ServedWrap, type WrapRefusal, type WrapStatement } from "./wrap-signature"
 import { MEMBER_SPACE, pinCovers, type RootMark } from "./member-space"
+import { SESSION_TITLE_COPY } from "./session-title"
 import fixture from "../fixtures-runtime/install-trust.json" with { type: "json" }
 
 /** The approval rows' and the waiting state's copy (`copy`), the same ×4. */
@@ -31,6 +32,7 @@ export const INSTALL_TRUST_COPY = fixture.copy as {
   approve: string
   remove: string
   waiting: string
+  notSent: string
 }
 
 // ── the code ──────────────────────────────────────────────────────────────
@@ -740,6 +742,19 @@ export function callKey(
   if (!held) return { noKey: `noKey` }
   if (mode === `mandatory` && held.record !== `verified` && held.record !== `legacy`) return { noKey: `noKey` }
   return { key: held.secret, record: held.record }
+}
+
+// ── a chat on an install that waits (fixtures/install-trust.json `chat`) ──
+
+/** Whether the waiting state stands where the chat's text would: `sealed` =
+ *  its root has a seal epoch, `empty` = its messages are loaded, none there. */
+export function chatWaits(input: { waits: boolean; sealed: boolean; holdsKey: boolean; empty: boolean }): boolean {
+  return input.waits && !input.holdsKey && (input.sealed || input.empty)
+}
+
+/** A chat's display title as an install that waits shows it. */
+export function waitingTitle(title: string, waits: boolean): string {
+  return waits && title === SESSION_TITLE_COPY.untitled ? INSTALL_TRUST_COPY.waiting : title
 }
 
 // ── who makes a chat key (fixtures/install-trust.json `keyMaker`, #EXP-2123) ──

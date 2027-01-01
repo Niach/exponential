@@ -113,12 +113,45 @@ fn a_reload_applies_it_only_when_it_was_changed_there() {
     to(&h, 10, 10);
     reload(&h, &path);
     assert_eq!(factor(&h, 0), 1.5);
-    // The keys' size stays over a reload for something else.
+    // The keys' size, which the shell writes down, stays over a reload for
+    // something else.
     key(&h, KEY_EQUAL);
-    std::fs::write(&path, "[keyboard]\nlayout = \"us\"\n[effects]\nanimations = false\n[zoom]\nenabled = true\npercent = 150\n").unwrap();
+    std::fs::write(&path, "[keyboard]\nlayout = \"us\"\n[effects]\nanimations = false\n[zoom]\nenabled = true\npercent = 200\n").unwrap();
     reload(&h, &path);
     assert_eq!(factor(&h, 0), 2.0);
     std::fs::write(&path, "").unwrap();
     reload(&h, &path);
     assert_eq!(factor(&h, 0), 1.0);
+}
+
+/// #AOS-15: what the keys did is the setting, and the shell hears of it.
+#[test]
+fn the_keys_change_the_setting() {
+    let h = harness(Config::default(), &[(800, 600)]);
+    to(&h, 100, 100);
+    let mut shell = h.ipc();
+    shell.subscribe().unwrap();
+    let mut heard = || loop {
+        let event = shell.next_event().unwrap();
+        if event.kind == ede_protocol::events::MAGNIFIER {
+            return (event.data["enabled"].as_bool().unwrap(), event.data["percent"].as_u64().unwrap());
+        }
+    };
+    key(&h, KEY_8);
+    assert_eq!(heard(), (true, 200));
+    key(&h, KEY_EQUAL);
+    assert_eq!(heard(), (true, 250));
+    key(&h, KEY_8);
+    assert_eq!(heard(), (false, 250));
+
+    // The switch on the page: on again, at the same size.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("compositor.toml");
+    std::fs::write(&file, "[zoom]\nenabled = true\npercent = 250\n").unwrap();
+    h.with(move |ede| {
+        ede.config_path = Some(file);
+        ede.reload_config()
+    })
+    .unwrap();
+    assert_eq!(factor(&h, 0), 2.5);
 }

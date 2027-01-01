@@ -3770,7 +3770,7 @@ Applies to the following 2 components:
   roxmltree 0.20.0  [x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu]
     Copyright (c) 2018 Yevhenii Reizner
     MIT elected from `MIT OR Apache-2.0`
-  roxmltree 0.21.1
+  roxmltree 0.21.2
     Copyright (c) 2018 Yevhenii Reizner
     MIT elected from `MIT OR Apache-2.0`
 
@@ -13841,7 +13841,7 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   roxmltree 0.20.0
     MIT elected from `MIT OR Apache-2.0`
-  roxmltree 0.21.1
+  roxmltree 0.21.2
     MIT elected from `MIT OR Apache-2.0`
   rustc-demangle 0.1.27
     MIT elected from `MIT/Apache-2.0`

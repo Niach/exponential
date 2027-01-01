@@ -31,7 +31,7 @@
 //! Privacy: `send_default_pii` off, the hostname dropped, the user is the
 //! account's pseudonymous id alone, and [`scrub`] filters credentials out
 //! of every event, breadcrumb and log. A binary the person's content
-//! passes through (the shell, the sealed surfaces) sends no line's text at
+//! passes through (the shell, the sealed surfaces, the services) sends no line's text at
 //! all below an error ([`Trail::Places`], #ERR-29).
 
 pub mod config;
@@ -115,13 +115,13 @@ pub enum Output {
 pub enum Trail {
     /// Every INFO+ line with its fields as a breadcrumb, WARN+ also as a
     /// log, `ede` spans as transactions: a binary whose lines are written
-    /// to be sent (the compositor, the session, the services, the portal,
+    /// to be sent (the compositor, the session, the portal,
     /// the shell's supervisor).
     Lines,
     /// Only WHERE a line was logged (its target, level and `file:line`),
     /// never its text or fields, and no logs or transactions: a binary the
-    /// person's content passes through (the shell, the sealed surfaces),
-    /// whose lines name chats, notifications, accounts and paths. Its
+    /// person's content passes through (the shell, the sealed surfaces, the
+    /// services with its mail), whose lines name chats, notifications, accounts and paths. Its
     /// `error!` lines are the events, so they carry nothing personal.
     Places,
 }
