@@ -453,6 +453,62 @@ describe(`IssueDraftPage failed uploads`, () => {
   })
 })
 
+// Leaving while a file still uploads.
+describe(`IssueDraftPage leaving during an upload`, () => {
+  const file = new File([`x`], `slow.pdf`, { type: `application/pdf` })
+  const away = { current: { pathname: `/t/acme/drafts/d1` }, next: { pathname: `/t/acme/inbox` } }
+  let answer: { land: () => void; fail: () => void }
+
+  beforeEach(() => {
+    toastError.mockClear()
+    editor.addFile.mockReset()
+    editor.hasContent = false
+    uploads.uploadDraftAttachment.mockReset()
+    uploads.uploadDraftAttachment.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = {
+            land: () => resolve({ id: `att-1`, filename: file.name, contentType: file.type, sizeBytes: 1, url: `/x` }),
+            fail: () => reject(new Error(`No room`)),
+          }
+        })
+    )
+  })
+
+  it(`a fresh page with nothing but the upload asks`, async () => {
+    renderPage()
+    expect(blockerState.shouldBlockFn!(away)).toBe(false)
+    await act(async () => void filesView.onAttach?.([file]))
+    expect(blockerState.shouldBlockFn!(away)).toBe(true)
+  })
+
+  it(`saving waits for it, then goes`, async () => {
+    editor.reopened = true
+    renderPage()
+    await act(async () => void filesView.onAttach?.([file]))
+    let held: Promise<boolean>
+    await act(async () => void (held = blockerState.keepFn!(away)))
+    expect(editor.leave).not.toHaveBeenCalled()
+    await act(async () => answer.land())
+    await expect(held!).resolves.toBe(false)
+    expect(editor.addFile).toHaveBeenCalledTimes(1)
+    expect(editor.leave).toHaveBeenCalledTimes(1)
+  })
+
+  it(`it fails: the page stays and its toast names it`, async () => {
+    editor.reopened = true
+    renderPage()
+    await act(async () => void filesView.onAttach?.([file]))
+    let held: Promise<boolean>
+    await act(async () => void (held = blockerState.keepFn!(away)))
+    await act(async () => answer.fail())
+    await expect(held!).resolves.toBe(true)
+    expect(editor.leave).not.toHaveBeenCalled()
+    expect(toastError.mock.calls.at(-1)![0]).toBe(`Couldn't upload slow.pdf`)
+    expect(uploads.uploadDraftAttachment).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe(`IssueDraftPage from a share (EXP-1635)`, () => {
   const png = new File([`x`], `shot.png`, { type: `image/png` })
   const pdf = new File([`x`], `notes.pdf`, { type: `application/pdf` })

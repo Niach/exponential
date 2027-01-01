@@ -474,6 +474,9 @@ export function useNewComposer({
       (file, index): file is PendingAttachment => file !== null && file !== `later` && missingRef.current.includes(ids[index]!)
     )
     if (back.length > 0) launch.restoreImages?.(back)
+    // Said once: its id leaves the draft here.
+    const gone = files.filter((file, index) => file === null && missingRef.current.includes(ids[index]!)).length
+    if (gone > 0) failedAction(`load`, gone === 1 ? `the file` : `${gone} files`)
     const answered = new Set(ids.filter((_, index) => files[index] !== `later`))
     setMissing(missingRef.current.filter((id) => !answered.has(id)))
     return missingRef.current.length === 0

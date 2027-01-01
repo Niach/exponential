@@ -33,6 +33,9 @@ export function useDraftUploads({
   uploadRef.current = upload
   const toastRef = useRef<string | number | null>(null)
   const settling = useRef<Promise<boolean> | null>(null)
+  /** Picks uploading right now. */
+  const adding = useRef(new Set<Promise<void>>())
+  const [uploading, setUploading] = useState(false)
 
   const run = async (items: readonly DraftUpload[]) => {
     beginUpload()
@@ -46,6 +49,18 @@ export function useDraftUploads({
   const add = async (files: readonly File[], kind: DraftUpload[`kind`], asFile = false) => {
     const items = uploadableFiles(files).map((file) => ({ key: crypto.randomUUID(), file, kind, asFile }))
     if (items.length === 0) return
+    const task = uploadPicks(items)
+    adding.current.add(task)
+    setUploading(true)
+    try {
+      await task
+    } finally {
+      adding.current.delete(task)
+      setUploading(adding.current.size > 0)
+    }
+  }
+
+  const uploadPicks = async (items: readonly DraftUpload[]) => {
     const failures = await run(items)
     if (failures.length === 0) return
     setFailed([...failedRef.current, ...failures.map(({ item }) => item)])
@@ -78,6 +93,15 @@ export function useDraftUploads({
     return settling.current
   }
 
+  /** Before the page is left: waits for what still uploads, then `settle`.
+   *  One that failed meanwhile is named already: it is not tried at once. */
+  const finish = async (): Promise<boolean> => {
+    const known = new Set(failedRef.current.map((item) => item.key))
+    while (adding.current.size > 0) await Promise.all(adding.current)
+    if (failedRef.current.some((item) => !known.has(item.key))) return false
+    return settle()
+  }
+
   const remove = (key: string) => {
     setFailed(failedRef.current.filter((item) => item.key !== key))
     if (failedRef.current.length === 0) dismissUploadToast(toastRef)
@@ -85,5 +109,5 @@ export function useDraftUploads({
 
   useEffect(() => () => dismissUploadToast(toastRef), [])
 
-  return { failed, add, settle, remove }
+  return { failed, uploading, add, settle, finish, remove }
 }
