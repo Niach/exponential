@@ -30,6 +30,13 @@ pub struct Package {
     pub icon: Option<String>,
 }
 
+impl Package {
+    /// Is this a later version than `other`?
+    pub fn is_newer(&self, other: &Package) -> bool {
+        updater::is_newer(&self.version, &other.version)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct List {
     packages: Vec<Package>,
@@ -54,7 +61,7 @@ impl Store {
     pub fn open_at(url: &str, key: Option<&str>) -> Result<Store, String> {
         let key = key.ok_or("This version of arcOS has no store.")?;
         let url = url.trim_end_matches('/').to_string();
-        let get = |name: &str| updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said("The store can't be reached.", format!("{e:#}")));
+        let get = |name: &str| updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")));
         let (sums, signature) = (get(updater::SUMS_ASSET)?, get(updater::SIG_ASSET)?);
         updater::verify_sums_signature(&sums, std::str::from_utf8(&signature).ok(), Some(key)).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
         let sums = String::from_utf8(sums).map_err(|e| said(NOT_OURS, e))?;
@@ -67,7 +74,7 @@ impl Store {
         let offered = self.packages.iter().find(|p| p.id == id).ok_or("The store no longer has this app.")?;
         let bytes = fetch(&self.url, &self.sums, &file_name(id))?;
         // Signed, so it is a good package: what does not read is too new for this computer.
-        let package = read(&bytes).map_err(|e| said(&format!("{} needs a newer version of arcOS.", offered.name), e))?;
+        let package = read(&bytes).map_err(|e| said(&too_new(&offered.name), e))?;
         if package != *offered {
             return Err(said(NOT_OURS, format!("the list has {offered:?}, the file {package:?}")));
         }
@@ -99,12 +106,33 @@ pub fn installed(dir: &Path, id: &str) -> Option<String> {
     Some(file["packageVersion"].as_str()?.to_string())
 }
 
+/// The packages in `dir`, by name; an app the user saved is none.
+pub fn all_installed(dir: &Path) -> Vec<Package> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut packages: Vec<Package> = files
+        .filter_map(|file| {
+            let package = named(&serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?);
+            (file.file_name().to_str() == Some(&file_name(&package.id)) && !package.id.starts_with(crate::save::SAVED)).then_some(package)
+        })
+        .collect();
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    packages
+}
+
 /// Takes `id` out of `dir`. Its data stays for when it is installed again.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     match path(dir, id).map(std::fs::remove_file) {
         Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(said("The app could not be removed.", e)),
         _ => Ok(()),
     }
+}
+
+/// The store did not answer.
+pub const UNREACHABLE: &str = "Can't reach the extension store.";
+
+/// The store has the package `name`, but this arcOS can't run it.
+pub fn too_new(name: &str) -> String {
+    format!("{name} needs a newer version of arcOS.")
 }
 
 const NOT_OURS: &str = "The store could not be checked, so nothing was installed.";
@@ -153,17 +181,22 @@ fn file_name(id: &str) -> String {
 }
 
 fn fetch(url: &str, sums: &str, name: &str) -> Result<Vec<u8>, String> {
-    let bytes = updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said("The store can't be reached.", format!("{e:#}")))?;
+    let bytes = updater::fetch_bytes(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")))?;
     updater::verify_sha256_of(&bytes[..], sums, name).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
     Ok(bytes)
+}
+
+/// What a package file says about itself.
+fn named(file: &Value) -> Package {
+    let text = |key: &str| file[key].as_str().unwrap_or_default().to_string();
+    let icon = file["body"]["screens"][0]["icon"].as_str().map(String::from);
+    Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion"), icon }
 }
 
 /// What a package file holds; `Err` = this computer could not run it.
 fn read(bytes: &[u8]) -> Result<Package, String> {
     let file: Value = serde_json::from_slice(bytes).map_err(|e| format!("not an app package: {e}"))?;
-    let text = |key: &str| file[key].as_str().unwrap_or_default().to_string();
-    let icon = file["body"]["screens"][0]["icon"].as_str().map(String::from);
-    let package = Package { id: text("id"), name: text("name"), description: text("description"), version: text("packageVersion"), icon };
+    let package = named(&file);
     // The id names the file.
     if package.id.is_empty() || package_id7(&package.id) != package.id || package.name.is_empty() || package.version.is_empty() {
         return Err("a package needs an id, a name and a version".into());
@@ -275,6 +308,13 @@ mod tests {
             std::fs::write(&file, signed.replace("1.2.0", there)).unwrap();
             store.install(&apps, "hello").unwrap();
             assert_eq!(installed(&apps, "hello").as_deref(), Some(after), "over {there}");
+        }
+
+        std::fs::write(apps.join("saved-lamp.app.json"), signed.replace("\"hello\"", "\"saved-lamp\"")).unwrap();
+        std::fs::write(apps.join("mine.app.json"), &signed).unwrap();
+        assert_eq!(all_installed(&apps).iter().map(|p| (p.id.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("hello", "1.10.0")], "no saved app, no file of another name");
+        for other in ["saved-lamp", "mine"] {
+            std::fs::remove_file(apps.join(file_name(other))).unwrap();
         }
 
         remove(&apps, "hello").unwrap();

@@ -10223,6 +10223,30 @@
       }
     },
     {
+      "id": "ede-settings-extensions",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Extensions",
+      "blurb": "Extensions (#AOS-5): the store's packages, those installed first with Remove (and Update when there is a newer one), then the others with Install.",
+      "order": 129,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "extensions"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings-shortcuts",
       "group": "ede",
       "title": "Exponential Desktop · System Settings, Keyboard shortcuts",
