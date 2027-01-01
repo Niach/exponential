@@ -1302,6 +1302,9 @@ impl HostPlugin for Host {
                         for (name, setting) in kept {
                             persist_display(&shell, &name, &setting, cx);
                         }
+                        // The running config is the file again: a screen that
+                        // goes on later comes up as it was kept.
+                        with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
                     }
                     Some("revert") => {
                         let back = self.shell.borrow_mut().display_confirm.revert();
