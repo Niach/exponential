@@ -384,6 +384,8 @@ pub struct Computer {
     pub auto_update: bool,
     /// "Run in the background"; `None` = no service here yet.
     pub background: Option<bool>,
+    /// Quit here also stops the service, and with it the answers to the ARC.
+    pub quit_stops_arc: bool,
     /// arcOS: the service is the computer's own, with Settings of its own.
     pub arcos: bool,
 }
@@ -487,6 +489,9 @@ pub fn tray(computer: &Computer, info: Option<&Info>) -> Value {
     })
 }
 
+/// Under Quit.
+const QUIT_HINT: &str = "Also stops ARC on this computer";
+
 pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
     let voice = match info.map(|info| info.voice) {
         Some(Voice::Ready) => "Ready".to_string(),
@@ -498,7 +503,7 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         None => "—".to_string(),
     };
     let connected = connected(computer);
-    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some() && !computer.arcos, "hasService": !computer.arcos, "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired && !computer.arcos, "hasConnected": !connected.is_empty(), "connected": connected, "signedOut": computer.signed_out, "listed": api::users::SIGNED_OUT.1})
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some() && !computer.arcos, "hasService": !computer.arcos, "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired && !computer.arcos, "hasConnected": !connected.is_empty(), "connected": connected, "quitHint": if computer.quit_stops_arc { QUIT_HINT } else { "" }, "signedOut": computer.signed_out, "listed": api::users::SIGNED_OUT.1})
 }
 
 /// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].

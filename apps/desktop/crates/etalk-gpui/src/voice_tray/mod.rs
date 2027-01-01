@@ -149,6 +149,9 @@ pub enum TrayEvent {
     Screen(epilot_screen::Status),
 }
 
+/// How often the tray looks whether another app keeps the service.
+const QUIT_LOOK: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// #NEW-76: two activations closer than this are one (a Windows double-click
 /// sends a click and a double-click; the IDE opened twice).
 const ACTIVATE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(500);
@@ -375,6 +378,8 @@ pub struct VoiceTray {
     backend: Option<backend::Backend>,
     /// #EXP-2939: what that tray says about the voice agent.
     status: Option<Status>,
+    /// EXP-2807: Quit also stops the answers to this computer's ARC.
+    quit_stops_arc: bool,
 }
 
 /// #EXP-2939: the voice agent on this computer in one line, and whether it
@@ -424,6 +429,7 @@ pub(crate) fn install(cx: &mut App) {
     let _ = BRAND.set(host.brand());
     let data_dir = host.data_dir();
     let device_id = host.device_id();
+    let quit_stops_arc = host.quit_stops_arc();
     // #NEW-86: Mute as this device left it; push to talk and the wake word
     // hear it before they first open the microphone.
     let state = load_state(&data_dir);
@@ -491,9 +497,27 @@ pub(crate) fn install(cx: &mut App) {
         let shell = in_shell();
         let backend = (!shell).then(|| backend::Backend::new(tx));
         let hosted = shell.then_some(true);
-        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend, status: None }
+        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend, status: None, quit_stops_arc: false }
     });
     cx.set_global(VoiceTrayGlobal(entity.clone()));
+    if let Some(look) = quit_stops_arc {
+        let weak = entity.downgrade();
+        cx.spawn(async move |cx| loop {
+            let stops = cx.background_executor().spawn(async move { look() }).await;
+            let Some(entity) = weak.upgrade() else { break };
+            cx.update(|cx| {
+                entity.update(cx, |this, cx| {
+                    if stops != this.quit_stops_arc {
+                        this.quit_stops_arc = stops;
+                        this.sync(cx);
+                    }
+                })
+            });
+            drop(entity);
+            cx.background_executor().timer(QUIT_LOOK).await;
+        })
+        .detach();
+    }
     let weak = entity.downgrade();
     cx.spawn(async move |cx| {
         while let Ok((generation, result)) = started_rx.recv_async().await {
@@ -761,6 +785,7 @@ impl VoiceTray {
             pause: pausable.then_some(meeting_state.paused),
             // S-3: while a call runs here Call reads End call.
             in_call: crate::voice_call::shown(cx),
+            quit_stops_arc: self.quit_stops_arc,
             wake_phrases: &wake_phrases,
         };
         let menu = tray_menu(&settings, &context);
@@ -1372,6 +1397,7 @@ mod tests {
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
                 status: None,
+                quit_stops_arc: false,
             })
         });
         tray.update(cx, |tray, cx| tray.set_screen_memory(true, cx));
@@ -1405,6 +1431,7 @@ mod tests {
                 rail: None,
                 backend: None,
                 status: None,
+                quit_stops_arc: false,
             })
         });
         tray.update(cx, |tray, _| {
@@ -1440,6 +1467,7 @@ mod tests {
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
                 status: None,
+                quit_stops_arc: false,
             })
         });
         tray.update(cx, |tray, cx| tray.screen_started(0, Err("stale".into()), cx));
@@ -1477,6 +1505,7 @@ mod tests {
             meeting: None,
             pause: None,
             in_call: false,
+            quit_stops_arc: false,
             wake_phrases: &[],
         };
         let says = |context: &TrayContext<'_>, settings: &VoiceSettings| Status::of(settings, context, true).map(|status| (status.on, status.line));

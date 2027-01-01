@@ -416,6 +416,11 @@ pub trait TalkHost: 'static {
     fn quit(&self, cx: &mut App) {
         cx.quit();
     }
+    /// EXP-2807: looks up whether Quit would also stop the service that
+    /// answers this computer's ARC. Runs off the main thread; `None` = never.
+    fn quit_stops_arc(&self) -> Option<fn() -> bool> {
+        None
+    }
     fn notify(&self, notice: Notice, cx: &mut App);
     /// Talk's readiness changed (the speech state, the listening device):
     /// a host with a device doctor reports it again.

@@ -89,6 +89,13 @@ pub fn quit_all(cx: &mut App) {
     end(sessions, Ends::All, Ends::AllWhenDone, "the tray's Quit", cx);
 }
 
+/// Whether [`quit_all`] also ends the answers to an ARC of this computer.
+pub(crate) fn quit_stops_arc() -> bool {
+    let dir = api::default_data_dir();
+    let arc = || matches!(runner_core::backends::Registry::load(&dir), Ok(Some(registry)) if registry.backends.iter().any(|entry| entry.kind == "arc"));
+    !cfg!(test) && arc() && runner::background::stops_with_quit(&dir)
+}
+
 /// Quits with `now`; while `sessions` work, asks whether to (or `later`).
 fn end(sessions: Option<usize>, now: Ends, later: Ends, reason: &'static str, cx: &mut App) {
     match sessions {
