@@ -19,6 +19,10 @@ pub struct OutputSetting {
     pub scale: Option<f64>,
     pub position: Option<(i32, i32)>,
     pub transform: Option<String>,
+    /// #AOS-22: on or off.
+    pub enabled: Option<bool>,
+    /// The taskbar's screen goes off: it is that again once it is back.
+    pub primary: Option<bool>,
 }
 
 /// A change waiting for Keep: one output's, or a whole arrangement's
@@ -66,6 +70,12 @@ fn merge(after: &mut OutputSetting, wanted: OutputSetting) {
     }
     if wanted.transform.is_some() {
         after.transform = wanted.transform;
+    }
+    if wanted.enabled.is_some() {
+        after.enabled = wanted.enabled;
+    }
+    if wanted.primary.is_some() {
+        after.primary = wanted.primary;
     }
 }
 
@@ -227,5 +237,17 @@ mod tests {
             back = c.tick(g);
         }
         assert_eq!(back, Some(vec![("DP-2".into(), upright)]));
+    }
+
+    /// #AOS-22: a screen that was switched off comes back unless it is kept,
+    /// with the others where they were.
+    #[test]
+    fn an_unkept_switch_goes_back() {
+        let mut c = Confirm::default();
+        let is = |x: i32, on: bool| OutputSetting { position: Some((x, 0)), enabled: Some(on), ..at(1.0) };
+        let wanted = |x: i32, on: Option<bool>| OutputSetting { position: Some((x, 0)), enabled: on, ..Default::default() };
+        let Step::Apply { apply, .. } = c.change_many(vec![("DP-1".into(), is(0, true), wanted(0, Some(false))), ("DP-2".into(), is(1920, true), wanted(1920, None))]);
+        assert_eq!(apply, vec![("DP-1".to_string(), is(0, false)), ("DP-2".to_string(), is(1920, true))]);
+        assert_eq!(c.revert(), vec![("DP-1".to_string(), is(0, true)), ("DP-2".to_string(), is(1920, true))]);
     }
 }
