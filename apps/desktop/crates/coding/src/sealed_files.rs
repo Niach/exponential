@@ -32,6 +32,13 @@ pub struct CardFiles {
     pub answers: Vec<String>,
 }
 
+/// Only how many: a file's name and key are never written anywhere.
+impl std::fmt::Debug for CardFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CardFiles({}, {} of the answer)", self.files.len(), self.answers.len())
+    }
+}
+
 /// An opened card's line about its files (refused, no longer available), in
 /// the agent's copy only.
 pub const FILES_NOTE: &str = "filesNote";

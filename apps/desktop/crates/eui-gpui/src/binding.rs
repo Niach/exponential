@@ -422,6 +422,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
         self.inner.on_hosted_popups(layers)
     }
 
+    fn media_files(&self, src: &str) -> Option<std::sync::Arc<dyn crate::host::AppFiles>> {
+        self.inner.media_files(src)
+    }
+
     fn app_files(&self) -> Option<std::sync::Arc<dyn crate::host::AppFiles>> {
         self.inner.app_files()
     }

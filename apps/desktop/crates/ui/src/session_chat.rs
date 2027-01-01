@@ -1747,6 +1747,7 @@ pub(crate) fn question_card(
     cx: &mut App,
 ) -> AnyElement {
     let (mut content, controls) = crate::plan_card::question_parts(&facts, answer, images, window, cx);
+    content.extend(crate::sealed_files::card_refused_line(facts.message_id, cx));
     // #EXP-2324: a waiting card's strip over its Answer; an answered one's
     // pictures and files under its answer.
     let waiting = answer && !facts.answered;
@@ -2057,6 +2058,16 @@ pub(crate) fn picture_row(
     images: &Entity<ImageCache>,
     cx: &mut App,
 ) -> AnyElement {
+    // Its files do not open: what it says, and that.
+    if attachment_id.is_empty() {
+        return v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .children(caption.map(|caption| div().text_sm().child(SharedString::from(caption.to_string()))))
+            .child(crate::sealed_files::refused_line(cx))
+            .into_any_element();
+    }
     let dimension = |value: Option<f64>| value.filter(|value| *value > 0.).map(|value| value.round() as u32);
     let entry = SessionResultEntry {
         topic: String::new(),

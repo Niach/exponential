@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::media::MediaKey;
+use crate::media::{AppFileSource, MediaKey};
 
 /// What the painter draws for one player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -41,6 +41,8 @@ pub enum Source {
     Http(MediaKey),
     /// Bytes in hand (a `data:` url).
     Bytes(Arc<Vec<u8>>, Option<String>),
+    /// A src the host reads itself, off the main thread.
+    Host(AppFileSource, String),
     /// A host-allowed `file:` path.
     File(std::path::PathBuf),
 }
@@ -500,6 +502,10 @@ fn run(shared: Arc<Shared>, source: Source, start_ms: u64, rx: flume::Receiver<C
             Err(e) => return fail(&shared, &format!("{}: {e}", key.url)),
         },
         Source::Bytes(bytes, mime) => (Box::new(std::io::Cursor::new(bytes.as_ref().clone())) as Box<dyn symphonia::core::io::MediaSource>, hint_of(mime.as_deref(), "")),
+        Source::Host(files, src) => match files.0.read(&src) {
+            Some(bytes) => (Box::new(std::io::Cursor::new(bytes)) as Box<dyn symphonia::core::io::MediaSource>, hint_of(None, "")),
+            None => return fail(&shared, "the host has no such file"),
+        },
         Source::File(path) => match std::fs::File::open(&path) {
             Ok(f) => (Box::new(f) as Box<dyn symphonia::core::io::MediaSource>, hint_of(None, &path.to_string_lossy())),
             Err(e) => return fail(&shared, &format!("{}: {e}", path.display())),

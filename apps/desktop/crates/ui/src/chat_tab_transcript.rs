@@ -103,7 +103,7 @@ pub(crate) struct RowFacts<'a> {
 /// never folds).
 pub(crate) fn prompt_is_plain(text: &str) -> bool {
     let parsed = steer::parse_steer_message(text);
-    parsed.files.is_empty() && parsed.attachment_ids.is_empty()
+    parsed.files.is_empty() && parsed.attachment_ids.is_empty() && !crate::sealed_files::split_refused(text).1
 }
 
 /// #EXP-2741 (transcript-grouping.json ASK INPUTS): what a relay's bubble
@@ -1057,6 +1057,10 @@ impl HostPlugin for TranscriptHost {
     }
 
     // #EXP-1947: the source rule and THE image menu pass through.
+    fn media_files(&self, src: &str) -> Option<std::sync::Arc<dyn eui_gpui::host::AppFiles>> {
+        self.md.media_files(src)
+    }
+
     fn image_source(&self, src: &str, alt: &str) -> Option<eui_gpui::host::ImageSourceVerdict> {
         self.md.image_source(src, alt)
     }

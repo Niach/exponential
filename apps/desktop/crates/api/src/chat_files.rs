@@ -9,6 +9,7 @@
 //!   closing-<random>                            a sign-out has begun: nothing opens any more
 //!   tmp/<random>/{busy, file.exp-part}          an encrypted download
 //!   sessions/<session>/<attachment>/<name>      an agent session's copies
+//!   played/<attachment>/<name>                  handed to the system's player
 //! chat-files.gone-<random>/                     being deleted
 //! ```
 //!
@@ -44,6 +45,7 @@ const CLOSING: &str = "closing-";
 const TMP: &str = "tmp";
 const BUSY: &str = "busy";
 const SESSIONS: &str = "sessions";
+const PLAYED: &str = "played";
 /// The end of every unfinished file's name (`enet_core::sealed_file`'s).
 pub const PART_SUFFIX: &str = ".exp-part";
 /// A session folder younger than this is never swept (its start may be
@@ -286,8 +288,16 @@ fn empty(root: &Path) -> bool {
         }
     };
     let mut done = true;
-    for entry in entries.flatten().filter(|entry| entry.file_name() != LOCK && !is_mark(&entry.path())) {
-        let gone = if entry.file_type().is_ok_and(|kind| kind.is_dir()) { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
+    for entry in entries {
+        let gone = entry.and_then(|entry| {
+            if entry.file_name() == LOCK || is_mark(&entry.path()) {
+                Ok(())
+            } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                fs::remove_dir_all(entry.path())
+            } else {
+                fs::remove_file(entry.path())
+            }
+        });
         if let Err(err) = gone {
             log::warn!("chat files: something in a closed folder stays for now: {err}");
             done = false;
@@ -312,7 +322,21 @@ fn make(data_dir: &Path, account_id: &str) -> io::Result<()> {
         }
     }
     remove_parts(&root.join(SESSIONS));
+    remove_parts(&root.join(PLAYED));
     Ok(())
+}
+
+/// The app's start: the copies the system's player got from an earlier run.
+pub fn forget_played(data_dir: &Path, account_id: &str) {
+    let Ok(root) = root(data_dir, account_id) else { return };
+    let dir = root.join(PLAYED);
+    if !dir.exists() {
+        return;
+    }
+    let Some(_alone) = lock_to_clean(&root) else { return };
+    if let Err(err) = fs::remove_dir_all(&dir) {
+        log::warn!("chat files: the copies for the player stay: {err}");
+    }
 }
 
 /// A host's start: [`admit`] for every account that is signed in here, and
@@ -626,6 +650,16 @@ impl Opening {
             return Err(io::Error::new(ErrorKind::InvalidInput, "not an attachment id"));
         }
         let dir = self.session_dir(session_id)?.join(attachment_id);
+        private_dir(&dir)?;
+        Ok(dir)
+    }
+
+    /// The folder of one file for the system's player.
+    pub fn played_dir(&self, attachment_id: &str) -> io::Result<PathBuf> {
+        if !plain(attachment_id) {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "not an attachment id"));
+        }
+        let dir = self.root.join(PLAYED).join(attachment_id);
         private_dir(&dir)?;
         Ok(dir)
     }
@@ -1038,5 +1072,27 @@ mod tests {
         let mut named = sessions(&dir.0);
         named.sort();
         assert_eq!(named, ["live", "young"]);
+    }
+
+    /// A copy for the player outlives its use, never the app's next start or
+    /// the account.
+    #[test]
+    fn copies_for_the_player_go_at_the_start_and_at_sign_out() {
+        let dir = Dir::new("played");
+        admit(&dir.0, ACCOUNT, || true).unwrap();
+        let play = || {
+            let path = opening(&dir.0, ACCOUNT).unwrap().played_dir("a-1").unwrap().join("clip.mp4");
+            fs::write(&path, "x").unwrap();
+            path
+        };
+        let (path, session) = (play(), dir.copy("s-1", "a.txt"));
+        sweep(&dir.0, &["s-1".into()]);
+        assert!(path.exists(), "a player may still read it");
+        forget_played(&dir.0, ACCOUNT);
+        assert!(!path.exists() && session.exists());
+        let path = play();
+        wipe(&dir.0, ACCOUNT);
+        assert!(!path.exists() && !dir.folder().exists());
+        assert!(opening(&dir.0, ACCOUNT).is_err());
     }
 }

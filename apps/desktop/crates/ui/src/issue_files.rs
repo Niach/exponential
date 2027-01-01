@@ -502,7 +502,7 @@ pub(crate) fn fetch_media_to_cache(
         }
         return Ok(path);
     }
-    let bytes = transport.fetch(&format!("/api/attachments/{attachment_id}"))?;
+    let bytes = transport.fetch_for_disk(&format!("/api/attachments/{attachment_id}"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -527,7 +527,7 @@ pub(crate) fn fetch_attachment_to_temp(
     label: &str,
 ) -> anyhow::Result<std::path::PathBuf> {
     let path = temp_open_path(attachment_id, label);
-    let bytes = transport.fetch(&format!("/api/attachments/{attachment_id}"))?;
+    let bytes = transport.fetch_for_disk(&format!("/api/attachments/{attachment_id}"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

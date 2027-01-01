@@ -660,6 +660,10 @@ impl HostPlugin for CardSurfaceHost {
         self.options()
     }
 
+    fn media_files(&self, src: &str) -> Option<Arc<dyn eui_gpui::host::AppFiles>> {
+        crate::sealed_files::reader(crate::sealed_files::relative(src, self.instance.as_deref()))
+    }
+
     fn media_request(&self, src: &str) -> Option<MediaRequest> {
         if !card_media_allowed(src) {
             return None;

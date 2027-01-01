@@ -2434,7 +2434,9 @@ pub fn build_session_chat(input: SessionChatInput<'_>, focus: Option<&str>) -> S
                 status: js_string(card.get("status")),
             }),
             Some(MESSAGE_CARD_KIND_PICTURE) => {
-                let Some(attachment_id) = card_str(card, "attachmentId") else {
+                // An encrypted one whose files do not open says so.
+                let refused = card_str(card, crate::sealed::CARD_FILES_NOTE).map(|_| "");
+                let Some(attachment_id) = card_str(card, "attachmentId").or(refused) else {
                     continue;
                 };
                 rows.push(SessionChatRow::Picture {

@@ -167,6 +167,16 @@ pub(crate) fn markdown_image_size(src: &str, cx: &App) -> Option<(f32, f32)> {
 /// as a video / audio / file block (by its content type; the name = its
 /// filename); `None` = the paragraph stays.
 pub(crate) fn markdown_attachment(href: &str, cx: &App) -> Option<eui_gpui::host::MarkdownAttachment> {
+    use enet_core::sealed_file::FileDisplay;
+    if let Some(file) = crate::sealed_files::info(href) {
+        let kind = match file.display {
+            FileDisplay::Picture => return None,
+            FileDisplay::Video => "video",
+            FileDisplay::Audio => "audio",
+            FileDisplay::Download => "file",
+        };
+        return Some(eui_gpui::host::MarkdownAttachment { kind: kind.into(), name: file.name });
+    }
     let id = crate::markdown::image_url::attachment_id_from_src(href)?;
     let row = Store::try_global(cx)?.collections().attachments.read(cx).get(id).cloned()?;
     let content_type = row.content_type.unwrap_or_default();
@@ -212,6 +222,9 @@ pub(crate) fn issue_text_links(text: &str, team_id: Option<&str>, cx: &App) -> O
 /// THE opener. `team_slug` = the surface's team; `None` = the active team's.
 pub(crate) fn open_link(href: &str, team_slug: Option<&str>, window: &mut Window, cx: &mut App) {
     let origin = link_origin(cx);
+    if crate::sealed_files::open_href(crate::sealed_files::relative(href, Some(&origin)), window, cx) {
+        return;
+    }
     let team = team_slug.map(str::to_string).or_else(|| active_team_slug(window, cx));
     // #EXP-2549 (settings-nav.json `dialog` `linkCases`): every settings
     // URL opens the Settings dialog on its page over what shows.

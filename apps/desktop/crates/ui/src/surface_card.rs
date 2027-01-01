@@ -198,6 +198,10 @@ impl HostPlugin for ActionHost {
         self.inner.media_options()
     }
 
+    fn media_files(&self, src: &str) -> Option<std::sync::Arc<dyn eui_gpui::host::AppFiles>> {
+        self.inner.media_files(src)
+    }
+
     fn media_request(&self, src: &str) -> Option<eui_core::host::MediaRequest> {
         self.inner.media_request(src)
     }
@@ -447,7 +451,11 @@ pub(crate) fn surface_row(
     } else if arrival.is_some() {
         cx.default_global::<SurfaceCards>().arrivals.remove(id);
     }
-    surface_frame(id, title, view.map(|view| view.into_any_element()), look, cx)
+    let frame = surface_frame(id, title, view.map(|view| view.into_any_element()), look, cx);
+    match crate::sealed_files::card_refused_line(id, cx) {
+        Some(line) => v_flex().w_full().min_w_0().gap_1().child(frame).child(line).into_any_element(),
+        None => frame,
+    }
 }
 
 /// THE inline marker in the place of a card surface that is not A2UI 1.0

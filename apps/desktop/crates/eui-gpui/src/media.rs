@@ -82,11 +82,21 @@ impl MediaKey {
         Some(MediaKey { url: format!("app-file:{id}"), headers: Vec::new(), policy: String::new(), app_file: Some(AppFileSource(files)) })
     }
 
+    /// The key for a `src` the host reads itself
+    /// ([`HostPlugin::media_files`]).
+    pub fn host_file(src: &str, files: Arc<dyn AppFiles>) -> Self {
+        MediaKey { url: src.to_string(), headers: Vec::new(), policy: HOST_FILE.into(), app_file: Some(AppFileSource(files)) }
+    }
+
     /// The host's media policy this load runs under.
     pub fn options(&self) -> MediaOptions {
         serde_json::from_str(&self.policy).unwrap_or_default()
     }
 }
+
+/// The policy of a [`MediaKey::host_file`]: no url is fetched for it, and its
+/// key never equals the one of the same `src` loaded over the network.
+const HOST_FILE: &str = "host-file";
 
 /// The gpui asset that fetches + decodes a [`MediaKey`] (cached by gpui's
 /// asset system per key).
@@ -117,7 +127,11 @@ pub fn sniff_format(bytes: &[u8]) -> Option<ImageFormat> {
 /// passed: [`image_source`] builds keys only from allowed requests).
 pub fn fetch(key: &MediaKey) -> Result<Vec<u8>, String> {
     let bytes = if let Some(files) = &key.app_file {
-        let id = app_file_id(&key.url).ok_or_else(|| format!("{}: not an app file", truncate(&key.url)))?;
+        // Any other src is one the host's `media_files` reads.
+        let id = match key.url.strip_prefix(APP_FILE_SCHEME).is_some_and(|rest| rest.starts_with(':')) {
+            true => app_file_id(&key.url).ok_or_else(|| format!("{}: not an app file", truncate(&key.url)))?,
+            false => &key.url,
+        };
         let bytes = files.0.read(id).ok_or_else(|| format!("{}: no such app file", truncate(&key.url)))?;
         media_within_limits(bytes.len() as u64, None)?;
         bytes
@@ -540,6 +554,9 @@ pub fn image_key(host: &dyn HostPlugin, src: &str) -> Option<MediaKey> {
         }
         return MediaKey::app_file(src, host.app_files()?);
     }
+    if let Some(files) = host.media_files(src) {
+        return Some(MediaKey::host_file(src, files));
+    }
     let req = allowed_request(host, src)?;
     Some(MediaKey::new(&req, &host.media_options()))
 }
@@ -731,6 +748,9 @@ fn stream_to_file(key: &MediaKey, _fallback: &str) -> Result<std::path::PathBuf,
 #[cfg(feature = "audio")]
 pub fn audio_source(host: &dyn HostPlugin, src: &str) -> Option<crate::audio::Source> {
     use crate::audio::Source;
+    if let Some(files) = host.media_files(src) {
+        return Some(Source::Host(AppFileSource(files), src.to_string()));
+    }
     match handoff(host, src)? {
         Handoff::Open(url) => {
             let req = allowed_request(host, &url)?;
@@ -750,6 +770,10 @@ pub fn audio_source(host: &dyn HostPlugin, src: &str) -> Option<crate::audio::So
 /// executor; its file then goes to [`HostPlugin::open_media_file`].
 /// `fallback` = the extension when the media names none (`mp4`, `m4a`).
 pub fn play(host: std::rc::Rc<dyn HostPlugin>, src: &str, fallback: &'static str, cx: &mut App) {
+    // What the host reads itself never becomes a temporary file.
+    if host.media_files(src).is_some() {
+        return;
+    }
     match handoff(host.as_ref(), src) {
         None => {}
         Some(Handoff::Open(url)) => host.open_url(&url, cx),
@@ -861,6 +885,27 @@ mod tests {
         fn media_request(&self, _src: &str) -> Option<MediaRequest> {
             Some(MediaRequest { url: "file:///etc/passwd".into(), headers: Default::default() })
         }
+    }
+
+    /// A src the host reads itself: its bytes come from the host alone, its
+    /// key is not the one of the same src over the network, and it is never
+    /// handed to another program.
+    #[test]
+    fn a_src_the_host_reads_never_touches_the_network() {
+        struct Encrypted;
+        impl HostPlugin for Encrypted {
+            fn media_files(&self, src: &str) -> Option<Arc<dyn AppFiles>> {
+                let src = src.strip_prefix("/api/attachments/")?.to_string();
+                Some(Arc::new(move |read: &str| (read == "/api/attachments/a-1" && src == "a-1").then(|| b"\x89PNG".to_vec())))
+            }
+        }
+        let key = image_key(&Encrypted, "/api/attachments/a-1").unwrap();
+        assert_eq!(fetch(&key).unwrap(), b"\x89PNG");
+        assert_ne!(key, MediaKey { url: key.url.clone(), ..Default::default() });
+        assert!(fetch(&image_key(&Encrypted, "/api/attachments/a-2").unwrap()).is_err());
+        assert!(image_key(&Encrypted, "file:///etc/passwd").is_none(), "any other src passes the policy");
+        #[cfg(feature = "audio")]
+        assert!(matches!(audio_source(&Encrypted, "/api/attachments/a-1"), Some(crate::audio::Source::Host(..))));
     }
 
     #[test]

@@ -480,6 +480,13 @@ pub trait HostPlugin: 'static {
         None
     }
 
+    /// The reader of a media `src` the host opens itself (an attachment that
+    /// is stored encrypted); it reads the `src` as written. Asked BEFORE the
+    /// media policy, on every paint. `None` = an ordinary src.
+    fn media_files(&self, _src: &str) -> Option<std::sync::Arc<dyn AppFiles>> {
+        None
+    }
+
     /// Rewrite a media `src` BEFORE the media policy (signed URLs).
     fn resolve_url(&self, src: &str) -> String {
         src.to_string()

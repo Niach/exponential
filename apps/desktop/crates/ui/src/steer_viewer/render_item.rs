@@ -151,7 +151,15 @@ impl SteerSessionView {
                     crate::session_chat::MessageBubble {
                         id: SharedString::from(format!("steer-bubble-{}", item.id)),
                         body: if relay {
-                            self.render_body_folding(item.id, body, false, cx)
+                            // The line about its files is drawn small, below the text.
+                            let (shown, refused) = crate::sealed_files::split_refused(body);
+                            v_flex()
+                                .w_full()
+                                .min_w_0()
+                                .gap_1()
+                                .when(!shown.is_empty(), |this| this.child(self.render_body_folding(item.id, shown, false, cx)))
+                                .when(refused, |this| this.child(crate::sealed_files::refused_line(cx)))
+                                .into_any_element()
                         } else {
                             self.render_user_message(item.id, body, self.find_item_key(item).as_deref(), cx)
                         },
@@ -392,6 +400,13 @@ impl SteerSessionView {
                 longest = width;
             }
         }
+        for file in &parsed.files {
+            // Its chip is one line: glyph, gaps and stroke beside the name.
+            let gone = file.id == crate::sealed_files::GONE_ID;
+            let line = if gone { crate::attachment_markdown_preview::NOT_FOUND_COPY } else { file.name.as_str() };
+            let medium = gpui::Font { weight: gpui::FontWeight::MEDIUM, ..font.clone() };
+            longest = longest.max(shape(line, if gone { font.clone() } else { medium }, 12.) + px(40.));
+        }
         if let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) {
             let medium = gpui::Font { weight: gpui::FontWeight::MEDIUM, ..font.clone() };
             let width = shape(name, medium, crate::session_chat::transcript_sizes().name_size);
@@ -432,6 +447,16 @@ impl SteerSessionView {
         find_key: Option<&str>,
         cx: &mut gpui::Context<Self>,
     ) -> AnyElement {
+        let (text, refused) = crate::sealed_files::split_refused(text);
+        if refused {
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_1()
+                .when(!text.is_empty(), |this| this.child(self.render_user_message(id, text, find_key, cx)))
+                .child(crate::sealed_files::refused_line(cx))
+                .into_any_element();
+        }
         let parsed = parse_steer_message(text);
         // Wave D: trailing FILE lines render as the comment card's file
         // chips under the rest of the message (never a link, never a broken

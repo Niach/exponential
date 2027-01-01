@@ -518,7 +518,11 @@ fn stored_message(row: &MessageRow) -> Option<StoredMessage> {
         root_id,
         session_id: row.session_id.clone(),
         author_kind: row.author_kind.clone().unwrap_or_default(),
-        body: row.locked().is_none().then(|| row.body_text().to_string()),
+        // Without a file's name.
+        body: row.locked().is_none().then(|| match row.sealed_files {
+            Some(_) => steer::parse_steer_message(crate::sealed_files::split_refused(row.body_text()).0).text,
+            None => row.body_text().to_string(),
+        }),
         created_at: domain::session_tree::iso_ms(row.created_at.as_deref()?)?,
     })
 }

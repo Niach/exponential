@@ -444,6 +444,29 @@ pub(crate) fn steer_file_chip(
     let content_type =
         crate::markdown::image_paste::content_type_for_path(std::path::Path::new(&name));
     let label = SharedString::from(name.clone());
+    // A file the message no longer has: its name, and that it is gone.
+    if attachment_id == crate::sealed_files::GONE_ID {
+        return h_flex()
+            .id(element_id)
+            .max_w_full()
+            .min_w_0()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(Icon::from(icon_for_content_type(Some(content_type))).with_size(px(PillSize::Sm.glyph())).flex_shrink_0())
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+                    .child(div().min_w_0().child(crate::attachment_markdown_preview::NOT_FOUND_COPY)),
+            )
+            .into_any_element();
+    }
     crate::surface::glass_pill(element_id, PillSize::Sm, PillMode::Action, cx)
         .child(
             Icon::from(icon_for_content_type(Some(content_type)))
@@ -486,6 +509,10 @@ pub(crate) fn open_attachment_file(
             .await;
         let _ = handle.update(cx, |_, window, cx| match result {
             Ok(path) => cx.open_with_system(&path),
+            // Known by now: shown, played or saved by its type.
+            Err(error) if error.is::<api::attachment_upload::EncryptedFile>() => {
+                crate::sealed_files::open(&attachment_id, window, cx);
+            }
             Err(error) => {
                 log::warn!("[ui] comment attachment open failed for {attachment_id}: {error}");
                 let toast = match error.downcast_ref::<AttachmentFetchStatus>() {

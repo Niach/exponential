@@ -19,6 +19,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use domain::rows::{ConversationRow, MessageRow, SealState, SealedWithFiles, SessionRow};
 use enet_core::sealed::{self as seal, SEALED_BODY_PREFIX};
+use enet_core::sealed_message::carries_files;
+pub use enet_core::sealed_message::SealedRow;
 pub use enet_core::sealed::{OpenStatus, OpenedBody, OpenedCard};
 use serde_json::Value;
 
@@ -31,6 +33,19 @@ pub trait Opens: Send + Sync + 'static {
     fn open_card(&self, root_id: &str, card: &Value) -> OpenedCard;
     /// The session's sealed title opened, `None` = keep `title`.
     fn open_title(&self, row: &SessionRow) -> Option<String>;
+    /// A body WITH FILES (`sealed-file.json`) as `row` holds it: the text
+    /// with its files as the attachment lines a message that is not
+    /// encrypted has. `stored` = the attachments the row names, `None` = not
+    /// known. An install that shows no files keeps it closed.
+    fn open_files_body(&self, row: &SealedRow, _stored: Option<&[String]>, body: &str) -> (Option<SealState>, Option<String>) {
+        let opened = self.open_body(&row.root_id, body);
+        (SealState::from_status(opened.status.as_str()), opened.text)
+    }
+    /// The same for a card of `root_id`'s tree.
+    fn open_files_card(&self, root_id: &str, _stored: Option<&[String]>, card: &Value) -> (Option<SealState>, Value) {
+        let opened = self.open_card(root_id, card);
+        (SealState::from_status(opened.status.as_str()), opened.card)
+    }
 }
 
 /// No key cache (yet): every sealed value stays closed (`noKey` /
@@ -106,10 +121,13 @@ impl Opener {
     /// Opens a `messages` row in place (`root_id` names its tree).
     pub fn open_message(&self, row: &mut MessageRow) {
         let tree = self.tree(row.root_id.as_deref());
-        if enet_core::sealed_message::carries_files(row.body.as_deref(), row.card.as_ref()) {
-            row.sealed_files = Some(Box::new(SealedWithFiles { body: row.body.clone(), card: row.card.clone() }));
+        let mut parts = Parts { tree: &tree, author_kind: row.author_kind.clone().unwrap_or_default(), author_id: row.author_id.clone(), author_session_id: row.author_session_id.clone(), stored: None };
+        if carries_files(row.body.as_deref(), row.card.as_ref()) {
+            let attachment_ids = std::mem::take(&mut row.attachment_ids);
+            parts.stored = Some(attachment_ids.clone());
+            row.sealed_files = Some(Box::new(SealedWithFiles { body: row.body.clone(), card: row.card.clone(), attachment_ids }));
         }
-        row.seal = open_parts(&mut row.body, &mut row.card, &tree);
+        row.seal = open_parts(&mut row.body, &mut row.card, &parts);
     }
 
     /// Opens a `sessions` row's sealed title into `title` (a title this
@@ -151,7 +169,10 @@ impl Opener {
         let mut open = |message: &mut serde_json::Map<String, Value>| {
             let mut body = message.get("body").and_then(Value::as_str).map(str::to_string);
             let mut card = message.get("card").cloned().filter(|card| !card.is_null());
-            let state = open_parts(&mut body, &mut card, &tree);
+            let text = |field: &str| message.get(field).and_then(Value::as_str).map(str::to_string);
+            // A digest does not say which attachments its message names.
+            let parts = Parts { tree: &tree, author_kind: text("authorKind").unwrap_or_default(), author_id: text("authorId"), author_session_id: text("authorSessionId"), stored: None };
+            let state = open_parts(&mut body, &mut card, &parts);
             if let Some(state) = state {
                 sealed = true;
                 message.insert("body".into(), Value::String(body.unwrap_or_default()));
@@ -203,17 +224,43 @@ struct Tree {
     root: String,
 }
 
+/// The row around a body and a card: what a message with files is checked
+/// against.
+struct Parts<'a> {
+    tree: &'a Tree,
+    author_kind: String,
+    author_id: Option<String>,
+    author_session_id: Option<String>,
+    /// The attachments the row names; `None` = not known.
+    stored: Option<Vec<String>>,
+}
+
 /// Opens one message's body + card in place; `None` = nothing was sealed.
 /// Not opened = an empty body and the card's clear part.
-fn open_parts(body: &mut Option<String>, card: &mut Option<Value>, tree: &Tree) -> Option<SealState> {
+fn open_parts(body: &mut Option<String>, card: &mut Option<Value>, parts: &Parts) -> Option<SealState> {
+    let tree = parts.tree;
     let mut state = None;
-    if let Some(text) = body.as_deref().filter(|b| b.starts_with(SEALED_BODY_PREFIX)) {
+    if let Some(sealed) = body.as_deref().filter(|body| carries_files(Some(body), None)) {
+        let row = SealedRow {
+            root_id: tree.root.clone(),
+            author_kind: parts.author_kind.clone(),
+            author_id: parts.author_id.clone(),
+            author_session_id: parts.author_session_id.clone(),
+        };
+        let (opened, text) = tree.keys.open_files_body(&row, parts.stored.as_deref(), sealed);
+        *body = Some(text.filter(|_| opened == Some(SealState::Opened)).unwrap_or_default());
+        state = worst(state, opened);
+    } else if let Some(text) = body.as_deref().filter(|b| b.starts_with(SEALED_BODY_PREFIX)) {
         let opened = tree.keys.open_body(&tree.root, text);
         let body_state = SealState::from_status(opened.status.as_str());
         *body = Some(opened.text.filter(|_| opened.status == OpenStatus::Opened).unwrap_or_default());
         state = worst(state, body_state);
     }
-    if let Some(value) = card.as_ref().filter(|c| c.get("sealed").is_some()) {
+    if let Some(value) = card.as_ref().filter(|card| carries_files(None, Some(card))) {
+        let (opened, value) = tree.keys.open_files_card(&tree.root, parts.stored.as_deref(), value);
+        *card = Some(value);
+        state = worst(state, opened);
+    } else if let Some(value) = card.as_ref().filter(|c| c.get("sealed").is_some()) {
         let opened = tree.keys.open_card(&tree.root, value);
         *card = Some(opened.card);
         state = worst(state, SealState::from_status(opened.status.as_str()));
@@ -290,11 +337,13 @@ mod tests {
         let fx = fixture();
         let opener = opener(&fx);
         let mut row = message("exp-sealed:v2:1:AAAA", Some(serde_json::json!({"kind": "question", "sealed": "v2:1:AAAA"})));
-        let came = (row.body.clone(), row.card.clone());
+        row.attachment_ids = vec!["a-1".into()];
+        let came = (row.body.clone(), row.card.clone(), row.attachment_ids.clone());
         opener.open_message(&mut row);
         assert_eq!((row.body.as_deref(), row.seal), (Some(""), Some(SealState::Unreadable)));
+        assert!(row.attachment_ids.is_empty(), "the row's own list names no file of the message");
         let kept = row.sealed_files.unwrap();
-        assert_eq!((kept.body, kept.card), came);
+        assert_eq!((kept.body, kept.card, kept.attachment_ids), came);
         let mut plain = message("Hello", None);
         opener.open_message(&mut plain);
         assert!(plain.sealed_files.is_none());

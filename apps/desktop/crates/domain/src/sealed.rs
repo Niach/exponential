@@ -65,6 +65,9 @@ pub fn with_attachment_embeds(
 pub struct SealedWithFiles {
     pub body: Option<String>,
     pub card: Option<serde_json::Value>,
+    /// The attachments the row names. The opened row names none: what it
+    /// shows are the files inside it.
+    pub attachment_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -78,6 +81,10 @@ pub enum SealState {
     /// `unsupported` / `malformed` / `refused`: never shown as text.
     Unreadable,
 }
+
+/// In an opened card: the line about its files that do not open
+/// (`sealed-file.json` `copy.filesRefused`). Never sealed, never sent.
+pub const CARD_FILES_NOTE: &str = "filesNote";
 
 impl SealState {
     /// The contract's open status (`plain` is no state at all).

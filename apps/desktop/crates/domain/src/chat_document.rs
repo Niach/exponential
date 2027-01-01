@@ -66,6 +66,8 @@ fn is_action_marker(row: &SessionChatRow) -> bool {
 }
 
 fn chat_row(row: &SessionChatRow, messages: &HashMap<&str, &MessageRow>, name: &impl Fn(Option<&str>) -> Option<String>, viewer_id: Option<&str>) -> Option<ChatRowInput> {
+    // What an encrypted card says about files that do not open.
+    let note = |id: &str| messages.get(id).and_then(|m| m.card.as_ref()?.get(crate::sealed::CARD_FILES_NOTE)?.as_str()).unwrap_or_default();
     let at = |id: &str| clock(messages.get(id).and_then(|m| m.created_at.as_deref()));
     Some(match row {
         SessionChatRow::Message { id, author_id, action: Some(action), .. } if is_action_marker(row) => {
@@ -101,7 +103,7 @@ fn chat_row(row: &SessionChatRow, messages: &HashMap<&str, &MessageRow>, name: &
         }
         SessionChatRow::Question { id, question, options, custom, multi, surface, answer, answers, surface_data, answered, dismissed, .. } => ChatRowInput::Question {
             id: id.clone(),
-            question: question.clone(),
+            question: [question.as_str(), note(id)].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n"),
             options: options.iter().map(|o| ChatOption { label: o.label.clone(), description: o.description.clone() }).collect(),
             custom: *custom,
             multi: *multi,
@@ -127,6 +129,17 @@ fn chat_row(row: &SessionChatRow, messages: &HashMap<&str, &MessageRow>, name: &
             icon: "coding-subagent".into(),
             text: [title.as_str(), status.as_str()].into_iter().filter(|p| !p.trim().is_empty()).collect::<Vec<_>>().join(" · "),
         },
+        SessionChatRow::Picture { id, attachment_id, caption, .. } if attachment_id.is_empty() => ChatRowInput::Message {
+            id: id.clone(),
+            author: crate::contract::MESSAGE_AUTHOR_KIND_AGENT.into(),
+            body: [caption.as_deref().unwrap_or_default(), note(id)].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n"),
+            name: None,
+            time: at(id),
+            queued: false,
+            group: None,
+            status: None,
+            highlight: None,
+        },
         SessionChatRow::Picture { id, attachment_id, caption, .. } => {
             ChatRowInput::Picture { id: id.clone(), attachment_id: attachment_id.clone(), caption: caption.clone() }
         }
@@ -151,7 +164,7 @@ fn chat_row(row: &SessionChatRow, messages: &HashMap<&str, &MessageRow>, name: &
             id: id.clone(),
             icon: "ui-widget".into(),
             title: title.clone().unwrap_or_else(|| crate::plan_card::PLAN_CARD.copy.surface.clone()),
-            text: String::new(),
+            text: note(id).to_string(),
             target: Some(session_id.clone()),
             surface: embed_surface(Some(surface), None),
             group: None,

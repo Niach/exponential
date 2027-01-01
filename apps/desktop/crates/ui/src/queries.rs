@@ -439,7 +439,12 @@ pub(crate) fn client_for(account: &api::Account, cx: &App) -> Option<api::TrpcCl
 pub(crate) fn attachment_transport(
     cx: &App,
 ) -> Option<Arc<dyn crate::markdown::AttachmentTransport>> {
-    http_attachment_transport(cx).map(|t| t as Arc<dyn crate::markdown::AttachmentTransport>)
+    let inner = http_attachment_transport(cx)?;
+    // The files of encrypted chats come out opened.
+    let account = active_account(cx)?;
+    let auth = cx.try_global::<AuthContext>()?;
+    let trpc = api::TrpcClient::new(&account.instance_url, auth.auth.token_provider(&account.id));
+    Some(crate::sealed_files::transport(inner, trpc))
 }
 
 /// [`attachment_transport`] as its concrete type (VAPP-221: the app

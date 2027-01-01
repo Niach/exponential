@@ -91,7 +91,8 @@ pub(crate) fn open_image_preview_with(
             cx.new(|_| ImageCache::new(transport))
         }
     };
-    let open_url = queries::absolute_api_url(cx, &url);
+    // The browser gets an encrypted picture's stored bytes.
+    let open_url = queries::absolute_api_url(cx, &url).filter(|_| crate::sealed_files::info(&url).is_none());
     let label = preview_label(&label, &url);
 
     let natural = natural_size.or_else(|| attachment_natural_size(&url, cx));

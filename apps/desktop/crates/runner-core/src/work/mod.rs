@@ -245,7 +245,7 @@ impl From<&domain::rows::MessageRow> for WorkMessage {
             author_session_id: row.author_session_id.clone(),
             body: sealed.map_or_else(|| row.body.clone(), |sealed| sealed.body.clone()),
             card: sealed.map_or_else(|| row.card.clone(), |sealed| sealed.card.clone()),
-            attachment_ids: row.attachment_ids.clone(),
+            attachment_ids: sealed.map_or(&row.attachment_ids, |sealed| &sealed.attachment_ids).clone(),
             issue_brief: row.issue_brief.clone(),
             forwarded_issue_count: row.forwarded_issue_count,
             awaits_issues: false,
@@ -379,6 +379,7 @@ mod tests {
         let sealed = domain::sealed::SealedWithFiles {
             body: Some("exp-sealed:v2:1:AAAA".into()),
             card: Some(serde_json::json!({"kind": "question", "sealed": "v2:1:AAAA"})),
+            attachment_ids: vec!["a-1".into()],
         };
         let row = domain::rows::MessageRow {
             body: Some(String::new()),
@@ -387,7 +388,7 @@ mod tests {
             ..Default::default()
         };
         let work = WorkMessage::from(&row);
-        assert_eq!((work.body, work.card, work.seal), (sealed.body, sealed.card, None));
+        assert_eq!((work.body, work.card, work.seal, work.attachment_ids), (sealed.body, sealed.card, None, sealed.attachment_ids));
     }
 
     /// The Exponential backend's synced rows read the same as work: every

@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use api::sessions::{AnswerInput, SendInput, SendOutput};
-use coding::sealing::{self, NewRootSeal};
+use coding::sealing::{self, CardFiles, NewRootSeal, OpenedFileCard, SealedRow};
 use domain::plan_card::{CardAnswerInput, CardAnswers};
 use domain::rows::{MessageRow, SessionRow};
 use domain::sealed::SealState;
@@ -29,6 +29,8 @@ use serde_json::{Map, Value};
 use steer::enet::InstallNode;
 use sync::sealed::{OpenedBody, OpenedCard, Opener, Opens};
 use sync::Store;
+
+use crate::sealed_files;
 
 /// `sync::sealed::Opens` over the process's keyring (`coding::sealing`: the
 /// key holder's, else the one preloaded from disk at connect). Cached
@@ -47,6 +49,14 @@ impl Opens for KeyringOpens {
     }
     fn open_card(&self, root_id: &str, card: &Value) -> OpenedCard {
         enet_core::sealed::open_card(card, &cached(root_id))
+    }
+    fn open_files_body(&self, row: &SealedRow, stored: Option<&[String]>, body: &str) -> (Option<SealState>, Option<String>) {
+        let era = sealed_files::era();
+        sealed_files::open_body(era, enet_core::sealed_message::open_message(body, row, &cached(&row.root_id)), stored)
+    }
+    fn open_files_card(&self, root_id: &str, stored: Option<&[String]>, card: &Value) -> (Option<SealState>, Value) {
+        let era = sealed_files::era();
+        sealed_files::open_card(era, enet_core::sealed_message::open_file_card(card, root_id, &cached(root_id)), stored)
     }
     fn open_title(&self, row: &SessionRow) -> Option<String> {
         // The keyring learns session → root and each root's current key
@@ -75,8 +85,14 @@ pub fn init(cx: &mut App) {
     Opener::global().set_keys(Arc::new(KeyringOpens));
     cx.spawn(async move |cx| {
         let mut seen = sealing::changed();
+        let mut found = sealed_files::found();
         loop {
             cx.background_executor().timer(KEYS_POLL).await;
+            // A file a view could not draw opens now.
+            if sealed_files::found() != found {
+                found = sealed_files::found();
+                cx.update(|cx| cx.refresh_windows());
+            }
             let changed = sealing::changed();
             if changed != seen {
                 seen = changed;
@@ -93,6 +109,10 @@ trait Writer {
     /// `text` sealed for an existing tree (its key is created if missing).
     fn seal_body(&self, root_id: &str, text: &str) -> Result<String, String>;
     fn seal_card(&self, root_id: &str, card: &Value) -> Result<Value, String>;
+    /// [`Writer::seal_card`] of a card with files: they stay inside it.
+    fn seal_card_files(&self, root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, String> {
+        if files.files.is_empty() { self.seal_card(root_id, card) } else { Err(format!("{root_id}: this writer seals no files")) }
+    }
     /// A fresh tree key for a root `sessions.send` creates, wrapped for
     /// `target_device`'s install too.
     fn new_root(&self, target_device: Option<&str>) -> Result<NewRootSeal, String>;
@@ -114,8 +134,8 @@ trait Writer {
     /// `epoch` None = the tree's current one.
     fn want_secret(&self, _root_id: &str, _epoch: Option<u32>) {}
     /// #VAPP-342: a sealed card opened with `root_id`'s key (the keyring's).
-    fn open_sealed_card(&self, root_id: &str, card: &Value) -> OpenedCard {
-        enet_core::sealed::open_card(card, &cached(root_id))
+    fn open_sealed_card(&self, root_id: &str, card: &Value) -> OpenedFileCard {
+        enet_core::sealed_message::open_file_card(card, root_id, &cached(root_id))
     }
 }
 
@@ -143,6 +163,9 @@ impl Writer for Live<'_> {
     }
     fn seal_card(&self, root_id: &str, card: &Value) -> Result<Value, String> {
         sealing::seal_card(root_id, card).map_err(|err| err.to_string())
+    }
+    fn seal_card_files(&self, root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, String> {
+        sealing::seal_card_files(root_id, card, files).map_err(|err| err.to_string())
     }
     fn new_root(&self, target_device: Option<&str>) -> Result<NewRootSeal, String> {
         self.node.as_ref().ok_or("P2P is not running")?.new_root_seal(target_device)
@@ -683,10 +706,7 @@ fn seal_action_answer(
         log::warn!("[sealing] an app's answer not sent: no key holder runs");
         return Err(sealing::NO_KEY_REFUSAL.into());
     }
-    let opened = writer.open_sealed_card(&found.root_id, card);
-    if opened.status != sync::sealed::OpenStatus::Opened {
-        return Err(LOCKED_ANSWER.into());
-    }
+    let plan = opened_plan(Some(found.root_id.clone()), writer.open_sealed_card(&found.root_id, card));
     let input = AnswerInput {
         message_id: found.id.clone(),
         answer: answer.get("answer").and_then(Value::as_str).map(str::to_string),
@@ -697,7 +717,6 @@ fn seal_action_answer(
         surface_data: answer.get("surfaceData").filter(|v| !v.is_null()).cloned(),
         ..AnswerInput::default()
     };
-    let plan = AnswerPlan { root_id: Some(found.root_id.clone()), card: Some(opened.card), locked: false };
     let sealed = seal_answer(writer, &input, &plan).and_then(|sealed| sealed.sealed_card).ok_or_else(|| LOCKED_ANSWER.to_string())?;
     let mut out = args.clone();
     out.insert("answer".into(), Value::Object(domain::app_actions::sealed_answer_arg(&answer, &found.id, &sealed)));
@@ -858,6 +877,8 @@ pub struct AnswerPlan {
     /// The opened card of a sealed row; `None` = a plaintext card, answered
     /// in clear even inside a keyed tree.
     pub card: Option<Value>,
+    /// The files of that card, sealed again with it.
+    pub files: CardFiles,
     /// A sealed card this install cannot open: refused locally.
     pub locked: bool,
 }
@@ -880,11 +901,31 @@ fn answer_plan_of(row: Option<&MessageRow>) -> AnswerPlan {
 
 /// A synced row's [`AnswerPlan`]: `seal` is `None` for a plaintext row.
 fn answer_plan_for(row: &MessageRow) -> AnswerPlan {
+    answer_plan_with(row, &|root_id, card| enet_core::sealed_message::open_file_card(card, root_id, &cached(root_id)))
+}
+
+/// `open_files` opens a card WITH FILES as it is stored: what the store
+/// shows of it lists the files for the views.
+fn answer_plan_with(row: &MessageRow, open_files: &dyn Fn(&str, &Value) -> OpenedFileCard) -> AnswerPlan {
     let root_id = row.root_id.clone();
-    match row.seal {
-        None => AnswerPlan { root_id, ..AnswerPlan::default() },
-        Some(SealState::Opened) => AnswerPlan { root_id, card: row.card.clone(), locked: false },
-        Some(_) => AnswerPlan { root_id, card: None, locked: true },
+    let stored = row.sealed_files.as_ref().and_then(|stored| stored.card.as_ref());
+    match (row.seal, stored.filter(|card| enet_core::sealed_message::carries_files(None, Some(card)))) {
+        (None, _) => AnswerPlan { root_id, ..AnswerPlan::default() },
+        (Some(SealState::Opened), Some(card)) => {
+            let opened = open_files(root_id.as_deref().unwrap_or_default(), card);
+            opened_plan(root_id, opened)
+        }
+        (Some(SealState::Opened), None) => AnswerPlan { root_id, card: row.card.clone(), ..AnswerPlan::default() },
+        (Some(_), _) => AnswerPlan { root_id, locked: true, ..AnswerPlan::default() },
+    }
+}
+
+/// The plan of a sealed card: locked when it, or its files, do not open (an
+/// answer would drop them).
+fn opened_plan(root_id: Option<String>, opened: OpenedFileCard) -> AnswerPlan {
+    match opened.files.filter(|_| opened.status == sealing::MessageStatus::Opened) {
+        Some(files) => AnswerPlan { root_id, card: Some(opened.card), files: CardFiles { files, answers: opened.answer_files }, locked: false },
+        None => AnswerPlan { root_id, locked: true, ..AnswerPlan::default() },
     }
 }
 
@@ -892,6 +933,11 @@ fn answer_plan_for(row: &MessageRow) -> AnswerPlan {
 /// clear `decision` / `fresh` beside it, no plaintext answer fields.
 fn seal_answer(writer: &dyn Writer, input: &AnswerInput, plan: &AnswerPlan) -> Option<AnswerInput> {
     let (root_id, card) = (plan.root_id.as_deref()?, plan.card.as_ref()?);
+    // A card with files names every one of them inside: one beside it would
+    // not show.
+    if !plan.files.files.is_empty() && input.attachment_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        return None;
+    }
     let answers = input.answers.as_ref().and_then(|answers| match answers {
         Value::Array(labels) => Some(CardAnswers::Labels(labels.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect())),
         Value::Object(_) => serde_json::from_value(answers.clone()).ok().map(CardAnswers::ByQuestion),
@@ -913,7 +959,7 @@ fn seal_answer(writer: &dyn Writer, input: &AnswerInput, plan: &AnswerPlan) -> O
     if let (Some(annotations), Some(object)) = (input.annotations.as_ref(), answered.as_object_mut()) {
         object.insert("answerAnnotations".into(), Value::Array(annotations.clone()));
     }
-    let sealed = writer.seal_card(root_id, &answered).map_err(|err| log::warn!("[sealing] can't seal the answer: {err}")).ok()?;
+    let sealed = writer.seal_card_files(root_id, &answered, &plan.files).map_err(|err| log::warn!("[sealing] can't seal the answer: {err}")).ok()?;
     Some(AnswerInput {
         message_id: input.message_id.clone(),
         decision: input.decision.clone(),
@@ -994,8 +1040,14 @@ mod tests {
             Ok(api::sessions::SendTarget::default())
         }
         fn note_key(&self, _root_id: &str, _epoch: u32, _public: [u8; 32]) {}
-        fn open_sealed_card(&self, _root_id: &str, card: &Value) -> OpenedCard {
-            self.open_card(card)
+        fn seal_card_files(&self, root_id: &str, card: &Value, files: &CardFiles) -> Result<Value, String> {
+            if files.files.is_empty() {
+                return self.seal_card(root_id, card);
+            }
+            enet_core::sealed_message::seal_file_card(&self.key.public, 1, root_id, card, &files.files, &files.answers).map_err(|e| e.to_string())
+        }
+        fn open_sealed_card(&self, root_id: &str, card: &Value) -> OpenedFileCard {
+            enet_core::sealed_message::open_file_card(card, root_id, &|epoch| (epoch == 1).then_some(self.key.secret))
         }
     }
 
@@ -1203,7 +1255,7 @@ mod tests {
             answers: Some(serde_json::json!(["A"])),
             ..AnswerInput::default()
         };
-        let plan = AnswerPlan { root_id: Some("r1".into()), card: Some(card), locked: false };
+        let plan = AnswerPlan { root_id: Some("r1".into()), card: Some(card), ..AnswerPlan::default() };
         let sealed = seal_answer(&writer, &input, &plan).unwrap();
         assert_eq!((sealed.answer.clone(), sealed.answers.clone(), sealed.feedback.clone()), (None, None, None));
         let wire = serde_json::to_value(&sealed).unwrap();
@@ -1213,7 +1265,7 @@ mod tests {
         assert_eq!(opened["answers"], serde_json::json!(["A"]));
         assert_eq!(opened["question"], "Which?");
 
-        let plan_card = AnswerPlan { root_id: Some("r1".into()), card: Some(serde_json::json!({"kind": "plan", "pages": [{"text": "p"}]})), locked: false };
+        let plan_card = AnswerPlan { root_id: Some("r1".into()), card: Some(serde_json::json!({"kind": "plan", "pages": [{"text": "p"}]})), ..AnswerPlan::default() };
         let decide = AnswerInput { message_id: "m2".into(), decision: Some("rejected".into()), feedback: Some("no".into()), ..AnswerInput::default() };
         let sealed = seal_answer(&writer, &decide, &plan_card).unwrap();
         assert_eq!((sealed.decision.as_deref(), sealed.feedback.as_deref()), (Some("rejected"), None));
@@ -1226,6 +1278,61 @@ mod tests {
         assert_eq!(serde_json::to_value(&sealed).unwrap()["attachmentIds"], serde_json::json!(["a-1"]));
         // An unknown card (not synced, or closed here) never seals.
         assert!(seal_answer(&writer, &decide, &AnswerPlan::default()).is_none());
+    }
+
+    /// #EXP-2969: a card with files is answered with all of them inside; one
+    /// whose files do not open, or with a file beside it, is refused.
+    #[test]
+    fn an_answer_keeps_the_files_of_its_card() {
+        use enet_core::sealed_message::{open_file_card, seal_file_card, SealedFile, SealedObject};
+        let writer = tree();
+        let dir = std::env::temp_dir().join(format!("answer-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plain"), b"x").unwrap();
+        let entry = enet_core::sealed_file::seal_file(&dir.join("plain"), &dir.join("sealed")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let id = "aaaaaaaa-0000-4000-8000-000000000001";
+        let file = SealedFile {
+            object: SealedObject { attachment_id: id.into(), entry },
+            name: "shot.png".into(),
+            content_type: "image/png".into(),
+            width: None,
+            height: None,
+            duration_ms: None,
+            poster: None,
+        };
+        let card = serde_json::json!({"kind": "question", "question": "Which?", "options": ["A", "B"]});
+        let stored = seal_file_card(&writer.key.public, 1, "r1", &card, &[file.clone()], &[]).unwrap();
+        let open = |root: &str, card: &Value| open_file_card(card, root, &|epoch| (epoch == 1).then_some(writer.key.secret));
+        let mut shown = card.clone();
+        shown[domain::sealed::CARD_FILES_NOTE] = "only shown".into();
+        let row = MessageRow {
+            id: "m1".into(),
+            root_id: Some("r1".into()),
+            card: Some(shown),
+            seal: Some(SealState::Opened),
+            sealed_files: Some(Box::new(domain::rows::SealedWithFiles { body: None, card: Some(stored.clone()), attachment_ids: vec![id.into()] })),
+            ..MessageRow::default()
+        };
+        let input = AnswerInput { message_id: "m1".into(), answers: Some(serde_json::json!(["A"])), ..AnswerInput::default() };
+        let plan = answer_plan_with(&row, &open);
+        let wire = answer_wire(Some(&writer), &input, &plan).unwrap().sealed_card.unwrap();
+        let opened = open("r1", &wire);
+        assert_eq!((opened.card["answers"].clone(), opened.files), (serde_json::json!(["A"]), Some(vec![file])));
+        assert!(opened.card.get(domain::sealed::CARD_FILES_NOTE).is_none());
+        // A new file beside it, or another chat's card.
+        let beside = AnswerInput { attachment_ids: Some(vec!["a-2".into()]), ..input.clone() };
+        assert_eq!(answer_wire(Some(&writer), &beside, &plan), Err(LOCKED_ANSWER.to_string()));
+        let moved = MessageRow { root_id: Some("r2".into()), ..row };
+        assert!(answer_plan_with(&moved, &open).locked);
+        // An app's answer too.
+        let tree_json = serde_json::json!({"root": {"id": "r1"}, "messages": [{"id": "m1", "sessionId": "s1", "answeredAt": null, "card": stored}]});
+        let args = serde_json::json!({"sessionId": "s1", "answer": {"answers": ["B"]}});
+        let out = seal_action_answer(&writer, args.as_object().unwrap(), false, &|| true, &mut |_| {
+            Ok(serde_json::json!({"content": [{"type": "text", "text": tree_json.to_string()}]}))
+        })
+        .unwrap();
+        assert_eq!(open("r1", &out["answer"]["sealedCard"]).files.map(|files| files.len()), Some(1));
     }
 
     /// EXP-1486 (`sealed-content.json` `answerCases`): the STORED card picks

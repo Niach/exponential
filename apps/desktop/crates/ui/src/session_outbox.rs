@@ -634,7 +634,7 @@ pub(crate) fn own_tail(viewer_id: &str, rows: &[MessageRow], held: &[String], ke
     // A row of files alone (a sealed one names none in its body) draws too.
     let mut candidates = handoff_rows(rows);
     for (candidate, row) in candidates.iter_mut().zip(rows) {
-        if candidate.body.trim().is_empty() && !row.attachment_ids.is_empty() {
+        if candidate.body.trim().is_empty() && (!row.attachment_ids.is_empty() || row.sealed_files.is_some()) {
             candidate.body = "file".to_string();
         }
     }

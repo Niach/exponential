@@ -366,6 +366,7 @@ mod local_app_screen;
 mod local_apps;
 // EXP-1459: sealed session content (open at ingest, seal sends + answers).
 pub mod sealing;
+mod sealed_files;
 // EXP-1259 / #EXP-1779: the dev-only specimen screens behind the desktop
 // captures (`EXP_DEV_SCREEN=specimen:<id>`); reachable from no menu.
 mod specimens;

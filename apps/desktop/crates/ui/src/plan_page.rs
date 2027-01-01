@@ -537,6 +537,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         }
         None => {}
     }
+    content = content.children(crate::sealed_files::card_refused_line(message_id, cx));
     let footer = crate::decision_card::footer(
         crate::decision_card::FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: true, list: false },
         cx,

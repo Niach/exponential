@@ -420,6 +420,10 @@ impl HostPlugin for EmbedHost {
         self.inner.open_media_file(path, cx)
     }
 
+    fn media_files(&self, src: &str) -> Option<Arc<dyn AppFiles>> {
+        self.inner.media_files(src)
+    }
+
     fn app_files(&self) -> Option<Arc<dyn AppFiles>> {
         self.inner.app_files()
     }

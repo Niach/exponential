@@ -35,6 +35,7 @@ use gpui_component::{
 };
 use crate::feedback::Spinner;
 
+use api::attachment_upload::EncryptedFile;
 use domain::rows::Attachment;
 
 use crate::icons::{registry, ExpIcon};
@@ -259,7 +260,10 @@ pub(crate) fn open_media_in_player(
         let result = cx
             .background_executor()
             .spawn(async move {
-                fetch_media_to_cache(transport.as_ref(), &data_dir, &fetch_id, &fetch_label)
+                match fetch_media_to_cache(transport.as_ref(), &data_dir, &fetch_id, &fetch_label) {
+                    Err(error) if error.is::<EncryptedFile>() => crate::sealed_files::copy_for_player(&fetch_id),
+                    fetched => fetched,
+                }
             })
             .await;
         if let Ok(mut set) = opening().lock() {

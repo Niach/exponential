@@ -510,6 +510,10 @@ impl ImageCache {
             // Draft bytes are inserted eagerly; a miss means they're gone.
             return ImageSlot::Failed(std::time::Instant::now());
         }
+        // Only the listed picture types are drawn.
+        if crate::sealed_files::info(url).is_some_and(|file| file.display != enet_core::sealed_file::FileDisplay::Picture) {
+            return ImageSlot::Failed(std::time::Instant::now());
+        }
         // Another view already holds this picture: share its decode — no
         // fetch, no second RGBA copy, one atlas tile.
         if let Some(image) = CachedImage::live(url, cx) {
@@ -616,6 +620,9 @@ pub(crate) struct EditorImageHooks {
 /// WYSIWYG editor, the element's own display size (web reads the same synced
 /// dims).
 pub(crate) fn attachment_natural_size(url: &str, cx: &App) -> Option<(f32, f32)> {
+    if let Some(file) = crate::sealed_files::info(url) {
+        return file.size;
+    }
     let id = image_url::attachment_id_from_src(url)?;
     let attachment = sync::Store::try_global(cx)?
         .collections()
@@ -634,6 +641,9 @@ fn attachment_natural_width(url: &str, cx: &App) -> Option<f32> {
 /// Download filename: the synced attachment row's `filename`, else the URL's
 /// last path segment, else a generic fallback (web `handleDownload`).
 fn attachment_download_filename(url: &str, cx: &App) -> String {
+    if let Some(file) = crate::sealed_files::info(url) {
+        return file.name;
+    }
     if let Some(id) = image_url::attachment_id_from_src(url) {
         if let Some(name) = sync::Store::global(cx)
             .collections()

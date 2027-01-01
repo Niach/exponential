@@ -1329,6 +1329,7 @@ fn card_with(
         }
         None => {}
     }
+    body = body.children(crate::sealed_files::card_refused_line(&message_id, cx));
     let max_body = f32::from(window.viewport_size().height) * layout.max_body_fraction;
     let body = div()
         .id(SharedString::from(format!("{}-{message_id}", ids.step)))

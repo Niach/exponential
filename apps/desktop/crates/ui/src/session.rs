@@ -157,10 +157,18 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     // The private folder for encrypted chats' files, off the main thread (it
     // can wait for the service).
     let accounts = Arc::clone(&auth.auth);
-    cx.background_executor().spawn(async move { accounts.settle_chat_files() }).detach();
+    let (played_dir, played_by) = (auth.data_dir.clone(), account.id.clone());
+    cx.background_executor()
+        .spawn(async move {
+            accounts.settle_chat_files();
+            api::chat_files::forget_played(&played_dir, &played_by);
+        })
+        .detach();
     // Sealed rows open from the first frame: the persisted tree keys are
     // in memory before the store hydrates its rows.
     crate::sealing::preload(account, &auth.data_dir);
+    let trpc = api::TrpcClient::new(&account.instance_url, auth.auth.token_provider(&account.id));
+    crate::sealed_files::start(&account.id, auth.data_dir.clone(), trpc);
     match store.connect(config, cx) {
         Ok(_) => {
             // #AOS-1: on eDE the computer's daemon is the device; the
@@ -390,6 +398,8 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
     }
 
     auth.auth.sign_out(&account_id);
+    // Running opens stop first.
+    crate::sealed_files::close();
     let accounts = auth.auth.clone();
     let signed_out = account_id.clone();
     // A thread of its own: it waits for files that are being opened. What a
@@ -411,6 +421,7 @@ pub(crate) fn signed_out_elsewhere(account_id: &str, cx: &mut App) {
     let store = Store::global(cx).clone();
     let active = store.session(cx).account_id() == Some(account_id);
     if active {
+        crate::sealed_files::close();
         crate::steer_viewer::StreamSlotMemo::clear(cx);
         crate::chat_store::stop(cx);
     }
@@ -446,6 +457,7 @@ fn expired(account_id: &str, cx: &mut App) {
         return;
     }
     if Store::global(cx).session(cx).account_id() == Some(account_id) {
+        crate::sealed_files::close();
         crate::steer_viewer::StreamSlotMemo::clear(cx);
         crate::chat_store::stop(cx);
     }
@@ -506,6 +518,7 @@ pub fn reset_ide_data(cx: &mut App) {
         }
     }
 
+    crate::sealed_files::close();
     let chat_files = auth.data_dir.clone();
     let mut roots = vec![auth.data_dir.clone()];
     if let Some(local) = crate::window_size::app_data_dir() {

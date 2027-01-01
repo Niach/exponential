@@ -1790,6 +1790,10 @@ impl HostPlugin for HostAdapter {
         self.base.resolve_url(src)
     }
 
+    fn media_files(&self, src: &str) -> Option<std::sync::Arc<dyn crate::host::AppFiles>> {
+        self.base.media_files(src)
+    }
+
     fn app_files(&self) -> Option<std::sync::Arc<dyn crate::host::AppFiles>> {
         self.base.app_files()
     }

@@ -183,7 +183,26 @@ pub trait AttachmentTransport: Send + Sync {
     /// GET attachment bytes. `url` may be the canonical relative form or
     /// absolute; relative resolves against the instance base URL.
     fn fetch(&self, url: &str) -> anyhow::Result<Vec<u8>>;
+
+    /// [`Self::fetch`] for a caller that writes the bytes into an ordinary
+    /// temporary or cache file. An encrypted chat file is refused with
+    /// [`EncryptedFile`]: its copies have a folder of their own.
+    fn fetch_for_disk(&self, url: &str) -> anyhow::Result<Vec<u8>> {
+        self.fetch(url)
+    }
 }
+
+/// [`AttachmentTransport::fetch_for_disk`]: the file is an encrypted one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncryptedFile;
+
+impl std::fmt::Display for EncryptedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file is encrypted")
+    }
+}
+
+impl std::error::Error for EncryptedFile {}
 
 /// [`AttachmentTransport`] over the app's one shared HTTP client, authenticated
 /// with the account's call-time bearer (same §5.7 rule as `api::TrpcClient` — a

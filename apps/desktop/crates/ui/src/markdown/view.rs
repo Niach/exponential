@@ -759,7 +759,12 @@ impl HostPlugin for AppMarkdownHost {
         self.media.image_source(src, alt)
     }
 
-    fn image_failed(&self, _src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+    fn media_files(&self, src: &str) -> Option<std::sync::Arc<dyn eui_gpui::host::AppFiles>> {
+        self.media.media_files(src)
+    }
+
+    fn image_failed(&self, src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+        crate::sealed_files::look_for(src);
         Some(eui_gpui::host::ImageFailed { text: domain::image_actions::unavailable_text(alt), icon: Some("editor-image".into()) })
     }
 
@@ -859,6 +864,7 @@ pub(crate) fn store_revision(cx: &App) -> u64 {
     let Some(store) = sync::Store::try_global(cx) else { return 0 };
     let c = store.collections();
     let mut h = std::hash::DefaultHasher::new();
+    crate::sealed_files::revision().hash(&mut h);
     (
         c.issues.read(cx).revision(),
         c.issue_statuses.read(cx).revision(),
