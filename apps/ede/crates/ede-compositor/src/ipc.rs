@@ -1141,8 +1141,9 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::BindShortcuts { owner, shortcuts } => {
-                let taken = |t: &crate::shortcuts::Trigger| t.syms().iter().any(|&sym| crate::input::binding(&t.mods(), sym).is_some());
-                let bound = self.ipc.shortcuts.bind(id, &owner, shortcuts, taken);
+                // #AOS-15: what the desktop has, with the person's own keys.
+                let keymap = crate::keymap::Keymap::new(&self.config).unwrap_or_default();
+                let bound = self.ipc.shortcuts.bind(id, &owner, shortcuts, |t| keymap.taken(t));
                 json(serde_json::to_value(bound).unwrap())
             }
             Request::UnbindShortcuts { owner } => {
@@ -1425,6 +1426,14 @@ impl Ede {
             // #EXP-2898: the computer-use tray's rows and their Stop, and
             // Settings' screen permission: the shell the compositor started,
             // by connection.
+            Request::RecordShortcut { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started records a shortcut")),
+            Request::RecordShortcut { on } => {
+                if on && (self.is_locked() || self.sealed_prompt_up()) {
+                    return Err(fail(ErrorCode::Conflict, "the keys are the lock's or a prompt's"));
+                }
+                json(serde_json::json!({ "id": self.record_shortcut(on) }))
+            }
+            Request::PointerDevices => json(serde_json::to_value(self.pointer_devices.info()).unwrap()),
             Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
                 Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one, switches the screen permission or places the window buttons"))
             }
@@ -2062,6 +2071,8 @@ impl Ede {
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
         self.config = config;
+        // #AOS-15: read again on the next key.
+        self.hotkeys.keymap = None;
         let keyboard = self.desk.seat.get_keyboard().unwrap();
         let xkb = smithay::input::keyboard::XkbConfig { layout: &kb.layout, variant: &kb.variant, options: Some(kb.options.clone()).filter(|o| !o.is_empty()), ..Default::default() };
         self.desk.virtual_keymap = None;
@@ -2071,8 +2082,10 @@ impl Ede {
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
         self.apply_output_settings();
         self.update_x11_scale();
+        let pointers = self.pointer_devices.configure(&self.config.mouse, &self.config.touchpad);
         self.emit(events::CONFIG_RELOADED, serde_json::Value::Null);
-        Ok(())
+        // Last: a device's refusal keeps nothing else back.
+        pointers
     }
 }
 
