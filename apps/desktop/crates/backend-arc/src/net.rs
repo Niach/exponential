@@ -94,14 +94,32 @@ fn is_phone(registry: &Registry, endpoint: &str) -> bool {
 /// the ARC waits 3 s for its `pong`.
 const LIST_WAIT: Duration = Duration::from_secs(2);
 
-/// The phones that were away. A removal made meanwhile must count before
-/// anything they send (amendments 27), so their device list comes first.
+/// The phones' device lists. What changed while a phone was away, or before
+/// this program started, must count before anything it sends (amendments 27):
+/// its list comes first. Again when the phone says that it changed
+/// (amendments 38); that holds nothing up.
 #[derive(Default)]
-struct Returning {
-    away: HashSet<EndpointId>,
-    /// What a phone sent while its list is fetched, and that fetch's number.
-    held: HashMap<EndpointId, (u64, Vec<Vec<u8>>)>,
+struct Lists {
+    /// The phones connected whose list was asked for since.
+    here: HashSet<EndpointId>,
+    /// One at a time per phone.
+    running: HashMap<EndpointId, Fetch>,
     fetches: u64,
+}
+
+struct Fetch {
+    number: u64,
+    /// What the phone sent meanwhile; `None` = nothing waits for the list.
+    held: Option<Vec<Vec<u8>>>,
+    /// The list changed meanwhile: once more.
+    again: bool,
+}
+
+/// `devices.changed`: the phone's device list changed.
+fn list_changed(bytes: &[u8]) -> bool {
+    use arc_proto::sealed::{Command, Sealed};
+    use arc_proto::voice_wire::{decode, is_voice};
+    bytes.len() < 64 && is_voice(bytes) && matches!(decode(bytes), Ok(Sealed::Command(Command::DevicesChanged)))
 }
 
 /// The node, its registry space and each phone's call (its mic).
@@ -109,7 +127,7 @@ pub struct Net {
     node: Arc<Node>,
     registry: Arc<RegistryNode>,
     calls: Mutex<HashMap<EndpointId, CallId>>,
-    returning: Mutex<Returning>,
+    lists: Mutex<Lists>,
 }
 
 impl Net {
@@ -144,7 +162,7 @@ impl Net {
             node,
             registry: rn,
             calls: Mutex::new(HashMap::new()),
-            returning: Default::default(),
+            lists: Default::default(),
         });
         let pump = net.clone();
         tokio::spawn(async move {
@@ -200,9 +218,9 @@ impl Net {
             }
             Event::PeerDisconnected { peer } => {
                 {
-                    let mut r = self.returning.lock().expect("returning lock");
-                    r.held.remove(&peer);
-                    r.away.insert(peer);
+                    let mut l = self.lists.lock().expect("lists lock");
+                    l.running.remove(&peer);
+                    l.here.remove(&peer);
                 }
                 let _ = hub.send(Input::PeerGone { from: peer.to_string() });
             }
@@ -210,40 +228,68 @@ impl Net {
         }
     }
 
-    /// `from`'s message to the hub; the first ones after an absence wait
-    /// for its device list.
+    /// `from`'s message to the hub. A phone's first ones since it connected
+    /// wait for its device list.
     fn relay(self: &Arc<Self>, from: EndpointId, bytes: Vec<u8>, hub: &flume::Sender<Input>) {
-        let fetch = {
-            let mut r = self.returning.lock().expect("returning lock");
-            if let Some((_, held)) = r.held.get_mut(&from) {
-                return held.push(bytes);
-            }
-            if !r.away.remove(&from) {
-                let from = from.to_string();
-                let _ = hub.send(Input::Relay { from, bytes });
-                return;
-            }
-            r.fetches += 1;
-            let fetch = r.fetches;
-            r.held.insert(from, (fetch, vec![bytes]));
-            fetch
+        let to_hub = |bytes| {
+            let _ = hub.send(Input::Relay { from: from.to_string(), bytes });
         };
+        let changed = list_changed(&bytes);
+        let mut l = self.lists.lock().expect("lists lock");
+        if let Some(f) = l.running.get_mut(&from) {
+            f.again |= changed;
+            return match &mut f.held {
+                Some(held) => held.push(bytes),
+                None => to_hub(bytes),
+            };
+        }
+        let first = !l.here.contains(&from);
+        if !(first || changed) || !self.registry.with(|r| is_phone(r, &from.to_string())) {
+            return to_hub(bytes);
+        }
+        l.here.insert(from);
+        l.fetches += 1;
+        let number = l.fetches;
+        let held = match first {
+            true => Some(vec![bytes]),
+            false => {
+                to_hub(bytes);
+                None
+            }
+        };
+        l.running.insert(from, Fetch { number, held, again: false });
+        drop(l);
         let (net, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
-            let first = match net.fetch_list(from).await {
-                true => Input::DevicesChanged,
-                false => Input::Unchecked { from: from.to_string() },
-            };
-            // Under the lock: nothing newer overtakes what was held.
-            let mut r = net.returning.lock().expect("returning lock");
-            if r.held.get(&from).is_none_or(|(f, _)| *f != fetch) {
-                return; // it left again
-            }
-            let (_, held) = r.held.remove(&from).expect("just seen");
-            let _ = hub.send(first);
-            for bytes in held {
-                let from = from.to_string();
-                let _ = hub.send(Input::Relay { from, bytes });
+            loop {
+                let got = net.fetch_list(from).await;
+                if got {
+                    // Also when the phone left meanwhile: the list counts.
+                    let _ = hub.send(Input::DevicesChanged);
+                }
+                // Under the lock: nothing newer overtakes what was held.
+                let mut l = net.lists.lock().expect("lists lock");
+                let Some(f) = l.running.get_mut(&from).filter(|f| f.number == number) else {
+                    return; // it left again
+                };
+                let (held, again) = (f.held.take(), std::mem::take(&mut f.again));
+                match (got, &held) {
+                    (true, _) => {}
+                    (false, Some(_)) => {
+                        let _ = hub.send(Input::Unchecked { from: from.to_string() });
+                    }
+                    // Its next message asks again.
+                    (false, None) => {
+                        l.here.remove(&from);
+                    }
+                }
+                for bytes in held.into_iter().flatten() {
+                    let _ = hub.send(Input::Relay { from: from.to_string(), bytes });
+                }
+                if !again {
+                    l.running.remove(&from);
+                    return;
+                }
             }
         });
     }

@@ -662,9 +662,9 @@ pub struct Legacy {
 
 /// What a computer chose before #AOS-4, or nothing when it never chose: the
 /// old files write their defaults out too, so a default is no choice; the
-/// default fallback goes along only with a local interface model.
-/// `email` = the login those models ran on.
-pub fn from_legacy(old: &Legacy, email: Option<&str>) -> ModelJobs {
+/// default fallback goes along only with a local interface model. They named
+/// no login, so neither do the picks.
+pub fn from_legacy(old: &Legacy) -> ModelJobs {
     let LegacySpec { model: haiku, small_local } = &SPEC.legacy;
     let set = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
     let is_local = |value: &str| value == "local" || value.starts_with("local:");
@@ -676,7 +676,7 @@ pub fn from_legacy(old: &Legacy, email: Option<&str>) -> ModelJobs {
             let low = &SPEC.local_low_ram;
             serde_json::json!({ "kind": "local", "id": if small { &low.model } else { &low.instead_of } })
         } else {
-            serde_json::json!({ "kind": "account", "agent": "claude", "email": email, "model": value })
+            serde_json::json!({ "kind": "account", "agent": "claude", "model": value })
         }
     };
     let (model, computer) = (set(&old.genui_model), set(&old.computer_use_model));
@@ -765,7 +765,7 @@ mod tests {
 
     #[test]
     fn replays_the_legacy_cases() {
-        replay("legacyCases", |case| json(from_legacy(&read(&case["old"]), case["email"].as_str())));
+        replay("legacyCases", |case| json(from_legacy(&read(&case["old"]))));
     }
 
     #[test]

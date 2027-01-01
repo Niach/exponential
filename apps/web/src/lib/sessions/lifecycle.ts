@@ -3,6 +3,7 @@ import type { MessageCard } from "@exp/db-schema/domain"
 import { and, asc, desc, eq, gte, inArray, isNull, ne, sql, type SQL } from "drizzle-orm"
 import { KILL_REASON_DELETED } from "@exp/domain-contract/held-gone"
 import { isPersistent } from "@exp/domain-contract/session-kind"
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import { db } from "@/db/connection"
 import { agents, attachments, devices, deviceSignIns, installs, messages, sessions, users, type Session } from "@/db/schema"
 import { agentOnDevice } from "@/lib/agents/runner-sql"
@@ -589,7 +590,7 @@ export async function deleteSession(args: { userId: string; sessionId: string })
         )
       )
     const kills = await treeKillTargets(tx, [session.id])
-    await tx.delete(sessions).where(eq(sessions.id, session.id))
+    await keysCheckedAtEnd(tx, () => tx.delete(sessions).where(eq(sessions.id, session.id)))
     return { txid, kills }
   })
   await relayKillDeletedBestEffort(result.kills)

@@ -11,6 +11,7 @@ import {
   teamMembers,
   users,
 } from "@/db/schema"
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import type { db as Database } from "@/db/connection"
 import { replaceMentionTokens } from "@/lib/mention-refs"
 
@@ -576,7 +577,7 @@ export async function deletePlaceholderIfOrphaned(
   `)
   const row = (result as unknown as { rows?: { orphaned: boolean }[] } | undefined)?.rows?.[0]
   if (!row?.orphaned) return false
-  await tx.delete(users).where(eq(users.id, userId))
+  await keysCheckedAtEnd(tx, () => tx.delete(users).where(eq(users.id, userId)))
   return true
 }
 

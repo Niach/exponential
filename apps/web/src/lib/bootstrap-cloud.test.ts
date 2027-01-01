@@ -20,6 +20,8 @@ const migrateA2ui10Once = vi.fn()
 vi.mock(`@/lib/apps/a2ui10-migrate`, () => ({ migrateA2ui10Once: (...args: unknown[]) => migrateA2ui10Once(...args) }))
 const migrateExpress7Once = vi.fn()
 vi.mock(`@/lib/apps/express-migrate`, () => ({ migrateExpress7Once: (...args: unknown[]) => migrateExpress7Once(...args) }))
+const makeKeysDeferrable = vi.fn()
+vi.mock(`@/db/foreign-keys`, () => ({ makeKeysDeferrable: (...args: unknown[]) => makeKeysDeferrable(...args) }))
 vi.mock(`@/lib/apps/automations-migrate`, () => ({ migrateAppAutomations: async () => 0 }))
 vi.mock(`@/lib/apps/app-agent`, () => ({ backfillAppAgents: async () => 0 }))
 
@@ -34,6 +36,7 @@ describe(`bootstrap-cloud`, () => {
     vi.clearAllMocks()
     execute.mockResolvedValue(undefined)
     updateWhere.mockResolvedValue(undefined)
+    makeKeysDeferrable.mockReset().mockResolvedValue(0)
     delete process.env.INITIAL_ADMIN_EMAILS
   })
 
@@ -138,6 +141,43 @@ describe(`bootstrap-cloud`, () => {
     await mod.runBootstrapPass()
     expect(execute.mock.invocationCallOrder[0]!).toBeLessThan(migrateA2ui10Once.mock.invocationCallOrder[0]!)
     expect(migrateA2ui10Once.mock.invocationCallOrder[0]!).toBeLessThan(updateWhere.mock.invocationCallOrder[0]!)
+  })
+
+  it(`retries the foreign keys on their own, never the pass`, async () => {
+    vi.useFakeTimers()
+    const errorSpy = vi.spyOn(console, `error`).mockImplementation(() => {})
+    makeKeysDeferrable.mockRejectedValueOnce(new Error(`busy`)).mockRejectedValueOnce(new Error(`busy`))
+    const mod = await importModule()
+    await mod.bootstrapCloud()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(makeKeysDeferrable).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(makeKeysDeferrable).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(makeKeysDeferrable).toHaveBeenCalledTimes(3)
+    expect(errorSpy).toHaveBeenCalledTimes(2)
+    // One pass: its two files, once.
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
+
+  it(`a self-hosted server listens while the foreign keys still wait`, async () => {
+    makeKeysDeferrable.mockReturnValue(new Promise(() => {}))
+    const mod = await importModule()
+    await mod.bootstrapBeforeListen()
+    await vi.waitFor(() => expect(makeKeysDeferrable).toHaveBeenCalledTimes(1))
+  })
+
+  it(`leaves the foreign keys alone until a pass succeeded`, async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, `error`).mockImplementation(() => {})
+    execute.mockRejectedValueOnce(new Error(`connection refused`))
+    const mod = await importModule()
+    const promise = mod.bootstrapCloud()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(makeKeysDeferrable).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(4_000)
+    await promise
+    expect(makeKeysDeferrable).toHaveBeenCalledTimes(1)
   })
 
   it(`returns the same in-flight promise on repeat calls`, async () => {

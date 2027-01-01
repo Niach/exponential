@@ -4199,7 +4199,6 @@ dependencies = [
  "etalk-wakeword",
  "genui-local",
  "libc",
- "libloading",
  "log",
  "serde",
  "serde_json",

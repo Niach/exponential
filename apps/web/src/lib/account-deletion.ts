@@ -23,6 +23,7 @@ import {
   users,
   verifications,
 } from "@/db/schema"
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import type { db as Database } from "@/db/connection"
 import { lockTeamAgentsInTx } from "@/lib/agents/leaver"
 import { recordCloudDeviceDeletionsInTx } from "@/lib/cloud/deletions"
@@ -407,10 +408,9 @@ export async function guardAndCleanupTeamsForUserDeletion(
       soloToDelete,
       tx
     )
-    const deleted = await tx
-      .delete(teams)
-      .where(inArray(teams.id, soloToDelete))
-      .returning({ id: teams.id })
+    const deleted = await keysCheckedAtEnd(tx, () =>
+      tx.delete(teams).where(inArray(teams.id, soloToDelete)).returning({ id: teams.id })
+    )
     deletedTeamIds = deleted.map((d) => d.id)
     // Their names and addresses came from this person (EXP-1132).
     await deletePlaceholdersIfOrphaned(tx, placeholderIds)
@@ -440,7 +440,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
  */
 export async function deleteUserRowInTx(tx: Tx, userId: string): Promise<void> {
   await recordCloudDeviceDeletionsInTx(tx, userId)
-  await tx.delete(users).where(eq(users.id, userId))
+  await keysCheckedAtEnd(tx, () => tx.delete(users).where(eq(users.id, userId)))
 }
 
 /** Escape a LIKE/ILIKE pattern operand (emails may legally contain `_`). */

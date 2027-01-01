@@ -17,7 +17,6 @@ use api::model_jobs::{Pushed, StoredModelJobs};
 use domain::model_jobs::{from_legacy, Legacy, ModelJob, ModelJobs, ModelPick};
 use serde::{Deserialize, Serialize};
 
-use crate::agent::CodingAgent;
 use crate::settings::Settings;
 
 pub const FILE: &str = "models.json";
@@ -134,12 +133,11 @@ pub fn set(dir: &Path, job: ModelJob, pick: ModelPick) -> std::io::Result<()> {
 }
 
 /// Convert `source`'s old values, once: they fill the jobs without a pick.
-/// `profile` = the Claude login they ran on, `None` = the one last used here.
 /// Only in the computer's main folder: a second account's own began as a
 /// copy of the main one's settings, which are no choice of that account.
 /// Where the interface has a pick already, the old model isn't taken over,
 /// and its default fallback isn't either.
-pub fn convert(dir: &Path, source: Source, old: &Legacy, profile: Option<&str>) -> std::io::Result<()> {
+pub fn convert(dir: &Path, source: Source, old: &Legacy) -> std::io::Result<()> {
     if runner_core::backends::machine_dir(dir) != dir || read(dir).converted.iter().any(|done| done == source.id()) {
         return Ok(());
     }
@@ -147,7 +145,7 @@ pub fn convert(dir: &Path, source: Source, old: &Legacy, profile: Option<&str>) 
     if load(dir).interface.is_some() {
         old.genui_model = None;
     }
-    let picks = from_legacy(&old, claude_email(dir, profile).as_deref());
+    let picks = from_legacy(&old);
     change(dir, |copy| {
         if copy.converted.iter().any(|done| done == source.id()) {
             return;
@@ -169,13 +167,7 @@ pub fn convert_settings(dir: &Path) -> std::io::Result<()> {
         genui_model: settings.genui_model,
         genui_fallback: settings.genui_fallback,
     };
-    convert(dir, Source::Settings, &old, None)
-}
-
-fn claude_email(dir: &Path, profile: Option<&str>) -> Option<String> {
-    let last_used = || crate::agent_profiles::active_profile(dir, CodingAgent::Claude);
-    let profile = profile.map(str::to_string).or_else(last_used)?;
-    crate::agent_profiles::known_email(dir, CodingAgent::Claude, &profile)
+    convert(dir, Source::Settings, &old)
 }
 
 /// Whose row the copy was last taken from.
@@ -293,7 +285,7 @@ mod tests {
     fn an_arc_after_an_untouched_app_keeps_what_it_drew_with() {
         let dir = dir("arc");
         convert_settings(&dir).unwrap();
-        convert(&dir, Source::Genui, &arc_never_written(), None).unwrap();
+        convert(&dir, Source::Genui, &arc_never_written()).unwrap();
         let want = jobs(json!({ "interface": { "kind": "local", "id": "qwen3.5-4b" }, "fallback": claude("haiku") }));
         assert_eq!(load(&dir), want);
         let push = observe(&dir, "a", None).unwrap().unwrap();
@@ -305,7 +297,7 @@ mod tests {
         let dir = dir("once");
         std::fs::write(dir.join("settings.json"), r#"{"computerUseModel":"opus","genuiModel":"opus","genuiFallback":"off"}"#).unwrap();
         convert_settings(&dir).unwrap();
-        convert(&dir, Source::Genui, &arc_never_written(), None).unwrap();
+        convert(&dir, Source::Genui, &arc_never_written()).unwrap();
         let want = jobs(json!({ "interface": claude("opus"), "computerUse": claude("opus"), "fallback": off() }));
         assert_eq!(load(&dir), want);
         std::fs::write(dir.join("settings.json"), r#"{"computerUseModel":"fable"}"#).unwrap();
@@ -320,14 +312,14 @@ mod tests {
         let dir = dir("no-fallback");
         std::fs::write(dir.join("settings.json"), r#"{"genuiModel":"opus"}"#).unwrap();
         convert_settings(&dir).unwrap();
-        convert(&dir, Source::Genui, &arc_never_written(), None).unwrap();
+        convert(&dir, Source::Genui, &arc_never_written()).unwrap();
         assert_eq!(load(&dir), jobs(json!({ "interface": claude("opus") })));
     }
 
     #[test]
     fn the_row_wins_where_it_has_a_pick_and_the_rest_is_handed_up() {
         let dir = dir("row");
-        convert(&dir, Source::Genui, &arc_never_written(), None).unwrap();
+        convert(&dir, Source::Genui, &arc_never_written()).unwrap();
         let push = observe(&dir, "a", Some(&row(json!({ "fallback": off() }), "1"))).unwrap().unwrap();
         assert_eq!(push.jobs, jobs(json!({ "interface": { "kind": "local", "id": "qwen3.5-4b" } })));
         assert_eq!(push.expected.as_deref(), Some("1"));
