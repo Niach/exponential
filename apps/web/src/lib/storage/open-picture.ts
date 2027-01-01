@@ -1,8 +1,11 @@
 // The one way the server opens a stored or uploaded picture with `sharp`: of a
-// kind we accept, up to a size, and one at a time in this process.
+// kind we accept, up to a size, and one at a time, each in a process of its own
+// (./picture-process.ts).
 
-/** More than this is not opened here; the original stays a download. */
-export const MAX_PICTURE_PIXELS = 40_000_000
+/** More than this is not opened here; the original stays a download. The
+ *  process's memory limit can refuse a smaller one. */
+export const MAX_PICTURE_PIXELS = 120_000_000
+export const MAX_SVG_PIXELS = 40_000_000
 
 /** How many wait for the one that is open, and for how long. */
 const MAX_WAITING = 8
@@ -19,8 +22,6 @@ export class PictureRefused extends Error {
   }
 }
 
-/** What every `sharp()` call on a foreign picture is given. */
-export const pictureInput = { limitInputPixels: MAX_PICTURE_PIXELS } as const
 /** What every pipeline on a foreign picture is ended by. */
 export const pictureTimeout = { seconds: MAX_OPEN_SECONDS } as const
 
@@ -28,7 +29,7 @@ export const pictureTimeout = { seconds: MAX_OPEN_SECONDS } as const
 export function asRefusal(error: unknown): PictureRefused {
   if (error instanceof PictureRefused) return error
   const message = error instanceof Error ? error.message : ``
-  if (message.includes(`pixel limit`)) return new PictureRefused(`too-large`)
+  if (/pixel limit|out of memory|insufficient memory/i.test(message)) return new PictureRefused(`too-large`)
   if (message.startsWith(`timeout`)) return new PictureRefused(`busy`)
   return new PictureRefused(`unreadable`)
 }
