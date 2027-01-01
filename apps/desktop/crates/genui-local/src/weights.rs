@@ -16,7 +16,7 @@ use crate::{base, runtime, server, store};
 pub const ADAPTER_FILE: &str = "adapter.gguf";
 
 /// What a server is started with.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Weights {
     pub model: PathBuf,
     pub adapter: PathBuf,

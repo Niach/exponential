@@ -10319,6 +10319,30 @@
       }
     },
     {
+      "id": "ede-settings-display",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Display",
+      "blurb": "Display (#EDE-313, #AOS-22, #AOS-23): the screens' arrangement, dragged, then each screen with its switch, resolution, scale and rotation, and Identify, which writes each one's number on it (two sample screens in the golden).",
+      "order": 129,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "display"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-expo",
       "group": "ede",
       "title": "Exponential Desktop · Expo",

@@ -1,0 +1,5 @@
+- A light look: choose Light, Dark or System in the settings
+- Settings > Models: one place to choose what draws interfaces and uses the computer
+- Team owners can run a pull request's checks first
+- A device that was signed out says "Sign in again"
+- Closing the app while a link opens no longer crashes it

@@ -65,7 +65,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::ListWorkspaces,
         Request::SwitchWorkspace { index: 1 },
         Request::MoveToWorkspace { window: w(), index: 1 },
-        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None },
+        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None, enabled: None },
         Request::Subscribe,
         Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Capture], expires_at: None, service: None, label: None },
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },
@@ -83,6 +83,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SetWindowButtons { buttons: vec![] },
         Request::RecordShortcut { on: true },
         Request::PointerDevices,
+        Request::ListOffOutputs,
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
@@ -109,7 +110,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 65, "one request per op at least");
+    assert_eq!(ops.len(), 66, "one request per op at least");
     all
 }
 
@@ -125,7 +126,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => {}
-        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices => {}
+        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => {}
         Request::StopApp { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
