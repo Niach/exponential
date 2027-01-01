@@ -35,17 +35,13 @@ import SwiftUI
 //              EXP-1196: the DEVICE-level "Computer use" switch rides the
 //              same debounced whole-object save as a top-level key; it lives
 //              in the Readiness block's Computer use group (below).
-//              EXP-1236: "Computer use model" (the alias the run's
-//              screen-driving subagents run on, default Haiku) is that
-//              group's last row, shown only while the switch is on, and rides
-//              the same save beside it as `computerUseModel`.
 //              NEW-59: "Work screen" (the display agents drive, fixture
-//              `work-screen.json`) sits right under it under the same rule
-//              and rides the same save as `computerUseDisplayId` (null = Auto).
-//              #EXP-2524 (genui-model.json): the genUI block
-//              (`DeviceGenuiSection`) sits right after the Computer use block
-//              and rides the same save as `genuiModel` (Off = no key) +
-//              `genuiFallback` (always sent).
+//              `work-screen.json`) is that group's last row, shown only while
+//              the switch is on, and rides the same save beside it as
+//              `computerUseDisplayId` (null = Auto).
+//              #AOS-4: the models of a device's jobs live in Settings ›
+//              Models (`model-jobs.json`); the row's old keys ride back as
+//              stored.
 //              EXP-862 took the ACCOUNT and USAGE rows back out (×4). A login
 //              is a flow, not a setting: signing in lives on the account chips
 //              (`AgentLoginSheet`) and the numbers live on ONE surface, Devices
@@ -142,18 +138,10 @@ struct DeviceSettingsSheet: View {
     /// EXP-1196: the device-level `launchDefaults.computerUse` draft. Off
     /// when the row has no value; sent explicitly on every defaults save.
     @State private var computerUse = false
-    /// EXP-1236: the device-level `launchDefaults.computerUseModel` draft,
-    /// seeded through `LaunchVocabulary.seedComputerUseModel` (contract
-    /// default when the row has none).
-    @State private var computerUseModel = DomainContract.deviceComputerUseDefaultsModel
     /// NEW-59: the device-level `launchDefaults.computerUseDisplayId` draft
     /// (the display's stable id; nil = Auto), sent explicitly on every
     /// defaults save.
     @State private var computerUseDisplayId: String?
-    /// #EXP-2524: the `launchDefaults.genuiModel` / `genuiFallback` drafts
-    /// (clamped; Off = `GenuiModel.off`), sent on every defaults save.
-    @State private var genuiModel = GenuiModel.off
-    @State private var genuiFallback = GenuiModel.fallbackDefault
     @State private var savingDefaults = false
     @State private var defaultsSaveTask: Task<Void, Never>?
     @State private var defaultsPending = false
@@ -252,14 +240,8 @@ struct DeviceSettingsSheet: View {
                     } else {
                         computerUseSection
                     }
-                    // #EXP-2524: the genUI block, after the Computer use one.
-                    DeviceGenuiSection(
-                        view: genuiView(device),
-                        model: genuiBinding($genuiModel),
-                        fallback: genuiBinding($genuiFallback)
-                    )
                     // #EXP-2582 (devices-list.json `lanes`): the job queue,
-                    // after the readiness block and the genUI model block.
+                    // after the readiness block.
                     if let lanes = device.doctor?.lanes {
                         Section {
                             DeviceLanesSection(lanes: lanes)
@@ -442,10 +424,7 @@ struct DeviceSettingsSheet: View {
         }
         drafts = next
         computerUse = device.launchDefaults?.computerUse ?? false
-        computerUseModel = LaunchVocabulary.seedComputerUseModel(device.launchDefaults?.computerUseModel)
         computerUseDisplayId = device.launchDefaults?.computerUseDisplayId
-        genuiModel = LaunchVocabulary.seedGenuiModel(device.launchDefaults)
-        genuiFallback = LaunchVocabulary.seedGenuiFallback(device.launchDefaults)
     }
 
     /// The advertised per-agent defaults as a draft, contract-validated with
@@ -846,7 +825,6 @@ struct DeviceSettingsSheet: View {
                         scheduleDefaultsAutosave()
                     }
                 ),
-                computerUseModel: computerUseModelBinding,
                 workScreen: computerUseDisplayBinding,
                 workScreenOptions: WorkScreen.options(
                     displays: doctor.displays, stored: computerUseDisplayId,
@@ -858,48 +836,6 @@ struct DeviceSettingsSheet: View {
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
         }
         .listRowBackground(Color.clear)
-    }
-
-    /// EXP-1236: the Computer use model draft's binding — a pick saves
-    /// through the same debounced launch-defaults path as the switch.
-    private var computerUseModelBinding: Binding<String> {
-        Binding(
-            get: { computerUseModel },
-            set: { newValue in
-                computerUseModel = newValue
-                defaultsPending = true
-                scheduleDefaultsAutosave()
-            }
-        )
-    }
-
-    // MARK: - genUI (#EXP-2524)
-
-    /// The fixture's view over the drafts: a phone is never the device.
-    private func genuiView(_ device: SteerDevice) -> GenuiModel.View {
-        GenuiModel.view(GenuiModel.Context(
-            settings: GenuiModel.Settings(genuiModel: genuiModel, genuiFallback: genuiFallback),
-            models: owned(device).models,
-            claudeSignedIn: GenuiModel.claudeSignedIn(device.agentAccounts),
-            local: false,
-            owner: device.isMine,
-            online: device.isOnline,
-            capable: (device.caps ?? []).contains(GenuiModel.cap),
-            device: deviceName(device),
-            peers: owned(device).peers
-        ))
-    }
-
-    /// A genUI pick saves through the same debounced launch-defaults path.
-    private func genuiBinding(_ draft: Binding<String>) -> Binding<String> {
-        Binding(
-            get: { draft.wrappedValue },
-            set: { newValue in
-                draft.wrappedValue = newValue
-                defaultsPending = true
-                scheduleDefaultsAutosave()
-            }
-        )
     }
 
     /// NEW-59: the Work screen draft's binding, saved the same way.
@@ -916,7 +852,7 @@ struct DeviceSettingsSheet: View {
 
     /// An older build sends no doctor (fixture rule): no block, but the bare
     /// Computer use switch row stays reachable. Label + switch, no footer;
-    /// EXP-1236: the model picker row under it while the switch is on.
+    /// the Work screen row under it while the switch is on.
     private var computerUseSection: some View {
         Section {
             GlassToggleRow(
@@ -932,8 +868,6 @@ struct DeviceSettingsSheet: View {
             )
             .accessibilityIdentifier("device-computer-use")
             if computerUse {
-                ModelPickerRow("Computer use model", selection: computerUseModelBinding)
-                .accessibilityIdentifier("device-computer-use-model")
                 // NEW-59: no doctor = no reported displays: Auto (+ a stored
                 // one as Not connected).
                 WorkScreenPickerRow(
@@ -1047,7 +981,7 @@ struct DeviceSettingsSheet: View {
     private func saveDefaultsNow() {
         defaultsSaveTask?.cancel()
         defaultsSaveTask = nil
-        guard liveDevice != nil else {
+        guard let liveDevice else {
             defaultsPending = false
             return
         }
@@ -1064,18 +998,16 @@ struct DeviceSettingsSheet: View {
         // later edit re-arms the debounce on its own.
         // EXP-1158: no `defaultAgent` — the device owns the last used agent
         // and the server carries it forward over this save.
-        // EXP-1196: the device-level switch rides as an explicit boolean;
-        // EXP-1236: its model alias beside it (always a contract value here).
+        // EXP-1196: the device-level switch rides as an explicit boolean.
+        // #AOS-4: the old model keys ride back as stored (older apps read them).
         let payload = DeviceLaunchDefaultsInput(
             agents: agents,
             computerUse: computerUse,
-            computerUseModel: computerUseModel,
+            computerUseModel: liveDevice.launchDefaults?.computerUseModel,
             // NEW-59: explicit, Auto = null (clears the stored display).
             computerUseDisplayId: .init(computerUseDisplayId),
-            // #EXP-2524: an omitted key clears: Off = no model key, the
-            // fallback always (so the pick survives Off).
-            genuiModel: genuiModel == GenuiModel.off ? nil : genuiModel,
-            genuiFallback: genuiFallback
+            genuiModel: liveDevice.launchDefaults?.genuiModel,
+            genuiFallback: liveDevice.launchDefaults?.genuiFallback
         )
         defaultsPending = false
         savingDefaults = true

@@ -415,9 +415,16 @@ impl Loads {
             }
         }
         let unproven = loaded.unproven.take();
-        loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })?;
-        if let Some(checked) = unproven {
-            checked.keep();
+        let mut sound = false;
+        let mut out = |pcm: &[f32]| {
+            sound |= !pcm.is_empty();
+            say(Answer::Audio { pcm: encode(pcm) })
+        };
+        loaded.session.synthesize(text, seed, &mut out).map_err(|error| Answer::Failed { error })?;
+        // Only a voice that was heard counts as working.
+        match unproven {
+            Some(checked) if sound => checked.keep(),
+            silent => loaded.unproven = silent,
         }
         Ok(())
     }

@@ -95,6 +95,7 @@
     { "id": "settings-widget", "class": "extension", "with": "the live whole-panel widget preview is an app component; Form + Input + ChipInput + Select + Switch for the rest" },
     { "id": "settings-account", "class": "expressible", "with": "Page + Group + Row (sign-in methods with trailing Buttons) + Select; FormActions" },
     { "id": "settings-notifications", "class": "expressible", "with": "Page + Group + Row with two Switches trailing (a Toolbar-like control row) + TimePicker; FormActions" },
+    { "id": "settings-model-jobs", "class": "expressible", "with": "AOS-4: List + Row (icon, title, a Select trailing); the app draws it from this document already" },
     { "id": "settings-assistant", "class": "expressible", "with": "S-3: Page + a header Row (the brand mark IconDisc, the name) + Groups of picker Rows (Select trailing: Runs on, Check in) and Switch Rows (the Voice block) + a TextField Row for the instructions; saves on change" },
     { "id": "settings-assistant-meeting", "class": "expressible", "with": "NEW-57: the same Page scrolled to its Meeting mode Group: Switch Rows (Meeting mode, Desktop audio) + a picker Row (Stop after, Select trailing)" },
     { "id": "settings-api-keys", "class": "expressible", "with": "Page + Section + Row (sessions with Log out) + Table (keys) + Dialog + FieldGroup (name, scope) + AlertDialog" },

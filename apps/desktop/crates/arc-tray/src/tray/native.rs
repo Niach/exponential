@@ -20,7 +20,7 @@ pub struct Icon(Option<TrayIcon>);
 impl Icon {
     /// Draws `svg` (`None`: the ARC's) under `title`; the menu bar tints one
     /// that is all one colour.
-    pub fn draw(&self, title: Option<&str>, svg: Option<&str>, tint: bool) {
+    pub fn draw(&self, title: Option<&str>, svg: Option<&str>, tint: bool, _quit: Option<&str>) {
         let Some(tray) = &self.0 else { return };
         let _ = tray.set_tooltip(Some(title.unwrap_or(TITLE)));
         let Some(image) = image(svg) else { return };

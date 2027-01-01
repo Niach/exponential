@@ -50,6 +50,7 @@ final class VoiceTests: XCTestCase {
             "trayMute": Voice.Copy.trayMute,
             "traySettings": Voice.Copy.traySettings,
             "trayQuit": Voice.Copy.trayQuit,
+            "trayQuitArc": Voice.Copy.trayQuitArc,
             "downloading": Voice.Copy.downloading,
             "downloadingProgress": Voice.Copy.downloadingProgress,
             "downloadFailed": Voice.Copy.downloadFailed,

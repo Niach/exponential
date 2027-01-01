@@ -285,7 +285,7 @@ impl Tray {
             }
             self.close(&self.setup, cx);
         }
-        self.draw_icon(&state["icon"]);
+        self.draw_icon(&state["icon"], &state["quit"]);
         if state["front"] == true {
             match self.setup.window.get() {
                 Some(window) => {
@@ -458,14 +458,15 @@ impl Tray {
     }
 
     /// Exponential's icon, with a dot while the microphone is open.
-    fn draw_icon(&self, icon: &Value) {
-        if *self.drawn.borrow() == *icon {
+    fn draw_icon(&self, icon: &Value, quit: &Value) {
+        let now = Value::from(vec![icon.clone(), quit.clone()]);
+        if *self.drawn.borrow() == now {
             return;
         }
         if let Some(shown) = self.icon.borrow().as_ref() {
-            shown.draw(icon["title"].as_str(), icon["svg"].as_str(), icon["tint"] != false);
+            shown.draw(icon["title"].as_str(), icon["svg"].as_str(), icon["tint"] != false, quit.as_str());
         }
-        *self.drawn.borrow_mut() = icon.clone();
+        *self.drawn.borrow_mut() = now;
     }
 
     /// The page changed: a popup that hangs above the icon (a taskbar at the

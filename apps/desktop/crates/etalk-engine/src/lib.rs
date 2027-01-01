@@ -1180,7 +1180,7 @@ impl From<String> for NotUp {
 /// Probe, download, verify, load and warm up. `NotUp::NoGpu` = no usable
 /// GPU (permanent for this worker); any other `Err` = worth retrying later.
 ///
-/// `again` = it was up in this process a moment ago, and a reply waits for it:
+/// `again` = it was up a moment ago, here or in the process before, and a reply waits for it:
 /// neither checked nor tested once more.
 fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) -> Result<Loaded, NotUp> {
     if !etalk_crispasr::platform::supported() {

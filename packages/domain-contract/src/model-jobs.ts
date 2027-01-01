@@ -184,6 +184,97 @@ export function modelJobsView(ctx: ModelJobsContext): ModelJobRow[] {
   })
 }
 
+/** The event a row's Select fires: context `{job}`, payload the option's key. */
+export const MODEL_JOBS_PICK = `modelJob`
+
+/** The rows as the ONE genUI document every client draws; each Select is
+ *  bound at `/jobs/<job>` (`modelJobsData`). `SettingsRow` = the control's own
+ *  row: air around it, the whole sentence, the picker under it on a phone. */
+export function modelJobsTree(rows: ModelJobRow[]) {
+  return {
+    id: `model_jobs`,
+    component: `Section`,
+    children: rows.map((row) => ({
+      id: `model_job_${row.job}`,
+      component: `Stack`,
+      props: { direction: `horizontal`, align: `center`, gap: `sm` },
+      style: { paddingLeft: `$spacing.md` },
+      children: [
+        { id: `model_job_${row.job}_icon`, component: `Icon`, props: { name: row.icon, size: `sm` } },
+        {
+          id: `model_job_${row.job}_row`,
+          component: `SettingsRow`,
+          props: { label: row.title, ...(row.subtitle ? { description: row.subtitle } : {}) },
+          style: {
+            flexGrow: 1,
+            flexShrink: 1,
+            minWidth: 0,
+            paddingLeft: 0,
+            paddingRight: `$spacing.md`,
+            paddingTop: `$spacing.sm`,
+            paddingBottom: `$spacing.sm`,
+          },
+          children: [
+            {
+              id: `model_job_${row.job}_pick`,
+              component: `Select`,
+              style: { width: 280, "@media (max-width: $breakpoint.sm)": { width: `100%` } },
+              props: {
+                name: `model_job_${row.job}`,
+                value: { "@path": `/jobs/${row.job}` },
+                options: row.options.map(({ key, label, description }) => ({
+                  label,
+                  value: key,
+                  ...(description ? { description, selectedLabel: `${label} · ${description}` } : {}),
+                })),
+              },
+              on: { change: { event: { name: MODEL_JOBS_PICK, context: { job: row.job } } } },
+            },
+          ],
+        },
+      ],
+    })),
+  }
+}
+
+/** The document's data. */
+export function modelJobsData(rows: ModelJobRow[]) {
+  return { jobs: Object.fromEntries(rows.map((row) => [row.job, row.value])) }
+}
+
+/** A synced device row, as far as the rows need it. */
+export interface ModelJobsDevice {
+  agentAccounts?: unknown
+  models?: unknown
+}
+
+const entries = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : [])
+
+/** The logins and local models of the person's own computers, for a client
+ *  that is none of them. */
+export function modelJobsFleet(devices: ModelJobsDevice[]): Pick<ModelJobsContext, `accounts` | `locals`> {
+  const accounts: AgentLogin[] = []
+  for (const agent of new Set(ACCOUNT_MODELS.map((entry) => entry.agent))) {
+    const emails = new Set<string>()
+    for (const { agentAccounts } of devices) {
+      const account = isObject(agentAccounts) ? agentAccounts[agent] : null
+      if (!isObject(account)) continue
+      const profiles = entries(account.profiles)
+      for (const login of profiles.length > 0 ? profiles : [account]) {
+        if (login.signedIn !== true || login.health === `signed_out` || login.health === `needs_relogin`) continue
+        emails.add(emailKey(typeof login.email === `string` ? login.email : null))
+      }
+    }
+    for (const email of [...emails].sort()) accounts.push({ agent, email: email || null, signedIn: true })
+  }
+  const items = devices.flatMap(({ models }) => entries(isObject(models) ? models.items : null)).filter((item) => item.kind === `ui`)
+  const locals = LOCAL_MODELS.flatMap(({ id }) => {
+    const reports = items.filter((item) => item.id === id)
+    return reports.length > 0 ? [{ id, installed: reports.some((item) => item.state === `installed`) }] : []
+  })
+  return { accounts, locals }
+}
+
 // ---- what a job runs on ---------------------------------------------------
 
 export interface ModelAvailability {
@@ -249,6 +340,40 @@ export function modelChain(jobs: unknown, job: ModelJob, a: ModelAvailability): 
 }
 
 // ---- the settings before #AOS-4 -------------------------------------------
+
+export interface ModelSaves {
+  /** The last picks the server has. */
+  saved: ModelJobs
+  /** On their way, in the order they were made. */
+  sent: { n: number; job: ModelJob; pick: ModelPick }[]
+  /** The number of the last pick made. */
+  last: number
+}
+
+export const modelSaves = (saved: ModelJobs): ModelSaves => ({ saved, sent: [], last: 0 })
+
+/** A pick made now; its number is the new `last`. */
+export const pickModel = (saves: ModelSaves, job: ModelJob, pick: ModelPick): ModelSaves => ({
+  ...saves,
+  sent: [...saves.sent, { n: saves.last + 1, job, pick }],
+  last: saves.last + 1,
+})
+
+/** The answer to pick `n`; one a newer save overtook changes nothing. */
+export function modelAnswered(saves: ModelSaves, n: number, saved: boolean): ModelSaves {
+  const done = saves.sent.find((sent) => sent.n === n)
+  if (!done) return saves
+  if (!saved) return { ...saves, sent: saves.sent.filter((sent) => sent !== done) }
+  return {
+    ...saves,
+    saved: { ...saves.saved, [done.job]: done.pick },
+    sent: saves.sent.filter((sent) => sent.job !== done.job || sent.n > n),
+  }
+}
+
+/** What the page shows. */
+export const shownModelJobs = (saves: ModelSaves): ModelJobs =>
+  saves.sent.reduce<ModelJobs>((jobs, { job, pick }) => ({ ...jobs, [job]: pick }), saves.saved)
 
 export interface LegacyModelSettings {
   computerUseModel?: string | null

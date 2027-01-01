@@ -45,6 +45,7 @@ object Voice {
         const val TRAY_MUTE = "Mute microphone"
         const val TRAY_SETTINGS = "Voice settings…"
         const val TRAY_QUIT = "Quit"
+        const val TRAY_QUIT_ARC = "Quit and stop ARC"
         const val DOWNLOADING = "Downloading voice…"
         const val DOWNLOADING_PROGRESS = "Downloading voice… {received} of {total}"
         const val DOWNLOAD_FAILED = "Couldn't download the voice"

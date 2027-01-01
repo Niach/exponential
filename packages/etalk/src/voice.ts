@@ -430,6 +430,8 @@ export interface TrayContext {
   pause?: { available: boolean; paused: boolean }
   /** S-3: a call runs on this device (Call reads End call). */
   inCall?: boolean
+  /** EXP-2807: Quit also stops the service that answers this computer's ARC. */
+  quitStopsArc?: boolean
 }
 
 /** #NEW-58: the tray's Screen memory switch (device-local, kept). */
@@ -503,7 +505,7 @@ export function trayMenu(settings: TraySettings, context: TrayContext): TrayItem
   menu.push(
     { kind: `separator` },
     { kind: `action`, id: `settings`, label: copy.traySettings, enabled: true },
-    { kind: `action`, id: `quit`, label: copy.trayQuit, enabled: true }
+    { kind: `action`, id: `quit`, label: context.quitStopsArc ? copy.trayQuitArc : copy.trayQuit, enabled: true }
   )
   return menu
 }

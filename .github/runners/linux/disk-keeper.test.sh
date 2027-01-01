@@ -446,8 +446,13 @@ tagged "$rig/mixed" 1024 '2 days ago'; tagged "$rig/mixed/aarch64-apple-darwin" 
 (exec 9>"$rig/mixed.lane-guard.lock"; flock 9; exec sleep 300) & pids+=($!)
 tagged "$rig/words" 1024 '2 days ago'; mkdir -p "$rig/words/etalk-wakeword-fixtures/unpacked"; echo '[package]' > "$rig/words/etalk-wakeword-fixtures/unpacked/Cargo.toml"; touch -d '2 days ago' "$rig/words/etalk-wakeword-fixtures/unpacked/Cargo.toml"
 # A program that runs out of its target, from somewhere else.
-tagged "$rig/runs" 1024 '2 days ago'; cp "$(command -v sleep)" "$rig/runs/debug/app"; touch -d '2 days ago' "$rig/runs/debug/app"
-(cd / && exec "$rig/runs/debug/app" 300) & pids+=($!)
+tagged "$rig/runs" 1024 '2 days ago'; cp "$BASH" "$rig/runs/debug/app"; touch -d '2 days ago' "$rig/runs/debug/app"
+mkfifo "$root/app.fifo" # bash, not sleep: see a-test above
+(cd / && exec "$rig/runs/debug/app" -c "read -r -t 300 _ <> '$root/app.fifo'") & app_pid=$!; pids+=($app_pid)
+for _ in $(seq 50); do
+  case "$(readlink "/proc/$app_pid/exe" 2>/dev/null)" in "$rig/runs/"*) break ;; esac
+  sleep 0.1
+done
 tagged "$h4/.cache/other-tool/target" 1024 '2 days ago'
 # What ended CI jobs left: entries of a dead process, quiet for 10 minutes.
 (exit 0) & dead=$!; wait "$dead"

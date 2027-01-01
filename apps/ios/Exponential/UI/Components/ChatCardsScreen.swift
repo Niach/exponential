@@ -14,7 +14,7 @@ struct ChatCardsScreen: View {
 
     @Environment(AppDependencies.self) private var deps
 
-    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "relay-ask", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "inline-refs", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-run-queue", "ci-run-log", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "device-genui", "cloud-device", "cloud-device-page", "device-signed-out", "device-saturated", "device-lanes", "composer-scope-select", "session-composer", "composer-attachments", "board-scope-select", "issue-status-select", "issue-priority-select", "issue-estimate-select", "issue-menu", "annotate"]
+    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "relay-ask", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "inline-refs", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-run-queue", "ci-run-log", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "cloud-device", "cloud-device-page", "device-signed-out", "device-saturated", "device-lanes", "composer-scope-select", "session-composer", "composer-attachments", "board-scope-select", "issue-status-select", "issue-priority-select", "issue-estimate-select", "issue-menu", "annotate"]
 
     var body: some View {
         if kind == "voice-meeting" || kind == "voice-meeting-consent" {
@@ -31,11 +31,6 @@ struct ChatCardsScreen: View {
         } else if kind == "device-sandbox" {
             // #EXP-2231: the sandbox's states (device-sandbox.json).
             DeviceSandboxSpecimens()
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("chat-cards-screen")
-        } else if kind == "device-genui" {
-            // #EXP-2524: the genUI block of Device settings (genui-model.json).
-            DeviceGenuiSpecimens()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "cloud-device" || kind == "cloud-device-page" {
@@ -1262,7 +1257,6 @@ private struct DeviceReadinessSpecimens: View {
 /// readiness block over a doctor report.
 private struct WorkScreenSpecimens: View {
     @State private var computerUse = true
-    @State private var model = DomainContract.deviceComputerUseDefaultsModel
     @State private var display: String? = "display-2"
 
     private static let doctor = DeviceDoctor(
@@ -1281,7 +1275,6 @@ private struct WorkScreenSpecimens: View {
         DeviceReadinessView(
             groups: DeviceReadiness.groups(Self.doctor, remote: true, computerUseOn: computerUse),
             computerUse: $computerUse,
-            computerUseModel: $model,
             workScreen: $display,
             workScreenOptions: WorkScreen.options(displays: Self.doctor.displays, stored: display),
             onAction: { _ in }

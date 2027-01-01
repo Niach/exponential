@@ -106,7 +106,7 @@ public enum SettingsDialog {
     }
 
     /// The personal and This device pages: no team in their scope.
-    public static let personalPages = ["account", "assistant", "notifications", "security", "about"]
+    public static let personalPages = ["account", "assistant", "model-jobs", "notifications", "security", "about"]
     public static var devicePages: [String] {
         SettingsDialogTables.groups.first { $0.id == "this-device" }?.items ?? []
     }
