@@ -36,7 +36,7 @@ xcrun simctl addmedia "$U" "$MEDIA"/pick-3.jpg "$MEDIA"/pick-2.jpg "$MEDIA"/pick
 big=$($PSQL -qAt -c "select string_agg(id::text, ',' order by size_bytes) from attachments where sealed and size_bytes > 40000000" 2>/dev/null)
 bad=0
 for t in "${T[@]}"; do
-  o=$O/${t#*/}; n=2; while [ -e "$o" ]; do o=$O/${t#*/}-$n; n=$((n + 1)); done; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; at=$SECONDS
+  o=$O/${t#*/}; n=2; while [ -e "$o" ]; do o=$O/${t#*/}-$n; n=$((n + 1)); done; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; : > "$RUN_DIR/mode.log"; at=$SECONDS
   one() { timed "$RUN_DIR/${t#*/}.log" env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} ${RUN_STORE:+TEST_RUNNER_RUN_STORE=1} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
     TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=https://localhost:5214 \
     xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
@@ -49,7 +49,7 @@ for t in "${T[@]}"; do
   fi
   [ $e = 0 ] || bad=1
   echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" 2>/dev/null; grep -E "^(stall|blocked)" "$o/dir/stalls" 2>/dev/null
-  grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-200 > "$o/steps.txt"
+  grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-200 > "$o/steps.txt"; cp "$RUN_DIR/mode.log" "$o/answers.txt"
   if [ $e != 0 ]; then
     echo "-- its last steps"; grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-170 | tail -12
     grep -E "TEST EXECUTE|Testing failed|Restarting after|crashed|Lost connection|^STOPPED" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -5

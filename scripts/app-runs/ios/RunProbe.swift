@@ -41,6 +41,21 @@ enum RunProbe {
         // waits for the tool to read it. What is measured here is the app.
         dup2(open("/dev/null", O_WRONLY), 2)
         MainWatch.start(dir + "/stalls", main: mach_thread_self())
+        // Whether files can be read, and when the system said so.
+        Task { @MainActor in
+            let began = Date(); var was = UIApplication.shared.isProtectedDataAvailable
+            @MainActor func note(_ what: String) { log(String(format: "%@, %.1f s after the start", what, Date().timeIntervalSince(began))) }
+            note("files readable: \(was)")
+            for (name, what) in [(UIApplication.protectedDataDidBecomeAvailableNotification, "told: readable"), (UIApplication.protectedDataWillBecomeUnavailableNotification, "told: soon not readable"),
+                                 (UIApplication.didEnterBackgroundNotification, "background"), (UIApplication.didBecomeActiveNotification, "active")] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { note(what) } }
+            }
+            while true {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                let now = UIApplication.shared.isProtectedDataAvailable
+                if now != was { was = now; note("files readable: \(now)") }
+            }
+        }
         Task { @MainActor in
             while true {
                 try? await Task.sleep(nanoseconds: 50_000_000)

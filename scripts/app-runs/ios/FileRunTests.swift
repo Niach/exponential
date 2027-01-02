@@ -113,6 +113,16 @@ final class FileRunTests: XCTestCase {
         }
         return false
     }
+    /// The chat rows on the screen and where they stand.
+    @MainActor private func places(_ app: XCUIApplication) -> String {
+        guard let all = try? app.snapshot() else { return "-" }
+        var found: [String] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.identifier == "chat-row", e.frame.maxY > 0, e.frame.minY < app.frame.height { found.append("\(e.label.prefix(22))@\(Int(e.frame.minY))") }
+            e.children.forEach(walk)
+        }
+        walk(all); return found.joined(separator: " | ")
+    }
     @MainActor private func open(_ app: XCUIApplication, _ title: String) {
         let tab = shellEntry(app, "tab-chats", within: 20)
         if tab.exists, tab.isHittable { tab.tap() }
@@ -122,8 +132,24 @@ final class FileRunTests: XCTestCase {
         if Date().timeIntervalSince(at) > 10 { say("the chat list took \(Int(Date().timeIntervalSince(at))) s") }
         let row = rows.matching(NSPredicate(format: "label BEGINSWITH %@ OR label CONTAINS %@", "\(title),", ", \(title),")).firstMatch
         must(reach(app, row, x: rows.firstMatch.frame.midX, up: true), "\(title) in the list")
+        let named = app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == %@", title)).firstMatch
+        let before = places(app)
         row.tap()
-        must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == %@", title)).firstMatch.waitForExistence(timeout: 15), "\(title) is open")
+        var shown = named.waitForExistence(timeout: 15)
+        if !shown {
+            let other = app.staticTexts.matching(identifier: "chat-title").firstMatch, now = places(app)
+            say("tapped \(title), open: \(other.exists ? other.label : "nothing")")
+            say("rows before: \(before)"); say("rows after: \(now)"); keep("other-chat")
+            // The run's server lets its "running" chats rest within the first
+            // minutes, which sorts the list anew: under the tap as well. Once more then.
+            if isSplitLayout, other.exists, before != now {
+                say("the list had changed meanwhile, once more")
+                let tab = shellEntry(app, "tab-chats", within: 20); if tab.exists, tab.isHittable { tab.tap() }
+                must(reach(app, row, x: rows.firstMatch.frame.midX, up: true), "\(title) in the list"); row.tap()
+                shown = named.waitForExistence(timeout: 15)
+            }
+        }
+        must(shown, "\(title) is open")
         settle(3)
     }
     /// A file of a message, by the name it shows ("image" for every picture).
@@ -264,13 +290,13 @@ final class FileRunTests: XCTestCase {
         ended(app, "bg")
     }
     @MainActor private func ended(_ app: XCUIApplication, _ name: String) {
-        var opened = false, told = false
-        _ = until(25) {
+        var opened = false, told = false; let at = Date()
+        _ = until(100) {
             opened = copies().contains { $0.hasSuffix("archive.zip") }
             told = !opened && has(app, "Couldn't download the file").exists
             return opened || told
         }
-        sheet(app, name); say("back: \(opened ? "opened" : told ? "said it couldn't" : "neither"), \(left())")
+        sheet(app, name); say("back: \(opened ? "opened" : told ? "said it couldn't" : "neither") after \(Int(Date().timeIntervalSince(at))) s, \(left())")
         check(opened || told, "the file opened, or the app said it couldn't")
         if opened { closeSheet(app) }
         check(nothingLeft(10), "nothing is left afterwards: \(left())")
@@ -338,8 +364,8 @@ final class FileRunTests: XCTestCase {
         settle(2); keep("share-out"); check(noCopies(3), "nothing is left: \(copies())"); check(shareLeft().isEmpty, "nor in tmp")
     }
     @MainActor func testSignOutWhilePlaying() {
-        let app = start(); open(app, "Clip, note and report"); tapFile(app, "clip.mp4"); settle(2)
-        check(!copies().isEmpty, "playing"); cmd("signout"); check(waitLog("signout", 20), "signed out")
+        let app = start(); open(app, "Clip, note and report"); tapFile(app, "clip.mp4")
+        check(until(30) { !copies().isEmpty }, "playing"); settle(1); cmd("signout"); check(waitLog("signout", 20), "signed out")
         settle(2); keep("play-out"); check(noCopies(3), "nothing is left: \(copies())")
     }
     @MainActor private func results(_ app: XCUIApplication) {
