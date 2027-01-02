@@ -238,7 +238,9 @@ impl Ede {
                 // resize-with-right-button, Mint's default), from the edge
                 // or corner nearest the pointer.
                 (Some(window), true, BTN_RIGHT) => {
-                    if let Some(geo) = self.desk.space.element_geometry(&window) {
+                    if !self.float_to_resize(&window) {
+                        // As large as its output: nothing to pull.
+                    } else if let Some(geo) = self.desk.space.element_geometry(&window) {
                         let start = GrabStartData { focus: None, button, location };
                         let edges = alt_resize_edges(geo, location);
                         pointer.set_grab(self, crate::grabs::ResizeSurfaceGrab::start(start, window, edges, geo), serial, Focus::Clear);
@@ -565,7 +567,7 @@ impl Ede {
         let window = window.clone();
         let Some(geo) = self.desk.space.element_geometry(&window) else { return };
         let pointer = self.desk.seat.get_pointer().unwrap();
-        if pointer.is_grabbed() {
+        if pointer.is_grabbed() || (resize && !self.float_to_resize(&window)) {
             return;
         }
         let at: Point<f64, Logical> = if resize { (geo.loc + geo.size.to_point()).to_f64() - Point::from((1.0, 1.0)) } else { geo.loc.to_f64() + geo.size.to_f64().to_point().downscale(2.0) };

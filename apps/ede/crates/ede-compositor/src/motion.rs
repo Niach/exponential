@@ -1,7 +1,7 @@
 //! Motion (#AOS-32): windows open and close with a short fade and a slight
 //! zoom, minimize towards their button in the panel and grow into a tile or
-//! the whole work area and back, workspaces slide, and the shell's popups
-//! and overlays fade.
+//! the whole work area and back, workspaces slide, the shell's popups grow
+//! out of their opener and its overlays fade.
 //!
 //! Nothing here changes what the desktop *is*: places, focus and input are
 //! final the moment the person acts, only the picture on their monitors
@@ -41,20 +41,30 @@ use crate::{
     state::{window_state, Ede},
 };
 
+/// `motion` in packages/design-tokens/tokens.json, the times and curves of
+/// every platform (this workspace has no theme crate; a test compares them).
+mod tokens {
+    use super::{Curve, Duration};
+
+    pub const FAST: Duration = Duration::from_millis(120);
+    pub const STANDARD: Duration = Duration::from_millis(180);
+    pub const EASE_STANDARD: Curve = (0.2, 0.0, 0.0, 1.0);
+    pub const EASE_DECELERATE: Curve = (0.0, 0.0, 0.2, 1.0);
+    pub const EASE_ACCELERATE: Curve = (0.3, 0.0, 1.0, 1.0);
+    pub const POPOVER_FROM: f64 = 0.96;
+}
+
 /// Coming: a menu, a window.
-const IN: Duration = Duration::from_millis(120);
+const IN: Duration = tokens::STANDARD;
 /// Going: quicker, the person is done with it.
-const OUT: Duration = Duration::from_millis(80);
-/// Into and out of the panel.
-const MINIMIZE: Duration = Duration::from_millis(160);
-/// One workspace to the next.
-const SLIDE: Duration = Duration::from_millis(180);
-/// Into a tile, maximized and back.
-const RESIZE: Duration = Duration::from_millis(180);
+const OUT: Duration = tokens::FAST;
+/// From one place to another: into and out of the panel, one workspace to
+/// the next, into a tile, maximized and back.
+const MOVE: Duration = tokens::STANDARD;
 /// So long after that an app's own new size belongs to it still.
 const ANSWER: Duration = Duration::from_millis(500);
-/// How large a window starts and ends.
-const ZOOM: f64 = 0.96;
+/// How large a window or a popup starts.
+const ZOOM: f64 = tokens::POPOVER_FROM;
 
 /// A texture at a place: what the compositor draws itself (a window frame,
 /// the recovery screen) and what a moving window is made of.
@@ -148,6 +158,8 @@ pub struct Mark {
     pub key: Key,
     pub range: Range<usize>,
     pub moves: bool,
+    /// Where a popup grows from: its point nearest its opener.
+    pub opener: Option<Point<f64, Physical>>,
 }
 
 /// Where a window is, on screen or not.
@@ -164,6 +176,11 @@ enum Place {
 enum Effect {
     Fade,
     Zoom,
+    /// Out of this point, from this size on.
+    Popup(Point<f64, Physical>, f64),
+    /// Fading at this size about this point: a popup that closes before it
+    /// was all there.
+    Held(Point<f64, Physical>, f64),
     /// Towards this place on the output (the window's button).
     Minimize(Rectangle<f64, Physical>),
     /// From or to this side (-1 = left, 1 = right).
@@ -185,10 +202,9 @@ impl Anim {
     fn at(&self, now: Instant) -> Option<f64> {
         let (all, curve) = match (self.effect, self.coming) {
             // Both sides of a switch move as one.
-            (Effect::Slide(_), _) => (SLIDE, STANDARD),
-            (Effect::Minimize(_), _) => (MINIMIZE, STANDARD),
-            (_, true) => (IN, STANDARD),
-            (_, false) => (OUT, LEAVE),
+            (Effect::Slide(_) | Effect::Minimize(_), _) => (MOVE, tokens::EASE_STANDARD),
+            (_, true) => (IN, tokens::EASE_DECELERATE),
+            (_, false) => (OUT, tokens::EASE_ACCELERATE),
         };
         let t = now.saturating_duration_since(self.start).as_secs_f64() / all.as_secs_f64();
         if t >= 1.0 {
@@ -200,12 +216,10 @@ impl Anim {
 }
 
 type Curve = (f64, f64, f64, f64);
-const STANDARD: Curve = (0.2, 0.0, 0.2, 1.0);
-const LEAVE: Curve = (0.4, 0.0, 1.0, 1.0);
 
-/// [`STANDARD`] at `t` (0..=1).
+/// The standard curve at `t` (0..=1).
 pub(crate) fn standard(t: f64) -> f64 {
-    ease(STANDARD, t)
+    ease(tokens::EASE_STANDARD, t)
 }
 
 /// CSS' `cubic-bezier` at `t`.
@@ -224,7 +238,7 @@ fn ease((x1, y1, x2, y2): Curve, t: f64) -> f64 {
 }
 
 /// What the picture of something does `v` of the way in: moved and scaled
-/// about its own centre, and how opaque it is.
+/// about a point of it (`centre`), and how opaque it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Pose {
     centre: Point<f64, Physical>,
@@ -240,6 +254,8 @@ impl Pose {
         match effect {
             Effect::Fade => still,
             Effect::Zoom => Self { zoom: ZOOM + (1.0 - ZOOM) * v, ..still },
+            Effect::Popup(opener, size) => Self { centre: opener, zoom: size + (1.0 - size) * v, ..still },
+            Effect::Held(opener, size) => Self { centre: opener, zoom: size, ..still },
             Effect::Minimize(button) => {
                 let to = button.loc + button.size.to_point().downscale(2.0);
                 let small = (button.size.w / bounds.size.w.max(1.0)).min(1.0);
@@ -278,13 +294,13 @@ impl Morph {
     }
 
     fn far(&self, now: Instant) -> f64 {
-        standard((now.saturating_duration_since(self.start).as_secs_f64() / RESIZE.as_secs_f64()).min(1.0))
+        standard((now.saturating_duration_since(self.start).as_secs_f64() / MOVE.as_secs_f64()).min(1.0))
     }
 
     /// Where it is seen at `now` and how far it has come, `None` = there.
     fn at(&self, now: Instant) -> Option<(Rectangle<f64, Physical>, f64)> {
         let v = self.far(now);
-        (now.saturating_duration_since(self.start) < RESIZE).then(|| (self.seen(v), v))
+        (now.saturating_duration_since(self.start) < MOVE).then(|| (self.seen(v), v))
     }
 
     /// It goes to `to` instead (the app drew its new size only now): from
@@ -324,6 +340,7 @@ struct Shown<T: Texture> {
     moves: bool,
     parts: Vec<Part<T>>,
     bounds: Rectangle<f64, Physical>,
+    opener: Option<Point<f64, Physical>>,
 }
 
 impl<T: Texture + Clone> Shown<T> {
@@ -490,7 +507,7 @@ impl Ede {
             .map(|m| {
                 let parts: Vec<_> = elements[m.range.clone()].iter().filter_map(|e| part(e, &context, scale)).collect();
                 let bounds = elements[m.range.clone()].iter().map(|e| e.geometry(scale)).reduce(|a, b| a.merge(b)).unwrap_or_default().to_f64();
-                Shown { key: m.key.clone(), moves: m.moves, parts, bounds }
+                Shown { key: m.key.clone(), moves: m.moves, parts, bounds, opener: m.opener }
             })
             .collect();
 
@@ -500,7 +517,12 @@ impl Ede {
                 // Back before it was gone: from where it is now.
                 let (_, anim, _) = going.remove(i);
                 if let Some(from) = anim.at(now) {
-                    seen.coming.insert(s.key.clone(), Anim { effect: anim.effect, coming: true, from, start: now });
+                    let effect = match anim.effect {
+                        // What is left of its size, over what is left of the way.
+                        Effect::Held(opener, size) if from < 1.0 => Effect::Popup(opener, ((size - from) / (1.0 - from)).clamp(0.0, 1.0)),
+                        effect => effect,
+                    };
+                    seen.coming.insert(s.key.clone(), Anim { effect, coming: true, from, start: now });
                 }
                 continue;
             }
@@ -516,7 +538,8 @@ impl Ede {
                     // From under a fullscreen window, or another output.
                     Some(Place::Shown) => None,
                 },
-                Key::Popup(_) | Key::Layer(_) => Some(Effect::Fade),
+                Key::Popup(_) => Some(s.opener.map_or(Effect::Fade, |o| Effect::Popup(o, ZOOM))),
+                Key::Layer(_) => Some(Effect::Fade),
             };
             if let Some(effect) = effect {
                 seen.coming.insert(s.key.clone(), Anim { effect, coming: true, from: 0.0, start: now });
@@ -561,7 +584,11 @@ impl Ede {
                         Some(Place::Parked) => Some(Effect::Zoom),
                         Some(Place::Shown) => None,
                     },
-                    Key::Popup(_) => (!fullscreen).then_some(Effect::Fade),
+                    // By fading alone, as large as it is now.
+                    Key::Popup(_) => (!fullscreen).then(|| match seen.coming.get(&key).and_then(|a| Some((a.effect, a.at(now)?))) {
+                        Some((effect @ Effect::Popup(opener, _), v)) => Effect::Held(opener, Pose::of(effect, v, s.bounds, width).zoom),
+                        _ => Effect::Fade,
+                    }),
                     Key::Layer(id) => (!mapped.contains(id)).then_some(Effect::Fade),
                 };
                 let from = seen.coming.get(&key).and_then(|a| a.at(now)).unwrap_or(1.0);
@@ -629,13 +656,13 @@ mod tests {
 
     #[test]
     fn the_curve_runs_from_nothing_to_all() {
-        for curve in [STANDARD, LEAVE] {
+        for curve in [tokens::EASE_STANDARD, tokens::EASE_DECELERATE, tokens::EASE_ACCELERATE] {
             assert!(ease(curve, 0.0) < 0.001 && ease(curve, 1.0) > 0.999);
             let steps: Vec<f64> = (0..=20).map(|i| ease(curve, i as f64 / 20.0)).collect();
             assert!(steps.windows(2).all(|w| w[0] <= w[1] + 1e-9), "{steps:?}");
         }
-        assert!(ease(STANDARD, 0.5) > 0.7, "arrives early and settles");
-        assert!(ease(LEAVE, 0.5) < 0.5, "leaves late");
+        assert!(ease(tokens::EASE_DECELERATE, 0.5) > 0.7, "arrives early and settles");
+        assert!(ease(tokens::EASE_ACCELERATE, 0.5) < 0.5, "leaves late");
     }
 
     #[test]
@@ -660,9 +687,9 @@ mod tests {
         let (small, large) = (rect(100.0, 50.0, 400.0, 300.0), rect(0.0, 0.0, 1280.0, 760.0));
         let morph = Morph::new(small, large, start);
         assert_eq!(morph.at(start).unwrap().0.to_i32_round::<i32>(), small.to_i32_round());
-        let (half, v) = morph.at(start + RESIZE / 3).unwrap();
+        let (half, v) = morph.at(start + MOVE / 3).unwrap();
         assert!(v > 0.0 && v < 1.0 && half.size.w > 400.0 && half.size.w < 1280.0, "{half:?}");
-        assert!(morph.at(start + RESIZE).is_none());
+        assert!(morph.at(start + MOVE).is_none());
         // Its parts go with it: the title bar stays the top, edge to edge.
         assert_eq!(carried(rect(0.0, 0.0, 1280.0, 36.0), large, large), rect(0.0, 0.0, 1280.0, 36.0).to_i32_round());
         let bar = carried(rect(0.0, 0.0, 1280.0, 38.0), large, small);
@@ -673,7 +700,7 @@ mod tests {
     #[test]
     fn a_late_answer_does_not_jump() {
         let start = Instant::now();
-        for (late, ends) in [(RESIZE / 12, start + RESIZE), (RESIZE * 2 / 3, start + RESIZE * 2 / 3 + RESIZE)] {
+        for (late, ends) in [(MOVE / 12, start + MOVE), (MOVE * 2 / 3, start + MOVE * 2 / 3 + MOVE)] {
             let mut morph = Morph::new(rect(100.0, 50.0, 400.0, 300.0), rect(0.0, 0.0, 400.0, 300.0), start);
             let now = start + late;
             let (before, _) = morph.at(now).unwrap();
@@ -693,14 +720,33 @@ mod tests {
     fn poses_end_where_the_window_is() {
         let bounds = Rectangle::new((100.0, 50.0).into(), (400.0, 300.0).into());
         let button = Rectangle::new((20.0, 700.0).into(), (36.0, 36.0).into());
-        for effect in [Effect::Fade, Effect::Zoom, Effect::Minimize(button), Effect::Slide(1.0)] {
+        let opener = (120.0, 350.0).into();
+        for effect in [Effect::Fade, Effect::Zoom, Effect::Popup(opener, ZOOM), Effect::Minimize(button), Effect::Slide(1.0)] {
             let pose = Pose::of(effect, 1.0, bounds, 1000.0);
             assert_eq!(pose.rect(bounds), bounds.to_i32_round(), "{effect:?}");
             assert_eq!(pose.alpha, 1.0, "{effect:?}");
         }
+        // A panel menu keeps the edge it opened from.
+        let menu = Pose::of(Effect::Popup(opener, ZOOM), 0.0, bounds, 1000.0).rect(bounds);
+        assert_eq!((menu.loc.y + menu.size.h, menu.size.w, menu.loc.x), (350, 384, 101));
         let small = Pose::of(Effect::Minimize(button), 0.0, bounds, 1000.0);
         let r = small.rect(bounds);
         assert_eq!((r.loc.x, r.size.w, small.alpha), (20, 36, 0.0), "as wide as its button, on it");
         assert_eq!(Pose::of(Effect::Slide(-1.0), 0.0, bounds, 1000.0).rect(bounds).loc.x, -900);
+    }
+
+    /// The same times and curves on every platform.
+    #[test]
+    fn the_shared_motion_tokens() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/design-tokens/tokens.json")).unwrap();
+        let motion = &all["motion"];
+        for (name, ours) in [("fast", tokens::FAST), ("standard", tokens::STANDARD)] {
+            assert_eq!(motion["duration"][name].as_u64(), Some(ours.as_millis() as u64), "{name}");
+        }
+        for (name, (x1, y1, x2, y2)) in [("standard", tokens::EASE_STANDARD), ("decelerate", tokens::EASE_DECELERATE), ("accelerate", tokens::EASE_ACCELERATE)] {
+            let theirs: Vec<f64> = motion["ease"][name].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert_eq!(theirs, [x1, y1, x2, y2], "{name}");
+        }
+        assert_eq!(motion["scale"]["popoverFrom"].as_f64(), Some(tokens::POPOVER_FROM));
     }
 }

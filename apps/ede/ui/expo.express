@@ -20,7 +20,7 @@ tile_thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=232, height=
 tile_window_title = Text(text=$label, variant="caption", lines=1)
 tile_rows_scroll = ScrollArea(style={flexGrow: 1, minHeight: 0}, children=[tile_rows, tile_row], visible=not(value=eq(a=len(value=$rows), b=0)))
 tile_rows = Stack(direction="vertical", gap="none", align="stretch", children=_template($rows, tile_row, key="id"))
-tile_row = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", minHeight: 34, flexShrink: 0, paddingTop: 3, paddingBottom: 3, paddingLeft: 6, paddingRight: 6, borderRadius: "$radius.sm", ":hover": {backgroundColor: "$color.accent"}}, pressable=true, children=[tile_row_thumb, tile_row_title], on={press: ede_focus(window=$id)})
+tile_row = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", minHeight: 34, flexShrink: 0, paddingTop: 3, paddingBottom: 3, paddingLeft: 6, paddingRight: 6, borderRadius: "$radius.sm", transition: "$motion.fast", transitionEasing: "$ease.standard", ":hover": {backgroundColor: "$color.accent"}}, pressable=true, children=[tile_row_thumb, tile_row_title], on={press: ede_focus(window=$id)})
 tile_row_thumb = Image(src=$thumbnail, alt=$title, fit="contain", width=44, height=28, fallback="ede-window")
 tile_row_title = Text(text=$label, variant="label", lines=2, style={minWidth: 0, flexGrow: 1})
 tile_empty = Text(text="No windows", variant="muted", visible=eq(a=$count, b=0))

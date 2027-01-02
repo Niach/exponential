@@ -118,7 +118,7 @@ where
                 .map(OutputElements::Surface),
         );
         elements.extend(state.shadow_elements(renderer, w, window_loc, scale, focused.as_ref() == Some(w)).into_iter().map(OutputElements::Texture));
-        marks.push(Mark { key: Key::Window(crate::ipc::window_id(w)), range: start..elements.len(), moves: !crate::ipc::x11_override_redirect(w) });
+        marks.push(Mark { key: Key::Window(crate::ipc::window_id(w)), range: start..elements.len(), moves: !crate::ipc::x11_override_redirect(w), opener: None });
     };
     let layers = layer_map_for_output(output);
     let upper = |l: &smithay::desktop::LayerSurface| matches!(l.layer(), Layer::Overlay | Layer::Top);
@@ -155,7 +155,8 @@ where
                     continue;
                 }
                 elements.extend(render_elements_from_surface_tree(renderer, popup.wl_surface(), offset.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified).into_iter().map(OutputElements::Surface));
-                marks.push(Mark { key: Key::Popup(popup.wl_surface().id()), range: start..elements.len(), moves: fades(l) });
+                let opener = opener(&popup).map(|p| (p + (geo.loc + location).to_f64()).to_physical(scale));
+                marks.push(Mark { key: Key::Popup(popup.wl_surface().id()), range: start..elements.len(), moves: fades(l), opener });
             }
         }
         for l in layers.layers().rev().filter(|l| shown(l)) {
@@ -172,7 +173,7 @@ where
                     .map(OutputElements::Surface),
             );
             let floats = upper(l) && !matches!(l.cached_state().exclusive_zone, ExclusiveZone::Exclusive(_));
-            marks.push(Mark { key: Key::Layer(l.wl_surface().id()), range: start..elements.len(), moves: floats && fades(l) });
+            marks.push(Mark { key: Key::Layer(l.wl_surface().id()), range: start..elements.len(), moves: floats && fades(l), opener: None });
         }
     };
     if let Some(w) = state.fullscreen_on(output) {
@@ -207,6 +208,15 @@ where
     }
     draw(renderer, &mut elements, marks, &|l| !upper(l));
     elements
+}
+
+/// The point of `popup` nearest the middle of what it opened from, in its
+/// own window geometry.
+fn opener(popup: &smithay::desktop::PopupKind) -> Option<smithay::utils::Point<f64, smithay::utils::Logical>> {
+    let smithay::desktop::PopupKind::Xdg(popup) = popup else { return None };
+    let (anchor, geo) = popup.with_committed_state(|s| s.map(|s| (s.positioner.anchor_rect, s.geometry)))?;
+    let middle = anchor.loc.to_f64() + anchor.size.to_f64().to_point().downscale(2.0) - geo.loc.to_f64();
+    Some((middle.x.clamp(0.0, geo.size.w.max(0) as f64), middle.y.clamp(0.0, geo.size.h.max(0) as f64)).into())
 }
 
 /// Draws `output` (damage-tracked) into `framebuffer`.

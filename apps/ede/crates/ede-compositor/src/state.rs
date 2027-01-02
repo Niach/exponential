@@ -1159,6 +1159,22 @@ impl Ede {
         }
     }
 
+    /// The person is about to resize `window`: a tile floats from the size
+    /// it has. `false` = it has none of its own to change, maximized or
+    /// fullscreen (Muffin's `META_WINDOW_ALLOWS_RESIZE`).
+    pub fn float_to_resize(&mut self, window: &Window) -> bool {
+        let mut st = window_state(window);
+        if st.fullscreen.is_some() || st.tile == Some(Tile::Maximized) {
+            return false;
+        }
+        if st.tile.take().is_some() {
+            st.restore = None;
+            set_window_state(window, st);
+            self.configure_window(window, self.desk.space.element_geometry(window), None, false);
+        }
+        true
+    }
+
     /// Fullscreen covers the whole output, panel included, and the output
     /// then draws only that window (games, video).
     pub fn set_fullscreen(&mut self, window: &Window, on: bool) {

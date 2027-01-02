@@ -164,6 +164,50 @@ fn a_window_pulled_off_its_tile_follows_the_pointer() {
     h.with(|ede| ede.pointer_button(0x110, ButtonState::Released, 10));
 }
 
+/// Alt and the right button resize what is under the pointer: a tile
+/// floats from the size it has, a maximized or fullscreen window stays.
+#[test]
+fn resizing_a_tile_floats_it_and_a_maximized_window_stays() {
+    use ede_compositor::{layout::Tile, state::window_state};
+    let h = harness(true);
+    let mut app = Session::connect(h.connect());
+    let t = app.toplevel("Files");
+    app.draw(&t, 600, 400, BLUE);
+    app.roundtrip();
+    let first = |ede: &ede_compositor::Ede| ede.desk.space.elements().next().cloned().unwrap();
+    let pull = move |ede: &mut ede_compositor::Ede| {
+        ede.keyboard_key((56u32 + 8).into(), KeyState::Pressed, 0);
+        ede.pointer_motion_to((600.0, 700.0).into(), 0);
+        ede.pointer_button(0x111, ButtonState::Pressed, 1);
+        let grabbed = ede.desk.seat.get_pointer().unwrap().is_grabbed();
+        ede.pointer_motion_to((500.0, 600.0).into(), 2);
+        ede.pointer_button(0x111, ButtonState::Released, 3);
+        ede.keyboard_key((56u32 + 8).into(), KeyState::Released, 4);
+        let w = first(ede);
+        (grabbed, window_state(&w).tile, w.toplevel().unwrap().with_pending_state(|s| s.size))
+    };
+
+    h.with(move |ede| ede.toggle_maximized(&first(ede)));
+    app.roundtrip();
+    app.draw(&t, 1280, 764, BLUE);
+    app.roundtrip();
+    rested(&h);
+    let full = h.with(move |ede| first(ede).toplevel().unwrap().with_pending_state(|s| s.size));
+    assert_eq!(h.with(pull).1, Some(Tile::Maximized));
+    assert_eq!(h.with(move |ede| first(ede).toplevel().unwrap().with_pending_state(|s| s.size)), full);
+
+    h.with(move |ede| assert!(ede.tile(&first(ede), Tile::Left)));
+    app.roundtrip();
+    app.draw(&t, 640, 764, BLUE);
+    app.roundtrip();
+    rested(&h);
+    let (grabbed, tile, size) = h.with(pull);
+    assert!(grabbed);
+    assert_eq!(tile, None::<Tile>, "it floats");
+    assert_eq!(size, Some((540, 664).into()), "by what it was pulled");
+    assert!(h.with(move |ede| window_state(&first(ede)).restore.is_none()));
+}
+
 #[test]
 fn a_desktop_at_rest_stays_at_rest() {
     let h = harness(true);
