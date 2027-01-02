@@ -201,6 +201,19 @@ pub(crate) fn systemctl(args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Ends everything still running in `units`, at once: a leftover that ignores
+/// SIGTERM would hold the job's slot for systemd's 90 s. The ones already gone
+/// are no error.
+pub(crate) fn end_scopes(units: &[String]) {
+    if units.is_empty() {
+        return;
+    }
+    for verb in [&["kill", "--signal=SIGKILL"][..], &["stop"][..]] {
+        let args: Vec<&str> = verb.iter().copied().chain(units.iter().map(String::as_str)).collect();
+        systemctl(&args);
+    }
+}
+
 /// Whether the OOM killer hit `unit`, whose step just ended. A step's scope is
 /// not `--collect`ed, so a failed one stays loaded with its result until it is
 /// read here. `settle`: the step failed, so give systemd a moment to notice.

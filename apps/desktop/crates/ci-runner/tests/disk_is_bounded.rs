@@ -1,5 +1,6 @@
 //! #EXP-3018: a job's temp files go with it, and a job that writes while the
-//! disk is nearly full is stopped, with the reason in its log.
+//! disk is nearly full is stopped, with the reason in its log. #EXP-3048: nor
+//! does a program it left running outlive it.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -86,4 +87,41 @@ fn a_job_that_writes_on_a_nearly_full_disk_is_stopped_and_its_files_go() {
     assert!(!log.contains("never\n"), "{log}");
     let dir = log.lines().find_map(|line| line.strip_prefix("dir=")).unwrap();
     assert!(!Path::new(dir).exists(), "{dir} is left");
+}
+
+/// Needs a systemd user manager: without a scope nothing holds what left the
+/// step's process group, and the test only says so.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_a_step_left_running_lives_for_the_job_and_no_longer() {
+    let (root, sha) = Root::new("left");
+    // `$$` and `${pid}` are the shell's: systemd-run must leave them alone.
+    // Its own session (so outside the step's process group), deaf to SIGTERM.
+    let leave = "setsid sh -c 'trap \"\" TERM; echo $$ > \"$TMPDIR/pid\"; exec sleep 120' > /dev/null 2>&1 < /dev/null &
+        while ! test -s \"$TMPDIR/pid\"; do sleep 0.1; done
+        cat /proc/self/cgroup";
+    let look = "pid=$(cat \"$TMPDIR/pid\"); kill -0 \"$pid\" && echo \"pid=${pid}\"";
+    let started = Instant::now();
+    let (conclusion, log) = run(&root.0, &sha, DiskLimits { floor: 0, blame: 0 }, &[leave, look]);
+    assert_eq!(conclusion, CheckConclusion::Success, "{log}");
+    let pid = log.lines().find_map(|line| line.strip_prefix("pid=")).expect("the next step still sees it");
+    // A zombie waiting for its new parent is over too.
+    let runs = || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "));
+    // Not the scope this test itself may run in (a CI job's own).
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let scoped = log.lines().any(|line| line.contains("/run-ci-") && line.ends_with(".scope") && line != own.trim());
+    let until = Instant::now() + Duration::from_secs(5);
+    while scoped && runs() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let left = runs();
+    if left {
+        let _ = Command::new("kill").args(["-9", pid]).status();
+    }
+    if !scoped {
+        eprintln!("skipped: no systemd user manager here");
+        return;
+    }
+    assert!(!left, "{pid} outlived its job");
+    assert!(started.elapsed() < Duration::from_secs(60), "the job waited for it");
 }

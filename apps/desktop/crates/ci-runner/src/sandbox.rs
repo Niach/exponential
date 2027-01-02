@@ -7,6 +7,7 @@
 //!   once, and one the kernel killed for memory says so ([`crate::memory`],
 //!   #EXP-2892). Without a user manager (a system
 //!   service, a container) the step runs without the scope, idle still.
+//!   What a step left running there ends with the job (#EXP-3048).
 //! - **Disk** (#EXP-3018, [`crate::disk`]): each job has a temp folder of its
 //!   own, gone with the job, and the job that wrote the most is stopped before
 //!   the disk is full.
@@ -27,7 +28,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use ecode::{JobSpec, ProcessSandbox, Remote, Sandbox};
 
 use crate::disk::{self, Guard, JobTmp, Limits};
-use crate::memory::{oom_killed, oom_note, step_unit, systemctl, Watch};
+use crate::memory::{end_scopes, oom_killed, oom_note, step_unit, systemctl, Watch};
 
 /// The argv[1] the host executable dispatches to [`sandbox_main`].
 pub const SANDBOX_ARG: &str = "__ci-sandbox";
@@ -62,24 +63,32 @@ impl Containment {
 /// How `systemd-run` may wrap a step here (probed once per process).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScopeMode {
-    /// `--slice-inherit` (systemd ≥ 252): the scope stays in the caller's
-    /// slice, so a slice's own caps (mint's `expbg.slice`) still hold.
-    Inherit,
-    /// An older systemd: the user manager's default slice.
-    Plain,
+    Scope {
+        /// `--slice-inherit` (systemd ≥ 252): the scope stays in the caller's
+        /// slice, so a slice's own caps (mint's `expbg.slice`) still hold.
+        /// Without it: the user manager's default slice (an older systemd, or a
+        /// caller outside the user manager's own slices).
+        inherit: bool,
+        /// `--expand-environment=no` (systemd ≥ 254): a step's script reaches
+        /// its shell as it was written. From 258 on systemd would otherwise
+        /// resolve a script's `$$` and `${VAR}` for a scope too; before 254 it
+        /// never did, and refuses the option.
+        verbatim: bool,
+    },
     None,
 }
 
 /// `unit`: the scope's name, for a caller that reads its result afterwards (it
 /// then stays loaded when it failed); `None` = an unnamed, collected scope.
 pub(crate) fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>, unit: Option<&str>) -> Vec<OsString> {
-    if mode == ScopeMode::None {
-        return vec![];
-    }
+    let ScopeMode::Scope { inherit, verbatim } = mode else { return vec![] };
     let mut args: Vec<OsString> =
         ["systemd-run", "--user", "--scope", "--quiet", "--description=Exponential CI step"].map(OsString::from).to_vec();
     args.push(unit.map_or_else(|| "--collect".into(), |unit| format!("--unit={unit}").into()));
-    if mode == ScopeMode::Inherit {
+    if verbatim {
+        args.push("--expand-environment=no".into());
+    }
+    if inherit {
         args.push("--slice-inherit".into());
     }
     args.push("-p".into());
@@ -98,7 +107,10 @@ pub(crate) fn scope_mode() -> ScopeMode {
         if !cfg!(target_os = "linux") {
             return ScopeMode::None;
         }
-        for mode in [ScopeMode::Inherit, ScopeMode::Plain] {
+        // Each on its own: a host may refuse either one.
+        let modes = [(true, true), (true, false), (false, true), (false, false)];
+        for (inherit, verbatim) in modes {
+            let mode = ScopeMode::Scope { inherit, verbatim };
             let mut argv = scope_args(mode, None, None);
             argv.push("true".into());
             let ok = Command::new(&argv[0])
@@ -168,6 +180,9 @@ pub struct JobSandbox {
     scope: ScopeMode,
     /// The running step's scope (a job's steps run one after another).
     step: Mutex<Option<StepScope>>,
+    /// The scopes of the steps that ended by themselves: what left the step's
+    /// process group may still run there, for the job's later steps.
+    left: Mutex<Vec<String>>,
     /// The job's checkout and its temp folder.
     folders: Mutex<Option<(PathBuf, Option<JobTmp>)>>,
     disk_limits: Limits,
@@ -189,7 +204,7 @@ impl JobSandbox {
         if scope != ScopeMode::None {
             inner = inner.with_passthrough(["XDG_RUNTIME_DIR".to_string()]);
         }
-        Self { inner, containment, scope, step: Mutex::new(None), folders: Mutex::new(None), disk_limits: Limits::here() }
+        Self { inner, containment, scope, step: Mutex::new(None), left: Mutex::new(vec![]), folders: Mutex::new(None), disk_limits: Limits::here() }
     }
 
     /// Other limits than this machine's.
@@ -205,6 +220,10 @@ impl JobSandbox {
     /// The step's argv: scope, then helper, then the shell.
     fn wrap(&self, base: &Command, unit: Option<&str>) -> Vec<OsString> {
         contained_argv(self.scope, &self.containment, base, unit)
+    }
+
+    fn left(&self) -> MutexGuard<'_, Vec<String>> {
+        self.left.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn step(&self) -> MutexGuard<'_, Option<StepScope>> {
@@ -313,6 +332,8 @@ impl Sandbox for JobSandbox {
         // group goes too.
         if status.is_none() {
             systemctl(&["stop", unit]);
+        } else {
+            self.left().push(unit.to_string());
         }
         let failed = status.is_some_and(|status| !status.success());
         let killed = oom_killed(unit, failed);
@@ -324,6 +345,8 @@ impl Sandbox for JobSandbox {
     }
 
     fn release(&self, job: &JobSpec, workspace: &Path) {
+        // Before its folders go: nothing of a job outlives it.
+        end_scopes(&std::mem::take(&mut *self.left()));
         self.inner.release(job, workspace);
         self.folders().take();
     }
@@ -507,21 +530,23 @@ mod tests {
 
     #[test]
     fn scope_args_cap_memory_and_cpu_in_the_callers_slice() {
-        let args: Vec<String> = scope_args(ScopeMode::Inherit, Some(4096), None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(&args[..3], ["systemd-run", "--user", "--scope"]);
-        assert!(args.contains(&"--slice-inherit".to_string()));
-        assert!(args.contains(&"CPUWeight=1".to_string()));
-        assert!(args.contains(&"MemoryMax=4096M".to_string()));
-        assert_eq!(args.last().map(String::as_str), Some("--"));
+        let args = |inherit, verbatim, mb, unit| -> Vec<String> {
+            scope_args(ScopeMode::Scope { inherit, verbatim }, mb, unit).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        let has = |args: &[String], arg: &str| args.iter().any(|a| a == arg);
+        let capped = args(true, false, Some(4096), None);
+        assert_eq!(&capped[..3], ["systemd-run", "--user", "--scope"]);
+        assert!(has(&capped, "--slice-inherit") && !has(&capped, "--expand-environment=no"));
+        assert!(has(&capped, "CPUWeight=1") && has(&capped, "MemoryMax=4096M"));
+        assert_eq!(capped.last().map(String::as_str), Some("--"));
         assert!(scope_args(ScopeMode::None, Some(4096), None).is_empty());
-        let uncapped: Vec<String> = scope_args(ScopeMode::Plain, None, None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let uncapped = args(false, true, None, None);
         assert!(!uncapped.iter().any(|a| a.starts_with("MemoryMax")));
-        assert!(!uncapped.contains(&"--slice-inherit".to_string()));
+        assert!(!has(&uncapped, "--slice-inherit") && has(&uncapped, "--expand-environment=no"));
         // A named scope keeps its result when it fails; the others leave none behind.
-        assert!(uncapped.contains(&"--collect".to_string()));
-        let named: Vec<String> =
-            scope_args(ScopeMode::Plain, None, Some("run-ci-1.scope")).iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert!(named.contains(&"--unit=run-ci-1.scope".to_string()) && !named.contains(&"--collect".to_string()));
+        assert!(has(&uncapped, "--collect"));
+        let named = args(false, false, None, Some("run-ci-1.scope"));
+        assert!(has(&named, "--unit=run-ci-1.scope") && !has(&named, "--collect"));
     }
 
     #[test]
