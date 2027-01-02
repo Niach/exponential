@@ -1,5 +1,8 @@
 package com.exponential.app.ui.apps
 
+import com.exponential.app.data.db.AppEntity
+import com.exponential.app.domain.AppActions
+import com.exponential.app.domain.Apps
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -75,6 +78,41 @@ class AppExpressTest {
         val body = p.engineBody.jsonObject
         assertNull(body["exposes"])
         assertNotNull(body["actions"])
+    }
+
+    /** #FEED-433: the settings tab lists what the format 7 envelope declares, and never reads the format 6 package. */
+    @Test
+    fun `the settings tab lists the ops of the envelope's exponential port`() {
+        engine()
+        val env = obj(envelopeText())
+        val body = env["body"]!!.jsonObject
+        val port = obj("""{"kind":"exponential","ops":["notifications.push","issues.delete"]}""")
+        val ports = JsonObject((body["ports"]?.jsonObject ?: JsonObject(emptyMap())) + ("exponential" to port))
+        val envelope = JsonObject(env + ("body" to JsonObject(body + ("ports" to ports)))).toString()
+        val row = AppEntity(
+            id = app,
+            teamId = "t1",
+            slug = "tt",
+            name = "Time tracker",
+            packageJson = """{"formatVersion":6,"functions":["exponential_issues_create"]}""",
+            express = envelope,
+        )
+
+        val published = row.toListEntry()
+        val view = AppExpress.view(published.runningExpressJson)
+        val declared = AppExpress.declaredActions(view)
+        assertEquals(listOf("exponential_issues_delete", "exponential_notifications_push"), declared)
+        assertEquals(listOf("exponential_notifications_push"), declared.filter(AppActions::actionGrantable))
+        assertTrue(Apps.policyRows(view).any { it.kind == "Entry" })
+
+        // Never published = the head's envelope; published = never the draft's.
+        val draft = row.copy(express = null, expressDraft = envelope).toListEntry()
+        assertEquals(declared, AppExpress.declaredActions(AppExpress.view(draft.runningExpressJson)))
+        val ahead = row.copy(express = envelopeText(), expressDraft = envelope).toListEntry()
+        assertEquals(emptyList<String>(), AppExpress.declaredActions(AppExpress.view(ahead.runningExpressJson)))
+        // No envelope = no tools, whatever the format 6 package says.
+        val none = row.copy(express = null).toListEntry()
+        assertEquals(emptyList<String>(), AppExpress.declaredActions(AppExpress.view(none.runningExpressJson)))
     }
 
     @Test

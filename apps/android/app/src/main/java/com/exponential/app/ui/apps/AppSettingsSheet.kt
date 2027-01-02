@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import at.exponential.ui.json.JsonValue
 import com.exponential.app.domain.AppActions
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.AppShare
@@ -123,15 +122,11 @@ internal fun AppSettingsBody(
     val saveDescription = { if (description != app.description) viewModel.update(description = description) }
     // VAPP-120: the typed actions the RUNNING package declares (eApps V1: the
     // published one, else the head's); FEED-159: a stored grant that is no
-    // longer grantable reads as none.
-    val grantPackage = app.packageJson ?: app.draftPackageJson
-    val declared = remember(grantPackage) {
-        val functions = grantPackage
-            ?.let { runCatching { JsonValue.parse(it) }.getOrNull() }
-            ?.get("functions")?.array?.mapNotNull { it.string }
-            .orEmpty()
-        AppActions.declaredActions(functions)
-    }
+    // longer grantable reads as none. #FEED-433: off the format 7 envelope's
+    // view (web `app-settings-tab.tsx`), never the frozen format 6 package.
+    val envelope = app.runningExpressJson
+    val grantPackage = remember(envelope) { AppExpress.view(envelope) }
+    val declared = remember(grantPackage) { AppExpress.declaredActions(grantPackage) }
 
     Column(
         modifier = Modifier
@@ -214,7 +209,7 @@ internal fun AppSettingsBody(
         // ── Record access (#VAPP-243) ────────────────────────────────────
         // Read-only: each declared kind (mono) over its effective policy.
         val policies = remember(grantPackage) {
-            Apps.policyRows(grantPackage?.let { runCatching { JsonValue.parse(it) }.getOrNull() })
+            Apps.policyRows(grantPackage)
         }
         if (policies.isNotEmpty()) Column(Modifier.fillMaxWidth().testTag(Apps.TestIds.POLICIES)) {
             // #EXP-1849 (apps.json `agentSlot` HEADERS): THE section band.

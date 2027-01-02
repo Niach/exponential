@@ -11,6 +11,8 @@ import at.exponential.engine.ffi.expressHostPortKinds
 import at.exponential.engine.ffi.expressHostState
 import at.exponential.engine.ffi.expressHostView
 import at.exponential.engine.ffi.expressRun
+import at.exponential.ui.json.JsonValue
+import com.exponential.app.domain.AppActions
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -87,6 +89,14 @@ object AppExpress {
         val functions = json.parseToJsonElement(expressHostFunctions((envelope["body"] ?: JsonObject(emptyMap())).toString()))
         Projected(envelope, JsonObject(view + ("functions" to functions)).toString(), v["engineBody"] ?: JsonNull, actions)
     }
+
+    /** #FEED-433: the screens' package of an envelope; null = none or refused. */
+    fun view(envelopeJson: String?): JsonValue? =
+        envelopeJson?.let { project(it).getOrNull() }?.let { runCatching { JsonValue.parse(it.viewJson) }.getOrNull() }
+
+    /** The typed actions a [view] lets its screens and ports call (the settings tab's Tools). */
+    fun declaredActions(view: JsonValue?): List<String> =
+        AppActions.declaredActions(view?.get("functions")?.array?.mapNotNull { it.string }.orEmpty())
 
     /** A stored kind under its format 7 name (`time_entry` → `TimeEntry`),
      *  express-host.json `kindName7` (the eengine-express `kind_name7` twin). */

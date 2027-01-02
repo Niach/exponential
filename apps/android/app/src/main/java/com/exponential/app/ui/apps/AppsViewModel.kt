@@ -99,6 +99,9 @@ data class AppListEntry(
 
     /** #VAPP-324: the HEAD's format 7 envelope (`express_draft ?: express`): the editor preview's. */
     val headExpressJson: String? get() = expressDraftJson ?: expressJson
+
+    /** #FEED-433: the RUNNING format 7 envelope (the published one, else the head's): the settings tab's. */
+    val runningExpressJson: String? get() = expressJson ?: expressDraftJson
 }
 
 fun AppEntity.toListEntry() = AppListEntry(
