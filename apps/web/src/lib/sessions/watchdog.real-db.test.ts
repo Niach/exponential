@@ -65,6 +65,23 @@ vi.mock(`@/lib/agents/triggers`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/triggers")>()),
   fireScheduledTriggers: async () => 0,
 }))
+// Who is in no team any more is looked for in the WHOLE database, whatever
+// `now` says: this suite's ticks ended the sessions other suites give to users
+// without a `team_members` row, one person at a time (#EXP-3056), and paused
+// their agents. Here both passes see this suite's users only.
+vi.mock(`@/lib/agents/leaver`, async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/agents/leaver")>()
+  return {
+    ...real,
+    pauseOwnerlessAgents: () => real.pauseOwnerlessAgents({ ownerIds: made.users }),
+    endOrphanedSessions: () => real.endOrphanedSessions({ userIds: made.users }),
+  }
+})
+// Same for the member spaces that lost their teams (spaces.real-db covers them).
+vi.mock(`@/lib/spaces/end`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/spaces/end")>()),
+  endInvalidSpaces: async () => 0,
+}))
 // The scheduler's metrics are not under test.
 vi.mock(`@/lib/metrics/registry`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/metrics/registry")>()),
@@ -1128,6 +1145,27 @@ describe.skipIf(!ready.ok)(`the watchdog`, () => {
     expect((await brief()).consumedAt).not.toBeNull()
     expect(relay.nudges).not.toContainEqual({ userId: w.owner, deviceId: w.deviceId })
   })
+
+  it(`#EXP-3056: ends what runs for somebody who is not in its team, and leaves other suites' rows alone`, async () => {
+    const w = await world()
+    const orphanOf = async (userId: string) => {
+      const id = crypto.randomUUID()
+      await db.execute(sql`INSERT INTO sessions (id, root_id, team_id, user_id, device_id, status) VALUES (${id}, ${id}, ${w.teamId}, ${userId}, ${w.deviceId}, 'idle')`)
+      return id
+    }
+    const mine = await orphanOf(await user())
+    // As another suite makes it: a user this one doesn't know.
+    const neighbour = await user()
+    made.users.splice(made.users.indexOf(neighbour), 1)
+    try {
+      const theirs = await orphanOf(neighbour)
+      expect((await runWatchdog(NOW)).orphansEnded).toBe(1)
+      expect(await row(mine)).toMatchObject({ status: `ended` })
+      expect(await row(theirs)).toMatchObject({ status: `idle` })
+    } finally {
+      made.users.push(neighbour)
+    }
+  }, COLD_CASE_MS)
 })
 
 describe.skipIf(!ready.ok)(`#FEED-257: needs input clears with what set it`, () => {
