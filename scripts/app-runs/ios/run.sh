@@ -25,7 +25,7 @@ for t in "${T[@]}"; do
   one() { env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} ${RUN_STORE:+TEST_RUNNER_RUN_STORE=1} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
     TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=https://localhost:5214 \
     perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
-    -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
+    -derivedDataPath "$RUN_DIR/results" -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
   one; e=$?
   # The simulator, not the app: once more, and said so.
   if [ $e != 0 ] && grep -qE "Failed to launch|Timed out while launching|crashed while preparing to run tests" "$RUN_DIR/${t#*/}.log"; then
