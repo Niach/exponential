@@ -3554,11 +3554,11 @@ fn a_private_screen_goes_nowhere_else() {
         let (feed, got) = sent(&mut r, screen(false, "Second zebra"));
         assert!(drawn(&got) && !feed.contains("zebra"));
         // What an agent shows takes its place, and its answer says nothing.
-        let (reply, answer) = tokio::sync::oneshot::channel();
+        let (reply, answer) = flume::bounded(1);
         let surface = serde_json::from_value(json!({"version": "1.0", "root": {"id": "t", "component": "Text", "props": {"text": "Hi"}}})).unwrap();
         let (feed, got) = sent(&mut r, Input::Show { surface: Some(surface), origin: Origin::Elsewhere, reply: Some(reply) });
         assert!(!drawn(&got) && !feed.contains("zebra"));
-        assert!(!format!("{:?}", answer.blocking_recv()).contains("zebra"));
+        assert!(!format!("{:?}", answer.try_recv()).contains("zebra"));
         assert_eq!(asks.try_iter().collect::<Vec<_>>(), [Ask::Displaced]);
     }
     assert!(!LOGGED.0.lock().unwrap().contains("zebra"));

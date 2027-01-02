@@ -111,6 +111,9 @@ ede-theme = { path = "../../../ede/crates/ede-theme" }
 app-host = { path = "../app-host" }
 
 [dev-dependencies]
+# Email's pages on the round screen (#AOS-5).
+arc-core = { path = "../arc-core" }
+arc-display = { path = "../arc-display" }
 tempfile = "3"
 sha2 = { workspace = true }
 # The polkit agent against a fake polkitd on a socket pair (#EDE-87).

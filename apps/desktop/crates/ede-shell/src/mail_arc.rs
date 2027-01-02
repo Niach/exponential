@@ -458,6 +458,38 @@ mod tests {
         });
     }
 
+    /// Every page fits the round screen, with the longest words too.
+    #[gpui::test]
+    fn every_page_fits_the_arc(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let a = arc();
+            let fits = |screen: &Value| {
+                let messages = screen["messages"].as_array().unwrap();
+                let surface = arc_core::a2ui::surface_from_messages(messages).unwrap().unwrap();
+                arc_display::Display::check_drawing(&surface).unwrap();
+            };
+            let mut mails: Vec<Value> = (1..7).map(|n| mail(n, false)).collect();
+            for m in &mut mails[..5] {
+                m["from"]["name"] = json!("Maximiliane Wolfeschlegelsteinhausen-Bergerdorff of the Long Names");
+                m["subject"] = json!("Your invoice for December and a few words on what changes in January, as it is a long one ".repeat(4));
+            }
+            let mut long = snap(mails);
+            long["unread"] = json!(1234);
+            mailbox::snapshot(&a.mailbox, long, cx);
+            let (_, names, screen) = a.last();
+            fits(&screen);
+            a.press(&names[3], cx);
+            let (_, names, screen) = a.last();
+            fits(&screen);
+            a.press(&names[0], cx);
+            fits(&a.last().2);
+            for state in [json!({"available": false}), snap(vec![]), json!({"accounts": []}), json!({"accounts": [{"trouble": "refused"}]})] {
+                mailbox::snapshot(&a.mailbox, state, cx);
+                fits(&a.last().2);
+            }
+        });
+    }
+
     /// The real connection: it says the screen, hears a press, and ends with
     /// Email.
     #[gpui::test]
