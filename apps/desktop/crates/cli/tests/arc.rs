@@ -58,6 +58,45 @@ echo $$ > "$ARCD_DATA_DIR/cli-daemon.pid"
 while :; do sleep 0.1; done
 "#;
 
+/// Once the test run `$1` is gone: ends what still runs out of its home `$2`
+/// and removes that. A killed run does neither itself.
+const CLEAN_UP: &str = r#"
+while kill -0 "$1" 2>/dev/null; do sleep 1; done
+[ -d "$2" ] && [ ! -e "$2/kept" ] || exit 0
+# By the home in their environment, not by a pid from back then: that may be somebody else's by now.
+left() { grep -lsF -- "$2/" /proc/[0-9]*/environ | cut -d/ -f3; }
+for signal in TERM KILL; do
+  for pid in $(left "$@"); do kill -$signal "$pid" 2>/dev/null; done
+  for _ in $(seq 50); do [ -n "$(left "$@")" ] || break; sleep 0.1; done
+done
+rm -rf -- "$2"
+"#;
+
+fn clean_up_after(run: &str, root: &Path) {
+    use std::os::unix::process::CommandExt as _;
+    let none = std::process::Stdio::null;
+    Command::new("/bin/sh").args(["-c", CLEAN_UP, "sh", run]).arg(root)
+        // A group of its own: Ctrl-C ends the run, not this.
+        .process_group(0)
+        .stdin(none()).stdout(none()).stderr(none())
+        .spawn()
+        .unwrap();
+}
+
+/// What runs left behind that were killed together with their clean-up.
+fn clean_up_older_runs() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(run) = name.strip_prefix("exp-arc-").and_then(|rest| rest.rsplit('-').next()) else { continue };
+            if run.parse::<u32>().is_ok() && !Path::new("/proc").join(run).exists() {
+                clean_up_after(run, &entry.path());
+            }
+        }
+    });
+}
+
 /// Every executable these tests run is written by a child `sh` (`$1` = the
 /// source, `$2` = `to`). A write descriptor of this process could leak into a
 /// sibling test's fork (open there until that child execs), and running the
@@ -75,10 +114,12 @@ impl Machine {
     fn new(tag: &str) -> Self {
         let root = std::env::temp_dir().join(format!("exp-arc-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        clean_up_older_runs();
         let machine = Self { root };
         for dir in ["fake", "units", "run/systemd"] {
             std::fs::create_dir_all(machine.root.join(dir)).unwrap();
         }
+        clean_up_after(&std::process::id().to_string(), &machine.root);
         std::fs::create_dir_all(machine.config().join("systemd/user")).unwrap();
         std::fs::create_dir_all(machine.bin()).unwrap();
         std::fs::create_dir_all(machine.data()).unwrap();
@@ -240,7 +281,10 @@ impl Drop for Machine {
                 .args(["disable", "--now", unit])
                 .status();
         }
-        if !std::thread::panicking() {
+        if std::thread::panicking() {
+            // Stays for a look.
+            let _ = std::fs::write(self.root.join("kept"), "");
+        } else {
             let _ = std::fs::remove_dir_all(&self.root);
         }
     }
