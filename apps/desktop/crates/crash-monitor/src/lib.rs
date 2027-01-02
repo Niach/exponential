@@ -19,6 +19,7 @@
 //! `EXP_FORCE_CRASH=segv|abort` crashes the process right after the
 //! handler is attached: the proof that the path works end to end.
 
+pub mod panics;
 pub mod report;
 pub mod wire;
 

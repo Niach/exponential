@@ -87,17 +87,19 @@ fn a_panic_reaches_the_tunnel_from_a_thread_older_than_the_client() {
         let message = wait.recv().unwrap();
         panic!("{message}");
     });
+    let older = format!("thread_hubs.rs:{}:", line!() - 2);
     ready.recv().unwrap();
 
     // A fresh thread under the first client: reported (it was before too).
+    let fresh = format!("thread_hubs.rs:{}:", line!() + 1);
     let _ = std::thread::spawn(|| panic!("a fresh thread panicked")).join();
-    assert!(posted(&received, "a fresh thread panicked"), "a fresh thread's panic reaches the tunnel");
+    assert!(posted(&received, &fresh), "a fresh thread's panic reaches the tunnel");
 
     // The switch goes off and on again: the client is rebuilt.
     observability::set_diagnostics_enabled(false);
     observability::set_diagnostics_enabled(true);
     go.send("an older thread panicked").unwrap();
     let _ = worker.join();
-    assert!(posted(&received, "an older thread panicked"), "the older thread's panic reaches the rebuilt client");
+    assert!(posted(&received, &older), "the older thread's panic reaches the rebuilt client");
     let _ = std::fs::remove_dir_all(&data_dir);
 }

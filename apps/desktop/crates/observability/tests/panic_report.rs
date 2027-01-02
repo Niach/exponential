@@ -27,6 +27,9 @@ fn kept_panics(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Where [`panic_on_a_thread`] panics, as its report names it.
+const PLACE: &str = "observability/tests/panic_report.rs";
+
 fn panic_on_a_thread(message: &'static str) {
     let _ = std::thread::spawn(move || panic!("{message}")).join();
 }
@@ -77,10 +80,12 @@ fn a_panic_the_tunnel_refused_is_sent_by_the_next_client() {
             }
         });
     }
+    let bodies = std::cell::RefCell::new(Vec::<String>::new());
     let posted = |needle: &str, code: u16| {
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
             if let Ok((answered, body)) = received.recv_timeout(Duration::from_millis(200)) {
+                bodies.borrow_mut().push(body.clone());
                 if answered == code && body.contains(needle) {
                     return body;
                 }
@@ -105,25 +110,46 @@ fn a_panic_the_tunnel_refused_is_sent_by_the_next_client() {
 
     // The tunnel takes it: sent, nothing left on disk.
     panic_on_a_thread("taken right away");
-    let body = posted("taken right away", 200);
+    let body = posted(PLACE, 200);
     assert!(body.contains(r#""level":"fatal""#) && body.contains("exponential-desktop@1.2.3"), "{body}");
     assert!(kept_panics(&crashes).is_empty(), "a delivered panic is not kept");
 
     // The tunnel answers 503 (the 2026-11-12 crash): the event stays.
     status.store(503, Ordering::SeqCst);
     panic_on_a_thread("Encoding Error: Utf8Error");
-    posted("Encoding Error", 503);
+    posted(PLACE, 503);
     let kept = kept_panics(&crashes);
     assert_eq!(kept.len(), 1, "the refused panic waits for the next launch");
-    assert!(kept[0].contains("Encoding Error") && kept[0].contains("exponential-desktop@1.2.3"), "{}", kept[0]);
+    assert!(kept[0].contains(PLACE) && !kept[0].contains("Encoding Error") && kept[0].contains("exponential-desktop@1.2.3"), "{}", kept[0]);
 
     // The next client (here: another server name for the same tunnel)
     // sends it with its own event id and deletes it once taken.
     status.store(200, Ordering::SeqCst);
     let event_id = serde_json::from_str::<serde_json::Value>(&kept[0]).unwrap()["event_id"].as_str().unwrap().to_string();
     observability::connect(&format!("http://localhost:{port}"), None);
-    let body = posted("Encoding Error", 200);
+    let body = posted(PLACE, 200);
     assert!(body.contains(&event_id.replace('-', "")) || body.contains(&event_id), "same event id: {body}");
     wait_for("the sent panic is deleted", || kept_panics(&crashes).is_empty());
+
+    // #AOS-5: a panic's words can quote a mail. They leave neither with its
+    // event, nor with a report an older version kept, nor (the log file's
+    // panic line, `coding::logging`) as a breadcrumb of the next error.
+    panic_on_a_thread("byte index 5 is out of bounds of `Dear Lea`");
+    posted(PLACE, 200);
+    let words = "panic on thread \"mail\" at x.rs:1: byte index 5 is out of bounds of `Dear Lea`";
+    observability::log_tap(&log::Record::builder().level(log::Level::Error).target("coding::panic").args(format_args!("{words}")).build());
+    observability::log_tap(&log::Record::builder().level(log::Level::Error).target("sync").args(format_args!("the next error")).build());
+    let body = posted("the next error", 200);
+    assert!(body.contains("\"a panic\""), "the breadcrumb stays: {body}");
+    let mut old: serde_json::Value = serde_json::from_str(&kept[0]).unwrap();
+    old["tags"] = serde_json::json!({});
+    old["exception"]["values"][0]["value"] = "byte index 5 is out of bounds of `Dear Lea`".into();
+    old["event_id"] = "6c8f0b2c9c554c8a9b0f0f3c1f0e9a11".into();
+    std::fs::write(crashes.join("6c8f0b2c-9c55-4c8a-9b0f-0f3c1f0e9a11.panic"), old.to_string()).unwrap();
+    observability::connect(&format!("http://127.0.0.1:{port}"), None);
+    posted("6c8f0b2c9c554c8a9b0f0f3c1f0e9a11", 200);
+    for body in bodies.borrow().iter() {
+        assert!(!body.contains("Lea") && !body.contains("byte index") && !body.contains("Encoding Error"), "{body}");
+    }
     let _ = std::fs::remove_dir_all(&data_dir);
 }

@@ -129,6 +129,22 @@ pub enum Trail {
 /// [`Trail::Places`]: one breadcrumb per INFO+ line, saying where.
 struct Places<F>(F);
 
+/// From the crate on: a path dependency's `file!()` is the build
+/// machine's absolute path.
+fn within(file: &str) -> &str {
+    file.rsplit_once("crates/").or_else(|| file.split_once("/registry/src/").and_then(|(_, rest)| rest.split_once('/'))).map_or(file, |(_, rest)| rest)
+}
+
+/// #AOS-5: notes each panic's place before the hook that sends it (so it is
+/// set after the client is up: the last hook runs first).
+fn note_panic_places() {
+    let next = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        crash_monitor::panics::note(info);
+        next(info);
+    }));
+}
+
 /// The breadcrumb of a line at `metadata`: nothing of the line itself.
 fn place(metadata: &tracing::Metadata<'_>) -> sentry::Breadcrumb {
     let level = match *metadata.level() {
@@ -136,11 +152,6 @@ fn place(metadata: &tracing::Metadata<'_>) -> sentry::Breadcrumb {
         Level::WARN => sentry::Level::Warning,
         _ => sentry::Level::Info,
     };
-    // From the crate on: a path dependency's `file!()` is the build
-    // machine's absolute path.
-    fn within(file: &str) -> &str {
-        file.rsplit_once("crates/").or_else(|| file.split_once("/registry/src/").and_then(|(_, rest)| rest.split_once('/'))).map_or(file, |(_, rest)| rest)
-    }
     let at = match (metadata.file(), metadata.line()) {
         (Some(file), Some(line)) => format!("{}:{line}", within(file)),
         _ => metadata.name().to_owned(),
@@ -255,7 +266,10 @@ pub fn init_with(component: &'static str, default_filter: &str, output: Output, 
         return Guard { sentry: None, log };
     };
     let user = plan.user_id.clone().map(|id| sentry::User { id: Some(id), ..Default::default() });
-    let guard = sentry::init(options(&plan));
+    let guard = sentry::init(options(&plan, trail));
+    if trail == Trail::Places {
+        note_panic_places();
+    }
     sentry::configure_scope(|scope| {
         scope.set_tag("component", component);
         if let Some(user) = user.clone() {
@@ -316,7 +330,7 @@ pub fn flush() {
     }
 }
 
-fn options(plan: &config::Plan) -> sentry::ClientOptions {
+fn options(plan: &config::Plan, trail: Trail) -> sentry::ClientOptions {
     let target = plan.target.clone();
     let mut options = sentry::ClientOptions::new()
         .release(RELEASE)
@@ -325,7 +339,10 @@ fn options(plan: &config::Plan) -> sentry::ClientOptions {
         .traces_sample_rate(plan.traces_sample_rate)
         .send_default_pii(false)
         .enable_logs(true)
-        .before_send(|mut event| {
+        .before_send(move |mut event| {
+            if trail == Trail::Places {
+                crash_monitor::panics::wordless(&mut event);
+            }
             group::fingerprint(&mut event);
             if !limit::allow_event(&event) {
                 return None;
@@ -457,6 +474,52 @@ mod tests {
         let sent = sent.lock().unwrap();
         let messages: Vec<Option<String>> = sent.iter().filter_map(|envelope| envelope.event()).map(|event| event.message.clone()).collect();
         assert_eq!(messages, [Some("Xwayland terminated: exit status: 1".to_string()), Some("the person's Xwayland on :0 ended".to_string())]);
+    }
+
+    /// #AOS-5: a panic in a program the person's content passes through
+    /// leaves no word of it in what is sent, whatever thread it was on.
+    #[test]
+    fn a_panics_words_stay_on_this_computer() {
+        struct Collect(Arc<Mutex<Vec<sentry::Envelope>>>);
+        impl sentry::Transport for Collect {
+            fn send_envelope(&self, envelope: sentry::Envelope) {
+                self.0.lock().unwrap().push(envelope);
+            }
+        }
+        let dsn: sentry::types::Dsn = "https://publickey@glitchtip.example/9".parse().unwrap();
+        let plan = config::Plan { target: config::Target { url: "http://127.0.0.1:9/api/monitoring".into(), dsn: dsn.to_string() }, dsn, environment: "test".into(), traces_sample_rate: 0.0, user_id: None };
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let collected = sent.clone();
+        let options = options(&plan, Trail::Places).transport(move |_: &sentry::ClientOptions| -> Arc<dyn sentry::Transport> { Arc::new(Collect(collected.clone())) });
+        // As `sentry::init` does it, on a hub of this test's own.
+        let client = Arc::new(sentry::Client::from(sentry::apply_defaults(options)));
+        note_panic_places();
+        let hub = Arc::new(sentry::Hub::new(Some(client), Arc::new(sentry::Scope::default())));
+        let mail = String::from("Dear Lea");
+        let panicked = std::thread::Builder::new().name("ede-services-client".into()).spawn(move || {
+            sentry::Hub::run(hub.clone(), || {
+                tracing::subscriber::with_default(tracing_subscriber::registry().with(places()), || {
+                    let _ = std::panic::catch_unwind(|| panic!("byte index 5 is out of bounds of `{mail}`"));
+                    // What is sent after it carries nothing of it either.
+                    tracing::error!("the next error");
+                });
+            });
+        });
+        panicked.unwrap().join().unwrap();
+        let sent = sent.lock().unwrap();
+        let events: Vec<&sentry::protocol::Event<'static>> = sent.iter().filter_map(|envelope| envelope.event()).collect();
+        assert_eq!(events.len(), 2, "{events:?}");
+        let panic = &events[0].exception.values[0];
+        assert_eq!((panic.ty.as_str(), panic.value.as_deref()), ("panic", Some("ede-observability/src/lib.rs in tests::a_panics_words_stay_on_this_computer")));
+        assert_eq!(events[0].tags["panic_kind"], "text_slice");
+        assert!(events[0].tags["panic_location"].starts_with("ede-observability/src/lib.rs:"), "{:?}", events[0].tags);
+        assert!(panic.stacktrace.as_ref().is_some_and(|stack| !stack.frames.is_empty()), "the stack stays");
+        for envelope in sent.iter() {
+            let mut bytes = Vec::new();
+            envelope.to_writer(&mut bytes).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("Lea") && !text.contains("byte index"), "{text}");
+        }
     }
 
     /// #ERR-29: reports a closed client could not send stay for the next

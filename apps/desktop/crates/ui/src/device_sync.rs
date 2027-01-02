@@ -322,11 +322,10 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                                 &last_sent,
                             )
                         }))
-                        .unwrap_or_else(|payload| {
-                            log::error!(
-                                "[device-sync] heartbeat beat panicked: {} — the loop continues",
-                                coding::logging::panic_message(payload.as_ref())
-                            );
+                        .unwrap_or_else(|_| {
+                            // Without its words (#AOS-5): this line is
+                            // reported, the panic hook logged them.
+                            log::error!("[device-sync] heartbeat beat panicked, the loop continues");
                             BeatOutcome::after_panic()
                         })
                     }
@@ -1511,11 +1510,8 @@ impl InventoryScan {
                 let previous = *lock_recover(&self.fp);
                 let started = Instant::now();
                 let fp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(previous)))
-                .unwrap_or_else(|payload| {
-                    log::error!(
-                        "[device-sync] inventory scan panicked: {}",
-                        coding::logging::panic_message(payload.as_ref())
-                    );
+                .unwrap_or_else(|_| {
+                    log::error!("[device-sync] inventory scan panicked");
                     previous
                 });
                 let mut slot = lock_recover(&self.fp);

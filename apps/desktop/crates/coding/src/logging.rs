@@ -514,6 +514,7 @@ pub fn install_panic_hook() {
             .unwrap_or_else(|| "unknown location".to_string());
         let thread = std::thread::current();
         log::error!(
+            // `observability::log_tap` knows it: the words stay in this file.
             target: "coding::panic",
             "panic on thread {:?} at {location}: {}\n{}",
             thread.name().unwrap_or("<unnamed>"),

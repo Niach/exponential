@@ -196,6 +196,7 @@ fn install_panic_hook() {
             let hub = sentry::Hub::main();
             let client = hub.client().filter(|client| sentry_enabled() && client.is_enabled());
             if let Some(client) = &client {
+                crash_monitor::panics::note(info);
                 hub.capture_event(integration.event_from_panic_info(info));
                 client.flush(None);
             }
@@ -429,7 +430,9 @@ fn apply(remote: RemoteConfig) {
     options.send_default_pii = false;
     options.server_name = None;
     options.max_breadcrumbs = 100;
-    options.before_send = Some(Arc::new(|event| {
+    options.before_send = Some(Arc::new(|mut event| {
+        // #AOS-5: first, before anything keeps or sends it.
+        crash_monitor::panics::wordless(&mut event);
         let event = scrub::scrub_event(event);
         keep_panic(&event);
         Some(event)
@@ -563,6 +566,9 @@ fn apply_user() {
     });
 }
 
+/// `coding::logging::install_panic_hook`'s line.
+const PANIC_TARGET: &str = "coding::panic";
+
 /// `coding::logging`'s tap: every `log` record the file logger writes.
 /// Errors become events, warnings and infos breadcrumbs.
 pub fn log_tap(record: &log::Record) {
@@ -572,9 +578,11 @@ pub fn log_tap(record: &log::Record) {
     if FORWARDING.swap(true, Ordering::Acquire) {
         return;
     }
-    let message = record.args().to_string();
+    // #AOS-5: the log file's panic line quotes the panic (`crash_monitor::panics`);
+    // where it happened is in its own event.
+    let message = if record.target() == PANIC_TARGET { "a panic".to_string() } else { record.args().to_string() };
     let hub = sentry::Hub::main();
-    if record.level() == log::Level::Error && record.target() != "coding::panic" {
+    if record.level() == log::Level::Error && record.target() != PANIC_TARGET {
         hub.capture_event(sentry::protocol::Event {
             level: sentry::Level::Error,
             logger: Some(record.target().to_string()),
