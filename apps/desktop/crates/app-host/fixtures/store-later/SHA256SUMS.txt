@@ -1,0 +1,2 @@
+db8fcc7bd5cdf78cab412141bbc315567950fcb21ac26de1cf5cd6cef2f9e045  hello.app.json
+3334d15418ca50ce6c38c8a45bf8b26c0a8a4c7c6af4fcc4185dbcc194e2832b  store.json

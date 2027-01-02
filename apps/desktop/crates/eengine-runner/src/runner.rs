@@ -226,19 +226,13 @@ impl RecordStore for Overlay {
     }
 }
 
-/// The `system` port's calls, each `system_<call>` in a screen.
-pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
+pub use eengine_plan::{MAIL_CALLS, SYSTEM_CALLS};
 
-/// The screens' package of `envelope`, with the calls of the `system` port a
-/// screen makes itself (#AOS-3).
+/// The screens' package of `envelope`, with the calls of arcOS's own ports a
+/// screen makes itself (#AOS-3, #AOS-5).
 fn envelope_view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
     let mut view = eengine_plan::view(envelope, id, devices)?;
-    for call in SYSTEM_CALLS {
-        let calls = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == call));
-        if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(calls)) {
-            view["functions"].as_array_mut().map(|f| f.push(json!(format!("system_{call}"))));
-        }
-    }
+    eengine_plan::add_shell_calls(&mut view, envelope);
     Ok(view)
 }
 

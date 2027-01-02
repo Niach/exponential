@@ -44,6 +44,7 @@
       "app",
       "files",
       "kv",
+      "mail",
       "net",
       "seq",
       "system",
@@ -505,6 +506,505 @@
             },
             "label": {
               "type": "Text"
+            }
+          }
+        }
+      },
+      "scope": {}
+    },
+    {
+      "kind": "mail",
+      "label": "Email",
+      "ops": [
+        {
+          "name": "inbox",
+          "class": "read",
+          "verb": "see your inbox",
+          "params": [],
+          "result": "Inbox"
+        },
+        {
+          "name": "mail",
+          "class": "read",
+          "verb": "read an email",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text",
+              "default": ""
+            }
+          ],
+          "result": "Mail"
+        },
+        {
+          "name": "draft",
+          "class": "read",
+          "verb": "see an email you write",
+          "params": [
+            {
+              "name": "out",
+              "type": "Text",
+              "default": ""
+            }
+          ],
+          "result": "Draft"
+        },
+        {
+          "name": "answer",
+          "class": "read",
+          "verb": "see your reply",
+          "params": [],
+          "result": "Answer"
+        },
+        {
+          "name": "sending",
+          "class": "read",
+          "verb": "see whether an email went out",
+          "params": [],
+          "result": "Sending"
+        },
+        {
+          "name": "setup",
+          "class": "read",
+          "verb": "see how adding an account goes",
+          "params": [
+            {
+              "name": "account",
+              "type": "Text",
+              "default": ""
+            }
+          ],
+          "result": "Setup"
+        },
+        {
+          "name": "servers",
+          "class": "read",
+          "verb": "see an account's servers",
+          "params": [],
+          "result": "Servers"
+        },
+        {
+          "name": "link",
+          "class": "read",
+          "verb": "see the link you pressed",
+          "params": [],
+          "result": "Link"
+        },
+        {
+          "name": "mark",
+          "class": "effect",
+          "verb": "mark an email read or unread",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "seen",
+              "type": "Bool"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "archive",
+          "class": "effect",
+          "verb": "archive an email",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "save",
+          "class": "effect",
+          "verb": "save an attachment",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "index",
+              "type": "Int"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "beginAnswer",
+          "class": "effect",
+          "verb": "begin a reply",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "send",
+          "class": "effect",
+          "verb": "send an email",
+          "params": [
+            {
+              "name": "from",
+              "type": "Text"
+            },
+            {
+              "name": "to",
+              "type": "Text"
+            },
+            {
+              "name": "subject",
+              "type": "Text"
+            },
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "reply",
+          "class": "effect",
+          "verb": "send a reply",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "discard",
+          "class": "effect",
+          "verb": "discard an email you wrote",
+          "params": [
+            {
+              "name": "stay",
+              "type": "Bool",
+              "default": false
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "find",
+          "class": "effect",
+          "verb": "look up an address's servers",
+          "params": [
+            {
+              "name": "address",
+              "type": "Text"
+            },
+            {
+              "name": "typing",
+              "type": "Bool",
+              "default": false
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "connect",
+          "class": "effect",
+          "verb": "add an email account",
+          "params": [
+            {
+              "name": "account",
+              "type": "Text"
+            },
+            {
+              "name": "address",
+              "type": "Text"
+            },
+            {
+              "name": "password",
+              "type": "Text"
+            },
+            {
+              "name": "imap",
+              "type": "Text"
+            },
+            {
+              "name": "smtp",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "cancel",
+          "class": "effect",
+          "verb": "stop adding an account",
+          "params": [],
+          "result": null
+        },
+        {
+          "name": "remove",
+          "class": "effect",
+          "verb": "remove an email account",
+          "params": [
+            {
+              "name": "account",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "check",
+          "class": "effect",
+          "verb": "look for new email",
+          "params": [],
+          "result": null
+        },
+        {
+          "name": "openLink",
+          "class": "effect",
+          "verb": "open a link",
+          "params": [
+            {
+              "name": "open",
+              "type": "Bool"
+            }
+          ],
+          "result": null
+        }
+      ],
+      "types": {
+        "Inbox": {
+          "fields": {
+            "state": {
+              "type": "Text"
+            },
+            "caption": {
+              "type": "Text"
+            },
+            "rows": {
+              "type": "List<Entry>"
+            },
+            "accounts": {
+              "type": "List<Account>"
+            },
+            "several": {
+              "type": "Bool"
+            },
+            "banners": {
+              "type": "List<Banner>"
+            }
+          }
+        },
+        "Entry": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "when": {
+              "type": "Text"
+            },
+            "unread": {
+              "type": "Bool"
+            },
+            "files": {
+              "type": "Bool"
+            },
+            "account": {
+              "type": "Text"
+            }
+          }
+        },
+        "Account": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "address": {
+              "type": "Text"
+            },
+            "trouble": {
+              "type": "Bool"
+            }
+          }
+        },
+        "Banner": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "icon": {
+              "type": "Text"
+            },
+            "text": {
+              "type": "Text"
+            },
+            "label": {
+              "type": "Text"
+            },
+            "screen": {
+              "type": "Text"
+            }
+          }
+        },
+        "Mail": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "loading": {
+              "type": "Bool"
+            },
+            "subject": {
+              "type": "Text"
+            },
+            "when": {
+              "type": "Text"
+            },
+            "seen": {
+              "type": "Bool"
+            },
+            "to": {
+              "type": "Text"
+            },
+            "files": {
+              "type": "List<File>"
+            },
+            "note": {
+              "type": "Text"
+            },
+            "reply": {
+              "type": "Text"
+            },
+            "canReply": {
+              "type": "Bool"
+            }
+          }
+        },
+        "File": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "index": {
+              "type": "Int"
+            },
+            "name": {
+              "type": "Text"
+            },
+            "size": {
+              "type": "Text"
+            }
+          }
+        },
+        "Draft": {
+          "fields": {
+            "out": {
+              "type": "Text"
+            },
+            "from": {
+              "type": "Text"
+            },
+            "to": {
+              "type": "Text"
+            },
+            "subject": {
+              "type": "Text"
+            },
+            "text": {
+              "type": "Text"
+            }
+          }
+        },
+        "Answer": {
+          "fields": {
+            "to": {
+              "type": "Text"
+            },
+            "text": {
+              "type": "Text"
+            },
+            "time": {
+              "type": "Int"
+            }
+          }
+        },
+        "Sending": {
+          "fields": {
+            "busy": {
+              "type": "Bool"
+            },
+            "error": {
+              "type": "Text"
+            },
+            "label": {
+              "type": "Text"
+            },
+            "answering": {
+              "type": "Text"
+            }
+          }
+        },
+        "Setup": {
+          "fields": {
+            "title": {
+              "type": "Text"
+            },
+            "known": {
+              "type": "Bool"
+            },
+            "account": {
+              "type": "Text"
+            },
+            "address": {
+              "type": "Text"
+            },
+            "appPassword": {
+              "type": "Bool"
+            },
+            "hint": {
+              "type": "Text"
+            },
+            "link": {
+              "type": "Text"
+            },
+            "servers": {
+              "type": "Bool"
+            },
+            "unsupported": {
+              "type": "Bool"
+            },
+            "busy": {
+              "type": "Bool"
+            },
+            "error": {
+              "type": "Text"
+            }
+          }
+        },
+        "Servers": {
+          "fields": {
+            "imap": {
+              "type": "Text"
+            },
+            "smtp": {
+              "type": "Text"
+            }
+          }
+        },
+        "Link": {
+          "fields": {
+            "url": {
+              "type": "Text"
+            },
+            "open": {
+              "type": "Bool"
             }
           }
         }

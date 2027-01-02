@@ -23,4 +23,5 @@ arc-core = { path = "../arc-core" }
 arc-display = { path = "../arc-display" }
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = { workspace = true }
 tempfile = "3"

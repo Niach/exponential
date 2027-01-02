@@ -348,6 +348,8 @@ struct Shared {
     posts: Mutex<BTreeMap<String, Arc<Post>>>,
     setup: Mutex<Option<Setup>>,
     notices: Mutex<Vec<Notice>>,
+    /// The last mails that went out, by their id in the outbox.
+    sent: Mutex<Vec<String>>,
     /// Accounts that are gone and whose sign-in may still be in the keyring
     /// (`forget.json`).
     forgotten: Mutex<Vec<String>>,
@@ -720,6 +722,12 @@ impl Worker {
             self.shared.changed();
             let (servers, from) = self.with(|s| (s.servers.clone(), s.account.address.clone()))?;
             let sent = smtp::send(&self.shared.trust, &servers, &password, &from, &out.draft, out.mail.as_bytes());
+            if sent.is_ok() {
+                let mut all = lock(&self.shared.sent);
+                all.push(out.id.clone());
+                let over = all.len().saturating_sub(NOTICES);
+                all.drain(..over);
+            }
             self.with(|s| match sent {
                 Ok(()) if servers.keeps_sent => s.drop_out(&out.id),
                 Ok(()) => {
@@ -972,6 +980,7 @@ impl Mail {
                 posts: Mutex::new(BTreeMap::new()),
                 setup: Mutex::new(None),
                 notices: Mutex::new(Vec::new()),
+                sent: Mutex::new(Vec::new()),
                 forgotten: Mutex::new(Vec::new()),
                 count: AtomicU64::new(0),
                 changed: OnceLock::new(),
@@ -1058,6 +1067,7 @@ impl Mail {
             "outbox": outs.into_iter().map(|o| o.1).collect::<Vec<_>>(),
             "setup": *lock(&self.shared.setup),
             "notices": *lock(&self.shared.notices),
+            "sent": *lock(&self.shared.sent),
         })
     }
 
@@ -1294,15 +1304,20 @@ impl Mail {
         let elsewhere = posts.iter().find(|p| p.with(|s| s.out.contains_key(old)).unwrap_or(false));
         let mut elsewhere = elsewhere.map(|p| lock(&p.state));
         post.with(|s| {
-            let from = Person { name: s.account.name.clone(), address: s.account.address.clone() };
-            let mail = smtp::compose(&from, &draft, SystemTime::now()).and_then(|m| String::from_utf8(m).ok()).ok_or("This mail can't be written.")?;
             let elsewhere = elsewhere.as_mut().and_then(|o| o.as_mut());
-            let before = elsewhere.as_ref().map_or(&s.out, |o| &o.out).get(old).map(|o| o.stage);
-            if before.is_some_and(|stage| !matches!(stage, Stage::Failed | Stage::Unsure)) {
+            let before = elsewhere.as_ref().map_or(&s.out, |o| &o.out).get(old);
+            if before.is_some_and(|o| !matches!(o.stage, Stage::Failed | Stage::Unsure)) {
                 return Err("This mail is on its way.".to_string());
             }
+            if let Some(o) = before.filter(|_| draft.in_reply_to.is_empty()) {
+                // It stays the answer it was.
+                (draft.in_reply_to, draft.references) = (o.draft.in_reply_to.clone(), o.draft.references.clone());
+            }
+            let replaces = before.is_some();
+            let from = Person { name: s.account.name.clone(), address: s.account.address.clone() };
+            let mail = smtp::compose(&from, &draft, SystemTime::now()).and_then(|m| String::from_utf8(m).ok()).ok_or("This mail can't be written.")?;
             s.put_out(Out { id: id.clone(), stage: Stage::Queued, draft, mail, at: now(), trouble: None, refused: None }).map_err(told)?;
-            before.map_or(Ok(()), |_| elsewhere.unwrap_or(s).drop_out(old).map_err(told))
+            if replaces { elsewhere.unwrap_or(s).drop_out(old).map_err(told) } else { Ok(()) }
         })
         .ok_or(NO_ACCOUNT)??;
         post.wake();

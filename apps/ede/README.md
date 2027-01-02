@@ -505,6 +505,18 @@ domain like `secrets`: no MCP tool, not in the command line, nothing under
 - **Logs** hold an account's random id and a kind of failure, never an
   address, a subject or a server's words.
 
+**Email**, the window, is an extension: `apps/ede/store/email.app.json`, a
+package like any other, whose `mail` port `ede-shell/src/mailbox.rs` answers
+from the domain. Only one package gets that port: the id
+`at-exponential-email` and the file the store installed, byte for byte. The
+store's install keeps the signed list it checked beside the file
+(`<id>.from-store`); at every start the shell checks that signature with its
+own key and the file's sum in the list. Without it, with other bytes or in a
+build without a key Email runs without the mail, and a file that isn't the
+store's never replaces one that is. No password comes back out of the port.
+Removing the extension in Settings first removes its accounts; if one can't
+be removed, Email stays.
+
 `tests/mail.rs` runs it against a TLS server of its own; `tests/real.rs`
 is the check by hand against Dovecot, Postfix and gnome-keyring.
 

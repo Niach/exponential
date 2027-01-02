@@ -1,0 +1,1318 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-email",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Email",
+  "description": "Read, answer and write email from any IMAP account.",
+  "body": {
+    "ports": {
+      "mail": {
+        "kind": "mail",
+        "ops": [
+          "inbox",
+          "mail",
+          "draft",
+          "answer",
+          "sending",
+          "setup",
+          "servers",
+          "link",
+          "mark",
+          "archive",
+          "save",
+          "beginAnswer",
+          "send",
+          "reply",
+          "discard",
+          "find",
+          "connect",
+          "cancel",
+          "remove",
+          "check",
+          "openLink"
+        ]
+      }
+    },
+    "screens": [
+      {"template": "inbox", "title": "Email", "icon": "ui-mail"},
+      {"template": "write", "title": "New email", "icon": "ui-mail", "nav": false},
+      {"template": "add", "title": "Add account", "icon": "ui-mail", "nav": false},
+      {"template": "accounts", "title": "Accounts", "icon": "ui-mail", "nav": false}
+    ],
+    "templates": {
+      "inbox": {
+        "data": {
+          "inbox": {"state": "loading", "caption": "", "rows": [], "accounts": [], "several": false, "banners": []},
+          "mail": {
+            "id": "",
+            "loading": false,
+            "subject": [],
+            "when": "",
+            "seen": true,
+            "sender": [],
+            "to": "",
+            "blocks": [],
+            "files": [],
+            "note": "",
+            "reply": "",
+            "canReply": false
+          },
+          "answer": {"to": "", "text": "", "time": 0},
+          "sending": {"busy": false, "error": "", "label": "Send", "answering": ""},
+          "link": {"url": [], "open": false}
+        },
+        "bindings": [
+          {"path": "/inbox", "source": "mail:inbox"},
+          {"path": "/mail", "source": "mail:mail"},
+          {"path": "/answer", "source": "mail:answer"},
+          {"path": "/sending", "source": "mail:sending"},
+          {"path": "/link", "source": "mail:link"}
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "height": "100%", "minHeight": 0},
+            "children": ["bar", "bar_open", "banners", "split", "loading", "none", "empty", "gone", "ask"]
+          },
+          {
+            "id": "bar",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "$control.appBar",
+              "flexShrink": 0,
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}},
+            "children": ["glyph", "title", "caption", "write", "accounts"]
+          },
+          {"id": "glyph", "component": "Icon", "name": "ui-mail", "size": "sm"},
+          {"id": "title", "component": "Text", "text": "Email", "variant": "label", "style": {"flexShrink": 0}},
+          {
+            "id": "caption",
+            "component": "Text",
+            "text": {"@path": "/inbox/caption"},
+            "variant": "muted",
+            "truncate": "end",
+            "style": {"minWidth": 0, "flexShrink": 1}
+          },
+          {
+            "id": "write",
+            "component": "Button",
+            "label": "Write",
+            "icon": "square-pen",
+            "size": "sm",
+            "visible": {
+              "@call": "not",
+              "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/inbox/accounts"}}}, "b": 0}}}
+            },
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "write"}}}}
+          },
+          {
+            "id": "accounts",
+            "component": "Button",
+            "label": "Accounts",
+            "icon": "ui-team",
+            "variant": "ghost",
+            "size": "sm",
+            "visible": {
+              "@call": "not",
+              "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/inbox/accounts"}}}, "b": 0}}}
+            },
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "accounts"}}}}
+          },
+          {
+            "id": "bar_open",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "$control.appBar",
+              "flexShrink": 0,
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}}}},
+            "children": ["left_open", "back", "space", "actions"]
+          },
+          {
+            "id": "left_open",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.md)": {"display": "none"}
+            },
+            "children": ["glyph_open", "title_open", "caption_open", "write_open", "accounts_open"]
+          },
+          {"id": "glyph_open", "component": "Icon", "name": "ui-mail", "size": "sm"},
+          {"id": "title_open", "component": "Text", "text": "Email", "variant": "label", "style": {"flexShrink": 0}},
+          {
+            "id": "caption_open",
+            "component": "Text",
+            "text": {"@path": "/inbox/caption"},
+            "variant": "muted",
+            "truncate": "end",
+            "style": {"minWidth": 0, "flexShrink": 1}
+          },
+          {
+            "id": "write_open",
+            "component": "Button",
+            "label": "Write",
+            "icon": "square-pen",
+            "size": "sm",
+            "visible": {
+              "@call": "not",
+              "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/inbox/accounts"}}}, "b": 0}}}
+            },
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "write"}}}}
+          },
+          {
+            "id": "accounts_open",
+            "component": "Button",
+            "label": "Accounts",
+            "icon": "ui-team",
+            "variant": "ghost",
+            "size": "sm",
+            "visible": {
+              "@call": "not",
+              "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/inbox/accounts"}}}, "b": 0}}}
+            },
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "accounts"}}}}
+          },
+          {
+            "id": "back",
+            "component": "Box",
+            "style": {"display": "none", "flexDirection": "row", "alignItems": "center", "@media (max-width: $breakpoint.md)": {"display": "flex"}},
+            "children": ["back_button"]
+          },
+          {
+            "id": "back_button",
+            "component": "Button",
+            "label": "Inbox",
+            "icon": "ui-back",
+            "variant": "ghost",
+            "size": "sm",
+            "on": {"press": {"functionCall": {"@call": "bind", "args": {"path": "/mail", "source": "mail:mail", "params": {"id": ""}}}}}
+          },
+          {"id": "space", "component": "Box", "style": {"flexGrow": 1}},
+          {
+            "id": "actions",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.xs", "flexShrink": 0},
+            "visible": {
+              "@call": "and",
+              "args": {
+                "values": [
+                  {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}}}},
+                  {"@call": "not", "args": {"value": {"@path": "/mail/loading"}}}
+                ]
+              }
+            },
+            "children": ["seen", "archive", "answer"]
+          },
+          {
+            "id": "seen",
+            "component": "Button",
+            "label": {"@call": "cond", "args": {"if": {"@path": "/mail/seen"}, "then": "Mark unread", "else": "Mark read"}},
+            "variant": "ghost",
+            "size": "sm",
+            "on": {
+              "press": {
+                "functionCall": {"@call": "mail_mark", "args": {"id": {"@path": "/mail/id"}, "seen": {"@call": "not", "args": {"value": {"@path": "/mail/seen"}}}}}
+              }
+            }
+          },
+          {
+            "id": "archive",
+            "component": "Button",
+            "label": "Archive",
+            "icon": "ui-archive",
+            "variant": "ghost",
+            "size": "sm",
+            "on": {"press": {"functionCall": {"@call": "mail_archive", "args": {"id": {"@path": "/mail/id"}}}}}
+          },
+          {
+            "id": "answer",
+            "component": "Button",
+            "label": "Reply",
+            "icon": "everyday-turn-left",
+            "variant": "outline",
+            "size": "sm",
+            "visible": {"@path": "/mail/canReply"},
+            "on": {"press": {"functionCall": {"@call": "mail_beginAnswer", "args": {"id": {"@path": "/mail/id"}}}}}
+          },
+          {
+            "id": "banners",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexShrink": 0},
+            "children": {"componentId": "banner", "path": "/inbox/banners", "key": "id"}
+          },
+          {
+            "id": "banner",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "paddingVertical": "$spacing.sm",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "children": ["banner_icon", "banner_text", "banner_go", "banner_retry"]
+          },
+          {"id": "banner_icon", "component": "Icon", "name": {"@path": "icon"}, "size": "sm", "tone": "neutral"},
+          {"id": "banner_text", "component": "Text", "text": {"@path": "text"}, "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0}},
+          {
+            "id": "banner_go",
+            "component": "Button",
+            "label": {"@path": "label"},
+            "variant": "outline",
+            "size": "sm",
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "screen"}, "b": ""}}}},
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": {"@path": "screen"}, "params": {"@path": "params"}}}}}
+          },
+          {
+            "id": "banner_retry",
+            "component": "Button",
+            "label": {"@path": "label"},
+            "variant": "outline",
+            "size": "sm",
+            "visible": {"@call": "eq", "args": {"a": {"@path": "screen"}, "b": ""}},
+            "on": {"press": {"functionCall": {"@call": "mail_check", "args": {}}}}
+          },
+          {
+            "id": "split",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "stretch", "flexGrow": 1, "minHeight": 0, "position": "relative"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/inbox/state"}, "b": "mails"}},
+            "children": ["rows", "line", "nothing", "reading"]
+          },
+          {
+            "id": "rows",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "width": 320,
+              "flexShrink": 0,
+              "minHeight": 0,
+              "@media (max-width: $breakpoint.md)": {"width": "100%", "flexShrink": 1},
+              "overflowY": "auto",
+              "padding": "$spacing.xs"
+            },
+            "children": ["rows_list"]
+          },
+          {
+            "id": "rows_list",
+            "component": "List",
+            "style": {"flexShrink": 0, "minWidth": 0, "width": "100%"},
+            "children": {"componentId": "row", "path": "/inbox/rows", "key": "id"}
+          },
+          {
+            "id": "line",
+            "component": "Box",
+            "style": {"width": 1, "flexShrink": 0, "backgroundColor": "$color.border", "@media (max-width: $breakpoint.md)": {"display": "none"}}
+          },
+          {
+            "id": "row",
+            "component": "Box",
+            "pressable": true,
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "flex-start",
+              "position": "relative",
+              "gap": "$spacing.sm",
+              "padding": "$spacing.sm",
+              "borderRadius": "$radius.md",
+              ":hover": {"backgroundColor": "$color.ghostHover"}
+            },
+            "on": {"press": {"functionCall": {"@call": "bind", "args": {"path": "/mail", "source": "mail:mail", "params": {"id": {"@path": "id"}}}}}},
+            "children": ["picked", "dot_box", "row_text"]
+          },
+          {
+            "id": "picked",
+            "component": "Box",
+            "style": {"position": "absolute", "inset": 0, "borderRadius": "$radius.md", "backgroundColor": "$color.accent"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "id"}, "b": {"@path": "/mail/id"}}}
+          },
+          {"id": "dot_box", "component": "Box", "style": {"position": "relative", "width": 6, "height": 20, "flexShrink": 0}, "children": ["dot"]},
+          {
+            "id": "dot",
+            "component": "Box",
+            "style": {
+              "position": "absolute",
+              "top": 7,
+              "left": 0,
+              "width": 6,
+              "height": 6,
+              "borderRadius": "$radius.full",
+              "backgroundColor": "$color.primary"
+            },
+            "visible": {"@path": "unread"}
+          },
+          {
+            "id": "row_text",
+            "component": "Box",
+            "style": {
+              "position": "relative",
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "flexShrink": 1,
+              "minWidth": 0,
+              "gap": "$spacing.xxs"
+            },
+            "children": ["row_top", "row_subject", "row_subject_new", "row_account"]
+          },
+          {
+            "id": "row_top",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.xs"},
+            "children": ["row_from", "row_from_new", "row_files", "row_when"]
+          },
+          {
+            "id": "row_from",
+            "component": "Text",
+            "text": {"@path": "from"},
+            "truncate": "end",
+            "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0},
+            "visible": {"@call": "not", "args": {"value": {"@path": "unread"}}}
+          },
+          {
+            "id": "row_from_new",
+            "component": "Text",
+            "text": {"@path": "from"},
+            "truncate": "end",
+            "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0, "fontWeight": 600},
+            "visible": {"@path": "unread"}
+          },
+          {
+            "id": "row_files",
+            "component": "Icon",
+            "name": "ui-attach",
+            "size": "sm",
+            "tone": "neutral",
+            "label": "Has attachments",
+            "visible": {"@path": "files"}
+          },
+          {"id": "row_when", "component": "Text", "text": {"@path": "when"}, "variant": "caption", "tone": "neutral", "style": {"flexShrink": 0}},
+          {
+            "id": "row_subject",
+            "component": "Text",
+            "text": {"@path": "subject"},
+            "tone": "neutral",
+            "truncate": "end",
+            "style": {"minWidth": 0},
+            "visible": {"@call": "not", "args": {"value": {"@path": "unread"}}}
+          },
+          {
+            "id": "row_subject_new",
+            "component": "Text",
+            "text": {"@path": "subject"},
+            "tone": "neutral",
+            "truncate": "end",
+            "style": {"minWidth": 0, "fontWeight": 600},
+            "visible": {"@path": "unread"}
+          },
+          {
+            "id": "row_account",
+            "component": "Text",
+            "text": {"@path": "account"},
+            "variant": "caption",
+            "tone": "neutral",
+            "truncate": "end",
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "account"}, "b": ""}}}}
+          },
+          {
+            "id": "nothing",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minHeight": 0,
+              "alignItems": "center",
+              "justifyContent": "center",
+              "@media (max-width: $breakpoint.md)": {"display": "none"}
+            },
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}},
+            "children": ["nothing_text"]
+          },
+          {"id": "nothing_text", "component": "EmptyState", "icon": "ui-mail", "title": "No email open", "size": "list"},
+          {
+            "id": "reading",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "flexShrink": 1,
+              "minWidth": 0,
+              "minHeight": 0,
+              "@media (max-width: $breakpoint.md)": {"position": "absolute", "inset": 0, "backgroundColor": "$color.background"}
+            },
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}}}},
+            "children": ["mail_wait", "mail", "reply"]
+          },
+          {
+            "id": "mail_wait",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "alignItems": "center", "justifyContent": "center"},
+            "visible": {"@path": "/mail/loading"},
+            "children": ["mail_spinner"]
+          },
+          {"id": "mail_spinner", "component": "Spinner", "label": "Loading email…"},
+          {
+            "id": "mail",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minHeight": 0,
+              "overflowY": "auto",
+              "padding": "$spacing.lg",
+              "gap": "$spacing.lg"
+            },
+            "visible": {
+              "@call": "and",
+              "args": {
+                "values": [
+                  {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/id"}, "b": ""}}}},
+                  {"@call": "not", "args": {"value": {"@path": "/mail/loading"}}}
+                ]
+              }
+            },
+            "children": ["mail_head", "mail_line", "mail_text", "mail_note", "mail_files"]
+          },
+          {
+            "id": "mail_head",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xs", "flexShrink": 0},
+            "children": ["mail_top", "mail_from", "mail_to"]
+          },
+          {
+            "id": "mail_top",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.md"},
+            "children": ["mail_subject", "mail_when"]
+          },
+          {
+            "id": "mail_subject",
+            "component": "Text",
+            "runs": {"@path": "/mail/subject"},
+            "variant": "title",
+            "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0}
+          },
+          {
+            "id": "mail_when",
+            "component": "Text",
+            "text": {"@path": "/mail/when"},
+            "variant": "caption",
+            "tone": "neutral",
+            "style": {"flexShrink": 0}
+          },
+          {"id": "mail_from", "component": "Text", "runs": {"@path": "/mail/sender"}},
+          {
+            "id": "mail_to",
+            "component": "Text",
+            "text": {"@path": "/mail/to"},
+            "variant": "muted",
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/to"}, "b": ""}}}}
+          },
+          {"id": "mail_line", "component": "Separator"},
+          {
+            "id": "mail_text",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "flexShrink": 0},
+            "children": {"componentId": "block", "path": "/mail/blocks", "key": "id"}
+          },
+          {"id": "block", "component": "Text", "runs": {"@path": "runs"}},
+          {
+            "id": "mail_note",
+            "component": "Text",
+            "text": {"@path": "/mail/note"},
+            "variant": "muted",
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/mail/note"}, "b": ""}}}}
+          },
+          {
+            "id": "mail_files",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.sm", "flexShrink": 0},
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/mail/files"}}}, "b": 0}}}},
+            "children": {"componentId": "file", "path": "/mail/files", "key": "id"}
+          },
+          {
+            "id": "file",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "paddingVertical": "$spacing.sm",
+              "borderWidth": "$border.hairline",
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.md"
+            },
+            "children": ["file_icon", "file_name", "file_size", "file_save"]
+          },
+          {"id": "file_icon", "component": "Icon", "name": "ui-file", "size": "sm", "tone": "neutral"},
+          {"id": "file_name", "component": "Text", "text": {"@path": "name"}, "truncate": "end", "style": {"flexShrink": 1, "minWidth": 0}},
+          {
+            "id": "file_size",
+            "component": "Text",
+            "text": {"@path": "size"},
+            "variant": "caption",
+            "tone": "neutral",
+            "style": {"flexGrow": 1, "flexShrink": 0}
+          },
+          {
+            "id": "file_save",
+            "component": "Button",
+            "label": "Save",
+            "icon": "ui-download",
+            "variant": "ghost",
+            "size": "sm",
+            "on": {"press": {"functionCall": {"@call": "mail_save", "args": {"id": {"@path": "/mail/id"}, "index": {"@path": "index"}}}}}
+          },
+          {
+            "id": "reply",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.sm",
+              "margin": "$spacing.md",
+              "padding": "$spacing.md",
+              "flexShrink": 0,
+              "borderWidth": "$border.hairline",
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.lg"
+            },
+            "visible": {
+              "@call": "and",
+              "args": {
+                "values": [
+                  {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/answer/to"}, "b": ""}}}},
+                  {"@call": "eq", "args": {"a": {"@path": "/answer/to"}, "b": {"@path": "/mail/id"}}}
+                ]
+              }
+            },
+            "children": ["reply_title", "reply_text", "reply_end"]
+          },
+          {"id": "reply_title", "component": "Text", "text": {"@path": "/mail/reply"}, "variant": "label"},
+          {
+            "id": "reply_text",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "backgroundColor": "$color.card",
+              "borderWidth": "$border.hairline",
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.lg"
+            },
+            "children": ["reply_text_field"]
+          },
+          {
+            "id": "reply_text_field",
+            "component": "Textarea",
+            "label": "Your reply",
+            "name": "reply",
+            "variant": "row",
+            "rows": 4,
+            "autosize": true,
+            "maxRows": 10,
+            "value": {"@path": "/answer/text"}
+          },
+          {
+            "id": "reply_end",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "flex-end", "gap": "$spacing.sm"},
+            "children": ["reply_error", "reply_cancel", "reply_send"]
+          },
+          {
+            "id": "reply_error",
+            "component": "Text",
+            "text": {"@path": "/sending/error"},
+            "live": "polite",
+            "style": {"color": "$color.destructive", "flexGrow": 1, "flexShrink": 1, "minWidth": 0},
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/sending/error"}, "b": ""}}}}
+          },
+          {
+            "id": "reply_cancel",
+            "component": "Button",
+            "label": "Cancel",
+            "variant": "ghost",
+            "on": {"press": {"functionCall": {"@call": "mail_discard", "args": {"stay": true}}}}
+          },
+          {
+            "id": "reply_send",
+            "component": "Button",
+            "label": {"@path": "/sending/label"},
+            "icon": "ui-send",
+            "disabled": {"@path": "/sending/busy"},
+            "on": {"press": {"functionCall": {"@call": "mail_reply", "args": {"text": {"@path": "/answer/text"}}}}}
+          },
+          {
+            "id": "loading",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "gap": "$spacing.md", "padding": "$spacing.md"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/inbox/state"}, "b": "loading"}},
+            "children": ["loading_rows", "loading_text"]
+          },
+          {"id": "loading_rows", "component": "Skeleton", "rows": 5, "rowHeight": 44},
+          {"id": "loading_text", "component": "Spinner", "label": "Loading inbox…"},
+          {
+            "id": "none",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "alignItems": "center", "justifyContent": "center"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/inbox/state"}, "b": "none"}},
+            "children": ["none_text"]
+          },
+          {
+            "id": "none_text",
+            "component": "EmptyState",
+            "icon": "ui-mail",
+            "title": "No accounts",
+            "actionLabel": "Add account",
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "add"}}}}
+          },
+          {
+            "id": "empty",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "alignItems": "center", "justifyContent": "center"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/inbox/state"}, "b": "empty"}},
+            "children": ["empty_text"]
+          },
+          {"id": "empty_text", "component": "EmptyState", "icon": "nav-inbox", "title": "Inbox empty"},
+          {
+            "id": "gone",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "flexGrow": 1, "minHeight": 0, "alignItems": "center", "justifyContent": "center"},
+            "visible": {"@call": "eq", "args": {"a": {"@path": "/inbox/state"}, "b": "gone"}},
+            "children": ["gone_text"]
+          },
+          {
+            "id": "gone_text",
+            "component": "EmptyState",
+            "icon": "ui-offline",
+            "title": "Email isn't available",
+            "description": "Restart this computer and open Email again."
+          },
+          {
+            "id": "ask",
+            "component": "Dialog",
+            "title": "Open link in browser?",
+            "open": {"@path": "/link/open"},
+            "children": ["ask_url"],
+            "slots": {"footer": "ask_end"},
+            "on": {"change": {"functionCall": {"@call": "mail_openLink", "args": {"open": false}}}}
+          },
+          {
+            "id": "ask_url",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "maxHeight": 240, "overflowY": "auto"},
+            "children": ["ask_address"]
+          },
+          {"id": "ask_address", "component": "Text", "runs": {"@path": "/link/url"}},
+          {
+            "id": "ask_end",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "flex-end", "gap": "$spacing.sm"},
+            "children": ["ask_no", "ask_yes"]
+          },
+          {
+            "id": "ask_no",
+            "component": "Button",
+            "label": "Cancel",
+            "variant": "outline",
+            "on": {"press": {"functionCall": {"@call": "mail_openLink", "args": {"open": false}}}}
+          },
+          {
+            "id": "ask_yes",
+            "component": "Button",
+            "label": "Open link",
+            "icon": "ui-external-link",
+            "on": {"press": {"functionCall": {"@call": "mail_openLink", "args": {"open": true}}}}
+          }
+        ]
+      },
+      "write": {
+        "data": {
+          "inbox": {"accounts": [], "several": false},
+          "draft": {"out": "", "from": "", "to": "", "subject": "", "text": ""},
+          "sending": {"busy": false, "error": "", "label": "Send", "answering": ""}
+        },
+        "bindings": [
+          {"path": "/inbox", "source": "mail:inbox"},
+          {"path": "/draft", "source": "mail:draft?out=${params.out}"},
+          {"path": "/sending", "source": "mail:sending"}
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "height": "100%", "minHeight": 0},
+            "children": ["bar", "scroll"]
+          },
+          {
+            "id": "bar",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "$control.appBar",
+              "flexShrink": 0,
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "children": ["bar_back", "bar_title"]
+          },
+          {
+            "id": "bar_back",
+            "component": "Button",
+            "label": "Back",
+            "icon": "ui-back",
+            "variant": "ghost",
+            "size": "icon",
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "inbox"}}}}
+          },
+          {"id": "bar_title", "component": "Text", "text": "New email", "variant": "label"},
+          {
+            "id": "scroll",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minHeight": 0,
+              "overflowY": "auto",
+              "alignItems": "center",
+              "padding": "$spacing.lg"
+            },
+            "children": ["column"]
+          },
+          {
+            "id": "column",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "width": "100%", "maxWidth": 560, "gap": "$spacing.md"},
+            "children": ["from", "to", "subject", "message", "end"]
+          },
+          {
+            "id": "from",
+            "component": "Select",
+            "label": "From",
+            "name": "from",
+            "options": {"@path": "/inbox/accounts"},
+            "value": {"@path": "/draft/from"},
+            "visible": {"@path": "/inbox/several"}
+          },
+          {"id": "to", "component": "Input", "label": "To", "name": "to", "type": "text", "value": {"@path": "/draft/to"}},
+          {"id": "subject", "component": "Input", "label": "Subject", "name": "subject", "value": {"@path": "/draft/subject"}},
+          {
+            "id": "message",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xs"},
+            "children": ["message_label", "text"]
+          },
+          {"id": "message_label", "component": "Text", "text": "Message", "variant": "label"},
+          {
+            "id": "text",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "backgroundColor": "$color.card",
+              "borderWidth": "$border.hairline",
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.lg"
+            },
+            "children": ["text_field"]
+          },
+          {
+            "id": "text_field",
+            "component": "Textarea",
+            "label": "Message",
+            "name": "text",
+            "variant": "row",
+            "rows": 10,
+            "autosize": true,
+            "maxRows": 24,
+            "value": {"@path": "/draft/text"}
+          },
+          {
+            "id": "end",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "flex-end", "gap": "$spacing.sm"},
+            "children": ["error", "cancel", "send"]
+          },
+          {
+            "id": "error",
+            "component": "Text",
+            "text": {"@path": "/sending/error"},
+            "live": "polite",
+            "style": {"color": "$color.destructive", "flexGrow": 1, "flexShrink": 1, "minWidth": 0},
+            "visible": {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/sending/error"}, "b": ""}}}}
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": "Cancel",
+            "variant": "ghost",
+            "on": {"press": {"functionCall": {"@call": "mail_discard", "args": {"stay": false}}}}
+          },
+          {
+            "id": "send",
+            "component": "Button",
+            "label": {"@path": "/sending/label"},
+            "icon": "ui-send",
+            "disabled": {"@path": "/sending/busy"},
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "mail_send",
+                  "args": {
+                    "from": {"@path": "/draft/from"},
+                    "to": {"@path": "/draft/to"},
+                    "subject": {"@path": "/draft/subject"},
+                    "text": {"@path": "/draft/text"}
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "add": {
+        "data": {
+          "form": {"address": "", "password": ""},
+          "servers": {"imap": "", "smtp": ""},
+          "setup": {
+            "title": "Add account",
+            "known": false,
+            "address": "",
+            "appPassword": false,
+            "hint": "",
+            "link": "",
+            "servers": false,
+            "unsupported": false,
+            "busy": false,
+            "error": ""
+          }
+        },
+        "bindings": [{"path": "/setup", "source": "mail:setup?account=${params.account}"}, {"path": "/servers", "source": "mail:servers"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "height": "100%", "minHeight": 0},
+            "children": ["bar", "scroll"]
+          },
+          {
+            "id": "bar",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "$control.appBar",
+              "flexShrink": 0,
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "children": ["bar_back", "bar_title"]
+          },
+          {
+            "id": "bar_back",
+            "component": "Button",
+            "label": "Back",
+            "icon": "ui-back",
+            "variant": "ghost",
+            "size": "icon",
+            "on": {"press": {"functionCall": {"@call": "mail_cancel", "args": {}}}}
+          },
+          {"id": "bar_title", "component": "Text", "text": {"@path": "/setup/title"}, "variant": "label"},
+          {
+            "id": "scroll",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minHeight": 0,
+              "overflowY": "auto",
+              "alignItems": "center",
+              "padding": "$spacing.lg"
+            },
+            "children": ["column"]
+          },
+          {
+            "id": "column",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "width": "100%", "maxWidth": 320, "gap": "$spacing.md"},
+            "children": ["heading", "known_address", "address", "password", "app_password", "hint", "imap", "smtp", "error", "end"]
+          },
+          {"id": "heading", "component": "Heading", "text": "Email", "level": "h2"},
+          {"id": "known_address", "component": "Text", "text": {"@path": "/setup/address"}, "visible": {"@path": "/setup/known"}},
+          {
+            "id": "address",
+            "component": "Input",
+            "label": "Email address",
+            "name": "address",
+            "type": "email",
+            "placeholder": "you@example.com",
+            "value": {"@path": "/form/address"},
+            "visible": {"@call": "not", "args": {"value": {"@path": "/setup/known"}}},
+            "on": {
+              "change": {"functionCall": {"@call": "mail_find", "args": {"address": {"@path": "/form/address"}, "typing": true}}},
+              "blur": {"functionCall": {"@call": "mail_find", "args": {"address": {"@path": "/form/address"}, "typing": false}}}
+            }
+          },
+          {
+            "id": "password",
+            "component": "Input",
+            "label": "Password",
+            "name": "password",
+            "type": "password",
+            "value": {"@path": "/form/password"},
+            "visible": {"@call": "not", "args": {"value": {"@path": "/setup/appPassword"}}},
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "mail_connect",
+                  "args": {
+                    "account": {"@call": "cond", "args": {"if": {"@path": "/setup/known"}, "then": {"@path": "/setup/account"}, "else": ""}},
+                    "address": {"@path": "/form/address"},
+                    "password": {"@path": "/form/password"},
+                    "imap": {"@path": "/servers/imap"},
+                    "smtp": {"@path": "/servers/smtp"}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "app_password",
+            "component": "Input",
+            "label": "App password",
+            "name": "appPassword",
+            "type": "password",
+            "value": {"@path": "/form/password"},
+            "visible": {"@path": "/setup/appPassword"},
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "mail_connect",
+                  "args": {
+                    "account": {"@call": "cond", "args": {"if": {"@path": "/setup/known"}, "then": {"@path": "/setup/account"}, "else": ""}},
+                    "address": {"@path": "/form/address"},
+                    "password": {"@path": "/form/password"},
+                    "imap": {"@path": "/servers/imap"},
+                    "smtp": {"@path": "/servers/smtp"}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "hint",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "alignItems": "flex-start", "gap": "$spacing.xs"},
+            "visible": {"@path": "/setup/appPassword"},
+            "children": ["hint_text", "hint_link"]
+          },
+          {"id": "hint_text", "component": "Text", "text": {"@path": "/setup/hint"}, "variant": "muted"},
+          {
+            "id": "hint_link",
+            "component": "Link",
+            "label": "Create an app password",
+            "external": true,
+            "on": {"press": {"functionCall": {"@call": "openUrl", "args": {"url": {"@path": "/setup/link"}}}}}
+          },
+          {
+            "id": "imap",
+            "component": "Input",
+            "label": "Incoming server (IMAP)",
+            "name": "imap",
+            "value": {"@path": "/servers/imap"},
+            "visible": {"@path": "/setup/servers"},
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "mail_connect",
+                  "args": {
+                    "account": {"@call": "cond", "args": {"if": {"@path": "/setup/known"}, "then": {"@path": "/setup/account"}, "else": ""}},
+                    "address": {"@path": "/form/address"},
+                    "password": {"@path": "/form/password"},
+                    "imap": {"@path": "/servers/imap"},
+                    "smtp": {"@path": "/servers/smtp"}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "smtp",
+            "component": "Input",
+            "label": "Outgoing server (SMTP)",
+            "name": "smtp",
+            "value": {"@path": "/servers/smtp"},
+            "visible": {"@path": "/setup/servers"},
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "mail_connect",
+                  "args": {
+                    "account": {"@call": "cond", "args": {"if": {"@path": "/setup/known"}, "then": {"@path": "/setup/account"}, "else": ""}},
+                    "address": {"@path": "/form/address"},
+                    "password": {"@path": "/form/password"},
+                    "imap": {"@path": "/servers/imap"},
+                    "smtp": {"@path": "/servers/smtp"}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "error",
+            "component": "Text",
+            "text": {"@path": "/setup/error"},
+            "live": "polite",
+            "style": {"color": "$color.destructive"},
+            "visible": {
+              "@call": "and",
+              "args": {
+                "values": [
+                  {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/setup/error"}, "b": ""}}}},
+                  {
+                    "@call": "not",
+                    "args": {
+                      "value": {
+                        "@call": "and",
+                        "args": {"values": [{"@path": "/setup/unsupported"}, {"@call": "eq", "args": {"a": {"@path": "/form/address"}, "b": ""}}]}
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "end",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "flex-end", "gap": "$spacing.sm"},
+            "children": ["busy", "cancel", "other", "connect"]
+          },
+          {"id": "busy", "component": "Spinner", "size": "sm", "visible": {"@path": "/setup/busy"}},
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": "Cancel",
+            "variant": "ghost",
+            "on": {"press": {"functionCall": {"@call": "mail_cancel", "args": {}}}}
+          },
+          {
+            "id": "other",
+            "component": "Button",
+            "label": "Change address",
+            "variant": "outline",
+            "visible": {
+              "@call": "and",
+              "args": {
+                "values": [
+                  {"@path": "/setup/unsupported"},
+                  {"@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "/form/address"}, "b": ""}}}}
+                ]
+              }
+            },
+            "on": {"press": {"functionCall": {"@call": "set", "args": {"path": "/form/address", "value": ""}}}}
+          },
+          {
+            "id": "connect",
+            "component": "Button",
+            "label": {"@call": "cond", "args": {"if": {"@path": "/setup/busy"}, "then": "Connecting…", "else": "Connect"}},
+            "disabled": {"@path": "/setup/busy"},
+            "visible": {"@call": "not", "args": {"value": {"@path": "/setup/unsupported"}}},
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "mail_connect",
+                  "args": {
+                    "account": {"@call": "cond", "args": {"if": {"@path": "/setup/known"}, "then": {"@path": "/setup/account"}, "else": ""}},
+                    "address": {"@path": "/form/address"},
+                    "password": {"@path": "/form/password"},
+                    "imap": {"@path": "/servers/imap"},
+                    "smtp": {"@path": "/servers/smtp"}
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "accounts": {
+        "data": {"inbox": {"accounts": []}},
+        "bindings": [{"path": "/inbox", "source": "mail:inbox"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "height": "100%", "minHeight": 0},
+            "children": ["bar", "scroll"]
+          },
+          {
+            "id": "bar",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "$control.appBar",
+              "flexShrink": 0,
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "borderBottomWidth": "$border.hairline",
+              "borderColor": "$color.border"
+            },
+            "children": ["bar_back", "bar_title"]
+          },
+          {
+            "id": "bar_back",
+            "component": "Button",
+            "label": "Back",
+            "icon": "ui-back",
+            "variant": "ghost",
+            "size": "icon",
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "inbox"}}}}
+          },
+          {"id": "bar_title", "component": "Text", "text": "Accounts", "variant": "label"},
+          {
+            "id": "scroll",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minHeight": 0,
+              "overflowY": "auto",
+              "alignItems": "center",
+              "padding": "$spacing.lg"
+            },
+            "children": ["column"]
+          },
+          {
+            "id": "column",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "width": "100%", "maxWidth": 480, "gap": "$spacing.md"},
+            "children": ["heading", "list", "nobody", "add_box"]
+          },
+          {"id": "heading", "component": "Heading", "text": "Email", "level": "h2"},
+          {
+            "id": "list",
+            "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.sm"},
+            "children": {"componentId": "account", "path": "/inbox/accounts", "key": "id"}
+          },
+          {
+            "id": "account",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "paddingHorizontal": "$spacing.md",
+              "paddingVertical": "$spacing.sm",
+              "borderWidth": "$border.hairline",
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.md"
+            },
+            "children": ["account_icon", "account_address", "account_sign", "account_remove"]
+          },
+          {"id": "account_icon", "component": "Icon", "name": "ui-mail", "size": "sm", "tone": "neutral"},
+          {
+            "id": "account_address",
+            "component": "Text",
+            "text": {"@path": "address"},
+            "truncate": "end",
+            "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0}
+          },
+          {
+            "id": "account_sign",
+            "component": "Button",
+            "label": "Sign in",
+            "variant": "outline",
+            "size": "sm",
+            "visible": {"@path": "trouble"},
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "add", "params": {"account": {"@path": "id"}}}}}}
+          },
+          {
+            "id": "account_remove",
+            "component": "AlertDialog",
+            "title": "Remove this account?",
+            "confirmLabel": "Remove",
+            "destructive": true,
+            "slots": {"trigger": "remove_button"},
+            "children": ["remove_text"],
+            "on": {"confirm": {"functionCall": {"@call": "mail_remove", "args": {"account": {"@path": "id"}}}}}
+          },
+          {"id": "remove_button", "component": "Button", "label": "Remove", "variant": "ghost", "size": "sm"},
+          {
+            "id": "remove_text",
+            "component": "Text",
+            "text": {
+              "@call": "concat",
+              "args": {"values": ["This deletes the mail and sign-in of ", {"@path": "address"}, " from this computer. Mail on the server stays there."]}
+            }
+          },
+          {
+            "id": "nobody",
+            "component": "EmptyState",
+            "icon": "ui-mail",
+            "title": "No accounts",
+            "size": "list",
+            "visible": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/inbox/accounts"}}}, "b": 0}}
+          },
+          {"id": "add_box", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center"}, "children": ["add"]},
+          {
+            "id": "add",
+            "component": "Button",
+            "label": "Add account",
+            "icon": "ui-add",
+            "variant": "outline",
+            "on": {"press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "add"}}}}
+          }
+        ]
+      }
+    },
+    "sources": ["mail:*"],
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1"
+  }
+}

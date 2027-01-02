@@ -129,6 +129,7 @@ mod voice_tray;
 mod issues;
 mod person_only;
 mod readings;
+mod mailbox;
 mod assets;
 mod connect;
 mod first_run;
@@ -593,6 +594,8 @@ struct Shell {
     widgets: widgets::Shared,
     system_engine: Option<engine::SharedEngine>,
     system: Rc<RefCell<readings::System>>,
+    /// The mail as the Email extension shows it.
+    mailbox: mailbox::Shared,
     /// A colour pick's and a weather fetch's answers, off the main thread.
     picked_tx: mpsc::Sender<widgets::Picked>,
     weather_tx: mpsc::Sender<readings::Fetched>,
@@ -865,6 +868,9 @@ fn extensions_press(shell: &SharedShell, key: &str, id: &str, cx: &mut App) {
         "keep" => shell.borrow_mut().extensions.ask_remove(None),
         "confirm" => {
             let id = shell.borrow_mut().extensions.take_removing();
+            if id.as_deref() == Some(mailbox::EMAIL) {
+                return email_remove(shell, cx);
+            }
             if let Some(Err(why)) = id.map(|id| app_host::store::remove(&engine::apps_dir(), &id)) {
                 failed_action(shell, "remove", "the extension", &why, cx);
             }
@@ -872,6 +878,26 @@ fn extensions_press(shell: &SharedShell, key: &str, id: &str, cx: &mut App) {
         _ => return,
     }
     extensions_feed(shell, cx);
+}
+
+/// Email goes with its accounts: no sign-in and no mail of it stays here. If
+/// one can't be removed (a locked keyring), Email stays too.
+fn email_remove(shell: &SharedShell, cx: &mut App) {
+    let (shell, accounts) = (shell.clone(), shell.borrow().mailbox.borrow().accounts());
+    cx.spawn(async move |cx| {
+        let mut done = accounts.as_ref().map(|_| ()).ok_or("Email isn't available right now. Try again in a moment.".to_string());
+        for account in accounts.unwrap_or_default() {
+            done = done.and(mailbox::ask("remove".into(), json!({"account": account})).await.map(|_| ()));
+        }
+        let done = done.and_then(|()| app_host::store::remove(&engine::apps_dir(), mailbox::EMAIL));
+        cx.update(|cx| {
+            if let Err(why) = done {
+                failed_action(&shell, "remove", "Email", &why, cx);
+            }
+            extensions_feed(&shell, cx);
+        });
+    })
+    .detach();
 }
 
 /// #AOS-15: a press on Keyboard › Shortcuts, or what the recorded keys did.
@@ -7904,6 +7930,7 @@ fn main() {
             widgets: placed.clone(),
             system_engine: None,
             system: Rc::new(RefCell::new(readings::System::new(asked_tx))),
+            mailbox: mailbox::Mailbox::new(mailbox::service(cx)),
             picked_tx,
             weather_tx,
             _watcher: watcher,
@@ -8000,6 +8027,16 @@ fn main() {
         }
         if shell.borrow().surfaces.open_names().next().is_none() {
             tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? arcos-ui --factory apps/ede/ui check)");
+        }
+        {
+            // What the mail says outside its app. Not `toast`: that one logs.
+            let of = Rc::downgrade(&shell);
+            let say: mailbox::Say = Rc::new(move |_, words, cx| {
+                if let Some(shell) = of.upgrade() {
+                    notification_push(&shell, own_toast("Email".into(), words.into(), now_ms()), cx);
+                }
+            });
+            shell.borrow().mailbox.borrow_mut().says(say);
         }
         // #VAPP-273: the apps on the Engine: booted, the placed widgets with them.
         shell.borrow_mut().engine_apps = engine_apps;
@@ -8127,6 +8164,12 @@ fn main() {
                     let mut sh = s.borrow_mut();
                     // #EDE-316: a person-only domain never under `/services`.
                     if let Some(domain) = person_only::route(&domain) {
+                        if domain == "mail" {
+                            let mailbox = sh.mailbox.clone();
+                            drop(sh);
+                            cx.update(|cx| mailbox::snapshot(&mailbox, snapshot, cx));
+                            continue;
+                        }
                         let mut kept = sh.feed.get(person_only::ROOT).cloned().unwrap_or_else(|| json!({}));
                         kept[domain] = snapshot;
                         sh.feed.set(person_only::ROOT, kept);

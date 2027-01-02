@@ -14,7 +14,7 @@ use eui_core::host::convert::package_id7;
 use eui_core::host::{supported_catalog_ids, validate_package};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use updater::is_newer;
+pub use updater::{is_newer, pinned_pubkey};
 
 pub const STORE_URL: &str = "https://agentremotecontrols.com/store";
 const LIST: &str = "store.json";
@@ -48,6 +48,7 @@ pub struct Store {
     url: String,
     key: String,
     sums: String,
+    signature: String,
     pub packages: Vec<Package>,
 }
 
@@ -55,7 +56,7 @@ impl Store {
     /// The store of this build (`$EDE_STORE_URL`, else [`STORE_URL`]). Blocks on the network.
     pub fn open() -> Result<Store, String> {
         let url = std::env::var("EDE_STORE_URL").ok().filter(|url| !url.is_empty());
-        Store::open_at(url.as_deref().unwrap_or(STORE_URL), updater::pinned_pubkey())
+        Store::open_at(url.as_deref().unwrap_or(STORE_URL), pinned_pubkey())
     }
 
     /// The store at `url`, signed with `key`.
@@ -64,10 +65,11 @@ impl Store {
         let url = url.trim_end_matches('/').to_string();
         let get = |name: &str| updater::fetch_bytes_once(&format!("{url}/{name}")).map_err(|e| said(UNREACHABLE, format!("{e:#}")));
         let (sums, signature) = (get(updater::SUMS_ASSET)?, get(updater::SIG_ASSET)?);
-        updater::verify_sums_signature(&sums, std::str::from_utf8(&signature).ok(), Some(key)).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
-        let sums = String::from_utf8(sums).map_err(|e| said(NOT_OURS, e))?;
+        let text = |bytes| String::from_utf8(bytes).map_err(|e| said(NOT_OURS, e));
+        let (sums, signature) = (text(sums)?, text(signature)?);
+        updater::verify_sums_signature(sums.as_bytes(), Some(&signature), Some(key)).map_err(|e| said(NOT_OURS, format!("{e:#}")))?;
         let list: List = serde_json::from_slice(&fetch(&url, &sums, LIST)?).map_err(|e| said(NOT_OURS, e))?;
-        Ok(Store { url, key: key.to_string(), sums, packages: list.packages })
+        Ok(Store { url, key: key.to_string(), sums, signature, packages: list.packages })
     }
 
     /// The package file of `id`, whole and checked.
@@ -82,7 +84,8 @@ impl Store {
         Ok(bytes)
     }
 
-    /// Installs `id` into `dir`, or updates it there; what is as new stays.
+    /// Installs `id` into `dir`, or updates it there; what the store
+    /// installed stays when it is as new, anything else in its place goes.
     /// The store may have changed since it was opened: it is read again
     /// before the person hears of an error.
     pub fn install(&mut self, dir: &Path, id: &str) -> Result<(), String> {
@@ -93,12 +96,45 @@ impl Store {
                 self.download(id)?
             }
         };
-        let version = read(&bytes)?.version;
-        if installed(dir, id).is_some_and(|there| !is_newer(&version, &there)) {
+        let (version, file) = (read(&bytes)?.version, dir.join(file_name(id)));
+        let ours = std::fs::read(&file).is_ok_and(|there| is_from_store(&file, &there, Some(&self.key)));
+        if ours && installed(dir, id).is_some_and(|there| !is_newer(&version, &there)) {
             return Ok(());
         }
-        crate::save::write(&dir.join(file_name(id)), &bytes).map_err(|e| said("The app could not be saved.", e))
+        let note = serde_json::to_vec(&Note { sums: self.sums.clone(), signature: self.signature.clone() }).map_err(|e| said("The app could not be saved.", e))?;
+        // First: the shell starts the package as soon as it is there.
+        crate::save::write(&dir.join(note_name(id)), &note).map_err(|e| said("The app could not be saved.", e))?;
+        crate::save::write(&file, &bytes).map_err(|e| said("The app could not be saved.", e))
     }
+}
+
+/// Beside a package the store installed: the store's list and its signature
+/// as they were then. Anyone who can write the folder can write this file
+/// too, so nothing in it counts but what the key signed.
+#[derive(Serialize, Deserialize)]
+struct Note {
+    sums: String,
+    signature: String,
+}
+
+fn note_name(id: &str) -> String {
+    format!("{id}.from-store")
+}
+
+/// Is the package at `path`, read as `bytes`, one the store gave out under
+/// this name? Its note has to hold a list signed with `key` (this build's:
+/// [`pinned_pubkey`]) that names exactly these bytes; without a key none is.
+pub fn is_from_store(path: &Path, bytes: &[u8], key: Option<&str>) -> bool {
+    let holds = || {
+        // No key would mean "nothing to check" to the updater.
+        let key = key?;
+        let name = path.file_name()?.to_str()?;
+        let note = std::fs::read(path.with_file_name(note_name(name.strip_suffix(".app.json")?))).ok()?;
+        let note: Note = serde_json::from_slice(&note).ok()?;
+        updater::verify_sums_signature(note.sums.as_bytes(), Some(&note.signature), Some(key)).ok()?;
+        updater::verify_sha256_of(bytes, &note.sums, name).ok()
+    };
+    holds().is_some()
 }
 
 /// The version of `id` in `dir`.
@@ -126,7 +162,9 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     if !all_installed(dir).iter().any(|p| p.id == id) {
         return Ok(());
     }
-    std::fs::remove_file(dir.join(file_name(id))).map_err(|e| said("The app could not be removed.", e))
+    std::fs::remove_file(dir.join(file_name(id))).map_err(|e| said("The app could not be removed.", e))?;
+    let _ = std::fs::remove_file(dir.join(note_name(id)));
+    Ok(())
 }
 
 /// The store did not answer.
@@ -209,7 +247,8 @@ fn read(bytes: &[u8]) -> Result<Package, String> {
     if crate::save::is_saved(&package.id) {
         return Err(format!("{} is the id of an app the user saved", package.id));
     }
-    let view = eengine_plan::view(&file, &package.id, &[]).map_err(|e| format!("not a valid app: {e:?}"))?;
+    let mut view = eengine_plan::view(&file, &package.id, &[]).map_err(|e| format!("not a valid app: {e:?}"))?;
+    eengine_plan::add_shell_calls(&mut view, &file);
     match validate_package(&view, &supported_catalog_ids::<&str>(&[])).first() {
         Some(issue) => Err(format!("{} ({})", issue.message, issue.path)),
         None => Ok(package),
@@ -219,21 +258,30 @@ fn read(bytes: &[u8]) -> Result<Package, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest as _, Sha256};
     use std::io::{Read as _, Write as _};
     use std::path::PathBuf;
 
-    /// `fixtures/store` was signed by `updater-feed` with this key, made for it and thrown away.
-    const KEY: &str = "RWS6HFOdruzhJ3M4dM9QRpvQjutHT0/U6PS7A8TktLWlvpleioG3nZtD";
+    /// `fixtures/store` and `fixtures/store-later` were signed by `updater-feed` with this key, made for them and thrown away.
+    const KEY: &str = "RWTmG7bBiAq5wupr9UUGwfCUKMmoXueKioeIkYMuV0P3+UnFlCCZlc6v";
     const OTHER_KEY: &str = "RWRRBEFNvlEu22NyHZg6KvyFpD5FWe5N/2lx0j3XrAzdb+UBlptio0Ke";
 
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
+    }
+
     fn sample() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/store")
+        fixture("store")
     }
 
     /// The sample in a folder of its own, served; `change` may spoil it first.
     fn served(change: impl FnOnce(&Path)) -> (tempfile::TempDir, String) {
+        served_from("store", change)
+    }
+
+    fn served_from(name: &str, change: impl FnOnce(&Path)) -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
-        for file in std::fs::read_dir(sample()).unwrap() {
+        for file in std::fs::read_dir(fixture(name)).unwrap() {
             let file = file.unwrap();
             std::fs::copy(file.path(), dir.path().join(file.file_name())).unwrap();
         }
@@ -305,18 +353,31 @@ mod tests {
         store.install(&apps, "hello").unwrap();
         let signed = std::fs::read_to_string(sample().join("hello.app.json")).unwrap();
         assert_eq!((std::fs::read_to_string(&file).unwrap(), installed(&apps, "hello")), (signed.clone(), Some("1.2.0".into())));
+        // Installing it again changes nothing.
+        let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
+        let before = written();
+        store.install(&apps, "hello").unwrap();
+        assert_eq!(written(), before);
 
-        for (there, after) in [("1.1.9", "1.2.0"), ("1.10.0", "1.10.0")] {
+        // The store has a later one; then it is asked for the one before.
+        let (_dir, url) = served_from("store-later", |_| ());
+        Store::open_at(&url, Some(KEY)).unwrap().install(&apps, "hello").unwrap();
+        assert_eq!(installed(&apps, "hello").as_deref(), Some("1.10.0"));
+        store.install(&apps, "hello").unwrap();
+        assert_eq!(installed(&apps, "hello").as_deref(), Some("1.10.0"), "no way back to an older one");
+
+        // What the store did not install gives way to what it has.
+        for there in ["1.1.9", "99.0.0"] {
             std::fs::write(&file, signed.replace("1.2.0", there)).unwrap();
             store.install(&apps, "hello").unwrap();
-            assert_eq!(installed(&apps, "hello").as_deref(), Some(after), "over {there}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), signed, "over {there}");
         }
 
         for saved in ["saved-lamp", "saved"] {
             std::fs::write(apps.join(file_name(saved)), signed.replace("\"hello\"", &format!("\"{saved}\""))).unwrap();
         }
         std::fs::write(apps.join("mine.app.json"), &signed).unwrap();
-        assert_eq!(all_installed(&apps).iter().map(|p| (p.id.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("hello", "1.10.0")], "no saved app, no file of another name");
+        assert_eq!(all_installed(&apps).iter().map(|p| (p.id.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("hello", "1.2.0")], "no saved app, no file of another name");
         for other in ["saved-lamp", "saved", "mine"] {
             remove(&apps, other).unwrap();
             assert!(apps.join(file_name(other)).exists(), "{other} is not the store's to remove");
@@ -329,6 +390,43 @@ mod tests {
         std::fs::write(apps.join("../other.app.json"), &signed).unwrap();
         remove(&apps, "../other").unwrap();
         assert!(apps.join("../other.app.json").exists(), "an id names no other file");
+    }
+
+    /// #AOS-5: whoever writes the folder can write a note, but not the signature.
+    #[test]
+    fn only_what_the_key_signed_is_from_the_store() {
+        let (_dir, url) = served(|_| ());
+        let dir = tempfile::tempdir().unwrap();
+        Store::open_at(&url, Some(KEY)).unwrap().install(dir.path(), "hello").unwrap();
+        let (file, note) = (dir.path().join("hello.app.json"), dir.path().join("hello.from-store"));
+        let bytes = std::fs::read(&file).unwrap();
+        let ours = |bytes: &[u8]| is_from_store(&file, bytes, Some(KEY));
+        assert!(ours(&bytes));
+        assert!(!is_from_store(&file, &bytes, None), "a build without a key");
+        assert!(!is_from_store(&file, &bytes, Some(OTHER_KEY)), "another key");
+        let changed = [&bytes[..], b"\n"].concat();
+        assert!(!ours(&changed), "other bytes");
+
+        let signed: Note = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+        let other = dir.path().join("other.app.json");
+        std::fs::copy(&note, dir.path().join("other.from-store")).unwrap();
+        assert!(!is_from_store(&other, &bytes, Some(KEY)), "the signed list names no such package");
+
+        // The right sum of the changed file, with the signature of the list before, and with none.
+        std::fs::write(&file, &changed).unwrap();
+        let sum: String = Sha256::digest(&changed).iter().map(|b| format!("{b:02x}")).collect();
+        let sums = format!("{sum}  hello.app.json\n");
+        updater::verify_sha256_of(&changed[..], &sums, "hello.app.json").unwrap();
+        for signature in [signed.signature, String::new()] {
+            std::fs::write(&note, serde_json::to_vec(&Note { sums: sums.clone(), signature }).unwrap()).unwrap();
+            assert!(!ours(&changed));
+        }
+        for text in [sums.as_str(), "", "{}"] {
+            std::fs::write(&note, text).unwrap();
+            assert!(!ours(&changed), "{text:?}");
+        }
+        std::fs::remove_file(&note).unwrap();
+        assert!(!ours(&bytes), "no note");
     }
 
     #[test]

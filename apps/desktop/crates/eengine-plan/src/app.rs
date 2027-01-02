@@ -32,6 +32,23 @@ pub fn view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, Run
     Ok(view)
 }
 
+/// The `system` port's calls, each `system_<call>` in a screen (#AOS-3).
+pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
+/// The `mail` port's, each `mail_<call>` (#AOS-5).
+pub const MAIL_CALLS: [&str; 13] = ["mark", "archive", "save", "beginAnswer", "send", "reply", "discard", "find", "connect", "cancel", "remove", "check", "openLink"];
+
+/// Puts the calls of arcOS's own ports `envelope` declares into its `view`:
+/// a screen makes them itself.
+pub fn add_shell_calls(view: &mut Value, envelope: &Value) {
+    let Some(functions) = view["functions"].as_array_mut() else { return };
+    for (kind, call) in SYSTEM_CALLS.map(|call| ("system", call)).into_iter().chain(MAIL_CALLS.map(|call| ("mail", call))) {
+        let calls = |p: &Value| p["kind"] == kind && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == call));
+        if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(calls)) {
+            functions.push(json!(format!("{kind}_{call}")));
+        }
+    }
+}
+
 /// A format 7 app's rows: every kind by its format 7 name, however the row
 /// spells it (`note` and `Note` are one kind); a write keeps the row's.
 pub struct Kinds7(pub Arc<dyn RecordStore>);

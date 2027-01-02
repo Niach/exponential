@@ -171,6 +171,10 @@ impl engine::Desk for ShellDesk {
         self.system.borrow_mut().unbind(id);
     }
 
+    fn mailbox(&self) -> crate::mailbox::Shared {
+        self.shell.borrow().mailbox.clone()
+    }
+
     fn call(&self, app: &str, placement: &str, call: &str, cx: &mut App) -> Result<(), String> {
         if !just_pressed(&self.shell.borrow().widgets.borrow().pressed) {
             return Err(format!("{call} runs from a press"));

@@ -1,0 +1,22 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "engine": 1,
+  "id": "at-exponential-email",
+  "packageVersion": "1.0.0",
+  "name": "Email",
+  "description": "Stands for the store's Email in the tests: its id, its port and one signature.",
+  "body": {
+    "sources": ["mail:*"],
+    "ports": { "mail": { "kind": "mail", "ops": ["inbox"] } },
+    "screens": [{ "template": "inbox", "title": "Email" }],
+    "templates": {
+      "inbox": {
+        "data": { "inbox": { "caption": "" } },
+        "bindings": [{ "path": "/inbox", "source": "mail:inbox" }],
+        "components": [{ "id": "root", "component": "Text", "text": { "@path": "/inbox/caption" } }]
+      }
+    }
+  }
+}

@@ -22,7 +22,7 @@
 mod app;
 mod devices;
 
-pub use app::{is_envelope, view, ActionRun, App, Kinds7};
+pub use app::{add_shell_calls, is_envelope, view, ActionRun, App, Kinds7, MAIL_CALLS, SYSTEM_CALLS};
 pub use devices::Devices;
 
 use eengine::express_ports;

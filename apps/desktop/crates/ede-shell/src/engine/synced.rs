@@ -57,6 +57,7 @@ pub fn team_apps(rows: &[Map<String, Value>], team_id: &str) -> Vec<TeamApp> {
                 file: Value::Null,
                 store_key: None,
                 team: None,
+                from_store: false,
             });
             app.store_key = Some(a.id.clone());
             TeamApp { app, team_id: team_id.to_string(), store_key: a.id, published: a.published_version }

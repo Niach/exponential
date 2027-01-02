@@ -53,6 +53,8 @@ pub struct EngineApp {
     pub store_key: Option<String>,
     /// #EXP-2782: on the login, the name of the app's team.
     pub team: Option<String>,
+    /// The store installed this very file ([`app_host::store::is_from_store`]).
+    pub from_store: bool,
 }
 
 /// The factory Notes was `at.exponential.notes` before format 7, whose ids
@@ -74,6 +76,7 @@ impl EngineApp {
             file,
             store_key: None,
             team: None,
+            from_store: false,
         })
     }
 
@@ -90,6 +93,7 @@ impl EngineApp {
             file: Value::Null,
             store_key: None,
             team: None,
+            from_store: false,
         })
     }
 
@@ -126,6 +130,13 @@ impl EngineApp {
         self.file["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(|p| p["kind"] == "system"))
     }
 
+    /// Does the app get the person's mail? Only the Email the store
+    /// installed: no other package, and none that says it is Email but came
+    /// some other way.
+    pub fn gets_mail(&self) -> bool {
+        self.id == crate::mailbox::EMAIL && self.from_store && self.store_key.is_none() && self.file["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(|p| p["kind"] == "mail"))
+    }
+
     /// Does the shell serve everything the app uses: its own records and the
     /// `ui` port? An app that also reads or calls Exponential, a team's MCP
     /// server or another app's records, or that has files (they live on the
@@ -147,7 +158,7 @@ impl EngineApp {
     /// desktop is open? One that reads this computer, and every one the shell
     /// serves (#AOS-5).
     pub fn lasts(&self) -> bool {
-        self.reads_system() || self.served()
+        self.reads_system() || self.gets_mail() || self.served()
     }
 
     /// Does the app have records of its own (a saved screen has none)?
@@ -338,7 +349,13 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// version: arcOS brought a newer one since); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
-    for app in scan(personal) {
+    let personal = scan(personal);
+    for app in &personal {
+        // The store's own, whatever else says it is that app.
+        if !app.from_store && personal.iter().any(|a| a.from_store && a.is(&app.id)) {
+            continue;
+        }
+        let app = app.clone();
         if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
             continue;
         }
@@ -357,6 +374,18 @@ pub fn is_package_file(path: &Path) -> bool {
     path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))
 }
 
+/// The key the store signs with: this build's own, none in a build without.
+#[cfg(not(test))]
+fn store_key() -> Option<&'static str> {
+    app_host::store::pinned_pubkey()
+}
+
+/// The one `tests/fixtures/email` was signed with, thrown away since.
+#[cfg(test)]
+fn store_key() -> Option<&'static str> {
+    Some("RWToouV1qeOFm6oIMgh2ixTB5NFcwuTxrMjQqKOI506KKG1XsuVLMFC8")
+}
+
 /// Every `*.app.json` of `dir` with an id, by file name: a format 7 envelope
 /// (whether it VALIDATES is the Engine's call at boot: a refused one is
 /// logged and skipped, the others run), an older format as [`EngineApp::outdated`].
@@ -366,8 +395,9 @@ pub fn scan(dir: &Path) -> Vec<EngineApp> {
     files.sort();
     let mut out = Vec::new();
     for path in files {
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let file: Value = match serde_json::from_str(&text) {
+        // Read once: what is checked is what runs.
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let file: Value = match serde_json::from_slice(&bytes) {
             Ok(v) => v,
             Err(e) => {
                 tracing::warn!(path = %path.display(), "not an app package: {e}");
@@ -378,6 +408,7 @@ pub fn scan(dir: &Path) -> Vec<EngineApp> {
             tracing::warn!(path = %path.display(), "not an app package");
             continue;
         };
+        app.from_store = app_host::store::is_from_store(&path, &bytes, store_key());
         if app.id == KEPT_ID.0 {
             app.id = KEPT_ID.1.into();
         }
@@ -454,6 +485,8 @@ pub trait Desk {
     /// The `system` port's `call` (`eengine_runner::runner::SYSTEM_CALLS`)
     /// from the widget `placement`.
     fn call(&self, app: &str, placement: &str, call: &str, cx: &mut App) -> Result<(), String>;
+    /// The person's mail, for [`EngineApp::gets_mail`].
+    fn mailbox(&self) -> crate::mailbox::Shared;
 }
 
 /// The surfaces of a placed widget: its own and its details'.
@@ -538,7 +571,7 @@ impl Engine {
 
     /// Runs already, or was refused, as this very package.
     fn settled(&self, app: &EngineApp) -> bool {
-        self.running.iter().any(|r| r.app.key() == app.key() && r.app.file == app.file) || self.refused.get(app.key()) == Some(&app.file)
+        self.running.iter().any(|r| r.app.key() == app.key() && r.app.file == app.file && r.app.from_store == app.from_store) || self.refused.get(app.key()) == Some(&app.file)
     }
 
     /// The window's title: the app's name, with its team's when another
@@ -730,6 +763,9 @@ fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc
             shown || window.as_ref().is_some_and(|window| window(to, cx))
         }));
     }
+    if app.gets_mail() {
+        serve_mail(options, &desk.mailbox(), ctx_slot);
+    }
     if !app.reads_system() {
         return;
     }
@@ -756,6 +792,50 @@ fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc
         });
         options.functions.insert(format!("system_{name}"), run);
     }
+}
+
+/// The `mail` port: its sources, its calls, and its links, which the person
+/// is asked about first. Like `system`'s, none of it passes the engine: no
+/// mail is in an app's records or its log. All of it ends with the app
+/// (`ctx_slot` is emptied).
+fn serve_mail(options: &mut eui_gpui::runtime::HostOptions, mailbox: &crate::mailbox::Shared, ctx_slot: &Rc<RefCell<Option<Rc<Ctx>>>>) {
+    use crate::mailbox;
+    let go: mailbox::Go = {
+        let slot = ctx_slot.clone();
+        Rc::new(move |screen, params| {
+            // A closed window stays closed.
+            if let Some(ctx) = slot.borrow().as_ref().filter(|c| c.window.get().is_some()) {
+                let _ = ctx.tx.send(Inbound::Navigate { screen: screen.into(), params });
+            }
+        })
+    };
+    {
+        let (mailbox, go, slot) = (mailbox.clone(), go, ctx_slot.clone());
+        options.sources.insert(
+            "mail".into(),
+            Box::new(move |source, emit| {
+                let bound = slot.borrow().is_some().then(|| mailbox::bind(&mailbox, &source, emit, go.clone())).flatten();
+                let mailbox = mailbox.clone();
+                Box::new(move || {
+                    if let Some(id) = bound {
+                        mailbox::unbind(&mailbox, id);
+                    }
+                })
+            }),
+        );
+    }
+    for name in eengine_runner::runner::MAIL_CALLS {
+        let (mailbox, slot) = (mailbox.clone(), ctx_slot.clone());
+        let run = sync_function(move |args, _, cx| {
+            if slot.borrow().is_none() {
+                return Err("closed".into());
+            }
+            mailbox::call(&mailbox, name, &args, cx).map(|()| Value::Null)
+        });
+        options.functions.insert(format!("mail_{name}"), run);
+    }
+    let mailbox = mailbox.clone();
+    options.policy.open_url = Some(Rc::new(move |url: &str, cx: &mut App| mailbox::link(&mailbox, url, cx)));
 }
 
 /// An engine no app runs on yet.
@@ -807,6 +887,10 @@ pub fn retain(engine: &SharedEngine, keep: impl Fn(&EngineApp) -> bool, cx: &mut
         if let Some(mut runner) = runner {
             let paints = runner.terminate();
             r.ctx.apply(paints, cx);
+        }
+        if r.app.gets_mail() {
+            // Now, not when its window has drawn something else.
+            r.ctx.receive(&eengine_runner::runner::delete_message(eengine_runner::runner::APP), cx);
         }
         r.ctx_slot.borrow_mut().take();
     }
@@ -1103,6 +1187,85 @@ mod tests {
         assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.outdated())).collect::<Vec<_>>(), [("Notes", false), ("Notes", false), ("To do", true)]);
     }
 
+    /// Stands for the store's Email, which changes too often to be signed here.
+    const EMAIL: &str = include_str!("../../tests/fixtures/email/at-exponential-email.app.json");
+    const NOTE: &str = include_str!("../../tests/fixtures/email/at-exponential-email.from-store");
+
+    /// As the store's install leaves it: the package and the note.
+    fn from_store(dir: &Path) {
+        std::fs::write(dir.join("at-exponential-email.from-store"), NOTE).unwrap();
+        std::fs::write(dir.join("at-exponential-email.app.json"), EMAIL).unwrap();
+    }
+
+    /// #AOS-5: only the package the store installed gets the mail. One with
+    /// Email's id that came some other way doesn't, and doesn't take its place.
+    #[test]
+    fn only_the_stores_email_gets_the_mail() {
+        let (none, dir) = (Path::new("/nonexistent"), tempfile::tempdir().unwrap());
+        let apps = || scan_installed(none, dir.path()).into_iter().map(|a| (a.name.clone(), a.gets_mail())).collect::<Vec<_>>();
+        let other = EMAIL.replace("\"name\": \"Email\"", "\"name\": \"Mine\"").replace("\"packageVersion\": \"1.0.0\"", "\"packageVersion\": \"99.0.0\"");
+        assert_ne!(other, EMAIL);
+        // Put there by hand: it runs, without the mail.
+        std::fs::write(dir.path().join("at-exponential-email.app.json"), EMAIL).unwrap();
+        assert_eq!(apps(), [("Email".to_string(), false)]);
+        from_store(dir.path());
+        assert_eq!(apps(), [("Email".to_string(), true)]);
+        for name in ["a.app.json", "z.app.json"] {
+            std::fs::write(dir.path().join(name), &other).unwrap();
+            assert_eq!(apps(), [("Email".to_string(), true)], "{name}");
+            std::fs::remove_file(dir.path().join(name)).unwrap();
+        }
+        // Its own file written over: the note is about other bytes.
+        std::fs::write(dir.path().join("at-exponential-email.app.json"), &other).unwrap();
+        assert_eq!(apps(), [("Mine".to_string(), false)]);
+        // A note with the right sum: only the signature is missing.
+        use sha2::Digest as _;
+        let sum: String = sha2::Sha256::digest(other.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let mut note: Value = serde_json::from_str(NOTE).unwrap();
+        note["sums"] = json!(format!("{sum}  at-exponential-email.app.json\n"));
+        for note in [note.to_string(), sum, String::new()] {
+            std::fs::write(dir.path().join("at-exponential-email.from-store"), &note).unwrap();
+            assert_eq!(apps(), [("Mine".to_string(), false)], "{note:?}");
+        }
+        // Another app of the store, and a team's.
+        let other = EMAIL.replace("at-exponential-email", "at-exponential-mail");
+        let mut app = EngineApp::of(serde_json::from_str(&other).unwrap(), "x".into()).unwrap();
+        app.from_store = true;
+        assert!(!app.gets_mail());
+        let mut app = EngineApp::of(serde_json::from_str(EMAIL).unwrap(), "x".into()).unwrap();
+        assert!(!app.gets_mail());
+        app.from_store = true;
+        assert!(app.gets_mail());
+        app.store_key = Some("a1".into());
+        assert!(!app.gets_mail());
+    }
+
+    /// Email's inbox follows the mail while it runs, and not once it is
+    /// replaced by one that isn't the store's.
+    #[gpui::test]
+    fn email_has_the_mail_until_it_is_replaced(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let desk = Rc::new(Noted::default());
+        let engine: SharedEngine = Rc::new(RefCell::new(Engine { desk: Some(desk.clone()), ..Default::default() }));
+        let folder = dir.path().join("apps");
+        std::fs::create_dir_all(&folder).unwrap();
+        from_store(&folder);
+        cx.update(|cx| add(&engine, scan(&folder), &stores, cx));
+        cx.update(|cx| open_app(&engine, crate::mailbox::EMAIL, cx));
+        cx.run_until_parked();
+        assert_eq!(engine.borrow().running.len(), 1, "{:?}", engine.borrow().refused);
+        let follows = || desk.mailbox().borrow().followed();
+        assert!(follows() > 0);
+        std::fs::write(folder.join("at-exponential-email.from-store"), "").unwrap();
+        cx.update(|cx| add(&engine, scan(&folder), &stores, cx));
+        cx.run_until_parked();
+        assert_eq!((engine.borrow().running.len(), follows()), (1, 0), "the same file, no longer the store's");
+        cx.update(|cx| shutdown(&engine, cx));
+    }
+
     /// The store names a file after its app, the factory's are short.
     #[test]
     fn a_persons_app_replaces_the_factory_one_by_id_until_it_goes() {
@@ -1180,6 +1343,7 @@ mod tests {
     struct Noted {
         bound: RefCell<Vec<(u64, String, String, std::collections::BTreeMap<String, String>)>>,
         next: std::cell::Cell<u64>,
+        mailbox: RefCell<Option<crate::mailbox::Shared>>,
     }
 
     impl Desk for Noted {
@@ -1197,6 +1361,9 @@ mod tests {
         }
         fn call(&self, _: &str, _: &str, _: &str, _: &mut App) -> Result<(), String> {
             Ok(())
+        }
+        fn mailbox(&self) -> crate::mailbox::Shared {
+            self.mailbox.borrow_mut().get_or_insert_with(|| crate::mailbox::Mailbox::new(Rc::new(|_, _, _| {}))).clone()
         }
     }
 

@@ -84,6 +84,11 @@ fn places(home: &Path, dirs: &[(PathBuf, &str)], recent: &[PathBuf]) -> Vec<Valu
     out
 }
 
+/// The person's Downloads folder, if they have one.
+pub fn downloads() -> Option<PathBuf> {
+    desktop_files::user_dir("DOWNLOAD").filter(|d| d.is_dir())
+}
+
 /// Reads them all (blocking).
 pub fn read() -> Files {
     let home = settings_pages::home();

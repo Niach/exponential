@@ -618,17 +618,21 @@ fn mails_the_server_never_gives_hold_up_no_other() {
 #[test]
 fn a_mail_sent_again_from_another_account_is_gone_from_the_first() {
     let dir = tempfile::tempdir().unwrap();
-    let server = Server::start(Vec::new());
+    let server = Server::start(vec![message(1, "Keys", "Hi")]);
     let (desk, now) = Desk::ready(dir.path(), &server);
     let first = now["accounts"][0]["id"].clone();
     desk.call("add", json!({"address": "work@example.com", "password": PASSWORD, "servers": server.servers()}));
     let now = desk.until("both", |s| s["setup"]["state"] == "done" && s["accounts"].as_array().unwrap().len() == 2);
     let second = now["accounts"].as_array().unwrap().iter().find(|a| a["address"] == "work@example.com").unwrap()["id"].clone();
-    desk.call("send", json!({"account": first, "to": ["nobody@example.org"], "text": "x"}));
+    let mail = now["mails"].as_array().unwrap().iter().find(|m| m["account"] == first).unwrap()["id"].clone();
+    desk.call("send", json!({"account": first, "to": ["nobody@example.org"], "text": "x", "mail": mail}));
     let now = desk.until("refused", |s| s["outbox"][0]["state"] == "failed");
-    desk.call("send", json!({"account": second, "to": ["jon@example.org"], "text": "x", "out": now["outbox"][0]["id"]}));
-    desk.until("nothing left", |s| s["outbox"].as_array().unwrap().is_empty());
+    assert_eq!(now["sent"], json!([]));
+    let again = desk.call("send", json!({"account": second, "to": ["jon@example.org"], "text": "x", "out": now["outbox"][0]["id"]}));
+    let now = desk.until("nothing left", |s| s["outbox"].as_array().unwrap().is_empty());
     wait("sent once", || server.with(|w| w.delivered.len() == 1));
+    assert!(server.with(|w| w.delivered[0].1.contains("In-Reply-To: <1@example.org>")), "still the answer it was");
+    assert_eq!(now["sent"], json!([again["id"]]));
     // One that is on its way is not sent a second time from the other.
     server.with(|w| w.smtp_waits = true);
     let sent = desk.call("send", json!({"account": first, "to": ["jon@example.org"], "text": "y"}));
