@@ -2445,6 +2445,10 @@ async fn a_transcript_replay_never_holds_a_live_usage_slot() {
 
     let mut launch = spec("basic", &work.0, false);
     launch.replay = true;
+    // The previous test's run may still hold its slot (a title read on the
+    // blocking pool keeps the session alive past the test's end): wait for
+    // it, or the baseline counts a session that is gone during the replay.
+    settle(|| live_usage().sessions == 0).await;
     let before = live_usage().sessions;
     let adapter = ClaudeAgent::new(launch).expect("the adapter builds");
     let listed = work.0.clone();
