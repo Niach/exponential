@@ -10,8 +10,8 @@
 # stay on screen).
 # #EDE-235: the art is a 64 px cover beside the title and artist (Cinnamon's), so the applet fits
 # at the eDE spacing scale. #EDE-305: without the sound service (/services/sound/available false) the
-# volume, Mute and Output give way to one disabled Output select that says No output devices (never a
-# bare "%" or "Choose"); with the service but no sinks the select is that disabled one too.
+# volume, Mute and Output give way to the line No output devices (never a bare "%" or "Choose"); with
+# the service but no sinks Output gives way to it too.
 surface("applet-sound", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_sound", placement: "top-end", size: {width: 380, height: 600}}, functions: ["ede_service", "ede_open_document"]}})
 $/services/media/active = null
 $/services/media/available = false
@@ -50,12 +50,12 @@ volume = Slider(min=0, max=100, step=1, value=$/services/sound/volume, icon="med
 volume_muted = Slider(min=0, max=100, step=1, value=$/services/sound/volume, icon="media-volume-mute", endLabel=concat(values=[$/services/sound/volume, "%"]), showValue=false, on={change: ede_service(action="set_volume", args={percent: $/services/sound/volume}, domain="sound")}, visible=and(values=[cond(if=$/services/sound/available, then=true, else=false), cond(if=$/services/sound/muted, then=true, else=false)]))
 mute = Switch(label="Mute", name="mute", checked=$/services/sound/muted, on={change: ede_service(action="mute", args={on: $/services/sound/muted}, domain="sound")}, visible=cond(if=$/services/sound/available, then=true, else=false))
 output = Select(label="Output", name="output", options=$/services/sound/sinkOptions, value=$/services/sound/defaultSink, on={change: ede_service(action="set_default", args={id: $/services/sound/defaultSink}, domain="sound")}, visible=and(values=[cond(if=$/services/sound/available, then=true, else=false), not(value=eq(a=len(value=$/services/sound/sinkOptions), b=0))]))
-output_none = Select(label="Output", name="output-none", options=[], placeholder="No output devices", disabled=true, visible=not(value=and(values=[cond(if=$/services/sound/available, then=true, else=false), not(value=eq(a=len(value=$/services/sound/sinkOptions), b=0))])))
+output_none = Text(text="No output devices", variant="muted", visible=not(value=and(values=[cond(if=$/services/sound/available, then=true, else=false), not(value=eq(a=len(value=$/services/sound/sinkOptions), b=0))])))
 apps_title = Text(text="Applications", variant="label", visible=not(value=eq(a=len(value=$/services/sound/streams), b=0)))
-streams = List(gap="xs", children=_template($/services/sound/streams, stream, key="id"))
+streams = List(gap="sm", children=_template($/services/sound/streams, stream, key="id"))
 stream = Stack(direction="vertical", gap="none", children=[stream_head, stream_volume])
 stream_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[stream_app, stream_mute])
-stream_app = Text(text=$app, variant="label", lines=1)
+stream_app = Text(text=$app, variant="label", lines=1, style={flexGrow: 1, minWidth: 0})
 stream_mute = Switch(label="Mute", name="stream-mute", checked=$muted, size="compact", on={change: ede_service(action="mute_stream", args={id: $id, on: $muted}, domain="sound")})
 stream_volume = Slider(min=0, max=100, step=1, value=$volume, icon="media-volume-up", endLabel=concat(values=[$volume, "%"]), showValue=false, on={change: ede_service(action="set_stream_volume", args={id: $id, percent: $volume}, domain="sound")})
 sound_foot = Stack(direction="horizontal", gap="sm", align="center", justify="end", children=[sound_settings])

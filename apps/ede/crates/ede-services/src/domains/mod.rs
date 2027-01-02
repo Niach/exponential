@@ -6,6 +6,7 @@ pub mod about;
 pub mod bluetooth;
 pub mod disks;
 pub mod firmware;
+pub mod mail;
 pub mod media;
 pub mod network;
 pub mod power;
@@ -42,7 +43,7 @@ pub fn all() -> Vec<Box<dyn Service>> {
 }
 
 /// #EDE-316: the daemon the compositor runs: every domain of [`all`] and
-/// the person's own, `secrets` (asked of `arcos-secrets`, the
+/// the person's own, `mail` (#AOS-5) and `secrets` (asked of `arcos-secrets`, the
 /// compositor's helper, over the link the compositor hands both when
 /// `[secrets] enabled` says so). The
 /// command line's `get`/`call` and the units' `services.sock` serve
@@ -50,6 +51,7 @@ pub fn all() -> Vec<Box<dyn Service>> {
 pub fn served() -> Vec<Box<dyn Service>> {
     let mut out = all();
     out.push(Box::new(secrets::Secrets::from_env()));
+    out.push(Box::new(mail::Mail::from_env()));
     out
 }
 

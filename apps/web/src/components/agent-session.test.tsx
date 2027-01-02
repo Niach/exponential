@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SteerSessionSnapshot } from "@/lib/steer-session-store"
 import type { SessionRow } from "@/lib/session-tree"
 import enetFixture from "@exp/domain-contract/fixtures/steer-enet.json"
@@ -64,11 +64,13 @@ vi.mock(`@/hooks/use-session-tree`, () => ({
     return messagePage
   },
   useSessionCard: () => null,
+  useSessionRow: (id: string | null) => ({ row: rootRows.find((row) => row.id === id) ?? null, isReady: true }),
   loadEarlierMessages: () => {},
   // #EXP-2741: the ask mirrors' origin cards (loaded by id).
   useMirrorOrigins: () => mirrorOrigins,
 }))
 vi.mock(`@/hooks/use-session-nav`, () => ({ useXrefAgent: () => () => null }))
+let rootRows: SessionRow[] = []
 const openPlan = vi.hoisted(() => vi.fn())
 vi.mock(`@/hooks/use-open-plan`, () => ({ useOpenPlan: () => openPlan }))
 vi.mock(`@/lib/trpc-client`, () => ({ trpc: { sessions: { answer: { mutate: answerMutate } } } }))
@@ -581,6 +583,69 @@ describe(`AgentSessionView long chat open (#FEED-327)`, () => {
     render(<TooltipProvider><AgentSessionView session={idle} /></TooltipProvider>)
     expect(screen.queryByTestId(`transcript-open-wait`)).toBeNull()
     expect(screen.getByTestId(`transcript-sent-inputs`).textContent).toContain(`My own message`)
+  })
+})
+
+// install-trust.json `chat`: a browser that waits for approval.
+describe(`AgentSessionView on an install that waits`, () => {
+  const sealedMessage = {
+    id: `m-sealed`,
+    sessionId: `s1`,
+    teamId: `t1`,
+    rootId: `root`,
+    authorSessionId: null,
+    authorKind: `user`,
+    authorId: `u1`,
+    answeredAt: null,
+    consumedAt: new Date().toISOString(),
+    card: null,
+    createdAt: new Date().toISOString(),
+    body: `exp-sealed:v1:1:${`A`.repeat(96)}`,
+  }
+  const child = { ...session, rootId: `root`, parentId: `root`, sealEpoch: null } as SessionRow
+  const root = { ...session, id: `root`, rootId: `root`, parentId: null, sealEpoch: 1 } as SessionRow
+  const show = () =>
+    render(
+      <TooltipProvider>
+        <AgentSessionView session={child} />
+      </TooltipProvider>
+    )
+  beforeEach(() => {
+    window.history.replaceState(null, ``, `?specimen=install-waiting`)
+    snapshot = snap({ phase: { kind: `starting` }, feed: [], connected: false, tailReading: false })
+    messages = [sealedMessage]
+    rootRows = [root]
+  })
+  afterEach(() => {
+    window.history.replaceState(null, ``, window.location.pathname)
+    rootRows = []
+  })
+
+  for (const [name, rows, message] of [
+    [`with the root's row`, [root], { ...sealedMessage, body: `` }],
+    [`before the root's row has loaded`, [], sealedMessage],
+  ] as const) {
+    it(`a session under an encrypted root shows the waiting state and no locked row, ${name}`, () => {
+      rootRows = [...rows]
+      messages = [message]
+      show()
+      expect(screen.getByTestId(`install-waiting`).textContent).toContain(`Waiting for approval`)
+      expect(screen.queryByText(/Waiting for the key|Can't be opened here/)).toBeNull()
+    })
+  }
+
+  it(`an approved install shows the locked row as before`, () => {
+    window.history.replaceState(null, ``, window.location.pathname)
+    show()
+    expect(screen.queryByTestId(`install-waiting`)).toBeNull()
+    expect(screen.getByText(/Waiting for the key|Can't be opened here/)).toBeTruthy()
+  })
+
+  it(`readable messages stay`, () => {
+    messages = [{ ...sealedMessage, body: `Plain words`, authorKind: `user`, authorId: `u1` }]
+    rootRows = []
+    show()
+    expect(screen.queryByTestId(`install-waiting`)).toBeNull()
   })
 })
 

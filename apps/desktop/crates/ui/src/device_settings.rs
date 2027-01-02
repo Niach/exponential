@@ -311,91 +311,14 @@ pub(crate) fn parse_agent_map<T: serde::de::DeserializeOwned>(
     out
 }
 
-/// EXP-1236 / NEW-59: the Computer use band's tail while the switch is on:
-/// the Computer use model row (`model`, over claude's models), then the Work
-/// screen row (`fixtures/work-screen.json`: the same picker row, directly
-/// under it; `work_screen` = its picker key over `screens`), as the readiness
-/// block's picker rows (`settings::readiness::TAIL_SLOTS`, #EXP-1771 genUI
-/// Selects). Shared with the settings bench.
-pub(crate) fn computer_use_tail(model: String, work_screen: String, screens: &[domain::work_screen::WorkScreenOption]) -> Vec<device_readiness::TailPicker> {
-    let models = crate::coding_selects::model_choices_for(CodingAgent::Claude).iter().map(|(label, value)| (label.to_string(), value.to_string())).collect();
-    let screens = screens.iter().map(|option| (option.label.clone(), crate::coding_selects::work_screen_value(option.value.as_deref()).to_string())).collect();
-    vec![device_readiness::TailPicker { value: model, options: models }, device_readiness::TailPicker { value: work_screen, options: screens }]
-}
-
-/// #EXP-2524: the genUI block's pick event (a `change` of either Select).
-pub(crate) const EVENT_GENUI_PICK: &str = "deviceGenuiPick";
-
-fn genui_options(options: &[domain::genui_model::Choice]) -> Vec<serde_json::Value> {
-    options
-        .iter()
-        .map(|option| {
-            let mut node = serde_json::json!({"label": option.label, "value": option.value, "disabled": option.disabled});
-            if let Some(description) = &option.description {
-                node["description"] = serde_json::json!(description);
-            }
-            node
-        })
-        .collect()
-}
-
-/// #EXP-2524 (genui-model.json LAYOUT): the genUI block as ONE document,
-/// drawn directly after the readiness block's Computer use band: a Section
-/// with the block's icon, the notice as an Alert, the model as ONE `row`
-/// Select (the Computer use model row's component), the fallback as one more
-/// `row` Select while the model is on.
-pub(crate) fn genui_tree(view: &domain::genui_model::View) -> serde_json::Value {
-    use domain::genui_model::test_id;
-    let mut children = Vec::new();
-    if let Some(notice) = &view.notice {
-        children.push(serde_json::json!({
-            "id": test_id("notice"),
-            "component": "Alert",
-            "props": {"type": notice.kind, "title": notice.title, "message": notice.message},
-        }));
-    }
-    let select = |id: &str, slot: &str, label: &str, description: Option<&str>, value: &str, disabled: bool, options: &[domain::genui_model::Choice]| {
-        let mut props = serde_json::json!({
-            "triggerVariant": "row", "label": label, "name": slot, "value": value, "disabled": disabled,
-            "options": genui_options(options), "popupMinWidth": eui_core::layout::SELECT_ROW_POPUP_WIDTH,
-        });
-        if let Some(description) = description {
-            props["description"] = serde_json::json!(description);
-        }
-        serde_json::json!({"id": id, "component": "Select", "props": props,
-            "on": {"change": {"event": {"name": EVENT_GENUI_PICK, "context": {"slot": slot}}}}})
-    };
-    let model = &view.model;
-    children.push(select(test_id("model"), "model", &model.label, None, &model.value, model.disabled, &model.options));
-    if let Some(fallback) = &view.fallback {
-        children.push(select(test_id("fallback"), "fallback", &fallback.title, Some(&fallback.subtitle), &fallback.value, fallback.disabled, &fallback.options));
-    }
-    serde_json::json!({"id": test_id("section"), "component": "Section", "props": {"title": view.title, "icon": view.icon}, "children": children})
-}
-
-/// #EXP-2524: a pick of [`genui_tree`]'s Selects onto the two drafts (the
-/// model's Off = absent; the fallback stores what was picked). `false` = not
-/// a pick (another event, or the Select's open/close `change` without a
-/// value).
-pub(crate) fn apply_genui_pick(
-    name: &str,
-    context: &serde_json::Value,
-    payload: Option<&serde_json::Value>,
-    model: &mut Option<String>,
-    fallback: &mut Option<String>,
-) -> bool {
-    if name != EVENT_GENUI_PICK {
-        return false;
-    }
-    let Some(value) = payload.and_then(|payload| payload.get("value")).and_then(|value| value.as_str()) else {
-        return false;
-    };
-    match context.get("slot").and_then(|slot| slot.as_str()) {
-        Some("model") => *model = (value != domain::genui_model::off()).then(|| value.to_string()),
-        Some("fallback") => *fallback = Some(value.to_string()),
-        _ => return false,
-    }
-    true
+/// NEW-59: the Computer use band's tail while the switch is on: the Work
+/// screen row (`fixtures/work-screen.json`; `work_screen` = its picker key
+/// over `screens`) as the readiness block's picker row
+/// (`settings::readiness::TAIL_SLOTS`, a #EXP-1771 genUI Select). Shared with
+/// the settings bench.
+pub(crate) fn computer_use_tail(work_screen: String, screens: &[domain::work_screen::WorkScreenOption]) -> Vec<device_readiness::TailPicker> {
+    let options = screens.iter().map(|option| (option.label.clone(), crate::coding_selects::work_screen_value(option.value.as_deref()).to_string())).collect();
+    vec![device_readiness::TailPicker { value: work_screen, options }]
 }
 
 /// A REMOTE row's defaults baseline: its `launch_defaults` clamped onto a
@@ -453,18 +376,11 @@ pub struct DeviceSettingsView {
     /// EXP-1196: `Settings.computer_use` — the DEVICE's switch, saved with
     /// the launch defaults it syncs in.
     computer_use: bool,
-    /// EXP-1236: `Settings.computer_use_model`, the picker row under the
-    /// switch while it is on.
-    computer_use_model: String,
     /// NEW-59: `Settings.computer_use_display_id` (`None` = Auto), the Work
-    /// screen row under the model row; its options follow the machine's
+    /// screen row under the switch while it is on; its options follow the machine's
     /// reported displays.
     work_screen: Option<String>,
     work_screen_options: Vec<domain::work_screen::WorkScreenOption>,
-    /// #EXP-2524: `Settings.genui_model` (None = Off) and
-    /// `Settings.genui_fallback` (None = the default).
-    genui_model: Option<String>,
-    genui_fallback: Option<String>,
     agent_tab: CodingAgent,
     editor_agents: Vec<CodingAgent>,
     /// The current baseline as a Settings value (drafts overlay it): kept
@@ -665,11 +581,8 @@ impl DeviceSettingsView {
             codex_effort: seeded.codex_effort.clone(),
             claude_auto_rotate: seeded.auto_rotate_accounts,
             computer_use: seeded.computer_use,
-            computer_use_model: seeded.computer_use_model.clone(),
             work_screen: seeded.computer_use_display_id.clone(),
             work_screen_options,
-            genui_model: seeded.genui_model.clone(),
-            genui_fallback: seeded.genui_fallback.clone(),
             agent_tab: seeded.default_agent,
             editor_agents,
             seeded_label: label.clone(),
@@ -841,62 +754,6 @@ impl DeviceSettingsView {
                     .collect()
             })
             .unwrap_or_default()
-    }
-
-    /// #EXP-2524: a pick in the genUI block lands in its draft and saves
-    /// through the launch defaults (EXP-694 autosave), like the Computer use
-    /// switch; the Selects' open/close `change` (no value) is ignored.
-    fn on_genui_event(&mut self, event: &eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
-        if apply_genui_pick(&event.name, &event.context, event.payload.as_ref(), &mut self.genui_model, &mut self.genui_fallback) {
-            self.save_defaults(cx);
-            cx.notify();
-        }
-    }
-
-    /// #EXP-2524: the genUI block's context for this dialog's machine.
-    fn genui_context(
-        &self,
-        row: Option<&domain::rows::DeviceRow>,
-        online: bool,
-        mine: bool,
-        cx: &mut App,
-    ) -> domain::genui_model::Context {
-        let claude_signed_in = if self.own {
-            serde_json::to_value(own_agent_status(cx).0)
-                .is_ok_and(|accounts| domain::genui_model::claude_signed_in(Some(&accounts)))
-        } else {
-            domain::genui_model::claude_signed_in(row.and_then(|row| row.agent_accounts.as_ref()))
-        };
-        domain::genui_model::Context {
-            settings: domain::genui_model::GenuiSettings {
-                genui_model: self.genui_model.clone(),
-                genui_fallback: self.genui_fallback.clone(),
-            },
-            // #EXP-2302: the owner sees the device's private `ui` models
-            // (its own report on this machine) and the peer rows.
-            models: if self.own {
-                crate::device_models::ModelsSection::own_report(cx)
-                    .or_else(|| domain::device_models::DeviceModels::parse(row.and_then(|row| row.models.as_ref())))
-            } else if mine {
-                row.and_then(|row| crate::private_models::merged(row, true, cx))
-            } else {
-                domain::device_models::DeviceModels::parse(row.and_then(|row| row.models.as_ref()))
-            },
-            peers: mine.then(|| {
-                crate::private_models::refresh(cx);
-                crate::private_models::peers(row.and_then(|row| row.device_id.as_deref()), cx)
-            }),
-            claude_signed_in,
-            local: self.own,
-            owner: mine,
-            online,
-            capable: self.own
-                || row.is_some_and(|row| row.cap_ids().iter().any(|cap| cap == coding::doctor::GENUI_MODEL_CAP)),
-            device: row
-                .and_then(|row| row.label.clone())
-                .filter(|label| !label.trim().is_empty())
-                .unwrap_or_else(|| self.device_id.clone()),
-        }
     }
 
     fn set_error(&mut self, key: impl Into<String>, message: Option<SharedString>, cx: &mut App) {
@@ -1585,11 +1442,8 @@ impl DeviceSettingsView {
         self.claude_effort = baseline.claude_effort.clone();
         self.codex_model = baseline.codex_model.clone();
         self.codex_effort = baseline.codex_effort.clone();
-        self.computer_use_model = baseline.computer_use_model.clone();
         self.claude_auto_rotate = baseline.auto_rotate_accounts;
         self.computer_use = baseline.computer_use;
-        self.genui_model = baseline.genui_model.clone();
-        self.genui_fallback = baseline.genui_fallback.clone();
         self.work_screen = baseline.computer_use_display_id.clone();
         self.refresh_work_screen(Some(&row), cx);
         if !self.editor_agents.contains(&self.agent_tab) {
@@ -1611,20 +1465,17 @@ impl DeviceSettingsView {
         drafted.codex_effort = self.codex_effort.clone();
         drafted.auto_rotate_accounts = self.claude_auto_rotate;
         drafted.computer_use = self.computer_use;
-        drafted.computer_use_model = self.computer_use_model.clone();
         drafted.computer_use_display_id = self.work_screen.clone();
-        drafted.genui_model = self.genui_model.clone();
-        drafted.genui_fallback = self.genui_fallback.clone();
         drafted
     }
 
-    /// EXP-1236 / NEW-59: the Computer use band's model and Work screen rows,
-    /// only while the switch is on.
+    /// NEW-59: the Computer use band's Work screen row, only while the switch
+    /// is on.
     fn computer_use_rows(&self) -> Vec<device_readiness::TailPicker> {
         if !self.computer_use {
             return Vec::new();
         }
-        computer_use_tail(self.computer_use_model.clone(), crate::coding_selects::work_screen_value(self.work_screen.as_deref()).to_string(), &self.work_screen_options)
+        computer_use_tail(crate::coding_selects::work_screen_value(self.work_screen.as_deref()).to_string(), &self.work_screen_options)
     }
 
     /// EXP-694: pay out what the debounce still owes as the page goes away
@@ -1778,7 +1629,6 @@ impl DeviceSettingsView {
                 self.prompt_update_now(self.label(row.as_ref()), live, window, cx);
             }
             device_doc::REMOVE => self.prompt_remove(self.label(row.as_ref()), window, cx),
-            EVENT_GENUI_PICK => self.on_genui_event(&event, cx),
             name if crate::settings::readiness::EVENTS.contains(&name) => {
                 let Some(readiness) = crate::settings::readiness::event(name, &event.context, &payload) else { return };
                 self.readiness_event(readiness, row.as_ref(), window, cx);
@@ -1832,12 +1682,8 @@ impl DeviceSettingsView {
                 self.computer_use = on;
                 self.save_defaults(cx);
             }
-            Event::Pick { slot, value } => {
-                if slot == 0 {
-                    self.computer_use_model = value;
-                } else {
-                    self.work_screen = domain::work_screen::work_screen_picked_id(&value);
-                }
+            Event::Pick { value, .. } => {
+                self.work_screen = domain::work_screen::work_screen_picked_id(&value);
                 self.save_defaults(cx);
             }
             _ => {}
@@ -1996,9 +1842,6 @@ impl DeviceSettingsView {
                 input.readiness = true;
                 data.insert("block".into(), block);
             }
-            // #EXP-2524: the genUI block after the Computer use band.
-            let ctx = self.genui_context(row.as_ref(), online, mine, cx);
-            input.genui = Some(genui_tree(&domain::genui_model::genui_model_view(&ctx)));
             // #EXP-2582: the job queue.
             let doctor = if self.own {
                 CodingHub::global(cx).read(cx).doctor.device.as_ref().and_then(|doctor| serde_json::to_value(doctor).ok())
@@ -2362,79 +2205,15 @@ mod tests {
         assert_eq!(domain::work_screen::work_screen_picked_id("space").as_deref(), Some("space"));
     }
 
-    fn genui_case_tree(name: &str) -> serde_json::Value {
-        let case = domain::genui_model::GENUI_MODEL["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|case| case["name"].as_str() == Some(name))
-            .unwrap_or_else(|| panic!("{name}"));
-        let ctx: domain::genui_model::Context = serde_json::from_value(case["ctx"].clone()).unwrap();
-        let tree = super::genui_tree(&domain::genui_model::genui_model_view(&ctx));
-        serde_json::from_value::<eui_core::NestedNode>(tree.clone()).expect("the document parses");
-        tree
-    }
-
-    /// #EXP-2524: the genUI block is one Section of row Selects with the
-    /// fixture's test ids; the fallback row shows only while the model is on.
+    /// #AOS-4: no control shows the old model keys any more, but a save (it
+    /// replaces) hands them back as stored.
     #[test]
-    fn the_genui_block_draws_the_fixture_view() {
-        let off = genui_case_tree("the IDE's own device, nothing set: Off, no fallback row");
-        assert_eq!((off["id"].as_str(), off["component"].as_str()), (Some("device-genui"), Some("Section")));
-        assert_eq!((off["props"]["title"].as_str(), off["props"]["icon"].as_str()), (Some("genUI"), Some("sparkles")));
-        let children = off["children"].as_array().unwrap();
-        assert_eq!(children.len(), 1, "Off: no notice, no fallback row");
-        assert_eq!(children[0]["id"], "device-genui-model");
-        assert_eq!(children[0]["component"], "Select");
-        assert_eq!(children[0]["props"]["triggerVariant"], "row");
-        assert_eq!(children[0]["props"]["label"], "genUI model");
-        assert_eq!(children[0]["props"]["value"], "off");
-
-        let on = genui_case_tree("owner, Claude Haiku: the fallback row shows the default");
-        let children = on["children"].as_array().unwrap();
-        let ids: Vec<&str> = children.iter().map(|child| child["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["device-genui-model", "device-genui-fallback"]);
-        assert_eq!(children[1]["props"]["label"], "If it's unavailable");
-        assert_eq!(children[1]["props"]["description"], "Model busy, not loaded, or a screen fails the checks twice");
-        assert_eq!(children[1]["props"]["value"], "haiku");
-
-        let shared = genui_case_tree("a teammate's shared device: read-only notice, both controls disabled");
-        let children = shared["children"].as_array().unwrap();
-        assert_eq!(children[0]["id"], "device-genui-notice");
-        assert_eq!(children[0]["component"], "Alert");
-        assert!(children[1..].iter().all(|select| select["props"]["disabled"] == true));
-
-        let no_login = genui_case_tree("no Claude login: hosted choices disabled with the reason, the stored pick stays");
-        let haiku = no_login["children"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|child| child["id"] == "device-genui-model")
-            .and_then(|select| select["props"]["options"].as_array().unwrap().iter().find(|option| option["value"] == "haiku").cloned())
-            .unwrap();
-        assert_eq!(haiku["disabled"], true);
-        assert!(haiku["description"].as_str().unwrap().starts_with("Sign in to Claude on "));
-    }
-
-    /// #EXP-2524: a pick sets the drafts (the model's Off = absent) and
-    /// rides the launch-defaults wire; the Select's open/close `change`
-    /// (no value) and other events change nothing.
-    #[test]
-    fn a_genui_pick_updates_the_draft() {
-        let mut seeded = super::remote_baseline(Some(&serde_json::json!({ "genuiModel": "haiku" })));
-        assert_eq!((seeded.genui_model.as_deref(), seeded.genui_fallback.as_deref()), (Some("haiku"), None));
-        let (mut model, mut fallback) = (seeded.genui_model.clone(), seeded.genui_fallback.clone());
-        let pick = |slot: &str| serde_json::json!({ "slot": slot });
-        assert!(!super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "open": true })), &mut model, &mut fallback));
-        assert!(!super::apply_genui_pick("readinessPick", &pick("model"), Some(&serde_json::json!({ "value": "opus" })), &mut model, &mut fallback));
-        assert_eq!(model.as_deref(), Some("haiku"));
-        assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("fallback"), Some(&serde_json::json!({ "value": "off" })), &mut model, &mut fallback));
-        assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "value": "opus" })), &mut model, &mut fallback));
-        (seeded.genui_model, seeded.genui_fallback) = (model.clone(), fallback.clone());
-        let wire = serde_json::to_value(coding::defaults_wire(&seeded)).unwrap();
-        assert_eq!((wire["genuiModel"].as_str(), wire["genuiFallback"].as_str()), (Some("opus"), Some("off")));
-        assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "value": "off" })), &mut model, &mut fallback));
-        assert_eq!(model, None, "Off is never stored");
+    fn a_save_keeps_the_old_model_keys() {
+        let stored = serde_json::json!({ "computerUseModel": "opus", "genuiModel": "haiku", "genuiFallback": "off" });
+        let wire = serde_json::to_value(coding::defaults_wire(&super::remote_baseline(Some(&stored)))).unwrap();
+        for (key, value) in stored.as_object().unwrap() {
+            assert_eq!(&wire[key], value, "{key}");
+        }
     }
 
     /// EXP-765: the code field is offered for a REMOTE machine only — the own

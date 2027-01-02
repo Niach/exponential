@@ -49,6 +49,7 @@ export type ShellEvent =
   | { kind: `window.closed`; id: string }
   | { kind: `window.focused`; id: string }
   | { kind: `window.titled`; id: string; title: string }
+  | { kind: `window.app`; id: string; app: string }
   | { kind: `window.minimized`; id: string }
   | { kind: `window.restored`; id: string }
   | { kind: `window.moved`; id: string; workspace: number }
@@ -154,6 +155,14 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
     case `window.titled`: {
       const w = s.windows.find((x) => x.id === e.id)
       if (w) w.title = e.title as string
+      break
+    }
+    case `window.app`: {
+      const w = s.windows.find((x) => x.id === e.id)
+      if (!w) break
+      const was = w.app
+      w.app = e.app as string
+      if (s.taskbar.previews === was && !s.windows.some((x) => x.app === was)) s.taskbar.previews = null
       break
     }
     case `window.minimized`: {
@@ -970,8 +979,10 @@ export function startMenuNav(
     .slice(0, START_MENU_FILES_LIMIT)
     .map((f) => row({ id: `file:${f.uri}`, kind: `file`, title: f.title, subtitle: f.folder, icon: f.icon, target: { file: f.uri } }))
   const placeRows = ranked(places, (p) => titleRank(p.row.title, query, p.extra))
-    .slice(0, START_MENU_PLACES_LIMIT)
     .map((p) => p.row)
+    // A team's app is an app: once, under Apps.
+    .filter((r) => !appRows.some((a) => a.id === r.id))
+    .slice(0, START_MENU_PLACES_LIMIT)
   const issueRows = startMenuIssues(state, issues).map((i) =>
     row({
       id: `issue:${i.id}`,

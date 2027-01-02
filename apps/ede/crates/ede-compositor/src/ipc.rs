@@ -432,6 +432,33 @@ impl Ipc {
     }
 }
 
+/// `output` at `g` as the protocol lists it.
+pub(crate) fn output_info(output: &smithay::output::Output, g: crate::layout::Rect, primary: bool) -> OutputInfo {
+    let current = output.current_mode();
+    let preferred = output.preferred_mode();
+    let modes = output
+        .modes()
+        .into_iter()
+        .map(|m| ede_protocol::ModeInfo { width: m.size.w, height: m.size.h, refresh: m.refresh, preferred: Some(m) == preferred, current: Some(m) == current })
+        .collect();
+    let p = output.physical_properties();
+    OutputInfo {
+        name: output.name(),
+        x: g.loc.x,
+        y: g.loc.y,
+        width: g.size.w,
+        height: g.size.h,
+        scale: output.current_scale().fractional_scale(),
+        modes,
+        make: p.make,
+        model: p.model,
+        physical_mm: [p.size.w, p.size.h],
+        space: None,
+        transform: crate::outputs::transform_of(output).map(String::from),
+        primary,
+    }
+}
+
 impl Ede {
     pub fn shell_listening(&self) -> bool {
         self.ipc.shell_subscribed()
@@ -1034,7 +1061,7 @@ impl Ede {
                     let info = CaptureInfo { width: 0, height: 0, stride: 0, format: "argb8888".into(), serial: self.frame_serial, unchanged: true, notice: None };
                     return Ok(Some((serde_json::to_value(info).unwrap(), None)));
                 }
-                use crate::backend::readback::{Key, Later};
+                use crate::backend::readback::{Key, Later, Waiter};
                 let key = match target {
                     CaptureTarget::Output { name } => {
                         if !self.desk.space.outputs().any(|o| o.name() == name) {
@@ -1061,7 +1088,8 @@ impl Ede {
                 // #PERF-24: on the backend's GLES renderer the loop never
                 // waits for the GPU: answered when the readback is done.
                 if self.capture_gles.is_some() {
-                    if let Later::Waiting = self.capture_later(key.clone(), crate::spaces::scope::Caller { conn: id, call: call_id })? {
+                    let mut waiters = vec![Waiter::Call(crate::spaces::scope::Caller { conn: id, call: call_id })];
+                    if let Later::Waiting = self.capture_later(key.clone(), &mut waiters)? {
                         return Ok(None);
                     }
                 }
@@ -1122,7 +1150,7 @@ impl Ede {
                 self.move_to_workspace(&w, index, false);
                 json(serde_json::Value::Null)
             }
-            Request::SetOutput { name, mode, scale, position, transform, primary } => {
+            Request::SetOutput { name, mode, scale, position, transform, primary, enabled } => {
                 let mode = match mode {
                     Some(m) => Some(crate::config::parse_mode(&m).ok_or_else(|| fail(ErrorCode::Invalid, "mode must be WxH or WxH@R"))?),
                     None => None,
@@ -1136,12 +1164,13 @@ impl Ede {
                 if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
                     return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
                 }
-                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
+                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary, enabled }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
             Request::BindShortcuts { owner, shortcuts } => {
-                let taken = |t: &crate::shortcuts::Trigger| t.syms().iter().any(|&sym| crate::input::binding(&t.mods(), sym).is_some());
-                let bound = self.ipc.shortcuts.bind(id, &owner, shortcuts, taken);
+                // #AOS-15: what the desktop has, with the person's own keys.
+                let keymap = crate::keymap::Keymap::new(&self.config).unwrap_or_default();
+                let bound = self.ipc.shortcuts.bind(id, &owner, shortcuts, |t| keymap.taken(t));
                 json(serde_json::to_value(bound).unwrap())
             }
             Request::UnbindShortcuts { owner } => {
@@ -1424,8 +1453,21 @@ impl Ede {
             // #EXP-2898: the computer-use tray's rows and their Stop, and
             // Settings' screen permission: the shell the compositor started,
             // by connection.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
-                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one or switches the screen permission"))
+            Request::RecordShortcut { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started records a shortcut")),
+            Request::RecordShortcut { on } => {
+                if on && (self.is_locked() || self.sealed_prompt_up()) {
+                    return Err(fail(ErrorCode::Conflict, "the keys are the lock's or a prompt's"));
+                }
+                json(serde_json::json!({ "id": self.record_shortcut(on) }))
+            }
+            Request::ListOffOutputs => json(serde_json::to_value(self.off_output_infos()).unwrap()),
+            Request::PointerDevices => json(serde_json::to_value(self.pointer_devices.info()).unwrap()),
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
+                Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one, switches the screen permission or places the window buttons"))
+            }
+            Request::SetWindowButtons { buttons } => {
+                self.motion.buttons = buttons.into_iter().map(|b| (b.window, smithay::utils::Rectangle::new((b.x, b.y).into(), (b.width.max(1), b.height.max(1)).into()))).collect();
+                json(serde_json::Value::Null)
             }
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_runs()).unwrap()),
             Request::TakeBackScreen { session } => {
@@ -1569,7 +1611,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-340: the shell's tray and Settings alone.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
@@ -2006,21 +2048,7 @@ impl Ede {
 
     pub fn output_infos(&self) -> Vec<OutputInfo> {
         let primary = self.primary_output();
-        self.desk.space
-            .outputs()
-            .filter_map(|o| {
-                let g = self.desk.space.output_geometry(o)?;
-                let current = o.current_mode();
-                let preferred = o.preferred_mode();
-                let modes = o
-                    .modes()
-                    .into_iter()
-                    .map(|m| ede_protocol::ModeInfo { width: m.size.w, height: m.size.h, refresh: m.refresh, preferred: Some(m) == preferred, current: Some(m) == current })
-                    .collect();
-                let p = o.physical_properties();
-                Some(OutputInfo { name: o.name(), x: g.loc.x, y: g.loc.y, width: g.size.w, height: g.size.h, scale: o.current_scale().fractional_scale(), modes, make: p.make, model: p.model, physical_mm: [p.size.w, p.size.h], space: None, transform: crate::outputs::transform_of(o).map(String::from), primary: primary.as_ref() == Some(o) })
-            })
-            .collect()
+        self.desk.space.outputs().filter_map(|o| Some(output_info(o, self.desk.space.output_geometry(o)?, primary.as_ref() == Some(o)))).collect()
     }
 
     pub fn window_event(&mut self, kind: &str, window: &Window) {
@@ -2056,7 +2084,14 @@ impl Ede {
         // #EDE-316: whether the secrets helper runs is decided at the start.
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
+        if config.accessibility != self.config.accessibility {
+            self.typing_aids_changed();
+        }
+        let zoom = self.config.zoom.clone();
         self.config = config;
+        self.zoom_configured(&zoom);
+        // #AOS-15: read again on the next key.
+        self.hotkeys.keymap = None;
         let keyboard = self.desk.seat.get_keyboard().unwrap();
         let xkb = smithay::input::keyboard::XkbConfig { layout: &kb.layout, variant: &kb.variant, options: Some(kb.options.clone()).filter(|o| !o.is_empty()), ..Default::default() };
         self.desk.virtual_keymap = None;
@@ -2064,10 +2099,17 @@ impl Ede {
             tracing::warn!("keyboard layout {:?} rejected on reload: {e:?}", kb.layout);
         }
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
+        self.outputs_off.forget_live();
+        if let Err(e) = self.settle_outputs_off() {
+            tracing::warn!("screens: {e}");
+        }
         self.apply_output_settings();
         self.update_x11_scale();
+        self.settle_input_method();
+        let pointers = self.pointer_devices.configure(&self.config.mouse, &self.config.touchpad);
         self.emit(events::CONFIG_RELOADED, serde_json::Value::Null);
-        Ok(())
+        // Last: a device's refusal keeps nothing else back.
+        pointers
     }
 }
 

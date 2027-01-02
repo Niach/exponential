@@ -382,3 +382,45 @@ delegate_noop!(Tool: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1);
 delegate_noop!(Tool: ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(Tool: ext_image_capture_source_v1::ExtImageCaptureSourceV1);
 delegate_noop!(Tool: ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1);
+
+/// On the GPU a copy is read back off the main loop: a region is still its
+/// pixels of the capture, copies asked for together are all answered, and a
+/// client that drops its frame meanwhile harms nobody. Skipped without a
+/// software EGL device, unless `EDE_EXPECT_EGL=1`.
+#[test]
+fn on_the_gpu_copies_come_back_asynchronously() {
+    std::env::set_var("LP_NUM_THREADS", "2");
+    let h = harness(1.0, (800, 600));
+    let _app = app(&h);
+    match h.with(|e| e.capture_on_gles_for_tests()) {
+        Ok(()) => {}
+        Err(e) if std::env::var("EDE_EXPECT_EGL").is_ok_and(|v| v == "1") => panic!("EDE_EXPECT_EGL=1 but no software EGL device: {e}"),
+        Err(e) => {
+            eprintln!("skipped: no software EGL device ({e})");
+            return;
+        }
+    }
+    let region = (200, 150, 300, 250);
+    let mut quitter = Client::connect(h.connect());
+    let mut tools = [Client::connect(h.connect()), Client::connect(h.connect())];
+    let ask = |c: &mut Client| {
+        let output = c.tool.output.clone().unwrap();
+        let frame = c.tool.wlr.as_ref().unwrap().capture_output_region(0, &output, region.0, region.1, region.2, region.3, &c.qh, ());
+        c.until("buffer_done", |t| t.wlr_buffer_done);
+        let (buffer, file) = c.buffer(region.2, region.3, region.2 * 4, wl_shm::Format::Xrgb8888);
+        frame.copy(&buffer);
+        (frame, buffer, file)
+    };
+    let (frame, buffer, _file) = ask(&mut quitter);
+    frame.destroy();
+    buffer.destroy();
+    let files: Vec<_> = tools.iter_mut().map(|c| ask(c).2).collect();
+    quitter.roundtrip();
+    let shown = h.capture_shared(0);
+    for (c, file) in tools.iter_mut().zip(&files) {
+        c.until("ready", |t| t.wlr_ready || t.wlr_failed);
+        assert!(c.tool.wlr_ready && !c.tool.wlr_failed);
+        assert_eq!(rgb(&read_back(file, region.2, region.3, region.2 * 4)), crop_rgb(&shown, region));
+    }
+    assert!(h.with(|e| e.captures_read_back()) > 0, "read back asynchronously");
+}

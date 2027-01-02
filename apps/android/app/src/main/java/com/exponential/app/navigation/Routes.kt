@@ -103,6 +103,7 @@ object Routes {
         return when (page) {
             "account" -> accountId?.let { "server/$it" }
             "assistant" -> ASSISTANT_SETTINGS
+            "model-jobs" -> MODEL_JOBS_SETTINGS
             "notifications" -> NOTIFICATION_SETTINGS
             "security" -> SECURITY
             "about" -> ABOUT
@@ -140,6 +141,7 @@ object Routes {
     const val LICENSES = "third-party-licenses"
 
     /** #EXP-1815: Settings › Notifications (notification-delivery.json SETTINGS). */
+    const val MODEL_JOBS_SETTINGS = "settings/model-jobs"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
 
     /** #VAPP-185: Settings › MCP › Activity (settings-mcp.json `activityPage`). */

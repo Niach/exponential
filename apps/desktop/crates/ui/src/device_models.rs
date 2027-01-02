@@ -408,11 +408,9 @@ impl ModelsSection {
         }
         .to_string();
         let from = self.from.take();
-        // #EXP-2302: a pull from a peer and Make active on a `ui` model go
-        // through the server even on the device itself (it brokers the
-        // transfer; the pick is the device's launch defaults).
-        let ui = self.local.as_ref().is_some_and(|report| report.items.iter().any(|item| item.id == id && item.kind == "ui"));
-        let via_server = from.is_some() || (action == "activate" && ui);
+        // #EXP-2302: a pull from a peer goes through the server even on the
+        // device itself (it brokers the transfer).
+        let via_server = from.is_some();
         // The device the server call targets: the row's, or this machine's.
         let server_target = match self.source.clone() {
             Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| crate::ede_component::device_id(&dir)),
@@ -565,7 +563,7 @@ mod tests {
 
     #[test]
     fn the_remove_confirm_names_the_model() {
-        let (view, _) = case_view("UI generation from a phone: make active, remove, download");
+        let (view, _) = case_view("UI generation from a phone: remove, download");
         let tree = models_tree(&view, false, Some("Express 2B"));
         let text = tree.to_string();
         assert!(text.contains("Remove Express 2B? It downloads again when you need it."));

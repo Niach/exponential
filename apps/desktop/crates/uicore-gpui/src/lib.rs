@@ -36,7 +36,7 @@ use eui_gpui::view::{SurfaceView, SurfaceViewOptions};
 #[cfg(target_os = "linux")]
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer as ShellLayer, LayerShellOptions};
 use gpui::{
-    div, point, popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions}, prelude::*, px, size, AnyWindowHandle, App, Bounds, Entity, Pixels, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind, WindowOptions,
+    div, point, popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions}, prelude::*, px, size, AnyWindowHandle, App, Bounds, DisplayId, Entity, Pixels, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind, WindowOptions,
 };
 use serde_json::Value;
 use uicore_data::Feed;
@@ -65,12 +65,13 @@ pub struct SurfaceRoot {
     pub fill: bool,
     /// #EDE-305: a dialog window: Escape closes it as its frame's × does
     /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
-    /// The host's own Escape comes first ([`Surfaces::set_escape`]).
-    pub escape: Option<(String, Rc<RefCell<Vec<String>>>, Option<Escape>)>,
+    /// The host's own Escape comes first ([`Surfaces::set_escape`]); any
+    /// other window has that alone (no closed list).
+    pub escape: Option<(String, Option<Rc<RefCell<Vec<String>>>>, Option<Escape>)>,
 }
 
-/// A dialog's Escape as the host takes it (`true` = taken, it stays open).
-/// The dialog's window is busy meanwhile: what changes it is deferred.
+/// A window's Escape as the host takes it (`true` = taken, a dialog stays
+/// open). The window is busy meanwhile: what changes it is deferred.
 pub type Escape = Rc<dyn Fn(&str, &mut App) -> bool>;
 
 /// The input region a window was last given.
@@ -161,6 +162,7 @@ impl Render for SurfaceRoot {
                             if host.as_ref().is_some_and(|host| host(&name, cx)) {
                                 return cx.stop_propagation();
                             }
+                            let Some(closed) = &closed else { return };
                             closed.borrow_mut().push(name.clone());
                             window.remove_window();
                             cx.stop_propagation();
@@ -529,6 +531,23 @@ pub fn hosted_positioner(panel: Option<(Edge, f32)>, side: OverlaySide, align: O
     HostedPositioner { anchor_rect, anchor, gravity, adjustment, offset: side_offset(side, gap) }
 }
 
+/// A popup document's (the calendar, the start menu): over a bottom panel it
+/// stands on the panel's edge as the hosted ones do ([`hosted_positioner`]),
+/// never down over the buttons.
+pub fn popup_positioner(panel: Option<(Edge, f32)>, placement: Placement, anchor_rect: Bounds<Pixels>) -> HostedPositioner {
+    let align = match placement {
+        Placement::TopStart => Some(OverlayAlign::Start),
+        Placement::TopEnd => Some(OverlayAlign::End),
+        _ => None,
+    };
+    if let (Some((Edge::Bottom, _)), Some(align)) = (panel, align) {
+        return hosted_positioner(panel, OverlaySide::Top, align, anchor_rect);
+    }
+    let (anchor, gravity) = placement_anchor(placement);
+    let adjustment = PopupConstraintAdjustment::SLIDE_X | PopupConstraintAdjustment::SLIDE_Y | PopupConstraintAdjustment::FLIP_Y;
+    HostedPositioner { anchor_rect, anchor, gravity, adjustment, offset: point(px(0.0), px(POPUP_GAP)) }
+}
+
 fn side_offset(side: OverlaySide, gap: f32) -> gpui::Point<Pixels> {
     match side {
         OverlaySide::Top => point(px(0.0), px(-gap)),
@@ -554,12 +573,12 @@ impl ShellHost for LayerShellHost {
     }
 
     fn popup(&self, name: &str, parent: &Region, anchor_rect: Bounds<Pixels>, placement: Placement, size: (u32, u32), _cx: &mut App) -> Placed {
-        let (anchor, gravity) = placement_anchor(placement);
+        let p = popup_positioner(parent.panel, placement, anchor_rect);
         let parent_handle: AnyWindowHandle = parent.handle.into();
         // A popup document grabs: it takes the keyboard as it maps, whatever
         // its parent layer does (#EDE-86: the start menu under the taskbar).
         // A hosted popover (a hover preview) never does.
-        let kind = WindowKind::AnchoredPopup(PopupOptions { parent: parent_handle, anchor_rect, anchor, gravity, constraint_adjustment: PopupConstraintAdjustment::SLIDE_X | PopupConstraintAdjustment::SLIDE_Y | PopupConstraintAdjustment::FLIP_Y, offset: point(px(0.0), px(POPUP_GAP)), grab: true });
+        let kind = WindowKind::AnchoredPopup(PopupOptions { parent: parent_handle, anchor_rect: p.anchor_rect, anchor: p.anchor, gravity: p.gravity, constraint_adjustment: p.adjustment, offset: p.offset, grab: true });
         Placed { kind, bounds: popup_bounds(anchor_rect, (size.0 as f32, size.1 as f32)), namespace: Some(layer_namespace(&self.namespace, name)) }
     }
 
@@ -569,7 +588,12 @@ impl ShellHost for LayerShellHost {
         let p = hosted_positioner(parent.panel, side, layer.align.unwrap_or_default(), anchor_rect);
         let parent_handle: AnyWindowHandle = parent.handle.into();
         let kind = WindowKind::AnchoredPopup(PopupOptions { parent: parent_handle, anchor_rect: p.anchor_rect, anchor: p.anchor, gravity: p.gravity, constraint_adjustment: p.adjustment, offset: p.offset, grab: hosted_grabs(layer) });
-        Some(Placed { kind, bounds: Bounds { origin: root.origin, size: root.size }, namespace: Some(hosted_namespace(&self.namespace, &parent.name, &layer.owner)) })
+        let mut namespace = hosted_namespace(&self.namespace, &parent.name, &layer.owner);
+        // `ede_protocol::TOOLTIP_NAMESPACE_SUFFIX`: the compositor leaves Escape to the window.
+        if layer.kind == "Tooltip" {
+            namespace.push_str(":tooltip");
+        }
+        Some(Placed { kind, bounds: Bounds { origin: root.origin, size: root.size }, namespace: Some(namespace) })
     }
 }
 
@@ -641,8 +665,8 @@ impl Surfaces {
         self.dialogs = names.iter().map(|n| n.to_string()).collect();
     }
 
-    /// #AOS-3: asked at a dialog's Escape before it closes (a step back
-    /// inside it).
+    /// #AOS-3: asked at a window's Escape (a step back inside it), before
+    /// it closes a dialog.
     pub fn set_escape(&mut self, escape: Escape) {
         self.escape = Some(escape);
     }
@@ -666,6 +690,12 @@ impl Surfaces {
 
     pub fn is_open(&self, name: &str) -> bool {
         self.open.contains_key(name) && !self.closed.borrow().iter().any(|n| n == name)
+    }
+
+    /// Is an open document's window still there (the compositor closes the
+    /// ones of an output that went)?
+    pub fn is_alive(&self, name: &str, cx: &mut App) -> bool {
+        self.open.get(name).is_some_and(|region| region.handle.update(cx, |_, _, _| ()).is_ok())
     }
 
     /// #EDE-273: forgets the window documents closed from their frame (the
@@ -737,7 +767,7 @@ impl Surfaces {
 
     /// Opens `doc` in a window of `kind`; the view records bounds so popups
     /// can anchor at a component.
-    fn open_window(&mut self, doc: &Document, placed: Placed, feed: &Feed, cx: &mut App) -> Option<Region> {
+    fn open_window(&mut self, doc: &Document, placed: Placed, display: Option<DisplayId>, feed: &Feed, cx: &mut App) -> Option<Region> {
         let theme = self.theme.clone();
         let plugin = (self.plugin_for)(&doc.name);
         let hosted_popups = self.host.hosts_popups();
@@ -778,6 +808,7 @@ impl Surfaces {
                 window_bounds: Some(WindowBounds::Windowed(placed.bounds)),
                 titlebar: None,
                 app_id: Some(placed.namespace.unwrap_or_else(|| self.app_id.clone())),
+                display_id: display,
                 focus: false,
                 is_resizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
@@ -786,7 +817,7 @@ impl Surfaces {
         };
         let fill = is_window && !dialog;
         let closed = is_window.then(|| self.closed.clone());
-        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone(), self.escape.clone()));
+        let escape = (dialog || is_window && self.escape.is_some()).then(|| (doc.name.clone(), dialog.then(|| self.closed.clone()), self.escape.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {
@@ -798,7 +829,7 @@ impl Surfaces {
                     });
                 }
                 let view = cx.new(|cx| {
-                    // #EDE-297: a panel's tooltips open off its edge (a 48 px taskbar has no room for them inside).
+                    // #EDE-297: a panel's tooltips open off its edge (a 40 px taskbar has no room for them inside).
                     let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, hosted_tooltips, reduced_motion: cx.reduce_motion(), ..SurfaceSettings::default() };
                     let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: name.clone(), theme: Some(theme), mode: Mode::Dark, host: plugin, settings: Some(settings), ..Default::default() }, window, cx);
                     v.record_bounds(true);
@@ -842,12 +873,21 @@ impl Surfaces {
 
     /// A layer document on screen (not twice).
     pub fn open_layer(&mut self, doc: &Document, feed: &Feed, cx: &mut App) -> bool {
+        self.open_layer_at(doc, None, feed, cx)
+    }
+
+    /// [`Self::open_layer`] on `display`, wherever the primary output is.
+    pub fn open_layer_on(&mut self, doc: &Document, display: DisplayId, feed: &Feed, cx: &mut App) -> bool {
+        self.open_layer_at(doc, Some(display), feed, cx)
+    }
+
+    fn open_layer_at(&mut self, doc: &Document, display: Option<DisplayId>, feed: &Feed, cx: &mut App) -> bool {
         self.reap_closed();
         if self.open.contains_key(&doc.name) || !matches!(doc.surface, SurfaceHeader::Layer { .. } | SurfaceHeader::Window { .. }) {
             return false;
         }
         let placed = self.host.layer(&doc.name, &doc.surface);
-        match self.open_window(doc, placed, feed, cx) {
+        match self.open_window(doc, placed, display, feed, cx) {
             Some(region) => {
                 tracing::info!(document = %doc.name, "surface opened");
                 self.open.insert(doc.name.clone(), region);
@@ -875,7 +915,7 @@ impl Surfaces {
             return false;
         };
         let placed = self.host.popup(&doc.name, &parent, anchor_rect, popup.placement, (popup.size.width, popup.size.height), cx);
-        match self.open_window(doc, placed, feed, cx) {
+        match self.open_window(doc, placed, None, feed, cx) {
             Some(region) => {
                 tracing::info!(document = %doc.name, "popup opened");
                 self.open.insert(doc.name.clone(), region);
@@ -1307,12 +1347,12 @@ mod tests {
         Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) }
     }
 
-    /// #EDE-252: the factory taskbar is a bottom panel 48 px thick.
+    /// #EDE-252: the factory taskbar is a bottom panel 40 px thick.
     #[test]
     fn the_taskbar_is_a_bottom_panel() {
         let taskbar = uicore_docs::DOCS.iter().find(|d| d.name == "taskbar").unwrap();
         let header = ede_ui::surface::normalize_surface(&taskbar.json()["surface"]).expect("the taskbar's header");
-        assert_eq!(panel_of(&header), Some((Edge::Bottom, 48.0)));
+        assert_eq!(panel_of(&header), Some((Edge::Bottom, 40.0)));
     }
 
     /// #EDE-252: a context menu opened at the pointer in a bottom panel
@@ -1360,6 +1400,15 @@ mod tests {
         let p = hosted_positioner(None, OverlaySide::Bottom, OverlayAlign::Start, at(5.0, 5.0, 0.0, 0.0));
         assert_eq!((p.anchor, p.gravity), (PopupAnchor::BottomLeft, PopupGravity::BottomRight));
         assert_eq!(p.adjustment, PopupConstraintAdjustment::SLIDE_X | PopupConstraintAdjustment::FLIP_Y);
+    }
+
+    /// #AOS-28: the calendar hangs over the clock's panel, clear of it.
+    #[test]
+    fn a_popup_document_stands_on_its_bottom_panel() {
+        let p = popup_positioner(Some((Edge::Bottom, 48.0)), Placement::TopEnd, at(1800.0, 8.0, 60.0, 32.0));
+        assert_eq!(p.anchor_rect, at(1800.0, 0.0, 60.0, 48.0));
+        assert_eq!((p.anchor, p.gravity), (PopupAnchor::TopRight, PopupGravity::TopLeft));
+        assert_eq!(p.offset, point(px(0.0), px(-POPUP_GAP)));
     }
 
     #[test]

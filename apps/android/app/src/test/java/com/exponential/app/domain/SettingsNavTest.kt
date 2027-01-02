@@ -140,7 +140,7 @@ class SettingsNavTest {
         val owner = SettingsNavGroups.groups(isOwner = true)
         assertEquals(listOf("team", "boards", "agents", "apps", "personal"), owner.keys.toList())
         assertEquals(listOf("general", "members", "issues", "repositories", "prompts", "widget", "storage"), owner["team"])
-        assertEquals(listOf("account", "assistant", "notifications", "security", "about"), owner["personal"])
+        assertEquals(listOf("account", "assistant", "model-jobs", "notifications", "security", "about"), owner["personal"])
         val member = SettingsNavGroups.groups(isOwner = false)
         assertEquals(listOf("@agents", "mcp", "skills"), member["agents"])
     }
@@ -151,7 +151,7 @@ class SettingsNavTest {
         assertEquals(phone.getValue("settings").jsonArray.map { it.jsonPrimitive.content }, SettingsNavGroups.PHONE_SETTINGS)
         assertEquals(phone.getValue("team").jsonArray.map { it.jsonPrimitive.content }, SettingsNavGroups.PHONE_TEAM)
         assertEquals(
-            listOf(listOf("account", "assistant", "notifications", "security"), listOf("about")),
+            listOf(listOf("account", "assistant", "model-jobs", "notifications", "security"), listOf("about")),
             SettingsNavGroups.phoneSettingsGroups(),
         )
         assertEquals(SettingsNavGroups.PHONE_TEAM, SettingsNavGroups.phoneTeamRows(isOwner = true).map { it.id })

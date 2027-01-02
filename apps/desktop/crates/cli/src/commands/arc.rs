@@ -15,7 +15,11 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail};
 use backend_arc::here::{Here, Link};
 use backend_arc::kind::Settings;
+use backend_arc::sign_in::{AgentSignIn, Attempt, Why};
 use backend_arc::{accounts, doctor, genui, voice_cli, ArcKind};
+use coding::agent_login::LoginProgress;
+use coding::CodingAgent;
+use runner::agent_login_host::{sign_in_for, Asker, End};
 use runner::background::Working;
 use runner_core::backends::Registry;
 
@@ -69,6 +73,54 @@ pub fn kind() -> ArcKind {
                 log::warn!("arc: the new sign-in isn't run yet: {err:#}");
             }
         })),
+        agent_sign_in: Some(Arc::new(AgentSignIns)),
+    }
+}
+
+/// Claude's and Codex's own sign-in, for the phones of this computer's ARCs.
+struct AgentSignIns;
+
+/// What the sign-in's program hears of the phone.
+struct Phone<'a>(&'a Attempt<'a>);
+
+impl Asker for Phone<'_> {
+    fn page(&self, progress: &LoginProgress) {
+        (self.0.page)(progress.url.clone().unwrap_or_default(), progress.code.clone());
+    }
+
+    /// A refused one ends the sign-in, and that is what the phone hears.
+    fn code(&self, _id: &str, _ok: bool, _message: &str) {}
+
+    fn may(&self) -> bool {
+        (self.0.may)()
+    }
+
+    fn ends_on_refusal(&self) -> bool {
+        true
+    }
+
+    fn keeps_time(&self) -> bool {
+        true
+    }
+}
+
+impl AgentSignIn for AgentSignIns {
+    fn has(&self, machine_dir: &Path, agent: CodingAgent, account: &str) -> bool {
+        coding::agent_profiles::get(machine_dir, agent, account).is_some()
+    }
+
+    fn run(&self, attempt: Attempt<'_>) -> Result<(), Why> {
+        if api::member_spaces::active() {
+            return Err(Why::Failed);
+        }
+        let stop = attempt.stop.clone();
+        sign_in_for(&Phone(&attempt), attempt.machine_dir, attempt.agent, attempt.account, &attempt.codes, stop).map_err(|end| match end {
+            End::NotStarted => Why::NotStarted,
+            End::Refused => Why::Refused,
+            End::Cancelled => Why::Cancelled,
+            End::Expired => Why::Expired,
+            End::Failed => Why::Failed,
+        })
     }
 }
 

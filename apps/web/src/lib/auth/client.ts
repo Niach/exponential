@@ -1,3 +1,4 @@
+import { closeSealedFiles } from "@/lib/enet/sealed-files"
 import { createAuthClient } from "better-auth/react"
 import {
   deviceAuthorizationClient,
@@ -76,6 +77,16 @@ function storeLastSession(data: SessionData | null): void {
   } catch {
     // storage blocked or full: the next cold load asks the server first
   }
+}
+
+/** Somebody else signed in on this browser: an open page starts over as them,
+ *  so nothing of the person before stays on it. Their session is stored
+ *  first: the new page begins with it, not with the one before. */
+export function startOverAs(data: SessionData): void {
+  // Signing in leaves these pages by a full load of its own.
+  if (window.location.pathname.startsWith(`/auth/`)) return
+  storeLastSession(data)
+  window.location.reload()
 }
 
 /** Dates survive JSON as strings: the fields the client reads as dates. */
@@ -179,6 +190,7 @@ export async function fetchSessionOnce(): Promise<SessionData | null> {
       // whose tRPC calls all 401.
       restored = false
       noteSessionEnded()
+      void closeSealedFiles()
       setSession(null)
       cacheTimestamp = Date.now()
       storeLastSession(null)

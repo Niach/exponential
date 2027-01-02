@@ -74,6 +74,7 @@ pub(crate) fn section_for_page(id: &str) -> Option<SettingsSection> {
     Some(match id {
         "account" => S::Account,
         "assistant" => S::Voice,
+        "model-jobs" => S::ModelJobs,
         "notifications" => S::Notifications,
         "security" => S::ApiKeys,
         "device" => S::ThisDevice,
@@ -109,6 +110,7 @@ pub(crate) fn page_for_section(section: &SettingsSection, assistant: Option<&str
     let page = match section {
         S::Account => "account",
         S::Voice => "assistant",
+        S::ModelJobs => "model-jobs",
         S::Notifications => "notifications",
         S::ApiKeys => "security",
         S::ThisDevice => "device",

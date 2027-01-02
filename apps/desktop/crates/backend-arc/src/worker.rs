@@ -16,7 +16,7 @@ use crate::hub::{Hub, Input};
 use crate::modules::Modules;
 use crate::net::{Net, RegistryTrust};
 use crate::outbox::Outbox;
-use crate::session::Me;
+use crate::session::{Me, Trust};
 use crate::speech::{EtalkSpeech, NoSpeech, Speech};
 use crate::store::Store;
 use crate::tools::{ArcTools, INSTRUCTIONS};
@@ -62,6 +62,8 @@ pub struct WorkerConfig {
     pub genui: Option<Arc<crate::genui::Genui>>,
     /// Exponential's sign-in, for the phone that just scanned (#ARC-44).
     pub sign_in: Arc<dyn crate::link::SignIn>,
+    /// Claude's and Codex's, for the phones.
+    pub agent_sign_in: Option<Arc<dyn crate::sign_in::AgentSignIn>>,
     /// Once true, nothing it was asked for goes on.
     pub disconnected: Disconnected,
 }
@@ -80,6 +82,29 @@ pub enum Ended {
     Stopped,
     /// A new build is installed: start again on it.
     Renew,
+}
+
+/// How often this computer's sign-in is looked at.
+const ACCOUNT: Duration = Duration::from_secs(5);
+
+/// Tells the hub when another Exponential account is signed in here, or none.
+fn watch_account(machine_dir: PathBuf, mut accounts: Vec<String>, stopping: Arc<AtomicBool>, hub: flume::Sender<Input>) {
+    let run = move || loop {
+        std::thread::sleep(ACCOUNT);
+        if stopping.load(Ordering::SeqCst) {
+            return;
+        }
+        let now = crate::exponential::signed_in_as(&machine_dir);
+        if now != accounts {
+            accounts = now.clone();
+            if hub.send(Input::Account(now)).is_err() {
+                return;
+            }
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("arc-account".into()).spawn(run) {
+        log::warn!("arc: a change of the account isn't noticed: {e}");
+    }
 }
 
 /// Runs until `stop()` turns true, or `renew()` does while no turn runs (or
@@ -166,6 +191,21 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         })
     };
     let (linking, link_ended) = (link.busy(), link.ended());
+    let sign_ins = {
+        let (trust, disconnected) = (RegistryTrust(net.registry().clone()), cfg.disconnected.clone());
+        let stopping = stopping.clone();
+        let here = move |phone: &device_registry::DeviceKey| {
+            let phone = enet_core::EndpointId::from_bytes(phone);
+            !stopping.load(Ordering::SeqCst) && !(disconnected.0)() && phone.is_ok_and(|phone| trust.is_phone(&phone.to_string()))
+        };
+        let tx = hub_tx.clone();
+        crate::sign_in::watch(cfg.machine_dir.clone(), cfg.agent_sign_in.clone(), here, move |phone, event| {
+            if let Ok(to) = enet_core::EndpointId::from_bytes(phone) {
+                let _ = tx.send(Input::AgentInfo { to: vec![to.to_string()], event });
+            }
+        })
+    };
+    let (signing, signing_ended) = (sign_ins.busy(), sign_ins.ended());
 
     let busy = Arc::new(AtomicBool::new(false));
     let hub_thread = {
@@ -187,6 +227,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
         let here_dir = cfg.store.dir().to_path_buf();
         let machine_dir_apps = cfg.machine_dir.clone();
+        let account_dir = cfg.machine_dir.clone();
+        let (net_apps, rt_apps) = (net.clone(), rt.handle().clone());
         std::thread::Builder::new()
             .name("arc-hub".into())
             .spawn(move || {
@@ -224,12 +266,25 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                     let _ = tx.send(Input::AgentInfo { to, event });
                 });
                 let tx = hub_tx.clone();
-                let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), move |told| {
+                let changed = hub_tx.clone();
+                let fetch = move |phone: &str| {
+                    let Ok(phone) = phone.parse() else { return };
+                    let (net, (got, list)) = (net_apps.clone(), flume::bounded(1));
+                    // Not `block_on`: that panics when the worker stops meanwhile.
+                    rt_apps.spawn(async move { got.send(net.fetch_list(phone).await) });
+                    if list.recv() == Ok(true) {
+                        let _ = changed.send(Input::DevicesChanged);
+                    }
+                };
+                let apps = crate::apps::watch(machine_dir_apps, store.clone(), Arc::new(RegistryTrust(registry.clone())), fetch, move |told| {
                     let _ = tx.send(Input::Apps(told));
                 });
+                let accounts = crate::exponential::signed_in_as(&account_dir);
+                watch_account(account_dir, accounts.clone(), stopping.clone(), hub_tx.clone());
                 let mut display = Display::new(Some(store.file("surface.json")));
-                match crate::pictures::Pictures::start() {
-                    Ok(pictures) => display.set_loader(Box::new(pictures)),
+                let pictures = crate::pictures::Setting::load(store.clone(), &accounts);
+                match crate::pictures::start(pictures.switch()) {
+                    Ok(loader) => display.set_loader(Box::new(loader)),
                     Err(e) => log::warn!("arc: no pictures on the ARC: {e}"),
                 }
                 let mut hub = Hub::new(
@@ -246,7 +301,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                 })
                 .with_answers(answers)
                 .with_apps(apps)
-                .with_link(link);
+                .with_pictures(pictures)
+                .with_link(link)
+                .with_sign_in(sign_ins);
                 let mut here = devices.with(|r| hub.here().named(r));
                 here.save(&here_dir);
                 let mut last_tick = Instant::now();
@@ -301,7 +358,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
         if last_renew.elapsed() >= RENEW_EVERY {
             last_renew = Instant::now();
             new_since = renew().then(|| new_since.unwrap_or_else(Instant::now));
-            let idle = !answers && !linking.load(Ordering::SeqCst);
+            let idle = !answers && !linking.load(Ordering::SeqCst) && !signing.load(Ordering::SeqCst);
             if new_since.is_some_and(|since| idle || since.elapsed() >= LONGEST) {
                 log::info!("arc: a new build is installed: starting again on it");
                 ended = Ended::Renew;
@@ -326,6 +383,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
     let _ = hub_thread.join();
     if !link_ended.wait(SIGN_IN_ENDS) {
         log::warn!("arc: the phone's sign-in still runs {} s after the stop", SIGN_IN_ENDS.as_secs());
+    }
+    if !signing_ended.wait(SIGN_IN_ENDS) {
+        log::warn!("arc: a sign-in of Claude or Codex still runs {} s after the stop", SIGN_IN_ENDS.as_secs());
     }
     crate::here::Here::forget(cfg.store.dir());
     tools.revoke_all();

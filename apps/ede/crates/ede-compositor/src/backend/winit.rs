@@ -30,7 +30,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
         "winit".to_string(),
         PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Exponential".into(), model: "Desktop (nested)".into(), serial_number: "Unknown".into() },
     );
-    let _global = state.person_output_global(&output);
+    state.announce_output(&output);
     output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
     // #EDE-317: that flip is the GL's, not a rotation; this output does not rotate.
     output.user_data().insert_if_missing_threadsafe(|| crate::outputs::FixedTransform);
@@ -54,6 +54,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
     let backend = Rc::new(RefCell::new(backend));
     let importer = backend.clone();
     state.dmabuf_importer = Some(Box::new(move |dmabuf| importer.borrow_mut().renderer().import_dmabuf(dmabuf, None).is_ok()));
+    state.motion.live = true;
     // Captures on the window's GLES renderer (#EDE-100).
     let capturer = backend.clone();
     state.capture_renderer = Some(Box::new(move |state, what| super::capture_on_gles(capturer.borrow_mut().renderer(), state, what)));

@@ -1,8 +1,8 @@
 //! Apps on the Engine (#VAPP-273): the shell hosts `eengine` for every
 //! package in `$XDG_CONFIG_HOME/arcos/apps/*.app.json` (next
 //! to the `ui/` documents; `EDE_APPS_DIR` overrides). One `SqliteRecordStore`
-//! and one `FsBlobStore` under the data directory serve them all, keyed by
-//! app id; the identity is `local` (this device, no account); the host kind
+//! and one `FsBlobStore` per computer ([`computer_dir`]) serve them all, keyed by
+//! app id, signed in or not; the identity is `local` (this device, no account); the host kind
 //! is `ede`. Every app runs the desktop runner's core (`eengine_runner`:
 //! the same `app`, `consent`, `permissions` and `toast` surfaces as an
 //! exported app) in ONE genUI host per app; its window is a plain toplevel
@@ -143,11 +143,16 @@ impl EngineApp {
             && !reaches_out(&body["queries"])
     }
 
-    /// Does the app run for the shell's life, whatever desktop is open? One
-    /// that reads this computer, or one with no records of its own (#AOS-5:
-    /// a saved screen).
+    /// Does the app run for the shell's life, signed in or not, whatever
+    /// desktop is open? One that reads this computer, and every one the shell
+    /// serves (#AOS-5).
     pub fn lasts(&self) -> bool {
-        self.reads_system() || (self.served() && self.file["body"]["records"].as_object().is_none_or(|kinds| kinds.is_empty()))
+        self.reads_system() || self.served()
+    }
+
+    /// Does the app have records of its own (a saved screen has none)?
+    pub fn keeps_records(&self) -> bool {
+        self.file["body"]["records"].as_object().is_some_and(|kinds| !kinds.is_empty())
     }
 
     /// The app's page in the Exponential app, as its window key.
@@ -180,7 +185,7 @@ fn app_catalog() -> Option<eui_core::ExtensionDef> {
 
 /// The factory apps the package installs (`$EDE_FACTORY_APPS_DIR`, else
 /// `/usr/share/arcos/apps`); a person's file of the same name
-/// in [`apps_dir`] replaces one.
+/// or app in [`apps_dir`] replaces one.
 pub const FACTORY_APPS_DIR: &str = "/usr/share/arcos/apps";
 
 pub fn factory_apps_dir() -> PathBuf {
@@ -209,39 +214,105 @@ pub fn data_dir() -> PathBuf {
     data.join("arcos").join("apps")
 }
 
-/// Beside the old shared store once a Local desktop took a copy of it.
-pub const CLAIMED_MARKER: &str = "claimed-by.json";
+/// The installed apps' records, files and vaults: one set per computer,
+/// signed in or not, whatever desktop is open (#AOS-5).
+pub fn computer_dir() -> PathBuf {
+    data_dir().join("system")
+}
 
-/// #EDE-65 J5b: a Local desktop's apps keep their records, files and vaults
-/// in the desktop's own folder (`<desktop>/apps`): two desktops never share
-/// them, and they go wherever the desktop goes (a Share's archive, a purge).
-/// The ONE store every Local desktop used before ([`data_dir`]) is copied,
-/// once, into the index's CURRENT desktop (the one the person used it
-/// with; `current` = None: whichever opens first), a staging folder renamed
-/// into place; the original stays with [`CLAIMED_MARKER`] beside it.
-pub fn local_data_dir(desktop_dir: &Path, desktop_id: &str, current: Option<&str>, shared: &Path) -> PathBuf {
-    let dir = desktop_dir.join("apps");
-    let heir = current.is_none_or(|c| c == desktop_id);
-    if !heir || dir.exists() || !shared.join("records.sqlite").exists() || shared.join(CLAIMED_MARKER).exists() {
-        return dir;
+/// Beside the oldest store ([`data_dir`] itself) once a Local desktop took a copy of it.
+const CLAIMED_MARKER: &str = "claimed-by.json";
+
+/// Where an installed app's records were before [`computer_dir`], the first
+/// to ask first: the current Local desktop's folder (`<desktop>/apps`), the
+/// one store from before the desktops had their own (`shared`) unless a
+/// desktop took it, then the other desktops', the last used first,
+/// archived ones too.
+pub fn earlier_stores(desktops: &elocal::Desktops, shared: &Path) -> Vec<PathBuf> {
+    let used = |dir: &Path| std::fs::metadata(dir.join("records.sqlite")).and_then(|m| m.modified()).ok();
+    let (mut current, mut others) = (Vec::new(), Vec::new());
+    for desktop in desktops.all() {
+        let dir = desktops.desktop_dir(&desktop.id).join("apps");
+        let Some(at) = used(&dir) else { continue };
+        if desktops.current() == Some(desktop.id.as_str()) {
+            current.push(dir);
+        } else {
+            others.push((at, dir));
+        }
     }
-    let staging = desktop_dir.join(".apps-import");
-    let _ = std::fs::remove_dir_all(&staging);
-    let copied = copy_dir(shared, &staging).and_then(|()| std::fs::rename(&staging, &dir));
-    match copied {
-        Ok(()) => {
-            let marker = json!({"desktop": desktop_dir, "at": elocal::time::now()});
-            if let Err(e) = std::fs::write(shared.join(CLAIMED_MARKER), marker.to_string()) {
-                tracing::warn!("apps: {e}");
+    others.sort_by(|a, b| b.0.cmp(&a.0));
+    if !shared.join(CLAIMED_MARKER).exists() && used(shared).is_some() {
+        current.push(shared.to_path_buf());
+    }
+    current.extend(others.into_iter().map(|(_, dir)| dir));
+    current
+}
+
+/// Each of `apps` that never wrote to the computer's store gets its set from
+/// the first of the `earlier` stores that has one: no merging, and the
+/// originals stay as they are. Before the apps run. A store that can't be
+/// read ends the search for that app, so that it never settles for an older
+/// set; the next start tries again.
+pub fn take_over(apps: &[EngineApp], stores: &Stores, earlier: &[PathBuf]) {
+    let missing: Vec<&EngineApp> = apps.iter().filter(|a| a.keeps_records() && matches!(stores.storage.has_app(&a.id), Ok(false))).collect();
+    if missing.is_empty() || earlier.is_empty() {
+        return;
+    }
+    let staging = stores.data_dir.join(".earlier");
+    let mut opened: Vec<Option<SqliteRecordStore>> = Vec::new();
+    for app in missing {
+        for (n, dir) in earlier.iter().enumerate() {
+            if opened.len() == n {
+                opened.push(open_copy(dir, &staging.join(n.to_string())).map_err(|e| tracing::warn!(dir = %dir.display(), "the apps' earlier records: {e}")).ok());
             }
-            tracing::info!(desktop = %desktop_dir.display(), "the apps' shared records moved into the Local desktop");
-        }
-        Err(e) => {
-            tracing::warn!("apps: copying the shared records: {e}");
-            let _ = std::fs::remove_dir_all(&staging);
+            let Some(store) = &opened[n] else { break };
+            match take_from(app, stores, dir, store) {
+                Ok(false) => {}
+                Ok(true) => {
+                    tracing::info!(app = %app.id, from = %dir.display(), "the app's records are the computer's now");
+                    break;
+                }
+                Err(e) => {
+                    tracing::warn!(app = %app.id, dir = %dir.display(), "the app's earlier records: {e}");
+                    break;
+                }
+            }
         }
     }
-    dir
+    drop(opened);
+    let _ = std::fs::remove_dir_all(&staging);
+}
+
+/// A copy of the store in `dir`, opened: an interrupted write is finished in
+/// the copy (its journal comes along), never in the original.
+fn open_copy(dir: &Path, staging: &Path) -> Result<SqliteRecordStore, String> {
+    let _ = std::fs::remove_dir_all(staging);
+    std::fs::create_dir_all(staging).map_err(|e| e.to_string())?;
+    for name in ["records.sqlite", "records.sqlite-journal", "records.sqlite-wal"] {
+        if dir.join(name).exists() {
+            std::fs::copy(dir.join(name), staging.join(name)).map_err(|e| e.to_string())?;
+        }
+    }
+    SqliteRecordStore::open(staging.join("records.sqlite")).map_err(|e| e.to_string())
+}
+
+/// The app's set out of `dir`, its records last: they are what says that the
+/// computer has the set. False = `dir` has none.
+fn take_from(app: &EngineApp, stores: &Stores, dir: &Path, store: &SqliteRecordStore) -> Result<bool, String> {
+    if !store.has_app(&app.id).map_err(|e| e.to_string())? {
+        return Ok(false);
+    }
+    let files = Path::new("files").join(&app.id);
+    if dir.join(&files).is_dir() {
+        copy_dir(&dir.join(&files), &stores.data_dir.join(&files)).map_err(|e| e.to_string())?;
+    }
+    let vault = Path::new(app.key()).join("vault.json");
+    if dir.join(&vault).is_file() && !stores.data_dir.join(&vault).exists() {
+        std::fs::create_dir_all(stores.data_dir.join(app.key())).map_err(|e| e.to_string())?;
+        std::fs::copy(dir.join(&vault), stores.data_dir.join(&vault)).map_err(|e| e.to_string())?;
+    }
+    stores.storage.take_app(&app.id, store).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -261,16 +332,20 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The apps of the factory directory, then the person's own, a file of the
-/// same name in the person's directory replacing the factory one (never an
-/// older format's: it would not open); by file name.
+/// The apps of the factory directory, then the person's own, one with the
+/// same file name or id in the person's directory replacing the factory one
+/// (never an older format's: it would not open; nor, by its id, an older
+/// version: arcOS brought a newer one since); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
     for app in scan(personal) {
         if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
             continue;
         }
-        apps.retain(|a| a.path.file_name() != app.path.file_name());
+        if apps.iter().any(|a| a.path.file_name() != app.path.file_name() && a.is(&app.id) && app_host::store::is_newer(&a.version, &app.version)) {
+            continue;
+        }
+        apps.retain(|a| a.path.file_name() != app.path.file_name() && !a.is(&app.id));
         apps.push(app);
     }
     apps.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name()));
@@ -328,14 +403,20 @@ pub fn launcher_entry(app: &EngineApp) -> apps::App {
     }
 }
 
+/// The installed apps with records of their own, by package id.
+pub fn kept_here(apps: &[EngineApp]) -> Vec<String> {
+    apps.iter().filter(|a| a.lasts() && a.keeps_records()).map(|a| a.id.clone()).collect()
+}
+
 /// #EXP-2782: the start menu's entries of the login's published team apps
 /// (`synced::login_apps`): one per team app under its key (the server's app
 /// id: [`open_app`] opens that team's window), named like its window: the
-/// team's name after the app's when another team publishes the same package.
-pub fn team_entries(apps: &[synced::TeamApp]) -> Vec<apps::App> {
+/// team's name after the app's when another team publishes the same package
+/// or the computer has it too, with records of its own (`here`, package ids).
+pub fn team_entries(apps: &[synced::TeamApp], here: &[String]) -> Vec<apps::App> {
     apps.iter()
         .map(|t| {
-            let shared = apps.iter().filter(|o| o.app.id == t.app.id).count() > 1;
+            let shared = apps.iter().filter(|o| o.app.id == t.app.id).count() > 1 || here.iter().any(|id| t.app.is(id));
             let name = match &t.app.team {
                 Some(team) if shared => format!("{} · {team}", t.app.name),
                 _ => t.app.name.clone(),
@@ -436,6 +517,8 @@ pub struct Engine {
     /// minus the sidebar, the taskbar and the panel margins); the runner's
     /// 1024×720 when it fits. The shell sets it at start and on an output change.
     pub window_max: (u32, u32),
+    /// The computer's own apps with records ([`kept_here`]) beside a login's team apps.
+    pub here: Vec<String>,
     /// The packages the Engine refused, by key: not tried again until another one comes.
     refused: HashMap<String, Value>,
     /// A closed app window sends its app to the background; it ends with the engine (#EDE-141).
@@ -459,11 +542,11 @@ impl Engine {
     }
 
     /// The window's title: the app's name, with its team's when another
-    /// running app is the same package.
+    /// running app, or one of the computer's own, is the same package.
     fn title(&self, i: usize) -> String {
         let app = &self.running[i].app;
         match &app.team {
-            Some(team) if self.running.iter().filter(|r| r.app.id == app.id).count() > 1 => format!("{} · {team}", app.name),
+            Some(team) if self.running.iter().filter(|r| r.app.id == app.id).count() > 1 || self.here.iter().any(|id| app.is(id)) => format!("{} · {team}", app.name),
             _ => app.name.clone(),
         }
     }
@@ -732,13 +815,14 @@ pub fn retain(engine: &SharedEngine, keep: impl Fn(&EngineApp) -> bool, cx: &mut
 
 /// Every running app's seat on the desktop agent's hub (`exposes`),
 /// writing through each app's pump (#EDE-141: [`exposes::Seats`], replaced
-/// at every boot).
+/// at every boot). An installed app without records has nothing to offer.
 pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
     let names = exposes::server_names(&engine.running.iter().map(|r| &r.app).collect::<Vec<_>>());
     engine
         .running
         .iter()
         .zip(names)
+        .filter(|(r, _)| r.app.store_key.is_some() || r.app.keeps_records())
         .map(|(r, server)| {
             let storage = r.ctx.runner.borrow().as_ref().map(|runner| runner.storage().clone());
             let package = r.ctx.runner.borrow().as_ref().map(|runner| runner.instance().package().clone()).unwrap_or(Value::Null);
@@ -850,55 +934,131 @@ pub fn widget_slot(n: usize, sizes: &[String]) -> (uicore_model::layout::Size, u
 
 #[cfg(test)]
 mod tests {
-    /// #EDE-65 J5b: each Local desktop's apps have their own records; the
-    /// old shared store goes, copied once, to the index's current desktop
-    /// (the first to open only when none is current).
-    #[test]
-    fn a_local_desktop_owns_its_apps_records() {
-        let root = tempfile::tempdir().unwrap();
-        let (shared, used, other) = (root.path().join("apps"), root.path().join("d1"), root.path().join("d2"));
-        let seed = |shared: &Path| {
-            std::fs::create_dir_all(shared.join("files")).unwrap();
-            std::fs::write(shared.join("records.sqlite"), "old records").unwrap();
-            std::fs::write(shared.join("files").join("f1"), "a file").unwrap();
-        };
-        seed(&shared);
-        std::fs::create_dir_all(&used).unwrap();
-        std::fs::create_dir_all(&other).unwrap();
-
-        // Another desktop opens first: it starts empty, the store waits for the current one.
-        assert_eq!(super::local_data_dir(&other, "d2", Some("d1"), &shared), other.join("apps"));
-        assert!(!other.join("apps").exists());
-        assert!(!shared.join(super::CLAIMED_MARKER).exists());
-
-        let dir = super::local_data_dir(&used, "d1", Some("d1"), &shared);
-        assert_eq!(dir, used.join("apps"));
-        assert_eq!(std::fs::read_to_string(dir.join("records.sqlite")).unwrap(), "old records");
-        assert_eq!(std::fs::read_to_string(dir.join("files").join("f1")).unwrap(), "a file");
-        // The original stays, claimed; nobody gets it again.
-        assert_eq!(std::fs::read_to_string(shared.join("records.sqlite")).unwrap(), "old records");
-        assert!(shared.join(super::CLAIMED_MARKER).exists());
-        assert!(!used.join(".apps-import").exists());
-        super::local_data_dir(&other, "d2", Some("d2"), &shared);
-        assert!(!other.join("apps").exists());
-        std::fs::write(dir.join("records.sqlite"), "d1's records").unwrap();
-        super::local_data_dir(&used, "d1", Some("d1"), &shared);
-        assert_eq!(std::fs::read_to_string(dir.join("records.sqlite")).unwrap(), "d1's records");
-
-        // No current desktop: the first to open takes it.
-        let (shared, first) = (root.path().join("apps2"), root.path().join("d3"));
-        seed(&shared);
-        std::fs::create_dir_all(&first).unwrap();
-        let dir = super::local_data_dir(&first, "d3", None, &shared);
-        assert_eq!(std::fs::read_to_string(dir.join("records.sqlite")).unwrap(), "old records");
-        // An empty desktop's own store opens apart.
-        let stores = super::Stores::open(other.join("apps")).unwrap();
-        assert_eq!(stores.data_dir, other.join("apps"));
-    }
-
     use super::*;
+    use eengine::RecordStore as _;
 
     const SAMPLE: &str = include_str!("../../../../../ede/apps/notes.app.json");
+
+    fn sample() -> EngineApp {
+        let mut app = EngineApp::of(serde_json::from_str(SAMPLE).unwrap(), PathBuf::from("notes")).unwrap();
+        app.id = KEPT_ID.1.into();
+        app
+    }
+
+    fn write(store: &SqliteRecordStore, app: &str, write_id: &str, write: eengine::RecordWrite) {
+        store.write(app, &eengine::WriteBatch { write_id: write_id.into(), writes: vec![write], at: "2026-12-01T10:00:00.000Z".into() }, Some("me")).unwrap();
+    }
+
+    fn note(store: &SqliteRecordStore, app: &str, id: &str, text: &str) {
+        let data = json!({"text": text}).as_object().unwrap().clone();
+        write(store, app, &format!("w-{id}"), eengine::RecordWrite::Upsert { id: id.into(), kind: "Note".into(), data, create: true });
+    }
+
+    fn texts(store: &SqliteRecordStore, app: &str) -> Vec<String> {
+        store.rows(app).unwrap().iter().map(|r| r.data["text"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// A store as one was before, with one note of Notes, last used at `at`.
+    fn earlier(dir: &Path, text: &str, at: u64) {
+        let app = sample().id;
+        let stores = Stores::open(dir.to_path_buf()).unwrap();
+        note(&stores.storage, &app, "n-1", text);
+        std::fs::create_dir_all(dir.join("files").join(&app)).unwrap();
+        std::fs::write(dir.join("files").join(&app).join("f1"), text).unwrap();
+        std::fs::create_dir_all(dir.join(&app)).unwrap();
+        std::fs::write(dir.join(&app).join("vault.json"), text).unwrap();
+        drop(stores);
+        used(dir, at);
+    }
+
+    fn used(dir: &Path, at: u64) {
+        let file = std::fs::File::options().write(true).open(dir.join("records.sqlite")).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at)).unwrap();
+    }
+
+    /// #AOS-5: an installed app's records are the computer's: its set comes
+    /// once out of the current Local desktop, the original stays, and what
+    /// becomes of that desktop is nothing to the app.
+    #[test]
+    fn an_apps_earlier_records_become_the_computers_once() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("shared");
+        let mut desktops = elocal::Desktops::open(root.path().join("desktops")).unwrap();
+        let other = desktops.current().unwrap().to_string();
+        let current = desktops.create("Second").unwrap().id;
+        let apps_of = |desktops: &elocal::Desktops, id: &str| desktops.desktop_dir(id).join("apps");
+        let (old, dir) = (apps_of(&desktops, &other), apps_of(&desktops, &current));
+        earlier(&old, "the other desktop's", 2_000);
+        earlier(&dir, "the current desktop's", 1_000);
+        note(&Stores::open(dir.clone()).unwrap().storage, "another", "a-1", "another app's");
+        let original = std::fs::read(dir.join("records.sqlite")).unwrap();
+
+        let app = sample();
+        let apps = [app.clone()];
+        let stores = Stores::open(shared.join("system")).unwrap();
+        take_over(&apps, &stores, &earlier_stores(&desktops, &shared));
+        assert_eq!(texts(&stores.storage, &app.id), ["the current desktop's"], "not the other's, used later");
+        assert_eq!(stores.storage.history(&app.id, "n-1").unwrap().len(), 1, "with its history");
+        assert!(!stores.storage.has_app("another").unwrap(), "only the apps asked for");
+        for file in [Path::new("files").join(&app.id).join("f1"), Path::new(&app.id).join("vault.json")] {
+            assert_eq!(std::fs::read_to_string(stores.data_dir.join(file)).unwrap(), "the current desktop's");
+        }
+        assert!(!stores.data_dir.join(".earlier").exists());
+        assert_eq!(std::fs::read(dir.join("records.sqlite")).unwrap(), original, "the original stays as it was");
+
+        // Once: what the person does now is not undone by the next start.
+        write(&stores.storage, &app.id, "gone", eengine::RecordWrite::Delete { id: "n-1".into() });
+        drop(stores);
+        let stores = Stores::open(shared.join("system")).unwrap();
+        take_over(&apps, &stores, &earlier_stores(&desktops, &shared));
+        assert!(texts(&stores.storage, &app.id).is_empty(), "a deleted note stays deleted");
+        note(&stores.storage, &app.id, "n-2", "new");
+
+        // The desktop is shared as a team, later its folder goes.
+        desktops.archive(&current, None).unwrap();
+        take_over(&apps, &stores, &earlier_stores(&desktops, &shared));
+        std::fs::remove_dir_all(desktops.desktop_dir(&current)).unwrap();
+        take_over(&apps, &stores, &earlier_stores(&desktops, &shared));
+        assert_eq!(texts(&stores.storage, &app.id), ["new"]);
+    }
+
+    /// Without a set on the current desktop: the store from before the
+    /// desktops unless one of them took it, then the desktop used last,
+    /// archived or not. One that can't be read is not passed over.
+    #[test]
+    fn an_app_takes_the_set_used_last() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("shared");
+        let mut desktops = elocal::Desktops::open(root.path().join("desktops")).unwrap();
+        let first = desktops.current().unwrap().to_string();
+        let archived = desktops.create("Archived").unwrap().id;
+        desktops.create("Current").unwrap();
+        desktops.archive(&archived, None).unwrap();
+        let dir = |id: &str| desktops.desktop_dir(id).join("apps");
+        earlier(&dir(&first), "first", 1_000);
+        earlier(&dir(&archived), "archived", 2_000);
+        // The current desktop ran apps, never Notes.
+        let current = dir(desktops.current().unwrap());
+        drop(Stores::open(current.clone()).unwrap());
+
+        let app = sample();
+        let mut fresh = 0;
+        let mut taken = || {
+            fresh += 1;
+            let stores = Stores::open(root.path().join(format!("computer-{fresh}"))).unwrap();
+            take_over(&[app.clone()], &stores, &earlier_stores(&desktops, &shared));
+            texts(&stores.storage, &app.id)
+        };
+        assert_eq!(taken(), ["archived"]);
+        used(&dir(&first), 3_000);
+        assert_eq!(taken(), ["first"]);
+        earlier(&shared, "before the desktops", 500);
+        assert_eq!(taken(), ["before the desktops"]);
+        std::fs::write(shared.join(CLAIMED_MARKER), "{}").unwrap();
+        assert_eq!(taken(), ["first"], "a desktop took that store");
+        std::fs::write(current.join("records.sqlite"), "not a store, and long enough to be read as one: ".repeat(40)).unwrap();
+        assert!(taken().is_empty(), "no older set instead of one that can't be read");
+    }
 
     #[test]
     fn the_sample_app_scans_and_validates() {
@@ -911,7 +1071,7 @@ mod tests {
         let apps = scan(dir.path());
         assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.outdated())).collect::<Vec<_>>(), [("at.exponential.notes", false), ("six", true)], "an older format is only listed");
         let app = &apps[0];
-        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
+        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.1"));
         assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));
@@ -920,8 +1080,8 @@ mod tests {
 
     #[test]
     fn an_app_window_fits_the_ground() {
-        assert_eq!(window_max((1920, 1080)), (1900, 1012));
-        assert_eq!(window_max((1280, 720)), (1260, 652));
+        assert_eq!(window_max((1920, 1080)), (1900, 1020));
+        assert_eq!(window_max((1280, 720)), (1260, 660));
         assert_eq!(window_max((300, 200)), (320, 240));
     }
 
@@ -941,6 +1101,25 @@ mod tests {
         std::fs::write(personal.path().join("todo.app.json"), r#"{"formatVersion": 6, "id": "todo", "name": "To do"}"#).unwrap();
         let apps = scan_installed(factory.path(), personal.path());
         assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.outdated())).collect::<Vec<_>>(), [("Notes", false), ("Notes", false), ("To do", true)]);
+    }
+
+    /// The store names a file after its app, the factory's are short.
+    #[test]
+    fn a_persons_app_replaces_the_factory_one_by_id_until_it_goes() {
+        let factory = tempfile::tempdir().unwrap();
+        let personal = tempfile::tempdir().unwrap();
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
+        let store = personal.path().join("at-exponential-notes.app.json");
+        std::fs::write(&store, SAMPLE.replace("\"name\": \"Notes\"", "\"name\": \"New notes\"")).unwrap();
+        let names = || scan_installed(factory.path(), personal.path()).into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["New notes"]);
+        // An arcOS update may bring a newer one than the store's.
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE.replace("1.1.1", "1.10.0")).unwrap();
+        assert_eq!(names(), ["Notes"]);
+        std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
+        assert_eq!(names(), ["New notes"]);
+        std::fs::remove_file(store).unwrap();
+        assert_eq!(names(), ["Notes"]);
     }
 
     #[test]
@@ -1121,10 +1300,11 @@ mod tests {
             assert!(e.has("at-exponential-notes") && e.has("22222222-bbbb"));
             assert_eq!((e.title(0), e.title(1)), ("Notes · Acme".to_string(), "Notes · Side".to_string()));
             // The start menu lists each team's, named like its window, opening that one.
-            let entries = team_entries(&apps);
+            let entries = team_entries(&apps, &[]);
             assert_eq!(entries.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("11111111-aaaa", "Notes · Acme"), ("22222222-bbbb", "Notes · Side")]);
             assert!(entries.iter().all(|a| e.has(&a.id)));
-            assert_eq!(team_entries(&apps[..1])[0].name, "Notes", "one team's package: the app's own name");
+            assert_eq!(team_entries(&apps[..1], &[])[0].name, "Notes", "one team's package: the app's own name");
+            assert_eq!(team_entries(&apps[..1], &[KEPT_ID.1.into()])[0].name, "Notes · Acme", "the computer's own Notes is listed too");
             assert_ne!(e.running[0].app.vault_id(), e.running[1].app.vault_id(), "each team's grants are its own");
             assert_ne!(e.running[0].app.vault_id(), e.running[0].app.id, "nor a Local desktop's");
             let seats = app_seats(&e);
@@ -1144,6 +1324,8 @@ mod tests {
         assert_eq!(engine.borrow().running.len(), 1);
         assert!(Rc::ptr_eq(&engine.borrow().running[0].ctx, &stays), "not booted again");
         assert_eq!(engine.borrow().title(0), "Notes");
+        engine.borrow_mut().here = kept_here(&[sample()]);
+        assert_eq!(engine.borrow().title(0), "Notes · Side", "the computer's own Notes has a window too");
         drop(stays);
         cx.update(|cx| shutdown(&engine, cx));
     }
@@ -1207,14 +1389,14 @@ mod tests {
         let apps = save("12°");
         assert!(apps.len() == 1 && apps[0].lasts() && !apps[0].reads_system());
         assert_eq!(launcher_entry(&apps[0]).name, "Weather");
-        let engine = cx.update(|cx| boot(apps, &stores, cx));
+        let engine = cx.update(|cx| boot(apps.clone(), &stores, cx));
         assert_eq!(cx.update(|cx| open_app(&engine, "saved-weather", cx)), ["saved-weather"]);
         let window = engine.borrow().running[0].window;
         assert!(window.is_some());
         assert!(cx.update(|cx| add(&engine, save("9°"), &stores, cx)));
         assert_eq!(engine.borrow().running[0].window, window, "in the same window");
-        let notes = EngineApp::of(serde_json::from_str(SAMPLE).unwrap(), PathBuf::from("notes")).unwrap();
-        assert!(!notes.lasts(), "its records are the Local desktop's");
+        assert!(!apps[0].keeps_records() && app_seats(&engine.borrow()).is_empty(), "nothing for the agent");
+        assert!(sample().lasts() && sample().keeps_records(), "so does an app with records");
         cx.update(|cx| shutdown(&engine, cx));
     }
 

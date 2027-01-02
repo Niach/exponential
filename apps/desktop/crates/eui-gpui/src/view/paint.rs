@@ -1041,7 +1041,12 @@ impl SurfaceView {
         // (`trigger_hover`, #EXP-2555).
         if n.trigger_for.as_deref().is_some_and(|t| self.opens_on_hover(t)) {
             let hid = id.clone();
-            el = el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.hover(&hid, *hovered, cx)));
+            el = el.on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.hover(&hid, *hovered, cx);
+                if !hovered {
+                    this.pointer_left(&hid, window);
+                }
+            }));
         }
         // Round 2 §1: a Resizable handle drags from an 8 px hit area centred
         // on its hairline; the core resizes from the sizes at the start.

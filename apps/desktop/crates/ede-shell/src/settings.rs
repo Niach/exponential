@@ -4,7 +4,7 @@
 //! the derived texts the pages show. Writes keep the file's other keys:
 //! the TOML is edited as a table, never regenerated from a struct.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -19,8 +19,15 @@ pub fn shell_json() -> Value {
     std::fs::read_to_string(shell_path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-/// Merges `changes` (an object) into the shell's own file.
+/// [`try_persist_shell`], a failure logged alone.
 pub fn persist_shell(changes: Value) {
+    if let Err(e) = try_persist_shell(changes) {
+        tracing::warn!(path = %shell_path().display(), "shell.json: {e}");
+    }
+}
+
+/// Merges `changes` (an object) into the shell's own file.
+pub fn try_persist_shell(changes: Value) -> Result<(), String> {
     let mut current = shell_json();
     if let (Some(cur), Some(ch)) = (current.as_object_mut(), changes.as_object()) {
         for (k, v) in ch {
@@ -31,9 +38,7 @@ pub fn persist_shell(changes: Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Err(e) = std::fs::write(&path, serde_json::to_string_pretty(&current).unwrap_or_default()) {
-        tracing::warn!(path = %path.display(), "shell.json: {e}");
-    }
+    std::fs::write(&path, serde_json::to_string_pretty(&current).unwrap_or_default()).map_err(|e| e.to_string())
 }
 
 /// `$XDG_CONFIG_HOME/arcos/compositor.toml`.
@@ -46,28 +51,112 @@ pub(crate) fn read_table() -> toml::Table {
     std::fs::read_to_string(config_path()).ok().and_then(|t| t.parse::<toml::Table>().ok()).unwrap_or_default()
 }
 
+/// `[effects] animations` (#AOS-32): on unless the person turned it off.
+pub fn animations() -> bool {
+    !matches!(read_table().get("effects").and_then(|e| e.get("animations")), Some(toml::Value::Boolean(false)))
+}
+
+/// `[accessibility]` (#AOS-15): what of it is the shell's own look. Large
+/// text is a quarter larger, as Cinnamon's.
+pub fn look() -> crate::look::Look {
+    let on = |key: &str| matches!(read_table().get("accessibility").and_then(|a| a.get(key)), Some(toml::Value::Boolean(true)));
+    crate::look::Look { high_contrast: on("high_contrast"), font_scale: if on("large_text") { 1.25 } else { 1.0 }, still: !animations() }
+}
+
+/// `[input_method] use` (#AOS-15); `None` = none.
+pub fn input_method() -> Option<ede_protocol::input_method::InputMethod> {
+    read_table().get("input_method").and_then(|i| i.get("use")).and_then(|u| u.as_str()).and_then(ede_protocol::input_method::InputMethod::from_id)
+}
+
 /// The table a write starts from (#EDE-69): a file that does not read or
 /// parse is the person's to mend, so the write is refused and it stays as
 /// it is; no file = an empty table.
 fn table_to_edit() -> Result<toml::Table, String> {
-    match std::fs::read_to_string(config_path()) {
-        Ok(text) => text.parse::<toml::Table>().map_err(|e| format!("compositor.toml has a mistake, so nothing was saved: {}", e.message())),
+    table_at(&config_path())
+}
+
+fn table_at(path: &Path) -> Result<toml::Table, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match std::fs::read_to_string(path) {
+        Ok(text) => text.parse::<toml::Table>().map_err(|e| format!("{name} has a mistake, so nothing was saved: {}", e.message())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
-        Err(e) => Err(format!("compositor.toml cannot be read: {e}")),
+        Err(e) => Err(format!("{name} cannot be read: {e}")),
     }
+}
+
+fn write_table(table: &toml::Table) -> Result<(), String> {
+    write_text(&config_path(), &toml::to_string(table).map_err(|e| e.to_string())?)
 }
 
 /// Whole or not at all: a temporary file renamed over the old one (the one
 /// a link points at).
-fn write_table(table: &toml::Table) -> Result<(), String> {
-    let path = config_path();
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+fn write_text(path: &Path, text: &str) -> Result<(), String> {
+    let path = std::fs::canonicalize(path).unwrap_or(path.to_path_buf());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let temp = path.with_extension("toml.new");
-    std::fs::write(&temp, toml::to_string(table).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(&temp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+}
+
+/// #AOS-15: `compositor.toml` as it is, for a change the compositor may
+/// refuse; `None` = there is no file.
+pub fn config_text() -> Option<String> {
+    std::fs::read_to_string(config_path()).ok()
+}
+
+/// #AOS-15: `compositor.toml` as [`config_text`] read it.
+pub fn config_restore(before: Option<&str>) -> Result<(), String> {
+    match before {
+        Some(text) => write_text(&config_path(), text),
+        None => std::fs::remove_file(config_path()).map_err(|e| e.to_string()),
+    }
+}
+
+/// #AOS-15: a change of the whole table (the shortcuts); `edit` is given
+/// the file as it is now.
+pub fn persist_edit<R>(edit: impl FnOnce(&toml::Table) -> Result<(Option<toml::Table>, R), String>) -> Result<R, String> {
+    let (changed, out) = edit(&table_to_edit()?)?;
+    if let Some(table) = changed {
+        write_table(&table)?;
+    }
+    Ok(out)
+}
+
+/// #AOS-15: what the portal tells the apps about the desktop's look
+/// (`portal.toml` `[appearance]`: `accent`, `high_contrast`); `None` = the
+/// desktop has none of its own.
+pub fn persist_portal_appearance(key: &str, value: Option<toml::Value>) -> Result<(), String> {
+    let path = config_path().with_file_name("portal.toml");
+    let mut t = table_at(&path)?;
+    match value {
+        Some(value) => {
+            let entry = t.entry("appearance").or_insert(toml::Value::Table(toml::Table::new()));
+            entry.as_table_mut().ok_or("[appearance] is not a table")?.insert(key.into(), value);
+        }
+        None => {
+            let Some(appearance) = t.get_mut("appearance").and_then(|a| a.as_table_mut()) else { return Ok(()) };
+            if appearance.remove(key).is_none() {
+                return Ok(());
+            }
+        }
+    }
+    write_text(&path, &toml::to_string(&t).map_err(|e| e.to_string())?)
+}
+
+/// The layout the compositor takes while `compositor.toml` names none: the
+/// system's (its `config::SYSTEM_KEYBOARD`). Not in the goldens.
+fn system_layout() -> Option<String> {
+    if crate::clipboard::demo() {
+        return None;
+    }
+    xkb_layout(&std::fs::read_to_string("/etc/default/keyboard").ok()?)
+}
+
+fn xkb_layout(text: &str) -> Option<String> {
+    let value = text.lines().find_map(|l| l.trim().strip_prefix("XKBLAYOUT="))?;
+    Some(value.trim().trim_matches(|c| c == '"' || c == '\'').to_string()).filter(|l| !l.is_empty())
 }
 
 /// What the Input and Theme pages bind, with the compositor's defaults.
@@ -79,7 +168,7 @@ pub fn config_json() -> Value {
     let display = display_flags(&t);
     json!({
         "keyboard": {
-            "layout": kb.get("layout").and_then(|v| v.as_str()).filter(|l| !l.is_empty()).unwrap_or("us"),
+            "layout": kb.get("layout").and_then(|v| v.as_str()).filter(|l| !l.is_empty()).map(String::from).or_else(system_layout).unwrap_or_else(|| "us".into()),
             "repeat_rate": kb.get("repeat_rate").and_then(|v| v.as_integer()).unwrap_or(30),
             "repeat_delay": kb.get("repeat_delay").and_then(|v| v.as_integer()).unwrap_or(400),
         },
@@ -139,7 +228,7 @@ fn theme_json(theme: &toml::Table) -> Value {
     let bridge = theme.get("bridge").and_then(|v| v.as_bool()).unwrap_or(true);
     let (choice, installed) = if std::env::var_os("EDE_SHELL_DEMO").is_some() {
         (
-            ede_theme::Choice { gtk: "Adwaita-dark".into(), icons: "Papirus-Dark".into(), cursor: "Adwaita".into(), cursor_size: 24, font: "Inter".into(), monospace: "JetBrains Mono".into(), font_size: 10, qt_platform_theme: "qt6ct".into() },
+            ede_theme::Choice { gtk: "Adwaita-dark".into(), icons: "Papirus-Dark".into(), cursor: "Adwaita".into(), cursor_size: 24, font: "Inter".into(), monospace: "JetBrains Mono".into(), font_size: 10, qt_platform_theme: "qt6ct".into(), high_contrast: false, large_text: false },
             ede_theme::Installed {
                 gtk_themes: vec!["Adwaita".into(), "Adwaita-dark".into(), "Mint-Y-Dark-Orange".into()],
                 icon_themes: vec!["Adwaita".into(), "Mint-Y".into(), "Papirus-Dark".into()],
@@ -193,7 +282,7 @@ fn theme_summary() -> String {
 /// `ede_settings` (settings_pages) adds `windows`.
 pub fn persist_config(args: &Value) -> Result<(), String> {
     let mut t = table_to_edit()?;
-    for section in ["keyboard", "theme", "windows", "diagnostics", "display"] {
+    for section in ["keyboard", "theme", "windows", "effects", "accessibility", "zoom", "diagnostics", "display"] {
         let Some(changes) = args.get(section).and_then(Value::as_object) else { continue };
         let entry = t.entry(section).or_insert(toml::Value::Table(toml::Table::new()));
         let Some(table) = entry.as_table_mut() else { return Err(format!("[{section}] is not a table")) };
@@ -226,6 +315,21 @@ pub fn persist_key(section: &str, key: &str, value: toml::Value) -> Result<(), S
     write_table(&t)
 }
 
+/// #AOS-15: [`persist_key`], or the key taken out: its default again.
+pub fn persist_or_drop(section: &str, key: &str, value: Option<toml::Value>) -> Result<(), String> {
+    if let Some(value) = value {
+        return persist_key(section, key, value);
+    }
+    let mut t = table_to_edit()?;
+    if let Some(table) = t.get_mut(section).and_then(|s| s.as_table_mut()) {
+        table.remove(key);
+        if table.is_empty() {
+            t.remove(section);
+        }
+    }
+    write_table(&t)
+}
+
 /// The `[[outputs]]` list and `name`'s entry in it (made when missing).
 fn output_entry<'a>(list: &'a mut Vec<toml::Value>, name: &str) -> Result<&'a mut toml::Table, String> {
     let at = match list.iter().position(|o| o.get("name").and_then(|n| n.as_str()) == Some(name)) {
@@ -242,11 +346,21 @@ fn output_entry<'a>(list: &'a mut Vec<toml::Value>, name: &str) -> Result<&'a mu
 
 /// `[[outputs]]` for `name`: the mode, scale, position and/or rotation
 /// (#EDE-317; `"normal"` drops the key), the rest kept.
-pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>, transform: Option<&str>) -> Result<(), String> {
+pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>, transform: Option<&str>, enabled: Option<bool>) -> Result<(), String> {
     let mut t = table_to_edit()?;
     let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
     let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
     let table = output_entry(list, name)?;
+    // #AOS-22: on is what a screen is without the key.
+    match enabled {
+        Some(true) => {
+            table.remove("enabled");
+        }
+        Some(false) => {
+            table.insert("enabled".into(), toml::Value::Boolean(false));
+        }
+        None => {}
+    }
     match transform {
         Some("normal") => {
             table.remove("transform");
@@ -294,7 +408,15 @@ fn mode_label(m: &ede_protocol::ModeInfo) -> String {
 /// The Displays page's outputs: the person's (#EDE-91).
 pub fn outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
     let fractional = display_flags(&read_table()).fractional_scaling;
-    outputs.iter().filter(|o| o.is_persons()).enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
+    // By connector: a screen keeps its number when another goes off and on.
+    let mut persons: Vec<_> = outputs.iter().filter(|o| o.is_persons()).collect();
+    persons.sort_by(|a, b| a.name.cmp(&b.name));
+    persons.into_iter().enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
+}
+
+/// The screens that are switched off (#AOS-22), as the page binds them.
+pub fn off_outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
+    outputs.iter().map(|o| json!({"name": o.name, "label": output_label(o), "enabled": false, "x": o.x, "y": o.y})).collect()
 }
 
 /// An output as the Displays page binds it.
@@ -304,7 +426,7 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
     let scale_text = scale_text(o.scale);
     json!({
         "name": o.name,
-        "summary": format!("{} {} · {}×{} at {}× ({}, {})", o.make, o.model, o.width, o.height, o.scale, o.x, o.y).trim().to_string(),
+        "summary": format!("{} · {}×{} at {}× ({}, {})", output_label(o), o.width, o.height, o.scale, o.x, o.y),
         "current": current,
         "modeOptions": options,
         "scale": o.scale,
@@ -321,12 +443,15 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
         "transform": o.transform.as_deref().unwrap_or("normal"),
         "rotationOptions": rotation_options(),
         "primary": o.primary,
+        "enabled": true,
     })
 }
 
 /// "LG HDR 4K" from make and model, the connector when both are empty.
 fn output_label(o: &ede_protocol::OutputInfo) -> String {
-    let label = format!("{} {}", o.make, o.model).trim().to_string();
+    // The compositor's word for a maker it can't read.
+    let make = Some(o.make.as_str()).filter(|m| *m != "Unknown").unwrap_or_default();
+    let label = format!("{make} {}", o.model).trim().to_string();
     if label.is_empty() { o.name.clone() } else { label }
 }
 
@@ -440,8 +565,8 @@ pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
     // the Display page shows its arrangement. It is the page's data only: the
     // layers stand on the first.
     vec![
-        json!({"name": "HEADLESS-1", "summary": format!("arcOS (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "arcOS (headless)", "title": "1  arcOS (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true}),
-        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false}),
+        json!({"name": "HEADLESS-1", "summary": format!("arcOS (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "arcOS (headless)", "title": "1  arcOS (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true, "enabled": true}),
+        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false, "enabled": true}),
     ]
 }
 
@@ -451,6 +576,12 @@ mod tests {
 
     /// #EDE-256: the demo's display follows the headless output's size
     /// (the shell's layers are as wide and high as `/outputs` says).
+    #[test]
+    fn the_systems_keyboard_layout() {
+        assert_eq!(xkb_layout("# KEYBOARD\nXKBMODEL=\"pc105\"\nXKBLAYOUT=\"de\"\nXKBVARIANT=\"\"\n"), Some("de".into()));
+        assert_eq!(xkb_layout("XKBLAYOUT=\"\"\n"), None);
+    }
+
     #[test]
     fn the_demo_display_is_the_outputs_size() {
         let at = |size| demo_outputs(size)[0].clone();
@@ -506,8 +637,8 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("arcos")).unwrap();
         std::fs::write(config_path(), "background = \"#102030\"\n[windows]\nsnap_threshold = 4\n").unwrap();
         persist_config(&json!({"keyboard": {"layout": "de", "repeat_rate": 40}})).unwrap();
-        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None).unwrap();
-        persist_output("DP-1", None, Some(2.0), Some((2560, 0)), Some("90")).unwrap();
+        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None, None).unwrap();
+        persist_output("DP-1", None, Some(2.0), Some((2560, 0)), Some("90"), None).unwrap();
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert!(text.contains("background = \"#102030\""), "{text}");
         assert!(text.contains("snap_threshold = 4"));
@@ -518,7 +649,12 @@ mod tests {
         assert!(text.contains("transform = \"90\""), "{text}");
         persist_primary("HDMI-A-1").unwrap();
         persist_primary("DP-1").unwrap();
-        persist_output("DP-1", None, None, None, Some("normal")).unwrap();
+        persist_output("DP-1", None, None, None, Some("normal"), None).unwrap();
+        // #AOS-22: switched off and on again.
+        persist_output("DP-1", None, None, None, None, Some(false)).unwrap();
+        assert!(std::fs::read_to_string(config_path()).unwrap().contains("enabled = false"));
+        persist_output("DP-1", None, None, None, None, Some(true)).unwrap();
+        assert!(!std::fs::read_to_string(config_path()).unwrap().contains("enabled"));
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert_eq!(text.matches("primary = true").count(), 1, "{text}");
         assert!(!text.contains("transform"), "normal drops the key: {text}");
@@ -546,7 +682,7 @@ mod tests {
         for refused in [
             persist_config(&json!({"keyboard": {"repeat_rate": 40}})),
             persist_key("lock", "on_suspend", toml::Value::Boolean(false)),
-            persist_output("DP-1", None, Some(2.0), None, None),
+            persist_output("DP-1", None, Some(2.0), None, None, None),
         ] {
             assert!(refused.unwrap_err().contains("compositor.toml"));
         }

@@ -43,8 +43,27 @@ pub struct Config {
     pub display: Display,
     /// `[hot_corners]` (#EDE-246): Cinnamon's, all off by default.
     pub hot_corners: HotCorners,
+    /// `[effects]` (#AOS-32): motion and window shadows, both on by default.
+    pub effects: Effects,
+    /// `[accessibility]` (#AOS-15): all off by default.
+    pub accessibility: Accessibility,
+    /// `[input_method]` (#AOS-15): none by default.
+    pub input_method: InputMethodChoice,
+    /// `[zoom]` (#AOS-28): the monitor under the pointer enlarged.
+    pub zoom: Zoom,
     /// `[secrets]` (#EDE-316): the secret manager, off by default.
     pub secrets: Secrets,
+    /// `[mouse]` (#AOS-15): every pointer that is no touchpad.
+    pub mouse: Mouse,
+    /// `[touchpad]` (#AOS-15).
+    pub touchpad: Touchpad,
+    /// `[clock]` (#AOS-15): the panel's and the lock's; the shell reads it.
+    pub clock: Clock,
+    /// `[shortcuts]` (#AOS-15): the keys of [`ede_protocol::keymap`]'s
+    /// commands where the person chose others; an empty list = none.
+    pub shortcuts: std::collections::BTreeMap<String, Vec<String>>,
+    /// `[[custom_shortcuts]]` (#AOS-15): the person's own commands.
+    pub custom_shortcuts: Vec<CustomShortcut>,
 }
 
 /// `[secrets]` (#EDE-316). Read at the compositor's start only.
@@ -105,6 +124,87 @@ impl HotCorners {
     /// Cinnamon refuses it.
     pub fn corner(&self, i: usize) -> Option<crate::hot_corners::Corner> {
         (self.layout.len() == 4).then(|| self.layout.get(i).and_then(|c| crate::hot_corners::Corner::parse(c))).flatten()
+    }
+}
+
+/// `[effects]` (#AOS-32), applied on a config reload.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Effects {
+    /// Windows, menus and workspaces fade, zoom and slide.
+    pub animations: bool,
+    /// The active floating window casts a shadow.
+    pub window_shadows: bool,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self { animations: true, window_shadows: true }
+    }
+}
+
+/// `[accessibility]` (#AOS-15), applied on a config reload: the keys and
+/// the pointer here ([`crate::typing_aids`]); how things look is the
+/// shell's and the theme bridge's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accessibility {
+    pub high_contrast: bool,
+    pub large_text: bool,
+    pub sticky_keys: bool,
+    pub slow_keys: bool,
+    /// Milliseconds, as [`Self::bounce_delay`].
+    pub slow_delay: u32,
+    pub bounce_keys: bool,
+    pub bounce_delay: u32,
+    /// The number pad moves the pointer while Num Lock is off.
+    pub mouse_keys: bool,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self { high_contrast: false, large_text: false, sticky_keys: false, slow_keys: false, slow_delay: 300, bounce_keys: false, bounce_delay: 300, mouse_keys: false }
+    }
+}
+
+impl Accessibility {
+    /// An aid changes which keys there are.
+    pub(crate) fn types(&self) -> bool {
+        self.sticky_keys || self.slow_keys || self.bounce_keys
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.types() || self.mouse_keys
+    }
+}
+
+/// `[input_method]` (#AOS-15), applied on a config reload.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InputMethodChoice {
+    /// `"ibus"` or `"fcitx5"` ([`crate::input_method_run`]).
+    pub r#use: Option<ede_protocol::input_method::InputMethod>,
+}
+
+/// `[zoom]` (#AOS-28), applied at the start and when a reload changed it;
+/// Super+Alt+8, + and - change it too, and the shell writes that down.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Zoom {
+    pub enabled: bool,
+    /// How large, in percent: 100 to 1000.
+    pub percent: u32,
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self { enabled: false, percent: 200 }
+    }
+}
+
+impl Zoom {
+    pub fn factor(&self) -> f64 {
+        (self.percent as f64 / 100.0).clamp(1.0, crate::zoom::MAX)
     }
 }
 
@@ -189,6 +289,9 @@ pub struct OutputSettings {
     /// #EDE-318: the taskbar's output, where the pointer starts and windows
     /// without a home open; at most one entry says so.
     pub primary: bool,
+    /// #AOS-22: `false` = switched off while another screen is on
+    /// ([`crate::outputs_off`]).
+    pub enabled: Option<bool>,
 }
 
 impl OutputSettings {
@@ -327,6 +430,50 @@ impl Default for Spaces {
     }
 }
 
+/// `[mouse]`: an unset key leaves the device's own default (libinput's).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mouse {
+    /// From -1 (slowest) to 1 (fastest).
+    pub speed: Option<f64>,
+    /// The page follows the wheel, as on a phone.
+    pub natural_scroll: Option<bool>,
+}
+
+/// `[touchpad]`: as [`Mouse`].
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Touchpad {
+    pub speed: Option<f64>,
+    pub natural_scroll: Option<bool>,
+    /// `"two-finger"` or `"edge"` ([`ede_protocol::SCROLL_METHODS`]).
+    pub scroll: Option<String>,
+    /// A tap clicks.
+    pub tap: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clock {
+    /// `24`, or `12` with AM and PM.
+    pub hours: u8,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self { hours: 24 }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustomShortcut {
+    pub name: String,
+    /// What `sh -c` runs, as the person.
+    pub command: String,
+    pub keys: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Keyboard {
@@ -380,7 +527,16 @@ impl Default for Config {
             control: Control::default(),
             display: Display::default(),
             hot_corners: HotCorners::default(),
+            effects: Effects::default(),
+            accessibility: Accessibility::default(),
+            input_method: InputMethodChoice::default(),
+            zoom: Zoom::default(),
             secrets: Secrets::default(),
+            mouse: Mouse::default(),
+            touchpad: Touchpad::default(),
+            clock: Clock::default(),
+            shortcuts: Default::default(),
+            custom_shortcuts: Vec::new(),
         }
     }
 }
@@ -541,6 +697,18 @@ impl Config {
         if cfg.outputs.iter().filter(|o| o.primary).count() > 1 {
             return Err("only one [[outputs]] entry may say primary = true".into());
         }
+        for (table, speed) in [("mouse", cfg.mouse.speed), ("touchpad", cfg.touchpad.speed)] {
+            if speed.is_some_and(|s| !(-1.0..=1.0).contains(&s)) {
+                return Err(format!("[{table}] speed is from -1 to 1, got {}", speed.unwrap_or_default()));
+            }
+        }
+        if let Some(method) = cfg.touchpad.scroll.as_deref().filter(|m| !ede_protocol::SCROLL_METHODS.contains(m)) {
+            return Err(format!("[touchpad] scroll is one of {}, got {method:?}", ede_protocol::SCROLL_METHODS.join(", ")));
+        }
+        if ![12, 24].contains(&cfg.clock.hours) {
+            return Err(format!("[clock] hours is 12 or 24, got {}", cfg.clock.hours));
+        }
+        crate::keymap::Keymap::new(&cfg)?;
         Ok(cfg)
     }
 
@@ -684,6 +852,36 @@ mod tests {
         assert_eq!((on.session.helpers(), on.control.consent(), said.len()), (Helpers::Compositor, true, 0), "the person may turn them on over root's off");
         assert!(Config::parse("[session]\nhelpers = \"systemd\"\n").is_err());
         assert!(Policy::parse("[control]\nconsent = \"no\"\n").is_err());
+    }
+
+    #[test]
+    fn the_input_method_is_one_of_two_or_none() {
+        use ede_protocol::input_method::InputMethod;
+        assert_eq!(Config::default().input_method.r#use, None);
+        assert_eq!(Config::parse("[input_method]\nuse = \"fcitx5\"\n").unwrap().input_method.r#use, Some(InputMethod::Fcitx5));
+        assert!(Config::parse("[input_method]\nuse = \"xim\"\n").is_err());
+    }
+
+    /// #AOS-15: an unset key is the device's own; a value out of range is no value.
+    #[test]
+    fn pointer_clock_and_shortcut_keys() {
+        let cfg = Config::parse("[mouse]\nspeed = -0.27\n[touchpad]\nscroll = \"edge\"\ntap = true\n[clock]\nhours = 12\n[shortcuts]\n\"window.close\" = [\"LOGO+q\"]\n[[custom_shortcuts]]\nname = \"Files\"\ncommand = \"nemo\"\nkeys = [\"LOGO+e\"]\n").unwrap();
+        assert_eq!((cfg.mouse.speed, cfg.mouse.natural_scroll), (Some(-0.27), None));
+        assert_eq!((cfg.touchpad.scroll.as_deref(), cfg.touchpad.tap), (Some("edge"), Some(true)));
+        assert_eq!((cfg.clock.hours, Config::default().clock.hours), (12, 24));
+        assert_eq!(cfg.custom_shortcuts[0].command, "nemo");
+        assert_eq!(Config::parse("[effects]\nanimations = false\n").unwrap().effects, Effects { animations: false, window_shadows: true });
+        for wrong in [
+            "[mouse]\nspeed = 1.5\n",
+            "[touchpad]\nscroll = \"three\"\n",
+            "[clock]\nhours = 13\n",
+            "[shortcuts]\nnothing = []\n",
+            "[shortcuts]\nlock = [\"l\"]\n",
+            "[shortcuts]\nlock = [\"ALT+Tab\"]\n",
+            "[[custom_shortcuts]]\nname = \"x\"\ncommand = \"x\"\nkeys = [\"HYPER+x\"]\n",
+        ] {
+            assert!(Config::parse(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

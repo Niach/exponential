@@ -138,6 +138,7 @@
     ],
     "ede_output": [
       "action",
+      "enabled",
       "mode",
       "name",
       "primary",
@@ -187,6 +188,12 @@
       "account",
       "action",
       "name"
+    ],
+    "ede_shortcut": [
+      "action",
+      "id",
+      "name",
+      "value"
     ],
     "ede_show_desktop": [],
     "ede_space": [

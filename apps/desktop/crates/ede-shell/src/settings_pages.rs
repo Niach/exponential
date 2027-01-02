@@ -5,17 +5,20 @@
 //! `compositor.toml` keys the compositor already reads (`[keyboard]`,
 //! `[windows]`; main reloads it), the XDG autostart overrides, `xdg-mime
 //! default`, timedated over the system bus (#EDE-182: off the UI thread, so
-//! polkit's prompt can ask). A setting the machine cannot apply yet is fed as
-//! a value the page shows read-only (Mouse & Touchpad, the workspace count
-//! and wrap-around: the compositor has no key for them, `handle` refuses
-//! them). `EDE_SHELL_DEMO` feeds fixed sample data; every reader's pure part
+//! polkit's prompt can ask), the accent ([`crate::accent`]). A setting the
+//! machine cannot apply yet is fed as a value the page shows read-only (the
+//! workspace count and wrap-around: the compositor has no key for them,
+//! `handle` refuses them). `EDE_SHELL_DEMO` feeds fixed sample data; every reader's pure part
 //! works on text or a directory and is tested.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
+
+use ede_protocol::input_method::InputMethod;
 
 use crate::settings;
 
@@ -62,9 +65,15 @@ pub fn pages_json() -> Value {
         "defaults": {"roles": default_apps(&entries, &mimeapps_defaults())},
         "workspaces": workspaces_json(),
         "windows": windows_json(&settings::read_table()),
-        "mouse": mouse_json(),
+        "pointer": pointer_json(&settings::read_table(), &POINTERS.lock().unwrap_or_else(|p| p.into_inner())),
+        "themes": {"accent": crate::accent::chosen(), "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&settings::read_table()),
         "screensaver": screensaver_json(&settings::read_table()),
+        "effects": effects_json(&settings::read_table()),
+        "accessibility": accessibility_json(&settings::read_table()),
+        "zoom": zoom_json(&settings::read_table()),
+        "inputMethod": input_method_json(settings::input_method(), |m| Path::new(m.program()).exists(), |m| settings_tool(m)),
+        "applets": crate::applets::now().page_json(&crate::applets::missing()),
         "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
     })
@@ -115,8 +124,44 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
     let key = args.get("key").and_then(Value::as_str).ok_or("key is a string")?;
     let value = args.get("value").cloned().unwrap_or(Value::Null);
     match page {
-        "keyboard" | "windows" => {
+        // #AOS-15: what the apps are told goes first: a refusal there keeps both.
+        "accessibility" if key == "high_contrast" => {
+            let change = config_change(page, key, &value)?;
+            let before = accessibility_json(&settings::read_table())[key].as_bool().unwrap_or(false);
+            let tell = |on: bool| settings::persist_portal_appearance(key, on.then_some(toml::Value::Boolean(true)));
+            tell(value.as_bool().unwrap_or(false))?;
+            settings::persist_config(&change).inspect_err(|_| {
+                let _ = tell(before);
+            })?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "input-method" if key == "use" => {
+            let id = value.as_str().ok_or("use is an input method")?;
+            let method = InputMethod::from_id(id);
+            if method.is_none() && id != NO_INPUT_METHOD {
+                return Err(format!("{id}: no such input method"));
+            }
+            settings::persist_or_drop("input_method", key, method.map(|m| toml::Value::String(m.id().into())))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "keyboard" | "windows" | "effects" | "accessibility" | "zoom" => {
             settings::persist_config(&config_change(page, key, &value)?)?;
+            Ok(Handled::Applied { reload: true })
+        }
+        // #AOS-15: `[mouse]` and `[touchpad]`, which the compositor sets on the devices.
+        "mouse" | "touchpad" => {
+            settings::persist_or_drop(page, key, pointer_value(page, key, &value)?)?;
+            Ok(Handled::Applied { reload: true })
+        }
+        // #AOS-15: `[clock] hours`: the panel's, the shell's and the lock's.
+        "datetime" if key == "clock" => {
+            let hours = value.as_str().and_then(|v| v.parse::<i64>().ok()).filter(|h| [12, 24].contains(h)).ok_or("clock is 12 or 24")?;
+            settings::persist_or_drop("clock", "hours", (hours == 12).then_some(toml::Value::Integer(hours)))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        // #AOS-15: the reload tells the portal to read its file again.
+        "themes" if key == "accent" => {
+            crate::accent::keep(value.as_str().ok_or("accent is a name")?)?;
             Ok(Handled::Applied { reload: true })
         }
         "datetime" => Ok(time_change(key, &value, &current_zone())?.map_or(Handled::Unchanged, Handled::Asks)),
@@ -181,8 +226,8 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
 // ---- compositor.toml: [keyboard] and [windows] ----------------------------
 
 /// The keys a page may write, with their TOML type (`s` string, `i`
-/// integer, `b` boolean): `[keyboard]` and `[windows]` as the compositor
-/// reads them (`deny_unknown_fields`: nothing else goes in).
+/// integer, `b` boolean): `[keyboard]`, `[windows]`, `[effects]`,
+/// `[accessibility]` and `[zoom]` as the compositor reads them (`deny_unknown_fields`: nothing else goes in).
 const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("keyboard", "layout", 's'),
     ("keyboard", "variant", 's'),
@@ -193,6 +238,18 @@ const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("windows", "edge_tiling_px", 'i'),
     ("windows", "corner_px", 'i'),
     ("windows", "panel_margin", 'i'),
+    ("effects", "animations", 'b'),
+    ("effects", "window_shadows", 'b'),
+    ("accessibility", "high_contrast", 'b'),
+    ("accessibility", "large_text", 'b'),
+    ("accessibility", "sticky_keys", 'b'),
+    ("accessibility", "slow_keys", 'b'),
+    ("accessibility", "slow_delay", 'i'),
+    ("accessibility", "bounce_keys", 'b'),
+    ("accessibility", "bounce_delay", 'i'),
+    ("accessibility", "mouse_keys", 'b'),
+    ("zoom", "enabled", 'b'),
+    ("zoom", "percent", 'i'),
 ];
 
 /// `{section: {key: value}}` for `settings::persist_config`, the value
@@ -221,6 +278,56 @@ pub fn windows_json(table: &toml::Table) -> Value {
         "panel_margin": int("panel_margin", 10),
         "titleBar": "Maximize",
         "altTab": "Most recent first",
+    })
+}
+
+/// The Effects page: `[effects]` (#AOS-32), both on by default.
+fn effects_json(t: &toml::Table) -> Value {
+    let on = |key: &str| t.get("effects").and_then(|e| e.get(key)).and_then(|v| v.as_bool()).unwrap_or(true);
+    json!({"animations": on("animations"), "window_shadows": on("window_shadows")})
+}
+
+/// The Accessibility page's magnifier: `[zoom]` (#AOS-28).
+fn zoom_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("zoom").and_then(|z| z.get(key));
+    json!({
+        "enabled": get("enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+        "percent": get("percent").and_then(|v| v.as_integer()).unwrap_or(200),
+    })
+}
+
+/// The Accessibility page: `[accessibility]` (#AOS-15), all off by default.
+fn accessibility_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("accessibility").and_then(|a| a.get(key));
+    let mut out = json!({});
+    for key in ["high_contrast", "large_text", "sticky_keys", "slow_keys", "bounce_keys", "mouse_keys"] {
+        out[key] = json!(get(key).and_then(|v| v.as_bool()).unwrap_or(false));
+    }
+    for key in ["slow_delay", "bounce_delay"] {
+        out[key] = json!(get(key).and_then(|v| v.as_integer()).unwrap_or(300));
+    }
+    out
+}
+
+/// The Select's value without one.
+const NO_INPUT_METHOD: &str = "none";
+
+fn settings_tool(method: InputMethod) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(method.settings()).is_file()))
+}
+
+/// The Input Method page: none and the installed ones; `settings` = the
+/// chosen one's own settings, where they are installed.
+fn input_method_json(now: Option<InputMethod>, installed: impl Fn(InputMethod) -> bool, has_settings: impl Fn(InputMethod) -> bool) -> Value {
+    let found: Vec<InputMethod> = InputMethod::ALL.into_iter().filter(|m| installed(*m)).collect();
+    // One that was uninstalled since is none.
+    let now = now.filter(|m| found.contains(m));
+    let options: Vec<Value> = std::iter::once(json!({"label": "None", "value": NO_INPUT_METHOD})).chain(found.iter().map(|m| json!({"label": m.name(), "value": m.id()}))).collect();
+    json!({
+        "use": now.map_or(NO_INPUT_METHOD, InputMethod::id),
+        "options": options,
+        "any": !found.is_empty(),
+        "settings": now.filter(|m| has_settings(*m)).map(InputMethod::settings).unwrap_or_default(),
     })
 }
 
@@ -462,6 +569,12 @@ fn current_zone() -> String {
     std::fs::read_link("/etc/localtime").ok().and_then(|t| zone_from_link(&t)).or_else(|| std::fs::read_to_string("/etc/timezone").ok().map(|t| t.trim().to_string())).unwrap_or_else(|| "UTC".into())
 }
 
+/// `[clock] hours`: `12`, else `24`.
+pub fn clock_hours() -> u8 {
+    let hours = settings::read_table().get("clock").and_then(|c| c.get("hours")).and_then(|h| h.as_integer());
+    if hours == Some(12) { 12 } else { 24 }
+}
+
 fn datetime_json() -> Value {
     let zone = current_zone();
     let ntp = Command::new("timedatectl").args(["show", "-p", "NTP", "--value"]).output().ok().map(|o| parse_ntp(&String::from_utf8_lossy(&o.stdout))).unwrap_or(false);
@@ -469,8 +582,7 @@ fn datetime_json() -> Value {
         "timeZone": zone,
         "zones": std::fs::read_to_string(ZONE_TAB).map(|t| parse_zones(&t)).unwrap_or_default(),
         "ntp": ntp,
-        // The shell's clock draws HH:MM; there is no 12-hour clock yet.
-        "clock": "24-hour",
+        "clock": clock_hours().to_string(),
     })
 }
 
@@ -755,9 +867,66 @@ fn workspaces_json() -> Value {
     json!({"listedText": "4", "maxText": "9", "wrapText": "On"})
 }
 
-/// libinput's defaults: the compositor sets no pointer option yet.
-fn mouse_json() -> Value {
-    json!({"speedText": "Default", "naturalText": "Off", "tapText": "Off", "scrollText": "Two fingers"})
+// ---- mouse and touchpad (#AOS-15) -------------------------------------------
+
+/// What is plugged in, as the compositor last said ([`set_pointers`]).
+static POINTERS: Mutex<ede_protocol::PointerDevices> = Mutex::new(ede_protocol::PointerDevices { mouse: None, touchpad: None });
+
+/// The compositor's answer, asked whenever Settings shows.
+pub fn set_pointers(devices: ede_protocol::PointerDevices) {
+    *POINTERS.lock().unwrap_or_else(|p| p.into_inner()) = devices;
+}
+
+/// The page's Slider (0 to 100, 50 the device's own speed) as libinput's -1 to 1.
+fn speed_of(slider: f64) -> f64 {
+    ((slider.clamp(0.0, 100.0) - 50.0) * 2.0).round() / 100.0
+}
+
+fn slider_of(speed: f64) -> i64 {
+    (speed.clamp(-1.0, 1.0) * 50.0 + 50.0).round() as i64
+}
+
+/// `ede_settings {page: mouse|touchpad}` as the file's value; `None` = the
+/// key goes, the device's own again.
+fn pointer_value(page: &str, key: &str, value: &Value) -> Result<Option<toml::Value>, String> {
+    match key {
+        "speed" => {
+            let speed = speed_of(value.as_f64().ok_or("speed is a number")?);
+            Ok((speed != 0.0).then_some(toml::Value::Float(speed)))
+        }
+        "natural_scroll" => Ok(Some(toml::Value::Boolean(value.as_bool().ok_or("natural_scroll is a boolean")?))),
+        "tap" if page == "touchpad" => Ok(Some(toml::Value::Boolean(value.as_bool().ok_or("tap is a boolean")?))),
+        "scroll" if page == "touchpad" => {
+            let method = value.as_str().filter(|m| ede_protocol::SCROLL_METHODS.contains(m)).ok_or("scroll is a way to scroll")?;
+            Ok(Some(toml::Value::String(method.into())))
+        }
+        other => Err(format!("{other}: no such {page} key")),
+    }
+}
+
+/// Mouse and Touchpad: the mouse's settings always (one plugged in later
+/// takes them), a touchpad's where there is one, and of those what it can do.
+pub fn pointer_json(table: &toml::Table, devices: &ede_protocol::PointerDevices) -> Value {
+    let none = ede_protocol::PointerDevice::default();
+    let one = |section: &str, device: &ede_protocol::PointerDevice| {
+        let kept = |key: &str| table.get(section).and_then(|t| t.get(key));
+        let speed = kept("speed").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).unwrap_or(0.0);
+        let slider = slider_of(speed);
+        json!({
+            "speed": slider,
+            "speedText": if slider == 50 { "Default".to_string() } else { slider.to_string() },
+            "natural_scroll": kept("natural_scroll").and_then(|v| v.as_bool()).or(device.natural_scroll).unwrap_or(false),
+            "tap": kept("tap").and_then(|v| v.as_bool()).or(device.tap).unwrap_or(false),
+            "canTap": device.tap.is_some(),
+            "scroll": kept("scroll").and_then(|v| v.as_str()).filter(|m| device.scroll.iter().any(|d| d == m)).or(device.scroll.first().map(String::as_str)).unwrap_or(""),
+            "canChooseScroll": device.scroll.len() > 1,
+        })
+    };
+    json!({
+        "mouse": one("mouse", devices.mouse.as_ref().unwrap_or(&none)),
+        "touchpad": one("touchpad", devices.touchpad.as_ref().unwrap_or(&none)),
+        "hasTouchpad": devices.touchpad.is_some(),
+    })
 }
 
 // ---- the demo -----------------------------------------------------------------------
@@ -767,7 +936,7 @@ fn demo_pages() -> Value {
     let zones = parse_zones("#codes\tcoords\tTZ\tcomments\nAT\t+4813+01620\tEurope/Vienna\nDE\t+5230+01322\tEurope/Berlin\nGB\t+513030-0000731\tEurope/London\nUS\t+404251-0740023\tAmerica/New_York\nUS\t+340308-1181434\tAmerica/Los_Angeles\nJP\t+353916+1394441\tAsia/Tokyo\nAU\t-3352+15113\tAustralia/Sydney\n");
     json!({
         "keyboard": {"layouts": layouts},
-        "datetime": {"timeZone": "Europe/Vienna", "zones": zones, "ntp": true, "clock": "24-hour"},
+        "datetime": {"timeZone": "Europe/Vienna", "zones": zones, "ntp": true, "clock": "24"},
         "startup": {"entries": [
             {"id": "at-spi-dbus-bus.desktop", "name": "AT-SPI D-Bus Bus", "enabled": true, "user": false},
             {"id": "nm-applet.desktop", "name": "Network", "enabled": true, "user": false},
@@ -785,9 +954,18 @@ fn demo_pages() -> Value {
         ]},
         "workspaces": workspaces_json(),
         "windows": windows_json(&toml::Table::new()),
-        "mouse": mouse_json(),
+        "pointer": pointer_json(&toml::Table::new(), &ede_protocol::PointerDevices {
+            mouse: Some(ede_protocol::PointerDevice { natural_scroll: Some(false), ..Default::default() }),
+            touchpad: Some(ede_protocol::PointerDevice { natural_scroll: Some(true), tap: Some(true), scroll: vec!["two-finger".into(), "edge".into()] }),
+        }),
+        "themes": {"accent": "default", "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&toml::Table::new()),
         "screensaver": screensaver_json(&toml::Table::new()),
+        "effects": effects_json(&toml::Table::new()),
+        "accessibility": accessibility_json(&toml::Table::new()),
+        "zoom": zoom_json(&toml::Table::new()),
+        "inputMethod": input_method_json(Some(InputMethod::Fcitx5), |_| true, |_| true),
+        "applets": crate::applets::Applets::default().page_json(&[]),
         "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
     })
@@ -796,6 +974,62 @@ fn demo_pages() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_are_on_until_switched_off() {
+        assert_eq!(effects_json(&toml::Table::new()), json!({"animations": true, "window_shadows": true}));
+        assert_eq!(effects_json(&"[effects]\nanimations = false".parse().unwrap()), json!({"animations": false, "window_shadows": true}));
+        assert_eq!(config_change("effects", "window_shadows", &json!(false)).unwrap(), json!({"effects": {"window_shadows": false}}));
+        assert!(config_change("effects", "other", &json!(false)).is_err());
+    }
+
+    #[test]
+    fn accessibility_is_off_until_switched_on() {
+        let all = accessibility_json(&toml::Table::new());
+        assert!(all.as_object().unwrap().iter().all(|(k, v)| if k.ends_with("_delay") { *v == 300 } else { *v == false }));
+        assert_eq!(accessibility_json(&"[accessibility]\nsticky_keys = true\nslow_delay = 500".parse().unwrap())["slow_delay"], 500);
+        for key in all.as_object().unwrap().keys() {
+            let value = if key.ends_with("_delay") { json!(200.0) } else { json!(true) };
+            assert!(config_change("accessibility", key, &value).is_ok(), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_magnifier_is_off_at_200_percent() {
+        assert_eq!(zoom_json(&toml::Table::new()), json!({"enabled": false, "percent": 200}));
+        assert_eq!(zoom_json(&"[zoom]\nenabled = true\npercent = 350".parse().unwrap()), json!({"enabled": true, "percent": 350}));
+        assert_eq!(config_change("zoom", "percent", &json!(300.0)).unwrap(), json!({"zoom": {"percent": 300}}));
+        assert!(config_change("zoom", "enabled", &json!(true)).is_ok());
+    }
+
+    #[test]
+    fn the_installed_input_methods_are_offered() {
+        let page = input_method_json(Some(InputMethod::Ibus), |m| m == InputMethod::Ibus, |_| true);
+        assert_eq!((page["use"].as_str(), page["settings"].as_str()), (Some("ibus"), Some("ibus-setup")));
+        assert_eq!(page["options"].as_array().unwrap().len(), 2);
+        let gone = input_method_json(Some(InputMethod::Fcitx5), |_| false, |_| true);
+        assert_eq!((gone["use"].as_str(), gone["any"].as_bool(), gone["settings"].as_str()), (Some("none"), Some(false), Some("")));
+    }
+
+    /// #AOS-15: 50 is the device's own speed, and is no key in the file.
+    #[test]
+    fn a_pointers_speed_is_a_slider_and_what_a_touchpad_cannot_do_is_not_there() {
+        assert_eq!([speed_of(0.0), speed_of(50.0), speed_of(63.0), speed_of(100.0)], [-1.0, 0.0, 0.26, 1.0]);
+        for slider in 0..=100 {
+            assert_eq!(slider_of(speed_of(slider as f64)), slider);
+        }
+        assert_eq!(pointer_value("mouse", "speed", &json!(50.0)), Ok(None));
+        assert_eq!(pointer_value("touchpad", "speed", &json!(75)), Ok(Some(toml::Value::Float(0.5))));
+        assert_eq!(pointer_value("touchpad", "scroll", &json!("edge")), Ok(Some(toml::Value::String("edge".into()))));
+        assert!(pointer_value("touchpad", "scroll", &json!("three")).is_err());
+
+        let table: toml::Table = "[mouse]\nspeed = -0.27\n[touchpad]\nscroll = \"edge\"\n".parse().unwrap();
+        let none = pointer_json(&table, &Default::default());
+        assert_eq!((none["hasTouchpad"].clone(), none["mouse"]["speed"].clone(), none["mouse"]["natural_scroll"].clone()), (json!(false), json!(37), json!(false)));
+        let pad = ede_protocol::PointerDevice { natural_scroll: Some(false), tap: Some(true), scroll: vec!["two-finger".into()] };
+        let one = pointer_json(&table, &ede_protocol::PointerDevices { mouse: None, touchpad: Some(pad) });
+        assert_eq!(one["touchpad"], json!({"speed": 50, "speedText": "Default", "natural_scroll": false, "tap": true, "canTap": true, "scroll": "two-finger", "canChooseScroll": false}));
+    }
 
     #[test]
     fn layouts_come_from_the_lst_block_sorted_by_name() {
@@ -928,11 +1162,11 @@ mod tests {
     #[test]
     fn the_demo_carries_every_page_and_the_read_only_ones_refuse_writes() {
         let pages = demo_pages();
-        for page in ["keyboard", "datetime", "startup", "defaults", "workspaces", "windows", "mouse"] {
+        for page in ["keyboard", "datetime", "startup", "defaults", "workspaces", "windows", "pointer", "themes"] {
             assert!(pages[page].is_object(), "{page}");
         }
         assert_eq!(pages["keyboard"]["layouts"][0]["label"], "Dutch");
-        assert!(handle(&json!({"page": "mouse", "key": "tap", "value": true})).is_err());
+        assert!(handle(&json!({"page": "mouse", "key": "tap", "value": true})).is_err(), "a mouse has nothing to tap");
         assert!(handle(&json!({"page": "workspaces", "key": "count", "value": 6})).is_err());
         assert!(handle(&json!({"page": "windows"})).is_err(), "a key is required");
     }

@@ -24,7 +24,7 @@ use gpui_component::avatar::Avatar;
 use gpui_component::{Icon, Sizable as _, Size};
 
 use crate::icons::registry;
-use crate::markdown::{sniff_format, ImageCache, ImageSlot as MarkdownImageSlot};
+use crate::markdown::{encoded_image, ImageCache, ImageSlot as MarkdownImageSlot};
 
 #[derive(Clone)]
 enum ImageSlot {
@@ -33,6 +33,8 @@ enum ImageSlot {
     /// A fetch failure is never permanent: the timestamp gates a re-fetch on
     /// the next render after [`RETRY_AFTER`].
     Failed(std::time::Instant),
+    /// Too large to show: the initials, for good.
+    Unrenderable,
 }
 
 /// How long a failed fetch is displayed (as initials) before a retry.
@@ -72,14 +74,11 @@ impl AvatarCache {
             let fetch_url = url_owned.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { fetch_avatar_bytes(&fetch_url) })
+                .spawn(async move { fetch_avatar_bytes(&fetch_url).map(|bytes| encoded_image("", bytes)) })
                 .await;
             this.update(cx, |cache, cx| {
                 let slot = match result {
-                    Ok(bytes) => {
-                        let format = sniff_format("", &bytes);
-                        ImageSlot::Ready(Arc::new(gpui::Image::from_bytes(format, bytes)))
-                    }
+                    Ok(image) => image.map_or(ImageSlot::Unrenderable, ImageSlot::Ready),
                     Err(error) => {
                         log::warn!("avatar fetch failed for {url_owned}: {error}");
                         ImageSlot::Failed(std::time::Instant::now())

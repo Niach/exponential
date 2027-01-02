@@ -224,6 +224,28 @@ pub enum Command {
     /// Amendments 35, ARC → endpoint: `apps.open {id}`, the person picked an
     /// app of the last [`Event::AppsOn`].
     AppsOpen { id: String },
+    /// Amendments 38 (#ARC-67), phone → endpoint only: `devices.changed {}`,
+    /// the user's device list changed on this phone. The endpoint fetches it.
+    DevicesChanged,
+    /// Amendments 39 (#ARC-134), phone → endpoint only: `pictures.web {on,
+    /// at}`, "Load pictures from the web" as the person set it on this phone at
+    /// `at` (unix seconds). The newest counts; never told = off.
+    PicturesWeb { on: bool, at: u64 },
+    /// Amendments 40 (#ARC-3), phone → endpoint only: `agent.sign_in {id, who,
+    /// account?}`, sign `claude` or `codex` in on this computer. `id` = made up
+    /// by the phone, at most [`MAX_SIGN_IN_ID`]; the same one again starts
+    /// nothing. `account` = the login to renew, left out = another one.
+    /// Answered with `agent.sign_in.info`.
+    AgentSignIn {
+        id: String,
+        who: String,
+        account: Option<String>,
+    },
+    /// `agent.sign_in.code {id, code}`: what the sign-in's page showed the
+    /// person. `code` is never logged.
+    AgentSignInCode { id: String, code: String },
+    /// `agent.sign_in.cancel {id}`: the person gave up.
+    AgentSignInCancel { id: String },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -257,6 +279,9 @@ pub const MAX_PIC_PART: usize = 960;
 pub const MAX_PIC: usize = 48 * 1024;
 /// The most options in one `agent.info`.
 pub const MAX_AGENT_OPTIONS: usize = 8;
+/// The caps on `agent.sign_in`'s `id` and on its page's address (bytes).
+pub const MAX_SIGN_IN_ID: usize = 64;
+pub const MAX_SIGN_IN_URL: usize = 4000;
 /// The most apps in one `apps.info`.
 pub const MAX_APPS: usize = 32;
 /// The most apps in an ARC's own list (`apps.choose`, `apps.on`), and the
@@ -486,6 +511,19 @@ pub enum Event {
         server: Option<String>,
         code: Option<String>,
     },
+    /// Amendments 40 (#ARC-3), endpoint → phone only: `agent.sign_in.info
+    /// {id, state, url?, code?, reason?}`, to the phone that started `id`, at
+    /// once and again on every change. `state` = `starting` | `page` |
+    /// `checking` | `done` | `failed`. `url` and `code` only with `page`: where
+    /// the person signs in, and what they type there. `reason` only with
+    /// `failed`. `url` and `code` are never logged.
+    AgentSignInInfo {
+        id: String,
+        state: String,
+        url: Option<String>,
+        code: Option<String>,
+        reason: Option<String>,
+    },
     /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
     /// {signedIn, apps[]}`, at once for `apps.*` and again when something
     /// changes. `signedIn: false` = the computer has no Exponential sign-in;
@@ -509,6 +547,10 @@ pub enum Event {
     PicPart { id: u32, size: u32, off: u32, d: Vec<u8> },
     /// `pic.none {id}` (amendments 34): there is no such picture (any more).
     PicNone { id: u32 },
+    /// Amendments 39 (#ARC-134), endpoint → phone: `pictures.web {on, at}`, the
+    /// choice this computer keeps ([`Command::PicturesWeb`]). Never told = not
+    /// sent.
+    PicturesWeb { on: bool, at: u64 },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
 }
@@ -597,6 +639,11 @@ impl Command {
             Command::AppsHide { .. } => "apps.hide",
             Command::AppsChoose { .. } => "apps.choose",
             Command::AppsOpen { .. } => "apps.open",
+            Command::DevicesChanged => "devices.changed",
+            Command::PicturesWeb { .. } => "pictures.web",
+            Command::AgentSignIn { .. } => "agent.sign_in",
+            Command::AgentSignInCode { .. } => "agent.sign_in.code",
+            Command::AgentSignInCancel { .. } => "agent.sign_in.cancel",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::PicGet { .. } => "pic.get",
@@ -646,7 +693,24 @@ impl Command {
             | Command::AgentGet
             | Command::AgentLink
             | Command::AgentLinkCancel
-            | Command::AppsGet => {}
+            | Command::AppsGet
+            | Command::DevicesChanged => {}
+            Command::PicturesWeb { on, at } => {
+                m.push(entry("on", Value::Bool(*on)));
+                m.push(entry("at", uint(*at)));
+            }
+            Command::AgentSignIn { id, who, account } => {
+                m.push(entry("id", capped(id, MAX_SIGN_IN_ID)?));
+                m.push(entry("who", checked(who)?));
+                if let Some(account) = account {
+                    m.push(entry("account", checked(account)?));
+                }
+            }
+            Command::AgentSignInCode { id, code } => {
+                m.push(entry("id", capped(id, MAX_SIGN_IN_ID)?));
+                m.push(entry("code", checked(code)?));
+            }
+            Command::AgentSignInCancel { id } => m.push(entry("id", capped(id, MAX_SIGN_IN_ID)?)),
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
@@ -823,6 +887,23 @@ impl Command {
             "apps.open" => Command::AppsOpen {
                 id: capped_field(m, "id", MAX_APP_ID, W)?,
             },
+            "devices.changed" => Command::DevicesChanged,
+            "pictures.web" => Command::PicturesWeb {
+                on: cbor::req_bool(m, "on", W)?,
+                at: cbor::req_uint(m, "at", W)?,
+            },
+            "agent.sign_in" => Command::AgentSignIn {
+                id: capped_field(m, "id", MAX_SIGN_IN_ID, W)?,
+                who: cbor::req_text(m, "who", W)?,
+                account: cbor::opt_text(m, "account", W)?,
+            },
+            "agent.sign_in.code" => Command::AgentSignInCode {
+                id: capped_field(m, "id", MAX_SIGN_IN_ID, W)?,
+                code: cbor::req_text(m, "code", W)?,
+            },
+            "agent.sign_in.cancel" => Command::AgentSignInCancel {
+                id: capped_field(m, "id", MAX_SIGN_IN_ID, W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -891,11 +972,13 @@ impl Event {
             Event::ListenError { .. } => "listen.error",
             Event::AgentInfo { .. } => "agent.info",
             Event::AgentLinkInfo { .. } => "agent.link.info",
+            Event::AgentSignInInfo { .. } => "agent.sign_in.info",
             Event::AppsInfo { .. } => "apps.info",
             Event::AppsOn { .. } => "apps.on",
             Event::DisplayAck { .. } => "display.ack",
             Event::PicPart { .. } => "pic.part",
             Event::PicNone { .. } => "pic.none",
+            Event::PicturesWeb { .. } => "pictures.web",
             Event::Unknown(t) => t,
         }
     }
@@ -1088,6 +1171,19 @@ impl Event {
                     m.push(entry("code", checked(code)?));
                 }
             }
+            Event::AgentSignInInfo { id, state, url, code, reason } => {
+                m.push(entry("id", capped(id, MAX_SIGN_IN_ID)?));
+                m.push(entry("state", checked(state)?));
+                if let Some(url) = url {
+                    m.push(entry("url", capped(url, MAX_SIGN_IN_URL)?));
+                }
+                if let Some(code) = code {
+                    m.push(entry("code", checked(code)?));
+                }
+                if let Some(reason) = reason {
+                    m.push(entry("reason", checked(reason)?));
+                }
+            }
             Event::AppsInfo { signed_in, apps } => {
                 if apps.len() > MAX_APPS {
                     return Err(Error::TooLarge(apps.len()));
@@ -1147,6 +1243,10 @@ impl Event {
                 m.push(entry("d", Value::Bytes(d.clone())));
             }
             Event::PicNone { id } => m.push(entry("id", uint(*id as u64))),
+            Event::PicturesWeb { on, at } => {
+                m.push(entry("on", Value::Bool(*on)));
+                m.push(entry("at", uint(*at)));
+            }
             Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
         }
         Ok(Value::Map(m))
@@ -1325,6 +1425,16 @@ impl Event {
                 server: cbor::opt_text(m, "server", W)?,
                 code: cbor::opt_text(m, "code", W)?,
             },
+            "agent.sign_in.info" => Event::AgentSignInInfo {
+                id: capped_field(m, "id", MAX_SIGN_IN_ID, W)?,
+                state: cbor::req_text(m, "state", W)?,
+                url: match cbor::get(m, "url") {
+                    None => None,
+                    Some(_) => Some(capped_field(m, "url", MAX_SIGN_IN_URL, W)?),
+                },
+                code: cbor::opt_text(m, "code", W)?,
+                reason: cbor::opt_text(m, "reason", W)?,
+            },
             "apps.info" => {
                 let apps = match cbor::get(m, "apps") {
                     Some(Value::Array(a)) if a.len() <= MAX_APPS => a
@@ -1395,6 +1505,10 @@ impl Event {
             }
             "pic.none" => Event::PicNone {
                 id: u32_field(m, "id", W)?,
+            },
+            "pictures.web" => Event::PicturesWeb {
+                on: cbor::req_bool(m, "on", W)?,
+                at: cbor::req_uint(m, "at", W)?,
             },
             t => Event::Unknown(t.to_owned()),
         })

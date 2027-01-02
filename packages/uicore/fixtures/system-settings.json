@@ -1,5 +1,5 @@
 {
-  "$comment": "EDE-273 (#EDE-241 P6.1, 2026-11-27): SYSTEM SETTINGS, Mint's cinnamon-settings on eDE. ONE window of the shell (apps/ede/ui/settings.express, a `window` surface: a normal toplevel with eDE's frame and its own taskbar entry, app id at.exponential.settings, a single instance: asked again it comes to the front; closed from its frame, the next open starts on the grid). `title` = the window's title on the grid. `categories` = the grid's sections in order (Cinnamon's Appearance, Preferences, Hardware, then Exponential, then Administration). `modules` = THE catalogue, in each category's order (Cinnamon's: by name; Exponential's own order): {id (the module's route segment: `~/settings/<id>`), name (the tile's label AND the window's title while it is open, Cinnamon's wording), category, icon (a concept of packages/icons), keywords (cinnamon-settings' own `keywords` string where Mint has the module, a few eDE additions; none that only collides, e.g. no `screenshot` on Backgrounds), kind: module (a page in the window) | later (listed honestly, its page says it is not built yet) | launch (Mint's own tool: `command` runs, the window stays where it was) | holder (#EDE-359: a page of the Exponential holder DRAWN IN THE WINDOW: the app's own settings document, served over the session bus (`doc {key}`: `settings:<tab>` of the open module, its first tab's without one) and its events handed back (`doc-event`); a row of it that opens another of its pages (an agent) opens that one in the module, back returning to the page it came from; signed out its page says Connect Exponential, except the daemon's own pages (#AOS-1: Agents' Coding CLIs, the ARC (#EXP-2939) and Computer Use's section, `settings:clis` / `settings:arc` / `settings:computer-use`, and #AOS-4 Models and Local AI, `settings:models` / `settings:local-ai`, served by the computer's daemon on its own socket with or without an account), so a module holding one opens signed out too; a device page (This Device, CI Runner) with no devices row for this machine (signed in: the row still syncing, or the device is the daemon's under another account) is answered `{noDevice: true}` and says This computer is not connected to your account yet (no Connect button: the person is signed in), never an endless skeleton; a page nobody answers within 5 s (no daemon or holder on its socket, or one too old to serve it) says Not available right now, and a later answer replaces it; it opens like a module; since #EDE-359 every Exponential module is one: no module opens a window of the app; Computer Use draws the desktop's own section first, Exponential's one screen switch (#EXP-2898, the same as Privacy's), then a Separator and the app's Computer use section), opens? (an alias: Account Details and Online Accounts open Exponential's Account), whenInstalled? (#AOS-4, Local AI: the module is not there at all, no tile, no search hit, and opening it changes nothing or shows the grid, until its id is in `installed`: the host lists it while this computer has a model to show, genui-local `offered`), tabs? (#EDE-274: the module's stack switcher in the header, cinnamon-settings' pages of one module, [{value, label}] in order)}. `aliases` = the page ids links used before #EDE-273 (the applets, the panel menu, a person's documents) and the module they mean. SELECTORS: settingsGrid(query, installed) -> [{id, title, modules [{id, name, icon, kind, later (kind is later), installed (a launch or holder module: its id is in `installed` = the launch modules whose command the host finds and the holder modules while the holder can open them (signed in; #AOS-1: a module with a daemon page always, a `whenInstalled` one while the host has it); every other kind true), match (#EDE-301: the setting name the query found when the module's name does not hold it: the first of its keywords (split at commas, trimmed, as written) whose lowercase holds q; `` with no query, a name hit, or no single keyword holding q)}]}]: q = query trimmed and lowercased; empty = every module; else a module is listed when its name (lowercased) or its keywords (lowercased) CONTAIN q (Cinnamon's filter_visible_function), and a category with no listed module is left out. settingsNavigate(state, event, installed) -> {state, launch, title}. state = {module (`` = the grid), query (as typed), tab (the open module's page of its stack, `` without one), category (#EDE-301: the jump list's pick, `` = All)}; launch = a command to run or null; title = the open module's name, else `title`. EVENTS: open {id} (a tile's press): an unknown id changes nothing; an alias resolves to its target; a launch module whose tool is installed launches (state unchanged), else (not installed) its page opens; any other module opens (module = its id, tab = its first page or ``, the query kept for back). back (the header's back button, Alt+Left): in a module the grid again (tab ``), query kept, and the keyboard back in the search; on the grid nothing. query {text}: on the grid the search text (it filters live) and, when the trimmed text is not empty, category `` (search is across every category); in a module ignored (the search is the grid's). category {id} (#EDE-301, the jump list): on the grid a category of `categories` or `` (every category) becomes `category`; an unknown id, or in a module, nothing. submit (Enter in the search; Mint's cinnamon-settings binds none, eDE opens the best match): on the grid with a non-empty trimmed query, `open` of the BEST listed module: rank 0 = its name (lowercased) starts with q, 1 = its name contains q, 2 = only its keywords do; ties keep settingsGrid's order (the tiles stay in Cinnamon's order, only Enter ranks); no match, an empty query or a module open: nothing. link {target} (`~/settings/<module>` from the start menu's search, a link, an applet; `~/settings` alone or a bare id too; #EXP-2939: a page of a module's stack by its value, no module's id (`ci-runner`, `coding-clis`); an old page id through `aliases`): the query and category cleared; an unknown target = the grid; a launch module with its tool launches, the window showing the grid; else that module on the page the target named, or on its first. tab {value} (#EDE-274, the stack switcher): a page the open module lists becomes `tab`; another value, or on the grid, nothing. Any other event changes nothing. The WINDOW: the header carries the back button and the module's name while a module is open (and its stack switcher, a Segmented, centred) and the search on the grid (focused whenever the grid shows); Enter in the search = submit; #EDE-301: every module is a left-aligned row (a 30 px icon disc, then its name; `match` under it while searching; a later or not-installed module muted, a launch module's external tool marked by a trailing external-link glyph) in a wrapping grid under its category's title; the grid shows every category (with a query, those holding a hit); picking one in the jump list marks it and scrolls the grid to its title (the host's scroll-to-row, #EDE-92), All back to the top; typing a query drops the pick. A wide window (from 860 px) carries the category JUMP LIST in a left column (All, then each category with its module count for the query, the picked one selected); a narrow one drops the list and keeps the back button, the query, the grid's scroll and the focused row. A module's page is a centred column (640 px) on the quiet window background of RAISED groups (a title, then a card box of 46 px rows with 16 px insets divided by hairlines, 24 px between groups). A setting the machine cannot apply yet is a read-only value row, never a dead control.",
+  "$comment": "EDE-273 (#EDE-241 P6.1, 2026-11-27): SYSTEM SETTINGS, Mint's cinnamon-settings on eDE. ONE window of the shell (apps/ede/ui/settings.express, a `window` surface: a normal toplevel with eDE's frame and its own taskbar entry, app id at.exponential.settings, a single instance: asked again it comes to the front; closed from its frame, the next open starts on the grid). `title` = the window's title on the grid. `categories` = the grid's sections in order (Cinnamon's Appearance, Preferences, Hardware, then Exponential, then Administration). `modules` = THE catalogue, in each category's order (Cinnamon's: by name; Exponential's own order): {id (the module's route segment: `~/settings/<id>`), name (the tile's label AND the window's title while it is open, Cinnamon's wording), category, icon (a concept of packages/icons), keywords (cinnamon-settings' own `keywords` string where Mint has the module, a few eDE additions; none that only collides, e.g. no `screenshot` on Backgrounds), kind: module (a page in the window) | later (listed honestly, its page says it is not built yet) | launch (Mint's own tool: `command` runs, the window stays where it was) | holder (#EDE-359: a page of the Exponential holder DRAWN IN THE WINDOW: the app's own settings document, served over the session bus (`doc {key}`: `settings:<tab>` of the open module, its first tab's without one) and its events handed back (`doc-event`); a row of it that opens another of its pages (an agent) opens that one in the module, back returning to the page it came from; signed out its page says Connect Exponential, except the daemon's own pages (#AOS-1: Agents' Coding CLIs, the ARC (#EXP-2939) and Computer Use's section, `settings:clis` / `settings:arc` / `settings:computer-use`, and #AOS-4 Models and Local AI, `settings:models` / `settings:local-ai`, served by the computer's daemon on its own socket with or without an account), so a module holding one opens signed out too; a device page (This Device, CI Runner) with no devices row for this machine (signed in: the row still syncing, or the device is the daemon's under another account) is answered `{noDevice: true}` and says This computer is not connected to your account yet (no Connect button: the person is signed in), never an endless skeleton; a page nobody answers within 5 s (no daemon or holder on its socket, or one too old to serve it) says Not available right now, and a later answer replaces it; it opens like a module; since #EDE-359 every Exponential module is one: no module opens a window of the app; Computer Use draws the desktop's own section first, Exponential's one screen switch (#EXP-2898, the same as Privacy's), then a Separator and the app's Computer use section), opens? (an alias: Account Details and Online Accounts open Exponential's Account), whenInstalled? (#AOS-4, Local AI: the module is not there at all, no tile, no search hit, and opening it changes nothing or shows the grid, until its id is in `installed`: the host lists it while this computer has a model to show, genui-local `offered`), tabs? (#EDE-274: the module's stack switcher in the header, cinnamon-settings' pages of one module, [{value, label}] in order)}. `aliases` = the page ids links used before #EDE-273 (the applets, the panel menu, a person's documents) and the module they mean. SELECTORS: settingsGrid(query, installed) -> [{id, title, modules [{id, name, icon, kind, later (kind is later), installed (a launch or holder module: its id is in `installed` = the launch modules whose command the host finds and the holder modules while the holder can open them (signed in; #AOS-1: a module with a daemon page always, a `whenInstalled` one while the host has it); every other kind true), match (#EDE-301: the setting name the query found when the module's name does not hold it: the first of its keywords (split at commas, trimmed, as written) whose lowercase holds q; `` with no query, a name hit, or no single keyword holding q)}]}]: q = query trimmed and lowercased; empty = every module; else a module is listed when its name (lowercased) or its keywords (lowercased) CONTAIN q (Cinnamon's filter_visible_function), and a category with no listed module is left out. settingsNavigate(state, event, installed) -> {state, launch, title}. state = {module (`` = the grid), query (as typed), tab (the open module's page of its stack, `` without one), category (#EDE-301: the jump list's pick, `` = All)}; launch = a command to run or null; title = the open module's name, else `title`. EVENTS: open {id} (a tile's press): an unknown id changes nothing; an alias resolves to its target; a launch module whose tool is installed launches (state unchanged), else (not installed) its page opens; any other module opens (module = its id, tab = its first page or ``, the query kept for back). back (the header's back button, Alt+Left): in a module the grid again (tab ``), query kept, and the keyboard back in the search; on the grid nothing. query {text}: on the grid the search text (it filters live) and, when the trimmed text is not empty, category `` (search is across every category); in a module ignored (the search is the grid's). category {id} (#EDE-301, the jump list): on the grid a category of `categories` or `` (every category) becomes `category`; an unknown id, or in a module, nothing. submit (Enter in the search; Mint's cinnamon-settings binds none, eDE opens the best match): on the grid with a non-empty trimmed query, `open` of the BEST listed module: rank 0 = its name (lowercased) starts with q, 1 = its name contains q, 2 = only its keywords do; ties keep settingsGrid's order (the tiles stay in Cinnamon's order, only Enter ranks); no match, an empty query or a module open: nothing. link {target} (`~/settings/<module>` from the start menu's search, a link, an applet; `~/settings` alone or a bare id too; #EXP-2939: a page of a module's stack by its value, no module's id (`ci-runner`, `coding-clis`); an old page id through `aliases`): the query and category cleared; an unknown target = the grid; a launch module with its tool launches, the window showing the grid; else that module on the page the target named, or on its first. tab {value} (#EDE-274, the stack switcher): a page the open module lists becomes `tab`; another value, or on the grid, nothing. Any other event changes nothing. The WINDOW: the header carries the back button and the module's name while a module is open (and its stack switcher, a Segmented, centred) and the search on the grid (focused whenever the grid shows); Enter in the search = submit; #EDE-301: every module is a left-aligned row (220 px wide, a 24 px icon disc, then its name; `match` under it while searching; a later or not-installed module muted, a launch module's external tool marked by a trailing external-link glyph) in a wrapping grid under its category's title; the grid shows every category (with a query, those holding a hit); picking one in the jump list marks it and scrolls the grid to its title (the host's scroll-to-row, #EDE-92), All back to the top; typing a query drops the pick. A wide window (from 860 px) carries the category JUMP LIST in a left column (All, then each category with its module count for the query, the picked one selected); a narrow one drops the list and keeps the back button, the query, the grid's scroll and the focused row. A module's page is a centred column (640 px) on the quiet window background of RAISED groups (a title, then a card box of 46 px rows with 16 px insets divided by hairlines, 24 px between groups). A setting the machine cannot apply yet is a read-only value row, never a dead control.",
   "title": "System Settings",
   "categories": [
     {
@@ -38,7 +38,7 @@
       "category": "appearance",
       "icon": "sparkles",
       "keywords": "effects, window",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "font-selection",
@@ -53,7 +53,7 @@
       "name": "Themes",
       "category": "appearance",
       "icon": "palette",
-      "keywords": "themes, style, appearance",
+      "keywords": "themes, style, appearance, accent",
       "kind": "module"
     },
     {
@@ -62,7 +62,7 @@
       "category": "preferences",
       "icon": "eye",
       "keywords": "magnifier, talk, access, zoom, keys, contrast",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "account-details",
@@ -79,14 +79,14 @@
       "category": "preferences",
       "icon": "puzzle",
       "keywords": "applet",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "date-and-time",
       "name": "Date & Time",
       "category": "preferences",
       "icon": "calendar",
-      "keywords": "time, date, calendar, format, network, sync",
+      "keywords": "time, date, calendar, format, network, sync, clock",
       "kind": "module"
     },
     {
@@ -95,7 +95,8 @@
       "category": "preferences",
       "icon": "layout-grid",
       "keywords": "desklet, desktop, slideshow",
-      "kind": "later"
+      "kind": "module",
+      "opens": "desktop"
     },
     {
       "id": "desktop",
@@ -133,9 +134,9 @@
       "id": "input-method",
       "name": "Input Method",
       "category": "preferences",
-      "icon": "a-large-small",
+      "icon": "keyboard",
       "keywords": "input, method, ime, chinese, japanese, korean, ibus, fcitx",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "languages",
@@ -143,7 +144,8 @@
       "category": "preferences",
       "icon": "globe",
       "keywords": "language, install, foreign, locale, region",
-      "kind": "later"
+      "kind": "launch",
+      "command": "mintlocale"
     },
     {
       "id": "notifications",
@@ -276,7 +278,7 @@
       "id": "keyboard",
       "name": "Keyboard",
       "category": "hardware",
-      "icon": "a-large-small",
+      "icon": "keyboard",
       "keywords": "keyboard, shortcut, hotkey, layout",
       "kind": "module",
       "tabs": [
@@ -287,6 +289,10 @@
         {
           "value": "layouts",
           "label": "Layouts"
+        },
+        {
+          "value": "shortcuts",
+          "label": "Shortcuts"
         }
       ]
     },
@@ -295,7 +301,7 @@
       "name": "Mouse and Touchpad",
       "category": "hardware",
       "icon": "move",
-      "keywords": "mouse, touchpad, synaptic, double-click, pointer",
+      "keywords": "mouse, touchpad, synaptic, double-click, pointer, scrolling, tap",
       "kind": "module"
     },
     {
@@ -550,8 +556,8 @@
               "id": "effects",
               "name": "Effects",
               "icon": "sparkles",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -583,8 +589,8 @@
               "id": "accessibility",
               "name": "Accessibility",
               "icon": "eye",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -601,8 +607,8 @@
               "id": "applets",
               "name": "Applets",
               "icon": "puzzle",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -619,8 +625,8 @@
               "id": "desklets",
               "name": "Desklets",
               "icon": "layout-grid",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -663,9 +669,9 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "a-large-small",
-              "kind": "later",
-              "later": true,
+              "icon": "keyboard",
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -673,9 +679,9 @@
               "id": "languages",
               "name": "Languages",
               "icon": "globe",
-              "kind": "later",
-              "later": true,
-              "installed": true,
+              "kind": "launch",
+              "later": false,
+              "installed": false,
               "match": ""
             },
             {
@@ -813,7 +819,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1161,7 +1167,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1360,8 +1366,8 @@
               "id": "effects",
               "name": "Effects",
               "icon": "sparkles",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1393,8 +1399,8 @@
               "id": "accessibility",
               "name": "Accessibility",
               "icon": "eye",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1411,8 +1417,8 @@
               "id": "applets",
               "name": "Applets",
               "icon": "puzzle",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1429,8 +1435,8 @@
               "id": "desklets",
               "name": "Desklets",
               "icon": "layout-grid",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1473,9 +1479,9 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "a-large-small",
-              "kind": "later",
-              "later": true,
+              "icon": "keyboard",
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1483,9 +1489,9 @@
               "id": "languages",
               "name": "Languages",
               "icon": "globe",
-              "kind": "later",
-              "later": true,
-              "installed": true,
+              "kind": "launch",
+              "later": false,
+              "installed": false,
               "match": ""
             },
             {
@@ -1623,7 +1629,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -2262,7 +2268,7 @@
       },
       "event": {
         "kind": "open",
-        "id": "effects"
+        "id": "extensions"
       },
       "installed": [
         "printers",
@@ -2281,13 +2287,13 @@
       ],
       "expected": {
         "state": {
-          "module": "effects",
+          "module": "extensions",
           "query": "",
           "tab": "",
           "category": ""
         },
         "launch": null,
-        "title": "Effects"
+        "title": "Extensions"
       }
     },
     {
@@ -3678,6 +3684,44 @@
         },
         "launch": null,
         "title": "This Device"
+      }
+    },
+    {
+      "name": "#AOS-15: a link to the Keyboard page's Shortcuts",
+      "state": {
+        "module": "",
+        "query": "",
+        "tab": "",
+        "category": ""
+      },
+      "event": {
+        "kind": "link",
+        "target": "shortcuts"
+      },
+      "installed": [
+        "printers",
+        "account",
+        "this-device",
+        "agents",
+        "arc",
+        "computer-use",
+        "models",
+        "voice",
+        "driver-manager",
+        "firewall",
+        "login-window",
+        "software-sources",
+        "users-and-groups"
+      ],
+      "expected": {
+        "state": {
+          "module": "keyboard",
+          "query": "",
+          "tab": "shortcuts",
+          "category": ""
+        },
+        "launch": null,
+        "title": "Keyboard"
       }
     },
     {

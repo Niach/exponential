@@ -47,7 +47,7 @@ pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked
     let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
     let home = data_dir.join("accounts").join(&account.id);
     for identity in ["enet-identity", "cli-enet-identity"] {
-        api::installs::revoke_stored(&trpc, &home.join(identity));
+        let _ = api::installs::revoke_stored(&trpc, &home.join(identity));
     }
     let keys = api::users::revoke_computer_keys(&trpc, data_dir, &account.id);
     if let Err(e) = &keys {

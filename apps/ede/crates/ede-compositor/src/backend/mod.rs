@@ -43,7 +43,9 @@ where
     R::TextureId: Clone + 'static,
 {
     let mut elements: Vec<OutputElements<R>> = state.screen_pick_elements(output).into_iter().map(OutputElements::Solid).collect();
-    elements.extend(scene(state, output, renderer, false));
+    let mut marks = Vec::new();
+    let scene = scene(state, output, renderer, false, &mut marks);
+    elements.extend(state.animate(renderer, output, scene, marks, std::time::Instant::now()));
     elements
 }
 
@@ -57,10 +59,10 @@ where
     R::TextureId: Clone + 'static,
 {
     let redact = !state.debug_captures;
-    scene(state, output, renderer, redact)
+    scene(state, output, renderer, redact, &mut Vec::new())
 }
 
-fn scene<R>(state: &mut Ede, output: &Output, renderer: &mut R, redact: bool) -> Vec<OutputElements<R>>
+fn scene<R>(state: &mut Ede, output: &Output, renderer: &mut R, redact: bool, marks: &mut Vec<crate::motion::Mark>) -> Vec<OutputElements<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + 'static,
@@ -68,8 +70,10 @@ where
     use smithay::{
         backend::renderer::element::{solid::SolidColorRenderElement, surface::render_elements_from_surface_tree, AsRenderElements, Id, Kind},
         backend::renderer::utils::CommitCounter,
-        wayland::shell::wlr_layer::Layer,
+        reexports::wayland_server::Resource,
+        wayland::shell::wlr_layer::{ExclusiveZone, Layer},
     };
+    use crate::motion::{Key, Mark};
     let Some(out) = state.desk.space.output_geometry(output) else { return vec![] };
     let scale = output.current_scale().fractional_scale();
     if state.is_locked() {
@@ -91,7 +95,8 @@ where
     let tip = if redact { Vec::new() } else { state.frame_tip_elements(renderer, output) };
     let focused = state.focused_window(DeskId::PERSON);
     let state = &*state;
-    let window = |renderer: &mut R, elements: &mut Vec<_>, w: &smithay::desktop::Window| {
+    let window = |renderer: &mut R, elements: &mut Vec<_>, marks: &mut Vec<Mark>, w: &smithay::desktop::Window| {
+        let start = elements.len();
         let Some(loc) = state.desk.space.element_location(w) else { return };
         let loc = loc - w.geometry().loc - out.loc;
         // #EDE-352: the shell's space view window is as black as its layer was.
@@ -112,8 +117,11 @@ where
                 .into_iter()
                 .map(OutputElements::Surface),
         );
+        elements.extend(state.shadow_elements(renderer, w, window_loc, scale, focused.as_ref() == Some(w)).into_iter().map(OutputElements::Texture));
+        marks.push(Mark { key: Key::Window(crate::ipc::window_id(w)), range: start..elements.len(), moves: !crate::ipc::x11_override_redirect(w) });
     };
     let layers = layer_map_for_output(output);
+    let upper = |l: &smithay::desktop::LayerSurface| matches!(l.layer(), Layer::Overlay | Layer::Top);
     // The popups of a layer (the panel's menu) sit above every surface of
     // that layer, not only their parent: a toast mapped after the panel
     // must not cover the panel's open menu (#EDE-12). A sealed surface (a
@@ -124,22 +132,30 @@ where
     // and the taskbar's Agent spaces list, a popup the shell names
     // (#EXP-2041: the spaces' thumbnails; the layer's other popups stay);
     // #EDE-352: the view as the shell's window too (frame included).
-    let draw = |renderer: &mut R, elements: &mut Vec<_>, shown: &dyn Fn(&smithay::desktop::LayerSurface) -> bool| {
+    let draw = |renderer: &mut R, elements: &mut Vec<_>, marks: &mut Vec<Mark>, shown: &dyn Fn(&smithay::desktop::LayerSurface) -> bool| {
         use smithay::desktop::{utils::bbox_from_surface_tree, PopupManager};
         let hidden = |l: &smithay::desktop::LayerSurface| {
             let origin = crate::sealed::layer_origin(l);
             redact && (origin.sealed || origin.space_view)
         };
+        // #AOS-32: the shell's own popups and overlays fade; never what a
+        // sealed prompt shows, the panel or the wallpaper.
+        let fades = |l: &smithay::desktop::LayerSurface| {
+            let origin = crate::sealed::layer_origin(l);
+            origin.shell && !origin.sealed
+        };
         for l in layers.layers().rev().filter(|l| shown(l) && !hidden(l)) {
             let Some(geo) = layers.layer_geometry(l) else { continue };
             for (popup, location) in PopupManager::popups_for_surface(l.wl_surface()) {
                 let offset = geo.loc + location - popup.geometry().loc;
+                let start = elements.len();
                 if redact && crate::popup_namespace::black_in_captures(&state.popups, &popup) {
                     let geo = bbox_from_surface_tree(popup.wl_surface(), offset).to_physical_precise_round(scale);
                     elements.push(OutputElements::Solid(SolidColorRenderElement::new(Id::new(), geo, CommitCounter::default(), [0.0, 0.0, 0.0, 1.0], Kind::Unspecified)));
                     continue;
                 }
                 elements.extend(render_elements_from_surface_tree(renderer, popup.wl_surface(), offset.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified).into_iter().map(OutputElements::Surface));
+                marks.push(Mark { key: Key::Popup(popup.wl_surface().id()), range: start..elements.len(), moves: fades(l) });
             }
         }
         for l in layers.layers().rev().filter(|l| shown(l)) {
@@ -149,30 +165,32 @@ where
                 elements.push(OutputElements::Solid(SolidColorRenderElement::new(Id::new(), geo, CommitCounter::default(), [0.0, 0.0, 0.0, 1.0], Kind::Unspecified)));
                 continue;
             }
+            let start = elements.len();
             elements.extend(
                 render_elements_from_surface_tree(renderer, l.wl_surface(), geo.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)
                     .into_iter()
                     .map(OutputElements::Surface),
             );
+            let floats = upper(l) && !matches!(l.cached_state().exclusive_zone, ExclusiveZone::Exclusive(_));
+            marks.push(Mark { key: Key::Layer(l.wl_surface().id()), range: start..elements.len(), moves: floats && fades(l) });
         }
     };
     if let Some(w) = state.fullscreen_on(output) {
         // #EDE-107: a sealed prompt holds the keyboard, so it is drawn
         // above a fullscreen window, topmost; #EDE-225: under it the
         // shell's switcher, Expo, Scale and OSD (never its toasts).
-        draw(renderer, &mut elements, &|l| is_sealed_prompt(l));
-        draw(renderer, &mut elements, &|l| is_above_fullscreen(l) && !is_sealed_prompt(l));
-        window(renderer, &mut elements, &w);
+        draw(renderer, &mut elements, marks, &|l| is_sealed_prompt(l));
+        draw(renderer, &mut elements, marks, &|l| is_above_fullscreen(l) && !is_sealed_prompt(l));
+        window(renderer, &mut elements, marks, &w);
         return elements;
     }
-    let upper = |l: &smithay::desktop::LayerSurface| matches!(l.layer(), Layer::Overlay | Layer::Top);
     // #EDE-213: a sealed surface (a polkit, consent or share prompt) and
     // its popups sit above every other layer and every other layer's
     // popups: the taskbar's Agent spaces list never covers Allow. The
     // compositor's order, whatever layer or popup the shell asks for.
     let sealed = |l: &smithay::desktop::LayerSurface| upper(l) && crate::sealed::layer_origin(l).sealed;
-    draw(renderer, &mut elements, &sealed);
-    draw(renderer, &mut elements, &|l| upper(l) && !sealed(l));
+    draw(renderer, &mut elements, marks, &sealed);
+    draw(renderer, &mut elements, marks, &|l| upper(l) && !sealed(l));
     // #EDE-297: a frame button's tooltip, above the windows and below
     // every layer above them (#EDE-213: never above a sealed one). Under a
     // fullscreen window, none.
@@ -180,14 +198,14 @@ where
     for w in state.desk.space.elements().rev() {
         let Some(bbox) = state.desk.space.element_bbox(w) else { continue };
         if out.overlaps(bbox) {
-            window(renderer, &mut elements, w);
+            window(renderer, &mut elements, marks, w);
         }
         // Muffin's tile preview, right under the window being moved.
         if let Some(r) = state.desk.tile_preview.of(w).filter(|r| out.overlaps(*r)) {
             elements.extend(tile_preview(&state.desk.tile_preview.ids, r, out.loc, scale).into_iter().map(OutputElements::Solid));
         }
     }
-    draw(renderer, &mut elements, &|l| !upper(l));
+    draw(renderer, &mut elements, marks, &|l| !upper(l));
     elements
 }
 
@@ -204,7 +222,7 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + 'static,
 {
-    let elements = output_elements(state, output, renderer);
+    let elements = state.zoom_on(output).show(output_elements(state, output, renderer));
     damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
 }
 
@@ -214,9 +232,9 @@ pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRend
     let size = upright_size(output).ok_or("output has no mode")?;
     draw_offscreen(renderer, size, output_scale(output), state.clear_color(), |renderer| {
         if shared {
-            capture_elements(state, output, renderer)
+            crate::zoom::View::default().show(capture_elements(state, output, renderer))
         } else {
-            output_elements(state, output, renderer)
+            state.zoom_on(output).show(output_elements(state, output, renderer))
         }
     })
 }
@@ -242,12 +260,12 @@ fn output_scale(output: &Output) -> f64 {
 /// A window capture is the window at its own (logical) size: scale 1.
 const WINDOW_SCALE: f64 = 1.0;
 
-pub(crate) fn draw_offscreen(
+pub(crate) fn draw_offscreen<E: smithay::backend::renderer::element::RenderElement<smithay::backend::renderer::pixman::PixmanRenderer>>(
     renderer: &mut smithay::backend::renderer::pixman::PixmanRenderer,
     (w, h): (i32, i32),
     scale: f64,
     clear: [f32; 4],
-    elements: impl FnOnce(&mut smithay::backend::renderer::pixman::PixmanRenderer) -> Vec<OutputElements<smithay::backend::renderer::pixman::PixmanRenderer>>,
+    elements: impl FnOnce(&mut smithay::backend::renderer::pixman::PixmanRenderer) -> Vec<E>,
 ) -> Result<headless::Frame, String> {
     use smithay::{
         backend::{
@@ -539,8 +557,8 @@ pub fn frame_callbacks_pending(state: &Ede, output: &Output) -> bool {
 /// = park (render again on the next event; a render hint, input, any
 /// client request or timer wakes the loop), `false` = keep the frame clock
 /// (a refresh later: frame callbacks out, render again).
-pub fn park_when_idle(callbacks_pending: bool, cursor_animates: bool) -> bool {
-    !callbacks_pending && !cursor_animates
+pub fn park_when_idle(callbacks_pending: bool, animates: bool) -> bool {
+    !callbacks_pending && !animates
 }
 
 /// The output most of `window` is on (`None` = on none).
@@ -596,7 +614,7 @@ smithay::backend::renderer::element::render_elements! {
     /// `Solid` = a protected window in a capture).
     pub OutputElements<R> where R: ImportAll + ImportMem;
     Memory=smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement<R>,
-    Texture=smithay::backend::renderer::element::texture::TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
+    Texture=crate::motion::Piece<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     Surface=WaylandSurfaceRenderElement<R>,
     Solid=smithay::backend::renderer::element::solid::SolidColorRenderElement,
 }

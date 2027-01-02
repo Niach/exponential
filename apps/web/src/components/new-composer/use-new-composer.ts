@@ -11,6 +11,7 @@ import {
   type TeamFilter,
 } from "@exp/domain-contract/new-composer"
 import { restoreComposerState, type ComposerDraftState } from "@exp/domain-contract/composer-draft"
+import { composerTextAfterSend } from "@exp/domain-contract/composer-send"
 import { TEMPORARY_PICK } from "@exp/domain-contract/composer-agent-row"
 import type { Board, Issue, Team } from "@/db/schema"
 import { useLaunchComposer, type LaunchComposerModel, type LaunchSeed } from "@/hooks/use-launch-composer"
@@ -21,15 +22,15 @@ import { useTeamStatuses } from "@/hooks/use-team-statuses"
 import { issueCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { transportErrorMessage } from "@/lib/trpc-error"
 import { toIssueDescription, type IssuePriority } from "@/lib/domain"
 import { statusUpdatePayload, type StatusRowOption } from "@/lib/team-statuses"
 import { assigneeWrite, type IssueAssignee } from "@/lib/issue-assignee"
-import { uploadIssueAttachment } from "@/lib/storage/issue-image-upload"
 import { resolveIssueScope } from "@/lib/scope-world"
 import { writeScopeUse } from "@/lib/scope-recents"
 import { draftLandingNavigation } from "@/lib/issue-draft-page"
 import { clearPendingShare } from "@/lib/share/pending-share"
-import { classifyPendingFile, uploadFitsTeam, type PendingAttachment } from "@/lib/pending-images"
+import { classifyPendingFile, type PendingAttachment } from "@/lib/pending-images"
 import { deviceHasRunnableAgent, deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
 import {
   issueChips,
@@ -50,7 +51,8 @@ import {
 // its teams, the `new:<userId>` draft (composer-draft.json) its text, and the
 // issue chips in the text its issues. The Issue tab adds the title and the
 // property picks and files through `issues.create`, the call the New issue
-// page made.
+// page made. #EXP-3045: the files upload BEFORE the issue is created; one
+// that fails keeps the issue from being created and stays where it is.
 
 /** What an opener hands the composer (the launch dialog's seed + a tab). */
 export interface NewComposerSeed extends LaunchSeed {
@@ -75,6 +77,8 @@ let keptImages: PendingAttachment[] = []
 const keepImages = (images: PendingAttachment[]) => {
   keptImages = images
 }
+/** #EXP-3045: one create at a time, also across a close and a reopen. */
+let creatingIssue = false
 /** Test seam. */
 export function resetKeptComposerFiles(): void {
   keptImages = []
@@ -454,6 +458,38 @@ export function useNewComposer({
     [memberTeamIds, launch.candidateDevices, launch.repos]
   )
   const syncedState = draft?.state ?? null
+  // #EXP-3045: the draft's files there is no answer for yet: their ids stay
+  // in the draft, and nothing goes out without them.
+  const [missingFiles, setMissingFiles] = useState<string[]>([])
+  const missingRef = useRef(missingFiles)
+  const setMissing = (ids: string[]) => {
+    missingRef.current = ids
+    setMissingFiles(ids)
+  }
+  /** Loads the draft's files `ids`; true = none is missing any more. */
+  const loadFiles = async (ids: readonly string[]): Promise<boolean> => {
+    const files = await Promise.all(ids.map((id) => restoreDraftAttachment(id, { classify: classifyPendingFile })))
+    // A discard meanwhile dropped them: they stay dropped.
+    const back = files.filter(
+      (file, index): file is PendingAttachment => file !== null && file !== `later` && missingRef.current.includes(ids[index]!)
+    )
+    if (back.length > 0) launch.restoreImages?.(back)
+    // Said once: its id leaves the draft here.
+    const gone = files.filter((file, index) => file === null && missingRef.current.includes(ids[index]!)).length
+    if (gone > 0) failedAction(`load`, gone === 1 ? `the file` : `${gone} files`)
+    const answered = new Set(ids.filter((_, index) => files[index] !== `later`))
+    setMissing(missingRef.current.filter((id) => !answered.has(id)))
+    return missingRef.current.length === 0
+  }
+  const loadMissing = useRef(() => loadFiles(missingRef.current))
+  loadMissing.current = () => loadFiles(missingRef.current)
+  const isMissing = missingFiles.length > 0
+  useEffect(() => {
+    if (!isMissing) return
+    const onOnline = () => void loadMissing.current()
+    window.addEventListener(`online`, onOnline)
+    return () => window.removeEventListener(`online`, onOnline)
+  }, [isMissing])
   const pendingPicks = useRef<ComposerDraftState[`picks`] | null>(null)
   // The login first (it may switch the agent, reseeding its model), then
   // the model and effort on top.
@@ -500,10 +536,8 @@ export function useNewComposer({
     const have = new Set(launch.images.map((image) => image.uploadedId))
     const ids = restored.attachmentIds.filter((id) => !have.has(id))
     if (ids.length > 0) {
-      void Promise.all(ids.map((id) => restoreDraftAttachment(id, { classify: classifyPendingFile }))).then((files) => {
-        const back = files.filter((file): file is PendingAttachment => file !== null)
-        if (back.length > 0) launch.restoreImages?.(back)
-      })
+      setMissing(ids)
+      void loadFiles(ids)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncedState])
@@ -517,7 +551,7 @@ export function useNewComposer({
   }, [restoredDeviceId])
 
   // Write the state beside the text whenever it changes (after a restore).
-  const uploadedIds = launch.images.flatMap((image) => (image.uploadedId ? [image.uploadedId] : []))
+  const uploadedIds = [...new Set([...launch.images.flatMap((image) => (image.uploadedId ? [image.uploadedId] : [])), ...missingFiles])]
   const uploadedKey = uploadedIds.join(`,`)
   const stateValue = useMemo(
     () =>
@@ -545,7 +579,7 @@ export function useNewComposer({
   // writer then deletes the row): a pick defaulting while the synced row is
   // still on its way never writes over it.
   const written = composerHasContent({ text, title, attachmentIds: uploadedIds })
-  const hasContent = composerHasContent({ text, title, attachmentIds: launch.images.map((image) => image.url) })
+  const hasContent = composerHasContent({ text, title, attachmentIds: [...launch.images.map((image) => image.url), ...missingFiles] })
   const lastWritten = useRef<string | null>(null)
   const hadContent = useRef(false)
   const setDraftState = draft?.setState
@@ -569,17 +603,21 @@ export function useNewComposer({
   }, [tabPick, seeking, steeringOff, hasContent, agentsReady, tabs.selected])
 
   // ── Clearing ──────────────────────────────────────────────────────────────
-  const clearAll = () => {
+  /** All of it, or just what went out with `sent` (what was typed or
+   *  picked meanwhile stays). */
+  const clearAll = (sent?: { text: string; images: readonly PendingAttachment[] }) => {
     setTitle(``)
     setLabelIds([])
     setPriority(`none`)
     setAssigneeState({ assigneeId: null, assigneeAgentId: null })
     setStatusId(null)
     setKnown(new Map())
-    launch.clearImages?.()
-    keptImages = []
+    setMissing([])
+    launch.dismissUploadToast?.()
+    launch.clearImages?.(sent?.images)
+    keptImages = sent ? keptImages.filter((image) => !sent.images.some((gone) => gone.url === image.url)) : []
     draft?.setState(null, { now: true })
-    setText(``, { now: true })
+    setText(sent ? (current) => composerTextAfterSend(sent.text, current) : ``, { now: true })
     if (draftKey) writeComposerCaret(draftKey, null)
   }
 
@@ -589,18 +627,32 @@ export function useNewComposer({
 
   // ── Create (the Issue tab) ────────────────────────────────────────────────
   const canCreate = !creating && title.trim().length > 0 && board !== null
+  const submitRef = useRef<() => Promise<void>>(async () => {})
+  const retrySubmit = () => void submitRef.current()
+  /** The draft's files still to load, asked for once more before a send. */
+  const filesLoaded = async (): Promise<boolean> => {
+    if (missingRef.current.length === 0 || (await loadMissing.current())) return true
+    const count = missingRef.current.length
+    failedAction(`load`, count === 1 ? `the file` : `${count} files`, undefined, {
+      description: transportErrorMessage(),
+      retry: retrySubmit,
+    })
+    return false
+  }
   const createIssue = async (): Promise<boolean> => {
-    if (!canCreate || !board) return false
+    if (!canCreate || !board || creatingIssue) return false
+    creatingIssue = true
     setCreating(true)
     try {
-      // The files that already landed in the board's team ride as ids (the
-      // issue claims them as its Files); the rest upload after the create.
-      const pending = (await launch.settledImages?.()) ?? launch.images
-      const claimable = pending.filter((image) => image.uploadTeamId !== undefined && uploadFitsTeam(image, board.teamId))
-      const claimed = new Set(claimable.map((image) => image.url))
+      // Nothing is created before every file is in the board's team, where
+      // the issue claims them as its Files.
+      if (!(await filesLoaded())) return false
+      const files = launch.uploadImages ? await launch.uploadImages(board.teamId, retrySubmit) : []
+      if (!files) return false
       const assigneePick = assigneeWrite(assignee)
       // The files ride as the issue's Files rows: their markers leave the text.
-      const description = text.replace(/\[Image #\d+\]/g, ``).trim()
+      const sentText = draft?.textRef.current ?? text
+      const description = sentText.replace(/\[Image #\d+\]/g, ``).trim()
       const result = await trpc.issues.create.mutate(
         {
           boardId: board.id,
@@ -613,22 +665,14 @@ export function useNewComposer({
           labelIds: labelIds.length > 0 ? labelIds : undefined,
           // A chat's New issue files into that chat (EXP-1291).
           ...(origin.chatId ? { sessionId: origin.chatId } : {}),
-          ...(claimable.length > 0 ? { attachmentIds: claimable.map((image) => image.uploadedId!) } : {}),
+          ...(files.length > 0 ? { attachmentIds: files.map((image) => image.uploadedId!) } : {}),
         },
         SKIP_ERROR_TOAST
       )
       writeScopeUse(me, origin.share ? `share` : `issue`, { teamId: board.teamId, boardId: board.id })
       if (origin.share) void clearPendingShare()
-      const files = pending.filter((image) => !claimed.has(image.url)).map((image) => image.file)
-      for (const file of files) {
-        try {
-          await uploadIssueAttachment(result.issue.id, file, { asFile: true })
-        } catch (error) {
-          failedAction(`upload`, `the file`, error)
-        }
-      }
       await issueCollection.utils.awaitTxId(result.txId).catch(() => undefined)
-      clearAll()
+      clearAll({ text: sentText, images: files })
       onDoneRef.current?.()
       const teamSlug = memberTeams.find((row) => row.id === board.teamId)?.slug
       if (teamSlug) {
@@ -649,6 +693,7 @@ export function useNewComposer({
       failedAction(`create`, `the issue`, error)
       return false
     } finally {
+      creatingIssue = false
       setCreating(false)
     }
   }
@@ -661,8 +706,17 @@ export function useNewComposer({
       await createIssue()
       return
     }
-    await launch.submit()
+    if (!(await filesLoaded())) return
+    await launchSubmit.current()
   }
+  submitRef.current = submit
+  const launchSubmit = useRef(launch.submit)
+  launchSubmit.current = launch.submit
+  // A Retry is for the tab it was offered on.
+  const dismissUploadToast = launch.dismissUploadToast
+  const dismissRef = useRef(dismissUploadToast)
+  dismissRef.current = dismissUploadToast
+  useEffect(() => () => dismissRef.current?.(), [tabs.selected])
   // A send deletes the draft (its text the launcher cleared): the state too.
   const wasBusy = useRef(false)
   useEffect(() => {

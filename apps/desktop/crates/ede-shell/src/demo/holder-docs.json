@@ -2276,7 +2276,15 @@
                       "id": "model_job_interface_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
+                          "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
+                        }
                       },
                       "props": {
                         "name": "model_job_interface",
@@ -2375,7 +2383,15 @@
                       "id": "model_job_computerUse_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
+                          "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
+                        }
                       },
                       "props": {
                         "name": "model_job_computerUse",
@@ -2453,7 +2469,15 @@
                       "id": "model_job_fallback_pick",
                       "component": "Select",
                       "style": {
-                        "width": 280
+                        "width": 280,
+                        "maxWidth": "100%",
+                        "@media (form-factor: phone)": {
+                          "width": "100%"
+                        },
+                        "@media (min-width: 520px)": {
+                          "minWidth": 280,
+                          "maxWidth": 280
+                        }
                       },
                       "props": {
                         "name": "model_job_fallback",

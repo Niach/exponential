@@ -33,17 +33,9 @@ use crate::device_readiness::{BlockProps, ReadinessRow, ReadinessSection, TailPi
 
 use super::doc::{faded, hex, path, Ink, PillPaint, SM, XS};
 
-/// The Computer use band's host rows (EXP-1236 / NEW-59), in order: what
+/// The Computer use band's host rows (NEW-59), in order: what
 /// `BlockProps::computer_use_tail` holds.
-pub(crate) const TAIL_SLOTS: [&str; 2] = ["computer_use_model", "work_screen"];
-
-/// The [`TAIL_SLOTS`] rows' labels.
-fn tail_label(slot: &str) -> String {
-    match slot {
-        "work_screen" => domain::work_screen::WORK_SCREEN.copy.row.clone(),
-        _ => "Computer use model".to_string(),
-    }
-}
+pub(crate) const TAIL_SLOTS: [&str; 1] = ["work_screen"];
 
 /// The document's actions (a pill, the switch, the install row's Custom
 /// path pill, its field and Save path, Check again, a Computer use picker's
@@ -279,7 +271,7 @@ fn tail(id: &str, at: &str) -> Vec<Value> {
         .map(|slot| {
             let base = format!("{at}/tail/{slot}");
             json!({"id": format!("{id}_{slot}"), "component": "Select", "visible": path(&format!("{base}/shown")),
-                "props": {"triggerVariant": "row", "label": tail_label(slot), "name": slot, "value": path(&format!("{base}/value")), "options": path(&format!("{base}/options")),
+                "props": {"triggerVariant": "row", "label": domain::work_screen::WORK_SCREEN.copy.row, "name": slot, "value": path(&format!("{base}/value")), "options": path(&format!("{base}/options")),
                     "popupMinWidth": eui_core::layout::SELECT_ROW_POPUP_WIDTH},
                 "on": {"change": {"event": {"name": "readinessPick", "context": {"slot": slot}}}}})
         })
@@ -589,7 +581,7 @@ pub(crate) mod tests {
             assert_eq!(event("readinessAction", &context, &Value::Null), Some(Event::Action { key: "claude".into(), action }));
         }
         assert_eq!(event("readinessToggle", &Value::Null, &json!({"checked": true})), Some(Event::Toggle(true)));
-        assert_eq!(event("readinessPick", &json!({"slot": "work_screen"}), &json!({"value": "auto"})), Some(Event::Pick { slot: 1, value: "auto".into() }));
+        assert_eq!(event("readinessPick", &json!({"slot": "work_screen"}), &json!({"value": "auto"})), Some(Event::Pick { slot: 0, value: "auto".into() }));
     }
 
     /// The projection: one band per group with rows, the primary pill
@@ -602,7 +594,7 @@ pub(crate) mod tests {
         let sections = crate::device_readiness::sections(&doctor, true, None);
         let busy: HashSet<String> = ["claude".to_string()].into();
         let (notes, paths) = (HashMap::new(), HashMap::new());
-        let tail = [TailPicker { value: "haiku".into(), options: vec![("Haiku".into(), "haiku".into())] }, TailPicker::default()];
+        let tail = [TailPicker { value: "auto".into(), options: vec![("Auto".into(), "auto".into())] }];
         let facts = Facts { busy: &busy, toggle: true, notes: &notes, paths: &paths, tail: &tail };
         let state = project(Shape::Sections(&sections), &facts);
         assert_eq!(state["shown"]["required"], json!(true));
@@ -613,8 +605,8 @@ pub(crate) mod tests {
         assert_eq!((switch["switch"].clone(), switch["on"].clone()), (json!(true), json!(true)));
         assert_eq!(switch["switchDetail"], json!(false));
         assert_eq!(state["tail"]["work_screen"]["shown"], json!(true));
-        assert_eq!(state["tail"]["computer_use_model"]["value"], json!("haiku"));
-        assert_eq!(state["tail"]["computer_use_model"]["options"], json!([{"label": "Haiku", "value": "haiku"}]));
+        assert_eq!(state["tail"]["work_screen"]["value"], json!("auto"));
+        assert_eq!(state["tail"]["work_screen"]["options"], json!([{"label": "Auto", "value": "auto"}]));
         let loading = project(Shape::Loading, &facts);
         assert_eq!((loading["loading"].clone(), loading["tail"]["work_screen"]["shown"].clone()), (json!(true), json!(false)));
     }
@@ -628,7 +620,7 @@ pub(crate) mod tests {
         let doctor = crate::device_readiness::parse(Some(&case["doctor"])).unwrap();
         let sections = crate::device_readiness::sections(&doctor, false, None);
         let (busy, notes, paths) = (HashSet::new(), HashMap::new(), HashMap::new());
-        let tail = [TailPicker::default(), TailPicker::default()];
+        let tail = [TailPicker::default()];
         let facts = Facts { busy: &busy, toggle: true, notes: &notes, paths: &paths, tail: &tail };
         let state = project(Shape::Sections(&sections), &facts);
         let switch = &state["groups"]["computer_use"][0];

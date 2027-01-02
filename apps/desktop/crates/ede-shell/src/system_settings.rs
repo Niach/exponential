@@ -250,8 +250,8 @@ mod tests {
         let feed = nav.feed();
         assert_eq!(feed["grid"]["hardware"]["modules"], json!([]), "a category the search leaves out has none");
         assert_eq!(feed["empty"], true);
-        nav.step(&SettingsEvent::Link { target: "~/settings/effects".into() });
-        assert_eq!((nav.feed()["kind"].as_str(), nav.feed()["title"].as_str()), (Some("later"), Some("Effects")));
+        nav.step(&SettingsEvent::Link { target: "~/settings/extensions".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.feed()["title"].as_str()), (Some("later"), Some("Extensions")));
         nav.step(&SettingsEvent::Open { id: "firewall".into() });
         assert_eq!(nav.feed()["kind"], "missing", "a launch module without its tool");
         assert_eq!(nav.feed()["command"], "gufw");

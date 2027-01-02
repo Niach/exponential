@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use api::error::ApiError;
 use api::installs::{InstallEntry, RegisterInstall};
+use enet_core::install_trust::TrustStore;
 use enet_core::{NetConfig, NetError};
 use steer::enet::{self, InstallKind, InstallNode, InstallRegistry, InstallSpec};
 
@@ -23,6 +24,10 @@ struct FakeRegistry {
     installs: Mutex<Vec<(InstallEntry, bool)>>,
     /// #EXP-1983: device ids whose `devices` row is not written yet.
     unknown_devices: Mutex<Vec<String>>,
+    /// What every register fails with, when set.
+    refusal: Mutex<Option<ApiError>>,
+    /// How often a register was asked for.
+    registers: Mutex<u32>,
 }
 
 /// One caller's view of the registry (tRPC = authed as `user_id`).
@@ -49,6 +54,10 @@ fn verify(input: &RegisterInstall, user_id: &str) -> bool {
 
 impl InstallRegistry for As {
     fn register(&self, input: &RegisterInstall) -> Result<String, ApiError> {
+        *self.registry.registers.lock().unwrap() += 1;
+        if let Some(err) = self.registry.refusal.lock().unwrap().as_ref() {
+            return Err(copy(err));
+        }
         if !verify(input, &self.user_id) {
             return Err(ApiError::Http { status: 400, message: "Invalid install signature".into() });
         }
@@ -58,10 +67,10 @@ impl InstallRegistry for As {
         let mut installs = self.registry.installs.lock().unwrap();
         if let Some((row, revoked)) = installs.iter_mut().find(|(row, _)| row.endpoint_id == input.endpoint_id) {
             if row.user_id != self.user_id {
-                return Err(ApiError::Http { status: 409, message: "Endpoint belongs to another account".into() });
+                return Err(ApiError::Http { status: 409, message: enet::FOREIGN_ENDPOINT.into() });
             }
             if *revoked {
-                return Err(ApiError::Http { status: 403, message: "This install was revoked".into() });
+                return Err(ApiError::Http { status: 403, message: enet::INSTALL_REVOKED.into() });
             }
             return Ok(row.install_id.clone());
         }
@@ -245,6 +254,107 @@ async fn identity_survives_restarts_and_a_revoke_mints_a_new_one() {
     assert_ne!(Some(healed.node().unwrap().endpoint_id()), revoked_endpoint);
     healed.stop();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn copy(err: &ApiError) -> ApiError {
+    match err {
+        ApiError::Http { status, message } => http(*status, message),
+        ApiError::Transport { message, offline } => ApiError::Transport { message: message.clone(), offline: *offline },
+        other => panic!("not one of these tests' errors: {other}"),
+    }
+}
+
+fn http(status: u16, message: &str) -> ApiError {
+    ApiError::Http { status, message: message.into() }
+}
+
+/// A desktop install of alice's that registered, was approved and holds a
+/// chat key; stopped. Its install id, and its files: identity, trust store,
+/// chat keys.
+async fn approved_install(registry: &Arc<FakeRegistry>, dir: &std::path::Path) -> (String, [std::path::PathBuf; 3]) {
+    let path = enet::identity_path(dir, "account-alice", InstallKind::Desktop);
+    let first = start(registry, dir, "alice", "team-1", InstallKind::Desktop);
+    up(&first, 1).await;
+    let install_id = first.install_id().unwrap();
+    first.stop();
+    let files = [path.clone(), path.with_file_name("install-pins"), path.with_file_name("seal-keys")];
+    let mut store: TrustStore = serde_json::from_slice(&std::fs::read(&files[1]).unwrap()).unwrap();
+    store.joined = true;
+    std::fs::write(&files[1], serde_json::to_vec(&store).unwrap()).unwrap();
+    std::fs::write(&files[2], format!(r#"{{"v":1,"keys":{{"root":{{"1":"{}"}}}}}}"#, "A".repeat(43))).unwrap();
+    (install_id, files)
+}
+
+fn read_all(files: &[std::path::PathBuf]) -> Vec<Vec<u8>> {
+    files.iter().map(|file| std::fs::read(file).unwrap()).collect()
+}
+
+fn alices_registry() -> Arc<FakeRegistry> {
+    Arc::new(FakeRegistry { teams: BTreeMap::from([("team-1".to_string(), vec!["alice".to_string()])]), ..Default::default() })
+}
+
+/// Only the registry's own two answers end an install. Any other refusal (a
+/// proxy's page, an unknown text, an empty body) and an unreachable server
+/// leave its identity, its approval and its chat keys as they are; it is
+/// asked again after a pause, and registers as itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_refusal_keeps_the_identity_and_the_approval() {
+    let dir = temp_dir("refused");
+    let registry = alices_registry();
+    let (install_id, files) = approved_install(&registry, &dir).await;
+    let before = read_all(&files);
+    for err in [
+        http(403, "<html><title>403 Forbidden</title></html>"),
+        http(403, ""),
+        http(403, "Notice: This install was revoked"),
+        http(403, enet::FOREIGN_ENDPOINT),
+        http(409, "Conflict"),
+        http(409, enet::INSTALL_REVOKED),
+        http(502, enet::INSTALL_REVOKED),
+        ApiError::Transport { message: "connection refused".into(), offline: true },
+    ] {
+        *registry.refusal.lock().unwrap() = Some(copy(&err));
+        *registry.registers.lock().unwrap() = 0;
+        let refused = start(&registry, &dir, "alice", "team-1", InstallKind::Desktop);
+        up(&refused, 1).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // An unreachable server is asked twice at the start, then every 30 s.
+        let most = if matches!(err, ApiError::Http { status: 403 | 409, .. }) { 1 } else { 2 };
+        assert!(*registry.registers.lock().unwrap() <= most, "{err}: asked again without a pause");
+        assert_eq!(refused.install_id(), None, "{err}");
+        assert!(read_all(&files) == before, "{err}: a file changed");
+
+        // The server answers again: the same running install comes back.
+        *registry.refusal.lock().unwrap() = None;
+        refused.device_registered();
+        tokio::time::timeout(Duration::from_secs(5), refused.passes_at_least(2)).await.expect("registered on the wake");
+        assert_eq!(refused.install_id().as_ref(), Some(&install_id), "{err}");
+        refused.stop();
+        assert!(read_all(&files) == before, "{err}: a file changed");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The registry's own two answers replace the identity, and the new one
+/// waits for approval; the chat keys stay on the computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_install_starts_over_and_its_chat_keys_stay() {
+    for (name, err) in [("removed", http(403, enet::INSTALL_REVOKED)), ("foreign", http(409, enet::FOREIGN_ENDPOINT))] {
+        let dir = temp_dir(name);
+        let registry = alices_registry();
+        let (_, files) = approved_install(&registry, &dir).await;
+        let before = read_all(&files);
+        *registry.refusal.lock().unwrap() = Some(err);
+        let refused = start(&registry, &dir, "alice", "team-1", InstallKind::Desktop);
+        up(&refused, 1).await;
+        refused.stop();
+        let after = read_all(&files);
+        assert_ne!(after[0], before[0], "{name}: a new identity");
+        let store: TrustStore = serde_json::from_slice(&after[1]).unwrap();
+        assert!(!store.joined && !store.existing, "{name}: it waits for approval");
+        assert!(after[2] == before[2], "{name}: the chat keys stay");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

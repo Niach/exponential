@@ -37,6 +37,9 @@ pub struct ArcKind {
     pub working: Option<Arc<dyn Fn(&Path, &str, bool) + Send + Sync>>,
     /// What the host does once the phone signed this computer in (#ARC-44).
     pub signed_in: Option<crate::link::SignedIn>,
+    /// Signs this computer in to Claude or Codex for a phone. `None` = the
+    /// phone hears that it didn't work.
+    pub agent_sign_in: Option<Arc<dyn crate::sign_in::AgentSignIn>>,
 }
 
 impl std::fmt::Debug for ArcKind {
@@ -389,6 +392,7 @@ impl Kind for ArcKind {
                 instance: api::login::default_instance(),
                 signed_in: self.signed_in.clone(),
             }),
+            agent_sign_in: self.agent_sign_in.clone(),
             disconnected: {
                 let (data_dir, device) = (worker.data_dir.clone(), s.device);
                 worker::Disconnected(Arc::new(move || disconnected(&data_dir, &device)))

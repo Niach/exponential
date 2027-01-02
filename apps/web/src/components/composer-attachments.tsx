@@ -3,14 +3,14 @@
 // composer (session, agent, Assistant, app editor), so the two behave and
 // look the same (composer-attachments.json).
 import { useRef, useState, type RefObject } from "react"
-import { AttachmentFileTile, AttachmentThumb, toast } from "@exp/ui"
+import { AttachmentFileTile, AttachmentThumb } from "@exp/ui"
 import type { MentionTextareaHandle } from "@/components/mention-textarea"
 import {
   dropPendingImage,
   stagePendingImages,
-  stageToasts,
   type PendingAttachment,
 } from "@/lib/pending-images"
+import { toastRefusedPicks } from "@/lib/upload-failures"
 
 /** The strip's thumbnails (an image) and tiles (any other file), in order. */
 export function ComposerAttachmentTiles({
@@ -56,7 +56,7 @@ export function stageIntoComposer(args: {
   if (args.files.length === 0) return null
   const caret = args.field?.caret() ?? args.text.length
   const staged = stagePendingImages(args.attachments, args.files, args.text, caret)
-  for (const message of stageToasts(staged)) toast.error(message)
+  toastRefusedPicks(args.files, staged.taken)
   if (staged.added === 0) return null
   return { attachments: staged.images, text: staged.text, caret: staged.caret }
 }

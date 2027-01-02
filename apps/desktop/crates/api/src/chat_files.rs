@@ -591,12 +591,19 @@ pub fn keep_finishing(data_dir: &Path) {
     }
 }
 
-/// [`wipe`] for every account of the data dir and its backends' (its reset).
+/// [`wipe`] for every account of the data dir and its backends'.
 pub fn wipe_all(data_dir: &Path) -> bool {
+    wipe_all_if(data_dir, |_| true)
+}
+
+/// [`wipe_all`] of the folders `may` lets go (a reset's).
+pub fn wipe_all_if(data_dir: &Path, may: impl Fn(&Path) -> bool) -> bool {
     let mut done = true;
     for dir in std::iter::once(data_dir.to_path_buf()).chain(backend_dirs(data_dir)) {
         for account in accounts(&dir) {
-            done &= wipe_one(&dir, &account);
+            if root(&dir, &account).is_ok_and(|root| may(&root)) {
+                done &= wipe_one(&dir, &account);
+            }
         }
     }
     done

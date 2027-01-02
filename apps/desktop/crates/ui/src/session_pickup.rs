@@ -1693,6 +1693,7 @@ mod tests {
     /// The agent is a stand-in (the engine tests' `fake-claude.sh` behind a
     /// wrapper answering the doctor's `--version` and `auth status`): no
     /// real agent, no real credentials.
+    #[cfg(unix)]
     #[gpui::test]
     fn the_logins_agent_starts_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
         use std::os::unix::fs::PermissionsExt;

@@ -21,6 +21,7 @@ type LoadedCardRow = {
   authorSessionId: string | null
   createdAt: unknown
   card: unknown
+  attachmentIds?: string[] | null
 }
 
 const ms = (value: unknown): number => {
@@ -31,7 +32,7 @@ const ms = (value: unknown): number => {
 function openedCard(row: LoadedCardRow): unknown {
   const card = row.card as Record<string, unknown> | null
   if (!card || !(`sealed` in card)) return card
-  const opened = openMessageWith({ body: ``, card }, row.rootId, currentKeySource())
+  const opened = openMessageWith({ body: ``, card, attachmentIds: row.attachmentIds ?? [] }, row.rootId, currentKeySource())
   return opened.locked ? null : opened.card
 }
 

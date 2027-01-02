@@ -350,6 +350,9 @@ impl Runtime {
         if ui.commits {
             ui.migrate_json()?;
         }
+        if ui.commits {
+            ui.drop_unshipped()?;
+        }
         let mut changes = Vec::new();
         for name in ui.factory_files()? {
             let file = file_of(&name);
@@ -508,7 +511,30 @@ impl Runtime {
     pub fn restore_factory(&mut self, name: &str) -> io::Result<Vec<Change>> {
         let bytes = self.factory_copy(name)?;
         write_atomic(&self.dir.join(file_of(name)), &bytes)?;
-        self.reload_with(Some(&format!("Factory {name}")))
+        // This document alone: at an update the others still wait for their
+        // own new copy, and are not refused for the one they had.
+        self.reload_names(Some(name), Some(&format!("Factory {name}")))
+    }
+
+    /// Documents arcOS no longer ships: one the person never changed goes
+    /// with them, an edited one stays theirs.
+    fn drop_unshipped(&mut self) -> io::Result<()> {
+        let shipped = self.factory_files()?;
+        if shipped.is_empty() {
+            return Ok(());
+        }
+        for name in names_on_disk(&self.dir)? {
+            if shipped.contains(&name) {
+                continue;
+            }
+            let file = file_of(&name);
+            let path = self.dir.join(&file);
+            if self.unedited_factory_copy(&name, &fs::read(&path)?)? {
+                fs::remove_file(&path)?;
+                self.commit_tracked(std::slice::from_ref(&file), &format!("Remove {file}: arcOS no longer has it"))?;
+            }
+        }
+        Ok(())
     }
 
     /// The factory copy of `name` as it ships.

@@ -99,6 +99,24 @@ pub struct Scan {
     pub standalone: Vec<String>,
 }
 
+/// Several apps of one name (two file managers called "Files") carry what
+/// their ids end in too: "Files (Nemo)", "Files (Nautilus)".
+pub fn tell_apart(apps: &mut [App]) {
+    let names: Vec<String> = apps.iter().map(|a| a.name.to_lowercase()).collect();
+    for (i, app) in apps.iter_mut().enumerate() {
+        if names.iter().filter(|n| **n == names[i]).count() < 2 {
+            continue;
+        }
+        let own = app.id.trim_end_matches(".desktop").rsplit('.').next().unwrap_or_default();
+        let mut own = own.chars();
+        let Some(first) = own.next() else { continue };
+        let own: String = first.to_uppercase().chain(own).collect();
+        if own.to_lowercase() != names[i] {
+            app.name = format!("{} ({own})", app.name);
+        }
+    }
+}
+
 /// The entries of `dirs` (each with an `applications` folder, the first
 /// file of an id wins). `component` = eDE's component runs as the
 /// session's helper (#EDE-227): the person's own app entries (the
@@ -375,6 +393,38 @@ pub fn for_window<'a>(apps: &'a [App], app: &str) -> Option<&'a App> {
         .or_else(|| by_class(false))
         .or_else(|| apps.iter().find(|a| id(a).rsplit('.').next().is_some_and(|tail| tail.eq_ignore_ascii_case(wanted))))
         .or_else(|| wanted.strip_prefix("steam_app_").and_then(|game| for_steam_game(apps, game)))
+        .or_else(|| for_program(apps, wanted))
+}
+
+/// The one name of an app on the panel: its entry's id, whether `app` is a
+/// pin (with or without `.desktop`) or what its window calls itself
+/// (`gnome-calculator` of `org.gnome.Calculator`), so that a pin and its
+/// windows are one button. Exponential's own ids stay; so does what no
+/// entry names.
+pub fn panel_id(apps: &[App], app: &str) -> String {
+    let own = app.trim_end_matches(".desktop");
+    if own == "at.exponential" || own.starts_with("at.exponential.") {
+        return app.to_string();
+    }
+    for_window(apps, app).map_or(own, |entry| entry.id.trim_end_matches(".desktop")).to_string()
+}
+
+/// The one entry that starts `program`: GTK 3 apps name their windows after
+/// it (`xed` of `org.x.editor.desktop`). None when several entries do, or
+/// when it only runs other programs.
+fn for_program<'a>(apps: &'a [App], program: &str) -> Option<&'a App> {
+    const RUNNERS: [&str; 12] = ["sh", "bash", "env", "python", "python3", "java", "mono", "wine", "electron", "flatpak", "snap", "gjs"];
+    if RUNNERS.iter().any(|r| program.eq_ignore_ascii_case(r)) {
+        return None;
+    }
+    let starts = |a: &&App| {
+        let words = a.exec.split_whitespace().skip_while(|w| *w == "env" || w.contains('='));
+        let first = words.map(|w| w.trim_matches('"')).next().unwrap_or_default();
+        first.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(program))
+    };
+    let mut found = apps.iter().filter(starts);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
 /// The entry that starts Steam game `game` (`570`).
@@ -563,6 +613,32 @@ mod tests {
         assert_eq!(steam_game_of_pid(std::process::id()), std::env::var("SteamAppId").ok().filter(|v| !v.is_empty() && v != "0"));
     }
 
+    /// #AOS-28: GTK 3 names a window after its program, which is neither
+    /// xed's desktop id nor a class its entry declares.
+    #[test]
+    fn a_window_named_after_its_program_finds_the_one_entry_that_starts_it() {
+        let entry = |id: &str, exec: &str| shown(id, &format!("[Desktop Entry]\nName={id}\nExec={exec}\nType=Application\n"));
+        let apps = vec![
+            entry("org.x.editor.desktop", "xed %U"),
+            entry("calc.desktop", "env GDK_BACKEND=x11 /usr/bin/gnome-calculator"),
+            entry("one.desktop", "term --a"),
+            entry("two.desktop", "term --b"),
+            entry("script.desktop", "python3 /opt/tool.py"),
+        ];
+        let id = |app: &str| for_window(&apps, app).map(|a| a.id.as_str());
+        assert_eq!(id("xed"), Some("org.x.editor.desktop"));
+        assert_eq!(id("Xed"), Some("org.x.editor.desktop"));
+        assert_eq!(id("gnome-calculator"), Some("calc.desktop"));
+        // A pin and its window share the panel's button.
+        assert_eq!(panel_id(&apps, "xed"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "org.x.editor.desktop"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "org.x.editor"), "org.x.editor");
+        assert_eq!(panel_id(&apps, "no-entry"), "no-entry");
+        assert_eq!(panel_id(&apps, "at.exponential.settings"), "at.exponential.settings");
+        assert_eq!(id("term"), None, "two entries start it");
+        assert_eq!(id("python3"), None, "it only runs other programs");
+    }
+
     #[test]
     fn parses_an_application_and_strips_field_codes() {
         let Parsed::Shown(app) = parse("org.gnome.Calculator.desktop", CALC, "Exponential") else { panic!("shown") };
@@ -585,6 +661,17 @@ mod tests {
         assert!(matches!(parse("a.desktop", "[Desktop Entry]\nType=Link\nURL=x\n", "Exponential"), Parsed::NotAnApp));
         let Parsed::Shown(term) = parse("t.desktop", &format!("{CALC}Terminal=true\n"), "Exponential") else { panic!() };
         assert_eq!(term.exec, "x-terminal-emulator -e gnome-calculator");
+    }
+
+    #[test]
+    fn apps_of_one_name_are_told_apart() {
+        let app = |id: &str, name: &str| match parse(id, &CALC.replace("Name=Calculator", &format!("Name={name}")), "Exponential") {
+            Parsed::Shown(app) => app,
+            _ => panic!("{id}"),
+        };
+        let mut apps = vec![app("nemo.desktop", "Files"), app("org.gnome.Nautilus.desktop", "Files"), app("firefox.desktop", "Firefox"), app("org.mozilla.firefox.desktop", "Firefox"), app("xed.desktop", "Text Editor")];
+        tell_apart(&mut apps);
+        assert_eq!(apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Files (Nemo)", "Files (Nautilus)", "Firefox", "Firefox", "Text Editor"]);
     }
 
     #[test]

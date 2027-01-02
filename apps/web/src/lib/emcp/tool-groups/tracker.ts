@@ -185,25 +185,26 @@ export function registerTrackerTools(scope: ToolScope) {
           // EXP-854: the inline copy is bounded (1280 px / 300 KB WebP) —
           // base64 of a raw 12 MP screenshot is tens of thousands of tokens
           // out of the window the run still needs for its work. The original
-          // stays one `downloadUrl` fetch away. A null here means the bytes
-          // could not be decoded (or sharp is unavailable): inline the
-          // original rather than send no picture at all (EXP-511).
+          // stays one `downloadUrl` fetch away, and is all there is when the
+          // picture was not opened here.
           const inlined = await inlineImageForContext(bytes, contentType)
-          const inlineBytes = inlined?.data ?? bytes
-          const inlineType = inlined?.mimeType ?? contentType
+          if (`notShown` in inlined) {
+            payload.note = inlined.notShown
+            return withFilesMeta(ok(payload))
+          }
           payload.inline = {
-            mimeType: inlineType,
-            width: inlined?.width,
-            height: inlined?.height,
-            bytes: inlineBytes.byteLength,
-            downscaled: inlined?.downscaled ?? false,
+            mimeType: inlined.mimeType,
+            width: inlined.width,
+            height: inlined.height,
+            bytes: inlined.data.byteLength,
+            downscaled: inlined.downscaled,
           }
           return withFilesMeta({
             content: [
               {
                 type: `image` as const,
-                data: Buffer.from(inlineBytes).toString(`base64`),
-                mimeType: inlineType,
+                data: Buffer.from(inlined.data).toString(`base64`),
+                mimeType: inlined.mimeType,
               },
               {
                 type: `text` as const,

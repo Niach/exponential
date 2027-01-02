@@ -208,7 +208,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_device-attention · sg_device-signed-out (#EXP-2873) · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
- *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
+ *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_settings-model-jobs · sg_device-readiness ·
  *   sg_session-synced-tail · sg_chat-results · sg_review-diff · sg_session-details (#EXP-2295) · sg_plan-page · sg_annotate (#EXP-2740) · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
@@ -1842,6 +1842,22 @@ class StyleguideScreenshotsTest {
                     flow.screenshot("sg_settings-assistant-meeting")
                 }
                 Espresso.closeSoftKeyboard()
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag("settings-tab"), NAV_TIMEOUT)
+                flow.settle()
+            }
+        }
+
+        // --- sg_settings-model-jobs (#AOS-4, model-jobs.json): Settings ›
+        // Models, the person's one model per job. A detour: nothing is picked.
+        step("settings-model-jobs") {
+            if (ScreenshotFlow.anyRequested("sg_settings-model-jobs")) {
+                openSettingsRoot()
+                tapClearOfBar(hasTestTag("settings-model-jobs"))
+                // The genUI surface paints its text (no semantics): its tag is the gate.
+                flow.waitFor(hasTestTag("settings-model-jobs-page"), SYNC_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_settings-model-jobs")
                 Espresso.pressBack()
                 flow.waitFor(hasTestTag("settings-tab"), NAV_TIMEOUT)
                 flow.settle()

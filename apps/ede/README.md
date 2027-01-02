@@ -89,8 +89,9 @@ too; a Local desktop keeps the app's), `ede_workspace {index}`,
 `ede_first_run {action: open | next | back | toggle | finish, item?, checked?}` (#EDE-303: the
 first-run wizard, `first-run.express`, a dialog at a new install's first login and from Settings ›
 General: Welcome, Import, Appearance, Connect Exponential, Done; Import reads Cinnamon, GNOME and
-KDE settings (dconf, their files) and never writes them, taking pins, keyboard layouts and the
-display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
+KDE settings (dconf, their files) and never writes them, taking pins, keyboard layouts, the
+clock, the accent, mouse and touchpad, own shortcuts (#AOS-15) and the display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
+`ede_shortcut {action, id?, name?, value?}` (Keyboard › Shortcuts, #AOS-15),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
 the session area's applet menu and panel; Stop and the answers done by the holder over the
@@ -110,7 +111,7 @@ focused window sits on, inset by the sidebar, the taskbar and the panel
 margin), `sidebar.express` (left, the IDE's 56 px icon rail for good, #EDE-65:
 only the chats, each the agent's mark with its dot; the IDE mounts the same
 document and eDE prunes the IDE's header and corners), `taskbar.express`
-(bottom, 48 px exclusive zone along the whole edge: the Exponential start
+(bottom, 40 px exclusive zone along the whole edge: the Exponential start
 button, the Assistant button and the new-issue button bottom-left under the rail,
 then Mint's grouped window list with pins, hover previews
 and a context menu, the session area (#EDE-239: the running and waiting sessions as
@@ -175,7 +176,9 @@ takes the keyboard); **Super+G** toggles the Agent spaces window
 **Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
 Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
-<date>.png`; **Ctrl+Alt+T** opens the terminal; the **volume, microphone
+<date>.png`; **Ctrl+Alt+T** opens the terminal; **Super+Alt+8** zooms the
+monitor under the pointer in and out around it, **Super+Alt++** and **-** step
+(the compositor's own, `zoom.rs`; `[zoom] enabled, percent`, which the shell keeps as the keys leave it; captures stay as they are); the **volume, microphone
 and brightness keys** change the level (WirePlumber's `wpctl`, sysfs or
 `brightnessctl`) and show the OSD; play/next/previous go to `playerctl`.
 With no shell listening (dead, not started) the compositor falls back:
@@ -360,8 +363,8 @@ Power page's and the start menu's power, the other services' actions) runs
 off the UI thread on calls that allow interactive authorization, so the
 person's polkit agent asks instead of the daemon refusing; a refusal (a
 cancelled prompt, the wrong password) is the failed action's toast
-(#EDE-182). A setting the machine cannot apply yet (the pointer options,
-the workspace count and wrap-around, the 24-hour clock) is a read-only
+(#EDE-182). A setting the machine cannot apply yet (the
+workspace count and wrap-around) is a read-only
 value row, never a dead control; #EDE-275: the Exponential category's Account, This Device, Agents,
 Computer Use and Voice are the holder's own settings pages: a tile opens
 the holder's window over the session bus (`open {link: ~/settings/…}` or
@@ -382,6 +385,16 @@ Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
 Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
 and Groups without Mint's tool is the Users list with Manage users. The
 goldens never start a Mint tool (none counts as installed under the demo).
+#AOS-15: Mouse and Touchpad write `[mouse]` and `[touchpad]`, and the page
+draws only what the compositor says the touchpad can do (`pointer_devices`);
+Date & Time writes `[clock] hours` (the panel's and the lock's clock too);
+Themes keeps the accent in `shell.json` and in `portal.toml` for the apps;
+Keyboard › Shortcuts writes `[shortcuts]` (only what differs from
+`ede_protocol::keymap`, the one table of commands and keys) and
+`[[custom_shortcuts]]`, its keys recorded by the compositor
+(`record_shortcut`, event `shortcut.recording`), and a taken key is asked
+about before it changes hands. A value the compositor refuses goes back: the
+file is what it was, and the failed action's toast says so.
 `EDE_SHELL_SETTINGS_PAGE=<module>` under `EDE_SHELL_DEMO` opens a
 golden on that module (the goldens `ede-settings`, `ede-settings-module`,
 `ede-settings-share`).
@@ -464,6 +477,36 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
   (audit.json's columns, the canonical `args_hash`). #EDE-172: `grant`
   (a bearer over the socket) is gone and `serve` does not start it; it
   waits for a way agents reach it that is not a bearer.
+
+## Connectors: accounts the person signs in to (#AOS-5)
+
+`crates/ede-connectors` is a library `arcos-services` runs; no process of
+its own. The first connector is `mail` (IMAP and SMTP), a person-only
+domain like `secrets`: no MCP tool, not in the command line, nothing under
+`/services`. Without an account nothing of it runs.
+
+- **Sign-ins** are in the person's keyring and nowhere else. A locked or
+  missing keyring is an error, never a file instead.
+- **Connections** are always encrypted (port 993; 465, or 587 with
+  STARTTLS before anything else) and checked against the system's
+  certificates, without a way around it. A refused sign-in is not tried
+  again until the person signs in.
+- **Kept here**, in `$XDG_DATA_HOME/arcos/connectors` (0700, files 0600):
+  the inboxes' last 30 days, at most 500 mails per account, their text up
+  to 256 KB each, and mails that did not go out. Attachments are fetched
+  only when saved. Removing an account deletes its sign-in and all of it.
+- **Shown** is text alone: HTML becomes text, nothing in a mail is loaded,
+  and a link carries the address it really goes to beside its words.
+- **Sent** is a mail only when the person says so; one that may have
+  arrived already (`unsure`) is never sent again by itself.
+- **A mail the server doesn't give** is kept as far as it came and asked for
+  again later, but only once another mail has come: a server that refuses
+  everything makes the account wait, and nothing is lost.
+- **Logs** hold an account's random id and a kind of failure, never an
+  address, a subject or a server's words.
+
+`tests/mail.rs` runs it against a TLS server of its own; `tests/real.rs`
+is the check by hand against Dovecot, Postfix and gnome-keyring.
 
 ## Secrets: `arcos-secrets` (#EDE-316)
 
@@ -984,6 +1027,7 @@ scale = 2.0             # 0.5…4, fractional too (1.25, 1.5): wp-fractional-sca
 position = [0, 0]       # logical px; unset = next to the previous output
 transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
 primary = true          # the taskbar's output; at most one entry; unset = the first output
+enabled = false         # switched off, while another screen is on; unset = on
 [[outputs]]
 name = "DP-2"
 scale = 2.0
@@ -993,8 +1037,8 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?, transform?, primary?}` (`system`; `arcos-ctl output
-NAME --transform 90 --primary`) applies a change live, the Displays page
+scale?, position?, transform?, primary?, enabled?}` (`system`; `arcos-ctl output
+NAME --transform 90 --primary`, `--on`, `--off`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
 headless outputs resize. A connector that changes while connected (udev's
@@ -1008,6 +1052,13 @@ stays on its output (#EDE-139): it goes along as the output moves, tiled
 and fullscreen windows fill it again, one it no longer holds comes back
 inside it, and the windows of an output that went away reopen on the
 primary one (a fullscreen one fullscreen there). Nothing is raised.
+
+A screen that is switched off (#AOS-22, `outputs_off.rs`) is gone for the
+desktop as an unplugged one is: its `wl_output`, its windows and (udev) its
+CRTC. `list_outputs` leaves it out, `list_off_outputs` (`ui`) has it at the
+place it comes back to. It stays off only while a screen that is not
+switched off is on, so the last picture never goes: `set_output` refuses to
+switch that one off, and when it is unplugged the others are lit again.
 
 Rotation (#EDE-317): a turned output is laid out on its side (a 90°
 1920×1080 monitor takes 1080×1920 logical px) and `list_outputs` says its
@@ -1154,7 +1205,8 @@ modes; with the X11 setup's virtual 5K the equivalent is
 
 The compositor opens one window on the running X11 (or Wayland) session and
 serves `$XDG_RUNTIME_DIR/wayland-N`. Close the window to quit.
-`--headless 1920x1080` runs without a window (pixman, no GPU).
+`--headless 1920x1080` runs without a window (pixman, no GPU);
+`--headless 1920x1080,1280x1024` has two screens.
 
 Bindings (#EDE-243: Cinnamon's defaults): Alt+drag moves a window, Alt+right-drag
 resizes it, dropping it on a side edge tiles it to a half (corners = quarter,
@@ -1448,9 +1500,12 @@ validator at boot (a refused one is logged and skipped) and run as an
 exported app would run on the desktop runner: the same `app`, `consent`,
 `permissions` and `toast` surfaces (`packages/eengine/fixtures/runner.json`),
 the identity `local` (this device, no account), the host kind `ede`.
-Records of every app live in one `SqliteRecordStore`
-(`~/.local/share/arcos/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
-overrides), their files next to it, each app's grants in the keyring (or
+Records of every installed app live in one `SqliteRecordStore` per computer
+(`~/.local/share/arcos/apps/system/records.sqlite`; `EDE_APPS_DATA_DIR`
+overrides the `apps` folder), signed in or not, whatever desktop is open. An
+app that never wrote there takes its set once from where it was before
+#AOS-5: the current Local desktop's `apps` folder, else the one used last;
+the originals stay. Their files lie next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
 - **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
@@ -1460,8 +1515,9 @@ its `vault.json` without one).
   lists it). A button that messages the
   agent is refused; `set` and `openUrl` work. The shell watches the folder:
   a package that comes, changes or goes is in the start menu, or out of it,
-  without a restart. An app with no records of its own runs whatever desktop
-  is open, on the login too; any other installed one on a Local desktop only.
+  without a restart. Like every installed app the shell serves, it runs
+  whatever desktop is open, on the login too. Only a Local desktop's own agent
+  gets the installed apps' tools; signed in nothing does.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced
@@ -2112,6 +2168,44 @@ repeat_rate = 30
 snap_threshold = 12   # px; 0 = off
 edge_tiling = true
 panel_margin = 10     # the IDE look (#EDE-48): the work area (maximize, tiling, Super+Up/Left/Right, new windows) is the output minus the panel's zone, inset by this many px on every side; 0 = flush
+
+[mouse]               # every pointer that is no touchpad (#AOS-15); an unset key = the device's own
+speed = -0.25         # -1 to 1
+natural_scroll = false
+
+[touchpad]            # speed and natural_scroll likewise
+scroll = "two-finger" # or "edge"
+tap = true            # a tap clicks
+
+[clock]
+hours = 24            # or 12: the panel and the lock
+
+[effects]             # (#AOS-32)
+animations = true
+window_shadows = true
+
+[input_method]
+use = "fcitx5"        # or "ibus"; unset = none. Started with the desktop, and told to every app it starts
+
+[accessibility]       # (#AOS-15) all off unless set
+high_contrast = true  # the shell, GTK and Qt
+large_text = true     # a quarter larger, in all three
+sticky_keys = true    # Shift, Ctrl, Alt and Super wait for the next key
+slow_keys = true      # a key counts once it was held for slow_delay
+slow_delay = 300      # ms
+bounce_keys = true    # the same key again within bounce_delay is dropped
+bounce_delay = 300    # ms
+mouse_keys = true     # the number pad moves the pointer, 5 clicks
+                      # a password or consent prompt, the lock and an agent's hold start all of these
+                      # afresh; the number pad types while a prompt or the lock is up
+
+[shortcuts]           # a command's keys instead of its own (ids: ede_protocol::keymap); [] = none
+"window.close" = ["LOGO+q"]
+
+[[custom_shortcuts]]  # what `sh -c` runs
+name = "Files"
+command = "nemo"
+keys = ["LOGO+e"]
 
 [lock]
 command = ["swaylock", "-f", "-c", "000000"]   # any ext-session-lock client; empty (the default) = the sealed lock, `arcos-sealed lock`

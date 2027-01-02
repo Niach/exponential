@@ -1,0 +1,10 @@
+{
+  "packages": [
+    {
+      "id": "hello",
+      "name": "Hello",
+      "description": "Says hello.",
+      "version": "1.2.0"
+    }
+  ]
+}

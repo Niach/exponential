@@ -18,6 +18,7 @@
 import { COMMIT_PATHS_MAX, diffTrees } from "@/lib/ecode/code/commit-walk"
 import { readCommit, readTree, segments, type ObjectReader } from "@/lib/ecode/code/object-reader"
 import type { TreeItem } from "@/lib/ecode/code/objects"
+import { waiting } from "@/lib/ecode/code/read-meter"
 
 /** Commits an ancestor walk reads at most. */
 export const LANDING_WALK_MAX = 5_000
@@ -279,7 +280,7 @@ function boundReader(reader: ObjectReader, deadline: number): BoundReader {
   let since = Date.now()
   const turn = async () => {
     if (Date.now() - since > SLICE_MS) {
-      await new Promise((resolve) => setImmediate(resolve))
+      await waiting(`turn`, () => new Promise((resolve) => setImmediate(resolve)))
       since = Date.now()
     }
     if (Date.now() > deadline) throw new OutOfTime()

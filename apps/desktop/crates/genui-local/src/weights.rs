@@ -16,7 +16,7 @@ use crate::{base, runtime, server, store};
 pub const ADAPTER_FILE: &str = "adapter.gguf";
 
 /// What a server is started with.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Weights {
     pub model: PathBuf,
     pub adapter: PathBuf,
@@ -33,6 +33,11 @@ impl Weights {
         }
         let model = store::model_file(data_dir, id)?;
         Ok(Weights { adapter: model.with_file_name(ADAPTER_FILE), model })
+    }
+
+    /// The two files together.
+    pub(crate) fn bytes(&self) -> u64 {
+        [&self.model, &self.adapter].into_iter().filter_map(|file| std::fs::metadata(file).ok()).map(|file| file.len()).sum()
     }
 
     /// The server's arguments.

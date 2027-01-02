@@ -33,8 +33,12 @@ fn ship(factory: &Path, name: &str, doc: &Value) {
 
 /// A commit an older release made (its checks let `bytes` in).
 fn commit_as_older_release(dir: &Path, file: &str, bytes: &[u8]) {
+    commit_as(dir, file, bytes, &format!("Edit {file}"));
+}
+
+fn commit_as(dir: &Path, file: &str, bytes: &[u8], message: &str) {
     fs::write(dir.join(file), bytes).unwrap();
-    for args in [vec!["add", "--", file], vec!["commit", "--quiet", "-m", &format!("Edit {file}")]] {
+    for args in [vec!["add", "--", file], vec!["commit", "--quiet", "-m", message]] {
         let ok = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]).args(&args).status().unwrap().success();
         assert!(ok, "git {args:?}");
     }
@@ -172,4 +176,49 @@ fn an_undone_factory_update_and_an_edit_stay() {
     ship(&factory, "taskbar", &panel("v4"));
     let (ui, _) = Runtime::open_with_factory(&dir, &factory).unwrap();
     assert_eq!(ui.document("taskbar").unwrap().tree.children[0].props["text"], "mine");
+}
+
+/// An update that changes several documents the person never touched, each
+/// refused as the older release left it: nothing of theirs was reset.
+#[test]
+fn an_update_of_untouched_documents_says_nothing() {
+    let (_tmp, dir, factory) = setup();
+    drop(Runtime::open_with_factory(&dir, &factory).unwrap());
+    for name in ["start-menu", "taskbar", "widget-picker"] {
+        let file = format!("{name}.express");
+        commit_as(&dir, &file, &old_release(name), &format!("Factory {name}"));
+    }
+    ship(&factory, "start-menu", &panel("v2"));
+    ship(&factory, "taskbar", &panel("v2"));
+    let (ui, _) = Runtime::open_with_factory(&dir, &factory).unwrap();
+    assert_eq!(take_notices(&dir), []);
+    for name in ["start-menu", "taskbar"] {
+        assert_eq!(ui.document(name).unwrap().tree.children[0].props["text"], "v2");
+    }
+    assert!(!dir.join("widget-picker.express").exists(), "arcOS no longer has it");
+    assert!(ui.rejected().is_empty());
+    assert!(fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".refused")));
+}
+
+/// The person's own edits beside it: kept as they are, and one today's
+/// checks refuse is kept next to the new copy.
+#[test]
+fn an_update_keeps_the_persons_own_documents() {
+    let (_tmp, dir, factory) = setup();
+    let (mut ui, _) = Runtime::open_with_factory(&dir, &factory).unwrap();
+    ship(&factory, "aaa", &panel("v1"));
+    ui.write("taskbar", &panel("mine"), "Edit taskbar.express").unwrap();
+    drop(ui);
+    commit_as(&dir, "picker.express", &bytes("picker", &panel("shipped once")), "Factory picker");
+    commit_as_older_release(&dir, "picker.express", &bytes("picker", &panel("my picker")));
+    ship(&factory, "start-menu", &panel("v1"));
+    commit_as_older_release(&dir, "start-menu.express", &old_release("start-menu"));
+    ship(&factory, "taskbar", &panel("v2"));
+    let (ui, _) = Runtime::open_with_factory(&dir, &factory).unwrap();
+    assert_eq!(ui.document("taskbar").unwrap().tree.children[0].props["text"], "mine");
+    assert_eq!(ui.document("picker").unwrap().tree.children[0].props["text"], "my picker");
+    assert_eq!(ui.document("start-menu").unwrap().tree.children[0].props["text"], "v1");
+    let notices = take_notices(&dir);
+    assert_eq!(notices.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["start-menu"]);
+    assert_eq!(fs::read(dir.join(&notices[0].backup)).unwrap(), old_release("start-menu"));
 }

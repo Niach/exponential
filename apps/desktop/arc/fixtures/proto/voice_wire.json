@@ -379,6 +379,73 @@
         "t": "apps.info"
       },
       "name": "apps.info: in an ARC's list"
+    },
+    {
+      "bytes": "41563111a361746c70696374757265732e776562626f6ef46261741a6b49d23c",
+      "fields": {
+        "at": 1800000060,
+        "on": false,
+        "t": "pictures.web"
+      },
+      "name": "pictures.web"
+    },
+    {
+      "bytes": "41563111a36174726167656e742e7369676e5f696e2e696e666f62696478203566306336613165396237643463333261386531356236306439346637633231657374617465687374617274696e67",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "state": "starting",
+        "t": "agent.sign_in.info"
+      },
+      "name": "agent.sign_in.info: starting"
+    },
+    {
+      "bytes": "41563111a46174726167656e742e7369676e5f696e2e696e666f6269647820356630633661316539623764346333326138653135623630643934663763323165737461746564706167656375726c783568747470733a2f2f636c617564652e61692f6f617574682f617574686f72697a653f636f64653d747275652673746174653d78797a",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "state": "page",
+        "t": "agent.sign_in.info",
+        "url": "https://claude.ai/oauth/authorize?code=true&state=xyz"
+      },
+      "name": "agent.sign_in.info: page"
+    },
+    {
+      "bytes": "41563111a56174726167656e742e7369676e5f696e2e696e666f6269647820356630633661316539623764346333326138653135623630643934663763323165737461746564706167656375726c782468747470733a2f2f617574682e6f70656e61692e636f6d2f636f6465782f64657669636564636f64656a414243442d3132333435",
+      "fields": {
+        "code": "ABCD-12345",
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "state": "page",
+        "t": "agent.sign_in.info",
+        "url": "https://auth.openai.com/codex/device"
+      },
+      "name": "agent.sign_in.info: page, with a code to type there"
+    },
+    {
+      "bytes": "41563111a36174726167656e742e7369676e5f696e2e696e666f6269647820356630633661316539623764346333326138653135623630643934663763323165737461746568636865636b696e67",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "state": "checking",
+        "t": "agent.sign_in.info"
+      },
+      "name": "agent.sign_in.info: checking"
+    },
+    {
+      "bytes": "41563111a36174726167656e742e7369676e5f696e2e696e666f6269647820356630633661316539623764346333326138653135623630643934663763323165737461746564646f6e65",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "state": "done",
+        "t": "agent.sign_in.info"
+      },
+      "name": "agent.sign_in.info: done"
+    },
+    {
+      "bytes": "41563111a46174726167656e742e7369676e5f696e2e696e666f62696478203566306336613165396237643463333261386531356236306439346637633231657374617465666661696c656466726561736f6e6765787069726564",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "reason": "expired",
+        "state": "failed",
+        "t": "agent.sign_in.info"
+      },
+      "name": "agent.sign_in.info: failed"
     }
   ],
   "magic": "415631",
@@ -579,6 +646,58 @@
         "t": "apps.choose"
       },
       "name": "apps.choose: none"
+    },
+    {
+      "bytes": "41563110a161746f646576696365732e6368616e676564",
+      "fields": {
+        "t": "devices.changed"
+      },
+      "name": "devices.changed"
+    },
+    {
+      "bytes": "41563110a361746c70696374757265732e776562626f6ef56261741a6b49d200",
+      "fields": {
+        "at": 1800000000,
+        "on": true,
+        "t": "pictures.web"
+      },
+      "name": "pictures.web"
+    },
+    {
+      "bytes": "41563110a361746d6167656e742e7369676e5f696e626964782035663063366131653962376434633332613865313562363064393466376332316377686f65636f646578",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "t": "agent.sign_in",
+        "who": "codex"
+      },
+      "name": "agent.sign_in: another login"
+    },
+    {
+      "bytes": "41563110a461746d6167656e742e7369676e5f696e626964782035663063366131653962376434633332613865313562363064393466376332316377686f66636c61756465676163636f756e74683061316232633364",
+      "fields": {
+        "account": "0a1b2c3d",
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "t": "agent.sign_in",
+        "who": "claude"
+      },
+      "name": "agent.sign_in: one that is signed out"
+    },
+    {
+      "bytes": "41563110a36174726167656e742e7369676e5f696e2e636f64656269647820356630633661316539623764346333326138653135623630643934663763323164636f6465676162632378797a",
+      "fields": {
+        "code": "abc#xyz",
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "t": "agent.sign_in.code"
+      },
+      "name": "agent.sign_in.code"
+    },
+    {
+      "bytes": "41563110a26174746167656e742e7369676e5f696e2e63616e63656c62696478203566306336613165396237643463333261386531356236306439346637633231",
+      "fields": {
+        "id": "5f0c6a1e9b7d4c32a8e15b60d94f7c21",
+        "t": "agent.sign_in.cancel"
+      },
+      "name": "agent.sign_in.cancel"
     }
   ]
 }

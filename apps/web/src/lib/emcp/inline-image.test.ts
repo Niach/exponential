@@ -4,7 +4,9 @@
 
 import { describe, expect, it } from "vitest"
 import sharp from "sharp"
-import { inlineImageForContext } from "./inline-image"
+import { type InlineImage, inlineImageForContext as inlineOrNot } from "./inline-image"
+
+const inlineImageForContext = async (bytes: Uint8Array, contentType: string) => (await inlineOrNot(bytes, contentType)) as InlineImage
 
 const MAX_BYTES = 300 * 1024
 const MAX_EDGE = 1280
@@ -92,9 +94,33 @@ describe(`inlineImageForContext`, () => {
     expect(inlined!.height).toBe(MAX_EDGE)
   })
 
-  it(`returns null for bytes that are not an image`, async () => {
+  it(`does not open a picture over the pixel limit`, { timeout: 30_000 }, async () => {
+    const large = await sharp({ create: { width: 12000, height: 10100, channels: 3, background: `#a53` } })
+      .png()
+      .toBuffer()
+
+    expect(await inlineOrNot(new Uint8Array(large), `image/png`)).toEqual({
+      notShown: `This picture is too large to show here. Open it with its link.`,
+    })
+  })
+
+  it(`takes the full picture of a phone camera`, { timeout: 30_000 }, async () => {
+    const photo = await sharp({ create: { width: 12000, height: 9000, channels: 3, background: `#a53` } })
+      .jpeg()
+      .toBuffer()
+
+    expect(await inlineOrNot(new Uint8Array(photo), `image/jpeg`)).toMatchObject({ width: 1280, height: 960, downscaled: true })
+  })
+
+  it(`goes by the bytes, not by the content type`, async () => {
+    const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>`)
+
+    expect(await inlineOrNot(svg, `image/png`)).toHaveProperty(`notShown`)
+  })
+
+  it(`shows no bytes that are not an image`, async () => {
     const corrupt = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6])
 
-    expect(await inlineImageForContext(corrupt, `image/png`)).toBeNull()
+    expect(await inlineOrNot(corrupt, `image/png`)).toHaveProperty(`notShown`)
   })
 })

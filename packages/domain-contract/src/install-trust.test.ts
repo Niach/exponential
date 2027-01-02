@@ -17,8 +17,10 @@ import {
   isKeyMakerRefusal,
   KEY_MAKER_REFUSAL,
   keepWrap,
+  chatWaits,
   keyMakerStep,
   keyMakerWaits,
+  waitingTitle,
   reconcileTrust,
   registrationValid,
   sealTo,
@@ -96,9 +98,12 @@ const modes: TrustMode[] = [`record`, `mandatory`]
 const at = (c: { now: unknown; mandatory: unknown }, mode: TrustMode) => (mode === `record` ? c.now : c.mandatory)
 
 describe(`install-trust.json`, () => {
+  test.each(fixture.chat.gateCases)(`chat gate: $name`, (c) => expect(chatWaits(c)).toBe(c.expected))
+  test.each(fixture.chat.titleCases)(`chat title: $name`, (c) => expect(waitingTitle(c.title, c.waits)).toBe(c.expected))
+
   test(`the constants, the keys and their registrations`, () => {
     expect(fixture.mode.release1).toBe(TRUST_MODE)
-    expect(INSTALL_TRUST_COPY).toEqual({ newInstall: `New install`, reset: `Reset`, approve: `Approve`, remove: `Remove`, waiting: `Waiting for approval` })
+    expect(INSTALL_TRUST_COPY).toEqual({ newInstall: `New install`, reset: `Reset`, approve: `Approve`, remove: `Remove`, waiting: `Waiting for approval`, notSent: `Not sent. This device is waiting for approval.` })
     expect(fixture.code.label).toBe(INSTALL_CODE_LABEL)
     expect(fixture.approval.label).toBe(APPROVAL_LABEL)
     expect(fixture.approval.messageBytes).toBe(APPROVAL_MESSAGE_BYTES)

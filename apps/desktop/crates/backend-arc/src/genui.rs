@@ -31,6 +31,11 @@ pub const OLD_FILE: &str = "genui.json";
 /// How long a claude login check is trusted.
 const LOGIN_TTL: Duration = Duration::from_secs(300);
 
+/// How long a model may take for one screen. Somebody stands in front of the
+/// ARC, and the agent's own CLI gives the tool up after about 90 s: then it
+/// never hears why. Haiku takes a few seconds.
+const CALL: Duration = Duration::from_secs(45);
+
 /// The computer's setting as it is now.
 pub type Setting = Arc<dyn Fn() -> ModelJobs + Send + Sync>;
 /// What the computer can draw with now, of what the setting names.
@@ -70,7 +75,7 @@ fn old_settings(data_dir: &Path) -> GenuiSettings {
 
 /// Hand what this ARC drew with to the computer's setting, once. The desktop
 /// app's own choice goes first.
-fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
+fn convert(data_dir: &Path) -> std::io::Result<()> {
     model_jobs::convert_settings(data_dir)?;
     let settings = old_settings(data_dir);
     let old = jobs::Legacy {
@@ -78,9 +83,7 @@ fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
         genui_fallback: Some(model::fallback_value(&settings)),
         computer_use_model: None,
     };
-    let picked = Choice::load(choice, CodingAgent::Claude);
-    let login = picked.account.filter(|_| picked.agent == CodingAgent::Claude);
-    model_jobs::convert(data_dir, model_jobs::Source::Genui, &old, login.as_deref())
+    model_jobs::convert(data_dir, model_jobs::Source::Genui, &old)
 }
 
 // --- the tool ------------------------------------------------------------
@@ -129,7 +132,7 @@ impl Genui {
     /// fetches the pinned runtime now (in the background) when a model is
     /// there, not at the first call.
     pub fn start(data_dir: &Path, choice: PathBuf) -> Arc<Genui> {
-        if let Err(err) = convert(data_dir, &choice) {
+        if let Err(err) = convert(data_dir) {
             log::warn!("genui: converting {OLD_FILE}: {err}");
         }
         if !genui_local::store::list(data_dir).is_empty() {
@@ -255,10 +258,11 @@ impl Claude {
                 .account
                 .and_then(|id| local.store()?.launch_env(CodingAgent::Claude, &id))
                 .unwrap_or_default(),
-            path_env: None,
+            // As the agent itself is found: a service's own PATH may lack it.
+            path_env: Some(eagent::spawn::login_path()),
             scratch: std::env::temp_dir().join(format!("arcd-genui-{}", std::process::id())),
         };
-        tool::ask_claude(&runner, model, prompt)
+        tool::ask_claude(&runner, model, prompt, CALL)
     }
 }
 
@@ -319,7 +323,7 @@ fn no_flags(args: &[String]) -> Result<(), String> {
 pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
     let mut rest: Vec<String> = args.get(1..).unwrap_or_default().to_vec();
     // Before the service first ran: show and change what it would start on.
-    if let Some(Err(err)) = choice_file(data_dir).map(|choice| convert(data_dir, &choice)) {
+    if let Some(Err(err)) = choice_file(data_dir).map(|_| convert(data_dir)) {
         log::warn!("genui: converting {OLD_FILE}: {err}");
     }
     match args.first().map(String::as_str) {
@@ -513,7 +517,7 @@ mod tests {
                 std::fs::create_dir_all(&model).unwrap();
                 std::fs::write(model.join(genui_local::weights::ADAPTER_FILE), "GGUF").unwrap();
             }
-            convert(&dir, &dir.join("agent.json")).unwrap();
+            convert(&dir).unwrap();
             assert_eq!(serde_json::to_value(coding::model_jobs::load(&dir)).unwrap(), want, "{tag}");
             let _ = std::fs::remove_dir_all(&dir);
         }

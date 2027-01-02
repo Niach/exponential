@@ -14,7 +14,8 @@
 //!   waits on the fence's fd, never in a map, and the caller is answered
 //!   then ([`Ede::ipc_reply_later_with`]);
 //! - callers of one output at one frame share one pass; a caller while a
-//!   pass of its target is on its way gets the next pass.
+//!   pass of its target is on its way gets the next pass;
+//! - the screen copy protocols ([`crate::screencopy`]) wait the same way.
 //!
 //! The same GL steps serve the agent spaces' GPU renderer
 //! ([`crate::spaces::frames`]). Without fences (or a backend renderer: the
@@ -79,6 +80,23 @@ pub(crate) enum Key {
     Window(WindowId),
 }
 
+/// An output's pixels as the wire carries them: little-endian 0xAARRGGBB
+/// words, `width * 4` bytes a row, top row first.
+pub(crate) struct Shot<'a> {
+    pub width: i32,
+    pub height: i32,
+    pub bytes: &'a [u8],
+}
+
+/// Who waits for a pass.
+pub(crate) enum Waiter {
+    /// A call over ede-protocol.
+    Call(Caller),
+    /// A screen copy (grim, a recorder): it puts the pixels into its
+    /// client's buffer and says so, or says that it failed.
+    Copy(Box<dyn FnOnce(Result<Shot<'_>, &str>)>),
+}
+
 /// An offscreen target: its texture, a framebuffer on it and the
 /// pixel-pack buffer it is read into.
 struct Target {
@@ -106,7 +124,7 @@ struct Flight {
     swizzle: bool,
     /// The frame serial its pixels show.
     serial: u64,
-    callers: Vec<Caller>,
+    waiters: Vec<Waiter>,
     /// A window's target, freed once read.
     own: Option<Target>,
     /// The elements (and the clients' buffers) are held until the GPU read them.
@@ -124,7 +142,7 @@ pub struct Readbacks {
     outputs: HashMap<String, Target>,
     flights: HashMap<u64, Flight>,
     /// Callers that came while a pass of their target was on its way.
-    queued: Vec<(Key, Caller)>,
+    queued: Vec<(Key, Waiter)>,
     next: u64,
     sweeping: bool,
     /// Passes answered (tests: the asynchronous path ran).
@@ -140,22 +158,25 @@ pub(crate) enum Later {
 }
 
 impl Ede {
-    /// A capture of `key` for `caller` on the GPU, answered when its fence
+    /// A capture of `key` for `waiters` on the GPU, answered when its fence
     /// fires. The caller checked the target exists and may be captured.
-    pub(crate) fn capture_later(&mut self, key: Key, caller: Caller) -> Result<Later, Failure> {
+    /// They are taken only by [`Later::Waiting`]: otherwise the caller
+    /// still has them to answer.
+    pub(crate) fn capture_later(&mut self, key: Key, waiters: &mut Vec<Waiter>) -> Result<Later, Failure> {
         if let Some(flight) = self.readbacks.flights.values_mut().find(|f| f.key == key) {
             if matches!(key, Key::Output(_)) && flight.serial == self.frame_serial {
-                flight.callers.push(caller);
+                flight.waiters.append(waiters);
             } else {
-                self.readbacks.queued.push((key, caller));
+                self.readbacks.queued.extend(waiters.drain(..).map(|w| (key.clone(), w)));
             }
             return Ok(Later::Waiting);
         }
-        self.readback_submit(key, vec![caller])
+        self.readback_submit(key, waiters)
     }
 
-    /// Draws `key` and starts its readback for `callers`.
-    fn readback_submit(&mut self, key: Key, callers: Vec<Caller>) -> Result<Later, Failure> {
+    /// Draws `key` and starts its readback for `waiters` (taken as in
+    /// [`Self::capture_later`]).
+    fn readback_submit(&mut self, key: Key, waiters: &mut Vec<Waiter>) -> Result<Later, Failure> {
         let internal = |e: String| Failure::new(ErrorCode::Internal, &e);
         let window = match &key {
             Key::Window(id) => Some(self.any_window_by_id(id)?),
@@ -225,7 +246,7 @@ impl Ede {
                     return Err(e);
                 }
             };
-            Ok(Some(Flight { key: key.clone(), fence, pbo, size, swizzle: !bgra, serial, callers: Vec::new(), own, _elements: elements }))
+            Ok(Some(Flight { key: key.clone(), fence, pbo, size, swizzle: !bgra, serial, waiters: Vec::new(), own, _elements: elements }))
         });
         self.readbacks = readbacks;
         let mut flight = match submitted {
@@ -237,7 +258,6 @@ impl Ede {
             Some(Ok(Ok(None))) => return Ok(Later::Synchronous),
             Some(Ok(Ok(Some(flight)))) => flight,
         };
-        flight.callers = callers;
         let id = self.readbacks.next;
         self.readbacks.next += 1;
         let waiting = match flight.fence.export() {
@@ -272,6 +292,7 @@ impl Ede {
             tracing::warn!("a capture's fence cannot be waited on: {e}");
             return Ok(Later::Synchronous);
         }
+        flight.waiters = std::mem::take(waiters);
         self.readbacks.flights.insert(id, flight);
         self.readback_sweep_later();
         Ok(Later::Waiting)
@@ -286,18 +307,17 @@ impl Ede {
     /// Pass `id` took [`FENCE_TIMEOUT`]: its callers get an error, every
     /// target draws whole next time.
     fn readback_given_up(&mut self, id: u64) {
-        let Some(flight) = self.readbacks.flights.remove(&id) else { return };
+        let Some(mut flight) = self.readbacks.flights.remove(&id) else { return };
         tracing::warn!("a capture's fence did not fire within {FENCE_TIMEOUT:?}");
         self.readback_reset();
-        for caller in &flight.callers {
-            self.ipc_reply_later(caller.conn, caller.call, Err(Failure::new(ErrorCode::Internal, "the GPU did not answer")));
-        }
+        self.waiters_fail(std::mem::take(&mut flight.waiters), &Failure::new(ErrorCode::Internal, "the GPU did not answer"));
         self.readback_finished(flight);
     }
 
     /// The GPU finished pass `id`: its pixels go to everyone who waited.
     fn readback_done(&mut self, id: u64) {
-        let Some(flight) = self.readbacks.flights.remove(&id) else { return };
+        let Some(mut flight) = self.readbacks.flights.remove(&id) else { return };
+        let waiters = std::mem::take(&mut flight.waiters);
         let len = (flight.size.0 * flight.size.1 * 4) as usize;
         let (pbo, swizzle) = (flight.pbo, flight.swizzle);
         let pixels = match with_gles(self, |renderer, _| read(renderer, pbo, len, swizzle).map_err(|e| e.to_string())) {
@@ -310,9 +330,16 @@ impl Ede {
             Ok(bytes) => {
                 let (w, h) = flight.size;
                 let info = serde_json::to_value(CaptureInfo { width: w, height: h, stride: w * 4, format: "argb8888".into(), serial: flight.serial, unchanged: false, notice: None }).unwrap();
-                let last = flight.callers.len().saturating_sub(1);
+                let mut callers = Vec::new();
+                for waiter in waiters {
+                    match waiter {
+                        Waiter::Call(caller) => callers.push(caller),
+                        Waiter::Copy(copy) => copy(Ok(Shot { width: w, height: h, bytes: &bytes })),
+                    }
+                }
+                let last = callers.len().saturating_sub(1);
                 let mut bytes = Some(bytes);
-                for (i, caller) in flight.callers.iter().enumerate() {
+                for (i, caller) in callers.iter().enumerate() {
                     let bytes = if i == last { bytes.take() } else { bytes.clone() };
                     self.ipc_reply_later_with(caller.conn, caller.call, Ok((info.clone(), bytes)));
                 }
@@ -320,12 +347,50 @@ impl Ede {
             Err(e) => {
                 tracing::warn!("reading a capture back: {e}");
                 self.readback_reset();
-                for caller in &flight.callers {
-                    self.ipc_reply_later(caller.conn, caller.call, Err(Failure::new(ErrorCode::Internal, &e)));
-                }
+                self.waiters_fail(waiters, &Failure::new(ErrorCode::Internal, &e));
             }
         }
         self.readback_finished(flight);
+    }
+
+    fn waiters_fail(&mut self, waiters: Vec<Waiter>, failure: &Failure) {
+        for waiter in waiters {
+            match waiter {
+                Waiter::Call(c) => self.ipc_reply_later(c.conn, c.call, Err(failure.clone())),
+                Waiter::Copy(copy) => copy(Err(&failure.message)),
+            }
+        }
+    }
+
+    /// Hands `output`'s pixels to `copy`: when the GPU is done where the
+    /// backend draws on one, else at once.
+    pub(crate) fn copy_output(&mut self, output: &smithay::output::Output, copy: Box<dyn FnOnce(Result<Shot<'_>, &str>)>) {
+        let mut waiters = vec![Waiter::Copy(copy)];
+        let key = Key::Output(output.name());
+        if self.capture_gles.is_some() {
+            match self.capture_later(key.clone(), &mut waiters) {
+                Ok(Later::Waiting) => return,
+                Ok(Later::Synchronous) => {}
+                Err(e) => return self.waiters_fail(waiters, &e),
+            }
+        }
+        self.waiters_now(&key, waiters);
+    }
+
+    /// Answers `waiters` with synchronous captures of `key`.
+    fn waiters_now(&mut self, key: &Key, waiters: Vec<Waiter>) {
+        for waiter in waiters {
+            match waiter {
+                Waiter::Call(c) => {
+                    let reply = self.capture_now(key);
+                    self.ipc_reply_later_with(c.conn, c.call, reply);
+                }
+                Waiter::Copy(copy) => match self.frame_now(key) {
+                    Ok(frame) => copy(Ok(Shot { width: frame.width, height: frame.height, bytes: &frame.wire_bytes() })),
+                    Err(e) => copy(Err(&e.message)),
+                },
+            }
+        }
     }
 
     /// A pass is over: a window's target is freed, and the callers that
@@ -339,32 +404,20 @@ impl Ede {
         }
         let (next, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.readbacks.queued).into_iter().partition(|(k, _)| *k == key);
         self.readbacks.queued = rest;
-        let callers: Vec<Caller> = next.into_iter().map(|(_, c)| c).collect();
-        if callers.is_empty() {
+        let mut waiters: Vec<Waiter> = next.into_iter().map(|(_, w)| w).collect();
+        if waiters.is_empty() {
             return;
         }
         // The window may be gone or protected since.
         if let Key::Window(id) = &key {
             if self.any_window_by_id(id).is_ok_and(|w| !self.may_capture(&w)) {
-                for c in callers {
-                    self.ipc_reply_later(c.conn, c.call, Err(Failure::new(ErrorCode::Forbidden, "a protected window is never captured")));
-                }
-                return;
+                return self.waiters_fail(waiters, &Failure::new(ErrorCode::Forbidden, "a protected window is never captured"));
             }
         }
-        match self.readback_submit(key.clone(), callers.clone()) {
+        match self.readback_submit(key.clone(), &mut waiters) {
             Ok(Later::Waiting) => {}
-            Ok(Later::Synchronous) => {
-                for c in callers {
-                    let reply = self.capture_now(&key);
-                    self.ipc_reply_later_with(c.conn, c.call, reply);
-                }
-            }
-            Err(e) => {
-                for c in callers {
-                    self.ipc_reply_later(c.conn, c.call, Err(e.clone()));
-                }
-            }
+            Ok(Later::Synchronous) => self.waiters_now(&key, waiters),
+            Err(e) => self.waiters_fail(waiters, &e),
         }
     }
 
@@ -407,7 +460,13 @@ impl Ede {
 
     /// A synchronous capture of `key`, as the wire carries it.
     pub(crate) fn capture_now(&mut self, key: &Key) -> Result<(serde_json::Value, Option<Vec<u8>>), Failure> {
-        let frame = match key {
+        let frame = self.frame_now(key)?;
+        let info = CaptureInfo { width: frame.width, height: frame.height, stride: frame.width * 4, format: "argb8888".into(), serial: self.frame_serial, unchanged: false, notice: None };
+        Ok((serde_json::to_value(info).unwrap(), Some(frame.wire_bytes())))
+    }
+
+    fn frame_now(&mut self, key: &Key) -> Result<super::headless::Frame, Failure> {
+        match key {
             Key::Output(name) => {
                 let output = self.desk.space.outputs().find(|o| o.name() == *name).cloned().ok_or_else(|| Failure::new(ErrorCode::NotFound, "no such output"))?;
                 super::capture_output(self, &output)
@@ -417,9 +476,7 @@ impl Ede {
                 super::capture_window(self, &w)
             }
         }
-        .map_err(|e| Failure::new(ErrorCode::Internal, &e))?;
-        let info = CaptureInfo { width: frame.width, height: frame.height, stride: frame.width * 4, format: "argb8888".into(), serial: self.frame_serial, unchanged: false, notice: None };
-        Ok((serde_json::to_value(info).unwrap(), Some(frame.wire_bytes())))
+        .map_err(|e| Failure::new(ErrorCode::Internal, &e))
     }
 
     /// Tests: the person's captures go through a GLES renderer on Mesa's

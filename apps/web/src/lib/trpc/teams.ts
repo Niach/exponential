@@ -1,3 +1,4 @@
+import { keysCheckedAtEnd } from "@/db/foreign-keys"
 import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { endSpacesInTx, finishEndedSpaces, spacesOfTeam, type EndedSpace } from "@/lib/spaces/end"
 import { z } from "zod"
@@ -386,7 +387,7 @@ export const teamsRouter = router({
         kills = await teamKillTargets(tx, input.teamId)
         // #EXP-2161: the member spaces picked through it end with it.
         const spaceIds = await spacesOfTeam(tx, input.teamId)
-        await tx.delete(teams).where(eq(teams.id, input.teamId))
+        await keysCheckedAtEnd(tx, () => tx.delete(teams).where(eq(teams.id, input.teamId)))
         endedSpaces = await endSpacesInTx(tx, spaceIds, `unshared`)
         await deletePlaceholdersIfOrphaned(tx, placeholderIds)
         return { ok: true, txId }

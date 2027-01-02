@@ -3,7 +3,7 @@
   "version": 7,
   "kind": "app",
   "id": "at-exponential-notes",
-  "packageVersion": "1.1.0",
+  "packageVersion": "1.1.1",
   "engine": 1,
   "name": "Notes",
   "description": "Quick notes on this desktop, with a tile that counts them.",
@@ -63,19 +63,21 @@
               "borderColor": "$color.border",
               "borderRadius": "$radius.lg"
             },
-            "children": ["stat", "open"]
+            "children": ["label", "count", "open"]
           },
+          { "id": "label", "component": "Text", "text": "Notes", "variant": "muted" },
           {
-            "id": "stat",
-            "component": "StatTile",
-            "label": "Notes",
-            "value": { "@call": "formatNumber", "args": { "decimals": 0, "value": { "@path": "/notes/count" } } }
+            "id": "count",
+            "component": "Heading",
+            "level": "h2",
+            "text": { "@call": "formatNumber", "args": { "decimals": 0, "value": { "@path": "/notes/count" } } }
           },
           {
             "id": "open",
             "component": "Button",
             "label": "Open",
             "variant": "outline",
+            "size": "sm",
             "on": { "press": { "functionCall": { "@call": "app_navigate", "args": { "screen": "notes" } } } }
           }
         ]

@@ -53,6 +53,18 @@ fn secrets_never_reach_the_mcp_face() {
     assert!(registry.call("secrets", "set_keeper", &serde_json::json!({"enabled": true}), &ede_protocol::Capability::ALL).is_err(), "and no non-person call reaches it");
 }
 
+/// #AOS-5: the person's mail is no tool either, and nobody else's call
+/// reaches it.
+#[test]
+fn mail_never_reaches_the_mcp_face() {
+    let registry = Registry::new(ede_services::domains::served());
+    assert!(registry.names().contains(&"mail") && !registry.names_for(false).contains(&"mail"));
+    assert!(tools(&registry).iter().all(|t| !t["name"].as_str().unwrap().starts_with("mail")));
+    assert_eq!(ede_services::mcp::split_tool(&registry, "mail_open"), None);
+    assert!(registry.call("mail", "check", &serde_json::json!({}), &ede_protocol::Capability::ALL).is_err());
+    assert!(registry.snapshot_as("mail", false).is_err());
+}
+
 fn tools_of_default() -> Vec<serde_json::Value> {
     tools(&Registry::default())
 }

@@ -1,6 +1,6 @@
 import { boardForSlug } from "@exp/domain-contract/renames"
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
-import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useIsMobile, useInk } from "@exp/ui"
+import { ATTACHMENT_MEDIA_SCHEMES, AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useAttachmentMedia, useIsMobile, useInk } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
 import type { IconName } from "@exp/icons"
@@ -258,7 +258,7 @@ const appIcon = exponentialUiIcons as (name: string) => IconComponent | undefine
 const appIcons = (name: string) => statusIcon(name) ?? appIcon(name)
 
 /** The app as genUI's Markdown host for one surface. */
-export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, onImagePress?: (src: string) => void, rows = 0): HostPlugin {
+export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, onImagePress?: (src: string) => void, rows = 0, sealedMedia?: (src: string) => string | null | undefined): HostPlugin {
   const issueRefs = useIssueRefs()
   const mentions = useMentions()
   const { breaks, density, streaming, imageMaxHeight, selectable } = options
@@ -270,11 +270,16 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
     return {
       icons: appIcons,
       markdownOptions: { breaks, density, streaming, imageMaxHeight, selectable },
-      media: { baseUrl: origin, allowPrivate },
+      media: { baseUrl: origin, allowPrivate, ...(sealedMedia ? { schemes: ATTACHMENT_MEDIA_SCHEMES } : {}) },
       // #EXP-1945 (image-actions.json `imageSource`): only our attachments,
       // data and local pictures load; another website's is a link in the
       // picture's place (the app's link path), anything else its alt.
-      mediaRequest: (src) => (imageSourceAllowed(src, origin) ? { url: new URL(src, origin).href, headers: {} } : null),
+      mediaRequest: (src) => {
+        if (!imageSourceAllowed(src, origin)) return null
+        // #EXP-2969: an encrypted picture shows from its opened address.
+        const opened = sealedMedia?.(src)
+        return opened === null ? null : { url: opened ?? new URL(src, origin).href, headers: {} }
+      },
       imageSource: (src, alt) => imageSource(src, alt, origin),
       imageFailed: (_src, alt) => ({ text: unavailableText(alt), icon: `editor-image` }),
       urls: { baseUrl: origin, allowPrivate, ...(team ? { linkBase: `/t/${encodeURIComponent(team)}` } : {}) },
@@ -294,7 +299,7 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
     } satisfies HostPlugin
     // `rows`: the synced rows a link chips from changed (useInlineRefRows).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse, rows])
+  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse, rows, sealedMedia])
 }
 
 /** THE read-only Markdown of the app. */
@@ -315,7 +320,8 @@ export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, ag
     },
     agentProse,
     setPreview,
-    rows
+    rows,
+    useAttachmentMedia(text)
   )
   const onClickCapture = useCallback(
     (event: MouseEvent<HTMLElement>) => {

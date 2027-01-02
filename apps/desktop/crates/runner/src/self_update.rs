@@ -19,6 +19,7 @@
 
 use anyhow::{bail, Context as _};
 use serde::Deserialize;
+use updater::is_newer;
 
 use crate::prefs;
 
@@ -391,6 +392,8 @@ pub fn exec_self() {
     if crate::daemon::shutdown_requested() {
         return;
     }
+    // #AOS-4: nobody would look after the local interface model any more.
+    coding::genui_tool::shutdown();
     let Ok(exe) = running_exe() else {
         return;
     };
@@ -404,6 +407,8 @@ pub fn exec_self() {
 /// with its status. Returns only when that child did not start.
 #[cfg(not(unix))]
 pub fn exec_self() {
+    // #AOS-4, as above.
+    coding::genui_tool::shutdown();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if runner_service::supervised(&args) {
         std::process::exit(runner_service::EXIT_RESTART);
@@ -450,20 +455,6 @@ fn newest_release<'a>(releases: &'a [Release], tag_prefix: &str, asset_name: &st
         })
 }
 
-/// Numeric `major.minor.patch` compare; pre-release/build suffixes ignored.
-fn is_newer(candidate: &str, current: &str) -> bool {
-    fn tuple(version: &str) -> (u64, u64, u64) {
-        let core = version.split(['-', '+']).next().unwrap_or("");
-        let mut parts = core.split('.').map(|part| part.parse::<u64>().unwrap_or(0));
-        (
-            parts.next().unwrap_or(0),
-            parts.next().unwrap_or(0),
-            parts.next().unwrap_or(0),
-        )
-    }
-    tuple(candidate) > tuple(current)
-}
-
 #[cfg(test)]
 mod tests {
     /// In a process of its own: the stop is process-wide, and without the
@@ -494,7 +485,7 @@ mod tests {
 
     use runner_core::host::heal_deleted_suffix;
     use super::{
-        is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset, TAG_PREFIX,
+        newest_release, resolve_advert, resolve_check, update_check_answer, Asset, TAG_PREFIX,
         Release, Resolved, Target, UpdateCheck,
     };
     use updater::feed::ReleaseFiles;
@@ -588,13 +579,6 @@ mod tests {
         ];
         assert_eq!(newest_release(&releases, TAG_PREFIX, bin).map(|(version, _)| version), Some("0.14.101"));
         assert!(newest_release(&releases, TAG_PREFIX, "exponential-riscv").is_none());
-    }
-
-    #[test]
-    fn numeric_not_lexicographic() {
-        assert!(is_newer("0.10.0", "0.9.9"));
-        assert!(!is_newer("0.9.0", "0.9.0"));
-        assert!(!is_newer("0.8.52", "0.9.0"));
     }
 
     /// EXP-1489: auto-update is on unless opted out — an install that never

@@ -70,6 +70,8 @@ pub mod names {
     pub const POPUPS_DISMISS: &str = "popups.dismiss";
     /// #EDE-263: Escape while Expo or Scale is open: close it.
     pub const OVERLAY_CLOSE: &str = "overlay.close";
+    /// Never sent to the shell.
+    pub const ZOOM: &str = "zoom";
 }
 
 /// What a key did, decided inside the keyboard filter.
@@ -101,6 +103,8 @@ pub enum Hotkey {
     PopupsDismiss,
     /// Escape while Expo or Scale is open (#EDE-263).
     OverlayClose,
+    /// Super+Alt+8, + and -: the compositor's own, with or without a shell.
+    Zoom(crate::zoom::Key),
 }
 
 impl Hotkey {
@@ -132,6 +136,7 @@ impl Hotkey {
             Hotkey::Media(name) => name,
             Hotkey::PopupsDismiss => names::POPUPS_DISMISS,
             Hotkey::OverlayClose => names::OVERLAY_CLOSE,
+            Hotkey::Zoom(_) => names::ZOOM,
         }
     }
 }
@@ -176,6 +181,21 @@ pub struct Hotkeys {
     fallback_steps: isize,
     /// The windows, most recent first, as they stood at the first Tab.
     fallback_order: Vec<smithay::desktop::Window>,
+    /// #AOS-15: the person's own shortcuts, read from the config on the
+    /// first key after a (re)load.
+    pub(crate) keymap: Option<crate::keymap::Keymap>,
+    /// #AOS-15: Settings records a shortcut.
+    pub(crate) recording: Option<crate::keymap::Recording>,
+    /// The last recording's number.
+    pub(crate) recordings: u64,
+}
+
+impl Hotkeys {
+    /// #AOS-15: a key the person's keymap or a recording took: a Super
+    /// that is down opens no menu on its release.
+    pub(crate) fn taken(&mut self) {
+        self.super_pending = false;
+    }
 }
 
 /// The keysym `decide` sees for the key above Tab (xkb keycode 49, evdev
@@ -247,6 +267,10 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
             h.switcher = true;
             (true, Some(if mods.shift { Hotkey::SwitcherPrevApp } else { Hotkey::SwitcherNextApp }))
         }
+        // Cinnamon's and GNOME's zoom keys; + may need Shift (a US layout).
+        KEY_8 | KEY_KP_8 if mods.logo && mods.alt && !mods.ctrl && !mods.shift => (true, Some(Hotkey::Zoom(crate::zoom::Key::Toggle))),
+        KEY_equal | KEY_plus | KEY_KP_Add if mods.logo && mods.alt && !mods.ctrl => (true, Some(Hotkey::Zoom(crate::zoom::Key::In))),
+        KEY_minus | KEY_KP_Subtract if mods.logo && mods.alt && !mods.ctrl => (true, Some(Hotkey::Zoom(crate::zoom::Key::Out))),
         KEY_a | KEY_A if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (true, Some(Hotkey::AgentToggle)),
         // Super+1…9 (the digit row by keysym; Shift's symbols on a US layout too).
         _ if mods.logo && !mods.alt && !mods.ctrl && shell_listening && digit(sym).is_some() => (true, Some(Hotkey::Taskbar(digit(sym).unwrap() - 1, mods.shift))),
@@ -262,7 +286,7 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
         KEY_Up if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (shell_listening, Some(Hotkey::ExpoToggle)),
         KEY_Down if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (shell_listening, Some(Hotkey::ScaleToggle)),
         KEY_Print | KEY_Sys_Req if screenshot_key(mods, sym).is_some() => (shell_listening, screenshot_key(mods, sym).map(|(shot, clip)| Hotkey::Screenshot(shot, clip))),
-        KEY_t | KEY_T if mods.ctrl && mods.alt && !mods.logo => (true, Some(Hotkey::Terminal)),
+        KEY_t | KEY_T if mods.ctrl && mods.alt && !mods.logo && !mods.shift => (true, Some(Hotkey::Terminal)),
         _ => {
             let media = match sym {
                 KEY_XF86AudioRaiseVolume => Some(names::VOLUME_UP),
@@ -287,6 +311,9 @@ impl Ede {
     /// A decided hotkey: the shell hears it; with no shell the compositor
     /// does what it can itself.
     pub fn hotkey(&mut self, hotkey: Hotkey) {
+        if let Hotkey::Zoom(key) = hotkey {
+            return self.zoom_key(key);
+        }
         let listening = self.shell_listening();
         tracing::debug!(name = hotkey.name(), listening, "hotkey");
         if listening {
@@ -365,6 +392,7 @@ impl Ede {
     /// press outside the shell's open popups dismisses them, as menus do.
     pub fn hotkeys_pointer_pressed(&mut self, hit: Option<&smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
         self.hotkeys.super_pending = false;
+        self.recording_ends(Some(ede_protocol::RecordingState::Cancelled));
         let on_popup = hit.is_some_and(|s| self.popups.find_popup(s).is_some());
         if !on_popup && (self.layer_popups_open() || self.shell_window_menu_left(hit)) {
             self.emit(ede_protocol::events::HOTKEY, json!({ "name": names::POPUPS_DISMISS }));
@@ -407,11 +435,12 @@ impl Ede {
         })
     }
 
+    /// Tooltips are none: they take no key and nothing dismisses them.
     fn layer_popups_open_where(&self, which: impl Fn(&smithay::desktop::LayerSurface) -> bool) -> bool {
         use smithay::desktop::PopupManager;
         self.desk.space.outputs().any(|o| {
             let map = smithay::desktop::layer_map_for_output(o);
-            let any = map.layers().filter(|l| which(l)).any(|l| PopupManager::popups_for_surface(l.wl_surface()).next().is_some());
+            let any = map.layers().filter(|l| which(l)).any(|l| PopupManager::popups_for_surface(l.wl_surface()).any(|(p, _)| !crate::popup_namespace::is_tooltip(&p)));
             any
         })
     }

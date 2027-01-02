@@ -6,11 +6,9 @@ import com.exponential.app.data.api.DeviceLaunchDefaults
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.setLaunchDefaultsInput
 import com.exponential.app.domain.DomainContract
-import com.exponential.app.ui.components.computerUseModelOptions
 import com.exponential.app.ui.components.effortLabel
 import com.exponential.app.ui.components.modelLabel
 import com.exponential.app.ui.components.modelOptionsFor
-import com.exponential.app.ui.components.seedComputerUseModel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -288,96 +286,32 @@ class DeviceSettingsDefaultsTest {
     }
 
     /**
-     * EXP-1236: the Computer use model rides beside the switch as a top-level
-     * alias: decoded leniently (absent = null), sent as itself once the sheet
-     * holds one, ABSENT (never a literal null) while unset; and the sheet's
-     * seed clamps a stored alias to the contract, the default being Haiku.
+     * #AOS-4: no control shows the old model keys any more, but a save (it
+     * replaces) hands them back as stored; absent stays absent.
      */
     @Test
-    fun `computerUseModel rides beside the switch and seeds to the contract default`() {
+    fun `the old model keys ride back as stored`() {
         val json = Json { ignoreUnknownKeys = true }
-        assertNull(
-            json.decodeFromString(
-                DeviceLaunchDefaults.serializer(),
-                """{"computerUse":true,"agents":{}}""",
-            ).computerUseModel,
-        )
         val stored = json.decodeFromString(
             DeviceLaunchDefaults.serializer(),
-            """{"computerUse":true,"computerUseModel":"fable","agents":{}}""",
+            """{"computerUseModel":"fable","genuiModel":"local:ui.2b","genuiFallback":"off","agents":{}}""",
         )
-        assertEquals("fable", stored.computerUseModel)
-
         val sent = setLaunchDefaultsInput(
             deviceId = "dev-1",
-            defaults = buildDefaults(listOf("claude"), emptyMap(), computerUse = true, computerUseModel = "opus"),
+            defaults = buildDefaults(
+                listOf("claude"), emptyMap(),
+                computerUseModel = stored.computerUseModel, genuiModel = stored.genuiModel, genuiFallback = stored.genuiFallback,
+            ),
         ).getValue("launchDefaults").jsonObject
-        assertEquals(JsonPrimitive(true), sent["computerUse"])
-        assertEquals(JsonPrimitive("opus"), sent["computerUseModel"])
-        assertEquals(
-            "opus",
-            json.decodeFromJsonElement(DeviceLaunchDefaults.serializer(), sent).computerUseModel,
-        )
+        assertEquals(JsonPrimitive("fable"), sent["computerUseModel"])
+        assertEquals(JsonPrimitive("local:ui.2b"), sent["genuiModel"])
+        assertEquals(JsonPrimitive("off"), sent["genuiFallback"])
+
         val unset = setLaunchDefaultsInput(
             deviceId = "dev-1",
             defaults = buildDefaults(listOf("claude"), emptyMap()),
         ).getValue("launchDefaults").jsonObject
-        assertFalse(unset.containsKey("computerUseModel"))
-        assertFalse(unset.containsValue(JsonNull))
-
-        // The seed: a contract alias as itself, anything else the default.
-        assertEquals("haiku", DomainContract.deviceComputerUseDefaultsModel)
-        // THE claude model list is the computer use vocabulary too.
-        assertEquals(listOf("fable", "opus", "haiku"), computerUseModelOptions())
-        assertEquals(DomainContract.deviceComputerUseDefaultsModel, seedComputerUseModel(null))
-        assertEquals("fable", seedComputerUseModel("fable"))
-        assertEquals(DomainContract.deviceComputerUseDefaultsModel, seedComputerUseModel("gpt-5.6-sol"))
-        assertEquals(DomainContract.deviceComputerUseDefaultsModel, seedComputerUseModel(""))
-    }
-
-    /**
-     * #EXP-2524: the genUI model rides like `computerUseModel`: decoded
-     * leniently, a picked model sent as itself, Off (null) ABSENT, and the
-     * fallback sent on every save, even while the model is Off. The sheet's
-     * seed clamps the row (unknown = Off / the default).
-     */
-    @Test
-    fun `genuiModel and genuiFallback ride every save, Off absent`() {
-        val json = Json { ignoreUnknownKeys = true }
-        val stored = json.decodeFromString(
-            DeviceLaunchDefaults.serializer(),
-            """{"genuiModel":"haiku","genuiFallback":"off","agents":{}}""",
-        )
-        assertEquals("haiku", stored.genuiModel)
-        assertEquals("off", stored.genuiFallback)
-        assertNull(json.decodeFromString(DeviceLaunchDefaults.serializer(), """{"agents":{}}""").genuiModel)
-
-        val on = setLaunchDefaultsInput(
-            deviceId = "dev-1",
-            defaults = buildDefaults(listOf("claude"), emptyMap(), computerUseModel = "opus", genuiModel = "opus", genuiFallback = "haiku"),
-        ).getValue("launchDefaults").jsonObject
-        assertEquals(JsonPrimitive("opus"), on["genuiModel"])
-        assertEquals(JsonPrimitive("haiku"), on["genuiFallback"])
-        assertEquals(JsonPrimitive("opus"), on["computerUseModel"])
-
-        // Off: the model key stays absent (never `off`, never null); the
-        // fallback pick still rides so it survives.
-        val off = setLaunchDefaultsInput(
-            deviceId = "dev-1",
-            defaults = buildDefaults(listOf("claude"), emptyMap(), genuiModel = null, genuiFallback = "off"),
-        ).getValue("launchDefaults").jsonObject
-        assertFalse(off.containsKey("genuiModel"))
-        assertEquals(JsonPrimitive("off"), off["genuiFallback"])
-        assertFalse(off.containsValue(JsonNull))
-
-        // The seed: the row clamped, the fallback's absent = the default.
-        val seeded = seedGenuiSettings(device(defaults = DeviceLaunchDefaults(genuiModel = "sonnet", genuiFallback = "gpt-5.6-luna")))
-        assertNull(seeded.genuiModel)
-        assertEquals("haiku", com.exponential.app.domain.GenuiModel.fallbackValue(seeded))
-        val kept = seedGenuiSettings(device(defaults = DeviceLaunchDefaults(genuiModel = "local:ui.2b", genuiFallback = "off")))
-        assertEquals("local:ui.2b", kept.genuiModel)
-        assertEquals("off", com.exponential.app.domain.GenuiModel.fallbackValue(kept))
-        assertNull(seedGenuiSettings(device()).genuiModel)
+        for (key in listOf("computerUseModel", "genuiModel", "genuiFallback")) assertFalse(key, unset.containsKey(key))
     }
 
     /**
@@ -491,17 +425,9 @@ class DeviceSettingsDefaultsTest {
         // server has not migrated yet) clamps like any unknown value.
         val sonnet = DeviceLaunchDefaults(
             agents = mapOf("claude" to AgentLaunchDefaults(model = "sonnet")),
-            computerUseModel = "sonnet",
-            genuiModel = "sonnet",
-            genuiFallback = "sonnet",
         )
         assertFalse("sonnet" in modelOptionsFor("claude"))
         assertEquals("opus", agentDraft(device(defaults = sonnet), "claude").model)
-        assertEquals(DomainContract.deviceComputerUseDefaultsModel, seedComputerUseModel(sonnet.computerUseModel))
-        val genui = seedGenuiSettings(device(defaults = sonnet))
-        assertNull(genui.genuiModel)
-        assertEquals(com.exponential.app.domain.GenuiModel.OFF, com.exponential.app.domain.GenuiModel.modelValue(genui))
-        assertEquals(com.exponential.app.domain.GenuiModel.FALLBACK_DEFAULT, com.exponential.app.domain.GenuiModel.fallbackValue(genui))
 
         val sent = setLaunchDefaultsInput(
             deviceId = "dev-1",
