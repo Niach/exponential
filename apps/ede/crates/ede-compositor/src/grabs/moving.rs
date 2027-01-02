@@ -63,6 +63,7 @@ impl PointerGrab<Ede> for MoveSurfaceGrab {
             // already further down by now (#EDE-65).
             self.initial_window_location = layout::untile_location(self.start_data.location, tiled, restore);
             let loc = (self.initial_window_location.to_f64() + delta).to_i32_round();
+            data.motion.pulled = Some((crate::ipc::window_id(&self.window), std::time::Instant::now()));
             data.untile(&self.window, Some(loc));
             return;
         }

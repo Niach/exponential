@@ -1,6 +1,7 @@
 //! Motion (#AOS-32): windows open and close with a short fade and a slight
-//! zoom, minimize towards their button in the panel, workspaces slide, and
-//! the shell's popups and overlays fade.
+//! zoom, minimize towards their button in the panel and grow into a tile or
+//! the whole work area and back, workspaces slide, and the shell's popups
+//! and overlays fade.
 //!
 //! Nothing here changes what the desktop *is*: places, focus and input are
 //! final the moment the person acts, only the picture on their monitors
@@ -36,6 +37,7 @@ use smithay::{
 
 use crate::{
     backend::OutputElements,
+    layout::Tile,
     state::{window_state, Ede},
 };
 
@@ -47,6 +49,10 @@ const OUT: Duration = Duration::from_millis(80);
 const MINIMIZE: Duration = Duration::from_millis(160);
 /// One workspace to the next.
 const SLIDE: Duration = Duration::from_millis(180);
+/// Into a tile, maximized and back.
+const RESIZE: Duration = Duration::from_millis(180);
+/// So long after that an app's own new size belongs to it still.
+const ANSWER: Duration = Duration::from_millis(500);
 /// How large a window starts and ends.
 const ZOOM: f64 = 0.96;
 
@@ -251,6 +257,61 @@ impl Pose {
     }
 }
 
+/// A window on its way from one rectangle to another: its new picture over
+/// the whole way, the one before fading over it.
+#[derive(Debug, Clone, Copy)]
+struct Morph {
+    /// x, y, width, height: after a turn it may lie beyond what a size takes.
+    from: [f64; 4],
+    to: Rectangle<f64, Physical>,
+    start: Instant,
+}
+
+impl Morph {
+    fn new(from: Rectangle<f64, Physical>, to: Rectangle<f64, Physical>, start: Instant) -> Self {
+        Self { from: sides(from), to, start }
+    }
+
+    fn seen(&self, v: f64) -> Rectangle<f64, Physical> {
+        let [x, y, w, h] = between(self.from, sides(self.to), v);
+        Rectangle::new((x, y).into(), (w.max(0.0), h.max(0.0)).into())
+    }
+
+    fn far(&self, now: Instant) -> f64 {
+        standard((now.saturating_duration_since(self.start).as_secs_f64() / RESIZE.as_secs_f64()).min(1.0))
+    }
+
+    /// Where it is seen at `now` and how far it has come, `None` = there.
+    fn at(&self, now: Instant) -> Option<(Rectangle<f64, Physical>, f64)> {
+        let v = self.far(now);
+        (now.saturating_duration_since(self.start) < RESIZE).then(|| (self.seen(v), v))
+    }
+
+    /// It goes to `to` instead (the app drew its new size only now): from
+    /// where it is seen, and there at the same time as before, unless most
+    /// of the way is behind it.
+    fn turn(&mut self, to: Rectangle<f64, Physical>, now: Instant) {
+        let v = self.far(now);
+        let here = self.seen(v);
+        *self = if v > 0.5 { Self::new(here, to, now) } else { Self { from: between(sides(here), sides(to), -v / (1.0 - v)), to, ..*self } };
+    }
+}
+
+fn sides(r: Rectangle<f64, Physical>) -> [f64; 4] {
+    [r.loc.x, r.loc.y, r.size.w, r.size.h]
+}
+
+fn between(a: [f64; 4], b: [f64; 4], v: f64) -> [f64; 4] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * v)
+}
+
+/// `r`, a part of a window at `from`, with the window at `to`.
+fn carried(r: Rectangle<f64, Physical>, from: Rectangle<f64, Physical>, to: Rectangle<f64, Physical>) -> Rectangle<i32, Physical> {
+    let (x, y) = (to.size.w / from.size.w.max(1.0), to.size.h / from.size.h.max(1.0));
+    let corner = |p: Point<f64, Physical>| Point::<f64, Physical>::from((to.loc.x + (p.x - from.loc.x) * x, to.loc.y + (p.y - from.loc.y) * y)).to_i32_round::<i32>();
+    Rectangle::from_extremities(corner(r.loc), corner(r.loc + r.size.to_point()))
+}
+
 /// One element of a picture.
 enum Part<T: Texture> {
     Texture(Piece<T>),
@@ -270,10 +331,17 @@ impl<T: Texture + Clone> Shown<T> {
     where
         R: Renderer<TextureId = T> + ImportAll + ImportMem,
     {
+        self.drawn(move |r| pose.rect(r), pose.alpha)
+    }
+
+    fn drawn<'a, R>(&'a self, place: impl Fn(Rectangle<f64, Physical>) -> Rectangle<i32, Physical> + 'a, faded: f32) -> impl Iterator<Item = OutputElements<R>> + 'a
+    where
+        R: Renderer<TextureId = T> + ImportAll + ImportMem,
+    {
         self.parts.iter().map(move |part| match part {
             // A new element each frame: its content may have changed too.
-            Part::Texture(p) => OutputElements::Texture(Piece { id: Id::new(), dst: pose.rect(p.dst.to_f64()), alpha: p.alpha * pose.alpha, ..p.clone() }),
-            Part::Solid(rect, colour, alpha) => OutputElements::Solid(SolidColorRenderElement::new(Id::new(), pose.rect(rect.to_f64()), CommitCounter::default(), *colour * (alpha * pose.alpha), Kind::Unspecified)),
+            Part::Texture(p) => OutputElements::Texture(Piece { id: Id::new(), dst: place(p.dst.to_f64()), alpha: p.alpha * faded, ..p.clone() }),
+            Part::Solid(rect, colour, alpha) => OutputElements::Solid(SolidColorRenderElement::new(Id::new(), place(rect.to_f64()), CommitCounter::default(), *colour * (alpha * faded), Kind::Unspecified)),
         })
     }
 }
@@ -305,6 +373,19 @@ struct Last<T: Texture> {
     /// What has gone and is still seen, each above the last key of its list
     /// that still shows.
     going: Vec<(Shown<T>, Anim, Vec<Key>)>,
+    /// What changes its size, with the picture before and where that was.
+    morphs: HashMap<Key, (Morph, Shown<T>, Rectangle<f64, Physical>)>,
+}
+
+/// How a window stood in the last frame.
+#[derive(Debug, Clone, Copy)]
+struct Stance {
+    tile: Option<Tile>,
+    fullscreen: bool,
+    /// With its frame.
+    rect: Rectangle<f64, Physical>,
+    /// Since when it has this tile, while the app may still answer.
+    changed: Option<Instant>,
 }
 
 /// One output's motion.
@@ -312,6 +393,7 @@ struct Last<T: Texture> {
 struct Seen {
     coming: HashMap<Key, Anim>,
     places: HashMap<WindowId, Place>,
+    stances: HashMap<WindowId, Stance>,
     workspace: usize,
     /// A [`Last`] of the renderer's texture type.
     last: Option<Box<dyn Any>>,
@@ -326,6 +408,9 @@ pub struct Motion {
     /// Where the panel shows each window's button (global, logical), as the
     /// shell tells ([`ede_protocol::Request::SetWindowButtons`]).
     pub buttons: HashMap<WindowId, Rectangle<i32, Logical>>,
+    /// The window a drag pulled off its tile, and when: it is under the
+    /// pointer at once.
+    pub(crate) pulled: Option<(WindowId, Instant)>,
     outputs: HashMap<String, Seen>,
     /// Per output scale, the edge of the active window (`true`) and the others.
     pub(crate) shadows: std::cell::RefCell<HashMap<(u64, bool), crate::shadow::Shadow>>,
@@ -364,6 +449,7 @@ impl Ede {
             // simply there again after it.
             seen.last = None;
             seen.coming.clear();
+            seen.stances.clear();
             seen.running = false;
             self.motion.outputs.insert(name, seen);
             return elements;
@@ -386,7 +472,17 @@ impl Ede {
         let last = seen.last.take().and_then(|l| l.downcast::<Last<R::TextureId>>().ok()).filter(|l| l.context == context);
         // The first frame (or another renderer's): all of it is simply there.
         let first = last.is_none();
-        let (was, mut going) = last.map(|l| (l.shown, l.going)).unwrap_or_default();
+        let (was, mut going, mut morphs) = last.map(|l| (l.shown, l.going, l.morphs)).unwrap_or_default();
+
+        let mut stances: HashMap<WindowId, Stance> = HashMap::new();
+        for w in self.desk.space.elements() {
+            let Some(mut rect) = self.framed_geometry(w) else { continue };
+            rect.loc -= geometry.loc;
+            let (id, state) = (crate::ipc::window_id(w), window_state(w));
+            stances.insert(id, Stance { tile: state.tile, fullscreen: state.fullscreen.is_some(), rect: rect.to_f64().to_physical(scale), changed: None });
+        }
+        let pulled = |id: &WindowId| self.motion.pulled.as_ref().is_some_and(|(p, at)| p == id && now.saturating_duration_since(*at) < ANSWER);
+        let dragging = self.desk.seat.get_pointer().is_some_and(|p| p.is_grabbed());
 
         // This frame's picture of everything marked.
         let shown: Vec<Shown<R::TextureId>> = marks
@@ -438,6 +534,24 @@ impl Ede {
         for s in was.into_iter().rev() {
             let key = s.key.clone();
             let here = shown.iter().any(|n| n.key == key);
+            if let (true, true, Key::Window(id)) = (here, s.moves, &key) {
+                if let (Some(stance), Some(was)) = (stances.get_mut(id), seen.stances.get(id)) {
+                    let turned = stance.tile != was.tile && !stance.fullscreen && !was.fullscreen && !pulled(id);
+                    stance.changed = if turned { Some(now) } else { was.changed.filter(|at| now.saturating_duration_since(*at) < ANSWER) };
+                    if stance.rect != was.rect {
+                        if stance.changed.is_none() || (dragging && !turned) || seen.coming.contains_key(&key) {
+                            // A drag, or the app's own doing: it is there.
+                            morphs.remove(&key);
+                        } else if let Some((morph, ..)) = morphs.get_mut(&key) {
+                            morph.turn(stance.rect, now);
+                        } else {
+                            morphs.insert(key.clone(), (Morph::new(was.rect, stance.rect, now), s, was.rect));
+                        }
+                    }
+                }
+                below.push(key);
+                continue;
+            }
             if !here && s.moves {
                 let effect = match &key {
                     Key::Window(id) => match seen.places.get(id) {
@@ -460,7 +574,9 @@ impl Ede {
         going.extend(gone);
         going.retain(|(_, anim, _)| anim.at(now).is_some());
         seen.coming.retain(|key, anim| anim.at(now).is_some() && shown.iter().any(|s| s.key == *key));
-        seen.running = !going.is_empty() || !seen.coming.is_empty();
+        morphs.retain(|key, (morph, ..)| morph.at(now).is_some() && shown.iter().any(|s| s.key == *key));
+        seen.stances = stances;
+        seen.running = !going.is_empty() || !seen.coming.is_empty() || !morphs.is_empty();
 
         // The new list: everything that stands still as it is.
         let out = if !seen.running {
@@ -487,14 +603,21 @@ impl Ede {
                         own.for_each(drop);
                         out.extend(s.draw(Pose::of(effect, v, s.bounds, width)));
                     }
-                    None => out.extend(own),
+                    None => match morphs.get(&s.key).and_then(|(m, before, old)| Some((m.to, m.at(now)?, before, *old))) {
+                        Some((to, (at, v), before, old)) => {
+                            own.for_each(drop);
+                            out.extend(before.drawn(move |r| carried(r, old, at), 1.0 - v as f32));
+                            out.extend(s.drawn(move |r| carried(r, to, at), 1.0));
+                        }
+                        None => out.extend(own),
+                    },
                 }
             }
             out.extend(rest);
             ghost(None, &mut out);
             out
         };
-        seen.last = Some(Box::new(Last { context, shown, going }));
+        seen.last = Some(Box::new(Last { context, shown, going, morphs }));
         self.motion.outputs.insert(name, seen);
         out
     }
@@ -525,6 +648,45 @@ mod tests {
         assert!((going.at(now).unwrap() - half).abs() < 0.001);
         assert!(going.at(now + OUT).is_none());
         assert!(coming.at(now + IN).is_none());
+    }
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> Rectangle<f64, Physical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn a_window_grows_from_where_it_was_to_where_it_is() {
+        let start = Instant::now();
+        let (small, large) = (rect(100.0, 50.0, 400.0, 300.0), rect(0.0, 0.0, 1280.0, 760.0));
+        let morph = Morph::new(small, large, start);
+        assert_eq!(morph.at(start).unwrap().0.to_i32_round::<i32>(), small.to_i32_round());
+        let (half, v) = morph.at(start + RESIZE / 3).unwrap();
+        assert!(v > 0.0 && v < 1.0 && half.size.w > 400.0 && half.size.w < 1280.0, "{half:?}");
+        assert!(morph.at(start + RESIZE).is_none());
+        // Its parts go with it: the title bar stays the top, edge to edge.
+        assert_eq!(carried(rect(0.0, 0.0, 1280.0, 36.0), large, large), rect(0.0, 0.0, 1280.0, 36.0).to_i32_round());
+        let bar = carried(rect(0.0, 0.0, 1280.0, 38.0), large, small);
+        assert_eq!((bar.loc.x, bar.loc.y, bar.size.w, bar.size.h), (100, 50, 400, 15));
+    }
+
+    /// The app answers a frame or two later: no jump, and no longer way.
+    #[test]
+    fn a_late_answer_does_not_jump() {
+        let start = Instant::now();
+        for (late, ends) in [(RESIZE / 12, start + RESIZE), (RESIZE * 2 / 3, start + RESIZE * 2 / 3 + RESIZE)] {
+            let mut morph = Morph::new(rect(100.0, 50.0, 400.0, 300.0), rect(0.0, 0.0, 400.0, 300.0), start);
+            let now = start + late;
+            let (before, _) = morph.at(now).unwrap();
+            let large = rect(0.0, 0.0, 1280.0, 760.0);
+            morph.turn(large, now);
+            let (after, _) = morph.at(now).unwrap();
+            for (a, b) in [(before.loc.x, after.loc.x), (before.loc.y, after.loc.y), (before.size.w, after.size.w), (before.size.h, after.size.h)] {
+                assert!((a - b).abs() < 0.01, "{before:?} {after:?}");
+            }
+            assert!(morph.at(ends).is_none() && morph.at(ends - Duration::from_millis(1)).is_some());
+            let (last, _) = morph.at(ends - Duration::from_millis(1)).unwrap();
+            assert!((last.size.w - large.size.w).abs() < 5.0, "{last:?}");
+        }
     }
 
     #[test]

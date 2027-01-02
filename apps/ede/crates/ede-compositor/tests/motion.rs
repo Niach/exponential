@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use common::Session;
 use ede_compositor::{backend::headless::Harness, Config};
+use smithay::backend::input::{ButtonState, KeyState};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
 
 const BLUE: u32 = 0xff00_00ff;
@@ -87,6 +88,80 @@ fn a_window_opens_minimizes_changes_workspace_and_closes_with_motion() {
     drop(app);
     assert!(moves(&h), "a closed app's window fades with nobody left to draw it");
     rested(&h);
+}
+
+#[test]
+fn a_window_grows_into_a_tile_and_back() {
+    use ede_compositor::{layout::Tile, state::window_state};
+    let h = harness(true);
+    let mut app = Session::connect(h.connect());
+    let t = app.toplevel("Files");
+    app.draw(&t, 600, 400, BLUE);
+    app.roundtrip();
+    rested(&h);
+    let first = |ede: &ede_compositor::Ede| ede.desk.space.elements().next().cloned().unwrap();
+
+    h.with(move |ede| {
+        let w = first(ede);
+        ede.toggle_maximized(&w);
+        assert_eq!(window_state(&w).tile, Some(Tile::Maximized), "it is at once");
+    });
+    assert!(moves(&h), "it grows");
+    app.draw(&t, 1280, 764, BLUE);
+    app.roundtrip();
+    rested(&h);
+    h.with(move |ede| assert!(ede.tile(&first(ede), Tile::Left)));
+    // Same corner: it moves once the app draws its new size.
+    app.draw(&t, 640, 764, BLUE);
+    app.roundtrip();
+    assert!(moves(&h), "to another tile");
+    rested(&h);
+    h.with(move |ede| ede.toggle_maximized(&first(ede)));
+    h.with(move |ede| ede.toggle_maximized(&first(ede)));
+    assert!(moves(&h), "and back");
+    rested(&h);
+
+    // Long after, a new size is the app's own.
+    std::thread::sleep(Duration::from_millis(520));
+    app.draw(&t, 500, 300, BLUE);
+    app.roundtrip();
+    assert!(!moves(&h));
+}
+
+/// Pulled off its tile it is under the pointer, not on its way there.
+#[test]
+fn a_window_pulled_off_its_tile_follows_the_pointer() {
+    use ede_compositor::{layout::Tile, state::window_state};
+    let h = harness(true);
+    let mut app = Session::connect(h.connect());
+    let t = app.toplevel("Files");
+    app.draw(&t, 600, 400, BLUE);
+    app.roundtrip();
+    h.with(|ede| {
+        let w = ede.desk.space.elements().next().cloned().unwrap();
+        ede.toggle_maximized(&w);
+    });
+    rested(&h);
+    app.roundtrip();
+    app.draw(&t, 1280, 764, BLUE);
+    rested(&h);
+    // Alt and the left button, held.
+    h.with(|ede| {
+        ede.keyboard_key((56u32 + 8).into(), KeyState::Pressed, 0);
+        ede.pointer_motion_to((320.0, 200.0).into(), 0);
+        ede.pointer_button(0x110, ButtonState::Pressed, 1);
+        for i in 1..=4 {
+            ede.pointer_motion_to((320.0 + 40.0 * i as f64, 200.0 + 30.0 * i as f64).into(), 1 + i);
+        }
+        let w = ede.desk.space.elements().next().cloned().unwrap();
+        assert_eq!(window_state(&w).tile, None::<Tile>, "off its tile");
+    });
+    assert!(!moves(&h), "under the pointer at once");
+    // Its own size again: still no way to go.
+    app.draw(&t, 600, 400, BLUE);
+    app.roundtrip();
+    assert!(!moves(&h));
+    h.with(|ede| ede.pointer_button(0x110, ButtonState::Released, 10));
 }
 
 #[test]
