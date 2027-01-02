@@ -1051,7 +1051,7 @@
             "children": ["heading", "stored", "known_address", "address", "password", "app_password", "hint", "imap", "smtp", "error", "end"]
           },
           {"id": "heading", "component": "Heading", "text": "Email", "level": "h2"},
-          {"id": "stored", "component": "Text", "text": "Your recent mail is stored on this computer. Agents that run on it can read it."},
+          {"id": "stored", "component": "Text", "text": "Your recent mail and your password are stored on this computer. Agents that run on it can read both. Use an app password if your provider offers one."},
           {"id": "known_address", "component": "Text", "text": {"@path": "/setup/address"}, "visible": {"@path": "/setup/known"}},
           {
             "id": "address",
