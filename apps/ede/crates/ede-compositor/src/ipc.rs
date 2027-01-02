@@ -456,6 +456,7 @@ pub(crate) fn output_info(output: &smithay::output::Output, g: crate::layout::Re
         space: None,
         transform: crate::outputs::transform_of(output).map(String::from),
         primary,
+        calibrates: crate::gamma::takes(output),
     }
 }
 

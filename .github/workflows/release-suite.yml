@@ -251,6 +251,10 @@ jobs:
             cargo test --locked -p ede-compositor --test sealed_unlock --test sealed_client -- --ignored
       - name: Capture the eDE views
         run: bun run shots -- --platform ede --skip-seed
+      # #AOS-15: the views above run on sample data; this opens every page of
+      # System Settings on a real shell (the capture built the binaries).
+      - name: Every Settings page opens
+        run: apps/ede/scripts/settings-pages.py
       - name: The store did not move
         run: git diff --exit-code --stat -- shots/
       - uses: actions/upload-artifact@v4

@@ -741,6 +741,43 @@ fn settings_reread(shell: &SharedShell, refused: bool, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// #AOS-15: Color › Add profile: the file chooser, then the picked file
+/// among the person's own profiles.
+fn color_profile_add(shell: &SharedShell, cx: &mut App) {
+    let window = shell.borrow().surfaces.region(system_settings::DOCUMENT).map(|r| r.handle.into());
+    let picked = choose::files(false, window, cx);
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let from = match picked.await {
+            Ok(paths) => paths.into_iter().next(),
+            Err(e) => return cx.update(|cx| failed_action(&shell, "open", "the file chooser", &e, cx)),
+        };
+        let Some(from) = from else { return };
+        let added = blocking::unblock(move || {
+            let folder = ede_protocol::color::own_folder().ok_or("there is no home folder")?;
+            settings_pages::add_color_profile(&from, &folder)
+        })
+        .await;
+        cx.update(|cx| {
+            if let Err(e) = &added {
+                failed_action(&shell, "add", "the profile", e, cx);
+            }
+            settings_reread(&shell, false, cx);
+        });
+    })
+    .detach();
+}
+
+/// The screens the Color page lists, while it is open.
+fn color_screens(shell: &SharedShell, outputs: &[ede_protocol::OutputInfo]) {
+    let open = !shell.borrow().demo && shell.borrow().settings_nav.state.module == "color";
+    if open {
+        settings_pages::set_color_screens(outputs);
+        let pages = settings_pages::pages_json();
+        shell.borrow_mut().feed.set("/pages", pages);
+    }
+}
+
 /// #AOS-15: a switch of Applets, or an applet dragged to another place:
 /// kept, and the panel drawn with it.
 fn applets_set(shell: &SharedShell, args: &Value, cx: &mut App) {
@@ -1686,6 +1723,10 @@ impl Host {
                 let args = args.clone();
                 cx.defer(move |cx| applets_set(&shell, &args, cx));
             }
+            // #AOS-15: Color: a profile from a file.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("color") && args.get("key").and_then(Value::as_str) == Some("add") => {
+                cx.defer(move |cx| color_profile_add(&shell, cx));
+            }
             // #AOS-26: Desktop › Icons, kept in the shell's own file.
             "ede_settings" if args.get("page").and_then(Value::as_str) == Some("desktop") => {
                 if let (Some(key), Some(on)) = (args.get("key").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_bool)) {
@@ -2170,6 +2211,13 @@ fn settings_feed(shell: &SharedShell) {
         if shell.borrow().settings_nav.state.module == "mouse-and-touchpad" {
             settings_pages::set_pointers(with_ede(shell, |ede| ede.pointer_devices()).unwrap_or_default());
             shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
+        }
+        let color = shell.borrow().settings_nav.state.module == "color";
+        if color {
+            let screens = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
+            color_screens(shell, &screens);
+        } else {
+            settings_pages::set_color_screens(&[]);
         }
         shell.borrow_mut().settings_nav.set_local_ai(genui_local::local::offered(&api::default_data_dir()));
     }
@@ -6695,6 +6743,7 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
     let off = with_ede(shell, |ede| ede.off_outputs()).unwrap_or_default();
+    color_screens(shell, &outputs);
     let mut s = shell.borrow_mut();
     s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
