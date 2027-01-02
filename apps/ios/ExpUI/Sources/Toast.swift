@@ -262,13 +262,25 @@ public struct ToastCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The share extension links no genUI primitives; its toasts
-            // (attachment caps) never carry an action.
-            #if !SHARE_EXTENSION
             if let action = item.action {
+                #if SHARE_EXTENSION
+                // The share extension links no genUI primitives: the same
+                // small pill, drawn from the tokens.
+                Button(action: onAction) {
+                    Text(action.label)
+                        .font(.expCaption.weight(.medium))
+                        .foregroundStyle(.ink(TextOpacity.secondary))
+                        .padding(.horizontal, DesignTokens.Size.pillPaddingSm)
+                        .frame(height: DesignTokens.Size.controlSm)
+                        .background(GlassTokens.fillCard, in: Capsule())
+                        .overlay(Capsule().strokeBorder(GlassTokens.strokeCard, lineWidth: GlassTokens.hairline))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                #else
                 GlassPill(action.label, size: .sm, mode: .action { onAction() })
+                #endif
             }
-            #endif
             Button(action: onDismiss) {
                 AppIcon(AppIcons.uiClose, size: 14)
                     .foregroundStyle(.ink(TextOpacity.tertiary))

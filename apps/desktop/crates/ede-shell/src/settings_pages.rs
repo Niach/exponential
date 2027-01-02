@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use ede_protocol::input_method::InputMethod;
+use ede_protocol::{color, input_method::InputMethod};
 
 use crate::settings;
 
@@ -73,6 +73,7 @@ pub fn pages_json() -> Value {
         "accessibility": accessibility_json(&settings::read_table()),
         "zoom": zoom_json(&settings::read_table()),
         "inputMethod": input_method_json(settings::input_method(), |m| Path::new(m.program()).exists(), |m| settings_tool(m)),
+        "color": color_now(),
         "applets": crate::applets::now().page_json(&crate::applets::missing()),
         "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
@@ -142,6 +143,11 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
                 return Err(format!("{id}: no such input method"));
             }
             settings::persist_or_drop("input_method", key, method.map(|m| toml::Value::String(m.id().into())))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "color" => {
+            let path = value.as_str().ok_or("value is a profile")?;
+            settings::persist_color_profile(key, Some(path).filter(|p| *p != NO_PROFILE))?;
             Ok(Handled::Applied { reload: true })
         }
         "keyboard" | "windows" | "effects" | "accessibility" | "zoom" => {
@@ -307,6 +313,100 @@ fn accessibility_json(t: &toml::Table) -> Value {
         out[key] = json!(get(key).and_then(|v| v.as_integer()).unwrap_or(300));
     }
     out
+}
+
+/// What the Color page knows of a screen.
+#[derive(Clone)]
+pub struct ColorScreen {
+    name: String,
+    label: String,
+    /// Its graphics card takes a calibration.
+    takes: bool,
+}
+
+/// The person's screens while the Color page is open.
+static COLOR_SCREENS: Mutex<Vec<ColorScreen>> = Mutex::new(Vec::new());
+
+pub fn set_color_screens(outputs: &[ede_protocol::OutputInfo]) {
+    let screens = color_screens(outputs.iter().filter(|o| o.is_persons()).map(|o| screen(&o.name, &settings::output_label(o), o.calibrates)).collect());
+    *COLOR_SCREENS.lock().unwrap_or_else(|p| p.into_inner()) = screens;
+}
+
+/// In order, two of one make told apart by where they are plugged in.
+fn color_screens(mut screens: Vec<ColorScreen>) -> Vec<ColorScreen> {
+    screens.sort_by(|a, b| a.name.cmp(&b.name));
+    let labels: Vec<String> = screens.iter().map(|s| s.label.clone()).collect();
+    for s in &mut screens {
+        if s.label != s.name && labels.iter().filter(|l| **l == s.label).count() > 1 {
+            s.label = format!("{} ({})", s.label, s.name);
+        }
+    }
+    screens
+}
+
+fn screen(name: &str, label: &str, takes: bool) -> ColorScreen {
+    ColorScreen { name: name.into(), label: label.into(), takes }
+}
+
+const NO_PROFILE: &str = "none";
+
+fn color_now() -> Value {
+    let screens = COLOR_SCREENS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if screens.is_empty() {
+        return json!({"screens": [], "any": false});
+    }
+    let table = settings::read_table();
+    color_json(&screens, &table, &color_profiles(color::installed(&color::folders()), &table))
+}
+
+/// The profiles (path, name) to choose from: the `installed` ones and those
+/// the file names from elsewhere. One without a calibration changes nothing,
+/// so it is no choice.
+fn color_profiles(installed: Vec<(PathBuf, color::Profile)>, t: &toml::Table) -> Vec<(String, String)> {
+    let named = t.get("outputs").and_then(|o| o.as_array()).into_iter().flatten().filter_map(|o| o.get("color_profile")?.as_str());
+    let mut profiles = installed;
+    for path in named.map(PathBuf::from) {
+        if !profiles.iter().any(|(p, _)| *p == path) {
+            profiles.extend(color::read(&path).map(|profile| (path, profile)));
+        }
+    }
+    profiles.into_iter().filter(|(_, p)| p.calibration.is_some()).map(|(path, p)| (path.to_string_lossy().into_owned(), p.name)).collect()
+}
+
+/// The Color page: each screen with the profiles (path, name) it can show.
+fn color_json(screens: &[ColorScreen], t: &toml::Table, profiles: &[(String, String)]) -> Value {
+    let options: Vec<Value> = std::iter::once(json!({"label": "None", "value": NO_PROFILE})).chain(profiles.iter().map(|(path, name)| json!({"label": name, "value": path}))).collect();
+    let chosen = |name: &str| {
+        let outputs = t.get("outputs")?.as_array()?;
+        let path = outputs.iter().find(|o| o.get("name").and_then(|n| n.as_str()) == Some(name))?.get("color_profile")?.as_str()?;
+        // One that was deleted since is none.
+        profiles.iter().any(|(p, _)| p == path).then_some(path)
+    };
+    let rows: Vec<Value> = screens.iter().map(|s| json!({"name": s.name, "label": s.label, "takes": s.takes, "use": chosen(&s.name).unwrap_or(NO_PROFILE), "options": options})).collect();
+    json!({"screens": rows, "any": screens.iter().any(|s| s.takes)})
+}
+
+/// Copies the profile `from` into the person's folder, where the page lists
+/// it; refuses one that would change nothing.
+pub fn add_color_profile(from: &Path, folder: &Path) -> Result<(), String> {
+    let profile = color::read(from).ok_or("This file is not a screen's color profile.")?;
+    if profile.calibration.is_none() {
+        return Err(format!("{} has no calibration, so it would change nothing.", profile.name));
+    }
+    let failed = |e: std::io::Error| e.to_string();
+    let bytes = std::fs::read(from).map_err(failed)?;
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+    for n in 1.. {
+        let to = folder.join(if n == 1 { format!("{stem}.icc") } else { format!("{stem}-{n}.icc") });
+        match std::fs::read(&to) {
+            Ok(there) if there == bytes => return Ok(()),
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return std::fs::write(&to, &bytes).map_err(failed),
+            Err(e) => return Err(failed(e)),
+        }
+    }
+    Ok(())
 }
 
 /// The Select's value without one.
@@ -965,6 +1065,7 @@ fn demo_pages() -> Value {
         "accessibility": accessibility_json(&toml::Table::new()),
         "zoom": zoom_json(&toml::Table::new()),
         "inputMethod": input_method_json(Some(InputMethod::Fcitx5), |_| true, |_| true),
+        "color": color_json(&[screen("HEADLESS-1", "arcOS (headless)", true), screen("DP-1", "LG HDR 4K", true)], &toml::from_str("[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"/D65\"").unwrap_or_default(), &[("/D65".into(), "D65".into())]),
         "applets": crate::applets::Applets::default().page_json(&[]),
         "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
@@ -974,6 +1075,69 @@ fn demo_pages() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_offers_the_profiles_and_a_deleted_one_is_none() {
+        let t: toml::Table = toml::from_str("[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"/a.icc\"\n[[outputs]]\nname = \"DP-2\"\ncolor_profile = \"/gone.icc\"").unwrap();
+        let page = color_json(&[screen("DP-1", "One", true), screen("DP-2", "Two", false)], &t, &[("/a.icc".into(), "A".into())]);
+        assert_eq!(page["screens"][0], json!({"name": "DP-1", "label": "One", "takes": true, "use": "/a.icc", "options": [{"label": "None", "value": "none"}, {"label": "A", "value": "/a.icc"}]}));
+        assert_eq!((&page["screens"][1]["use"], &page["screens"][1]["takes"], &page["any"]), (&json!("none"), &json!(false), &json!(true)));
+        assert_eq!(color_json(&[screen("DP-2", "Two", false)], &t, &[])["any"], false);
+    }
+
+    #[test]
+    fn two_screens_of_one_make_are_told_apart() {
+        let labels = |screens| color_screens(screens).into_iter().map(|s| s.label).collect::<Vec<_>>();
+        assert_eq!(labels(vec![screen("DP-2", "LG HDR 4K", true), screen("DP-1", "LG HDR 4K", true), screen("eDP-1", "AUO", true)]), ["LG HDR 4K (DP-1)", "LG HDR 4K (DP-2)", "AUO"]);
+    }
+
+    #[test]
+    fn a_profile_named_by_hand_is_listed_while_it_can_be_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("hand.icc"), icc(true)).unwrap();
+        std::fs::write(at("plain.icc"), icc(false)).unwrap();
+        let listed = (PathBuf::from("/a.icc"), color::Profile { name: "A".into(), ..color::read(&at("hand.icc")).unwrap() });
+        let t = |name: &str| toml::from_str::<toml::Table>(&format!("[[outputs]]\nname = \"DP-1\"\ncolor_profile = {:?}", at(name))).unwrap();
+        let used = |name: &str| {
+            let profiles = color_profiles(vec![listed.clone()], &t(name));
+            (profiles.len(), color_json(&[screen("DP-1", "One", true)], &t(name), &profiles)["screens"][0]["use"].clone())
+        };
+        assert_eq!(used("hand.icc"), (2, json!(at("hand.icc"))));
+        assert_eq!(used("plain.icc"), (1, json!("none")));
+        assert_eq!(used("gone.icc"), (1, json!("none")));
+    }
+
+    /// A screen profile with these tags' bytes: one straight `vcgt`, or none.
+    fn icc(calibrated: bool) -> Vec<u8> {
+        let mut b = vec![0; 128];
+        b[12..20].copy_from_slice(b"mntrRGB ");
+        b[36..40].copy_from_slice(b"acsp");
+        b.extend([&1u32.to_be_bytes()[..], if calibrated { b"vcgt" } else { b"none" }, &144u32.to_be_bytes(), &22u32.to_be_bytes(), b"vcgt\0\0\0\0\0\0\0\0"].concat());
+        b.extend([1u16, 2, 2, 0, 65535].into_iter().flat_map(u16::to_be_bytes));
+        b
+    }
+
+    #[test]
+    fn an_added_profile_is_copied_once_and_a_useless_one_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, folder) = (dir.path().join("my.icm"), dir.path().join("icc"));
+        std::fs::write(&from, icc(false)).unwrap();
+        assert!(add_color_profile(&from, &folder).unwrap_err().contains("no calibration"));
+        std::fs::write(&from, "text").unwrap();
+        assert!(add_color_profile(&from, &folder).is_err());
+        assert!(!folder.exists(), "nothing was written");
+        std::fs::write(&from, icc(true)).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        // Another one of the same name goes beside it.
+        std::fs::write(&from, [icc(true), vec![0]].concat()).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["my-2.icc", "my.icc"]);
+        assert_eq!(color::installed(&[folder]).len(), 2);
+    }
 
     #[test]
     fn effects_are_on_until_switched_off() {

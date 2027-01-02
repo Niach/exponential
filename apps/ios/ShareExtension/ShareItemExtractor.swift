@@ -23,9 +23,17 @@ enum ShareItemExtractor {
         var images: [SharedImage] = []
         var files: [SharedFile] = []
         var subject: String?
-        var moreFiles = false
-        var moreImages = false
-        var rejected = 0
+        // #EXP-3045: what stays out, by name.
+        var moreFiles: [String?] = []
+        var moreImages: [String?] = []
+        var rejected: [String?] = []
+        func take(_ image: SharedImage?, name: String?) {
+            if let image, image.data.count <= AttachmentFiles.maxImageUploadBytes {
+                images.append(image)
+            } else {
+                rejected.append(name ?? image?.filename)
+            }
+        }
 
         for item in items {
             if subject == nil {
@@ -37,25 +45,25 @@ enum ShareItemExtractor {
                 if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     // Over the cap: left unread (memory), but the composer says so.
                     if images.count + files.count >= maxAttachments {
-                        moreImages = true
-                    } else if let image = await loadImage(provider) {
-                        images.append(image)
+                        moreImages.append(name(of: provider))
+                    } else {
+                        take(await loadImage(provider), name: name(of: provider))
                     }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     if let url = await loadURL(provider) {
                         if url.isFileURL {
                             if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
                                 if images.count + files.count >= maxAttachments {
-                                    moreImages = true
-                                } else if let image = loadImageFromFile(url) {
-                                    images.append(image)
+                                    moreImages.append(url.lastPathComponent)
+                                } else {
+                                    take(loadImageFromFile(url), name: url.lastPathComponent)
                                 }
                             } else if images.count + files.count >= maxAttachments {
-                                moreFiles = true
+                                moreFiles.append(url.lastPathComponent)
                             } else if let file = loadFile(url) {
                                 files.append(file)
                             } else {
-                                rejected += 1
+                                rejected.append(url.lastPathComponent)
                             }
                         } else {
                             webURL = url
@@ -67,17 +75,18 @@ enum ShareItemExtractor {
                           provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
                     // Over the cap: left unread (memory), but the composer says so.
                     if images.count + files.count >= maxAttachments {
-                        moreFiles = true
+                        moreFiles.append(name(of: provider))
                     } else if let file = await loadFile(provider) {
                         files.append(file)
                     } else {
-                        rejected += 1
+                        rejected.append(name(of: provider))
                     }
                 }
             }
         }
 
-        if texts.isEmpty, webURL == nil, images.isEmpty, files.isEmpty, !moreFiles, !moreImages, rejected == 0 {
+        let refusals = AttachmentRefusal.list(rejected: rejected, images: moreImages, files: moreFiles)
+        if texts.isEmpty, webURL == nil, images.isEmpty, files.isEmpty, refusals.isEmpty {
             return nil
         }
 
@@ -87,9 +96,7 @@ enum ShareItemExtractor {
             descriptionText: description,
             images: images,
             files: files,
-            moreFiles: moreFiles,
-            moreImages: moreImages,
-            rejected: rejected,
+            refusals: refusals,
             text: texts.joined(separator: "\n"),
             subject: subject,
             url: webURL?.absoluteString
@@ -182,6 +189,14 @@ enum ShareItemExtractor {
         case file(Data, URL)
         case png(Data)
         case data(Data)
+    }
+
+    /// What a toast calls a pick that stays out (nil = it has no name).
+    private static func name(of provider: NSItemProvider) -> String? {
+        guard let name = provider.suggestedName, !name.isEmpty else { return nil }
+        guard (name as NSString).pathExtension.isEmpty else { return name }
+        let ext = provider.registeredTypeIdentifiers.lazy.compactMap { UTType($0)?.preferredFilenameExtension }.first
+        return [name, ext].compactMap(\.self).joined(separator: ".")
     }
 
     private static func baseName(_ suggestedName: String?) -> String {

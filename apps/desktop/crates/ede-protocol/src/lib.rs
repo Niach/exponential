@@ -52,6 +52,7 @@ use std::{
 pub use ecore::{Capability, Envelope, ErrorCode, Failure, Grant, RunId, SessionId, SpaceId, Token, WindowId};
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub mod color;
 #[cfg(target_os = "linux")]
 pub mod intake;
 pub mod input_method;
@@ -1691,6 +1692,10 @@ pub struct OutputInfo {
     /// starts); exactly one of the person's outputs says so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
+    /// #AOS-15: its graphics card takes a colour profile's calibration
+    /// ([`color`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub calibrates: bool,
 }
 
 impl OutputInfo {
@@ -2854,7 +2859,7 @@ mod tests {
     }
 
     fn output(space: Option<&str>) -> OutputInfo {
-        OutputInfo { name: "DP-1".into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| SpaceId::new(s).unwrap()), transform: None, primary: false }
+        OutputInfo { name: "DP-1".into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| SpaceId::new(s).unwrap()), transform: None, primary: false, calibrates: false }
     }
 
     /// #EDE-91: the person's entries go out byte for byte as before `space`.

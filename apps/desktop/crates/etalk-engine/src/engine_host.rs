@@ -20,23 +20,31 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use etalk::VoiceChoice;
-use etalk_crispasr::Device;
+use etalk_crispasr::{Build, Device};
 
 use crate::engine_link::{decode, encode, meeting_path, Answer, Ask, Conn, Meeting, SHARED};
 use crate::listen::Transcriber as _;
 use crate::listener::Engines;
-use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, TOO_SLOW_RETEST};
+use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, NO_CARD_RETRY, TOO_SLOW_RETEST};
 
 /// Answers requests: [`Loads`] here, a fake in the tests.
 pub(crate) trait Models: Send + Sync {
     /// `say` takes what comes before the last answer.
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer;
+
+    /// The graphics driver is there and shows no card. What a process was
+    /// shown once stays so until it ends: only the next one may find it.
+    fn sees_no_card(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
     /// The models go this long after the last request.
     pub idle: Duration,
+    /// The same for a process that sees no card.
+    pub idle_without_card: Duration,
     /// Once the starter ended: this long after the last request.
     pub linger: Duration,
     /// Nothing more is taken this long after the starter's end, and as long
@@ -47,6 +55,7 @@ pub(crate) struct Limits {
 
 const LIMITS: Limits = Limits {
     idle: Duration::from_secs(600),
+    idle_without_card: Duration::from_secs(30),
     linger: Duration::from_secs(if SHARED { 3 } else { 0 }),
     grace: Duration::from_secs(10),
     look: Duration::from_secs(3),
@@ -81,13 +90,15 @@ impl Desk {
     }
 
     /// Whether it is time to leave; from then on nothing is taken.
-    fn leaves(&self, limits: &Limits, starter_gone: bool) -> Option<String> {
+    fn leaves(&self, limits: &Limits, starter_gone: bool, no_card: bool) -> Option<String> {
         let mut work = lock(&self.0);
         let idle = work.last.elapsed();
         let why = if work.running > 0 {
             return None;
         } else if work.leaving || starter_gone && idle >= limits.linger {
             "its starter ended".to_string()
+        } else if no_card && idle >= limits.idle_without_card {
+            "it sees no graphics card, the next one looks again".to_string()
         } else if idle >= limits.idle {
             format!("nobody spoke for {} s", limits.idle.as_secs())
         } else {
@@ -137,7 +148,7 @@ pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, sh
     let path = meeting_path(data_dir);
     let desk = Arc::new(Desk(Mutex::new(Work { running: 0, last: Instant::now(), leaving: false })));
     let (door, known) = (desk.clone(), meeting.clone());
-    let asked = models.clone();
+    let (asked, looks) = (models.clone(), models);
     let strangers = Arc::new(AtomicU32::new(0));
     std::thread::Builder::new()
         .name("speech-door".into())
@@ -180,7 +191,7 @@ pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, sh
     let mut gone_since = None;
     let why = loop {
         let gone = starter_gone.load(Ordering::SeqCst);
-        if let Some(why) = desk.leaves(&limits, gone) {
+        if let Some(why) = desk.leaves(&limits, gone, looks.sees_no_card()) {
             break why;
         }
         if gone {
@@ -364,6 +375,7 @@ impl Voice {
         let (answer, wait) = match why {
             NotUp::Busy(why) => return Answer::Busy { why },
             NotUp::NoGpu(reason) => (Answer::NoGpu { reason, retry_ms: None }, None),
+            NotUp::NoCard(reason) => (Answer::NoGpu { reason, retry_ms: Some(millis(NO_CARD_RETRY)) }, Some(NO_CARD_RETRY)),
             NotUp::TooSlow(reason) => (Answer::NoGpu { reason, retry_ms: Some(millis(TOO_SLOW_RETEST)) }, Some(TOO_SLOW_RETEST)),
             NotUp::Slow(why) => (self.later(why, true), Some(retry_after(self.failures))),
             NotUp::Failed(why) => (self.later(why, false), Some(retry_after(self.failures))),
@@ -435,6 +447,10 @@ fn recognizer_fits() -> Result<(), String> {
 }
 
 impl Models for Loads {
+    fn sees_no_card(&self) -> bool {
+        crate::runtime::loaded().is_some_and(|runtime| runtime.build() == Build::Gpu && runtime.gpus().is_empty())
+    }
+
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
         let failed = |error| Answer::Failed { error };
         match ask {
@@ -467,6 +483,7 @@ mod tests {
 
     const QUICK: Limits = Limits {
         idle: Duration::from_millis(400),
+        idle_without_card: Duration::from_millis(100),
         linger: Duration::ZERO,
         grace: Duration::from_secs(5),
         look: Duration::from_millis(50),
@@ -478,12 +495,17 @@ mod tests {
         together: AtomicU32,
         seeds: Mutex<Vec<u64>>,
         voice: Mutex<()>,
+        no_card: AtomicBool,
     }
 
     /// More than the system keeps between two processes.
     const MUCH: (usize, usize) = (100, 100_000);
 
     impl Models for Fake {
+        fn sees_no_card(&self) -> bool {
+            self.no_card.load(Ordering::SeqCst)
+        }
+
         fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
             self.asked.fetch_add(1, Ordering::SeqCst);
             match ask {
@@ -597,6 +619,17 @@ mod tests {
         assert_eq!(computer.wait_until_left(1), ["nobody spoke for 0 s"]);
         assert!(!meeting_path(&computer.dir).exists());
         hears(&mut link);
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn without_a_card_it_soon_leaves_and_the_next_one_looks_again() {
+        let computer = Computer::new("card", Limits { idle: Duration::from_secs(60), ..QUICK });
+        computer.models.no_card.store(true, Ordering::SeqCst);
+        let mut link = computer.link();
+        assert_eq!(link.ask(&Ask::Hear, &mut |_| {}), Ok(Answer::Hears { partials: true }));
+        assert_eq!(computer.wait_until_left(1), ["it sees no graphics card, the next one looks again"]);
+        assert_eq!(link.ask(&Ask::Hear, &mut |_| {}), Ok(Answer::Hears { partials: true }));
         assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
     }
 
@@ -915,6 +948,11 @@ mod tests {
         // Too little room is no failure: tried again whenever somebody asks.
         assert_eq!(voice.failed(NotUp::Busy("full".into()), 0, now), Answer::Busy { why: "full".into() });
         assert_eq!(voice.failures, 1);
+        // A card that isn't there now may come back; a driver doesn't.
+        let mut gone = Voice::default();
+        gone.failed(NotUp::NoCard("gone".into()), 0, now);
+        assert_eq!(gone.stands(now), Some(Answer::NoGpu { reason: "gone".into(), retry_ms: Some(millis(NO_CARD_RETRY)) }));
+        assert_eq!(gone.stands(now + NO_CARD_RETRY), None);
         let mut none = Voice::default();
         none.failed(NotUp::NoGpu("none".into()), 0, now);
         assert_eq!(none.stands(now + Duration::from_secs(1 << 30)), Some(Answer::NoGpu { reason: "none".into(), retry_ms: None }));

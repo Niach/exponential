@@ -5,8 +5,8 @@ import Foundation
 // `user_id = me`); the three writes live here.
 //
 // The DTO + its `entity()` mapping deliberately sit in THIS file rather than in
-// `IssuesApi.swift`: the Share Extension compiles that one, and it has no
-// business carrying the drafts surface.
+// `IssuesApi.swift`. #EXP-3045: the Share Extension compiles both (a share with
+// files is a draft until they are up), without the store's half.
 
 /// The camelCase draft row `issueDrafts.upsert` answers with. Everything but
 /// the identity columns is tolerated absent so a leaner server response never
@@ -64,6 +64,7 @@ public struct IssueDraftDto: Decodable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    #if !SHARE_EXTENSION
     /// Mirror the server's row into the local store so the Drafts list and a
     /// re-open render before the Electric long-poll delivers it (the
     /// `mirrorCreatedIssue` pattern). Sync re-delivers the same row and
@@ -87,8 +88,10 @@ public struct IssueDraftDto: Decodable, Sendable {
             assigneeAgentId: assigneeAgentId
         )
     }
+    #endif
 }
 
+#if !SHARE_EXTENSION
 /// One attachment already uploaded against a draft (`issueDrafts.listAttachments`).
 /// The drafts' rows are EXCLUDED from the attachments shape (`issue_id IS NOT
 /// NULL`), so this tRPC read is the only way to see them — `issueId`/`boardId`
@@ -154,6 +157,8 @@ public struct DraftAttachmentDto: Decodable, Identifiable, Sendable {
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
     }
 }
+
+#endif
 
 /// The full snapshot ONE close (or the first eager upload) writes. A draft is
 /// rewritten whole, never patched: `labelIds` always rides along, and the
@@ -265,6 +270,7 @@ public final class IssueDraftsApi: Sendable {
         )
     }
 
+    #if !SHARE_EXTENSION
     /// The draft's own attachments — never synced (the attachments shape is
     /// scoped to `issue_id IS NOT NULL`), so re-opening a draft reads them here.
     public func listAttachments(accountId: String, id: String) async throws -> [DraftAttachmentDto] {
@@ -273,4 +279,5 @@ public final class IssueDraftsApi: Sendable {
             input: IssueDraftIdInput(id: id)
         )
     }
+    #endif
 }

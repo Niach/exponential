@@ -298,10 +298,21 @@ public final class ChatStoreHub: @unchecked Sendable {
 
     // MARK: - Reads
 
+    /// Whether the session's chat waits for approval (`SealedKeyRing.waits`):
+    /// nothing stored of it is shown then. Unknown sessions count by their own id.
+    private func waits(accountId: String, sessionId: String) -> Bool {
+        let (db, opener) = lock.withLock { (self.db, self.opener) }
+        var root = ""
+        if let pool = db?.poolIfOpen(forAccountId: accountId) {
+            root = (try? pool.read { try SessionEntity.fetchOne($0, key: sessionId)?.rootId ?? "" }) ?? ""
+        }
+        return opener.ring.waits(rootId: root.isEmpty ? sessionId : root)
+    }
+
     /// OPEN (blocking, off main): the session's stored events on `deviceId`
     /// through the REPLAY TAIL, as `activity` frame texts.
     public func openTail(accountId: String, sessionId: String, deviceId: String) -> (frames: [String], truncated: Bool)? {
-        guard !deviceId.isEmpty, let store = store(accountId: accountId) else { return nil }
+        guard !deviceId.isEmpty, !waits(accountId: accountId, sessionId: sessionId), let store = store(accountId: accountId) else { return nil }
         guard let json = try? store.openTail(sessionId: sessionId, deviceId: deviceId, tail: UInt32(AgentFeed.replayTail)) else {
             return nil
         }
@@ -311,7 +322,7 @@ public final class ChatStoreHub: @unchecked Sendable {
     /// An older page off the store (blocking, off main): the newest `limit`
     /// events below `beforeSeq` as one `history_chunk` text; nil = none.
     public func page(accountId: String, sessionId: String, deviceId: String, beforeSeq: Int, limit: Int) -> String? {
-        guard beforeSeq > 0, !deviceId.isEmpty, let store = store(accountId: accountId),
+        guard beforeSeq > 0, !deviceId.isEmpty, !waits(accountId: accountId, sessionId: sessionId), let store = store(accountId: accountId),
               let json = try? store.page(sessionId: sessionId, deviceId: deviceId, beforeSeq: UInt64(beforeSeq), limit: UInt32(limit))
         else { return nil }
         return ChatStoreWire.pageChunk(json)
@@ -319,12 +330,22 @@ public final class ChatStoreHub: @unchecked Sendable {
 
     /// FIND IN CHAT off the store (blocking, off main): `{hits, total}`.
     public func searchChat(accountId: String, rootId: String, query: String, limit: Int) -> String? {
-        try? store(accountId: accountId)?.searchChat(rootId: rootId, query: query, limit: UInt32(limit))
+        guard !lock.withLock({ opener }).ring.waits(rootId: rootId) else { return nil }
+        return try? store(accountId: accountId)?.searchChat(rootId: rootId, query: query, limit: UInt32(limit))
     }
 
     /// #EDE-99 GLOBAL SEARCH off the store (blocking, off main): `{chats, total}`.
     public func searchAll(accountId: String, query: String, limit: Int) -> String? {
-        try? store(accountId: accountId)?.searchAll(query: query, limit: UInt32(limit))
+        guard let found = try? store(accountId: accountId)?.searchAll(query: query, limit: UInt32(limit)) else { return nil }
+        let ring = lock.withLock { opener }.ring
+        guard let data = found.data(using: .utf8),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let chats = object["chats"] as? [[String: Any]] else { return found }
+        let shown = chats.filter { chat in (chat["rootId"] as? String).map { !ring.waits(rootId: $0) } ?? false }
+        guard shown.count != chats.count else { return found }
+        object["chats"] = shown
+        object["total"] = shown.reduce(0) { $0 + (($1["count"] as? NSNumber)?.intValue ?? 1) }
+        return (try? JSONSerialization.data(withJSONObject: object)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     // MARK: - The storage setting

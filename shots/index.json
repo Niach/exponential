@@ -2854,8 +2854,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 900,
-        "bytes": 47158,
-        "sha256": "2a8511bb1dc920b1aa9293e2d3c7b62b2a7f1a2676ff4a6f700713235a52e191"
+        "bytes": 47208,
+        "sha256": "0115335899547b85da5eac604b748a51527f55e2164140d084929c1614a04791"
       }
     },
     "ede-settings-accessibility": {
@@ -2928,6 +2928,15 @@
         "height": 900,
         "bytes": 9846,
         "sha256": "4bccf69960182d65cb3e37d4c8bf5d2f80c623dfb3d5f18432d58205071027d2"
+      }
+    },
+    "ede-settings-color": {
+      "ede": {
+        "file": "shots/ede-settings-color/ede.webp",
+        "width": 1280,
+        "height": 900,
+        "bytes": 9874,
+        "sha256": "b2d2f1df7f5821c458da4ae142115e62c2b991ba15b628d4ffab743a1a435420"
       }
     },
     "ede-settings-computer-use": {

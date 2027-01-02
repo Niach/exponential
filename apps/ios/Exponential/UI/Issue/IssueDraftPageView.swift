@@ -108,10 +108,12 @@ struct IssueDraftPageView: View {
             vm.resume()
             titleFocused = true
             onScreen = true
+            vm.onRetryCreate = { create() }
             leaveGuard.register(draftId: draftId) { held in hold(held) }
         }
         .onDisappear {
             onScreen = false
+            vm.onRetryCreate = nil
             leaveGuard.unregister(draftId: draftId)
             vm.leave()
         }
@@ -229,10 +231,7 @@ struct IssueDraftPageView: View {
             // #EXP-2263: the submit names the board ("Create FEED issue");
             // #EXP-2267: no board yet = "Choose board", disabled (the share page's).
             Button {
-                Task {
-                    UIApplication.endEditing()
-                    if let id = await vm.create() { onCreated(id) }
-                }
+                create()
             } label: {
                 Text(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard)
                     .onGeometryChange(for: CGFloat.self, of: \.size.width) { submitWidth = $0 }
@@ -240,6 +239,13 @@ struct IssueDraftPageView: View {
             .fontWeight(.semibold)
             .disabled(!vm.canCreate)
             .accessibilityIdentifier("issue-draft-create")
+        }
+    }
+
+    private func create() {
+        Task {
+            UIApplication.endEditing()
+            if let id = await vm.create() { onCreated(id) }
         }
     }
 

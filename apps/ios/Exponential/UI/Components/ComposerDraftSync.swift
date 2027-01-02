@@ -16,6 +16,25 @@ final class ComposerDrafts {
     private let db: DatabaseManager
     private let api: ComposerDraftsApi
     private var writers: [String: ComposerDraftWriter] = [:]
+    /// #EXP-3045: the files of a New composer that closed before they were
+    /// uploaded: the next one takes them, per account.
+    private(set) var unsaved: [String: UnsavedFiles] = [:]
+
+    final class UnsavedFiles {
+        let images: [PendingSteerImage]
+        let files: [PendingSteerFile]
+        let uploads: UploadLedger<SteerImageMessage.File>
+
+        init(images: [PendingSteerImage], files: [PendingSteerFile], uploads: UploadLedger<SteerImageMessage.File>) {
+            self.images = images
+            self.files = files
+            self.uploads = uploads
+        }
+    }
+
+    func keep(_ files: UnsavedFiles?, accountId: String) { unsaved[accountId] = files }
+
+    func takeUnsaved(accountId: String) -> UnsavedFiles? { unsaved.removeValue(forKey: accountId) }
 
     nonisolated init(db: DatabaseManager, api: ComposerDraftsApi) {
         self.db = db
@@ -64,6 +83,7 @@ final class ComposerDrafts {
     func signOut(accountId: String) {
         writer(accountId: accountId).forget()
         writers[accountId] = nil
+        unsaved[accountId] = nil
     }
 
     /// The app is backgrounding: every pending draft goes out now.
@@ -77,6 +97,22 @@ final class ComposerDrafts {
         return (try? await pool.read { db in
             try ComposerDraftEntity.filter(Column("key") == key).fetchOne(db)
         }) ?? nil
+    }
+
+    struct SyncedRow: Equatable, Sendable {
+        let text: String
+        let state: String?
+    }
+
+    /// One key's synced row, live (nil = no row).
+    func rows(accountId: String, key: String) -> AsyncValueObservation<SyncedRow?>? {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
+        return ValueObservation
+            .tracking { db in
+                try ComposerDraftEntity.filter(Column("key") == key).fetchOne(db).map { SyncedRow(text: $0.text, state: $0.state) }
+            }
+            .removeDuplicates()
+            .values(in: pool)
     }
 
     /// #EXP-2696: the viewer's oldest-kind `newChat:` rows (read once as the

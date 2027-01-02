@@ -97,7 +97,7 @@ public final class InstallIdentityStore: Sendable {
         guard status == errSecSuccess else { return nil }
         // The flag first: an identity without it reads as an earlier build's.
         storage.delete(account: Self.mintedAccount)
-        _ = storage.add(account: Self.mintedAccount, data: Data([1]))
+        guard storage.add(account: Self.mintedAccount, data: Data([1])) || storage.read(account: Self.mintedAccount) != nil else { return nil }
         if storage.add(account: Self.account, data: bytes) { return bytes }
         // Lost a race with another writer: theirs wins.
         return load()

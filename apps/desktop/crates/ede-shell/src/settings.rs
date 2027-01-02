@@ -382,6 +382,19 @@ pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, positi
     write_table(&t)
 }
 
+/// #AOS-15: `color_profile` of `name`'s `[[outputs]]` entry, `None` drops it.
+pub fn persist_color_profile(name: &str, profile: Option<&str>) -> Result<(), String> {
+    let mut t = table_to_edit()?;
+    let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
+    let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
+    let table = output_entry(list, name)?;
+    match profile {
+        Some(path) => table.insert("color_profile".into(), toml::Value::String(path.into())),
+        None => table.remove("color_profile"),
+    };
+    write_table(&t)
+}
+
 /// #EDE-318: `name` is the primary output: `primary = true` on its
 /// `[[outputs]]` entry, off every other one (the compositor takes one).
 pub fn persist_primary(name: &str) -> Result<(), String> {
@@ -448,7 +461,7 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
 }
 
 /// "LG HDR 4K" from make and model, the connector when both are empty.
-fn output_label(o: &ede_protocol::OutputInfo) -> String {
+pub fn output_label(o: &ede_protocol::OutputInfo) -> String {
     // The compositor's word for a maker it can't read.
     let make = Some(o.make.as_str()).filter(|m| *m != "Unknown").unwrap_or_default();
     let label = format!("{make} {}", o.model).trim().to_string();
@@ -615,7 +628,7 @@ mod tests {
     /// #EDE-91: the Displays page lists the person's outputs, never an agent space's.
     #[test]
     fn the_displays_page_leaves_a_space_out() {
-        let output = |name: &str, space: Option<&str>| ede_protocol::OutputInfo { name: name.into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| ede_protocol::SpaceId::new(s).unwrap()), transform: None, primary: false };
+        let output = |name: &str, space: Option<&str>| ede_protocol::OutputInfo { name: name.into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| ede_protocol::SpaceId::new(s).unwrap()), transform: None, primary: false, calibrates: false };
         let page = outputs_json(&[output("DP-1", None), output("SPACE-1", Some("sp1"))]);
         assert_eq!(page.iter().map(|o| o["name"].clone()).collect::<Vec<_>>(), [json!("DP-1")]);
         // #EDE-317/318: the inspector's rotation and primary.
@@ -655,6 +668,11 @@ mod tests {
         assert!(std::fs::read_to_string(config_path()).unwrap().contains("enabled = false"));
         persist_output("DP-1", None, None, None, None, Some(true)).unwrap();
         assert!(!std::fs::read_to_string(config_path()).unwrap().contains("enabled"));
+        // #AOS-15: a colour profile and none again.
+        persist_color_profile("DP-1", Some("/a b.icc")).unwrap();
+        assert!(std::fs::read_to_string(config_path()).unwrap().contains("color_profile = \"/a b.icc\""));
+        persist_color_profile("DP-1", None).unwrap();
+        assert!(!std::fs::read_to_string(config_path()).unwrap().contains("color_profile"));
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert_eq!(text.matches("primary = true").count(), 1, "{text}");
         assert!(!text.contains("transform"), "normal drops the key: {text}");

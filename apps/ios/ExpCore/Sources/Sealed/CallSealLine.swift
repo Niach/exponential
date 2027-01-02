@@ -57,7 +57,7 @@ public struct HolderCallKeys: CallKeySource {
     }
 
     public func highestEpoch(rootId: String) -> UInt32? {
-        holder.held(rootId: rootId).keys.max()
+        holder.highestEpoch(rootId: rootId)
     }
 }
 

@@ -356,31 +356,50 @@ public final class AttachmentsApi: Sendable {
     /// bearer only rides the request when the resolved URL really is on this
     /// instance's origin (a foreign host must never see the session token).
     public func download(accountId: String, relativeUrl: String) async throws -> Data {
+        try await fetch(accountId: accountId, relativeUrl: relativeUrl).data
+    }
+
+    /// #EXP-3045: an attachment with the name and type the server keeps.
+    public func downloadFile(accountId: String, attachmentId: String) async throws -> DownloadedAttachment {
+        let (data, response) = try await fetch(accountId: accountId, relativeUrl: "/api/attachments/\(attachmentId)")
+        let type = response?.value(forHTTPHeaderField: "Content-Type")?
+            .split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        let file = DownloadedAttachment(
+            data: data,
+            filename: AttachmentFiles.dispositionFilename(response?.value(forHTTPHeaderField: "Content-Disposition")) ?? "file",
+            contentType: type ?? "application/octet-stream"
+        )
+        SealedAttachmentLines.remember(id: attachmentId, upload: .init(filename: file.filename, contentType: file.contentType))
+        return file
+    }
+
+    private func fetch(accountId: String, relativeUrl: String) async throws -> (data: Data, response: HTTPURLResponse?) {
         let base = instanceUrl(for: accountId).flatMap { URL(string: $0) }
         guard let resolved = Self.resolve(relativeUrl, baseURL: base) else {
             throw AttachmentsError.invalidUrl
         }
 
         let data: Data
-        let statusCode: Int
+        let answer: HTTPURLResponse?
         if Self.isSameOrigin(resolved, as: base) {
             var request = httpClient.request(resolved, accountId: accountId, contentType: nil)
             request.timeoutInterval = Self.transferTimeout
             let (body, response) = try await httpClient.perform(request, accountId: accountId)
             data = body
-            statusCode = response.statusCode
+            answer = response
         } else {
             var request = URLRequest(url: resolved)
             request.timeoutInterval = Self.transferTimeout
             let (body, response) = try await httpClient.session.data(for: request)
             data = body
-            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            answer = response as? HTTPURLResponse
         }
+        let statusCode = answer?.statusCode ?? 0
 
         guard (200...299).contains(statusCode) else {
             throw AttachmentsError.httpError(statusCode, String(data: data, encoding: .utf8) ?? "")
         }
-        return data
+        return (data, answer)
     }
 
     // MARK: - URL helpers (mirrors the app's AttachmentURL)
@@ -429,6 +448,12 @@ public final class AttachmentsApi: Sendable {
 /// team's 500 MB, EXP-2259). Mirrors the failed-tile wording in the main editor.
 public let storageFullNeutralMessage = "Team storage is full."
 
+public struct DownloadedAttachment: Equatable, Sendable {
+    public let data: Data
+    public let filename: String
+    public let contentType: String
+}
+
 public enum AttachmentsError: Error, LocalizedError, Sendable {
     case noInstanceUrl
     case invalidUrl
@@ -438,10 +463,22 @@ public enum AttachmentsError: Error, LocalizedError, Sendable {
         switch self {
         case .noInstanceUrl: "No instance URL configured"
         case .invalidUrl: "Invalid attachment URL"
-        // A 412 is the team's storage being full. Keep the raw body on the
+        // The route's own sentence (`{"error": "…"}`) as it is, a proxy's
+        // error page never. A 412 is the team's storage being full. Keep the raw body on the
         // case for debugging and show the short sentence instead.
         case let .httpError(code, message):
-            code == 412 ? storageFullNeutralMessage : "File transfer failed: HTTP \(code) \(message)"
+            code == 412 ? storageFullNeutralMessage : Self.reason(message) ?? "File transfer failed: HTTP \(code)\(Self.detail(message))"
         }
+    }
+
+    private static func reason(_ body: String) -> String? {
+        let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any]
+        guard let text = json?["error"] as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func detail(_ body: String) -> String {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text.hasPrefix("<") ? "" : " \(text)"
     }
 }

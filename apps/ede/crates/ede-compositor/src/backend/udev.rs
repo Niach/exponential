@@ -105,6 +105,8 @@ struct Surface {
     feedback: Option<(DmabufFeedback, DmabufFeedback)>,
     /// The HOTSPOT_X/Y last given to the cursor planes (virtual GPUs only).
     hotspot: Option<Point<i32, Physical>>,
+    /// The `color_profile` on the card now (#AOS-15); `None` = not written.
+    calibrated: Option<Option<String>>,
 }
 
 struct Device {
@@ -337,6 +339,8 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                     for s in device.surfaces.values_mut() {
                         s.drm_output.reset_buffers();
                         s.queued = false;
+                        // Whoever had the screen may have written its own.
+                        s.calibrated = None;
                     }
                     nodes.push((*node, activated.is_ok()));
                 }
@@ -539,6 +543,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         for node in nodes {
             render_device(&u, state, node, hint);
         }
+        calibrate(&u, state);
         // #EDE-162: a space's capture never runs between a vblank and the
         // person's frame: only after the outputs of this turn were drawn.
         state.spaces_after_frames();
@@ -914,7 +919,7 @@ fn scan_device(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String> {
         // Advertised once it draws: a client never sees an output that failed.
         state.announce_output(&output);
         state.add_output(&output);
-        device.surfaces.insert(crtc, Surface { output, connector: info.handle(), drm_output, queued: false, idle_timer: None, feedback, hotspot: None });
+        device.surfaces.insert(crtc, Surface { output, connector: info.handle(), drm_output, queued: false, idle_timer: None, feedback, hotspot: None, calibrated: None });
     }
     state.set_off_outputs(Some(node.dev_id()), off);
     failed
@@ -925,6 +930,33 @@ fn drop_surface(state: &mut Ede, mut surface: Surface) {
     state.withdraw_output(&surface.output);
     if let Some(t) = surface.idle_timer.take() {
         state.loop_handle.remove(t);
+    }
+}
+
+/// Gives each screen the calibration of its `color_profile` where the card
+/// has another one (#AOS-15).
+fn calibrate(udev: &Shared, state: &mut Ede) {
+    let mut changed = Vec::new();
+    let mut u = udev.borrow_mut();
+    if !u.session.is_active() {
+        return;
+    }
+    for device in u.devices.values_mut() {
+        for (crtc, surface) in &mut device.surfaces {
+            let name = surface.output.name();
+            let wanted = state.config.output(&name).and_then(|s| s.color_profile.as_deref());
+            if surface.calibrated.as_ref().is_some_and(|now| now.as_deref() == wanted) {
+                continue;
+            }
+            if crate::gamma::calibrate(&surface.output, wanted, &crate::gamma::Crtc { drm: device.manager.device(), crtc: *crtc }) {
+                changed.push(name);
+            }
+            surface.calibrated = Some(wanted.map(String::from));
+        }
+    }
+    drop(u);
+    for name in changed {
+        state.output_changed(name);
     }
 }
 

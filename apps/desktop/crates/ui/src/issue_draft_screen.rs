@@ -266,6 +266,11 @@ pub(crate) struct IssueDraftView {
     /// EXP-1212: the leave dialog's Create — the held navigations, run
     /// instead of opening the new issue once the create succeeds.
     after_create: Vec<HeldNavigation>,
+    /// Create was pressed with files that had not uploaded: they are tried
+    /// again, and it goes on once all are up (with its held navigations).
+    create_after_uploads: Option<Vec<HeldNavigation>>,
+    /// The last failed try was such a create: its Retry goes on creating.
+    retry_creates: bool,
     /// EXP-1212 (R3): a "Save draft" is waiting on its save.
     keeping: bool,
     _subscriptions: Vec<Subscription>,
@@ -436,6 +441,8 @@ impl IssueDraftView {
             armed,
             held,
             after_create: Vec::new(),
+            create_after_uploads: None,
+            retry_creates: false,
             keeping: false,
             _subscriptions: subscriptions,
         }
@@ -620,7 +627,7 @@ impl IssueDraftView {
         }
         let window_handle = window.window_handle();
         let editor = cx.new(|cx| {
-            DraftEditor::new(draft_id.clone(), row.is_some(), Some(window_handle), cx)
+            DraftEditor::new(draft_id.clone(), row.is_some(), Some(window_handle), description.downgrade(), cx)
         });
 
         let subscriptions = vec![
@@ -664,6 +671,8 @@ impl IssueDraftView {
         }
         self.active = true;
         self.creating = false;
+        self.create_after_uploads = None;
+        self.retry_creates = false;
         self.focused_once = false;
         self.busy_files.clear();
         self.title_bottom.set(None);
@@ -824,10 +833,23 @@ impl IssueDraftView {
                     description.adopt_uploaded_image(staged, url, window, cx);
                 });
             }
-            DraftEditorEvent::ImageFailed { staged, message } => {
-                description.update(cx, |description, cx| {
-                    description.drop_failed_image(staged, message, window, cx);
-                });
+            DraftEditorEvent::UploadsLanded => {
+                let text = description.read(cx).markdown(cx);
+                if self.with_editor(cx, |editor, _| editor.has_failed(&text)) == Some(false) {
+                    if let Some(then) = self.create_after_uploads.take() {
+                        self.create(then, window, cx);
+                    }
+                }
+            }
+            // Nothing is created, the page keeps everything.
+            DraftEditorEvent::UploadsFailed => {
+                self.retry_creates = self.create_after_uploads.take().is_some();
+            }
+            DraftEditorEvent::RetryPressed => {
+                let busy = self.with_editor(cx, |editor, _| editor.uploads_busy()) == Some(true);
+                if std::mem::take(&mut self.retry_creates) && busy {
+                    self.create_after_uploads = Some(Vec::new());
+                }
             }
             DraftEditorEvent::MediaUploaded { fragment } => {
                 description.update(cx, |description, cx| {
@@ -868,7 +890,10 @@ impl IssueDraftView {
             cx.spawn_in(window, async move |this, cx| {
                 let result = cx
                     .background_executor()
-                    .spawn(async move { crate::markdown::read_any_file(&path) })
+                    .spawn({
+                        let path = path.clone();
+                        async move { crate::markdown::read_any_file(&path) }
+                    })
                     .await;
                 let _ = this.update_in(cx, |this, window, cx| match result {
                     Ok((filename, content_type, bytes)) => {
@@ -879,11 +904,7 @@ impl IssueDraftView {
                             editor.queue_file(filename, content_type, bytes, as_file, snapshot, cx)
                         });
                     }
-                    Err(error) => crate::toast::show(
-                        crate::action_error::failed_toast("attach", "the file", Some(error.to_string())),
-                        window,
-                        cx,
-                    ),
+                    Err(error) => crate::toast::show(crate::action_error::failed_attach(&path, &error), window, cx),
                 });
             })
             .detach();
@@ -990,6 +1011,13 @@ impl IssueDraftView {
         let Some(parts) = self.parts.as_ref() else {
             return;
         };
+        // A file or picture that failed goes up first, or nothing is created.
+        let text = parts.description.read(cx).markdown(cx);
+        if parts.editor.read(cx).has_failed(&text) {
+            self.create_after_uploads = Some(then);
+            parts.editor.clone().update(cx, |editor, cx| editor.retry_failed(&text, cx));
+            return;
+        }
         self.after_create = then;
         let capture = CreateCapture {
             target: parts.target.clone(),
@@ -1020,6 +1048,18 @@ impl IssueDraftView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        // A picture pasted since Create was pressed: it goes up first too.
+        let text = capture.description.read(cx).markdown(cx);
+        if capture.description.read(cx).staged_images(cx).iter().any(|image| text.contains(&image.draft_url)) {
+            let snapshot = build_snapshot(&capture.target, &capture.title, &capture.props, &capture.description, cx);
+            capture.editor.update(cx, |editor, cx| editor.create_failed(snapshot, cx));
+            if self.shows(&capture.target.draft_id) {
+                self.creating = false;
+                self.create_after_uploads = Some(std::mem::take(&mut self.after_create));
+                self.on_description_change(cx);
+            }
+            return;
+        }
         let target = capture.target.clone();
         let mut input =
             api::issues::IssuesCreateInput::new(target.board_id.clone(), capture.title.clone());
@@ -1027,25 +1067,18 @@ impl IssueDraftView {
         input.draft_id = row_exists.then(|| target.draft_id.clone());
         // EXP-1284: "New issue in this chat" files straight into it.
         input.session_id = target.chat_id.clone();
-        let markdown = capture.description.read(cx).markdown(cx);
-        let stripped_description = strip_draft_images(&markdown);
-        if !stripped_description.is_empty() {
-            input.description = Some(stripped_description.clone());
+        // Every image is a draft-owned `/api/attachments/{id}` row by now.
+        let description = strip_draft_images(&text);
+        if !description.is_empty() {
+            input.description = Some(description);
         }
-        // Every image is already a draft-owned `/api/attachments/{id}` row;
-        // anything still staged (pasted during the create) goes up
-        // post-create instead, like the sub-issue composer's.
-        let staged_images = capture.description.read(cx).staged_images(cx);
 
+        let check_first = (row_exists && capture.editor.read(cx).create_unanswered)
+            .then(|| build_snapshot(&capture.target, &capture.title, &capture.props, &capture.description, cx).to_input());
         let view = cx.entity().downgrade();
         crate::issue_draft::spawn_create(
-            crate::issue_draft::CreateJob {
-                input,
-                markdown,
-                stripped_description,
-                staged_images,
-                staged_files: Vec::new(),
-            },
+            input,
+            check_first,
             window,
             cx,
             move |result, window, cx| match result {
@@ -1056,12 +1089,13 @@ impl IssueDraftView {
                     Some(view) => view.update(cx, |this, cx| {
                         this.on_created(issue_id, &capture, window, cx);
                     }),
-                    None => capture.editor.update(cx, |editor, _| editor.mark_filed()),
+                    None => capture.editor.update(cx, |editor, cx| editor.mark_filed(cx)),
                     }
                 }
-                Err(message) => {
+                Err(failed) => {
+                    capture.editor.update(cx, |editor, _| editor.create_unanswered = row_exists && failed.unanswered);
                     crate::toast::show(
-                        crate::action_error::failed_toast("create", "the issue", Some(message.to_string())),
+                        crate::action_error::failed_toast("create", "the issue", Some(failed.message.to_string())),
                         window,
                         cx,
                     );
@@ -1111,12 +1145,12 @@ impl IssueDraftView {
         cx: &mut gpui::Context<Self>,
     ) {
         let draft_id = capture.target.draft_id.clone();
-        capture.editor.update(cx, |editor, _| editor.mark_filed());
+        capture.editor.update(cx, |editor, cx| editor.mark_filed(cx));
         self.written.remove(&draft_id);
         if self.shows(&draft_id) {
             // A page re-entered mid-create runs a NEW editor for the draft —
             // it is filed too.
-            self.with_editor(cx, |editor, _| editor.mark_filed());
+            self.with_editor(cx, |editor, cx| editor.mark_filed(cx));
             self.creating = false;
             self.active = false;
             self.sync_guard(cx);
@@ -1268,7 +1302,7 @@ impl IssueDraftView {
         parts.grace = None;
         parts.holding = false;
         let target = parts.target.clone();
-        parts.editor.clone().update(cx, |editor, _| editor.mark_filed());
+        parts.editor.clone().update(cx, |editor, cx| editor.mark_filed(cx));
         self.written.remove(&target.draft_id);
         self.active = false;
         self.held.borrow_mut().clear();
@@ -1759,7 +1793,15 @@ impl IssueDraftView {
             ));
         }
         for file in pending {
-            section = section.child(crate::issue_files::pending_file_row(file.filename, cx));
+            let row = if file.failed {
+                let editor = parts.editor.downgrade();
+                crate::issue_files::failed_file_row(file.key, file.filename, move |_, cx| {
+                    let _ = editor.update(cx, |editor, cx| editor.remove_failed(file.key, cx));
+                }, cx)
+            } else {
+                crate::issue_files::pending_file_row(file.filename, cx)
+            };
+            section = section.child(row);
         }
         section.into_any_element()
     }

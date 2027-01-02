@@ -144,6 +144,7 @@ mod issue_move;
 mod issue_rail;
 mod issue_chip;
 mod issue_composer;
+mod sent_issue;
 mod issue_draft;
 mod issue_draft_screen;
 mod draft_editor;

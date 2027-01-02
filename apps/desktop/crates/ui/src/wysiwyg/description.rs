@@ -691,7 +691,7 @@ impl WysiwygDescription {
                 }
                 Err(error) => {
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.drop_failed_image(&staged, &error.to_string(), window, cx);
+                        this.keep_failed_image(staged, &error, window, cx);
                     });
                 }
             }
@@ -758,27 +758,22 @@ impl WysiwygDescription {
         self.save_now(window, cx);
     }
 
-    /// EXP-261: a staged image whose upload failed must not linger — it is
-    /// invisible to the user as a `Failed` placeholder yet silently stripped
-    /// from every save. Remove it from the document (same path as the
-    /// context-menu Delete) and surface the failure like sibling views do.
-    /// Public for the same reason as [`Self::adopt_uploaded_image`].
-    pub fn drop_failed_image(
-        &mut self,
-        staged: &StagedImage,
-        error: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        log::warn!("image upload failed: {error}");
-        self.staged
-            .retain(|other| other.draft_url != staged.draft_url);
-        self.delete_image(&staged.draft_url, window, cx);
-        crate::toast::show(
-            crate::action_error::failed_toast("upload", "the image", Some(error.to_string())),
-            window,
-            cx,
-        );
+    /// A picture whose upload failed stays where it is: only the person takes
+    /// it out. No save carries it yet, so the toast, the one thing that can
+    /// send it again, stays until it is pressed or closed.
+    fn keep_failed_image(&mut self, staged: StagedImage, error: &anyhow::Error, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.markdown(cx).contains(&staged.draft_url) {
+            return;
+        }
+        let failed = api::attachment_upload::FailedUpload {
+            filename: staged.filename.clone(),
+            reason: api::attachment_upload::upload_failure_reason(error),
+        };
+        let view = cx.entity().downgrade();
+        let retry = move |window: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |this, cx| this.spawn_upload(staged.clone(), window, cx));
+        };
+        crate::toast::show(crate::action_error::failed_uploads(&[failed], retry, cx).until_closed(), window, cx);
     }
 
     /// EXP-878: append `fragment` as its own paragraph at the BOTTOM of the

@@ -20,7 +20,8 @@ import UIKit
 enum ComposerPick<Attachment> {
     case image(Attachment)
     case file(Attachment)
-    case rejected
+    /// `name` = what the toast calls it (nil = a photo has none).
+    case rejected(name: String?)
 
     var kind: ComposerAttachments.Pick {
         switch self {
@@ -31,11 +32,16 @@ enum ComposerPick<Attachment> {
     }
 }
 
+/// A pick the strip can name when it stays out (#EXP-3045).
+protocol NamedAttachment {
+    var filename: String { get }
+}
+
 /// A composer that holds a plain-text draft and an attachment strip (images
 /// first, then files). Compiled into the share extension too.
 @MainActor
 protocol ComposerAttachmentStaging: AnyObject {
-    associatedtype Attachment
+    associatedtype Attachment: NamedAttachment
     /// The draft and its caret (UTF-16; nil = the end).
     var stagingText: String { get }
     var stagingCaret: Int? { get }
@@ -48,7 +54,7 @@ protocol ComposerAttachmentStaging: AnyObject {
     /// The strip took a pick (the launch composer's "touched").
     func attachmentsStaged()
     /// What stayed out, as the composer's error toasts.
-    func showAttachmentToasts(_ messages: [String])
+    func showAttachmentToasts(_ refusals: [AttachmentRefusal])
     /// Per-kind caps instead of the shared `maxAttachments` (nil = every
     /// composer; the decision card's answer sets plan-card.json's).
     var attachmentKindCaps: ComposerAttachments.KindCaps? { get }
@@ -59,10 +65,8 @@ extension ComposerAttachmentStaging {
 
     var attachmentKindCaps: ComposerAttachments.KindCaps? { nil }
 
-    func showAttachmentToasts(_ messages: [String]) {
-        for message in messages {
-            Toaster.shared.show(ToastItem(kind: .error, title: message))
-        }
+    func showAttachmentToasts(_ refusals: [AttachmentRefusal]) {
+        Toaster.shared.refused(refusals)
     }
 
     /// The strip as kinds. Numbering only counts images and the cap counts
@@ -101,19 +105,21 @@ extension ComposerAttachmentStaging {
         let staged = ComposerAttachments.stage(
             strip: attachmentStrip, add: picks.map(\.kind), text: text, caret: caret, kindCaps: caps
         )
-        for (pick, taken) in zip(picks, staged.taken) where taken {
+        var rejected: [String?] = []
+        var overImages: [String?] = []
+        var overFiles: [String?] = []
+        for (pick, taken) in zip(picks, staged.taken) {
             switch pick {
-            case let .image(picked): appendStaged(picked, as: .image)
-            case let .file(picked): appendStaged(picked, as: .file)
-            case .rejected: break
+            case let .image(picked): if taken { appendStaged(picked, as: .image) } else { overImages.append(picked.filename) }
+            case let .file(picked): if taken { appendStaged(picked, as: .file) } else { overFiles.append(picked.filename) }
+            case let .rejected(name): rejected.append(name)
             }
         }
         if staged.text != text { setStagingText(staged.text, caret: staged.caret) }
         if staged.taken.contains(true) { attachmentsStaged() }
-        let toasts = ComposerAttachments.toasts(
-            rejected: staged.rejected, overflow: staged.overflow, fileOverflow: staged.fileOverflow, kindCaps: caps
-        )
-        if !toasts.isEmpty { showAttachmentToasts(toasts) }
+        // #EXP-3045: `toasts` (composer-attachments.json) under the names.
+        let refusals = AttachmentRefusal.list(rejected: rejected, images: overImages, files: overFiles, kindCaps: caps)
+        if !refusals.isEmpty { showAttachmentToasts(refusals) }
     }
 
     /// The thumbnail's X: an image's markers leave the draft and the higher
@@ -134,7 +140,40 @@ extension ComposerAttachmentStaging {
     }
 }
 
+extension Toaster {
+    /// The picks that stay behind, named, one toast per reason.
+    func refused(_ refusals: [AttachmentRefusal]) {
+        for refusal in refusals { error(refusal.title, description: refusal.description) }
+    }
+}
+
+/// THE one toast about failed uploads of a page: a later one takes its place.
+@MainActor
+final class UploadToast {
+    private var shown: UUID?
+
+    func show(_ failures: [UploadFailure], retry: @escaping @MainActor @Sendable () -> Void) {
+        dismiss()
+        guard !failures.isEmpty else { return }
+        let toast = ToastItem(
+            kind: .error,
+            title: UploadFailure.title(failures),
+            description: UploadFailure.description(failures),
+            action: ToastAction(label: FeedbackStates.Errors.retry) { Task { @MainActor in retry() } }
+        )
+        shown = toast.id
+        Toaster.shared.show(toast)
+    }
+
+    func dismiss() {
+        if let shown { Toaster.shared.dismiss(shown) }
+        shown = nil
+    }
+}
+
 #if !SHARE_EXTENSION
+extension PendingCommentAttachment: NamedAttachment {}
+
 /// An app composer: its draft is an `IssueEditorModel`, its strip the
 /// steer's pending images and files.
 @MainActor
@@ -183,7 +222,7 @@ extension ComposerAttachmentStaging where Attachment == PendingCommentAttachment
         var picks: [ComposerPick<PendingCommentAttachment>] = []
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self) else {
-                picks.append(.rejected)
+                picks.append(.rejected(name: nil))
                 continue
             }
             let type = item.supportedContentTypes.first
@@ -192,7 +231,7 @@ extension ComposerAttachmentStaging where Attachment == PendingCommentAttachment
                 contentTypeHint: type?.preferredMIMEType,
                 filenameExtensionHint: type?.preferredFilenameExtension
             )
-            picks.append(outcome.attachment.map(ComposerPick.image) ?? .rejected)
+            picks.append(outcome.attachment.map(ComposerPick.image) ?? .rejected(name: nil))
         }
         stageAttachments(picks)
     }
@@ -203,7 +242,7 @@ extension ComposerAttachmentStaging where Attachment == PendingCommentAttachment
         var picks: [ComposerPick<PendingCommentAttachment>] = []
         for url in urls {
             guard let picked = await AttachmentPicks.readPickedSteerFile(at: url).attachment else {
-                picks.append(.rejected)
+                picks.append(.rejected(name: url.lastPathComponent))
                 continue
             }
             picks.append(
@@ -221,7 +260,7 @@ extension ComposerAttachmentStaging where Attachment == PendingCommentAttachment
         let outcome = AttachmentPicks.normalizedPhoto(
             data: data, contentTypeHint: "image/jpeg", filenameExtensionHint: "jpg"
         )
-        stageAttachments([outcome.attachment.map(ComposerPick.image) ?? .rejected])
+        stageAttachments([outcome.attachment.map(ComposerPick.image) ?? .rejected(name: nil)])
     }
 }
 #endif

@@ -99,7 +99,7 @@ pub(crate) type StagedFile = (String, String, Vec<u8>);
 // #EDE-65 lane L: the upload loop and the sent message are gpui-free in
 // `api::attachment_upload`, shared with eDE's shell.
 pub(crate) use api::attachment_upload::{
-    file_keys, is_inline_image, upload_all, uploaded_message, UploadSendError, Uploaded,
+    file_keys, is_inline_image, upload_all, upload_every, uploaded_message, UploadSendError, Uploaded,
 };
 
 /// The composer's staged images.
@@ -149,17 +149,28 @@ impl PendingImages {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<SharedString> {
+        self.stage_picks(images, input, window, cx).notice
+    }
+
+    /// [`Self::stage`] with all it says: the picks that were not taken too.
+    pub(crate) fn stage_picks(
+        &mut self,
+        images: Vec<StagedFile>,
+        input: &Entity<TextareaState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> StageOutcome {
         let (text, caret) = {
             let state = input.read(cx);
             (state.value().to_string(), state.cursor())
         };
         let outcome = self.stage_text(images, &text, caret);
-        if let Some((_, inserted)) = outcome.inserted {
+        if let Some((_, inserted)) = outcome.inserted.clone() {
             // The field does the insert so it owns the caret and the undo
             // entry; the slice is the one the contract inserted.
             input.update(cx, |state, cx| state.insert(inserted, window, cx));
         }
-        outcome.notice
+        outcome
     }
 
     /// The field-free half of [`Self::stage`]: stages what passes against
@@ -191,8 +202,16 @@ impl PendingImages {
             .collect();
         let at = clamp_to_char_boundary(text, caret);
         let staged = stage_attachments_within(&self.kinds(), &picks, text, at, caps);
+        // In the order of `Staged::toasts`: each of its lines has its picks.
+        let mut refused: [Vec<String>; 3] = Default::default();
         for ((filename, content_type, bytes), (pick, taken)) in entries.into_iter().zip(picks.iter().zip(&staged.taken)) {
             if !taken {
+                let why = match pick {
+                    PickKind::Rejected => 0,
+                    PickKind::Image => 1,
+                    PickKind::File => 2,
+                };
+                refused[why].push(filename);
                 continue;
             }
             let preview = pending_preview(&content_type, bytes);
@@ -214,7 +233,8 @@ impl PendingImages {
             .flatten();
         let toasts = staged.toasts();
         let notice = (!toasts.is_empty()).then(|| SharedString::from(toasts.join("\n")));
-        StageOutcome { inserted, text: staged.text, notice }
+        let refused = refused.into_iter().filter(|names| !names.is_empty()).zip(toasts).collect();
+        StageOutcome { inserted, text: staged.text, notice, refused }
     }
 
     /// Wave D: the message to send once every upload landed (call after
@@ -657,6 +677,8 @@ pub(crate) struct StageOutcome {
     pub(crate) inserted: Option<(usize, String)>,
     pub(crate) text: String,
     pub(crate) notice: Option<SharedString>,
+    /// The picks that were not taken, by the sentence that says why.
+    pub(crate) refused: Vec<(Vec<String>, String)>,
 }
 
 #[cfg(test)]
@@ -752,6 +774,7 @@ mod tests {
             0,
         );
         assert_eq!(outcome.notice.as_deref(), Some(ATTACH_REJECTED));
+        assert_eq!(outcome.refused, [(vec!["big.png".to_string()], ATTACH_REJECTED.to_string())]);
         assert_eq!(ATTACH_REJECTED, "Images up to 10 MB and files up to 50 MB can be attached");
         // #EXP-2900: fill to one short of the shared cap with files.
         let fill: Vec<StagedFile> =

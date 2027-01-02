@@ -60,8 +60,25 @@ extension InstallNodeDriver {
     public func networkChange() async {}
 }
 
+/// Why the install's identity changed.
+public enum IdentityRotation: Equatable, Sendable {
+    /// The person signed the last account out on this device.
+    case signedOut
+    /// A server removed this install.
+    case removed
+}
+
 public enum InstallRegistration {
     public static let kind = InstallEntry.iosKind
+
+    /// The server's own words for an install it removed (`installs.register`).
+    public static let revokedMessage = "This install was revoked"
+
+    /// Whether `error` is the server saying so, in its own error envelope.
+    public static func wasRevoked(_ error: Error) -> Bool {
+        guard case let TrpcError.httpError(403, raw) = error, let body = TrpcErrorBody.parse(raw) else { return false }
+        return body.code == "FORBIDDEN" && body.message == revokedMessage
+    }
 
     /// The UTF-8 string the install identity signs (#VAPP-37 wire contract).
     public static func message(userId: String, endpointId: String, x25519Public: String, signedAt: String) -> String {
@@ -177,7 +194,19 @@ public actor InstallNodeService {
     private let platform: String?
     private let now: @Sendable () -> Date
     /// Called after the identity rotated (the derived push key changed).
-    private let onIdentityRotated: @Sendable () -> Void
+    private let onIdentityRotated: @Sendable (IdentityRotation) -> Void
+    /// Locks the chat keys held now, before a removal rotates the identity.
+    /// Given the accounts that removed this install, and whether the identity
+    /// was lost without a removal. False = not saved: the
+    /// identity stays and the pass is tried again.
+    private let lockKeys: @Sendable (_ removed: Set<String>, _ lost: Bool) async -> Bool
+    /// After a removal: the identity before it and the one that followed.
+    private let onIdentityReplaced: @Sendable (_ old: Data, _ new: Data) -> Void
+    /// The installs of earlier identities, signed off once approved again.
+    private let oldInstalls: OldInstalls
+    private var signingOff: Set<String> = []
+    /// The person signed this account out here.
+    private let onSignedOut: @Sendable (_ accountId: String) -> Void
     /// #EXP-2746: the `devices` row this install registers bound to on an
     /// account (the phone runner's, while it is on); nil = unbound.
     private var deviceBinding: @Sendable (String) -> String? = { _ in nil }
@@ -210,7 +239,11 @@ public actor InstallNodeService {
         label: String?,
         platform: String?,
         now: @escaping @Sendable () -> Date = { Date() },
-        onIdentityRotated: @escaping @Sendable () -> Void = {},
+        lockKeys: @escaping @Sendable (_ removed: Set<String>, _ lost: Bool) async -> Bool = { _, _ in true },
+        oldInstalls: OldInstalls = .memory(),
+        onIdentityReplaced: @escaping @Sendable (_ old: Data, _ new: Data) -> Void = { _, _ in },
+        onSignedOut: @escaping @Sendable (_ accountId: String) -> Void = { _ in },
+        onIdentityRotated: @escaping @Sendable (IdentityRotation) -> Void = { _ in },
         startNode: @escaping @Sendable (Data) async throws -> InstallNodeDriver
     ) {
         self.registry = registry
@@ -219,6 +252,10 @@ public actor InstallNodeService {
         self.label = label
         self.platform = platform
         self.now = now
+        self.lockKeys = lockKeys
+        self.oldInstalls = oldInstalls
+        self.onIdentityReplaced = onIdentityReplaced
+        self.onSignedOut = onSignedOut
         self.onIdentityRotated = onIdentityRotated
         self.startNode = startNode
         (otherEvents, otherEventsSink) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
@@ -254,8 +291,9 @@ public actor InstallNodeService {
             await stop()
             return true
         }
-        // At most one rotation per pass: a second FORBIDDEN means something
+        // At most one rotation per pass: a second removal means something
         // else is wrong, and looping would mint identities forever.
+        var replaced: Data?
         for attempt in 0..<2 {
             guard let loaded = identity.loadOrMint() else {
                 logger.error("No install identity (keychain refused it): eNet stays off")
@@ -264,14 +302,31 @@ public actor InstallNodeService {
             let seed = loaded.identity
             // Decision (e): every account's store is written BEFORE this new
             // identity registers for it (accounts without one are existing).
-            if loaded.minted { identity.minted(seed, accounts.map(\.accountId)) }
+            if loaded.minted {
+                // A new identity beside older chat keys (the old one is gone
+                // without a removal): they are locked as well.
+                if replaced == nil {
+                    guard await lockKeys([], oldInstalls.holdsInstalls), oldInstalls.retire(removed: []) else { return false }
+                }
+                identity.minted(seed, accounts.map(\.accountId))
+            }
+            if let old = replaced, old != seed { onIdentityReplaced(old, seed) }
+            replaced = nil
             guard await ensureNode(seed) != nil else { return false }
-            if await registerPending(seed: seed) || attempt == 1 { break }
+            let removed = await registerPending(seed: seed)
+            if removed.isEmpty || attempt == 1 { break }
+            guard await lockKeys(removed, false), oldInstalls.retire(removed: removed) else {
+                logger.error("The chat keys could not be locked: the identity stays, tried again later")
+                return false
+            }
             logger.info("The registry revoked this install: rotating its identity")
             identity.rotate()
+            replaced = seed
             installIds.removeAll()
             await stop()
-            onIdentityRotated()
+            // What arrived for the old identity meanwhile.
+            _ = await lockKeys(removed, false)
+            onIdentityRotated(.removed)
         }
         let listed = await refreshAllowlist()
         return listed && accounts.allSatisfy { installIds[$0.accountId] != nil }
@@ -321,11 +376,15 @@ public actor InstallNodeService {
             }
         }
         installIds.removeValue(forKey: accountId)
+        if revoke {
+            oldInstalls.forget(accountId: accountId)
+            onSignedOut(accountId)
+        }
         let remaining = accounts.filter { $0.accountId != accountId }
         if remaining.isEmpty, revoke {
             await stop()
             identity.rotate()
-            onIdentityRotated()
+            onIdentityRotated(.signedOut)
             accounts = []
             return
         }
@@ -405,9 +464,31 @@ public actor InstallNodeService {
         }
     }
 
-    /// Registers every account this node has not registered yet. False when
-    /// a server answered FORBIDDEN (this endpoint id was revoked there).
-    private func registerPending(seed: Data) async -> Bool {
+    /// The account's chain holds this phone under the identity it has now: its
+    /// installs of earlier identities go there. One that fails stays for the
+    /// next pass.
+    public func approved(accountId: String) async {
+        guard let current = installIds[accountId], !signingOff.contains(accountId) else { return }
+        signingOff.insert(accountId)
+        defer { signingOff.remove(accountId) }
+        for installId in oldInstalls.waiting(accountId: accountId) where installId != current {
+            do {
+                try await registry.revoke(accountId: accountId, installId: installId)
+            } catch let TrpcError.httpError(404, raw) where TrpcErrorBody.parse(raw)?.code == "NOT_FOUND" {
+                // Gone there already.
+            } catch {
+                logger.error("The old install could not be signed off: \(error.localizedDescription)")
+                continue
+            }
+            oldInstalls.signedOff(accountId: accountId, installId: installId)
+        }
+    }
+
+    /// Registers every account this node has not registered yet. Returns
+    /// those whose server answered that this install was revoked there. Any other
+    /// refusal (a proxy's 403, say) changes nothing: the next pass asks again.
+    private func registerPending(seed: Data) async -> Set<String> {
+        var revoked: Set<String> = []
         for account in accounts where installIds[account.accountId] == nil {
             do {
                 let input = try InstallRegistration.input(
@@ -416,14 +497,15 @@ public actor InstallNodeService {
                 )
                 let result = try await registry.register(accountId: account.accountId, input: input)
                 installIds[account.accountId] = result.installId
-            } catch TrpcError.httpError(403, _) {
-                return false
+                oldInstalls.registered(accountId: account.accountId, installId: result.installId)
+            } catch let error where InstallRegistration.wasRevoked(error) {
+                revoked.insert(account.accountId)
             } catch {
                 // CONFLICT (another account on this server owns the endpoint),
                 // offline, an old server: retried on the next pass.
                 logger.error("installs.register failed: \(error.localizedDescription)")
             }
         }
-        return true
+        return revoked
     }
 }

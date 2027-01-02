@@ -1028,6 +1028,7 @@ position = [0, 0]       # logical px; unset = next to the previous output
 transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
 primary = true          # the taskbar's output; at most one entry; unset = the first output
 enabled = false         # switched off, while another screen is on; unset = on
+color_profile = "/usr/share/color/icc/colord/Gamma6500K.icc"   # an ICC file; its calibration (vcgt) goes into the card's gamma table, nothing else is converted
 [[outputs]]
 name = "DP-2"
 scale = 2.0

@@ -292,6 +292,9 @@ pub struct OutputSettings {
     /// #AOS-22: `false` = switched off while another screen is on
     /// ([`crate::outputs_off`]).
     pub enabled: Option<bool>,
+    /// #AOS-15: the ICC file whose calibration the screen shows
+    /// ([`crate::gamma`]).
+    pub color_profile: Option<String>,
 }
 
 impl OutputSettings {

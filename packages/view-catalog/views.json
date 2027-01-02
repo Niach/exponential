@@ -10415,6 +10415,30 @@
       }
     },
     {
+      "id": "ede-settings-color",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Color",
+      "blurb": "Color (#AOS-15): each screen with the profile whose calibration it shows, and one added from a file (two sample screens in the golden).",
+      "order": 134,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "color"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-expo",
       "group": "ede",
       "title": "Exponential Desktop · Expo",
