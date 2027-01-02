@@ -501,7 +501,7 @@ fn wipe_one(data_dir: &Path, account_id: &str, wait: &Take) -> bool {
     // No account id = no folder.
     let Ok(root) = folder(data_dir, account_id) else { return true };
     if root.parent().is_some_and(is_link) {
-        // Nothing opens in there.
+        log::warn!("chat files: an account's folder is a link, what is behind it stays");
         return true;
     }
     if is_link(&root) {
@@ -532,19 +532,18 @@ fn close_folder(root: &Path, wait: &Take) -> io::Result<(Option<Mark>, File)> {
             continue;
         }
         let held = hold(root, file, wait);
+        // The folder went while this waited, and the one that is there now is
+        // another sign-in's.
+        if mark.as_ref().is_some_and(|mark| !mark.path.exists()) {
+            return Err(closed());
+        }
         if held.as_ref().is_err_and(|err| err.kind() == ErrorKind::WouldBlock) {
             // No lock = closed, also once a deletion has reached the mark.
             if let Err(err) = fs::remove_file(root.join(LOCK)) {
                 log::warn!("chat files: a closed folder keeps its lock: {err}");
             }
         }
-        let (alone, _) = held?;
-        // The folder went while this waited, and the one that is there now is
-        // another sign-in's.
-        if mark.as_ref().is_some_and(|mark| !mark.path.exists()) {
-            return Err(closed());
-        }
-        return Ok((mark, alone));
+        return held.map(|(alone, _)| (mark, alone));
     }
 }
 
@@ -1634,18 +1633,19 @@ mod tests {
         }
     }
 
-    /// A sign-out that still waits in a folder a reset deleted: the one a new
-    /// sign-in made stays as it is.
+    /// A sign-out, or a reset until its time is over, that still waits in a
+    /// folder somebody deleted: the one a new sign-in made stays as it is.
     #[test]
     fn a_sign_out_that_waited_too_long_leaves_a_new_folder_alone() {
-        for keeps_name in [false, true] {
+        for way in ["sign-out", "sign-out, the folder keeps its name", "reset"] {
             let dir = Dir::new("late-sign-out");
             admit(&dir.0, ACCOUNT, || true).unwrap();
             let running = opening(&dir.0, ACCOUNT).unwrap();
-            let folder = dir.folder();
-            let waiting = std::thread::spawn(move || match keeps_name {
-                true => wipe_folder(&folder, &Take::Alone, keeps_its_name),
-                false => wipe_folder(&folder, &Take::Alone, |from, to| fs::rename(from, to)),
+            let (folder, data) = (dir.folder(), dir.0.clone());
+            let waiting = std::thread::spawn(move || match way {
+                "sign-out" => wipe(&data, ACCOUNT),
+                "reset" => wipe_all_within(&data, Duration::from_secs(2), |_| true),
+                _ => wipe_folder(&folder, &Take::Alone, keeps_its_name),
             });
             while marks(&dir.folder()).unwrap().is_empty() {
                 std::thread::sleep(PAUSE);
@@ -1656,9 +1656,11 @@ mod tests {
             admit(&dir.0, ACCOUNT, || true).unwrap();
             let new = dir.copy("s-1", "new.png");
             assert!(!waiting.is_finished());
+            // The reset gives up while that open still runs.
+            let running = Some(running).filter(|_| way == "reset");
+            in_time(way, move || waiting.join().unwrap());
             drop(running);
-            in_time("the sign-out", move || waiting.join().unwrap());
-            assert!(new.exists() && opening(&dir.0, ACCOUNT).is_ok(), "{keeps_name}");
+            assert!(opening(&dir.0, ACCOUNT).is_ok() && finish(&dir.0) && new.exists(), "{way}");
         }
     }
 
