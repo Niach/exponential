@@ -485,6 +485,59 @@ fn the_service_moves_an_older_arcd_in_by_itself() {
     assert!(machine.old_pid().is_some() && !machine.ids().contains(&"arc".to_string()), "a person put it back{}", machine.logs());
 }
 
+/// #EXP-3063: while another migration holds the lock the service starts none,
+/// and a person's command waits a few seconds for it, then works on what is
+/// there by then.
+#[test]
+fn a_migration_by_hand_waits_for_the_one_that_runs() {
+    let machine = Machine::new("waits");
+    machine.sign_in();
+    machine.old_arcd();
+    let hold = || {
+        let lock = std::fs::File::create(machine.data().join("arcd-migration.lock")).unwrap();
+        lock.lock().unwrap();
+        lock
+    };
+    let start = |args: &[&str]| {
+        let piped = std::process::Stdio::piped;
+        machine.command(&machine.bin().join("exponential")).args(args).stdout(piped()).stderr(piped()).spawn().unwrap()
+    };
+
+    let lock = hold();
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    let asked = Instant::now();
+    let refused = machine.run("exponential", &["arc", "migrate"]);
+    assert!(!refused.status.success() && text(&refused).contains("try again in a minute"), "{}", text(&refused));
+    assert!(asked.elapsed() > Duration::from_secs(3), "gave up after {:?}", asked.elapsed());
+    // Past the service's first look (10 s).
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(!machine.logs().contains("moving it into this runner"), "the service waits its turn{}", machine.logs());
+
+    let mut moving = start(&["arc", "migrate"]);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(moving.try_wait().unwrap().is_none() && machine.old_pid().is_some(), "it waits");
+    drop(lock);
+    let moved = moving.wait_with_output().unwrap();
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    assert!(machine.old_pid().is_none() && machine.worker("arc").is_some());
+
+    // The record is there only once the other one is done.
+    let (record, aside) = (machine.data().join("arcd-migration.json"), machine.root.join("record"));
+    let lock = hold();
+    std::fs::rename(&record, &aside).unwrap();
+    let mut back = start(&["arc", "migrate", "--rollback"]);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(back.try_wait().unwrap().is_none(), "it waits");
+    std::fs::rename(&aside, &record).unwrap();
+    drop(lock);
+    let back = back.wait_with_output().unwrap();
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert!(!machine.ids().contains(&"arc".to_string()) && machine.worker("arc").is_none());
+}
+
 /// Files of an older arcd without its service: the service leaves them, and
 /// the pairing in use, alone.
 #[test]

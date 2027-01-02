@@ -40,6 +40,9 @@ const BY_SERVICE: &str = "--by-service";
 /// sessions run in it.
 const FIRST_LOOK: Duration = Duration::from_secs(10);
 const LOOK: Duration = Duration::from_secs(60);
+/// How long a person's command waits for a migration that runs: the service's
+/// own often finds nothing left to do (#EXP-3063).
+const LOCK_WAIT: Duration = Duration::from_secs(10);
 /// The old speech folder: its models are the machine's here.
 const SPEECH: &str = "speech";
 /// How long the old daemon has to stop, the new worker to come up.
@@ -166,6 +169,20 @@ fn lock(data: &Path) -> anyhow::Result<Option<std::fs::File>> {
     }
 }
 
+/// [`lock`], waiting up to [`LOCK_WAIT`]. What it guards is read after it.
+fn wait_for_lock(data: &Path) -> anyhow::Result<std::fs::File> {
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        if let Some(lock) = lock(data)? {
+            return Ok(lock);
+        }
+        if Instant::now() >= deadline {
+            bail!("the older arcd is being moved right now: try again in a minute");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Whether the service still has to do something about an older arcd: one
 /// whose own service is installed. Files alone (left after a move by hand)
 /// stay as they are.
@@ -189,7 +206,9 @@ pub fn watch(data: &Path) {
         let host = std::process::id();
         std::thread::sleep(FIRST_LOOK);
         while !daemon::shutdown_requested() && due(&data) {
-            if runner_core::host::daemon_pid(&data) == Some(host) && registry::sessions_owned_by(&data, host) == 0 {
+            // Nor while another migration runs: it may be a person's.
+            let free = matches!(lock(&data), Ok(Some(_)));
+            if free && runner_core::host::daemon_pid(&data) == Some(host) && registry::sessions_owned_by(&data, host) == 0 {
                 log::info!("an older arcd is on this computer: moving it into this runner");
                 match runner_core::host::running_exe().and_then(|exe| background_command(exe).args(["arc", "migrate", BY_SERVICE]).stdin(Stdio::null()).status()) {
                     Ok(status) => log::info!("the older arcd's move ended: {status}"),
@@ -260,7 +279,7 @@ pub fn run(args: &[String]) -> CommandResult {
     if service {
         return by_service(&data);
     }
-    let _lock = lock(&data)?.ok_or_else(|| anyhow!("the older arcd is being moved right now: try again in a minute"))?;
+    let _lock = wait_for_lock(&data)?;
     if back {
         let record = read_record(&data)?;
         // First: the service looks while the older arcd comes back.
