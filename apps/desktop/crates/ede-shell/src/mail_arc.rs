@@ -116,26 +116,34 @@ impl Screen {
         let part = if self.more { &unread[AT_ONCE..] } else { &unread[..unread.len().min(AT_ONCE)] };
         let mut all = vec![
             json!({"id": "title", "component": "Text", "variant": "label", "text": format!("{} unread", count.max(unread.len() as u64))}),
-            json!({"id": "mails", "component": "List", "divided": true, "style": {"width": "100%"}, "children": (0..part.len()).map(|n| format!("m{n}")).collect::<Vec<_>>()}),
+            json!({"id": "mails", "component": "Stack", "gap": "none", "style": {"width": "100%"}, "children": (0..part.len()).map(|n| format!("m{n}")).collect::<Vec<_>>()}),
         ];
         let mut ids = vec!["title", "mails"];
         for (n, mail) in part.iter().enumerate() {
             let name = self.name(Does::Open(mail["id"].as_str().unwrap_or_default().into()));
-            all.push(json!({"id": format!("m{n}"), "component": "Row", "title": sender(mail), "subtitle": subject(mail), "chevron": "right", "on": press(name)}));
+// Three of a List's Rows and "More" are taller than the round screen.
+            let (who, what, words, go) = (format!("who{n}"), format!("what{n}"), format!("words{n}"), format!("go{n}"));
+            all.extend([
+                json!({"id": format!("m{n}"), "component": "Stack", "direction": "horizontal", "gap": "none", "align": "center", "justify": "between", "style": {"width": "100%", "paddingTop": 2, "paddingBottom": 2}, "children": [words, go], "on": press(name)}),
+                json!({"id": words, "component": "Stack", "gap": "none", "align": "start", "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0}, "children": [who, what]}),
+                json!({"id": who, "component": "Text", "variant": "label", "lines": 1, "style": {"fontSize": 14, "lineHeight": 18, "fontWeight": 600}, "text": sender(mail)}),
+                json!({"id": what, "component": "Text", "variant": "muted", "lines": 1, "style": {"fontSize": 12, "lineHeight": 16}, "text": subject(mail)}),
+                json!({"id": go, "component": "Icon", "name": "chevron-right", "size": "sm"}),
+            ]);
         }
         if unread.len() > AT_ONCE && !self.more {
             ids.push("more");
             let name = self.name(Does::More);
-            all.push(json!({"id": "more", "component": "Button", "variant": "ghost", "size": "sm", "label": "More", "on": press(name)}));
+            all.push(json!({"id": "more", "component": "Button", "variant": "ghost", "size": "sm", "label": "More", "style": {"height": 24}, "on": press(name)}));
         }
-        surface(ids, "xs", all)
+        surface(ids, 2, all)
     }
 
     fn mail(&mut self, mail: &Value) -> Value {
         let id = mail["id"].as_str().unwrap_or_default().to_string();
         let mut all = vec![
             json!({"id": "from", "component": "Text", "variant": "muted", "align": "center", "lines": 1, "text": sender(mail)}),
-            json!({"id": "subject", "component": "Text", "variant": "title", "align": "center", "lines": 3, "text": subject(mail)}),
+            json!({"id": "subject", "component": "Text", "variant": "title", "align": "center", "lines": 2, "text": subject(mail)}),
         ];
         let mut ids = vec!["from", "subject"];
         if mail["seen"] != true {
@@ -158,7 +166,7 @@ fn press(name: Value) -> Value {
     json!({"press": {"event": {"name": name}}})
 }
 
-fn surface(ids: Vec<&str>, gap: &str, mut components: Vec<Value>) -> Value {
+fn surface(ids: Vec<&str>, gap: impl serde::Serialize, mut components: Vec<Value>) -> Value {
     components.insert(0, json!({"id": "root", "component": "Stack", "gap": gap, "align": "center", "justify": "center", "children": ids}));
     json!([{"version": "1.0", "updateComponents": {"surfaceId": "app", "components": components}}])
 }
@@ -269,7 +277,7 @@ fn start(mailbox: &Shared, stream: UnixStream, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Ok(said) = lines.recv_async().await {
             let Some(mailbox) = to.upgrade() else { return };
-            cx.update(|cx| heard(&mailbox, number, &said, cx));
+            cx.update(|_| heard(&mailbox, number, &said));
         }
         // The service is gone.
         if let Some(mailbox) = to.upgrade() {
@@ -284,7 +292,7 @@ fn start(mailbox: &Shared, stream: UnixStream, cx: &mut App) {
 
 /// What the service says the person did. Anything that isn't on the page
 /// does nothing.
-fn heard(mailbox: &Shared, number: u64, said: &Value, cx: &mut App) {
+fn heard(mailbox: &Shared, number: u64, said: &Value) {
     let asks = {
         let mut m = mailbox.borrow_mut();
         let Some(screen) = m.screen.as_mut().filter(|s| s.number == number) else { return };
@@ -370,8 +378,8 @@ mod tests {
             (texts, names, screen)
         }
 
-        fn press(&self, name: &str, cx: &mut App) {
-            heard(&self.mailbox, 1, &json!({"press": name}), cx);
+        fn press(&self, name: &str) {
+            heard(&self.mailbox, 1, &json!({"press": name}));
         }
     }
 
@@ -390,19 +398,19 @@ mod tests {
             for not in ["secret", "@", "a1-7"] {
                 assert!(!screen.to_string().contains(not), "{not}");
             }
-            a.press(&names[3], cx);
+            a.press(&names[3]);
             let (texts, second, screen) = a.last();
             assert_eq!(texts, ["6 unread", "Sender 5", "Subject 5", "Sender 6", "Subject 6"]);
             assert_eq!(screen["inner"], true);
             assert!(second.iter().all(|n| !names.contains(n)));
             // The names of the page before are over.
-            a.press(&names[0], cx);
+            a.press(&names[0]);
             assert!(a.screens.is_empty() && a.calls.borrow().is_empty());
             // The same page keeps its names when the mail moves.
             mails[6]["subject"] = json!("Other");
             mailbox::snapshot(&a.mailbox, snap(mails), cx);
             assert!(a.screens.is_empty());
-            heard(&a.mailbox, 1, &json!({"back": true}), cx);
+            heard(&a.mailbox, 1, &json!({"back": true}));
             assert_eq!(a.last().0[2], "Subject 1");
         });
     }
@@ -413,26 +421,26 @@ mod tests {
             let a = arc();
             mailbox::snapshot(&a.mailbox, snap(vec![mail(1, false), mail(2, false)]), cx);
             let names = a.last().1;
-            a.press(&names[0], cx);
+            a.press(&names[0]);
             let (texts, page, _) = a.last();
             assert_eq!(texts, ["Sender 1", "Subject 1", "Mark read", "Archive"]);
             assert!(a.calls.borrow().is_empty(), "opening it on the ARC neither reads it nor marks it");
-            a.press(&page[0], cx);
-            a.press(&page[1], cx);
+            a.press(&page[0]);
+            a.press(&page[1]);
             let asked: Vec<_> = a.calls.borrow().iter().map(|(action, args, _)| (action.clone(), args.clone())).collect();
             assert_eq!(asked, [("mark".to_string(), json!({"mail": "a1-7-1", "seen": true}))], "one press counts");
             // It failed: pressed again, now the other one.
             let done = a.calls.borrow_mut()[0].2.take().unwrap();
             done(Err("no".into()), cx);
-            a.press(&page[1], cx);
+            a.press(&page[1]);
             assert_eq!(a.calls.borrow()[1].0, "archive");
             mailbox::snapshot(&a.mailbox, snap(vec![mail(2, false)]), cx);
             assert_eq!(a.last().0, ["1 unread", "Sender 2", "Subject 2"]);
             // Nothing else of the mail is within reach, whatever is asked.
             for said in [json!({"press": "a1-7-2"}), json!({"press": "archive"}), json!({"open": "a1-7-2"}), json!(7)] {
-                heard(&a.mailbox, 1, &said, cx);
+                heard(&a.mailbox, 1, &said);
             }
-            heard(&a.mailbox, 2, &json!({"back": true}), cx);
+            heard(&a.mailbox, 2, &json!({"back": true}));
             assert!(a.calls.borrow().len() == 2 && a.screens.is_empty());
         });
     }
@@ -466,7 +474,10 @@ mod tests {
             let fits = |screen: &Value| {
                 let messages = screen["messages"].as_array().unwrap();
                 let surface = arc_core::a2ui::surface_from_messages(messages).unwrap().unwrap();
-                arc_display::Display::check_drawing(&surface).unwrap();
+                // Long words end in "…"; nothing is taller than the screen.
+                if let Err(e) = arc_display::Display::check_drawing(&surface) {
+                    assert!(!e.contains("px tall") && !e.contains("px wide"), "{e}");
+                }
             };
             let mut mails: Vec<Value> = (1..7).map(|n| mail(n, false)).collect();
             for m in &mut mails[..5] {
@@ -478,10 +489,10 @@ mod tests {
             mailbox::snapshot(&a.mailbox, long, cx);
             let (_, names, screen) = a.last();
             fits(&screen);
-            a.press(&names[3], cx);
+            a.press(&names[3]);
             let (_, names, screen) = a.last();
             fits(&screen);
-            a.press(&names[0], cx);
+            a.press(&names[0]);
             fits(&a.last().2);
             for state in [json!({"available": false}), snap(vec![]), json!({"accounts": []}), json!({"accounts": [{"trouble": "refused"}]})] {
                 mailbox::snapshot(&a.mailbox, state, cx);

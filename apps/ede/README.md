@@ -517,6 +517,16 @@ store's never replaces one that is. No password comes back out of the port.
 Removing the extension in Settings first removes its accounts; if one can't
 be removed, Email stays.
 
+**Email on the ARC**: an ARC that Email was chosen for on the phone can show
+it. `ede-shell/src/mail_arc.rs` makes the screen (the unread count and the
+newest five, sender and subject; "No unread mail"; the server can't be
+reached; no account can sign in), the compositor hands the shell's end of a
+socket to the released program only (`email.screen`), and `backend-arc`'s
+`mail.rs` shows it. Only an ARC whose screens are sealed gets it, a mail has
+a random name that ends with the screen, no mail's text and no address goes
+along, and the screen is in no log, report, live feed or file. Open, Mark
+read and Archive are all an ARC can ask for.
+
 `tests/mail.rs` runs it against a TLS server of its own; `tests/real.rs`
 is the check by hand against Dovecot, Postfix and gnome-keyring.
 

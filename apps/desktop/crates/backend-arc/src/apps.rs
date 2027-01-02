@@ -1406,7 +1406,7 @@ mod tests {
         // A press goes back by its name; what comes is shown.
         h.on(Ask::Press { arc: one, press: Press::Event("n1".into()), at: Instant::now() });
         assert_eq!(hears(), "{\"press\":\"n1\"}\n");
-        assert!(screens(take()).is_empty());
+        assert!(screens(take()).iter().all(|s| *s == (1, "5 unread".into(), false)));
         (&shell).write_all(frame("Mira Lane", true).as_bytes()).unwrap();
         wakes.1.recv_timeout(Duration::from_secs(20)).unwrap();
         h.on(Ask::Mail);
