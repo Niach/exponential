@@ -90,7 +90,7 @@ final class FileRunTests: XCTestCase {
     @MainActor private func drag(_ app: XCUIApplication, _ x: CGFloat, up: Bool, step: CGFloat = 0.32) {
         let h = app.frame.height, zero = app.coordinate(withNormalizedOffset: .zero)
         let low = zero.withOffset(CGVector(dx: x, dy: h * (0.36 + step))), high = zero.withOffset(CGVector(dx: x, dy: h * 0.36))
-        (up ? low : high).press(forDuration: 0.02, thenDragTo: up ? high : low, withVelocity: .fast, thenHoldForDuration: 0.1)
+        (up ? low : high).press(forDuration: 0.02, thenDragTo: up ? high : low, withVelocity: XCUIGestureVelocity(350), thenHoldForDuration: 0.25)
     }
     /// Scrolls until the element stands clear of the bars.
     @MainActor private func reach(_ app: XCUIApplication, _ e: XCUIElement, x: CGFloat, up first: Bool) -> Bool {

@@ -200,7 +200,22 @@ jobs:
           runtime=$(xcrun simctl list devices -j | jq -r --arg u "$IOS_SIM_UDID" '.devices | to_entries[] | select(any(.value[]; .udid == $u)) | .key')
           type=$(xcrun simctl list devicetypes -j | jq -r --arg n "$DEVICE" '.devicetypes[] | select(.name == $n) | .identifier')
           echo "IOS_SIM_UDID=$(xcrun simctl create run "$type" "$runtime")" >> "$GITHUB_ENV"
+      # Master's app first: a new simulator is slow for whoever comes first.
+      - name: Run master's app first
+        if: matrix.again
+        env:
+          RUN_PLAIN: "1"
+          RUN_TESTS: ${{ matrix.again }}
+          RUN_LOOK: ${{ matrix.look }}
+          RUN_TEXT: ${{ matrix.text }}
+          RUN_DIR: ${{ runner.temp }}/run-first
+          MEDIA: ${{ runner.temp }}/media
+          SEALTOOL: ${{ runner.temp }}/sealtool
+        run: >-
+          bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
+          "$RUNNER_TEMP/control/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out/first"
       - name: Run the app
+        if: ${{ !cancelled() }}
         env:
           RUN_TESTS: ${{ matrix.tests }}
           RUN_LOOK: ${{ matrix.look }}

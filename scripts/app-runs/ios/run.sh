@@ -53,10 +53,11 @@ for t in "${T[@]}"; do
   if [ $e != 0 ]; then
     echo "-- its last steps"; grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-170 | tail -12
     grep -E "TEST EXECUTE|Testing failed|Restarting after|crashed|Lost connection|^STOPPED" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -5
-    find "$HOME/Library/Logs/DiagnosticReports" -name "Exponential-*.ips" -newer "$o/dir" -maxdepth 1 2>/dev/null | head -2 | while read -r c; do
-      echo "-- the app ended: $(tail -n +2 "$c" | python3 -c 'import json,sys; r=json.load(sys.stdin); t=next((t for t in r["threads"] if t.get("triggered")), r["threads"][0]); print(r.get("exception",{}).get("type"), r.get("termination",{}).get("indicator"), [f.get("symbol") for f in t["frames"][:14]])')"
-    done
   fi
+  # Also when the test passed.
+  find "$HOME/Library/Logs/DiagnosticReports" -name "Exponential*.ips" -newer "$o/dir" -maxdepth 1 2>/dev/null | head -2 | while read -r c; do
+    echo "-- $(basename "$c" | cut -d- -f1) ended: $(tail -n +2 "$c" | python3 -c 'import json,sys; r=json.load(sys.stdin); t=next((t for t in r["threads"] if t.get("triggered")), r["threads"][0]); print(r.get("exception",{}).get("type"), r.get("termination",{}).get("indicator"), [f.get("symbol") for f in t["frames"][:14]])')"
+  done
   grep -E "error:" "$RUN_DIR/${t#*/}.log" | sed 's/^.*error: //' | cut -c1-240 | sort -u | head -5
 done
 echo ok > "$RUN_DIR/mode"
