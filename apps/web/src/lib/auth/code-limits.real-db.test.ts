@@ -27,6 +27,7 @@ const { db } = await import(`@/db/connection`)
 const { sql } = await import(`drizzle-orm`)
 const { auth } = await import(`@/lib/auth`)
 const { countCodeTry, longerCode, networkOf, noteWrongTry, resetCodeLimitsForTest } = await import(`@/lib/auth/code-limits`)
+const { signInOtpIdentifier } = await import(`@/lib/auth/ask-name`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 type Handler = (ctx: { request: Request }) => Promise<Response>
 const { POST } = (AuthRoute as unknown as { options: { server: { handlers: { POST: Handler } } } }).options.server.handlers
@@ -57,13 +58,31 @@ const ask = (email: string, ip?: string) => post(`/email-otp/send-verification-o
 async function drain(send: () => Promise<{ status: number }>) {
   for (let sent = 0; ; sent++) if ((await send()).status !== 200) return sent
 }
+/** Moves the clock ahead, for the limits in memory. Looking a code up then is
+ *  refused: each lookup clears every row of `verifications` that looks
+ *  expired, also those the files beside this one are using (#EXP-3054). */
+async function clockAhead(ms: number) {
+  const { internalAdapter } = await auth.$context
+  vi.spyOn(internalAdapter, `findVerificationValue`).mockRejectedValue(new Error(`a code lookup with the clock ahead clears other tests' rows: use codeAged`))
+  vi.useFakeTimers({ toFake: [`Date`], now: Date.now() + ms })
+}
+/** Makes the code a mailbox has older, and no other row. */
+async function codeAged(email: string, minutes: number) {
+  const { rowCount } = await db.execute(
+    sql`UPDATE verifications SET expires_at = expires_at - make_interval(mins => ${minutes}) WHERE identifier = ${signInOtpIdentifier(email)}`
+  )
+  expect(rowCount).toBe(1)
+}
 const wrongFor = (code: string) => (code === `000000` ? `111111` : `000000`)
 
 beforeEach(() => {
   resetCodeLimitsForTest()
   mails.codes = []
 })
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 afterAll(async () => {
   if (ready.ok) await db.execute(sql`DELETE FROM users WHERE email LIKE '%@codes.test'`)
 })
@@ -116,7 +135,7 @@ describe.skipIf(!ready.ok)(`codes by mail`, () => {
   it(`minutes later the next code goes out`, async () => {
     const { email } = await person(HERE)
     await drain(() => ask(email, HERE))
-    vi.useFakeTimers({ toFake: [`Date`], now: Date.now() + 11 * 60_000 })
+    await clockAhead(11 * 60_000)
     expect((await ask(email, HERE)).status).toBe(200)
   })
 
@@ -149,7 +168,7 @@ describe.skipIf(!ready.ok)(`codes by mail`, () => {
     await ask(other.email, HERE)
     expect(mails.codes.slice(1).map(({ code }) => code.length)).toEqual([8, 6])
     expect((await signIn(email, mails.codes[1]!.code, HERE)).status).toBe(200)
-    vi.useFakeTimers({ toFake: [`Date`], now: Date.now() + 25 * 3_600_000 })
+    await clockAhead(25 * 3_600_000)
     await ask(email, HERE)
     expect(mails.codes.at(-1)!.code).toHaveLength(6)
   })
@@ -244,8 +263,11 @@ describe.skipIf(!ready.ok)(`codes by mail`, () => {
   it(`an expired code says so`, async () => {
     const { email } = await person(HERE)
     await ask(email, HERE)
-    vi.useFakeTimers({ toFake: [`Date`], now: Date.now() + 11 * 60_000 })
-    expect((await signIn(email, mails.codes[0]!.code, HERE)).json.code).toBe(`OTP_EXPIRED`)
+    const { code } = mails.codes[0]!
+    await codeAged(email, 9)
+    expect((await signIn(email, wrongFor(code), HERE)).json.code).toBe(`INVALID_OTP`)
+    await codeAged(email, 2)
+    expect((await signIn(email, code, HERE)).json.code).toBe(`OTP_EXPIRED`)
   })
 
   it(`a mailbox without a code answers like a wrong code, and counts`, async () => {
