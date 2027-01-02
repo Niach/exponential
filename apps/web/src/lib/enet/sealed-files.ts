@@ -4,7 +4,8 @@
 // bytes are fetched, opened block by block in the shared Rust code and, once
 // the WHOLE file verified, handed out as a `blob:` address. It lives while a
 // view holds it. Nothing opened is written anywhere; the browser's cache
-// holds the encrypted bytes. A sign-out stops what runs, then drops the rest.
+// holds the encrypted bytes. A sign-out stops what runs, then drops the rest;
+// `forgetSealedFiles` drops it while the person stays signed in.
 
 import type { AttachmentInfo, AttachmentSource } from "@exp/ui"
 import type { ChatFile } from "@exp/domain-contract/session-tree"
@@ -294,7 +295,12 @@ export function sealedAttachmentSource(failed: (error: unknown) => void): Attach
       const entry = src.startsWith(`blob:`) ? [...entries.values()].find((candidate) => candidate.url === src) : entryOf(src)
       if (!entry) return null
       const release = hold(entry)
-      return opened(entry).finally(release)
+      return opened(entry)
+        .then((blob) => {
+          if (entry.blob !== blob) throw new SealedFileError(`stopped`)
+          return blob
+        })
+        .finally(release)
     },
     download: async (src) => {
       const entry = entryOf(src)
@@ -343,24 +349,48 @@ export function startSealedFiles(userId: string): boolean {
   return other
 }
 
-/** Sign-out: stops every open, waits for its end, then drops what was
- *  opened, with every address and key. Nothing opens until the next sign-in. */
-export async function closeSealedFiles(): Promise<void> {
-  const old = entries
+/** Empties the memory and stops every open. Returns what it held. */
+function takeAll(): Entry[] {
+  const old = [...entries.values()]
   entries = new Map()
-  closed = true
-  account = undefined
   looked.clear()
   named.clear()
-  for (const entry of old.values()) entry.opening?.abort.abort()
+  for (const entry of old) entry.opening?.abort.abort()
   changed()
-  await Promise.all([...running])
-  for (const entry of old.values()) drop(entry)
+  return old
+}
+
+function dropSaves() {
   for (const [url, timer] of saves) {
     clearTimeout(timer)
     URL.revokeObjectURL(url)
   }
   saves.clear()
+}
+
+/** Forgets every file of this tab while the person stays signed in: what
+ *  opens them, the opens under way (they hand out nothing any more), the
+ *  opened bytes and their addresses. Then the messages are read again, and a
+ *  file whose message still opens is there again.
+ *
+ *  Change the keys FIRST, then call this in the same task: a message read in
+ *  between would name its files with the old ones. Each tab calls it for
+ *  itself, once its own keys changed. */
+export function forgetSealedFiles(): void {
+  for (const entry of takeAll()) drop(entry)
+  dropSaves()
+  emitKeyChange()
+}
+
+/** Sign-out: stops every open, waits for its end, then drops what was
+ *  opened, with every address and key. Nothing opens until the next sign-in. */
+export async function closeSealedFiles(): Promise<void> {
+  closed = true
+  account = undefined
+  const old = takeAll()
+  await Promise.all([...running])
+  for (const entry of old) drop(entry)
+  dropSaves()
 }
 
 /** `closeSealedFiles` in every tab of this browser. */

@@ -9,7 +9,7 @@ import { echoBody } from "@/lib/sealed-echo"
 import { openers, sealedFilesStandIn } from "@/test/sealed-files-stand-in"
 import { subscribeKeyChange } from "./current-key-holder"
 import { openCardCached, openMessageWith, resolveSealedMirrors, type KeySource } from "./sealed-open"
-import { closeSealedFiles, nameSealedAccount, sealedAttachmentSource, setSealedFileFinder, startSealedFiles } from "./sealed-files"
+import { closeSealedFiles, forgetSealedFiles, nameSealedAccount, sealedAttachmentSource, setSealedFileFinder, startSealedFiles } from "./sealed-files"
 import { setSealedFilesWasm } from "./sealed-files-wasm"
 
 // #EXP-2969: messages with files, and the files, as this browser opens them.
@@ -396,5 +396,159 @@ describe(`the files`, () => {
     const { url, release } = attachments.open(src(ID(1)))
     expect(urls.has(await url)).toBe(true)
     release()
+  })
+})
+
+describe(`forgetSealedFiles`, () => {
+  const NONE: TreeKeys = new Map()
+  const held: TreeKeys = new Map([[1, tree.secret]])
+  let now: TreeKeys
+  const given = new Map<number, ReturnType<typeof message>>()
+  const read = () => {
+    for (const one of given.values()) openMessageWith(one, ROOT, source(now))
+  }
+  let stop = () => {}
+
+  /** A message with file `n`, which the page reads on every key change. */
+  const show = (n: number) => {
+    const made = stored(n)
+    objects.set(ID(n), made.sealed)
+    given.set(n, message([made.file], [ID(n)]))
+    read()
+  }
+  /** What the caller does: the keys first, then the files. */
+  const change = (next: TreeKeys) => {
+    now = next
+    forgetSealedFiles()
+  }
+  const shut = async (n: number) => {
+    expect(attachments.info(src(ID(n)))).toBeNull()
+    expect(attachments.blob(src(ID(n)))).toBeNull()
+    await expect(attachments.open(src(ID(n))).url).rejects.toThrow()
+    await expect(attachments.download(src(ID(n)))).rejects.toThrow()
+  }
+  const opens = async (n: number) => {
+    const { url, release } = attachments.open(src(ID(n)))
+    expect(await bytesOf(urls.get(await url)!)).toEqual(content(200_000))
+    release()
+  }
+  /** The stored bytes arrive only once `arrive` is called, abort or not. */
+  const slow = () => {
+    let arrive = () => {}
+    const waits = new Promise<void>((resolve) => (arrive = resolve))
+    vi.mocked(fetch).mockImplementationOnce(async (url) => {
+      await waits
+      return new Response(new Uint8Array(objects.get(/attachments\/([^?]+)/.exec(String(url))![1]!)!))
+    })
+    return () => arrive()
+  }
+
+  beforeEach(() => {
+    now = held
+    given.clear()
+    stop = subscribeKeyChange(read)
+  })
+  afterEach(() => stop())
+
+  it(`a file that was named: gone with its key, there with it`, async () => {
+    show(1)
+    const before = attachments.info(src(ID(1)))
+    change(held)
+    // Another object: a view that shows the file opens it again.
+    expect(attachments.info(src(ID(1)))).toEqual(before)
+    expect(attachments.info(src(ID(1)))).not.toBe(before)
+    await opens(1)
+    change(NONE)
+    await shut(1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  for (const [name, next] of [[`gone`, NONE], [`still there`, held]] as const) {
+    it(`a file that is being opened, its key ${name}: the open hands out nothing`, async () => {
+      show(1)
+      const arrive = slow()
+      const view = attachments.open(src(ID(1)))
+      const asked = [view.url, attachments.blob(src(ID(1)))!, attachments.download(src(ID(1)))].map((one) =>
+        expect(one).rejects.toMatchObject({ code: `stopped` })
+      )
+      await tick()
+      change(next)
+      arrive()
+      await Promise.all(asked)
+      view.release()
+      expect(urls.size).toBe(0)
+      if (next === held) await opens(1)
+      else await shut(1)
+    })
+
+    it(`a file already shown, its key ${name}: its address and bytes go`, async () => {
+      show(1)
+      const view = attachments.open(src(ID(1)))
+      const url = await view.url
+      await attachments.download(src(ID(1)))
+      expect(urls.size).toBe(2)
+      change(next)
+      expect(urls.size).toBe(0)
+      expect(attachments.blob(url)).toBeNull()
+      if (next === held) await opens(1)
+      else await shut(1)
+      view.release()
+      await tick()
+      if (next === held) await opens(1)
+    })
+
+    it(`a lookup under way, its key ${name}`, async () => {
+      const { file, sealed } = stored(1)
+      objects.set(ID(1), sealed)
+      let answer = () => {}
+      const find = vi.fn(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        openMessageWith(message([file], [ID(1)]), ROOT, source(now))
+      })
+      setSealedFileFinder(find)
+      const asked = attachments.lookup(src(ID(1)))
+      change(next)
+      answer()
+      expect(await asked).toBe(next === held)
+      if (next === held) await opens(1)
+      else {
+        await shut(1)
+        // It asks anew: the answer of before says nothing about later.
+        const again = attachments.lookup(src(ID(1)))
+        now = held
+        answer()
+        expect(await again).toBe(true)
+        expect(find).toHaveBeenCalledTimes(2)
+      }
+    })
+  }
+
+  it(`bytes that were opened right before are not handed out after it`, async () => {
+    show(1)
+    const view = attachments.open(src(ID(1)))
+    await view.url
+    const asked = expect(attachments.blob(src(ID(1)))).rejects.toMatchObject({ code: `stopped` })
+    change(NONE)
+    await asked
+    view.release()
+  })
+
+  it(`chats that open for a moment after a sign-in and are locked then open nothing until their key is back`, async () => {
+    show(1)
+    show(2)
+    await closeSealedFiles()
+    await shut(1)
+    startSealedFiles(`u1`)
+    await tick()
+    await opens(1)
+    change(NONE)
+    await shut(1)
+    await shut(2)
+    forgetSealedFiles()
+    await shut(1)
+    // The account is still signed in: nothing else is needed.
+    change(held)
+    await opens(1)
+    await opens(2)
   })
 })
