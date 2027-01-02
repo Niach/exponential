@@ -40,6 +40,9 @@ def seal(c,file,name,typ,poster=None,tamper=None,**kw):
     if poster:
         p=seal(c,poster,"p","image/jpeg"); f["poster"]={k:p[k] for k in("attachmentId","fileId","key","size")}
     return f
+# RUN_PLAIN: the same chats with ordinary files and messages.
+if os.environ.get("RUN_PLAIN"):
+    def seal(c,file,name,typ,poster=None,tamper=None,**kw): return {"attachmentId":up(c["id"],M+"/"+file,False,os.path.basename(name),typ),"name":os.path.basename(name),"type":typ}
 def ids(fs): return [x for f in fs for x in ([f["attachmentId"]]+([f["poster"]["attachmentId"]] if "poster" in f else []))]
 def row(c,who,body="",card=None,named=()):
     mid=str(uuid.uuid4()); c["n"]+=1
@@ -50,9 +53,14 @@ def row(c,who,body="",card=None,named=()):
       +(f"update attachments set message_id='{mid}' where id=any({arr});" if named else ""))
     return mid
 def say(c,who,text,files,named=None):
+    if os.environ.get("RUN_PLAIN"):
+        lines=[f"![image](/api/attachments/{f['attachmentId']})" for f in files if f["type"] in ("image/png","image/jpeg")]+[f"[{f['name']}](/api/attachments/{f['attachmentId']})" for f in files if f["type"] not in ("image/png","image/jpeg")]
+        return row(c,who,(text+"\n\n" if text else "")+"\n".join(lines),None,ids(files))
     sender=ME if who=="me" else "session:"+c["id"]
     row(c,who,tool({"op":"message","public":c["pub"],"rootId":c["id"],"sender":sender,"text":text,"files":files}),None,ids(files) if named is None else named)
-def card(c,card,files): row(c,"agent","",tool({"op":"card","public":c["pub"],"rootId":c["id"],"card":card,"files":files}),ids(files))
+def card(c,card,files):
+    if os.environ.get("RUN_PLAIN"): return row(c,"agent","",card,ids(files))
+    row(c,"agent","",tool({"op":"card","public":c["pub"],"rootId":c["id"],"card":card,"files":files}),ids(files))
 
 c=chat("Pictures from the site visit")
 say(c,"me","Two pictures from today, please compare them.",[seal(c,"chart.png","Büro 1.png","image/png",width=1600,height=1000),seal(c,"photo.jpg","photo.jpg","image/jpeg",width=1200,height=1600)])
@@ -61,12 +69,14 @@ c=chat("Clip, note and report")
 say(c,"me","A clip, a voice note and the report.",[seal(c,"clip.mp4","clip.mp4","video/mp4",poster="poster.jpg",width=1280,height=720,durationMs=6000),seal(c,"note.m4a","note.m4a","audio/mp4",durationMs=5000),seal(c,"report.pdf","../../Library/Report?.pdf","application/pdf")])
 say(c,"agent","",[seal(c,"fake.png","holiday.png","image/png"),seal(c,"chart.png","page.svg","image/svg+xml")])
 c=chat("Files that don't open")
-f=seal(c,"chart.png","a.png","image/png",width=1600,height=1000); g=seal(c,"photo.jpg","b.jpg","image/jpeg"); 
-bad=dict(g,key=f["key"])
-body=subprocess.run(["bun",HERE+"/refused.ts"],input=json.dumps({"pub":c["pub"],"c":{"rootId":c["id"],"sender":ME,"text":"Here are the two drafts for the front page.","files":[f,bad]}}),capture_output=True,text=True,check=True,cwd=R).stdout.strip()
-row(c,"me",body,None,ids([f,g]))
-body=subprocess.run(["bun",HERE+"/refused.ts"],input=json.dumps({"pub":c["pub"],"c":{"rootId":c["id"],"sender":"session:"+c["id"],"text":"And my version of the second one.","files":[f,bad]}}),capture_output=True,text=True,check=True,cwd=R).stdout.strip()
-row(c,"agent",body,None,ids([]))
+if not os.environ.get("RUN_PLAIN"):
+    f=seal(c,"chart.png","a.png","image/png",width=1600,height=1000); g=seal(c,"photo.jpg","b.jpg","image/jpeg");
+    bad=dict(g,key=f["key"])
+    body=subprocess.run(["bun",HERE+"/refused.ts"],input=json.dumps({"pub":c["pub"],"c":{"rootId":c["id"],"sender":ME,"text":"Here are the two drafts for the front page.","files":[f,bad]}}),capture_output=True,text=True,check=True,cwd=R).stdout.strip()
+    row(c,"me",body,None,ids([f,g]))
+    body=subprocess.run(["bun",HERE+"/refused.ts"],input=json.dumps({"pub":c["pub"],"c":{"rootId":c["id"],"sender":"session:"+c["id"],"text":"And my version of the second one.","files":[f,bad]}}),capture_output=True,text=True,check=True,cwd=R).stdout.strip()
+    row(c,"agent",body,None,ids([]))
+else: say(c,"me","Here are the two drafts for the front page.",[seal(c,"chart.png","a.png","image/png"),seal(c,"photo.jpg","b.jpg","image/jpeg")])
 c=chat("Removed and damaged files")
 f=seal(c,"chart.png","gone.png","image/png",width=1600,height=1000); g=seal(c,"photo.jpg","kept.jpg","image/jpeg",width=1200,height=1600)
 say(c,"me","One picture was removed.",[f,g],[g["attachmentId"]])

@@ -87,27 +87,85 @@ jobs:
           compression-level: 0
           retention-days: 3
 
-  run:
-    needs: [server, app]
+  # The same for the app as master has it (the commit below): the comparison.
+  app-control:
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - name: The app of master
+        env:
+          CONTROL: 51ac2b36b5164873a95f1c7b8b29c53700b81bcb
+        run: |
+          git fetch -q --depth 1 origin "$CONTROL"
+          git rm -rq apps/ios && git checkout -q "$CONTROL" -- apps/ios
+      - name: Select Xcode 27
+        run: bash .github/scripts/select-xcode.sh
+      - name: Install tuist
+        run: |
+          curl -fsSL https://mise.run | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+      - name: Pin tuist
+        run: mise use -g tuist@4.215.1 && tuist version
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+          workspaces: apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build the app's Rust library (simulator)
+        env:
+          MOBILE_APPLE_TARGETS: aarch64-apple-ios-sim
+        run: bash apps/desktop/crates/exponential-mobile-ffi/build-ios.sh
+      - name: Build the push library (simulator)
+        env:
+          ENET_PUSH_ONLY: "1"
+          ENET_APPLE_TARGETS: aarch64-apple-ios-sim
+        run: bash apps/desktop/crates/exponential-net-ffi/build-ios.sh
+      - name: Build sealtool
+        run: cargo build --manifest-path scripts/app-runs/ios/sealtool/Cargo.toml --target-dir "$RUNNER_TEMP/sealtool"
+      - name: Resolve SPM dependencies
+        working-directory: apps/ios
+        run: tuist install
+      - name: Build the app and its tests
+        run: RUN_CONTROL=1 bash scripts/app-runs/ios/app.sh "$RUNNER_TEMP/dd"
+      # tar keeps the links and modes an artifact would drop.
+      - run: tar -czf "$RUNNER_TEMP/app-control.tgz" -C "$RUNNER_TEMP/dd/Build" Products -C "$RUNNER_TEMP/sealtool/debug" sealtool
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-control
+          path: ${{ runner.temp }}/app-control.tgz
+          compression-level: 0
+          retention-days: 3
+
+  run:
+    needs: [server, app, app-control]
+    runs-on: xcode-27
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: phone-1
             tests: testOpen testSignOutWhilePlaying testSecondAccount testSecondAccountNoKeys testShareFile testSignOut testKill testMeasure
+            control: testSignOut testSignOut
           - name: phone-2
             expui: true
-            tests: testBackground testLock testSharePicture testSignOutWhileSharing testOffline testDamaged testViewer testAnswer
+            control: testChats testWalk testAnswer
+            tests: testChats testBackground testLock testSharePicture testSignOutWhileSharing testOffline testDamaged testViewer testAnswer
           - name: small
             device: iPhone SE (3rd generation)
             look: light
             text: UICTContentSizeCategoryAccessibilityL
-            tests: testOpen testWalk testShareFile testViewer testAnswer
+            control: testChats testChats testWalk testAnswer
+            tests: testChats testChats testOpen testWalk testShareFile testViewer testAnswer
           - name: tablet
             device: iPad (A16)
-            tests: testOpen testWalk testShareFile testSharePicture testViewer testAnswer testSignOut
+            control: testChats testWalk testAnswer
+            tests: testChats testOpen testWalk testShareFile testSharePicture testViewer testAnswer testSignOut
     name: run (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
@@ -130,6 +188,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/server.tgz" -C apps/web .output
           tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" media
           tar -xzf "$RUNNER_TEMP/app.tgz" -C "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/control" && tar -xzf "$RUNNER_TEMP/app-control.tgz" -C "$RUNNER_TEMP/control"
       - name: Another simulator
         if: matrix.device
         env:
@@ -149,6 +208,20 @@ jobs:
         run: >-
           bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
           "$RUNNER_TEMP/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out"
+      # The same chats with ordinary files, on the same simulator.
+      - name: Run master's app
+        if: ${{ !cancelled() }}
+        env:
+          RUN_PLAIN: "1"
+          RUN_TESTS: ${{ matrix.control }}
+          RUN_LOOK: ${{ matrix.look }}
+          RUN_TEXT: ${{ matrix.text }}
+          RUN_DIR: ${{ runner.temp }}/run-control
+          MEDIA: ${{ runner.temp }}/media
+          SEALTOOL: ${{ runner.temp }}/sealtool
+        run: >-
+          bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
+          "$RUNNER_TEMP/control/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out/control"
       - name: Run the ExpUI suite
         if: ${{ !cancelled() && matrix.expui }}
         run: |

@@ -87,21 +87,22 @@ final class FileRunTests: XCTestCase {
         return app
     }
     /// Drags the page under `x` by about a third of the screen, without a throw.
-    @MainActor private func drag(_ app: XCUIApplication, _ x: CGFloat, up: Bool) {
+    @MainActor private func drag(_ app: XCUIApplication, _ x: CGFloat, up: Bool, step: CGFloat = 0.32) {
         let h = app.frame.height, zero = app.coordinate(withNormalizedOffset: .zero)
-        let low = zero.withOffset(CGVector(dx: x, dy: h * 0.68)), high = zero.withOffset(CGVector(dx: x, dy: h * 0.36))
+        let low = zero.withOffset(CGVector(dx: x, dy: h * (0.36 + step))), high = zero.withOffset(CGVector(dx: x, dy: h * 0.36))
         (up ? low : high).press(forDuration: 0.02, thenDragTo: up ? high : low, withVelocity: .fast, thenHoldForDuration: 0.1)
     }
     /// Scrolls until the element stands clear of the bars.
     @MainActor private func reach(_ app: XCUIApplication, _ e: XCUIElement, x: CGFloat, up first: Bool) -> Bool {
-        let h = app.frame.height; var up = first, misses = 0, last: CGFloat?
+        let h = app.frame.height; var up = first, misses = 0, last: CGFloat?, step: CGFloat = 0.32
         var trail: [String] = []; defer { if trail.count >= 15 { say("searched: \(trail.joined(separator: " | "))") } }
         for _ in 0..<45 {
             if e.exists {
                 let y = e.frame.midY
                 if y > 165, y < h - 170 { return true }
                 if let last, abs(last - y) < 2 { return e.isHittable }
-                last = y; drag(app, x, up: y > h / 2)
+                if let last, (last > h / 2) != (y > h / 2) { step = max(0.08, step / 2) }
+                last = y; drag(app, x, up: y > h / 2, step: step)
             } else {
                 misses += 1; last = nil
                 trail.append("\(up ? "up" : "down") \(app.buttons.matching(identifier: "chat-row").allElementsBoundByIndex.last?.label.prefix(28) ?? "-")")
@@ -165,10 +166,13 @@ final class FileRunTests: XCTestCase {
     @MainActor private func closeSheet(_ app: XCUIApplication) {
         let open = anyElement(app, identified: "ActivityListView"), at = Date()
         check(open.exists, "the sheet is open")
-        let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height, x = app.frame.width / 2
+        // The sheet draws its button itself, in its top right corner; the frame
+        // it reports leaves the sheet's own place out.
+        let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height; var n = 0
         repeat {
-            if !tapNow(app, app.buttons["Close"]) {
-                zero.withOffset(CGVector(dx: x, dy: h * 0.12)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: x, dy: h * 0.95)))
+            n += 1; guard let at = try? open.snapshot().frame else { break }
+            if n % 2 == 1 { zero.withOffset(CGVector(dx: at.maxX - 42, dy: at.minY + 42)).tap() } else {
+                zero.withOffset(CGVector(dx: at.midX, dy: at.minY + 42)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: at.midX, dy: h * 0.95)))
             }
         } while !open.waitForNonExistence(timeout: 4) && Date().timeIntervalSince(at) < 90
         say("the sheet took \(Int(Date().timeIntervalSince(at))) s to close"); must(!open.exists, "the sheet is closed")
@@ -181,6 +185,12 @@ final class FileRunTests: XCTestCase {
             open(app, t); keep("\(i + 1)"); dump(app, "\(i + 1)"); say("\(t): \(copies().count) copies on disk"); back(app)
         }
         check(noCopies(), "nothing opened is left once the chats are closed: \(copies().count)")
+    }
+
+    /// The chats with the most files, again and again.
+    @MainActor func testChats() {
+        let app = start()
+        for _ in 0..<2 { for t in ["Clip, note and report", "Pictures from the site visit", "Large files"] { open(app, t); back(app) } }
     }
 
     @MainActor private func toast(_ app: XCUIApplication, _ text: String, _ t: Double = 10) -> Bool { has(app, text).waitForExistence(timeout: t) }
@@ -364,8 +374,10 @@ final class FileRunTests: XCTestCase {
         open(app, "Where the long page is"); keep("second-link"); dump(app, "second-link")
         // The link is the last words of its line, not an element of its own.
         let link = app.textViews.matching(NSPredicate(format: "label ENDSWITH 'the long page'")).firstMatch
-        must(link.waitForExistence(timeout: 10), "the link"); link.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
-        must(app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == 'Long page'")).firstMatch.waitForExistence(timeout: 15), "Long page is open for the second person")
+        let page = app.staticTexts.matching(NSPredicate(format: "identifier == 'chat-title' AND label == 'Long page'")).firstMatch
+        must(link.waitForExistence(timeout: 10), "the link")
+        for _ in 0..<3 where !page.exists { if link.exists { link.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap() }; _ = page.waitForExistence(timeout: 15) }
+        must(page.exists, "Long page is open for the second person")
         if !keys {
             settle(12); let tab = app.buttons["session-tabs-results"]; say("results tab: \(tab.label)")
             if tab.isEnabled { tab.tap(); settle(4) }

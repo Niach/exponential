@@ -10,8 +10,10 @@ undo() { rm -f ${ADDED[@]+"${ADDED[@]}"}; [ -z "$SAVED" ] || mv "$SAVED" "$A/Exp
 trap undo EXIT
 add() { [ ! -e "$2/$1" ]; cp "$HERE/$1" "$2/"; ADDED+=("$2/$1"); }
 if [ -f "$A/ExpCore/Sources/Domain/UploadOutcomes.swift" ]; then add UploadRunTests.swift "$A/ExponentialUITests"; fi
-if grep -rq "class SealedFiles\|actor SealedFiles" "$A/Exponential" "$A/ExpCore/Sources"; then
+if [ -n "${RUN_CONTROL:-}" ] || grep -rq "class SealedFiles\|actor SealedFiles" "$A/Exponential" "$A/ExpCore/Sources"; then
   add FileRunTests.swift "$A/ExponentialUITests"; add RunProbe.swift "$A/Exponential"
+  # An app from before encrypted files: the probe without what measures them.
+  grep -rq "class SealedFiles" "$A/ExpCore/Sources" || sed -i '' '/case "measure":/,/measure failed/d' "$A/Exponential/RunProbe.swift"
   SAVED=$A/Exponential/.AppDependencies.saved; cp "$A/Exponential/AppDependencies.swift" "$SAVED"
   python3 - "$A/Exponential/AppDependencies.swift" <<'P'
 import sys

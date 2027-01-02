@@ -37,21 +37,7 @@ enum RunProbe {
             try? (old + s + "\n").write(to: url, atomically: true, encoding: .utf8)
         }
         log("start \(deps.auth.authenticatedAccountIds.count) accounts")
-        // Each time the main thread took no work for two seconds or more.
-        let began = Date()
-        Thread.detachNewThread {
-            while true {
-                let at = Date(), free = DispatchSemaphore(value: 0)
-                DispatchQueue.main.async { free.signal() }
-                free.wait(); let took = Date().timeIntervalSince(at)
-                if took > 2, let line = String(format: "stall %.1f s, %.0f s after the start\n", took, at.timeIntervalSince(began)).data(using: .utf8) {
-                    let path = dir + "/stalls"
-                    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
-                    if let file = FileHandle(forWritingAtPath: path) { file.seekToEndOfFile(); file.write(line); try? file.close() }
-                }
-                usleep(200_000)
-            }
-        }
+        MainWatch.start(dir + "/stalls", main: mach_thread_self())
         Task { @MainActor in
             while true {
                 try? await Task.sleep(nanoseconds: 50_000_000)
@@ -90,6 +76,80 @@ enum RunProbe {
                 }
             }
         }
+    }
+}
+
+/// Writes down each time the main thread took no work for two seconds or
+/// more: when, where it stood meanwhile, and how much of it it was running.
+enum MainWatch {
+    static func start(_ path: String, main: thread_t) {
+        FileManager.default.createFile(atPath: path, contents: nil)
+        let began = Date()
+        func write(_ line: String) {
+            guard let file = FileHandle(forWritingAtPath: path), let data = (line + "\n").data(using: .utf8) else { return }
+            file.seekToEndOfFile(); file.write(data); try? file.close()
+        }
+        Thread.detachNewThread {
+            while true {
+                let at = Date(), free = DispatchSemaphore(value: 0), cpu = used(main).cpu
+                DispatchQueue.main.async { free.signal() }
+                var n = 0, last = ""
+                while free.wait(timeout: .now() + (n < 5 ? 2 : 10)) == .timedOut {
+                    n += 1; if n > 40 { continue }
+                    if n == 1 { write(String(format: "blocked %.0f s after the start", at.timeIntervalSince(began))) }
+                    let asleep = Date(); usleep(50_000); let late = Date().timeIntervalSince(asleep) - 0.05
+                    var load = [0.0, 0, 0]; getloadavg(&load, 3)
+                    let now = used(main), where_ = stack(main)
+                    write(String(format: "  at %.1f s: %@, %.1f s of it running, this thread %.1f s late, load %.0f", Date().timeIntervalSince(at), now.state, now.cpu - cpu, late, load[0]))
+                    if where_ != last { write(where_); last = where_ }
+                }
+                if n > 0 { write(String(format: "stall %.1f s, %.0f s after the start, %.1f s of it running", Date().timeIntervalSince(at), at.timeIntervalSince(began), used(main).cpu - cpu)) }
+                usleep(200_000)
+            }
+        }
+    }
+
+    private static func used(_ thread: thread_t) -> (cpu: Double, state: String) {
+        var info = thread_basic_info(), count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
+        }
+        let s = Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000_000
+        return (s, info.run_state == TH_STATE_RUNNING ? "running" : info.run_state == TH_STATE_WAITING ? "waiting" : "state \(info.run_state)")
+    }
+
+    private static func stack(_ thread: thread_t) -> String {
+        #if arch(arm64)
+        // Nothing may be allocated while the thread is held.
+        let frames = UnsafeMutablePointer<UInt>.allocate(capacity: 64); defer { frames.deallocate() }
+        var n = 0, state = arm_thread_state64_t(), count = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / 4)
+        guard thread_suspend(thread) == KERN_SUCCESS else { return "  ?" }
+        let got = withUnsafeMutablePointer(to: &state) { p in
+            p.withMemoryRebound(to: natural_t.self, capacity: Int(count)) { thread_get_state(thread, thread_state_flavor_t(ARM_THREAD_STATE64), $0, &count) }
+        }
+        if got == KERN_SUCCESS {
+            frames[0] = UInt(state.__pc); frames[1] = UInt(state.__lr); n = 2
+            var fp = UInt(state.__fp)
+            while n < 64, fp != 0, fp & 7 == 0 {
+                var pair: (UInt, UInt) = (0, 0), size: vm_size_t = 0
+                let ok = withUnsafeMutablePointer(to: &pair) { vm_read_overwrite(mach_task_self_, vm_address_t(fp), 16, vm_address_t(UInt(bitPattern: $0)), &size) }
+                guard ok == KERN_SUCCESS, pair.1 != 0 else { break }
+                frames[n] = pair.1; n += 1
+                guard pair.0 > fp else { break }
+                fp = pair.0
+            }
+        }
+        thread_resume(thread)
+        return (0..<n).map { i in
+            var d = Dl_info(), a = frames[i] & 0x0000_000f_ffff_ffff
+            if i > 0, a > 0 { a -= 1 }
+            guard dladdr(UnsafeRawPointer(bitPattern: a), &d) != 0, let f = d.dli_fname else { return "    ?" }
+            let image = URL(fileURLWithPath: String(cString: f)).lastPathComponent
+            return "    \(image) \(d.dli_sname.map { String(cString: $0).prefix(150) } ?? "?")"
+        }.joined(separator: "\n")
+        #else
+        return "  ?"
+        #endif
     }
 }
 #endif
