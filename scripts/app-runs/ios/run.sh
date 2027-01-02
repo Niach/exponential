@@ -29,7 +29,8 @@ for t in "${T[@]}"; do
   one; e=$?
   # The simulator, not the app: once more, and said so.
   if [ $e != 0 ] && grep -qE "Failed to launch|Timed out while launching|crashed while preparing to run tests" "$RUN_DIR/${t#*/}.log"; then
-    echo "== $t: the simulator didn't start the test, once more"; rm -rf "$o"; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; one; e=$?
+    echo "== $t: the simulator didn't start the test, once more (the app $([ -e "$o/dir/log" ] && echo "HAD started" || echo "had not started"))"
+    grep -E "crashed|Failed to launch|Timed out while launching" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -3; rm -rf "$o"; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; one; e=$?
   fi
   [ $e = 0 ] || bad=1
   echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" "$o/dir/stalls" 2>/dev/null
