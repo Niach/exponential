@@ -639,6 +639,56 @@ mod tests {
         }
     }
 
+    /// A held chat file is on the list, and its account signs in again before
+    /// it went: the folder it opens then has the same paths, and the tries
+    /// that come later leave all of it.
+    #[test]
+    fn a_new_sign_ins_chat_files_survive_the_list() {
+        let tmp = crate::test_home::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let roots = [data.clone()];
+        let kept = Kept::new(vec![tmp.path().join("repos")]);
+        let open = || api::chat_files::opening(&data, "a").unwrap().file_dir("s-1", "a-1").unwrap().join("a.png");
+        let sign_in = || {
+            fs::write(data.join("accounts.json"), r#"{"accounts":[{"id":"a"}]}"#).unwrap();
+            api::chat_files::admit(&data, "a", || true).unwrap();
+        };
+        fs::create_dir_all(&data).unwrap();
+        sign_in();
+        let held = write(open());
+        let lock = data.join("accounts/a/chat-files/lock");
+
+        // The reset and the start after it, while the file is held.
+        let hold = Held::new(&held);
+        if cfg!(windows) {
+            // Elsewhere the folder is renamed away with what is held.
+            kept.close_chat_files(&data);
+        }
+        let stays = kept.delete_around(&data);
+        assert!(stays.contains(&held) && api::chat_files::opening(&data, "a").is_err());
+        // As if its lock had been held too.
+        let list = [held.clone(), lock.clone()];
+        note_left(&data, &list);
+        finish_in(&data, &roots, &kept, At::Start);
+        assert!(held.exists() && data.join(LEFT).exists());
+
+        // The sign-in, and the same file opened again. The next tries, with
+        // and without a word of the sign-in, and the next start.
+        drop(hold);
+        sign_in();
+        assert!(!held.exists());
+        let again = write(open());
+        assert_eq!(again, held);
+        for at in [At::Later(&AtomicBool::new(true)), At::Later(&AtomicBool::new(false)), At::Start] {
+            note_left(&data, &list);
+            finish_in(&data, &roots, &kept, at);
+            api::chat_files::finish(&data);
+            assert!(again.exists() && !fs::read_to_string(&lock).unwrap().is_empty());
+            assert!(api::chat_files::opening(&data, "a").is_ok());
+        }
+        assert!(!data.join(LEFT).exists());
+    }
+
     /// The next start deletes what had to stay, and the list with it.
     #[test]
     fn the_next_start_deletes_what_was_held() {
