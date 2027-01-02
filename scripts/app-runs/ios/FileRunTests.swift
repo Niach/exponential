@@ -106,7 +106,8 @@ final class FileRunTests: XCTestCase {
             } else {
                 misses += 1; last = nil
                 trail.append("\(up ? "up" : "down") \(app.buttons.matching(identifier: "chat-row").allElementsBoundByIndex.last?.label.prefix(28) ?? "-")")
-                if misses == 15 { up.toggle() }
+                // The list's end, or long enough one way: the other way.
+                if misses == 15 || (misses < 15 && trail.count > 2 && trail.suffix(3).allSatisfy { $0 == trail.last }) { up.toggle(); misses = max(misses, 15) }
                 drag(app, x, up: up)
             }
         }

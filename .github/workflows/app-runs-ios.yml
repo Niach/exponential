@@ -155,16 +155,19 @@ jobs:
           - name: phone-2
             expui: true
             control: testChats testWalk testAnswer
+            again: testChats
             tests: testChats testBackground testLock testSharePicture testSignOutWhileSharing testOffline testDamaged testViewer testAnswer
           - name: small
             device: iPhone SE (3rd generation)
             look: light
             text: UICTContentSizeCategoryAccessibilityL
             control: testChats testChats testWalk testAnswer
+            again: testChats testChats
             tests: testChats testChats testOpen testWalk testShareFile testViewer testAnswer
           - name: tablet
             device: iPad (A16)
             control: testChats testWalk testAnswer
+            again: testChats
             tests: testChats testOpen testWalk testShareFile testSharePicture testViewer testAnswer testSignOut
     name: run (${{ matrix.name }})
     steps:
@@ -222,6 +225,19 @@ jobs:
         run: >-
           bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
           "$RUNNER_TEMP/control/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out/control"
+      # Once more, so that neither app is the only one to come second.
+      - name: Run the app again
+        if: ${{ !cancelled() && matrix.again }}
+        env:
+          RUN_TESTS: ${{ matrix.again }}
+          RUN_LOOK: ${{ matrix.look }}
+          RUN_TEXT: ${{ matrix.text }}
+          RUN_DIR: ${{ runner.temp }}/run-again
+          MEDIA: ${{ runner.temp }}/media
+          SEALTOOL: ${{ runner.temp }}/sealtool
+        run: >-
+          bash scripts/app-runs/ios/server.sh bash scripts/app-runs/ios/run.sh
+          "$RUNNER_TEMP/Products" "$IOS_SIM_UDID" "$RUNNER_TEMP/out/again"
       - name: Run the ExpUI suite
         if: ${{ !cancelled() && matrix.expui }}
         run: |
