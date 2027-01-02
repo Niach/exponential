@@ -474,7 +474,7 @@ fn files_reach_an_agent_only_through_here() {
         }
     }
     found.sort();
-    assert_eq!(found, [Path::new("coding/src/sealed_files.rs"), Path::new("coding/src/sealed_files/tests.rs")]);
+    assert_eq!(found, [Path::new("coding/src/sealed_files/tests.rs"), Path::new("coding/src/sealed_files.rs")]);
 }
 
 #[test]

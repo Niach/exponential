@@ -9,7 +9,8 @@
 //! [`transport`] or [`reader`], which open a known file in memory. Nothing
 //! of it is used before its last block verified, and only the system's
 //! player gets a copy on disk, in the account's private folder
-//! ([`copy_for_player`]).
+//! ([`copy_for_player`]). [`forget_chats`] drops what opens files: one is
+//! opened after that only from its stored message again.
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -21,6 +22,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use anyhow::anyhow;
 use api::attachment_upload::{AttachmentFetchStatus, AttachmentTransport, EncryptedFile, UploadedImage};
 use api::TrpcClient;
+use coding::sealed_files::{is_among, Drops};
 use domain::image_message::SteerFile;
 use domain::sealed::{SealState, CARD_FILES_NOTE};
 use enet_core::sealed_file::{clean_file_name, file_display, sealed_file_bytes, FileDisplay, FileOpener};
@@ -59,12 +61,21 @@ struct Account {
     trpc: Arc<TrpcClient>,
 }
 
+/// What opens a file, and the counter ([`Files::era`]) from before it was
+/// read from its message or the memory: dropped since = it opens nothing.
+#[derive(Clone)]
+struct Held {
+    root: String,
+    file: SealedFile,
+    era: u64,
+}
+
 #[derive(Default)]
 struct State {
     account: Option<Account>,
     /// By attachment: the file as its message lists it, only while its row
     /// names it.
-    files: HashMap<String, SealedFile>,
+    files: HashMap<String, Held>,
     /// The unknown ones asked for, with the keys' counter at the time.
     looked: HashMap<String, u64>,
 }
@@ -73,8 +84,9 @@ struct State {
 #[derive(Default)]
 pub(crate) struct Files {
     state: RwLock<State>,
-    /// Moves when an account leaves: what was begun before is dropped.
-    era: AtomicU64,
+    /// An account left, or chats were dropped: what was begun before opens
+    /// and keeps nothing. Written only under `state`'s lock.
+    drops: RwLock<Drops>,
     revision: AtomicU64,
     /// Files a lookup found: open views paint again.
     found: AtomicU64,
@@ -103,14 +115,29 @@ impl Files {
     }
 
     fn era(&self) -> u64 {
-        self.era.load(Ordering::SeqCst)
+        self.drops.read().unwrap_or_else(|p| p.into_inner()).now()
+    }
+
+    fn dropped(&self, root: &str, era: u64) -> bool {
+        self.drops.read().unwrap_or_else(|p| p.into_inner()).since(root, era)
+    }
+
+    fn drop_chats(&self, roots: Option<&[String]>) {
+        self.drops.write().unwrap_or_else(|p| p.into_inner()).note(roots);
+        self.revision.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn forget_chats(&self, roots: Option<&[String]>) {
+        let mut state = self.write();
+        self.drop_chats(roots);
+        state.files.retain(|_, held| !is_among(roots, &held.root));
+        state.looked.clear();
     }
 
     fn start(&self, account: Account) {
         let mut state = self.write();
         if state.account.as_ref().is_some_and(|known| known.id != account.id) {
-            self.era.fetch_add(1, Ordering::SeqCst);
-            self.revision.fetch_add(1, Ordering::SeqCst);
+            self.drop_chats(None);
             *state = State::default();
         }
         state.account = Some(account);
@@ -118,28 +145,29 @@ impl Files {
 
     fn close(&self) {
         let mut state = self.write();
-        self.era.fetch_add(1, Ordering::SeqCst);
-        self.revision.fetch_add(1, Ordering::SeqCst);
+        self.drop_chats(None);
         *state = State::default();
     }
 
-    /// Keeps what opens `files`, unless the account changed since `era`. The
-    /// first a row names stays: another message that holds the same
-    /// attachment id changes nothing. `asked` = the one the server named this
-    /// message for: it replaces what was kept.
-    fn keep(&self, era: u64, files: Vec<SealedFile>, asked: Option<&str>) {
+    /// Keeps what opens `files` of the chat `root`, unless the account
+    /// changed or the chat was dropped since `era`. The first a row
+    /// names stays: another message that holds the same attachment id changes
+    /// nothing. `asked` = the one the server named this message for: it
+    /// replaces what was kept.
+    fn keep(&self, era: u64, root: &str, files: Vec<SealedFile>, asked: Option<&str>) {
         if files.is_empty() {
             return;
         }
         let mut state = self.write();
-        if self.era() != era || state.account.is_none() {
+        if self.dropped(root, era) || state.account.is_none() {
             return;
         }
         let mut new = false;
         for file in files {
             let id = file.object.attachment_id.clone();
             if asked == Some(id.as_str()) || !state.files.contains_key(&id) {
-                new |= state.files.insert(id, file.clone()).as_ref() != Some(&file);
+                let held = Held { root: root.to_string(), file: file.clone(), era };
+                new |= state.files.insert(id, held).is_none_or(|before| before.file != file);
             }
         }
         if new {
@@ -147,14 +175,14 @@ impl Files {
         }
     }
 
-    fn get(&self, id: &str) -> Option<SealedFile> {
+    fn get(&self, id: &str) -> Option<Held> {
         self.read().files.get(id).cloned()
     }
 
     fn info(&self, src: &str) -> Option<Info> {
         let id = id_of(src)?;
         let state = self.read();
-        let file = state.files.get(&id)?;
+        let file = &state.files.get(&id)?.file;
         let (display, content_type) = file_display(&file.content_type);
         let size = file.width.zip(file.height).filter(|(w, h)| *w > 0 && *h > 0).map(|(w, h)| (w as f32, h as f32));
         Some(Info { name: clean_file_name(&file.name), display, content_type, size, id })
@@ -162,35 +190,34 @@ impl Files {
 
     /// The bytes of `file`, all of them or none. One that does not open is
     /// asked for once more.
-    fn open(&self, trpc: &TrpcClient, file: &SealedFile) -> anyhow::Result<Vec<u8>> {
-        self.or_ask(trpc, file, |file| self.open_once(trpc, file))
+    fn open(&self, trpc: &TrpcClient, held: &Held) -> anyhow::Result<Vec<u8>> {
+        self.or_ask(trpc, held, |held| self.open_once(trpc, held))
     }
 
-    fn or_ask<T>(&self, trpc: &TrpcClient, file: &SealedFile, open: impl Fn(&SealedFile) -> anyhow::Result<T>) -> anyhow::Result<T> {
-        let era = self.era();
-        open(file).or_else(|err| {
-            // Gone, or signed out: nothing to ask.
-            if self.era() != era || err.downcast_ref() == Some(&AttachmentFetchStatus(404)) {
+    fn or_ask<T>(&self, trpc: &TrpcClient, held: &Held, open: impl Fn(&Held) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        open(held).or_else(|err| {
+            // Gone, or dropped meanwhile: nothing to ask.
+            if self.dropped(&held.root, held.era) || err.downcast_ref() == Some(&AttachmentFetchStatus(404)) {
                 return Err(err);
             }
-            match self.look_up(trpc, &file.object.attachment_id) {
-                Some(found) if found != *file => open(&found),
+            match self.look_up(trpc, &held.file.object.attachment_id) {
+                Some(found) if found.file != held.file => open(&found),
                 _ => Err(err),
             }
         })
     }
 
-    fn open_once(&self, trpc: &TrpcClient, file: &SealedFile) -> anyhow::Result<Vec<u8>> {
+    fn open_once(&self, trpc: &TrpcClient, held: &Held) -> anyhow::Result<Vec<u8>> {
         struct Opening<'a> {
             files: &'a Files,
-            era: u64,
+            held: &'a Held,
             opener: FileOpener,
             out: Vec<u8>,
         }
         impl io::Write for Opening<'_> {
             fn write(&mut self, stored: &[u8]) -> io::Result<usize> {
-                // Signed out meanwhile: the rest is not fetched.
-                if self.files.era() != self.era {
+                // Signed out or dropped meanwhile: the rest is not fetched.
+                if self.files.dropped(&self.held.root, self.held.era) {
                     return Err(io::Error::other("stopped"));
                 }
                 self.opener.update(stored, &mut self.out).map_err(|err| io::Error::other(err.as_str()))?;
@@ -201,14 +228,14 @@ impl Files {
             }
         }
         let refused = || anyhow!(FILES_REFUSED_TEXT);
-        let (era, id, entry) = (self.era(), &file.object.attachment_id, &file.object.entry);
+        let (id, entry) = (&held.file.object.attachment_id, &held.file.object.entry);
         let stored = sealed_file_bytes(entry.size);
         let opener = FileOpener::new(entry, stored).map_err(|_| refused())?;
-        let mut opening = Opening { files: self, era, opener, out: Vec::new() };
+        let mut opening = Opening { files: self, held, opener, out: Vec::new() };
         api::attachments::copy_sealed(trpc, id, stored, &mut opening).map_err(|err| fetch_error(err, id))?;
         let Opening { opener, out, .. } = opening;
         opener.finish().map_err(|_| refused())?;
-        if self.era() != era {
+        if self.dropped(&held.root, held.era) {
             return Err(refused());
         }
         Ok(out)
@@ -216,7 +243,7 @@ impl Files {
 
     /// Asks the server for the message that carries `id` and keeps its
     /// files. `None` = there is none, or it does not open here. Blocking.
-    fn look_up(&self, trpc: &TrpcClient, id: &str) -> Option<SealedFile> {
+    fn look_up(&self, trpc: &TrpcClient, id: &str) -> Option<Held> {
         let era = self.era();
         let row = api::attachments::sealed_message(trpc, id).ok()?;
         let mut files = Vec::new();
@@ -234,11 +261,11 @@ impl Files {
         }
         let files = here(&files, row.attachment_ids.as_deref().unwrap_or_default());
         let found = files.iter().find(|file| file.object.attachment_id == id).cloned();
-        self.keep(era, files, Some(id));
+        self.keep(era, &row.root_id, files, Some(id));
         if found.is_some() {
             self.found.fetch_add(1, Ordering::SeqCst);
         }
-        found
+        found.map(|file| Held { root: row.root_id, file, era })
     }
 }
 
@@ -265,23 +292,23 @@ fn here(files: &[SealedFile], stored: &[String]) -> Vec<SealedFile> {
 
 /// An opened body as the app shows it. `stored` = the attachments its row
 /// names, `None` = not known (a chat list's digest): every file is listed
-/// then, and none kept.
-pub(crate) fn open_body(era: u64, opened: OpenedMessage, stored: Option<&[String]>) -> (Option<SealState>, Option<String>) {
-    FILES.open_body(era, opened, stored)
+/// then, and none kept. `era` = [`era`], before it was opened.
+pub(crate) fn open_body(era: u64, root: &str, opened: OpenedMessage, stored: Option<&[String]>) -> (Option<SealState>, Option<String>) {
+    FILES.open_body(era, root, opened, stored)
 }
 
 /// The same for a card: its answer's files in the form of an answer's that
 /// are not encrypted, [`CARD_FILES_NOTE`] when its files do not open.
-pub(crate) fn open_card(era: u64, opened: OpenedFileCard, stored: Option<&[String]>) -> (Option<SealState>, Value) {
-    FILES.open_card(era, opened, stored)
+pub(crate) fn open_card(era: u64, root: &str, opened: OpenedFileCard, stored: Option<&[String]>) -> (Option<SealState>, Value) {
+    FILES.open_card(era, root, opened, stored)
 }
 
 impl Files {
-    fn open_body(&self, era: u64, opened: OpenedMessage, stored: Option<&[String]>) -> (Option<SealState>, Option<String>) {
+    fn open_body(&self, era: u64, root: &str, opened: OpenedMessage, stored: Option<&[String]>) -> (Option<SealState>, Option<String>) {
         let text = opened.text.map(|text| match &opened.files {
             Some(files) => {
                 if let Some(stored) = stored {
-                    self.keep(era, here(files, stored), None);
+                    self.keep(era, root, here(files, stored), None);
                 }
                 with_files(&text, files, stored)
             }
@@ -293,7 +320,7 @@ impl Files {
         (SealState::from_status(opened.status.as_str()), text)
     }
 
-    fn open_card(&self, era: u64, opened: OpenedFileCard, stored: Option<&[String]>) -> (Option<SealState>, Value) {
+    fn open_card(&self, era: u64, root: &str, opened: OpenedFileCard, stored: Option<&[String]>) -> (Option<SealState>, Value) {
         let state = SealState::from_status(opened.status.as_str());
         let OpenedFileCard { mut card, files, answer_files, .. } = opened;
         let Some(fields) = card.as_object_mut().filter(|_| state == Some(SealState::Opened)) else { return (state, card) };
@@ -318,7 +345,7 @@ impl Files {
             fields.insert("attachmentId".into(), GONE_ID.into());
         }
         if let Some(stored) = stored {
-            self.keep(era, here(&files, stored), None);
+            self.keep(era, root, here(&files, stored), None);
             for file in files.iter().filter(|file| !stored.contains(&file.object.attachment_id)) {
                 replace_id(&mut card, &file.object.attachment_id);
             }
@@ -395,8 +422,16 @@ pub(crate) fn close() {
     FILES.close();
 }
 
+/// Drops what opens the files of `roots` (`None` = of every chat), also from
+/// the opens that run: none of them shows or hands out a file any more. The
+/// account stays; a row that opens again brings its files back.
+#[allow(dead_code)]
+pub(crate) fn forget_chats(roots: Option<&[String]>) {
+    FILES.forget_chats(roots);
+}
+
 /// Taken before a row is opened: what it names is kept only while the same
-/// account is signed in.
+/// account is signed in and its chat was not dropped.
 pub(crate) fn era() -> u64 {
     FILES.era()
 }
@@ -477,7 +512,7 @@ const ENCRYPTED_STATUS: u16 = 412;
 
 impl Transport {
     /// The encrypted file behind `url`, or the ordinary one's bytes.
-    fn resolve(&self, url: &str) -> anyhow::Result<Result<SealedFile, Vec<u8>>> {
+    fn resolve(&self, url: &str) -> anyhow::Result<Result<Held, Vec<u8>>> {
         let src = relative(url, Some(self.trpc.base_url()));
         let Some(id) = id_of(src) else { return self.inner.fetch(url).map(Err) };
         if id == GONE_ID {
@@ -583,15 +618,17 @@ pub(crate) fn copy_for_player(attachment_id: &str) -> anyhow::Result<PathBuf> {
 
 impl Files {
     fn copy_for_player(&self, attachment_id: &str) -> anyhow::Result<PathBuf> {
-        let (account, file) = {
+        let (account, held) = {
             let state = self.read();
             state.account.clone().zip(state.files.get(&attachment_id.to_ascii_lowercase()).cloned()).ok_or_else(|| anyhow!(FILES_REFUSED_TEXT))?
         };
-        self.or_ask(&account.trpc, &file, |file| self.copy_once(&account, file))
+        self.or_ask(&account.trpc, &held, |held| self.copy_once(&account, held))
     }
 
-    fn copy_once(&self, account: &Account, file: &SealedFile) -> anyhow::Result<PathBuf> {
-        let (era, id, entry) = (self.era(), &file.object.attachment_id, &file.object.entry);
+    fn copy_once(&self, account: &Account, held: &Held) -> anyhow::Result<PathBuf> {
+        let file = &held.file;
+        let (id, entry) = (&file.object.attachment_id, &file.object.entry);
+        let still = || if self.dropped(&held.root, held.era) { Err(anyhow!(FILES_REFUSED_TEXT)) } else { Ok(()) };
         let (display, content_type) = file_display(&file.content_type);
         if !matches!(display, FileDisplay::Video | FileDisplay::Audio) {
             return Err(anyhow!(FILES_REFUSED_TEXT));
@@ -602,6 +639,7 @@ impl Files {
             let path = open.played_dir(id)?.join(&name);
             // It has its name only since its last block verified.
             if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == entry.size) {
+                still()?;
                 return Ok(path);
             }
         }
@@ -613,9 +651,11 @@ impl Files {
         // finds the folder gone.
         let open = api::chat_files::opening(&account.data_dir, &account.id)?;
         let path = open.played_dir(id)?.join(&name);
+        still()?;
         enet_core::sealed_file::open_file(entry, &download.path(), &path).map_err(|_| anyhow!(FILES_REFUSED_TEXT))?;
-        if self.era() != era {
-            return Err(anyhow!(FILES_REFUSED_TEXT));
+        if let Err(err) = still() {
+            let _ = std::fs::remove_file(&path);
+            return Err(err);
         }
         Ok(path)
     }
