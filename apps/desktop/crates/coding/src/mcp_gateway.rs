@@ -1565,10 +1565,11 @@ fn result_json(result: &Value) -> Option<Value> {
 /// or its clear part with the placeholder.
 /// `reach` = this session may open the files of `root`'s chat.
 fn open_card_for_agent(root: &str, card: &Value, stored: Option<&[String]>, reach: bool) -> Value {
+    let since = sealed_files::now();
     let mut opened = sealing::open_file_card(root, card);
     opened.files = opened.files.filter(|files| reach || files.is_empty());
     let readable = matches!(opened.status, MessageStatus::Opened | MessageStatus::Plain);
-    let (mut out, _) = sealed_files::agent_card(root, opened, stored);
+    let (mut out, _) = sealed_files::agent_card(root, opened, stored, since);
     if !readable {
         out["locked"] = Value::String(sealing::LOCKED_TEXT.to_string());
     }
@@ -1592,9 +1593,10 @@ fn message_with_files(root: &str, message: &Map<String, Value>, stored: Option<&
         author_id: text("authorId"),
         author_session_id: text("authorSessionId"),
     };
+    let since = sealed_files::now();
     let mut opened = sealing::open_file_body(&row, &body);
     opened.files = opened.files.filter(|files| reach || files.is_empty());
-    Some(sealed_files::agent_text(root, opened, stored).unwrap_or_else(|| sealing::LOCKED_TEXT.to_string()))
+    Some(sealed_files::agent_text(root, opened, stored, since).unwrap_or_else(|| sealing::LOCKED_TEXT.to_string()))
 }
 
 /// The show arguments without the gateway-only picture `attachmentId`s

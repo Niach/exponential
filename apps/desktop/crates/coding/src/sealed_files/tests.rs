@@ -22,6 +22,18 @@ fn id(n: u8) -> String {
     format!("aaaaaaaa-0000-4000-8000-0000000000{n:02}")
 }
 
+/// What [`may_give`] is asked, and what it answers.
+type Gate = Box<dyn FnMut(&str, &str) -> Result<(), &'static str> + Send>;
+static GATE: Mutex<Option<Gate>> = Mutex::new(None);
+
+pub(super) fn asked(root_id: &str, session_id: &str) -> Result<(), &'static str> {
+    GATE.lock().unwrap_or_else(|p| p.into_inner()).as_mut().map_or(Ok(()), |gate| gate(root_id, session_id))
+}
+
+fn gate(gate: Option<Gate>) {
+    *GATE.lock().unwrap_or_else(|p| p.into_inner()) = gate;
+}
+
 /// The server's half: stored bytes, and the message each attachment is in.
 #[derive(Default)]
 struct Server {
@@ -71,12 +83,14 @@ struct Rig {
     dir: PathBuf,
     server: Arc<Server>,
     public: [u8; 32],
+    secret: [u8; 32],
     // Last: the others are gone before the next test's fake is installed.
     _serial: crate::sealing::test_support::Serial,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        gate(None);
         uninstall();
         let _ = fs::remove_dir_all(&self.dir);
     }
@@ -94,7 +108,7 @@ impl Rig {
         let dir = std::env::temp_dir().join(format!("sealed-files-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         api::chat_files::admit(&dir, ACCOUNT, || true).unwrap();
-        Self { dir, server: Arc::default(), public: key.public, _serial }
+        Self { dir, server: Arc::default(), public: key.public, secret: key.secret, _serial }
     }
 
     fn files(&self) -> ChatFiles {
@@ -233,7 +247,7 @@ fn another_message_with_the_same_id_changes_nothing() {
                     // The row: which attachments it names, `None` = not known.
                     let read = |body: &str, from: &str, stored: Option<&[String]>| {
                         let sealed = SealedRow { root_id: ROOT.into(), author_kind: "agent".into(), author_id: None, author_session_id: Some(from.into()) };
-                        agent_text(ROOT, crate::sealing::open_file_body(&sealed, body), stored).unwrap()
+                        agent_text(ROOT, crate::sealing::open_file_body(&sealed, body), stored, now()).unwrap()
                     };
                     let ids = [id(1)];
                     let read_own = || read(&own, "s-9", own_known.then_some(&ids[..]));
@@ -279,8 +293,8 @@ fn a_second_name_for_a_file_is_not_taken() {
     let renamed = SealedFile { name: "run.sh".into(), content_type: "text/x-sh".into(), ..own.clone() };
     for (first, second) in [((&own, true), (&renamed, false)), ((&renamed, false), (&own, true)), ((&own, true), (&renamed, true))] {
         forget();
-        remember(ROOT, std::slice::from_ref(first.0), first.1);
-        remember(ROOT, std::slice::from_ref(second.0), second.1);
+        remember(now(), ROOT, std::slice::from_ref(first.0), first.1);
+        remember(now(), ROOT, std::slice::from_ref(second.0), second.1);
         assert_eq!(rig.files().local_copy(&id(1)).ok().unwrap().name, "a.png");
     }
 }
@@ -292,17 +306,181 @@ fn a_file_that_does_not_open_is_looked_up_once() {
     let own = rig.file(1, "a.pdf", "application/pdf", b"pdf");
     let wrong = listed(1, "b.pdf", "application/pdf", rig.file(2, "b", "x/y", b"bytes").object.entry);
     let body = rig.message("user_1", "x", &[own]);
-    remember(ROOT, std::slice::from_ref(&wrong), true);
+    remember(now(), ROOT, std::slice::from_ref(&wrong), true);
     assert!(rig.files().local_copy(&id(1)).is_err(), "the server names no message");
     rig.store_message(&body, "user_1", &[id(1)]);
     assert_eq!(rig.files().local_copy(&id(1)).ok().unwrap().name, "a.pdf");
     assert_eq!(rig.left().len(), 1);
 }
 
+/// Every file passes [`may_give`]: first of all, and right before its path
+/// is handed over.
+#[test]
+fn a_refused_session_gets_no_file() {
+    let rig = Rig::new();
+    let body = rig.message("user_1", "x", &[rig.file(1, "a.pdf", "application/pdf", b"pdf")]);
+    rig.store_message(&body, "user_1", &[id(1)]);
+    let files = rig.files();
+    let read = || open_line(&row(&body, "user_1", &[id(1)]));
+    let refuse = |after: usize| {
+        let mut asked = 0;
+        gate(Some(Box::new(move |root, session| {
+            assert_eq!((root, session), (ROOT, SESSION));
+            asked += 1;
+            if asked > after { Err("not this chat") } else { Ok(()) }
+        })));
+    };
+    // Known, and one to look up: nothing is asked of the server.
+    for known in [true, false] {
+        forget();
+        if known {
+            read();
+        }
+        refuse(0);
+        assert_eq!(files.local_copy(&id(1)).err().unwrap(), "not this chat");
+        assert!(rig.left().is_empty() && rig.server.downloads.load(Ordering::SeqCst) == 0);
+    }
+    // While it runs: before the bytes are readable, and after.
+    for after in [1, 2] {
+        read();
+        refuse(after);
+        assert_eq!(files.local_copy(&id(1)).err().unwrap(), "not this chat", "asked {after} times before");
+        assert!(rig.left().is_empty(), "asked {after} times before");
+    }
+    gate(None);
+    let path = files.local_copy(&id(1)).ok().unwrap().path;
+    // The copy on disk.
+    for after in [0, 1] {
+        refuse(after);
+        assert_eq!(files.local_copy(&id(1)).err().unwrap(), "not this chat", "asked {after} times before");
+    }
+    gate(None);
+    assert!(files.local_copy(&id(1)).ok().unwrap().path == path);
+}
+
+/// What was dropped opens a file only from its stored message again.
+#[test]
+fn a_dropped_chats_files_open_only_from_their_message() {
+    const OTHER: &str = "22222222-2222-4222-8222-222222222222";
+    let rig = Rig::new();
+    let file = rig.file(1, "a.pdf", "application/pdf", b"pdf");
+    let body = rig.message("user_1", "x", &[file.clone()]);
+    let read = || open_line(&row(&body, "user_1", &[id(1)]));
+    let files = rig.files();
+    let brief = || request_text(ROOT, &body, None).1.is_some();
+    for (roots, drops) in [(None, true), (Some(vec![ROOT.to_uppercase()]), true), (Some(vec![OTHER.to_string()]), false), (Some(Vec::new()), false)] {
+        let case = format!("{roots:?}");
+        read();
+        remember(now(), OTHER, std::slice::from_ref(&file), true);
+        assert!(files.local_copy(&id(1)).is_ok(), "{case}");
+        forget_chats(roots.as_deref());
+        assert_eq!((files.knows(&id(1)), brief()), (!drops, !drops), "{case}");
+        let other = ChatFiles { root_id: Some(OTHER.into()), ..files.clone() };
+        assert_eq!(other.knows(&id(1)), !is_among(roots.as_deref(), OTHER), "{case}");
+        // Its copy is on disk all the time.
+        assert_eq!(files.local_copy(&id(1)).is_ok(), !drops, "{case}");
+        rig.store_message(&body, "user_1", &[id(1)]);
+        assert!(files.local_copy(&id(1)).is_ok(), "{case}: its message opens");
+        forget_chats(roots.as_deref());
+        if drops {
+            uninstall();
+            assert!(files.local_copy(&id(1)).is_err(), "{case}: its message doesn't open");
+            let fake = install_fake();
+            fake.keyring.insert_secret(ROOT, 1, rig.secret);
+            fake.keyring.set_current(ROOT, 1, rig.public);
+        }
+        rig.server.messages.lock().unwrap().clear();
+    }
+}
+
+/// An open that runs while its chat is dropped hands out and keeps nothing;
+/// one of another chat goes on.
+#[test]
+fn a_drop_stops_the_opens_that_run() {
+    for (roots, stops) in [(None, true), (Some(vec![ROOT.to_string()]), true), (Some(vec!["another".to_string()]), false)] {
+        for known in [true, false] {
+            let rig = Rig::new();
+            let body = rig.message("user_1", "x", &[rig.file(1, "a.pdf", "application/pdf", b"pdf")]);
+            rig.store_message(&body, "user_1", &[id(1)]);
+            if known {
+                open_line(&row(&body, "user_1", &[id(1)]));
+            }
+            let case = format!("{roots:?}, known {known}");
+            let dropped = roots.clone();
+            *rig.server.after_download.lock().unwrap() = Some(Box::new(move || forget_chats(dropped.as_deref())));
+            let files = rig.files();
+            assert_eq!(files.local_copy(&id(1)).is_ok(), !stops, "{case}");
+            assert_eq!((files.knows(&id(1)), rig.left().is_empty()), (!stops, stops), "{case}");
+            // Between the last look at the gate and the path.
+            let dropped = roots.clone();
+            let mut asked = 0;
+            let _ = fs::remove_dir_all(rig.dir.join("accounts").join(ACCOUNT).join("chat-files/sessions"));
+            gate(Some(Box::new(move |_, _| {
+                asked += 1;
+                if asked == 2 {
+                    forget_chats(dropped.as_deref());
+                }
+                Ok(())
+            })));
+            assert_eq!(files.local_copy(&id(1)).is_ok(), !stops, "{case}");
+            assert_eq!(rig.left().is_empty(), stops, "{case}");
+            gate(None);
+            // A message opened before the drop is read, but nothing of it kept.
+            forget();
+            let before = now();
+            forget_chats(roots.as_deref());
+            let sealed = SealedRow { root_id: ROOT.into(), author_kind: "user".into(), author_id: Some("user_1".into()), author_session_id: None };
+            note_row(before, &body, &sealed, Some(&[id(1)]));
+            assert!(agent_text(ROOT, crate::sealing::open_file_body(&sealed, &body), Some(&[id(1)]), before).is_some());
+            assert_eq!((files.knows(&id(1)), memory().rows.is_empty()), (!stops, stops), "{case}");
+        }
+    }
+}
+
+/// Nothing else an agent's process runs opens a file: [`ChatFiles`] is the
+/// one place that fetches the encrypted form, decrypts it, or names a
+/// session's copy.
+#[test]
+fn files_reach_an_agent_only_through_here() {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for path in fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    // The crypto and the folder themselves, the phones' and the web's library, and the
+    // app's own screen.
+    let others = ["api", "enet-core", "exponential-net-ffi", "exponential-net-wasm", "ui"];
+    let marks = ["copy_sealed", "sealed=1", "FileOpener", "open_file(", "chat_files::download", "chat_files::opening(", ".file_dir("];
+    let mut found = Vec::new();
+    for dir in fs::read_dir(crates).unwrap().map(|entry| entry.unwrap().path()) {
+        if others.iter().any(|other| dir.ends_with(other)) || !dir.join("src").is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        walk(&dir.join("src"), &mut files);
+        for file in files {
+            let source = fs::read_to_string(&file).unwrap();
+            // Tests may look into the folder.
+            let source = source.split_once("#[cfg(test)]\nmod tests").map_or(source.as_str(), |(source, _)| source);
+            let encrypted = source.contains("sealed_file") || source.contains("chat_files") || source.contains("copy_sealed") || source.contains("sealed=1");
+            if encrypted && marks.iter().any(|mark| source.contains(mark)) {
+                found.push(file.strip_prefix(crates).unwrap().to_path_buf());
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(found, [Path::new("coding/src/sealed_files.rs"), Path::new("coding/src/sealed_files/tests.rs")]);
+}
+
 #[test]
 fn a_sign_out_forgets_what_opens_files() {
     let rig = Rig::new();
-    remember(ROOT, &[rig.file(1, "a", "x/y", b"a")], true);
+    remember(now(), ROOT, &[rig.file(1, "a", "x/y", b"a")], true);
     crate::pickup::remember_sealed_card("m-1", SESSION, &json!({ "kind": "question" }));
     uninstall();
     assert!(!rig.files().knows(&id(1)) && crate::pickup::sealed_card_of("m-1").is_none());
@@ -448,7 +626,7 @@ fn changed_bytes_never_become_a_file() {
     let content = vec![7u8; 3 * 65536];
     let file = rig.file(1, "a.bin", "x/y", &content);
     let other = rig.file(2, "b.bin", "x/y", &content);
-    remember(ROOT, &[file.clone(), other], true);
+    remember(now(), ROOT, &[file.clone(), other], true);
     let good = rig.server.stored.lock().unwrap()[&id(1)].clone();
     let block = |n: usize| 25 + n * (65536 + 16)..25 + (n + 1) * (65536 + 16);
     let mut flipped = good.clone();
@@ -479,7 +657,7 @@ fn left(dir: &Path) -> Vec<PathBuf> {
 fn a_sign_out_during_an_open_leaves_nothing() {
     let rig = Rig::new();
     let file = rig.file(1, "a.bin", "x/y", &vec![7u8; 8 << 20]);
-    remember(ROOT, &[file], true);
+    remember(now(), ROOT, &[file], true);
     // While the bytes arrive: the open is refused once they are there.
     let dir = rig.dir.clone();
     *rig.server.after_download.lock().unwrap() = Some(Box::new(move || {
@@ -677,7 +855,7 @@ fn fifty_megabytes() {
     let rig = Rig::new();
     let content: Vec<u8> = (0..52_428_800u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
     let file = rig.file(1, "a.bin", "x/y", &content);
-    remember(ROOT, &[file], true);
+    remember(now(), ROOT, &[file], true);
     let peak = || {
         let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         status.lines().find_map(|line| line.strip_prefix("VmHWM:").map(|kb| kb.trim().to_string())).unwrap_or_default()
