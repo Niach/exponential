@@ -315,12 +315,18 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.168"
-let appBuildVersion = "386"
+let appMarketingVersion = "0.14.169"
+let appBuildVersion = "387"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.
 let stagingBuildVersion = String(Int(appBuildVersion)! + 1)
+
+// Firebase zips its requests with an Objective-C category on NSData. In a
+// static library nothing refers to a category, so the linker leaves it out and
+// the first request crashes the app. Asking for a constant of the same file
+// brings the category along; if the file goes away, the link fails.
+let gzipCategory: SettingValue = "$(inherited) -Wl,-u,_GULNSDataZlibErrorDomain"
 
 let shareExtensionInfoPlist: [String: Plist.Value] = [
     // Must match the parent app's version (CFBundleVersion mismatch trips
@@ -577,6 +583,7 @@ let project = Project(
             dependencies: sharedDependencies + expPushDependencies + [.target(name: "ExpCore"), .target(name: "ExpUI"), .target(name: "ShareExtension"), .target(name: "NotificationService"), .target(name: "LiveActivity")],
             settings: .settings(base: baseSettings.merging(surfaceSettings) { _, new in new }.merging([
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS": .string("$(inherited)\(callLogConditions)"),
+                "OTHER_LDFLAGS": gzipCategory,
             ]) { _, new in new })
         ),
         .target(
@@ -596,6 +603,7 @@ let project = Project(
             dependencies: sharedDependencies + expPushDependencies + [.target(name: "ExpCore"), .target(name: "ExpUI"), .target(name: "ShareExtension-Staging"), .target(name: "NotificationService-Staging"), .target(name: "LiveActivity-Staging")],
             settings: .settings(base: baseSettings.merging(surfaceSettings) { _, new in new }.merging([
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS": .string("$(inherited) STAGING\(callLogConditions)"),
+                "OTHER_LDFLAGS": gzipCategory,
             ]) { _, new in new })
         ),
         // ExponentialUITests: fastlane snapshot (automated App Store screenshots).

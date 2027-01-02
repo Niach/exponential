@@ -1,8 +1,12 @@
 import ExpCore
 import ExpPush
 import ExpUI
+import FirebaseMessaging
+import os
 import SwiftUI
 import UIKit
+
+private let logger = Logger(subsystem: "at.exponential", category: "AppDelegate")
 
 /// #EXP-1638 / #EXP-1830 (app-shortcuts.json): the app icon's long-press
 /// menu. The three statics live in Info.plist (`UIApplicationShortcutItems`,
@@ -73,6 +77,16 @@ final class ExponentialAppDelegate: NSObject, UIApplicationDelegate {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = ExponentialSceneDelegate.self
         return configuration
+    }
+
+    /// Firebase gets Apple's device token from here: it starts before this
+    /// delegate exists, so its own app-delegate proxy finds none to attach to.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Messaging.messaging().apnsToken = deviceToken
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        logger.error("Registering for remote notifications failed: \(error.localizedDescription)")
     }
 
     /// #EXP-1815 (notification-delivery.json CLEARING): a silent push. A
