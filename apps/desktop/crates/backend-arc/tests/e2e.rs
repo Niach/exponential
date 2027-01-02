@@ -1104,7 +1104,7 @@ fn an_apps_screen_shows_descriptions() {
             "components": [{"id": "root", "component": "Image", "src": "https://example.com/cat.png", "alt": {"@path": "/alt"},
                 "style": {"width": 150, "height": 150}}],
             "dataModel": {"alt": alt}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh, repeat: Vec::new() })
+        Input::Apps(Told::Screen { arc, messages, fresh, repeat: Vec::new(), private: false })
     };
     for _ in 0..2 {
         assert_eq!(picture_of(&r.run(screen("A cat", true))), (None, vec!["A cat".into()]));
@@ -3452,7 +3452,7 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
         components.push(json!({"id": "root", "component": "Stack", "children": children}));
         let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
             "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
-        Input::Apps(Told::Screen { arc, messages, fresh: true, repeat: Vec::new() })
+        Input::Apps(Told::Screen { arc, messages, fresh: true, repeat: Vec::new(), private: false })
     };
     let pressed = || match asks.try_recv() {
         Ok(Ask::Press { arc: from, press, .. }) => {
@@ -3481,6 +3481,118 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
     assert!(asks.is_empty());
     assert!(prompts.lock().unwrap().is_empty(), "the agent hears nothing of it");
     assert!(r.speech_log.lock().unwrap().is_empty(), "the key isn't speech");
+}
+
+/// What this program logs, all of it: every test's.
+struct Logged(Mutex<String>);
+
+static LOGGED: Logged = Logged(Mutex::new(String::new()));
+
+impl log::Log for Logged {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        self.0.lock().unwrap().push_str(&format!("{}\n", record.args()));
+    }
+    fn flush(&self) {}
+}
+
+/// #AOS-5: Email's screen goes sealed to its one ARC and nowhere else: not to
+/// one that takes it unsealed, not into the live feed, the log, a file, or an
+/// answer to the agent.
+#[test]
+fn a_private_screen_goes_nowhere_else() {
+    use app_host::Press;
+    use backend_arc::apps::{Ask, Told};
+
+    log::set_logger(&LOGGED).unwrap();
+    log::set_max_level(log::LevelFilter::Trace);
+    const SECRET: &str = "Quarterly zebra";
+    let chain = fixture("fixtures/registry/chain.json");
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let screen = |fresh: bool, text: &str| {
+        let messages = vec![json!({"version": "1.0", "updateComponents": {"surfaceId": "app", "components": [
+            {"id": "root", "component": "Stack", "align": "center", "children": ["mail"]},
+            {"id": "mail", "component": "Button", "label": text, "on": {"press": {"event": {"name": "n1"}}}}]}})];
+        Input::Apps(Told::Screen { arc, messages, fresh, repeat: Vec::new(), private: true })
+    };
+    let drawn = |got: &Got| got.display.iter().any(|m| format!("{m:?}").contains("zebra"));
+    for sealed in [true, false] {
+        let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+        if sealed {
+            handshake_msg3(&mut r, &chain, init.sealed_screens(), &msg1, None);
+        } else {
+            handshake(&mut r, &chain, init, &msg1);
+        }
+        let (tx, asks) = flume::unbounded();
+        r.hub = r.hub.with_apps(tx);
+        // The phone follows the live feed.
+        let feed = backend_arc::publisher::encode(&json!({"t": "subscribe", "since": 0}));
+        let sent = |r: &mut Rig, input: Input| {
+            let outs = r.hub.handle(input, r.now);
+            let (feed, rest): (Vec<Output>, Vec<Output>) = outs.into_iter().partition(|Output::Send { bytes, .. }| backend_arc::publisher::is_feed(bytes));
+            let feed: String = feed.iter().map(|Output::Send { bytes, .. }| String::from_utf8_lossy(bytes).into_owned()).collect();
+            (feed, r.deliver(rest))
+        };
+        sent(&mut r, Input::Relay { from: PHONE.into(), bytes: feed });
+
+        let (feed, got) = sent(&mut r, screen(true, SECRET));
+        assert!(!feed.contains("zebra"));
+        if !sealed {
+            assert!(got.display.is_empty(), "it would travel unsealed");
+            assert_eq!(asks.try_iter().collect::<Vec<_>>(), [Ask::Displaced]);
+            assert!(refresh(&mut r, Some(1)).display.is_empty());
+            continue;
+        }
+        assert!(drawn(&got) && got.sealed_screens == got.display.len());
+        let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+        let got = tap(&mut r, surface, frame, els[0]);
+        assert_eq!(acks(&got), vec![(surface, frame, els[0], true)]);
+        let press = asks.try_iter().next();
+        assert!(matches!(press, Some(Ask::Press { press: Press::Event(name), .. }) if name == "n1"));
+        let (feed, got) = sent(&mut r, screen(false, "Second zebra"));
+        assert!(drawn(&got) && !feed.contains("zebra"));
+        // What an agent shows takes its place, and its answer says nothing.
+        let (reply, answer) = flume::bounded(1);
+        let surface = serde_json::from_value(json!({"version": "1.0", "root": {"id": "t", "component": "Text", "props": {"text": "Hi"}}})).unwrap();
+        let (feed, got) = sent(&mut r, Input::Show { surface: Some(surface), origin: Origin::Elsewhere, reply: Some(reply) });
+        assert!(!drawn(&got) && !feed.contains("zebra"));
+        assert!(!format!("{:?}", answer.try_recv()).contains("zebra"));
+        assert_eq!(asks.try_iter().collect::<Vec<_>>(), [Ask::Displaced]);
+
+        // What can't be drawn takes its place too: the screen ends.
+        let refused = || {
+            let long: Vec<Value> = (0..400).map(|n| json!({"id": format!("t{n}"), "component": "Text", "props": {"text": "Hi"}})).collect();
+            serde_json::from_value(json!({"version": "1.0", "root": {"id": "s", "component": "Stack", "children": long}})).unwrap()
+        };
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (reply, answer) = flume::bounded(1);
+        let (_, got) = sent(&mut r, Input::Show { surface: Some(refused()), origin: Origin::Elsewhere, reply: Some(reply) });
+        assert!(answer.try_recv().unwrap().is_err());
+        let over = |r: &mut Rig, got: Got| {
+            assert!(got.local == [Local::DisplayClear] && got.display.is_empty(), "{got:?}");
+            let got = refresh(r, Some(1));
+            assert!(got.local == [Local::DisplayClear] && got.display.is_empty(), "{got:?}");
+        };
+        over(&mut r, got);
+        // Another app's screen that isn't one, the same.
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Screen { arc, messages: vec![json!({"version": "1.0"})], fresh: true, repeat: Vec::new(), private: false }));
+        over(&mut r, got);
+        // One of its own that isn't one ends it, and the log doesn't quote it.
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Screen { arc, messages: vec![json!({"version": "1.0", "updateComponents": {"surfaceId": "app", "components": "Third zebra"}})], fresh: false, repeat: Vec::new(), private: true }));
+        over(&mut r, got);
+        // A screen on its way when an agent showed something: the apps thread
+        // has let go of it, and taking it off the list still ends it.
+        let surface = serde_json::from_value(json!({"version": "1.0", "root": {"id": "t", "component": "Text", "props": {"text": "Hi"}}})).unwrap();
+        sent(&mut r, Input::Show { surface: Some(surface), origin: Origin::Elsewhere, reply: None });
+        assert!(drawn(&sent(&mut r, screen(false, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Off { arc }));
+        over(&mut r, got);
+    }
+    assert!(!LOGGED.0.lock().unwrap().contains("zebra"));
 }
 
 /// Amendments 35 (#ARC-67): the ARC gets its app list with each session, and

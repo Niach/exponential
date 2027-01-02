@@ -26,6 +26,9 @@ pub struct App {
     /// [`exec_with_url`]; `None` = the entry takes none.
     pub exec_url: Option<String>,
     pub icon: Option<PathBuf>,
+    /// The icon by concept of an app without a picture of its own: an
+    /// extension's, named in its package.
+    pub concept: Option<String>,
     /// Lowercase haystack for the search: name, generic name, keywords, id.
     pub keywords: String,
     /// `Categories=` (freedesktop main and additional categories), for the
@@ -148,7 +151,7 @@ pub fn scan_in(dirs: &[PathBuf], component: bool) -> Scan {
                     seen.insert(id, app);
                 }
                 Parsed::Hidden => {
-                    seen.insert(id, App { id: String::new(), name: String::new(), comment: String::new(), exec: String::new(), exec_url: None, icon: None, keywords: String::new(), categories: Vec::new(), wm_class: None, steam_app: None });
+                    seen.insert(id, App { id: String::new(), name: String::new(), comment: String::new(), exec: String::new(), exec_url: None, icon: None, concept: None, keywords: String::new(), categories: Vec::new(), wm_class: None, steam_app: None });
                 }
                 Parsed::NotAnApp => {}
             }
@@ -237,7 +240,7 @@ pub fn demo() -> Vec<App> {
         ("terminal", "Terminal", "Use the command line", "x-terminal-emulator", "System"),
     ]
     .into_iter()
-    .map(|(id, name, comment, exec, category)| App { id: format!("{id}.desktop"), name: name.into(), comment: comment.into(), exec: exec.into(), exec_url: None, icon: None, keywords: format!("{name} {id}").to_lowercase(), categories: vec![category.into()], wm_class: None, steam_app: None })
+    .map(|(id, name, comment, exec, category)| App { id: format!("{id}.desktop"), name: name.into(), comment: comment.into(), exec: exec.into(), exec_url: None, icon: None, concept: None, keywords: format!("{name} {id}").to_lowercase(), categories: vec![category.into()], wm_class: None, steam_app: None })
     .collect()
 }
 
@@ -362,6 +365,7 @@ pub fn parse_for(id: &str, text: &str, desktop: &str, locale: &str) -> Parsed {
         exec,
         exec_url,
         icon: Some(get("Icon")).filter(|i| !i.is_empty()).and_then(icon_file),
+        concept: None,
         keywords,
         categories: list(get("Categories")).into_iter().map(String::from).collect(),
         wm_class: Some(get("StartupWMClass")).filter(|c| !c.is_empty()).map(String::from),

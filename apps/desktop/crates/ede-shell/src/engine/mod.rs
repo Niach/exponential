@@ -427,6 +427,7 @@ pub fn launcher_entry(app: &EngineApp) -> apps::App {
         exec: String::new(),
         exec_url: None,
         icon: None,
+        concept: app.file["body"]["screens"][0]["icon"].as_str().filter(|i| crate::assets::icon_path(i).is_some()).map(String::from),
         keywords: format!("{} {}", app.name, app.id).to_lowercase(),
         categories: vec!["Utility".into()],
         wm_class: None,
@@ -1160,6 +1161,10 @@ mod tests {
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));
         assert!(entry.keywords.contains("notes"));
+        assert_eq!(entry.concept.as_deref(), Some("ui-file"), "the icon its package names");
+        let mut odd = app.clone();
+        odd.file["body"]["screens"][0]["icon"] = json!("no-such-icon");
+        assert_eq!(launcher_entry(&odd).concept, None);
     }
 
     #[test]

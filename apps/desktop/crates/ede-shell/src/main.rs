@@ -129,6 +129,7 @@ mod voice_tray;
 mod issues;
 mod person_only;
 mod readings;
+mod mail_arc;
 mod mailbox;
 mod assets;
 mod connect;
@@ -2034,9 +2035,9 @@ fn builtin_apps(demo: bool) -> Vec<apps::App> {
     let files_exec = if demo || which("nemo") { "nemo".to_string() } else { "xdg-open .".to_string() };
     let files_icon = if demo { None } else { apps::icon_file("system-file-manager").or_else(|| apps::icon_file("folder")) };
     vec![
-        apps::App { id: format!("{FILES_APP}.desktop"), name: "Files".into(), comment: "Browse and organize your files".into(), exec: files_exec, exec_url: None, icon: files_icon, keywords: "files nemo file manager folders".into(), categories: vec!["Utility".into(), "System".into()], wm_class: None, steam_app: None },
-        apps::App { id: format!("{}.desktop", system_settings::APP_ID), name: "System Settings".into(), comment: "Control Center".into(), exec: String::new(), exec_url: None, icon: if demo { None } else { apps::icon_file("preferences-system").or_else(|| apps::icon_file("org.gnome.Settings")) }, keywords: "preferences settings control center".into(), categories: vec!["Settings".into(), "System".into()], wm_class: None, steam_app: None },
-        apps::App { id: format!("{HISTORY_APP}.desktop"), name: "Version history".into(), comment: "Every edit of the desktop's shell, undo any".into(), exec: String::new(), exec_url: None, icon: None, keywords: "version history git undo shell edits".into(), categories: vec!["Utility".into()], wm_class: None, steam_app: None },
+        apps::App { id: format!("{FILES_APP}.desktop"), name: "Files".into(), comment: "Browse and organize your files".into(), exec: files_exec, exec_url: None, icon: files_icon, concept: None, keywords: "files nemo file manager folders".into(), categories: vec!["Utility".into(), "System".into()], wm_class: None, steam_app: None },
+        apps::App { id: format!("{}.desktop", system_settings::APP_ID), name: "System Settings".into(), comment: "Control Center".into(), exec: String::new(), exec_url: None, icon: if demo { None } else { apps::icon_file("preferences-system").or_else(|| apps::icon_file("org.gnome.Settings")) }, concept: None, keywords: "preferences settings control center".into(), categories: vec!["Settings".into(), "System".into()], wm_class: None, steam_app: None },
+        apps::App { id: format!("{HISTORY_APP}.desktop"), name: "Version history".into(), comment: "Every edit of the desktop's shell, undo any".into(), exec: String::new(), exec_url: None, icon: None, concept: None, keywords: "version history git undo shell edits".into(), categories: vec!["Utility".into()], wm_class: None, steam_app: None },
     ]
 }
 
@@ -2447,11 +2448,19 @@ fn demo_widgets() -> bool {
     demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
+/// The store's Email is installed.
+fn has_mail(shell: &SharedShell) -> bool {
+    shell.borrow().engine_apps.iter().any(|a| a.gets_mail())
+}
+
 /// #AOS-3, #AOS-5: the installed apps run signed in or not, whatever desktop
 /// is open ([`engine::EngineApp::lasts`]), on an engine of their own over the
 /// computer's one store; one that is gone from its folder stops. An app new
 /// to that store brings its records from where they were before.
 fn system_follow(shell: &SharedShell, cx: &mut App) {
+    if !has_mail(shell) {
+        mail_arc::stop(&shell.borrow().mailbox);
+    }
     let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.lasts()).cloned().collect();
     let running = shell.borrow().system_engine.clone();
     if apps.is_empty() && running.is_none() {
@@ -3395,6 +3404,12 @@ fn shell_window_concept(app: &str) -> Option<&'static str> {
     }
 }
 
+/// The concept icon of a window without a picture of its own: the shell's
+/// ([`shell_window_concept`]) or an extension's.
+fn window_concept(shell: &Shell, app: &str) -> Option<String> {
+    shell_window_concept(app).map(String::from).or_else(|| app_entry(shell, app)?.concept.clone())
+}
+
 /// #EDE-297: a taskbar button's tooltip: the title of its one window (Cinnamon's
 /// grouped window list), else the app's name.
 fn button_tooltip(shell: &Shell, name: &str, windows: &[Value]) -> String {
@@ -3488,9 +3503,9 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
             b["name"] = json!(name);
             b["icon"] = json!(app_icon(shell, &app));
             // #EDE-305: the shell's own windows wear their concept icon (no theme file to find).
-            let concept = shell_window_concept(&app);
+            let concept = window_concept(shell, &app);
             b["builtin"] = json!(concept.is_some());
-            b["concept"] = json!(concept.unwrap_or("nav-apps"));
+            b["concept"] = json!(concept.as_deref().unwrap_or("nav-apps"));
             // #EDE-254: grouped-window-list's badges: the window count on a
             // group of two or more, the app's notification count.
             b["count"] = json!(b["windows"].as_array().map_or(0, Vec::len));
@@ -3542,6 +3557,8 @@ fn start_menu_nav(shell: &Shell) -> Value {
                 // The app's own picture in place of the concept glyph.
                 row["image"] = json!(icon);
                 row["icon"] = Value::Null;
+            } else if let Some(concept) = app_entry(shell, &app).and_then(|a| a.concept.as_deref()) {
+                row["icon"] = json!(concept);
             }
             // #AOS-34: its right-click menu.
             if shell.model.start_menu.open {
@@ -4504,7 +4521,7 @@ fn previews_refresh(shell: &SharedShell) {
     let value = {
         let s = &*s;
         let own_page = |title: &str| own_window_concept(s, title);
-        previews_feed(&s.model, &s.holder_windows, own_page, |app| app_icon(s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
+        previews_feed(&s.model, &s.holder_windows, own_page, |app| app_icon(s, app), |app| window_concept(s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
     };
     s.feed.set("/previews", value);
 }
@@ -4513,7 +4530,7 @@ fn previews_refresh(shell: &SharedShell) {
 /// window's title and icon over its picture. #EDE-237: an Exponential page
 /// window wears its page's concept icon (`concept`, from the holder), any
 /// other window its app's icon.
-fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own_page: impl Fn(&str) -> Option<&'static str>, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
+fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own_page: impl Fn(&str) -> Option<&'static str>, icon: impl Fn(&str) -> String, concept: impl Fn(&str) -> Option<String>, thumbnail: impl Fn(&str) -> String) -> Value {
     let Some(key) = model.taskbar.previews.clone() else {
         return json!({"app": null, "windows": []});
     };
@@ -4525,7 +4542,7 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own
         .map(|w| {
             let page = holder.page(&w.app, &w.title);
             // #EDE-363: the shell's own page windows wear their page's icon too.
-            let own = (w.app == pages::APP_ID).then(|| own_page(&w.title)).flatten().or_else(|| shell_window_concept(&w.app));
+            let own = (w.app == pages::APP_ID).then(|| own_page(&w.title)).flatten().map(String::from).or_else(|| concept(&w.app));
             json!({
                 "id": w.id,
                 "title": w.title,
@@ -4535,7 +4552,7 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own
                 "icon": app_icon,
                 // A hidden Icon still names a concept.
                 "page": page.is_some() || own.is_some(),
-                "concept": own.map(String::from).or_else(|| page.map(|page| page.icon.clone())).unwrap_or_else(|| "nav-apps".to_string()),
+                "concept": own.or_else(|| page.map(|page| page.icon.clone())).unwrap_or_else(|| "nav-apps".to_string()),
                 "team": page.and_then(|page| page.team.clone()),
             })
         })
@@ -5791,14 +5808,14 @@ fn switcher_show(shell: &SharedShell, cx: &mut App) {
 fn switcher_refresh(shell: &SharedShell) {
     let value = {
         let s = shell.borrow();
-        switcher_feed(&s.model, switcher_fits(focused_output_size(&s).0), |app| app_icon(&s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
+        switcher_feed(&s.model, switcher_fits(focused_output_size(&s).0), |app| app_icon(&s, app), |app| window_concept(&s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
     };
     shell.borrow_mut().feed.set("/switcher", value);
 }
 
 /// At most `fits` tiles are fed: with more windows than the output has room
 /// for, the page of them the selection is on.
-fn switcher_feed(model: &ShellState, fits: usize, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
+fn switcher_feed(model: &ShellState, fits: usize, icon: impl Fn(&str) -> String, concept: impl Fn(&str) -> Option<String>, thumbnail: impl Fn(&str) -> String) -> Value {
     let order = uicore_model::alt_tab_order(model);
     let selected = model.alt_tab.selected;
     let mut title = String::new();
@@ -5813,8 +5830,8 @@ fn switcher_feed(model: &ShellState, fits: usize, icon: impl Fn(&str) -> String,
                 title = w.title.clone();
             }
             // The shell's own windows wear the panel's icon for them.
-            let concept = shell_window_concept(&w.app);
-            Some(json!({"id": id, "title": w.title, "app": w.app, "icon": icon(&w.app), "builtin": concept.is_some(), "concept": concept.unwrap_or("nav-apps"), "minimized": w.minimized, "selected": i == selected, "thumbnail": thumbnail(id)}))
+            let concept = concept(&w.app);
+            Some(json!({"id": id, "title": w.title, "app": w.app, "icon": icon(&w.app), "builtin": concept.is_some(), "concept": concept.as_deref().unwrap_or("nav-apps"), "minimized": w.minimized, "selected": i == selected, "thumbnail": thumbnail(id)}))
         })
         .collect();
     json!({"windows": windows, "title": title})
@@ -7010,6 +7027,12 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         shell.borrow().captures.ask(captures::Ask::Screens);
         return;
     }
+    // #AOS-5: Email on the ARC.
+    if kind == ede_protocol::events::EMAIL_SCREEN {
+        let (mailbox, of) = (shell.borrow().mailbox.clone(), shell.clone());
+        mail_arc::asked(&mailbox, move || has_mail(&of), cx);
+        return;
+    }
     if kind == ede_protocol::events::SHORTCUT_RECORDING {
         if let Ok(event) = serde_json::from_value::<ede_protocol::ShortcutRecording>(data) {
             shortcuts_step(shell, |page, table| page.heard(&event, table), cx);
@@ -7461,7 +7484,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::EMAIL_SCREEN || event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -8877,7 +8900,7 @@ mod switcher {
     fn the_feed_lists_this_workspaces_windows_with_icons_and_the_selected_title() {
         let s = opened(&[("w1", "firefox", "Firefox", 0, false), ("w2", "nemo", "Files", 0, true), ("w3", "code", "Elsewhere", 1, false)]);
         let s = reduce(&s, &ShellEvent::AltTabNext);
-        let feed = switcher_feed(&s, 9, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = switcher_feed(&s, 9, |app| format!("icon:{app}"), |app| super::shell_window_concept(app).map(String::from), |id| format!("thumb:{id}"));
         assert_eq!(feed["title"], "Files");
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 2);
@@ -8889,7 +8912,7 @@ mod switcher {
     fn alt_grave_lists_only_the_focused_apps_windows() {
         let s = opened(&[("w1", "firefox", "One", 0, false), ("w2", "nemo", "Files", 0, false), ("w3", "firefox", "Two", 0, false)]);
         let s = reduce(&s, &ShellEvent::AltTabNextApp);
-        let feed = switcher_feed(&s, 9, |_| String::new(), |_| String::new());
+        let feed = switcher_feed(&s, 9, |_| String::new(), |app| super::shell_window_concept(app).map(String::from), |_| String::new());
         let ids: Vec<&str> = feed["windows"].as_array().unwrap().iter().filter_map(|w| w["id"].as_str()).collect();
         assert_eq!(ids, ["w1", "w3"]);
         assert_eq!(feed["title"], "Two");
@@ -8907,7 +8930,7 @@ mod switcher {
         let event = alt_tab_hover(&s, "w3").expect("w3 is the third tile");
         assert_eq!(event, ShellEvent::AltTabSelect { index: 2 });
         let s = reduce(&s, &event);
-        let feed = switcher_feed(&s, 9, |_| String::new(), |_| String::new());
+        let feed = switcher_feed(&s, 9, |_| String::new(), |app| super::shell_window_concept(app).map(String::from), |_| String::new());
         let selected: Vec<bool> = feed["windows"].as_array().unwrap().iter().map(|w| w["selected"] == true).collect();
         assert_eq!(selected, [false, false, true]);
         assert_eq!(feed["title"], "Code");
@@ -9237,7 +9260,7 @@ mod previews {
         model.taskbar.previews = Some("at.exponential".into());
         let meta = |title: &str, icon: &str| api::bus::WindowMeta { key: title.into(), kind: "k".into(), icon: icon.into(), title: title.into(), team: Some("Exponential".into()), team_id: None };
         let holder = super::holder_windows::HolderWindows { app_id: "at.exponential".into(), windows: vec![meta("Desktop", "nav-boards"), meta("EXP-1 Crash", "ui-issue")] };
-        let feed = previews_feed(&model, &holder, |_| None, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = previews_feed(&model, &holder, |_| None, |app| format!("icon:{app}"), |app| super::shell_window_concept(app).map(String::from), |id| format!("thumb:{id}"));
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 3, "only the hovered app's windows");
         assert_eq!(windows[0]["concept"], "nav-boards");
@@ -9248,7 +9271,7 @@ mod previews {
         // No page told for it: the app's icon alone.
         assert_eq!((windows[0]["page"].as_bool(), windows[2]["page"].as_bool()), (Some(true), Some(false)));
         assert_eq!(windows[2]["icon"], "icon:at.exponential");
-        assert_eq!(previews_feed(&ShellState::default(), &holder, |_| None, |_| String::new(), |_| String::new())["windows"], serde_json::json!([]));
+        assert_eq!(previews_feed(&ShellState::default(), &holder, |_| None, |_| String::new(), |app| super::shell_window_concept(app).map(String::from), |_| String::new())["windows"], serde_json::json!([]));
     }
 
     /// #EDE-363: the shell's own page windows group under one button and
@@ -9265,7 +9288,7 @@ mod previews {
             "Mobile App" => Some("nav-boards"),
             _ => None,
         };
-        let feed = previews_feed(&model, &Default::default(), own, |_| "icon".into(), |_| String::new());
+        let feed = previews_feed(&model, &Default::default(), own, |_| "icon".into(), |app| super::shell_window_concept(app).map(String::from), |_| String::new());
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.iter().map(|w| w["concept"].as_str().unwrap()).collect::<Vec<_>>(), ["ui-issue", "nav-boards", "nav-apps"]);
         assert_eq!(windows.iter().map(|w| w["page"].as_bool().unwrap()).collect::<Vec<_>>(), [true, true, false]);
@@ -9280,7 +9303,7 @@ mod previews {
         model.windows = vec![window("w1"), window("w2")];
         model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped: false });
         model = reduce(&model, &ShellEvent::TaskbarPreviews { key: Some("w2".into()) });
-        let feed = previews_feed(&model, &Default::default(), |_| None, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = previews_feed(&model, &Default::default(), |_| None, |app| format!("icon:{app}"), |app| super::shell_window_concept(app).map(String::from), |id| format!("thumb:{id}"));
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.iter().map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(), ["w2"]);
         assert_eq!(windows[0]["icon"], "icon:nemo");

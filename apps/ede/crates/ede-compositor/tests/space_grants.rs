@@ -108,9 +108,11 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::ListOffOutputs,
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
+        Request::OpenEmailScreen,
+        Request::TakeEmailScreen,
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 66, "one request per op at least");
+    assert_eq!(ops.len(), 68, "one request per op at least");
     all
 }
 
@@ -125,6 +127,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::PickRegion { .. } => {}
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
+        Request::OpenEmailScreen | Request::TakeEmailScreen => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => {}
         Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => {}
         Request::StopApp { .. } => {}

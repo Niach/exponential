@@ -35,7 +35,7 @@ pub fn view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, Run
 /// The `system` port's calls, each `system_<call>` in a screen (#AOS-3).
 pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
 /// The `mail` port's, each `mail_<call>` (#AOS-5).
-pub const MAIL_CALLS: [&str; 13] = ["mark", "archive", "save", "beginAnswer", "send", "reply", "discard", "find", "connect", "cancel", "remove", "check", "openLink"];
+pub const MAIL_CALLS: [&str; 14] = ["mark", "archive", "save", "beginAnswer", "keep", "send", "reply", "discard", "find", "connect", "cancel", "remove", "check", "openLink"];
 
 /// Puts the calls of arcOS's own ports `envelope` declares into its `view`:
 /// a screen makes them itself.

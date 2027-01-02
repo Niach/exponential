@@ -117,6 +117,10 @@ pub mod events {
     /// [`super::Request::ListScreenRuns`], [`super::Request::ScreenPermission`]).
     /// To the shell the compositor started alone.
     pub const SCREEN_RUNS: &str = "screen_runs.changed";
+    /// #AOS-5: the ARC service asks for Email's screen (no data: the shell
+    /// takes the connection, [`super::Request::TakeEmailScreen`]). To the
+    /// shell the compositor started alone.
+    pub const EMAIL_SCREEN: &str = "email_screen.asked";
     /// #AOS-15: what the keys did while a shortcut is recorded
     /// ([`super::Request::RecordShortcut`]): [`super::ShortcutRecording`].
     /// To the shell the compositor started alone.
@@ -344,6 +348,17 @@ pub enum Request {
     /// principal or a space. [`ErrorCode::Unavailable`] = the compositor
     /// runs no services daemon (its units do: `services.sock`).
     OpenServices { capabilities: Vec<Capability> },
+    /// #AOS-5: one end of a new connection to the shell, a descriptor
+    /// (`SCM_RIGHTS`) that comes with the reply frame (`null`): over it the
+    /// shell gives the ARC service Email's screen and takes its presses,
+    /// never the mail. For who presented the root token itself (Exponential's
+    /// installed or signed program), never a grant a run holds or a space.
+    /// A shell that doesn't take it leaves it closed.
+    OpenEmailScreen,
+    /// #AOS-5: the shell's end of the connection asked for last, a
+    /// descriptor that comes with the reply frame (`null`), once. Only for
+    /// the shell the compositor started ([`events::EMAIL_SCREEN`]).
+    TakeEmailScreen,
     /// #EDE-316: which of the compositor's own helpers this connection is
     /// (`{"helper": <name>, "pid": <its pid>}`). Only on the channel the
     /// compositor started a helper with ([`ErrorCode::Forbidden`] on any
@@ -1211,6 +1226,8 @@ impl Request {
             Request::OpenWayland => None,
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
+            // #AOS-5: by the connection (the arms check).
+            Request::OpenEmailScreen | Request::TakeEmailScreen => None,
             // #EDE-316: the helper's own channel only (the arm checks).
             Request::HelperHello => None,
             // #EDE-316: by the connection, never by a capability (the arms check).
@@ -1251,6 +1268,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
+            Request::OpenEmailScreen | Request::TakeEmailScreen => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => false,
             Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
@@ -1282,6 +1300,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
+            Request::OpenEmailScreen | Request::TakeEmailScreen => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => false,
             Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } | Request::RecordShortcut { .. } | Request::PointerDevices | Request::ListOffOutputs => false,
             // #EDE-266: the person's hand on a space, never the space's own.
@@ -2136,6 +2155,20 @@ impl Client {
         self.fds.clear();
         self.call(Request::OpenServices { capabilities })?;
         self.fds.pop_front().ok_or_else(|| Error::Protocol("open_services answered without a descriptor".into()))
+    }
+
+    /// #AOS-5 ([`Request::OpenEmailScreen`]).
+    pub fn open_email_screen(&mut self) -> Result<OwnedFd, Error> {
+        self.fds.clear();
+        self.call(Request::OpenEmailScreen)?;
+        self.fds.pop_front().ok_or_else(|| Error::Protocol("open_email_screen answered without a descriptor".into()))
+    }
+
+    /// #AOS-5 ([`Request::TakeEmailScreen`]).
+    pub fn take_email_screen(&mut self) -> Result<OwnedFd, Error> {
+        self.fds.clear();
+        self.call(Request::TakeEmailScreen)?;
+        self.fds.pop_front().ok_or_else(|| Error::Protocol("take_email_screen answered without a descriptor".into()))
     }
 
     /// #EDE-316 ([`Request::OpenSecretPrompt`]): the asker's end of a
@@ -3311,6 +3344,8 @@ mod tests {
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
             (Request::HelperHello, false),
+            (Request::OpenEmailScreen, false),
+            (Request::TakeEmailScreen, false),
             (Request::OpenSecretPrompt { kind: secret::PromptKind::Approve }, false),
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
@@ -3330,7 +3365,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 67, "one row per variant at least");
+        assert_eq!(seen.len(), 69, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1, service: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3405,6 +3440,8 @@ mod tests {
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
             Request::HelperHello => "helper_hello",
+            Request::OpenEmailScreen => "open_email_screen",
+            Request::TakeEmailScreen => "take_email_screen",
             Request::OpenSecretPrompt { .. } => "open_secret_prompt",
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
@@ -3558,6 +3595,8 @@ mod tests {
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
+            (Request::OpenEmailScreen, serde_json::json!({"id": 1, "op": "open_email_screen"})),
+            (Request::TakeEmailScreen, serde_json::json!({"id": 1, "op": "take_email_screen"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
             (Request::ListScreenRuns, serde_json::json!({"id": 1, "op": "list_screen_runs"})),
             (Request::ScreenPermission { allowed: Some(false) }, serde_json::json!({"id": 1, "op": "screen_permission", "allowed": false})),
@@ -3696,6 +3735,8 @@ mod tests {
             Request::OpenWayland,
             Request::OpenServices { capabilities: vec![Capability::System] },
             Request::HelperHello,
+            Request::OpenEmailScreen,
+            Request::TakeEmailScreen,
             Request::OpenSecretPrompt { kind: secret::PromptKind::Password },
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
@@ -3739,7 +3780,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 67, "every op has a row");
+        assert_eq!(seen.len(), 69, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

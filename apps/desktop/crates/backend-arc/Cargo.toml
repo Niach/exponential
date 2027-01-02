@@ -50,6 +50,10 @@ qrcode = { version = "0.14", default-features = false }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# #AOS-5: Email's screen, from arcOS' shell.
+[target.'cfg(target_os = "linux")'.dependencies]
+ede-protocol = { path = "../ede-protocol" }
+
 [dev-dependencies]
 backend-arc = { path = ".", features = ["test-vectors"] }
 arc-proto = { path = "../arc-proto", features = ["test-vectors"] }

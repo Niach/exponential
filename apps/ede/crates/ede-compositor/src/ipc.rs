@@ -90,6 +90,9 @@ pub struct Ipc {
     /// #EDE-316: the connections the shell opened on its own channel's
     /// grant ([`Ede::ipc_is_shell`]).
     shell_conns: std::collections::HashSet<u64>,
+    /// #AOS-5: the shell's end of the connection the ARC service asked for
+    /// last, until the shell takes it.
+    email_screen: Option<OwnedFd>,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -1409,6 +1412,30 @@ impl Ede {
                 }
                 json(serde_json::Value::Null)
             }
+            // #AOS-5: Email's screen for the ARC service, made by the shell.
+            Request::OpenEmailScreen => {
+                // Who presented the root token, not a run's grant.
+                if grant.session_id.as_str() != ROOT_SESSION || self.ipc.cu_minted(&grant.token) {
+                    return Err(fail(ErrorCode::Forbidden, "only Exponential itself asks for Email's screen"));
+                }
+                let (asker, shell) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+                self.ipc.email_screen = Some(shell.into());
+                self.emit_to_shell(ede_protocol::events::EMAIL_SCREEN, serde_json::Value::Null);
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(asker.into());
+                }
+                json(serde_json::Value::Null)
+            }
+            Request::TakeEmailScreen => {
+                if !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell the compositor started makes Email's screen"));
+                }
+                let fd = self.ipc.email_screen.take().ok_or_else(|| fail(ErrorCode::NotFound, "nobody asked for Email's screen"))?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::Value::Null)
+            }
             // #EDE-316: the secrets service raises a sealed prompt; the
             // prompt takes its request. Both by the connection alone.
             Request::OpenSecretPrompt { kind } => {
@@ -1603,6 +1630,8 @@ impl Ede {
             Request::PickRegion { .. } => true,
             // #EDE-172 (P13): the services are the shell's buttons.
             Request::OpenServices { .. } => true,
+            // #AOS-5: the shell's end of it.
+            Request::TakeEmailScreen => true,
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
