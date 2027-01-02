@@ -151,7 +151,7 @@ jobs:
         include:
           - name: phone-1
             tests: testOpen testSignOutWhilePlaying testSecondAccount testSecondAccountNoKeys testShareFile testSignOut testKill testMeasure
-            control: testSignOut testSignOut
+            control: testChats testAnswer testViewer
           - name: phone-2
             expui: true
             control: testChats testWalk testAnswer
