@@ -510,7 +510,8 @@ mod tests {
 
     /// The real `/proc`: a child started with a session id in this test's
     /// own cgroup is found with its session, comm and memory; it counts as
-    /// the host's own (this process's cgroup) and escapes without one.
+    /// the host's own (this process's cgroup), and escapes from a cgroup
+    /// outside the runs' slice.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_proc_scan_finds_a_child_with_a_session_id() {
@@ -542,7 +543,10 @@ mod tests {
         let me = ProcSeen { pid: std::process::id(), comm: String::new(), cgroup: found.cgroup.clone(), session: None, rss: 0 };
         let procs = vec![me, found.clone()];
         assert!(escapes(&procs, &[], std::process::id()).is_empty(), "the host's own cgroup");
-        let escaped = escapes(&procs[1..], &[], 0);
-        assert_eq!((escaped.len(), escaped[0].pid, escaped[0].session.as_str()), (1, pid, session.as_str()));
+        // A fixed cgroup: this test may itself run in a run scope, whose
+        // slice is no escape.
+        let escaped = escapes(&[ProcSeen { cgroup: LLAMA.into(), ..found }], &[], 0);
+        let groups: Vec<(u32, &str)> = escaped.iter().map(|escape| (escape.pid, escape.session.as_str())).collect();
+        assert_eq!(groups, [(pid, session.as_str())]);
     }
 }

@@ -8,7 +8,7 @@
 //!   dir and its team's caches (`write`), its private HOME (`/space`);
 //! - read-only: the system, the agent CLI, and the toolchains of the owner's
 //!   HOME that exist ([`TOOLCHAINS`], bin dirs only, never `~/.cargo`);
-//!   `/exp/bin` (on `PATH`, last): this binary as `exponential` and as git's
+//!   `/exp/bin` (on `PATH`, first): this binary as `exponential` and as git's
 //!   `exp://` helper ([`GIT_HELPER`]), which signs in with the repository's
 //!   own token alone (`git_remote_exp::auth_from_env`);
 //! - the environment: an allowlist ([`base_env`]), the caller's own pairs on
@@ -111,8 +111,10 @@ pub fn toolchains(home: &Path) -> Vec<PathBuf> {
 /// The allowlisted environment of a session space.
 pub fn base_env(plan: &Plan) -> Vec<(String, String)> {
     let shown = plan.owner_home.as_deref().map(toolchains).unwrap_or_default();
-    let mut path: Vec<String> = Vec::new();
-    // The agent CLI's own bin dir first (an nvm node beside its `claude`).
+    // The space's own programs first: they win over a toolchain dir's or the
+    // system's program of the same name.
+    let mut path: Vec<String> = vec![crate::TOOLS_DIR.to_string()];
+    // Then the agent CLI's own bin dir (an nvm node beside its `claude`).
     if let Some(dir) = plan.program.parent().filter(|dir| shown.iter().any(|shown| dir.starts_with(shown))) {
         path.push(dir.display().to_string());
     }
@@ -122,7 +124,7 @@ pub fn base_env(plan: &Plan) -> Vec<(String, String)> {
             path.push(bin.display().to_string());
         }
     }
-    path.extend(["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin", crate::TOOLS_DIR].map(str::to_string));
+    path.extend(["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"].map(str::to_string));
     let mut env: Vec<(String, String)> = vec![
         ("PATH".into(), path.join(":")),
         ("HOME".into(), SPACE_HOME.into()),
@@ -320,8 +322,11 @@ mod tests {
         assert_eq!(get("RUSTUP_HOME"), Some(home.join(".rustup").display().to_string()));
         assert_eq!(get("EXP_MCP_TOKEN").as_deref(), Some("k"));
         assert_eq!(get("HOME").as_deref(), Some(SPACE_HOME));
-        // git finds the `exp://` helper (this binary), after the system's.
-        assert!(get("PATH").unwrap().ends_with(":/exp/bin"));
+        // git finds the space's own `exp://` helper (this binary) before one
+        // in a toolchain dir or the system's.
+        let path = get("PATH").unwrap();
+        assert!(path.starts_with(&format!("/exp/bin:{}:", home.join(".cargo/bin").display())), "{path}");
+        assert_eq!(path.matches("/exp/bin").count(), 1, "{path}");
         assert!(spec.tools.contains(&(GIT_HELPER.to_string(), program.clone())));
         let _ = std::fs::remove_dir_all(&root);
     }
