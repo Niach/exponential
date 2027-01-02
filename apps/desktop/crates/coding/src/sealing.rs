@@ -1542,6 +1542,7 @@ pub fn open_line<M: SealedLine>(message: &M) -> OpenedLine<M> {
         .or_else(|| root_of(message.line_session_id()))
         .unwrap_or_else(|| message.line_session_id().to_string());
     let stored = message.line_attachments();
+    let since = crate::sealed_files::now();
     if let (true, Some(body)) = (sealed_body, message.line_body()) {
         let (kind, author, session) = message.line_author();
         let row = SealedRow {
@@ -1550,17 +1551,17 @@ pub fn open_line<M: SealedLine>(message: &M) -> OpenedLine<M> {
             author_id: author.map(str::to_string),
             author_session_id: session.map(str::to_string),
         };
-        crate::sealed_files::note_row(body, &row, stored);
+        crate::sealed_files::note_row(since, body, &row, stored);
         let opened = open_file_body(&row, body);
         out.no_key |= opened.status == MessageStatus::NoKey;
-        let text = crate::sealed_files::agent_text(&root, opened, stored);
+        let text = crate::sealed_files::agent_text(&root, opened, stored, since);
         out.message.set_line_body(Some(text.unwrap_or_else(|| LOCKED_TEXT.to_string())));
     }
     if let (true, Some(card)) = (sealed_card, message.line_card()) {
         let opened = open_file_card(&root, card);
         out.no_key |= opened.status == MessageStatus::NoKey;
         let full = (opened.status == MessageStatus::Opened).then(|| opened.card.clone());
-        let (card, files) = crate::sealed_files::agent_card(&root, opened, stored);
+        let (card, files) = crate::sealed_files::agent_card(&root, opened, stored, since);
         out.card = full.map(|full| (full, files));
         out.message.set_line_card(Some(card));
     }

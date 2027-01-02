@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::trpc::TrpcClient;
+use api::ApiError;
 use enet_core::sealed_message::FILES_REFUSED_TEXT;
 
 use crate::activity::{
@@ -171,30 +172,39 @@ pub type CompactHook = Arc<dyn Fn(Option<String>) -> CompactVerdict + Send + Syn
 /// opened copy in the account's private folder, never one in the worktree.
 /// One that does not open is the error [`FILES_REFUSED_TEXT`].
 pub fn attachment_localizer(trpc: Arc<TrpcClient>, dest_dir: PathBuf, sealed: coding::sealed_files::ChatFiles) -> AttachmentHook {
-    let stored = image_localizer(trpc, dest_dir);
     Arc::new(move |attachment_id, file_name| {
-        let opened = || sealed.local_copy(attachment_id).map(|file| file.path);
-        if sealed.knows(attachment_id) {
-            return opened().map_err(|err| {
+        let opened = || {
+            sealed.local_copy(attachment_id).map(|file| file.path).map_err(|err| {
                 log::warn!("steer publisher: encrypted attachment {attachment_id}: {err}");
                 FILES_REFUSED_TEXT.to_string()
-            });
+            })
+        };
+        if sealed.knows(attachment_id) {
+            return opened();
         }
-        stored(attachment_id, file_name).or_else(|err| opened().map_err(|_| err))
+        stored_file(&trpc, attachment_id, file_name, &dest_dir).or_else(|err| match err {
+            ApiError::Http { status: ENCRYPTED_STATUS, .. } => opened(),
+            err => sealed.local_copy(attachment_id).map(|file| file.path).map_err(|_| err.to_string()),
+        })
     })
 }
 
+/// The server's answer to a plain request for an encrypted file.
+const ENCRYPTED_STATUS: u16 = 412;
+
 /// [`attachment_localizer`] without the encrypted files.
 pub fn image_localizer(trpc: Arc<TrpcClient>, dest_dir: PathBuf) -> AttachmentHook {
-    Arc::new(move |attachment_id, file_name| {
-        match file_name {
-            // FEED-180: an image embed may name a non-image (a sealed
-            // message's clear ids, embedded by the device): it lands as a file.
-            None => api::attachments::download_attachment(&trpc, attachment_id, &dest_dir),
-            Some(name) => api::attachments::download_file(&trpc, attachment_id, name, &dest_dir),
-        }
-        .map_err(|err| err.to_string())
-    })
+    Arc::new(move |attachment_id, file_name| stored_file(&trpc, attachment_id, file_name, &dest_dir).map_err(|err| err.to_string()))
+}
+
+/// A file that is not encrypted, downloaded once.
+fn stored_file(trpc: &TrpcClient, attachment_id: &str, file_name: Option<&str>, dest_dir: &std::path::Path) -> Result<PathBuf, ApiError> {
+    match file_name {
+        // FEED-180: an image embed may name a non-image (a sealed
+        // message's clear ids, embedded by the device): it lands as a file.
+        None => api::attachments::download_attachment(trpc, attachment_id, dest_dir),
+        Some(name) => api::attachments::download_file(trpc, attachment_id, name, dest_dir),
+    }
 }
 
 /// The embed token a steering client sends for an attached image (the shared
@@ -1275,6 +1285,48 @@ fn now_millis() -> i64 {
 mod tests {
     use super::*;
     use crate::frames::QuestionOption;
+
+    /// An encrypted file this process doesn't know, and can't open: the
+    /// approved line, not the server's address or its error.
+    #[test]
+    fn an_encrypted_file_that_does_not_open_reads_as_refused() {
+        struct Server(u16);
+        impl api::trpc::Transport for Server {
+            fn call(&self, _: api::trpc::CallKind, _: &str, _: Option<&str>, _: Option<&str>) -> Result<String, ApiError> {
+                Err(ApiError::Http { status: 404, message: "Attachment not found".into() })
+            }
+            fn get_blob(&self, _: &str, _: Duration) -> Result<api::trpc::Blob, ApiError> {
+                Err(ApiError::Http { status: self.0, message: "no".into() })
+            }
+            fn put_bytes(&self, _: &str, _: Vec<u8>, _: &str) -> Result<(), ApiError> {
+                unreachable!()
+            }
+            fn post_json(&self, _: &str, _: &str, _: &str, _: Duration) -> Result<String, ApiError> {
+                unreachable!()
+            }
+            fn auth_headers(&self) -> Vec<(String, String)> {
+                Vec::new()
+            }
+            fn base_url(&self) -> &str {
+                ""
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("steer-encrypted-{}", uuid::Uuid::new_v4()));
+        for (status, want) in [(412, FILES_REFUSED_TEXT), (500, "HTTP 500: no")] {
+            let trpc = Arc::new(TrpcClient::with_transport(Arc::new(Server(status))));
+            let sealed = coding::sealed_files::ChatFiles {
+                trpc: Arc::clone(&trpc),
+                data_dir: dir.clone(),
+                account_id: "example.com_u1".into(),
+                session_id: "s-encrypted".into(),
+                root_id: Some("s-encrypted".into()),
+            };
+            let hook = attachment_localizer(trpc, dir.join("files"), sealed);
+            for name in [None, Some("a.txt")] {
+                assert_eq!(hook("aaaaaaaa-0000-4000-8000-000000000001", name).unwrap_err(), want);
+            }
+        }
+    }
 
     /// EXP-906: the append that stops the file mints ONE notice row, numbered
     /// right behind the event, held in the memory journal for the reconnect
