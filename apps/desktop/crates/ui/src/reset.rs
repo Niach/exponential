@@ -130,6 +130,9 @@ pub(crate) fn take_note(data_dir: &Path) -> Option<String> {
 
 // ── The folders ────────────────────────────────────────────────────────
 
+/// How long [`Kept::close_chat_files`] waits for files that are being opened.
+const CHAT_FILES_WAIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
+
 /// Every folder this computer's settings name for the repositories: the
 /// app's `own` and those its backends were started with.
 pub(crate) fn repos_folders(own: PathBuf, data_dir: &Path) -> Vec<PathBuf> {
@@ -208,11 +211,11 @@ impl Kept {
 
     /// Before [`Self::delete_around`]: closes the folders of the opened chat
     /// files, so that none is opened any more, and deletes them. Waits for the
-    /// ones being opened. One in a kept folder, or around one, stays as it is.
+    /// ones being opened, [`CHAT_FILES_WAIT`] in all. One in a kept folder, or around one, stays as it is.
     pub(crate) fn close_chat_files(&self, data_dir: &Path) {
         let inside = |folder: &Path| folder.ancestors().skip(1).take_while(|above| above.starts_with(data_dir)).any(|above| self.place(above) == Place::Kept);
         // What stays is in the list of what is deleted next.
-        api::chat_files::wipe_all_if(data_dir, |folder| self.place(folder) == Place::Elsewhere && !inside(folder));
+        api::chat_files::wipe_all_within(data_dir, CHAT_FILES_WAIT, |folder| self.place(folder) == Place::Elsewhere && !inside(folder));
     }
 
     fn clear(&self, dir: &Path, stays: &mut Vec<PathBuf>) {
@@ -635,6 +638,61 @@ mod tests {
             kept.delete_around(&data);
             assert!(notes.exists());
             fs::remove_file(&notes).unwrap();
+            let _ = fs::remove_dir_all(&data);
+        }
+    }
+
+    /// An open that hangs: the reset goes on, nothing is opened meanwhile, and
+    /// what that open writes later goes with the next start.
+    #[test]
+    fn a_hanging_open_holds_no_reset() {
+        let tmp = crate::test_home::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let kept = Kept::new(vec![tmp.path().join("repos")]);
+        for account in ["a", "b"] {
+            api::chat_files::admit(&data, account, || true).unwrap();
+        }
+        let hanging = api::chat_files::opening(&data, "a").unwrap();
+        write(hanging.file_dir("s-1", "a-1").unwrap().join("a.png"));
+        write(data.join("settings.json"));
+        let (done, over) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                kept.close_chat_files(&data);
+                for account in ["a", "b"] {
+                    assert!(api::chat_files::opening(&data, account).is_err() && api::chat_files::download(&data, account).is_err(), "{account}");
+                }
+                let stays = kept.delete_around(&data);
+                assert!(stays.iter().all(|path| path.ends_with("chat-files/lock")), "{stays:?}");
+                assert!(api::chat_files::opening(&data, "a").is_err());
+                done.send(()).unwrap();
+            });
+            over.recv_timeout(Duration::from_secs(20)).expect("the reset ends");
+        });
+        let late = write(hanging.file_dir("s-1", "a-2").unwrap().join("late.png"));
+        drop(hanging);
+        assert!(api::chat_files::opening(&data, "a").is_err());
+        finish_in(&data, &[data.clone()], &kept, At::Start);
+        assert!(api::chat_files::finish(&data) && !late.exists());
+    }
+
+    /// The folder for the chat files is a link to somebody's folder: only the
+    /// link goes, also when it leads to the repositories.
+    #[test]
+    fn a_chat_files_link_is_not_followed() {
+        let tmp = crate::test_home::tempdir().unwrap();
+        for (to, repos) in [("theirs", "repos"), ("repos", "repos")] {
+            let data = tmp.path().join("data");
+            let theirs = write(tmp.path().join(to).join("sessions/s-1/a-1/a.png"));
+            write(data.join("accounts/a/token"));
+            symlink(tmp.path().join(to), data.join("accounts/a/chat-files")).unwrap();
+            let kept = Kept::new(vec![tmp.path().join(repos)]);
+            kept.close_chat_files(&data);
+            kept.delete_around(&data);
+            assert!(theirs.exists() && !data.join("accounts/a/token").exists(), "{to}");
+            api::chat_files::finish(&data);
+            assert!(theirs.exists(), "{to}");
+            let _ = fs::remove_file(data.join("accounts/a/chat-files")).or_else(|_| fs::remove_dir(data.join("accounts/a/chat-files")));
             let _ = fs::remove_dir_all(&data);
         }
     }
