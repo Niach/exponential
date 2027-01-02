@@ -240,6 +240,8 @@ pub struct Host {
     mail: Option<(crate::mail::Door, Arc<dyn Fn() + Send + Sync>)>,
     /// The ARCs whose app is private.
     private: BTreeSet<[u8; 32]>,
+    /// The ARCs that got a private screen, until its app is off their list.
+    had_private: BTreeSet<[u8; 32]>,
     /// The ARC left the page before, and the next one isn't there yet.
     late: BTreeSet<[u8; 32]>,
     io: Box<dyn AppsIo>,
@@ -298,6 +300,7 @@ impl Host {
             #[cfg(unix)]
             mail: None,
             private: BTreeSet::new(),
+            had_private: BTreeSet::new(),
             late: BTreeSet::new(),
             io,
             clock,
@@ -612,10 +615,18 @@ impl Host {
     /// ARC has. The person's order; an app that isn't listed now is left out.
     fn names_changed(&mut self) {
         // Taken off an ARC's list, or not on this computer any more: its
-        // screen ends with it.
-        let gone = |arc: &[u8; 32]| self.showing.get(arc).is_some_and(|r| !self.lists.of(arc).contains(&r.app().id) || !self.listed.iter().any(|l| l.app.id == r.app().id));
-        let gone: Vec<[u8; 32]> = self.private.iter().copied().filter(gone).collect();
-        gone.into_iter().for_each(|arc| self.off(arc));
+        // screen ends with it. Said also when the app isn't on any more: then
+        // the hub decides whether something is left.
+        let gone = |arc: &[u8; 32]| !self.listed.iter().any(|l| l.drawn.private() && self.lists.of(arc).contains(&l.app.id));
+        let gone: Vec<[u8; 32]> = self.had_private.iter().copied().filter(gone).collect();
+        for arc in gone {
+            self.had_private.remove(&arc);
+            if self.private.contains(&arc) {
+                self.off(arc);
+            } else if !self.showing.contains_key(&arc) {
+                (self.tell)(Told::Off { arc });
+            }
+        }
         for (arc, had) in &mut self.names {
             let ids = self.lists.of(arc);
             if self.listed_at.is_none() && !ids.is_empty() {
@@ -736,6 +747,7 @@ impl Host {
         self.showing.insert(arc, shown);
         if private {
             self.private.insert(arc);
+            self.had_private.insert(arc);
         }
         self.last += 1;
         self.numbers.insert(arc, self.last);
@@ -1425,6 +1437,17 @@ mod tests {
         h.on(choose(&[]));
         assert!(take().iter().any(|t| matches!(t, Told::Off { arc } if *arc == one)));
         assert_eq!((h.phase(&one), hears().as_str()), (None, ""));
+
+        // Also when something else took its place before: then only the hub
+        // knows whether something is left.
+        h.on(choose(&[EMAIL]));
+        h.on(show(one));
+        h.on(Ask::Displaced);
+        let _ = (take(), doors.1.drain().count());
+        h.on(choose(&[]));
+        assert!(take().iter().any(|t| matches!(t, Told::Off { arc } if *arc == one)));
+        h.on(choose(&[]));
+        assert!(!take().iter().any(|t| matches!(t, Told::Off { .. })), "once");
 
         // The shell goes away: said, and tried again when the person asks.
         h.on(choose(&[EMAIL]));

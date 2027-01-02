@@ -105,6 +105,8 @@ impl Screen {
             _ if accounts.is_empty() => says(Some("mail"), "No accounts", None),
             _ if accounts.iter().all(|a| a["trouble"] == "refused" || a["trouble"] == "noSignIn") => says(None, "Sign-in failed", Some("Sign in again on your computer.")),
             _ if unread.is_empty() && coming => says(None, "Loading…", None),
+            // Nothing ever came, so nobody knows whether there is any.
+            _ if unread.is_empty() && accounts.iter().all(|a| a["synced"].is_null()) => says(None, "Can't get mail", Some("Check Email on your computer.")),
             _ if unread.is_empty() => says(Some("mail-open"), "No unread mail", None),
             _ => self.inbox(&unread, snap["unread"].as_u64().unwrap_or(0)),
         }
@@ -467,8 +469,22 @@ mod tests {
             // One that works is enough.
             none["accounts"].as_array_mut().unwrap().push(json!({"id": "a2", "address": "x@example.com", "synced": 5, "trouble": null}));
             assert_eq!(says(none.clone()), ["No unread mail"]);
+            // Never any mail from either, and one of them can sign in.
+            for trouble in ["server", "offline", "certificate"] {
+                none["accounts"][0]["synced"] = json!(null);
+                none["accounts"][1]["synced"] = json!(null);
+                none["accounts"][1]["trouble"] = json!(trouble);
+                mailbox::snapshot(&a.mailbox, json!({"available": false}), cx);
+                mailbox::snapshot(&a.mailbox, none.clone(), cx);
+                assert_eq!(a.last().0, ["Can't get mail", "Check Email on your computer."], "{trouble}");
+            }
+            // There was some before: what is known counts.
+            none["accounts"][1]["synced"] = json!(5);
+            mailbox::snapshot(&a.mailbox, none.clone(), cx);
+            assert_eq!(a.last().0, ["No unread mail"]);
             none["accounts"] = json!([]);
-            assert_eq!(says(none), ["No accounts"]);
+            mailbox::snapshot(&a.mailbox, none, cx);
+            assert_eq!(a.last().0, ["No accounts"]);
         });
     }
 
@@ -500,7 +516,7 @@ mod tests {
             fits(&screen);
             a.press(&names[0]);
             fits(&a.last().2);
-            for state in [json!({"available": false}), snap(vec![]), json!({"accounts": []}), json!({"accounts": [{"trouble": "refused"}]})] {
+            for state in [json!({"available": false}), snap(vec![]), json!({"accounts": []}), json!({"accounts": [{"trouble": "refused"}]}), json!({"accounts": [{"trouble": "server"}]})] {
                 mailbox::snapshot(&a.mailbox, state, cx);
                 fits(&a.last().2);
             }

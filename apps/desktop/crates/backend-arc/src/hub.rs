@@ -2240,7 +2240,7 @@ impl Hub {
         match surface {
             Some(surface) => {
                 let arcs = self.sealed_arcs();
-                let frames = self.display.show_from(surface, origin, &arcs)?;
+                let frames = self.display.show_from(surface, origin, &arcs).inspect_err(|_| self.end_private())?;
                 let shown = frames.len();
                 log::debug!("arc: show: {shown} ARC(s) get a surface");
                 for (arc, messages) in frames {
@@ -2254,13 +2254,24 @@ impl Hub {
                 })
             }
             None => {
-                self.display.clear();
-                for arc in self.sealed_arcs() {
-                    self.send_clear(arc);
-                }
+                self.clear_screens();
                 self.publish("surface", json!({ "cleared": true }));
                 Ok("Cleared the ARC's screen.".into())
             }
+        }
+    }
+
+    /// A private screen that nothing took the place of: its app let go of it.
+    fn end_private(&mut self) {
+        if self.display.only().is_some() {
+            self.clear_screens();
+        }
+    }
+
+    fn clear_screens(&mut self) {
+        self.display.clear();
+        for arc in self.sealed_arcs() {
+            self.send_clear(arc);
         }
     }
 
@@ -2290,8 +2301,13 @@ impl Hub {
             Told::Screen { arc, messages, fresh, repeat, private } => {
                 let surface = match arc_core::a2ui::surface_from_messages(&messages) {
                     Ok(Some(surface)) => surface,
-                    Ok(None) => return,
-                    Err(e) => return log::warn!("arc: an app's screen: {e}"),
+                    Ok(None) => return self.end_private(),
+                    Err(e) => {
+                        // What is wrong may quote a private one.
+                        let e = if private { "a private one" } else { e.as_str() };
+                        log::warn!("arc: an app's screen can't be read: {e}");
+                        return self.end_private();
+                    }
                 };
                 let shown = self.app_on.contains(&arc);
                 self.app_on.insert(arc);
@@ -2304,13 +2320,17 @@ impl Hub {
                             return;
                         }
                         Ok(None) => {}
+                        Err(_) if private => log::warn!("arc: an app's private screen doesn't update"),
                         Err(e) => log::warn!("arc: an app's screen: {e}"),
                     }
                 }
                 if private {
                     match self.display.show_private(surface, arc) {
                         Ok(frames) => self.send_display(arc, frames),
-                        Err(_) => log::warn!("arc: an app's private screen doesn't draw"),
+                        Err(_) => {
+                            log::warn!("arc: an app's private screen doesn't draw");
+                            return self.end_private();
+                        }
                     }
                     // What they showed before is over.
                     for other in self.sealed_arcs().into_iter().filter(|a| *a != arc) {
@@ -2324,15 +2344,16 @@ impl Hub {
                             self.send_display(to, messages);
                         }
                     }
-                    Err(e) => log::warn!("arc: an app's screen doesn't draw: {e}"),
+                    Err(e) => {
+                        log::warn!("arc: an app's screen doesn't draw: {e}");
+                        self.end_private();
+                    }
                 }
             }
             Told::Off { arc } => {
-                if self.app_on.remove(&arc) {
-                    self.display.clear();
-                    for arc in self.sealed_arcs() {
-                        self.send_clear(arc);
-                    }
+                // A private screen ends also when the hub holds no app on.
+                if self.app_on.remove(&arc) | (self.display.only() == Some(arc)) {
+                    self.clear_screens();
                 }
             }
         }

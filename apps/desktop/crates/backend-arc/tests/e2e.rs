@@ -3560,6 +3560,37 @@ fn a_private_screen_goes_nowhere_else() {
         assert!(!drawn(&got) && !feed.contains("zebra"));
         assert!(!format!("{:?}", answer.try_recv()).contains("zebra"));
         assert_eq!(asks.try_iter().collect::<Vec<_>>(), [Ask::Displaced]);
+
+        // What can't be drawn takes its place too: the screen ends.
+        let refused = || {
+            let long: Vec<Value> = (0..400).map(|n| json!({"id": format!("t{n}"), "component": "Text", "props": {"text": "Hi"}})).collect();
+            serde_json::from_value(json!({"version": "1.0", "root": {"id": "s", "component": "Stack", "children": long}})).unwrap()
+        };
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (reply, answer) = flume::bounded(1);
+        let (_, got) = sent(&mut r, Input::Show { surface: Some(refused()), origin: Origin::Elsewhere, reply: Some(reply) });
+        assert!(answer.try_recv().unwrap().is_err());
+        let over = |r: &mut Rig, got: Got| {
+            assert!(got.local == [Local::DisplayClear] && got.display.is_empty(), "{got:?}");
+            let got = refresh(r, Some(1));
+            assert!(got.local == [Local::DisplayClear] && got.display.is_empty(), "{got:?}");
+        };
+        over(&mut r, got);
+        // Another app's screen that isn't one, the same.
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Screen { arc, messages: vec![json!({"version": "1.0"})], fresh: true, repeat: Vec::new(), private: false }));
+        over(&mut r, got);
+        // One of its own that isn't one ends it, and the log doesn't quote it.
+        assert!(drawn(&sent(&mut r, screen(true, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Screen { arc, messages: vec![json!({"version": "1.0", "updateComponents": {"surfaceId": "app", "components": "Third zebra"}})], fresh: false, repeat: Vec::new(), private: true }));
+        over(&mut r, got);
+        // A screen on its way when an agent showed something: the apps thread
+        // has let go of it, and taking it off the list still ends it.
+        let surface = serde_json::from_value(json!({"version": "1.0", "root": {"id": "t", "component": "Text", "props": {"text": "Hi"}}})).unwrap();
+        sent(&mut r, Input::Show { surface: Some(surface), origin: Origin::Elsewhere, reply: None });
+        assert!(drawn(&sent(&mut r, screen(false, SECRET)).1));
+        let (_, got) = sent(&mut r, Input::Apps(Told::Off { arc }));
+        over(&mut r, got);
     }
     assert!(!LOGGED.0.lock().unwrap().contains("zebra"));
 }

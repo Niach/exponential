@@ -519,8 +519,8 @@ be removed, Email stays.
 
 **Email on the ARC**: an ARC that Email was chosen for on the phone can show
 it. `ede-shell/src/mail_arc.rs` makes the screen (the unread count and the
-newest five, sender and subject; "No unread mail"; the server can't be
-reached; no account can sign in), the compositor hands the shell's end of a
+newest five, sender and subject; "No unread mail"; no mail ever came, for
+example because the server can't be reached; no account can sign in), the compositor hands the shell's end of a
 socket to the released program only (`email.screen`), and `backend-arc`'s
 `mail.rs` shows it. Only an ARC whose screens are sealed gets it, a mail has
 a random name that ends with the screen, no mail's text and no address goes
