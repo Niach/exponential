@@ -136,12 +136,12 @@ impl Rig {
     fn show(&self, body: &str, root: &str, author: &str, stored: &[String]) -> (Option<SealState>, Option<String>) {
         let row = SealedRow { root_id: root.into(), author_kind: "user".into(), author_id: Some(author.into()), author_session_id: None };
         let opened = open_message(body, &row, &|epoch| (epoch == 1).then_some(self.key.secret));
-        self.files.open_body(self.files.era(), opened, Some(stored))
+        self.files.open_body(self.files.era(), root, opened, Some(stored))
     }
 
     fn show_card(&self, card: &Value, root: &str, stored: &[String]) -> (Option<SealState>, Value) {
         let opened = open_file_card(card, root, &|epoch| (epoch == 1).then_some(self.key.secret));
-        self.files.open_card(self.files.era(), opened, Some(stored))
+        self.files.open_card(self.files.era(), root, opened, Some(stored))
     }
 
     /// Everything in the account's folder but its lock and empty folders.
@@ -237,11 +237,11 @@ fn refused_files_leave_the_text_and_the_line() {
     }
     // A list that does not read: the text, and the line.
     let broken = OpenedMessage { status: enet_core::sealed_message::MessageStatus::Opened, epoch: Some(1), text: Some("Look".into()), files: None };
-    let text = rig.files.open_body(rig.files.era(), broken.clone(), Some(&[id(1)])).1.unwrap();
+    let text = rig.files.open_body(rig.files.era(), ROOT, broken.clone(), Some(&[id(1)])).1.unwrap();
     assert_eq!(text, format!("Look\n\n{FILES_REFUSED_TEXT}"));
     assert_eq!(split_refused(&text), ("Look", true));
     let alone = OpenedMessage { text: Some(String::new()), ..broken };
-    let text = rig.files.open_body(rig.files.era(), alone, None).1.unwrap();
+    let text = rig.files.open_body(rig.files.era(), ROOT, alone, None).1.unwrap();
     assert_eq!(split_refused(&text), ("", true));
     assert_eq!(split_refused("Look"), ("Look", false));
     // Only files: no blank text in front.
@@ -306,7 +306,7 @@ fn a_card_shows_its_answers_files_and_its_picture() {
     assert!(shown["question"].as_str().unwrap().contains(GONE_ID));
     // Files that do not open: the card, and the line.
     let opened = OpenedFileCard { status: enet_core::sealed_message::MessageStatus::Opened, epoch: Some(1), card: json!({ "kind": "picture", "attachmentId": id(1), "caption": "Before" }), files: None, answer_files: Vec::new() };
-    let (_, shown) = rig.files.open_card(rig.files.era(), opened, Some(&[id(1)]));
+    let (_, shown) = rig.files.open_card(rig.files.era(), ROOT, opened, Some(&[id(1)]));
     assert_eq!(shown, json!({ "kind": "picture", "caption": "Before", CARD_FILES_NOTE: FILES_REFUSED_TEXT }));
 }
 
@@ -376,6 +376,61 @@ fn a_sign_out_stops_a_running_open_and_leaves_nothing() {
     assert!(rig.left().is_empty());
 }
 
+/// What was dropped shows a file only once its message opened again.
+#[test]
+fn a_dropped_chats_files_open_only_from_their_message() {
+    let rig = Rig::new();
+    let root = uuid::Uuid::new_v4().to_string();
+    let content = vec![7u8; 300_000];
+    let clip = rig.file(1, "clip", "video/mp4", &content);
+    let body = seal_message(&rig.key.public, 1, &root, "user_1", "", &[clip]).unwrap();
+    let row = json!({ "messageId": "m", "sessionId": root, "rootId": root, "authorKind": "user", "authorId": "user_1", "authorSessionId": null, "body": body, "card": null, "attachmentIds": [id(1)] });
+    let (files, src) = (rig.files, src_of(&id(1)));
+    let show = || rig.show(&body, &root, "user_1", &[id(1)]);
+    for (roots, drops) in [(None, true), (Some(vec![root.to_uppercase()]), true), (Some(vec![ROOT.to_string()]), false)] {
+        let case = format!("{roots:?}");
+        show();
+        let copy = files.copy_for_player(&id(1)).unwrap();
+        let held = files.get(&id(1)).unwrap();
+        let revision = files.revision.load(Ordering::SeqCst);
+        files.forget_chats(roots.as_deref());
+        assert_ne!(files.revision.load(Ordering::SeqCst), revision, "{case}: the views draw again");
+        assert_eq!(files.info(&src).is_none(), drops, "{case}");
+        // The player's copy is on disk all the time.
+        assert_eq!((copy.is_file(), files.copy_for_player(&id(1)).is_err()), (true, drops), "{case}");
+        // Taken from the memory before the drop, opened after it.
+        let account = files.read().account.clone().unwrap();
+        assert_eq!(files.open(&account.trpc, &held).is_err(), drops, "{case}");
+        assert_eq!(files.copy_once(&account, &held).is_err(), drops, "{case}");
+        // The server has the message, this computer no key.
+        if drops {
+            rig.server.messages.lock().unwrap().insert(id(1), row.clone());
+            refused(rig.transport().fetch(&src));
+            rig.server.messages.lock().unwrap().clear();
+            show();
+        }
+        assert_eq!(rig.transport().fetch(&src).unwrap(), content, "{case}: its message opened");
+        // While one runs, in memory and as the player's copy.
+        for player in [false, true] {
+            api::chat_files::forget_played(&rig.dir);
+            show();
+            let dropped = roots.clone();
+            *rig.server.meanwhile.lock().unwrap() = Some(Box::new(move || files.forget_chats(dropped.as_deref())));
+            let opened = if player { files.copy_for_player(&id(1)).is_ok() } else { rig.transport().fetch(&src).is_ok() };
+            assert_eq!((opened, files.info(&src).is_some()), (!drops, !drops), "{case}, player {player}");
+            assert_eq!(rig.left().is_empty(), drops || !player, "{case}, player {player}");
+        }
+        // A row opened before the drop brings nothing back.
+        files.forget_chats(None);
+        let era = files.era();
+        files.forget_chats(roots.as_deref());
+        let sealed = SealedRow { root_id: root.clone(), author_kind: "user".into(), author_id: Some("user_1".into()), author_session_id: None };
+        let opened = open_message(&body, &sealed, &|epoch| (epoch == 1).then_some(rig.key.secret));
+        assert!(files.open_body(era, &root, opened, Some(&[id(1)])).1.is_some());
+        assert_eq!(files.info(&src).is_none(), drops, "{case}");
+    }
+}
+
 #[test]
 fn a_player_gets_the_types_extension() {
     for (name, content_type, want) in [
@@ -417,7 +472,7 @@ fn another_message_with_the_same_id_changes_nothing() {
     let renamed = SealedFile { name: "run.sh".into(), content_type: "text/x-sh".into(), ..own.clone() };
     let other = listed(1, "b.png", "image/png", rig.file(2, "b", "x/y", b"another one").object.entry);
     let name = || rig.files.info(&src_of(&id(1))).unwrap().name;
-    let keep = |file: &SealedFile| rig.files.keep(rig.files.era(), vec![file.clone()], None);
+    let keep = |file: &SealedFile| rig.files.keep(rig.files.era(), ROOT, vec![file.clone()], None);
     keep(&own);
     keep(&renamed);
     keep(&other);

@@ -52,11 +52,11 @@ impl Opens for KeyringOpens {
     }
     fn open_files_body(&self, row: &SealedRow, stored: Option<&[String]>, body: &str) -> (Option<SealState>, Option<String>) {
         let era = sealed_files::era();
-        sealed_files::open_body(era, enet_core::sealed_message::open_message(body, row, &cached(&row.root_id)), stored)
+        sealed_files::open_body(era, &row.root_id, enet_core::sealed_message::open_message(body, row, &cached(&row.root_id)), stored)
     }
     fn open_files_card(&self, root_id: &str, stored: Option<&[String]>, card: &Value) -> (Option<SealState>, Value) {
         let era = sealed_files::era();
-        sealed_files::open_card(era, enet_core::sealed_message::open_file_card(card, root_id, &cached(root_id)), stored)
+        sealed_files::open_card(era, root_id, enet_core::sealed_message::open_file_card(card, root_id, &cached(root_id)), stored)
     }
     fn open_title(&self, row: &SessionRow) -> Option<String> {
         // The keyring learns session → root and each root's current key
