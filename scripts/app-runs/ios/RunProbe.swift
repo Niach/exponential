@@ -37,6 +37,9 @@ enum RunProbe {
             try? (old + s + "\n").write(to: url, atomically: true, encoding: .utf8)
         }
         log("start \(deps.auth.authenticatedAccountIds.count) accounts")
+        // The test tool has the app print each system log line, and the app then
+        // waits for the tool to read it. What is measured here is the app.
+        dup2(open("/dev/null", O_WRONLY), 2)
         MainWatch.start(dir + "/stalls", main: mach_thread_self())
         Task { @MainActor in
             while true {
@@ -79,8 +82,10 @@ enum RunProbe {
     }
 }
 
-/// Writes down each time the main thread took no work for two seconds or
+/// Writes down each time the main thread took no work for half a second or
 /// more: when, where it stood meanwhile, and how much of it it was running.
+/// "blocked … stall" from two seconds on, "short" below. Every five seconds:
+/// how long it has been running since the start.
 enum MainWatch {
     static func start(_ path: String, main: thread_t) {
         FileManager.default.createFile(atPath: path, contents: nil)
@@ -90,21 +95,26 @@ enum MainWatch {
             file.seekToEndOfFile(); file.write(data); try? file.close()
         }
         Thread.detachNewThread {
+            var told = 0.0
             while true {
-                let at = Date(), free = DispatchSemaphore(value: 0), cpu = used(main).cpu
+                let at = Date(), free = DispatchSemaphore(value: 0), cpu = used(main).cpu, since = at.timeIntervalSince(began)
+                if since - told >= 5 { told = since; write(String(format: "total %.2f s running, %.0f s after the start", cpu, since)) }
                 DispatchQueue.main.async { free.signal() }
-                var n = 0, last = ""
-                while free.wait(timeout: .now() + (n < 5 ? 2 : 10)) == .timedOut {
+                var n = 0, last = "", first = ""
+                while free.wait(timeout: .now() + (n == 0 ? 0.5 : n == 1 ? 1.5 : n < 6 ? 2 : 10)) == .timedOut {
                     n += 1; if n > 40 { continue }
-                    if n == 1 { write(String(format: "blocked %.0f s after the start", at.timeIntervalSince(began))) }
                     let asleep = Date(); usleep(50_000); let late = Date().timeIntervalSince(asleep) - 0.05
                     var load = [0.0, 0, 0]; getloadavg(&load, 3)
                     let now = used(main), where_ = stack(main)
-                    write(String(format: "  at %.1f s: %@, %.1f s of it running, this thread %.1f s late, load %.0f", Date().timeIntervalSince(at), now.state, now.cpu - cpu, late, load[0]))
-                    if where_ != last { write(where_); last = where_ }
+                    let line = String(format: "  at %.1f s: %@, %.1f s of it running, this thread %.1f s late, load %.0f", Date().timeIntervalSince(at), now.state, now.cpu - cpu, late, load[0])
+                    if n == 1 { first = line + "\n" + where_; last = where_; continue }
+                    if n == 2 { write(String(format: "blocked %.0f s after the start", since)); write(first) }
+                    write(line); if where_ != last { write(where_); last = where_ }
                 }
-                if n > 0 { write(String(format: "stall %.1f s, %.0f s after the start, %.1f s of it running", Date().timeIntervalSince(at), at.timeIntervalSince(began), used(main).cpu - cpu)) }
-                usleep(200_000)
+                let took = Date().timeIntervalSince(at), ran = used(main).cpu - cpu
+                if n == 1 { write(String(format: "short %.1f s, %.0f s after the start, %.1f s of it running", took, since, ran)); write(first) }
+                if n > 1 { write(String(format: "stall %.1f s, %.0f s after the start, %.1f s of it running", took, since, ran)) }
+                usleep(100_000)
             }
         }
     }

@@ -14,6 +14,21 @@ if [ ${#T[@]} = 0 ]; then
   if has UploadRunTests; then T+=(UploadRunTests/testOneOfThree UploadRunTests/testOffline UploadRunTests/testSubIssue UploadRunTests/testShare); fi
 fi
 limit() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' "$n" "$@"; }
+# 420 s from the test's own start (the tool may take minutes to get there),
+# and 600 s for getting there. What was stopped leaves no app behind.
+timed() {
+  perl -e '
+    my $log = shift; my $pid = fork // die; if (!$pid) { exec @ARGV or exit 127 }
+    my ($at, $begun) = (time, 0); use POSIX ":sys_wait_h";
+    while (waitpid($pid, WNOHANG) == 0) {
+      if (!$begun && open(my $f, "<", $log)) { while (<$f>) { if (/Start Test at/) { $begun = time; last } } }
+      if ($begun ? time - $begun > 420 : time - $at > 600) {
+        print STDERR $begun ? "STOPPED: the test ran for 420 s\n" : "STOPPED: the test did not begin in 600 s\n";
+        kill "TERM", $pid; sleep 5; kill "KILL", $pid; waitpid($pid, 0); exit 142 }
+      select(undef, undef, undef, 0.5) }
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+  local e=$?; [ $e != 142 ] || xcrun simctl terminate "$U" at.exponential 2>/dev/null; return $e
+}
 xcrun simctl boot "$U" 2>/dev/null; limit 300 xcrun simctl bootstatus "$U" >/dev/null || { echo "the simulator did not start"; exit 8; }
 xcrun simctl keychain "$U" add-root-cert "$RUN_DIR/tls.crt" || { echo "the certificate was not added"; exit 8; }
 xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
@@ -22,9 +37,9 @@ big=$($PSQL -qAt -c "select string_agg(id::text, ',' order by size_bytes) from a
 bad=0
 for t in "${T[@]}"; do
   o=$O/${t#*/}; n=2; while [ -e "$o" ]; do o=$O/${t#*/}-$n; n=$((n + 1)); done; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; at=$SECONDS
-  one() { env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} ${RUN_STORE:+TEST_RUNNER_RUN_STORE=1} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
+  one() { timed "$RUN_DIR/${t#*/}.log" env ${RUN_LOOK:+TEST_RUNNER_EXP_APPEARANCE=$RUN_LOOK} ${RUN_TEXT:+TEST_RUNNER_RUN_TEXT=$RUN_TEXT} ${RUN_STORE:+TEST_RUNNER_RUN_STORE=1} TEST_RUNNER_RUN_OUT="$o" TEST_RUNNER_RUN_DIR="$o/dir" TEST_RUNNER_RUN_KEYS="$RUN_DIR/keys.json" TEST_RUNNER_RUN_MODE="$RUN_DIR/mode" TEST_RUNNER_RUN_BIG="$big" \
     TEST_RUNNER_RUN_CONTAINERS="$HOME/Library/Developer/CoreSimulator/Devices/$U/data/Containers/Data/Application" TEST_RUNNER_SNAPSHOT_INSTANCE_URL=https://localhost:5214 \
-    perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
+    xcodebuild test-without-building -xctestrun "$X" -destination "id=$U" -parallel-testing-enabled NO \
     -derivedDataPath "$RUN_DIR/results" -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
   one; e=$?
   # The simulator, not the app: once more, and said so.
@@ -37,7 +52,7 @@ for t in "${T[@]}"; do
   grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-200 > "$o/steps.txt"
   if [ $e != 0 ]; then
     echo "-- its last steps"; grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-170 | tail -12
-    grep -E "TEST EXECUTE|Testing failed|Restarting after|crashed|Lost connection" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -5
+    grep -E "TEST EXECUTE|Testing failed|Restarting after|crashed|Lost connection|^STOPPED" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -5
     find "$HOME/Library/Logs/DiagnosticReports" -name "Exponential-*.ips" -newer "$o/dir" -maxdepth 1 2>/dev/null | head -2 | while read -r c; do
       echo "-- the app ended: $(tail -n +2 "$c" | python3 -c 'import json,sys; r=json.load(sys.stdin); t=next((t for t in r["threads"] if t.get("triggered")), r["threads"][0]); print(r.get("exception",{}).get("type"), r.get("termination",{}).get("indicator"), [f.get("symbol") for f in t["frames"][:14]])')"
     done

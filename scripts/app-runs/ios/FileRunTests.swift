@@ -167,13 +167,17 @@ final class FileRunTests: XCTestCase {
     @MainActor private func closeSheet(_ app: XCUIApplication) {
         let open = anyElement(app, identified: "ActivityListView"), at = Date()
         check(open.exists, "the sheet is open")
-        // The sheet draws its button itself, in its top right corner; the frame
-        // it reports leaves the sheet's own place out.
+        // The system reports the sheet with its own place or as the whole screen,
+        // and its button with or without the sheet's place: both are tried.
         let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height; var n = 0
         repeat {
             n += 1; guard let at = try? open.snapshot().frame else { break }
-            if n % 2 == 1 { zero.withOffset(CGVector(dx: at.maxX - 42, dy: at.minY + 42)).tap() } else {
-                zero.withOffset(CGVector(dx: at.midX, dy: at.minY + 42)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: at.midX, dy: h * 0.95)))
+            let button = (try? app.buttons["header.closeButton"].snapshot().frame).flatMap { $0.width > 0 ? $0 : nil }
+            let top = at.minY > 0 ? at.minY + 42 : max(button?.midY ?? 0, 104)
+            switch n % 3 {
+            case 1: zero.withOffset(CGVector(dx: at.maxX - 42, dy: top)).tap()
+            case 2: if let button { zero.withOffset(CGVector(dx: button.midX, dy: button.midY)).tap() }
+            default: zero.withOffset(CGVector(dx: at.midX, dy: top)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: at.midX, dy: h * 0.95)))
             }
         } while !open.waitForNonExistence(timeout: 4) && Date().timeIntervalSince(at) < 90
         say("the sheet took \(Int(Date().timeIntervalSince(at))) s to close"); must(!open.exists, "the sheet is closed")
