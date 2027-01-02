@@ -1,0 +1,35 @@
+# TEMPORARY, never on master: tries a test build of the desktop app and the
+# command line on throwaway hosted computers. No secrets, publishes nothing.
+name: files-try-tests
+on:
+  push:
+    branches: ["exp/files-try-tests"]
+concurrency: { group: files-try-tests, cancel-in-progress: true }
+env:
+  EXP_DIAGNOSTICS: "0"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tests:
+    strategy: { fail-fast: false, matrix: { os: [macos-15, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with: { ref: "8a3fc05edd2fe8e2b70cf0446011bfec65e4588c", persist-credentials: false }
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+      - name: The folder's tests, five times
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          cargo test --locked -p api --lib --no-run
+          for i in 1 2 3 4 5; do cargo test --locked -p api --lib chat_files; done
+      - name: The reset's tests, three times
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          cargo test --locked -p ui --lib --no-run
+          for i in 1 2 3; do cargo test --locked -p ui --lib -- reset::tests | tee reset.txt; grep -q "a_new_sign_ins_chat_files_survive_the_list ... ok" reset.txt; done
