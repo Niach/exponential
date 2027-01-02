@@ -78,6 +78,58 @@ struct Sending {
     out: String,
     busy: bool,
     error: String,
+    /// Which press of Send it is: the page may show another mail by the time
+    /// that one is answered.
+    turn: u64,
+}
+
+/// What was typed and not sent, until Send or Cancel, while the shell runs.
+#[derive(Default)]
+struct Typed {
+    /// New mails. The page has the last one, or begins one after it.
+    new: Vec<Value>,
+    begins: bool,
+    /// Mails that did not go and were changed since, by their id in the outbox.
+    out: HashMap<String, Value>,
+    /// Answers by the mail they answer: the text, and its id in the outbox
+    /// once it has one.
+    answers: HashMap<String, (String, String)>,
+}
+
+impl Typed {
+    /// The new mail on the page.
+    fn page(&self) -> Option<&Value> {
+        self.new.last().filter(|_| !self.begins)
+    }
+
+    fn keep(&mut self, out: &str, mail: Value) {
+        if !out.is_empty() {
+            self.out.insert(out.into(), mail);
+            return;
+        }
+        let empty = ["to", "subject", "text"].iter().all(|k| mail[k].as_str().unwrap_or_default().trim().is_empty());
+        if !std::mem::take(&mut self.begins) {
+            self.new.pop();
+        }
+        if empty {
+            // Another one may be left: that is not the one on the page.
+            self.begins = true;
+        } else {
+            self.new.push(mail);
+        }
+    }
+
+    /// The mail on the page is sent or let go of.
+    fn done(&mut self, out: &str) {
+        if out.is_empty() {
+            if !std::mem::replace(&mut self.begins, true) {
+                self.new.pop();
+            }
+        } else {
+            self.out.remove(out);
+            self.answers.retain(|_, (_, of)| of != out);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -95,9 +147,10 @@ pub struct Mailbox {
     /// The mails that are open, by id.
     opened: HashMap<String, Value>,
     drafts: HashMap<String, Value>,
+    typed: Typed,
     sending: Sending,
-    /// The mail being answered, and how often that was begun: each time with
-    /// an empty box.
+    turns: u64,
+    /// The mail being answered, and how often that was begun.
     answering: (String, u64),
     setup: Setup,
     link: String,
@@ -145,7 +198,9 @@ impl Mailbox {
             next: 0,
             opened: HashMap::new(),
             drafts: HashMap::new(),
+            typed: Typed::default(),
             sending: Sending::default(),
+            turns: 0,
             answering: (String::new(), 0),
             setup: Setup::default(),
             link: String::new(),
@@ -180,15 +235,20 @@ impl Mailbox {
             }
             Ask::Draft { out } => {
                 let first = list(&self.snap["accounts"]).first().map_or(Value::Null, |a| a["id"].clone());
-                let none = json!({"out": "", "from": first, "to": "", "subject": "", "text": ""});
-                let mut draft = self.drafts.get(out).cloned().unwrap_or(none);
+                let none = json!({"out": "", "from": first.clone(), "to": "", "subject": "", "text": ""});
+                let typed = if out.is_empty() { self.typed.page() } else { self.typed.out.get(out) };
+                let mut draft = typed.or_else(|| self.drafts.get(out)).cloned().unwrap_or(none);
                 if out.is_empty() {
                     // What a pressed address brought along.
                     draft.as_object_mut().into_iter().for_each(|d| d.extend(self.begin.clone()));
                 }
+                // Its account may be gone since.
+                if out.is_empty() && !list(&self.snap["accounts"]).iter().any(|a| a["id"] == draft["from"]) {
+                    draft["from"] = first;
+                }
                 draft
             }
-            Ask::Answer => json!({"to": self.answering.0, "text": "", "time": self.answering.1}),
+            Ask::Answer => json!({"to": self.answering.0, "text": self.typed.answers.get(&self.answering.0).map_or("", |(text, _)| text), "time": self.answering.1}),
             Ask::Sending => {
                 let out = list(&self.snap["outbox"]).iter().find(|o| o["id"] == self.sending.out.as_str());
                 let own = Some(self.sending.error.clone()).filter(|e| !e.is_empty());
@@ -250,7 +310,11 @@ impl Mailbox {
             let now = self.value(&self.bound[i].ask);
             // A page being filled in is not written over by what it began with.
             let b = &mut self.bound[i];
-            let begun = matches!(b.ask, Ask::Draft { .. }) && b.sent["from"].is_string() && b.sent["out"] == now["out"];
+            let begun = match b.ask {
+                Ask::Draft { .. } => b.sent["from"].is_string() && b.sent["out"] == now["out"],
+                Ask::Answer => b.sent["to"] == now["to"] && b.sent["time"] == now["time"],
+                _ => false,
+            };
             if now != b.sent && !begun {
                 b.sent = now.clone();
                 (b.emit)(now);
@@ -271,6 +335,9 @@ pub fn snapshot(mailbox: &Shared, snap: Value, cx: &mut App) {
         m.snap = snap;
         let here: Vec<String> = list(&m.snap["mails"]).iter().filter_map(|x| Some(x["id"].as_str()?.to_string())).collect();
         m.opened.retain(|id, _| here.contains(id));
+        let gone: Vec<String> = list(&m.snap["sent"]).iter().filter_map(|id| Some(id.as_str()?.to_string())).collect();
+        m.typed.out.retain(|out, _| !gone.contains(out));
+        m.typed.answers.retain(|_, (_, out)| !gone.contains(out));
         let went = list(&m.snap["sent"]).iter().any(|id| id == m.sending.out.as_str());
         let sent = went && !m.sending.out.is_empty();
         if sent {
@@ -316,6 +383,9 @@ pub fn bind(mailbox: &Shared, source: &ParsedSource, emit: Emit, go: Go) -> Opti
             Ask::Setup(_) => m.setup = Setup::default(),
             Ask::Draft { out, .. } => {
                 m.sending = Sending { out: out.clone(), ..Default::default() };
+                if out.is_empty() {
+                    m.typed.begins = m.typed.new.is_empty() || !m.begin.is_empty();
+                }
                 m.answering.0.clear();
             }
             _ => {}
@@ -384,6 +454,23 @@ pub fn call(mailbox: &Shared, name: &str, args: &Value, cx: &mut App) -> Result<
             let folder = crate::menu_files::downloads().ok_or("There is no Downloads folder.")?;
             ("save_attachment", json!({"mail": text("id"), "attachment": args["index"], "folder": folder}))
         }
+        "keep" => {
+            let mut m = mailbox.borrow_mut();
+            let raw = |k: &str| args[k].as_str().unwrap_or_default();
+            if args["answer"] != true {
+                // It is on its way, as it was.
+                if m.sending.busy {
+                    return Ok(());
+                }
+                let out = m.sending.out.clone();
+                let mail = json!({"out": out, "from": raw("from"), "to": raw("to"), "subject": raw("subject"), "text": raw("text")});
+                m.typed.keep(&out, mail);
+            } else if !m.answering.0.is_empty() {
+                let to = m.answering.0.clone();
+                m.typed.answers.entry(to).or_default().0 = raw("text").into();
+            }
+            return Ok(());
+        }
         "beginAnswer" => {
             let mut m = mailbox.borrow_mut();
             m.answering = (text("id"), m.answering.1 + 1);
@@ -398,7 +485,11 @@ pub fn call(mailbox: &Shared, name: &str, args: &Value, cx: &mut App) -> Result<
             let go = mailbox.borrow().go.clone();
             {
                 let mut m = mailbox.borrow_mut();
-                m.answering.0.clear();
+                let answered = std::mem::take(&mut m.answering.0);
+                if answered.is_empty() || !out.is_empty() {
+                    m.typed.done(&out);
+                }
+                m.typed.answers.remove(&answered);
                 m.emit();
             }
             if args["stay"] != true {
@@ -488,10 +579,17 @@ fn send(mailbox: &Shared, answer: bool, args: &Value) -> Result<(), String> {
     }
     // The one it replaces: no answer about that one counts from here on.
     let old = std::mem::take(&mut m.sending.out);
+    let answered = if answer { m.answering.0.clone() } else { String::new() };
     if !old.is_empty() {
         mail["out"] = json!(old);
     }
-    (m.sending.busy, m.sending.error) = (true, String::new());
+    let kept = json!({"out": old, "from": text("from"), "to": text("to"), "subject": text("subject"), "text": text("text")});
+    if !answer {
+        m.typed.done(&old);
+    }
+    m.turns += 1;
+    let turn = m.turns;
+    m.sending = Sending { busy: true, turn, ..Default::default() };
     m.emit();
     let (service, to) = (m.service.clone(), Rc::downgrade(mailbox));
     drop(m);
@@ -499,9 +597,36 @@ fn send(mailbox: &Shared, answer: bool, args: &Value) -> Result<(), String> {
         let Some(mailbox) = to.upgrade() else { return };
         {
             let mut m = mailbox.borrow_mut();
+            let here = m.sending.turn == turn;
             match &done {
-                Ok(out) => m.sending.out = out["id"].as_str().unwrap_or_default().to_string(),
-                Err(why) => m.sending = Sending { out: old, busy: false, error: why.clone() },
+                Ok(out) => {
+                    // The outbox has it from here on; an answer's box may
+                    // stay open until it went.
+                    let id = out["id"].as_str().unwrap_or_default().to_string();
+                    if let Some((_, of)) = m.typed.answers.get_mut(&answered) {
+                        *of = id.clone();
+                    }
+                    if here {
+                        m.sending.out = id;
+                    }
+                }
+                Err(why) => {
+                    if answered.is_empty() {
+                        if here || !old.is_empty() {
+                            m.typed.keep(&old, kept);
+                        } else {
+                            // Not in the way of the one on the page.
+                            m.typed.new.insert(0, kept);
+                        }
+                    }
+                    if here {
+                        m.sending = Sending { out: old, error: why.clone(), ..Default::default() };
+                    } else {
+                        let say = m.say.clone();
+                        drop(m);
+                        say(true, why, cx);
+                    }
+                }
             }
         }
         // It may have gone, or failed, before its id was known here.
@@ -982,6 +1107,67 @@ mod tests {
             call(&m, "find", &json!({"address": "lea"}), cx).unwrap();
             answer(&calls, 2, Ok(json!({"kind": "notAnAddress"})), cx);
             assert_eq!(last(&page)["error"], "This isn't an email address.", "leaving the field says nothing new");
+        });
+    }
+
+    /// Back, or a closed window, loses nothing that was typed.
+    #[gpui::test]
+    fn what_was_typed_is_there_again_until_it_is_sent_or_let_go(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let (m, calls, _) = mailbox();
+            let mut now = snap();
+            now["outbox"] = json!([{"id": "o1", "account": "a1", "state": "failed", "trouble": "offline"}]);
+            snapshot(&m, now.clone(), cx);
+            let page = |source: &str| { let seen = follow(&m, source); let id = m.borrow().bound.last().unwrap().id; (last(&seen), id) };
+            let mail = |text: &str| json!({"from": "a1", "to": "jon@example.org", "subject": "", "text": text, "answer": false});
+
+            let (empty, id) = page("mail:draft");
+            call(&m, "keep", &mail("Hi J"), cx).unwrap();
+            call(&m, "keep", &mail("Hi Jon "), cx).unwrap();
+            unbind(&m, id);
+            // An address pressed meanwhile begins one of its own.
+            link(&m, "mailto:mira@example.org", cx);
+            let (other, id) = page("mail:draft");
+            assert_eq!((&other["to"], &other["text"]), (&json!("mira@example.org"), &json!("")));
+            call(&m, "keep", &json!({"from": "a1", "to": "mira@example.org", "subject": "", "text": "Mira", "answer": false}), cx).unwrap();
+            unbind(&m, id);
+            let (there, id) = page("mail:draft");
+            assert_eq!(there["text"], "Mira");
+            call(&m, "discard", &json!({"stay": false}), cx).unwrap();
+            unbind(&m, id);
+            let (there, id) = page("mail:draft");
+            assert_eq!((&there["to"], &there["text"]), (&json!("jon@example.org"), &json!("Hi Jon ")));
+            call(&m, "send", &mail("Hi Jon "), cx).unwrap();
+            answer(&calls, 0, Ok(json!({"id": "o2"})), cx);
+            unbind(&m, id);
+            let (there, id) = page("mail:draft");
+            assert_eq!(there, empty, "the outbox has it now");
+            unbind(&m, id);
+
+            // One that didn't go, changed and left.
+            let (_, id) = page("mail:draft?out=o1");
+            call(&m, "keep", &mail("Changed"), cx).unwrap();
+            unbind(&m, id);
+            let (there, id) = page("mail:draft?out=o1");
+            assert_eq!((&there["out"], &there["text"]), (&json!("o1"), &json!("Changed")));
+            unbind(&m, id);
+
+            // An answer.
+            call(&m, "beginAnswer", &json!({"id": "a1-7-1"}), cx).unwrap();
+            call(&m, "keep", &json!({"from": "", "to": "", "subject": "", "text": "Yes", "answer": true}), cx).unwrap();
+            let (_, id) = page("mail:draft");
+            unbind(&m, id);
+            let (there, _) = page("mail:answer");
+            assert_eq!((&there["to"], &there["text"]), (&json!(""), &json!("")));
+            call(&m, "beginAnswer", &json!({"id": "a1-7-1"}), cx).unwrap();
+            assert_eq!(page("mail:answer").0["text"], "Yes");
+            call(&m, "discard", &json!({"stay": true}), cx).unwrap();
+            call(&m, "beginAnswer", &json!({"id": "a1-7-1"}), cx).unwrap();
+            assert_eq!(page("mail:answer").0["text"], "");
+
+            now["sent"] = json!(["o1"]);
+            snapshot(&m, now, cx);
+            assert!(m.borrow().typed.out.is_empty());
         });
     }
 

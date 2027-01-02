@@ -647,6 +647,39 @@
           "result": null
         },
         {
+          "name": "keep",
+          "class": "effect",
+          "verb": "keep an email you are writing",
+          "params": [
+            {
+              "name": "from",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "to",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "subject",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "text",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "answer",
+              "type": "Bool",
+              "default": false
+            }
+          ],
+          "result": null
+        },
+        {
           "name": "send",
           "class": "effect",
           "verb": "send an email",

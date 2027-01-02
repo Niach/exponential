@@ -24,6 +24,7 @@
           "archive",
           "save",
           "beginAnswer",
+          "keep",
           "send",
           "reply",
           "discard",
@@ -644,7 +645,8 @@
             "rows": 4,
             "autosize": true,
             "maxRows": 10,
-            "value": {"@path": "/answer/text"}
+            "value": {"@path": "/answer/text"},
+            "on": {"change": {"functionCall": {"@call": "mail_keep", "args": {"text": {"@path": "/answer/text"}, "answer": true}}}}
           },
           {
             "id": "reply_end",
@@ -830,10 +832,65 @@
             "name": "from",
             "options": {"@path": "/inbox/accounts"},
             "value": {"@path": "/draft/from"},
-            "visible": {"@path": "/inbox/several"}
+            "visible": {"@path": "/inbox/several"},
+            "on": {
+              "change": {
+                "functionCall": {
+                  "@call": "mail_keep",
+                  "args": {
+                    "from": {"@path": "/draft/from"},
+                    "to": {"@path": "/draft/to"},
+                    "subject": {"@path": "/draft/subject"},
+                    "text": {"@path": "/draft/text"},
+                    "answer": false
+                  }
+                }
+              }
+            }
           },
-          {"id": "to", "component": "Input", "label": "To", "name": "to", "type": "text", "value": {"@path": "/draft/to"}},
-          {"id": "subject", "component": "Input", "label": "Subject", "name": "subject", "value": {"@path": "/draft/subject"}},
+          {
+            "id": "to",
+            "component": "Input",
+            "label": "To",
+            "name": "to",
+            "type": "text",
+            "value": {"@path": "/draft/to"},
+            "on": {
+              "change": {
+                "functionCall": {
+                  "@call": "mail_keep",
+                  "args": {
+                    "from": {"@path": "/draft/from"},
+                    "to": {"@path": "/draft/to"},
+                    "subject": {"@path": "/draft/subject"},
+                    "text": {"@path": "/draft/text"},
+                    "answer": false
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "subject",
+            "component": "Input",
+            "label": "Subject",
+            "name": "subject",
+            "value": {"@path": "/draft/subject"},
+            "on": {
+              "change": {
+                "functionCall": {
+                  "@call": "mail_keep",
+                  "args": {
+                    "from": {"@path": "/draft/from"},
+                    "to": {"@path": "/draft/to"},
+                    "subject": {"@path": "/draft/subject"},
+                    "text": {"@path": "/draft/text"},
+                    "answer": false
+                  }
+                }
+              }
+            }
+          },
           {
             "id": "message",
             "component": "Box",
@@ -863,7 +920,21 @@
             "rows": 10,
             "autosize": true,
             "maxRows": 24,
-            "value": {"@path": "/draft/text"}
+            "value": {"@path": "/draft/text"},
+            "on": {
+              "change": {
+                "functionCall": {
+                  "@call": "mail_keep",
+                  "args": {
+                    "from": {"@path": "/draft/from"},
+                    "to": {"@path": "/draft/to"},
+                    "subject": {"@path": "/draft/subject"},
+                    "text": {"@path": "/draft/text"},
+                    "answer": false
+                  }
+                }
+              }
+            }
           },
           {
             "id": "end",
@@ -977,9 +1048,10 @@
             "id": "column",
             "component": "Box",
             "style": {"display": "flex", "flexDirection": "column", "width": "100%", "maxWidth": 320, "gap": "$spacing.md"},
-            "children": ["heading", "known_address", "address", "password", "app_password", "hint", "imap", "smtp", "error", "end"]
+            "children": ["heading", "stored", "known_address", "address", "password", "app_password", "hint", "imap", "smtp", "error", "end"]
           },
           {"id": "heading", "component": "Heading", "text": "Email", "level": "h2"},
+          {"id": "stored", "component": "Text", "text": "Your recent mail is stored on this computer. Agents that run on it can read it."},
           {"id": "known_address", "component": "Text", "text": {"@path": "/setup/address"}, "visible": {"@path": "/setup/known"}},
           {
             "id": "address",
