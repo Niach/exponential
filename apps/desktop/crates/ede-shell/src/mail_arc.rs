@@ -21,7 +21,8 @@ use serde_json::{json, Value};
 use crate::mailbox::{self, Shared};
 
 /// The newest unread ones it shows, and how many at once: nothing scrolls on
-/// a screen a computer draws on the ARC.
+/// a screen a computer draws on the ARC. Beside "More" there is room for one
+/// less.
 const NEWEST: usize = 5;
 const AT_ONCE: usize = 3;
 /// Of a name and a subject: more than the ARC has room for.
@@ -113,7 +114,12 @@ impl Screen {
         if unread.len() <= AT_ONCE {
             self.more = false;
         }
-        let part = if self.more { &unread[AT_ONCE..] } else { &unread[..unread.len().min(AT_ONCE)] };
+        let goes_on = unread.len() > AT_ONCE && !self.more;
+        let part = match () {
+            _ if self.more => &unread[AT_ONCE - 1..],
+            _ if goes_on => &unread[..AT_ONCE - 1],
+            _ => unread,
+        };
         let mut all = vec![
             json!({"id": "title", "component": "Text", "variant": "label", "text": format!("{} unread", count.max(unread.len() as u64))}),
             json!({"id": "mails", "component": "Stack", "gap": "none", "style": {"width": "100%"}, "children": (0..part.len()).map(|n| format!("m{n}")).collect::<Vec<_>>()}),
@@ -131,12 +137,12 @@ impl Screen {
                 json!({"id": go, "component": "Icon", "name": "chevron-right", "size": "sm"}),
             ]);
         }
-        if unread.len() > AT_ONCE && !self.more {
+        if goes_on {
             ids.push("more");
             let name = self.name(Does::More);
-            all.push(json!({"id": "more", "component": "Button", "variant": "ghost", "size": "sm", "label": "More", "style": {"height": 24}, "on": press(name)}));
+            all.push(json!({"id": "more", "component": "Button", "variant": "ghost", "size": "sm", "label": "More", "style": {"width": "100%", "height": 38}, "on": press(name)}));
         }
-        surface(ids, 2, all)
+        surface(ids, "xs", all)
     }
 
     fn mail(&mut self, mail: &Value) -> Value {
@@ -154,7 +160,7 @@ impl Screen {
         ids.push("archive");
         let name = self.name(Does::Archive(id));
         all.push(json!({"id": "archive", "component": "Button", "variant": "default", "label": "Archive", "style": {"width": 140}, "on": press(name)}));
-        surface(ids, "sm", all)
+        surface(ids, "xs", all)
     }
 }
 
@@ -166,7 +172,7 @@ fn press(name: Value) -> Value {
     json!({"press": {"event": {"name": name}}})
 }
 
-fn surface(ids: Vec<&str>, gap: impl serde::Serialize, mut components: Vec<Value>) -> Value {
+fn surface(ids: Vec<&str>, gap: &str, mut components: Vec<Value>) -> Value {
     components.insert(0, json!({"id": "root", "component": "Stack", "gap": gap, "align": "center", "justify": "center", "children": ids}));
     json!([{"version": "1.0", "updateComponents": {"surfaceId": "app", "components": components}}])
 }
@@ -392,15 +398,15 @@ mod tests {
             mails[2]["from"]["name"] = json!("s3@example.org");
             mailbox::snapshot(&a.mailbox, snap(mails.clone()), cx);
             let (texts, names, screen) = a.last();
-            assert_eq!(texts, ["6 unread", "Unknown sender", "Subject 1", "Unknown sender", "Subject 3", "Sender 4", "Subject 4", "More"]);
+            assert_eq!(texts, ["6 unread", "Unknown sender", "Subject 1", "Unknown sender", "Subject 3", "More"]);
             assert_eq!(screen["inner"], false);
             // No text, address, or id of the mail; and no name twice.
             for not in ["secret", "@", "a1-7"] {
                 assert!(!screen.to_string().contains(not), "{not}");
             }
-            a.press(&names[3]);
+            a.press(&names[2]);
             let (texts, second, screen) = a.last();
-            assert_eq!(texts, ["6 unread", "Sender 5", "Subject 5", "Sender 6", "Subject 6"]);
+            assert_eq!(texts, ["6 unread", "Sender 4", "Subject 4", "Sender 5", "Subject 5", "Sender 6", "Subject 6"]);
             assert_eq!(screen["inner"], true);
             assert!(second.iter().all(|n| !names.contains(n)));
             // The names of the page before are over.
@@ -489,7 +495,7 @@ mod tests {
             mailbox::snapshot(&a.mailbox, long, cx);
             let (_, names, screen) = a.last();
             fits(&screen);
-            a.press(&names[3]);
+            a.press(&names[2]);
             let (_, names, screen) = a.last();
             fits(&screen);
             a.press(&names[0]);
