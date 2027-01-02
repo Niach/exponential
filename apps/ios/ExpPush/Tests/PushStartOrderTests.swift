@@ -27,4 +27,11 @@ final class PushStartOrderTests: XCTestCase {
     func testTheAppDelegateHandsOverTheDeviceToken() throws {
         XCTAssertTrue(try source("Exponential/UI/Navigation/AppShortcutItems.swift").contains("Messaging.messaging().apnsToken = deviceToken"))
     }
+
+    /// Without it Firebase's first request crashes, in both apps.
+    func testBothAppsLinkTheGzipCategory() throws {
+        let project = try source("Project.swift")
+        XCTAssertTrue(project.contains("let gzipCategory: SettingValue = \"$(inherited) -Wl,-u,_GULNSDataZlibErrorDomain\""))
+        XCTAssertEqual(project.components(separatedBy: "\"OTHER_LDFLAGS\": gzipCategory").count - 1, 2)
+    }
 }

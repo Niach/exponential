@@ -319,6 +319,12 @@ let appBuildVersion = "387"
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.
 let stagingBuildVersion = String(Int(appBuildVersion)! + 1)
 
+// Firebase zips its requests with an Objective-C category on NSData. In a
+// static library nothing refers to a category, so the linker leaves it out and
+// the first request crashes the app. Asking for a constant of the same file
+// brings the category along; if the file goes away, the link fails.
+let gzipCategory: SettingValue = "$(inherited) -Wl,-u,_GULNSDataZlibErrorDomain"
+
 let shareExtensionInfoPlist: [String: Plist.Value] = [
     // Must match the parent app's version (CFBundleVersion mismatch trips
     // embeddedBinaryValidationUtility during signing).
@@ -574,6 +580,7 @@ let project = Project(
             dependencies: sharedDependencies + expPushDependencies + [.target(name: "ExpCore"), .target(name: "ExpUI"), .target(name: "ShareExtension"), .target(name: "NotificationService"), .target(name: "LiveActivity")],
             settings: .settings(base: baseSettings.merging(surfaceSettings) { _, new in new }.merging([
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS": .string("$(inherited)\(callLogConditions)"),
+                "OTHER_LDFLAGS": gzipCategory,
             ]) { _, new in new })
         ),
         .target(
@@ -593,6 +600,7 @@ let project = Project(
             dependencies: sharedDependencies + expPushDependencies + [.target(name: "ExpCore"), .target(name: "ExpUI"), .target(name: "ShareExtension-Staging"), .target(name: "NotificationService-Staging"), .target(name: "LiveActivity-Staging")],
             settings: .settings(base: baseSettings.merging(surfaceSettings) { _, new in new }.merging([
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS": .string("$(inherited) STAGING\(callLogConditions)"),
+                "OTHER_LDFLAGS": gzipCategory,
             ]) { _, new in new })
         ),
         // ExponentialUITests: fastlane snapshot (automated App Store screenshots).
