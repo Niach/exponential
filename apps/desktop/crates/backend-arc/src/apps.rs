@@ -99,8 +99,11 @@ pub enum Ask {
     Key { arc: [u8; 32] },
     /// The blue key (`display.close`): back.
     Back { arc: [u8; 32] },
-    /// Something else took the screen (the agent's `show`).
+    /// Something else took the screen (the agent's `show`), or the ARC can't
+    /// have it.
     Displaced,
+    /// Email has another screen ([`crate::mail`]).
+    Mail,
 }
 
 /// What the thread tells the hub.
@@ -118,6 +121,8 @@ pub enum Told {
         fresh: bool,
         /// The functions whose every press counts.
         repeat: Vec<String>,
+        /// For this ARC alone, sealed, and kept nowhere.
+        private: bool,
     },
     /// The app left the ARC: clear its screen.
     Off { arc: [u8; 32] },
@@ -128,6 +133,8 @@ pub enum Told {
 /// takes over a phone's device list.
 pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, fetch: impl Fn(&str) + Send + 'static, tell: impl Fn(Told) + Send + 'static) -> flume::Sender<Ask> {
     let (tx, rx) = flume::unbounded::<Ask>();
+    #[cfg(unix)]
+    let own = tx.downgrade();
     let run = move || {
         let desk = || DeskIo::new(LocalDesk { machine_dir: machine_dir.clone() });
         let (io, side) = (desk(), desk());
@@ -152,6 +159,14 @@ pub fn watch(machine_dir: PathBuf, store: Store, trust: Arc<dyn Trust>, fetch: i
         )
         .with_lists(Lists::load(store), trust)
         .with_fetch(Box::new(fetch));
+        #[cfg(unix)]
+        {
+            host.mail = crate::mail::door().map(|door| {
+                // Weak: this thread ends when the hub is gone.
+                let wake = move || drop(own.upgrade().map(|tx| tx.send(Ask::Mail)));
+                (door, Arc::new(wake) as Arc<dyn Fn() + Send + Sync>)
+            });
+        }
         host.worker = Some(work);
         enum Came {
             Ask(Result<Ask, flume::RecvError>),
@@ -189,6 +204,30 @@ enum Drawn {
     /// Its own `arc` screen; the package when it is an app of this computer.
     Slot(Option<Value>),
     Face(Face),
+    /// Email, by arcOS' shell.
+    #[cfg(unix)]
+    Mail,
+}
+
+impl Drawn {
+    /// It is an app of this computer, and needs no sign-in.
+    fn here(&self) -> bool {
+        match self {
+            Drawn::Slot(envelope) => envelope.is_some(),
+            Drawn::Face(_) => false,
+            #[cfg(unix)]
+            Drawn::Mail => true,
+        }
+    }
+
+    /// Only the ARC whose list has it gets its screen.
+    fn private(&self) -> bool {
+        match self {
+            Drawn::Slot(_) | Drawn::Face(_) => false,
+            #[cfg(unix)]
+            Drawn::Mail => true,
+        }
+    }
 }
 
 /// The apps thread's state.
@@ -196,6 +235,13 @@ pub struct Host {
     machine_dir: PathBuf,
     /// Where the apps of this computer are.
     apps_dir: Option<PathBuf>,
+    /// Where Email's screen comes from, and what says that it has another.
+    #[cfg(unix)]
+    mail: Option<(crate::mail::Door, Arc<dyn Fn() + Send + Sync>)>,
+    /// The ARCs whose app is private.
+    private: BTreeSet<[u8; 32]>,
+    /// The ARC left the page before, and the next one isn't there yet.
+    late: BTreeSet<[u8; 32]>,
     io: Box<dyn AppsIo>,
     clock: Box<dyn Clock>,
     tell: Box<dyn Fn(Told) + Send>,
@@ -249,6 +295,10 @@ impl Host {
         Host {
             machine_dir,
             apps_dir,
+            #[cfg(unix)]
+            mail: None,
+            private: BTreeSet::new(),
+            late: BTreeSet::new(),
             io,
             clock,
             tell,
@@ -329,7 +379,7 @@ impl Host {
         let jobs: Vec<(u64, Job)> = left.chain(shown).collect();
         if due {
             // An app that is busy or has something unsaved is asked again soon.
-            let reads = jobs.iter().any(|(_, job)| job.reads());
+            let reads = jobs.iter().any(|(_, job)| job.reads()) || self.private.len() == self.showing.len();
             self.again = Instant::now() + if reads { AGAIN } else { Duration::from_secs(1) };
         }
         for (app, job) in jobs {
@@ -372,6 +422,8 @@ impl Host {
     /// Takes the app off `arc`; presses on their way are still saved.
     fn leave(&mut self, arc: &[u8; 32]) -> bool {
         let Some(r) = self.showing.remove(arc) else { return false };
+        self.private.remove(arc);
+        self.late.remove(arc);
         if let Some(number) = self.numbers.remove(arc).filter(|_| r.unfinished() > 0 && !r.waits()) {
             self.leaving.push((number, r));
         }
@@ -492,6 +544,10 @@ impl Host {
                     todo => self.run(arc, todo, true),
                 }
             }
+            Ask::Mail => {
+                let arcs: Vec<[u8; 32]> = self.private.iter().copied().collect();
+                arcs.into_iter().for_each(|arc| self.send(arc, false));
+            }
             Ask::Displaced => {
                 if !self.showing.is_empty() {
                     self.leave_all();
@@ -535,12 +591,16 @@ impl Host {
                     log::info!("arc: listing the apps failed: {}", what(&e));
                     // The person's from the last list stay.
                     listed = std::mem::take(&mut self.listed);
-                    listed.retain(|l| !matches!(l.drawn, Drawn::Slot(Some(_))));
+                    listed.retain(|l| !l.drawn.here());
                     if self.listed_at.is_none() && self.names.keys().any(|arc| !self.lists.of(arc).is_empty()) {
                         self.retry = Some(Instant::now() + RETRY);
                     }
                 }
             }
+        }
+        #[cfg(unix)]
+        if let (Some(dir), Some((door, _))) = (&self.apps_dir, &self.mail) {
+            listed.extend(email(dir, door.key.as_deref()));
         }
         listed.extend(self.apps_dir.iter().flat_map(|dir| on_this_computer(dir)));
         listed.truncate(MAX_APPS);
@@ -551,6 +611,11 @@ impl Host {
     /// The list of every ARC that was here goes out where it isn't what the
     /// ARC has. The person's order; an app that isn't listed now is left out.
     fn names_changed(&mut self) {
+        // Taken off an ARC's list, or not on this computer any more: its
+        // screen ends with it.
+        let gone = |arc: &[u8; 32]| self.showing.get(arc).is_some_and(|r| !self.lists.of(arc).contains(&r.app().id) || !self.listed.iter().any(|l| l.app.id == r.app().id));
+        let gone: Vec<[u8; 32]> = self.private.iter().copied().filter(gone).collect();
+        gone.into_iter().for_each(|arc| self.off(arc));
         for (arc, had) in &mut self.names {
             let ids = self.lists.of(arc);
             if self.listed_at.is_none() && !ids.is_empty() {
@@ -638,12 +703,17 @@ impl Host {
             log::info!("arc: apps.show for an app that isn't listed here");
             return false;
         };
+        if listed.drawn.private() && !self.lists.of(&arc).contains(&listed.app.id) {
+            log::info!("arc: apps.show for an app that isn't in this ARC's list");
+            return false;
+        }
         let me = self.io.me();
-        if me.is_none() && !matches!(listed.drawn, Drawn::Slot(Some(_))) {
+        if me.is_none() && !listed.drawn.here() {
             return false;
         }
         let me = me.unwrap_or_default();
         let (app, drawn) = (listed.app.clone(), listed.drawn.clone());
+        let private = drawn.private();
         // The ARCs share one screen: the app replaces whatever showed.
         self.leave_all();
         log::info!("arc: an app shows on the ARC {}", &hex(&arc)[..8]);
@@ -656,8 +726,17 @@ impl Host {
                 let (slot, todo) = SlotApp::new(app, envelope, &me, DEVICE);
                 (Box::new(slot), todo)
             }
+            #[cfg(unix)]
+            Drawn::Mail => {
+                let Some((door, wake)) = self.mail.clone() else { return false };
+                let (mail, todo) = crate::mail::Mail::new(app, door, wake);
+                (Box::new(mail), todo)
+            }
         };
         self.showing.insert(arc, shown);
+        if private {
+            self.private.insert(arc);
+        }
         self.last += 1;
         self.numbers.insert(arc, self.last);
         self.again = Instant::now() + AGAIN;
@@ -688,11 +767,19 @@ impl Host {
         };
         // Always the whole screen: the hub sends only what changed.
         let (messages, repeat) = (r.messages(), r.repeats());
+        if messages.is_empty() {
+            if fresh {
+                self.late.insert(arc);
+            }
+            return;
+        }
+        let fresh = self.late.remove(&arc) || fresh;
         (self.tell)(Told::Screen {
             arc,
             messages,
             fresh,
             repeat,
+            private: self.private.contains(&arc),
         });
     }
 
@@ -734,6 +821,30 @@ fn about(envelope: &Value) -> Option<String> {
     let text = envelope["description"].as_str()?.trim();
     let line = text.split_inclusive(['.', ':', ';', '\n']).next()?.trim_end_matches([':', ';', '\n']);
     (!line.is_empty()).then(|| line.chars().take(MAX_ABOUT).collect())
+}
+
+/// Email, if the store installed it in `dir`: only that one has the mail
+/// (arcOS' shell checks the same).
+#[cfg(unix)]
+fn email(dir: &Path, key: Option<&str>) -> Option<Listed> {
+    use crate::mail::{ABOUT, EMAIL};
+    let path = dir.join(format!("{EMAIL}.app.json"));
+    let bytes = std::fs::read(&path).ok()?;
+    let envelope: Value = serde_json::from_slice(&bytes).ok()?;
+    let mail = envelope["body"]["ports"].as_object()?.values().any(|p| p["kind"] == "mail");
+    if envelope["id"] != EMAIL || !mail || !app_host::store::is_from_store(&path, &bytes, key) {
+        return None;
+    }
+    let app = AppRef {
+        package: EMAIL.into(),
+        slug: EMAIL.into(),
+        id: EMAIL.into(),
+        team_id: String::new(),
+        team: "This computer".into(),
+        name: envelope["name"].as_str()?.into(),
+        version: None,
+    };
+    Some(Listed { app, about: Some(ABOUT.into()), drawn: Drawn::Mail })
 }
 
 /// The apps in `dir` with a screen for the ARC. One that keeps records keeps
@@ -1197,6 +1308,152 @@ mod tests {
         assert_eq!(data(take())["temp"], "");
         host.on(Ask::Back { arc });
         assert_eq!(host.phase(&arc), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #AOS-5: Email from the store, on the one ARC whose list has it, until
+    /// it is taken off that list.
+    #[cfg(unix)]
+    #[test]
+    fn email_shows_only_where_it_was_chosen() {
+        use crate::mail::{Door, ABOUT, EMAIL};
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixStream;
+
+        struct Mine;
+        impl Trust for Mine {
+            fn check(&self, _: &arc_proto::noise::HandshakePayload) -> Result<(), String> {
+                panic!()
+            }
+            fn arc(&self, _: &[u8; 32]) -> ArcStanding {
+                ArcStanding::Mine
+            }
+        }
+        const KEY: &str = "RWToouV1qeOFm6oIMgh2ixTB5NFcwuTxrMjQqKOI506KKG1XsuVLMFC8";
+        let dir = std::env::temp_dir().join(format!("arc-mail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ede-shell/tests/fixtures/email");
+        let put = |name: &str| std::fs::copy(files.join(name), dir.join(name)).unwrap();
+        put("at-exponential-email.app.json");
+
+        let (told, doors) = (Arc::new(Mutex::new(Vec::<Told>::new())), flume::unbounded::<UnixStream>());
+        let (sink, wakes) = (told.clone(), flume::unbounded::<()>());
+        let fake = Fake { commits: Arc::default() };
+        let mut h = Host::new(dir.clone(), Some(dir.clone()), Box::new(fake), Box::new(Fixed), Box::new(move |t| sink.lock().unwrap().push(t)))
+            .with_lists(Lists::load(Store::new(dir.join("store"))), Arc::new(Mine));
+        let open = doors.0.clone();
+        let door = move || {
+            let (ours, theirs) = UnixStream::pair()?;
+            (&theirs).write_all(frame("5 unread", false).as_bytes())?;
+            theirs.set_read_timeout(Some(Duration::from_secs(20)))?;
+            let _ = open.send(theirs);
+            Ok(ours)
+        };
+        fn frame(text: &str, inner: bool) -> String {
+            let messages = json!([{ "version": "1.0", "updateComponents": { "surfaceId": "app", "components": [{ "id": "root", "component": "Text", "text": text }] } }]);
+            format!("{}\n", json!({ "messages": messages, "inner": inner }))
+        }
+        let wake = wakes.0.clone();
+        h.mail = Some((Door { key: Some(KEY.into()), open: Arc::new(door) }, Arc::new(move || drop(wake.send(())))));
+        let take = || std::mem::take(&mut *told.lock().unwrap());
+        let screens = |told: Vec<Told>| {
+            let of = |t| match t {
+                Told::Screen { arc, messages, fresh, private, .. } => {
+                    assert!(private, "never for another ARC");
+                    let text = messages[0]["updateComponents"]["components"].as_array().unwrap().iter().find_map(|c| c["text"].as_str()).unwrap().to_string();
+                    Some((arc[0], text, fresh))
+                }
+                _ => None,
+            };
+            told.into_iter().filter_map(of).collect::<Vec<_>>()
+        };
+        let (one, two) = ([1u8; 32], [2u8; 32]);
+        let choose = |ids: &[&str]| Ask::Choose { phone: "p".into(), arc: one, ids: ids.iter().map(|i| i.to_string()).collect() };
+        let show = |arc| Ask::Show { phone: "p".into(), id: EMAIL.into(), arc };
+        let listed = |told: Vec<Told>| match told.into_iter().next_back() {
+            Some(Told::Info { event: Event::AppsInfo { apps, .. }, .. }) => apps.into_iter().find(|a| a.id == EMAIL),
+            other => panic!("{other:?}"),
+        };
+
+        // Without the store's note it is another package, and has no screen.
+        h.on(Ask::Get { phone: "p".into() });
+        assert_eq!(listed(take()), None);
+        put("at-exponential-email.from-store");
+        h.on(Ask::Get { phone: "p".into() });
+        let email = listed(take()).expect("listed");
+        assert_eq!((email.name.as_str(), email.about.as_deref()), ("Email", Some(ABOUT)));
+
+        // Not chosen: the phone can't show it either, and nobody is asked.
+        h.on(show(one));
+        h.on(Ask::Open { arc: one, id: EMAIL.into() });
+        assert!(screens(take()).is_empty() && doors.1.is_empty());
+
+        h.on(choose(&[EMAIL]));
+        h.on(show(two));
+        assert!(screens(take()).is_empty() && doors.1.is_empty(), "chosen for the other one");
+        h.on(Ask::Open { arc: one, id: EMAIL.into() });
+        assert_eq!(screens(take()), [(1, "Loading…".into(), true), (1, "5 unread".into(), false)]);
+        let shell = doors.1.recv().unwrap();
+        let mut said = BufReader::new(shell.try_clone().unwrap());
+        let mut hears = || {
+            let mut line = String::new();
+            said.read_line(&mut line).unwrap();
+            line
+        };
+        while wakes.1.try_recv().is_ok() {}
+
+        // A press goes back by its name; what comes is shown.
+        h.on(Ask::Press { arc: one, press: Press::Event("n1".into()), at: Instant::now() });
+        assert_eq!(hears(), "{\"press\":\"n1\"}\n");
+        assert!(screens(take()).is_empty());
+        (&shell).write_all(frame("Mira Lane", true).as_bytes()).unwrap();
+        wakes.1.recv_timeout(Duration::from_secs(20)).unwrap();
+        h.on(Ask::Mail);
+        assert_eq!(screens(take()), [(1, "Mira Lane".into(), false)]);
+
+        // Back from there leads to the list, without that page in between.
+        h.on(Ask::Back { arc: one });
+        assert_eq!(hears(), "{\"back\":true}\n");
+        assert!(screens(take()).is_empty());
+        (&shell).write_all(frame("4 unread", false).as_bytes()).unwrap();
+        wakes.1.recv_timeout(Duration::from_secs(20)).unwrap();
+        h.on(Ask::Mail);
+        assert_eq!(screens(take()), [(1, "4 unread".into(), true)]);
+
+        // Off the list: gone at once, and the shell is told nothing more.
+        h.on(choose(&[]));
+        assert!(take().iter().any(|t| matches!(t, Told::Off { arc } if *arc == one)));
+        assert_eq!((h.phase(&one), hears().as_str()), (None, ""));
+
+        // The shell goes away: said, and tried again when the person asks.
+        h.on(choose(&[EMAIL]));
+        h.on(show(one));
+        while wakes.1.try_recv().is_ok() {}
+        take();
+        drop(doors.1.recv().unwrap());
+        wakes.1.recv_timeout(Duration::from_secs(20)).unwrap();
+        h.on(Ask::Mail);
+        assert_eq!(screens(take()), [(1, "Not connected to your computer".into(), false)]);
+        h.on(Ask::Press { arc: one, press: Press::Event("retry".into()), at: Instant::now() });
+        assert_eq!(screens(take()).last(), Some(&(1, "5 unread".into(), false)));
+        h.on(Ask::Back { arc: one });
+        assert_eq!(h.phase(&one), None, "back from the list leaves");
+
+        // Changed by hand: not the store's any more.
+        h.on(show(one));
+        std::fs::write(dir.join("at-exponential-email.app.json"), "{}").unwrap();
+        h.on(Ask::Get { phone: "p".into() });
+        assert_eq!((h.phase(&one), listed(take())), (None, None));
+        // Nothing of it was written.
+        let mut files = vec![dir.clone()];
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else {
+                assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("Mira"), "{path:?}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

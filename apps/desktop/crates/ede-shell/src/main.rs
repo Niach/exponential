@@ -129,6 +129,7 @@ mod voice_tray;
 mod issues;
 mod person_only;
 mod readings;
+mod mail_arc;
 mod mailbox;
 mod assets;
 mod connect;
@@ -2447,11 +2448,19 @@ fn demo_widgets() -> bool {
     demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
+/// The store's Email is installed.
+fn has_mail(shell: &SharedShell) -> bool {
+    shell.borrow().engine_apps.iter().any(|a| a.gets_mail())
+}
+
 /// #AOS-3, #AOS-5: the installed apps run signed in or not, whatever desktop
 /// is open ([`engine::EngineApp::lasts`]), on an engine of their own over the
 /// computer's one store; one that is gone from its folder stops. An app new
 /// to that store brings its records from where they were before.
 fn system_follow(shell: &SharedShell, cx: &mut App) {
+    if !has_mail(shell) {
+        mail_arc::stop(&shell.borrow().mailbox);
+    }
     let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.lasts()).cloned().collect();
     let running = shell.borrow().system_engine.clone();
     if apps.is_empty() && running.is_none() {
@@ -7010,6 +7019,12 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         shell.borrow().captures.ask(captures::Ask::Screens);
         return;
     }
+    // #AOS-5: Email on the ARC.
+    if kind == ede_protocol::events::EMAIL_SCREEN {
+        let (mailbox, of) = (shell.borrow().mailbox.clone(), shell.clone());
+        mail_arc::asked(&mailbox, move || has_mail(&of), cx);
+        return;
+    }
     if kind == ede_protocol::events::SHORTCUT_RECORDING {
         if let Ok(event) = serde_json::from_value::<ede_protocol::ShortcutRecording>(data) {
             shortcuts_step(shell, |page, table| page.heard(&event, table), cx);
@@ -7461,7 +7476,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::EMAIL_SCREEN || event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }

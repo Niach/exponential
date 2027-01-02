@@ -36,6 +36,8 @@ pub mod here;
 pub mod hub;
 pub mod kind;
 pub mod link;
+#[cfg(unix)]
+pub mod mail;
 pub mod modules;
 pub mod net;
 pub mod outbox;

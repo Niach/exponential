@@ -128,6 +128,9 @@ const MAX_IDS: usize = 8;
 /// The latest surface and every connected ARC's screen.
 pub struct Display {
     latest: Option<Surface>,
+    /// It is for this ARC alone: no other gets it, and it is never kept in a
+    /// file ([`Self::show_private`]).
+    only: Option<[u8; 32]>,
     /// Who drew it ([`Stored`] says what is kept of it).
     origin: Origin,
     pictures: Pictures,
@@ -170,6 +173,7 @@ impl Display {
             .unwrap_or_default();
         Display {
             latest: latest.map(|s| s.surface),
+            only: None,
             origin,
             pictures: Pictures::new(),
             repaint: false,
@@ -205,7 +209,7 @@ impl Display {
         self.persist_kept();
         let Some(file) = &self.file else { return };
         let pictures = self.origin != Origin::App;
-        write_or_remove(file, self.latest.as_ref().map(|surface| Stored { surface, pictures }).as_ref());
+        write_or_remove(file, self.latest.as_ref().filter(|_| self.only.is_none()).map(|surface| Stored { surface, pictures }).as_ref());
     }
 
     fn persist_kept(&self) {
@@ -300,6 +304,18 @@ impl Display {
         self.keep(surface, repeat, Origin::App, arcs)
     }
 
+    /// [`Self::show_app`] of something private: for `arc` alone.
+    pub fn show_private(&mut self, surface: Surface, arc: [u8; 32]) -> Result<Vec<Vec<u8>>, String> {
+        Self::check(&surface)?;
+        self.keep_for(surface, Vec::new(), Origin::App, Some(arc));
+        Ok(self.keyframe(arc))
+    }
+
+    /// The only ARC the latest surface is for; `None` = it is for all.
+    pub fn only(&self) -> Option<[u8; 32]> {
+        self.only
+    }
+
     /// [`Self::show`] of a surface from `origin`.
     #[allow(clippy::type_complexity)]
     pub fn show_from(&mut self, surface: Surface, origin: Origin, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
@@ -309,18 +325,24 @@ impl Display {
     #[allow(clippy::type_complexity)]
     fn keep(&mut self, surface: Surface, repeat: Vec<String>, origin: Origin, arcs: &[[u8; 32]]) -> Result<Vec<([u8; 32], Vec<Vec<u8>>)>, String> {
         Self::check(&surface)?;
+        self.keep_for(surface, repeat, origin, None);
+        Ok(arcs.iter().map(|arc| (*arc, self.keyframe(*arc))).collect())
+    }
+
+    fn keep_for(&mut self, surface: Surface, repeat: Vec<String>, origin: Origin, only: Option<[u8; 32]>) {
         self.repeat = repeat;
         self.latest = Some(surface);
+        self.only = only;
         self.origin = origin;
         self.over();
         self.persist();
-        Ok(arcs.iter().map(|arc| (*arc, self.keyframe(*arc))).collect())
     }
 
     /// The show tool's clear: forget the surface (the caller sends LOCAL
     /// `display.clear` to every connected ARC).
     pub fn clear(&mut self) {
         self.latest = None;
+        self.only = None;
         self.origin = Origin::default();
         self.over();
         self.persist();
@@ -387,7 +409,7 @@ impl Display {
     /// no surface, or one the person left.
     pub fn keyframe(&mut self, arc: [u8; 32]) -> Vec<Vec<u8>> {
         let key = hex(&arc);
-        if self.kept.get(&key).is_some_and(|k| k.closed) {
+        if self.kept.get(&key).is_some_and(|k| k.closed) || self.only.is_some_and(|only| only != arc) {
             return Vec::new();
         }
         let Some(surface) = &self.latest else {
@@ -849,6 +871,31 @@ mod tests {
         assert_eq!(d.latest(), Some(&changed));
         assert_eq!(d.update(&changed).unwrap(), Some(Vec::new()), "nothing changed");
         assert_eq!(d.update(&spinner()).unwrap(), None, "other components: a new show");
+    }
+
+    /// #AOS-5: Email's screen is for its one ARC, and never in the file.
+    #[test]
+    fn a_private_surface_has_one_arc_and_no_file() {
+        let dir = std::env::temp_dir().join(format!("arc-display-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("surface.json");
+        let (arc, other) = ([1u8; 32], [2u8; 32]);
+        let mut d = Display::new(Some(file.clone()));
+        d.show(spinner(), &[arc, other]).unwrap();
+        assert!(file.exists());
+        assert!(!d.show_private(sample(), arc).unwrap().is_empty());
+        assert!(!file.exists(), "nor is the one before");
+        let mut changed = sample();
+        changed.data.as_mut().unwrap().insert("title".into(), json!("Hello again"));
+        assert_eq!(d.update(&changed).unwrap().unwrap().len(), 1);
+        assert!(!file.exists());
+        for got in [d.keyframe(other), d.established(other), d.refresh(other, Some(1), None, None)] {
+            assert!(got.is_empty());
+        }
+        assert!(!d.keyframe(arc).is_empty());
+        d.show(spinner(), &[]).unwrap();
+        assert!(file.exists() && !d.keyframe(other).is_empty(), "the next one is everybody's again");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn spinner() -> Surface {

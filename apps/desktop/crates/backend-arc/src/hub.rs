@@ -811,6 +811,9 @@ impl Hub {
             return;
         }
         // An older ARC: the phone and the air between them can read it.
+        if self.display.only().is_some() {
+            return;
+        }
         let via = c.via.clone();
         for bytes in messages {
             self.send_env(
@@ -2277,7 +2280,14 @@ impl Hub {
                     self.names_to_kept(arc, apps, now);
                 }
             }
-            Told::Screen { arc, messages, fresh, repeat } => {
+            Told::Screen { arc, private: true, .. } if !self.arcs.get(&arc).is_some_and(|c| c.session.seals_screens()) => {
+                log::warn!("arc: an app's private screen isn't for the ARC {}: it takes none sealed", &crate::session::hex(&arc)[..8]);
+                self.app_on.remove(&arc);
+                self.ask_apps(crate::apps::Ask::Displaced);
+                self.display.clear();
+                self.send_clear(arc);
+            }
+            Told::Screen { arc, messages, fresh, repeat, private } => {
                 let surface = match arc_core::a2ui::surface_from_messages(&messages) {
                     Ok(Some(surface)) => surface,
                     Ok(None) => return,
@@ -2285,7 +2295,7 @@ impl Hub {
                 };
                 let shown = self.app_on.contains(&arc);
                 self.app_on.insert(arc);
-                if shown && !fresh {
+                if shown && !fresh && self.display.only() == private.then_some(arc) {
                     match self.display.update(&surface) {
                         Ok(Some(diffs)) => {
                             for (to, messages) in diffs {
@@ -2296,6 +2306,17 @@ impl Hub {
                         Ok(None) => {}
                         Err(e) => log::warn!("arc: an app's screen: {e}"),
                     }
+                }
+                if private {
+                    match self.display.show_private(surface, arc) {
+                        Ok(frames) => self.send_display(arc, frames),
+                        Err(_) => log::warn!("arc: an app's private screen doesn't draw"),
+                    }
+                    // What they showed before is over.
+                    for other in self.sealed_arcs().into_iter().filter(|a| *a != arc) {
+                        self.send_clear(other);
+                    }
+                    return;
                 }
                 match self.display.show_app(surface, repeat, &self.sealed_arcs()) {
                     Ok(frames) => {

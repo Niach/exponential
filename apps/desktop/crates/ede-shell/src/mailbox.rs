@@ -161,6 +161,9 @@ pub struct Mailbox {
     service: Service,
     say: Say,
     go: Option<Go>,
+    /// Email on the ARC, while it shows there.
+    pub screen: Option<crate::mail_arc::Screen>,
+    numbers: u64,
 }
 
 pub type Shared = Rc<RefCell<Mailbox>>;
@@ -209,12 +212,31 @@ impl Mailbox {
             service,
             say: Rc::new(|_, _, _| {}),
             go: None,
+            screen: None,
+            numbers: 0,
         }))
     }
 
     /// Who says what is said outside the app.
     pub fn says(&mut self, say: Say) {
         self.say = say;
+    }
+
+    pub fn service(&self) -> Service {
+        self.service.clone()
+    }
+
+    /// For one screen on the ARC: none has it twice.
+    pub fn number(&mut self) -> u64 {
+        self.numbers += 1;
+        self.numbers
+    }
+
+    /// The ARC gets what moved.
+    pub fn draw_screen(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            screen.draw(&self.snap);
+        }
     }
 
     /// The accounts there are, by id; none while the services don't say.
@@ -320,6 +342,7 @@ impl Mailbox {
                 (b.emit)(now);
             }
         }
+        self.draw_screen();
     }
 
     fn shows(&self, what: impl Fn(&Ask) -> bool) -> bool {
@@ -766,7 +789,7 @@ fn whole(text: &str) -> Value {
     json!([{"text": text}])
 }
 
-fn subject_of(mail: &Value) -> String {
+pub fn subject_of(mail: &Value) -> String {
     if mail["unreadable"] == true {
         return "This email couldn't be read".into();
     }
