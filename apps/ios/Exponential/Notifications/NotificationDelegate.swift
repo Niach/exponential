@@ -5,6 +5,9 @@ import FirebaseMessaging
 import Foundation
 import UIKit
 import UserNotifications
+import os
+
+private let logger = Logger(subsystem: "at.exponential", category: "NotificationDelegate")
 
 final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, MessagingDelegate, Sendable {
     private let pushTokenManager: PushTokenManager
@@ -22,6 +25,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Me
     func setup() {
         UNUserNotificationCenter.current().delegate = self
         Messaging.messaging().delegate = self
+        // Before `FirebaseApp.configure()` this sets nothing, without an error.
+        if Messaging.messaging().delegate == nil {
+            logger.fault("No push token can arrive: Firebase is not configured yet")
+            assertionFailure("FirebaseApp.configure() runs before NotificationDelegate.setup()")
+        }
     }
 
     func requestPermission() {

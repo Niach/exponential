@@ -17,18 +17,20 @@ struct ExponentialApp: App {
         // #EXP-2427: genUI on an iPhone always draws the phone density
         // (rows 44, body 16), whatever a surface's own width; iPad: derived.
         if UIDevice.current.userInterfaceIdiom == .phone { SurfaceSettings.defaultFormFactor = .phone }
-        // Built first, as the property initializer did before (#EXP-1640:
-        // held here so an intent launched in the background reaches it).
         // #EDE-114: the chat store's background window, before launch ends.
         ChatCatchUpBackground.register()
         AnswerOutboxBackground.register()
+        // Before `AppDependencies`: it sets the delegate that gets the push
+        // token, and without a configured app there is none to set it on.
+        FirebaseApp.configure()
+        // Built here, not by the property (#EXP-1640: an intent launched in
+        // the background reaches it).
         let dependencies = AppDependencies()
         _dependencies = State(initialValue: dependencies)
         // #EXP-2746: the phone runner's background window, before launch ends.
         PhoneRunnerBackground.register(host: dependencies.phoneRunner)
         AppIntentsHost.deps = dependencies
         MonitoringState.shared.setOrigins(dependencies.auth.accounts.map(\.instanceUrl))
-        FirebaseApp.configure()
         // #EXP-2215: Inter in the UIKit bars and fields too.
         ExpAppearance.applyInter()
         // #EXP-2426: ExpUI's sandbox badges = THE catalog outline Badge.
