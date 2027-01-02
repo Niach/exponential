@@ -140,7 +140,7 @@ describe.skipIf(!ready.ok)(`an app's own notification (real db)`, () => {
   it(`reaches named members only, and says who was skipped`, async () => {
     const w = await world()
     const stranger = await user()
-    const out = await sendAppNotification(w.appId, w.owner, { title: `Hi`, to: [w.member, stranger] })
+    const out = await sendAppNotification(w.appId, w.owner, { title: `Habits: Hi`, to: [w.member, stranger] })
     expect(out).toEqual({ sent: [w.member], skipped: [{ userId: stranger, reason: `notMember` }] })
   })
 

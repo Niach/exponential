@@ -1031,6 +1031,11 @@ export async function sendAgentMessage(args: {
   }
 }
 
+/** `<app>: <title>`; a title the app already starts with its own name stays. */
+export function appNotificationTitle(app: string, title: string): string {
+  return title.toLowerCase().startsWith(`${app.toLowerCase()}:`) ? title : `${app}: ${title}`
+}
+
 /**
  * #VAPP-356 (inbox-route.json): an app's own notification. One issue-less
  * `agent_message` row + push per recipient, titled as the app wrote it with
@@ -1058,7 +1063,7 @@ export async function notifyApp(args: {
     teamId: args.app.teamId,
     recipientIds: candidates,
     type: `agent_message`,
-    title: `${args.app.name}: ${args.title}`,
+    title: appNotificationTitle(args.app.name, args.title),
     body: args.body,
     pushData: { teamId: args.app.teamId, teamSlug: team.slug },
     app: { appId: args.app.id, name: args.app.name, screen: args.screen, params: args.params, actions: args.actions },

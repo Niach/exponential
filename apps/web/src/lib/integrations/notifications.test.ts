@@ -68,6 +68,7 @@ import {
   deliverableRecipients,
   notifyDeviceShareRemoved,
   notificationActionData,
+  notifyApp,
   notifySessionAsk,
   notifySessionBlocked,
   notifySessionLeftover,
@@ -568,5 +569,32 @@ describe(`notificationActionData`, () => {
   it(`a legacy plan without questions: zero`, () => {
     const card = { kind: `plan`, plan: `## Do\n1. it` } as never
     expect(notificationActionData(`m`, card, false)).toEqual({ messageId: `m`, cardKind: `plan`, planQuestions: `0` })
+  })
+})
+
+describe(`notifyApp (#VAPP-356)`, () => {
+  const send = async (title: string) => {
+    selectResults.push([{ slug: `acme` }]) // team
+    selectResults.push([{ id: `owner` }]) // membership guard
+    executeState.rows = [{ id: `n-1`, user_id: `owner` }]
+    const outcome = await notifyApp({ app: { id: `app-1`, name: `Ripped`, teamId: `team-1` }, senderUserId: `owner`, recipientIds: [`owner`], title, body: null, screen: `today`, params: { day: `1` }, actions: [] })
+    expect(outcome.delivered).toEqual([`owner`])
+    return vi.mocked(sendToUsers).mock.calls.at(-1)!
+  }
+
+  it(`pushes to the member, on the app's own thread and channel`, async () => {
+    const [recipients, payload] = await send(`test push`)
+    expect(recipients).toEqual([{ userId: `owner`, data: { notificationId: `n-1` } }])
+    expect(payload).toEqual({
+      title: `Ripped: test push`,
+      body: ``,
+      data: { type: `agent_message`, teamId: `team-1`, teamSlug: `acme`, thread: `app:app-1`, appId: `app-1`, appScreen: `today`, appParams: `{"day":"1"}`, source: `app:app-1`, sourceName: `Ripped` },
+    })
+  })
+
+  it(`names the app once`, async () => {
+    expect((await send(`Ripped: test push`))[1].title).toBe(`Ripped: test push`)
+    expect((await send(`ripped: test push`))[1].title).toBe(`ripped: test push`)
+    expect((await send(`Ripped again`))[1].title).toBe(`Ripped: Ripped again`)
   })
 })
