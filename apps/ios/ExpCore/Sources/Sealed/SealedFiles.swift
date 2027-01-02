@@ -525,6 +525,32 @@ public final class SealedFiles: @unchecked Sendable {
     }
 }
 
+/// Waiting until the phone's files can be read.
+public enum PhoneUnlock {
+    /// Returns once `readable` says they can (true = they could not at first)
+    /// or the task is cancelled. Asks again after every `pause`, so it needs
+    /// no message from the system.
+    public static func wait(readable: @Sendable () async -> Bool, pause: @Sendable () async -> Void) async -> Bool {
+        if await readable() { return false }
+        while true {
+            await pause()
+            if Task.isCancelled { return true }
+            if await readable() { return true }
+        }
+    }
+
+    /// Returns after `seconds`, or sooner with the next `name` or when the
+    /// task is cancelled.
+    public static func pause(seconds: Double, orUntil name: Notification.Name) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: .seconds(seconds)) }
+            group.addTask { for await _ in NotificationCenter.default.notifications(named: name).map({ _ in () }) { break } }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+}
+
 /// What the first bytes say a picture is. Only these go to the system's
 /// decoders, whatever type the message claims.
 public enum SealedPicture {

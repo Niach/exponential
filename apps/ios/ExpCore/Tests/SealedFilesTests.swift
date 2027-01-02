@@ -323,6 +323,51 @@ final class SealedFilesTests: XCTestCase {
         XCTAssertTrue(world.left().isEmpty)
     }
 
+    /// No message from the system comes: the value alone turns.
+    func testAnOpenGoesOnOnceTheFilesCanBeRead() async throws {
+        let world = try World()
+        let file = try world.file(Data("a".utf8))
+        world.source.local.mutate { $0["A"] = [try! world.message([file])] }
+        let readable = Locked(false), asked = Locked(0)
+        world.files = world.make {
+            await PhoneUnlock.wait(
+                readable: { asked.mutate { $0 += 1 }; return readable.value },
+                pause: { await PhoneUnlock.pause(seconds: 0.01, orUntil: Notification.Name("never \(UUID())")) }
+            )
+        }
+        let done = Locked(false)
+        let open = Task { let copy = try await world.files.open(accountId: "A", attachmentId: file.id); done.mutate { $0 = true }; return copy }
+        try await eventually { asked.value >= 3 }
+        XCTAssertFalse(done.value)
+        readable.mutate { $0 = true }
+        let copy = try await open.value
+        XCTAssertEqual(try Data(contentsOf: copy.url), Data("a".utf8))
+    }
+
+    func testTheWaitForTheUnlock() async throws {
+        let open = await PhoneUnlock.wait(readable: { true }, pause: { XCTFail("nothing to wait for") })
+        XCTAssertFalse(open)
+
+        // Cancelled: it returns, and asks no more.
+        let asked = Locked(0), never = Notification.Name("never \(UUID())")
+        let wait = Task {
+            await PhoneUnlock.wait(readable: { asked.mutate { $0 += 1 }; return false }, pause: { await PhoneUnlock.pause(seconds: 60, orUntil: never) })
+        }
+        try await eventually { asked.value == 1 }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(asked.value, 1, "it asks once a pause")
+        wait.cancel()
+        let locked = await wait.value
+        XCTAssertTrue(locked)
+        XCTAssertEqual(asked.value, 1)
+
+        // The pause ends early with the message.
+        let active = Notification.Name("active \(UUID())"), woken = Locked(false)
+        let pause = Task { await PhoneUnlock.pause(seconds: 60, orUntil: active); woken.mutate { $0 = true } }
+        try await eventually { NotificationCenter.default.post(name: active, object: nil); return woken.value }
+        await pause.value
+    }
+
     func testNobodyWaitingStopsTheOpen() async throws {
         let world = try World()
         let file = try world.file(Data("a".utf8))

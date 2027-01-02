@@ -230,13 +230,13 @@ final class SignedInAccounts: @unchecked Sendable {
 }
 
 /// Opened files can be written and read only while the phone is unlocked.
-@MainActor
 enum PhoneLock {
     /// Returns once it is (true = it was locked), or the task is cancelled.
     static func opened() async -> Bool {
-        if UIApplication.shared.isProtectedDataAvailable { return false }
-        for await _ in NotificationCenter.default.notifications(named: UIApplication.protectedDataDidBecomeAvailableNotification) { break }
-        return true
+        await PhoneUnlock.wait(
+            readable: { await UIApplication.shared.isProtectedDataAvailable },
+            pause: { await PhoneUnlock.pause(seconds: 1, orUntil: UIApplication.didBecomeActiveNotification) }
+        )
     }
 }
 
